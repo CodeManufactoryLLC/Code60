@@ -19,6 +19,8 @@ import {
   type AllSpecs,
   type Factory,
   type FactoryIdentity,
+  type FactoryLine,
+  type FactoryLineGate,
   loadedProjects,
   type QueueFactoryTask,
   type RemoveSpecContext,
@@ -147,10 +149,14 @@ export interface SpecWork {
   queue?(request: QueueFactoryTask): Promise<unknown>;
   /** Lets the project's Factory pull its first queued spec now. */
   pullNow?(request: FactoryIdentity): Promise<unknown>;
+  /** Lets a spec a gate of the line holds go on: the push, the merge or Done. */
+  advance?(request: ResumeFactoryTask): Promise<unknown>;
   /** The connected providers; with more than one, Add to Factory queue asks which builds it. */
   providers?: readonly QueueProvider[];
   /** Reads the project's Factory: the open spec's pull request, build and activity. */
   factory?(request: FactoryIdentity): Promise<Factory>;
+  /** Reads the Factory line's gates: when the next build starts and whether merges wait. */
+  line?(request: { databaseEpoch: number }): Promise<FactoryLine>;
   /** Every project's tasks, for the state of each spec in the list. */
   statuses?(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
 }
@@ -168,6 +174,7 @@ export function pagePlay(
     queue: boolean;
     pull: boolean;
     resume: boolean;
+    advance?: boolean;
   },
 ): AdvanceOffer {
   const kind = offer.action?.kind;
@@ -178,7 +185,8 @@ export function pagePlay(
   if (
     (kind === "queue" && !can.queue) ||
     (kind === "pull" && !can.pull) ||
-    (kind === "continue" && !can.resume)
+    (kind === "continue" && !can.resume) ||
+    (kind === "release" && !can.advance)
   )
     return { label: `${offer.label} from the Factory page` };
   return offer;
@@ -309,6 +317,16 @@ export function SpecsPage({
         : Promise.reject(new Error("Open a project")),
     "Could not read the project's Factory.",
   );
+  // The line's gates, read with the Factory: Building's says when the next build starts, and
+  // Deploying's whether a merge waits for a person.
+  const line = useLoaded<FactoryLine>(
+    work?.line && identityKey ? `${identityKey}:${factoryRevision}:${taskRevision}` : undefined,
+    () =>
+      identity && work?.line
+        ? work.line({ databaseEpoch: identity.databaseEpoch })
+        : Promise.reject(new Error("Open a project")),
+    "Could not read the Factory line.",
+  );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   // The assistant names the spec's project by its folder; the project need not be loaded.
@@ -334,6 +352,7 @@ export function SpecsPage({
   const specTask =
     spec && task.state === "ready" && task.value.specId === spec.id ? task.value : undefined;
   const projectFactory = factory.state === "ready" ? factory.value : undefined;
+  const gates = line.state === "ready" ? line.value : undefined;
   const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
   const buildId = item?.workflowId ?? spec?.run?.workflowId;
   const place = trajectoryPlace(spec?.steps, specTask?.status, item);
@@ -362,14 +381,16 @@ export function SpecsPage({
       place,
       spec?.steps,
       specTask?.status === "factory-queued"
-        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.active))
+        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.active, gates))
         : undefined,
+      projectFactory?.items.find((entry) => entry.taskId === specTask?.id)?.heldFor,
     ),
     {
       assistant: assistantStatus,
       queue: !!work?.queue,
       pull: !!work?.pullNow,
       resume: !!work?.resume,
+      advance: !!work?.advance,
     },
   );
   /** Has the spec's assistant write `step`, starting its chat first when there is none. */
@@ -504,6 +525,10 @@ export function SpecsPage({
         return void act("Could not continue the spec.", async () => {
           if (taskRequest) await work?.resume?.(taskRequest);
         });
+      case "release":
+        return void act("Could not move the spec on.", async () => {
+          if (taskRequest) await work?.advance?.(taskRequest);
+        });
     }
   };
   const name = projectLabel(project.path);
@@ -627,6 +652,7 @@ export function SpecsPage({
                   )}
                   {factoryStagePanel(tab, {
                     factory: projectFactory,
+                    deploying: gates?.settings["factory-deploying"],
                     item,
                     openLink: api.openWebLink,
                     workflow: buildId && workflow?.(buildId, active && tab === "factory-building"),
@@ -739,11 +765,14 @@ function factoryStagePanel(
   stage: Exclude<TrajectoryStage, SpecStep>,
   {
     factory,
+    deploying,
     item,
     openLink,
     workflow,
   }: {
     factory: Factory | undefined;
+    /** Deploying's gate on the line, once read: whether a merge waits for a person. */
+    deploying: FactoryLineGate | undefined;
     item: Factory["items"][number] | undefined;
     openLink: SpecsApi["openWebLink"];
     /** The full view of the workflow building the spec. */
@@ -760,10 +789,12 @@ function factoryStagePanel(
     case "factory-building":
       return <SpecWorkflow factory={factory} item={item} view={workflow} />;
     case "factory-review":
-      return <SpecPullRequest factory={factory} item={item} openLink={openLink} />;
+      return (
+        <SpecPullRequest factory={factory} deploying={deploying} item={item} openLink={openLink} />
+      );
     case "factory-deploying":
     case "done":
-      return <SpecDeploy factory={factory} item={item} openLink={openLink} />;
+      return <SpecDeploy factory={factory} deploying={deploying} item={item} openLink={openLink} />;
   }
 }
 

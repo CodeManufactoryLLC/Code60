@@ -152,11 +152,36 @@
     // An outer border all round, in place of Carbon's bar on the left.
     border: 1px solid var(--cds-border-strong-01);
 
+    // The upper right corner is cut off at 45 degrees, beside the stage's gate. The cut stays
+    // inside the card's padding, so it never clips the buttons of its first line, and a 1px
+    // diagonal carries the border across it.
+    &.factory-line-chamfer {
+      $chamfer: space.$spacing-05;
+      clip-path: polygon(0 0, calc(100% - #{$chamfer}) 0, 100% $chamfer, 100% 100%, 0 100%);
+
+      &::after {
+        position: absolute;
+        inset-block-start: -1px;
+        inset-inline-end: -1px;
+        inline-size: $chamfer;
+        block-size: $chamfer;
+        content: '';
+        pointer-events: none;
+        background: linear-gradient(
+          to top right,
+          transparent calc(50% - 1px),
+          var(--cds-border-strong-01) calc(50% - 1px),
+          var(--cds-border-strong-01) calc(50% + 0.5px),
+          transparent calc(50% + 0.5px)
+        );
+      }
+    }
+
     // The stage's icon sits on the line of its name.
     .cds--cc--card-node__title {
       display: flex;
       align-items: center;
-      gap: space.$spacing-03;
+      gap: space.$spacing-02;
 
       .carbon-icon {
         flex: none;
@@ -166,17 +191,34 @@
 
       // Draft's +, Queued's timer, Building's Pull now and a stack's open and close button sit
       // at the card's upper right: the name takes the room before them.
+      // The count stays on the line of the name. A card too narrow for the name, its count and
+      // its buttons cuts the name short, never the count, rather than push the gate out.
       h2 {
+        display: flex;
+        align-items: baseline;
+        gap: 0.25em;
+        min-inline-size: 0;
         margin-inline-end: auto;
-        // The count stays on the line of the name.
         white-space: nowrap;
+
+        > :first-child {
+          min-inline-size: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
       }
 
       // How many specs the stage holds, quieter than its name.
       .factory-line-count {
+        flex: none;
         color: var(--cds-text-secondary);
         font-weight: 400;
         font-variant-numeric: tabular-nums;
+
+        // A stage holding more than its backpressure limit, after a person pulled past it.
+        &[data-over] {
+          color: var(--cds-text-error);
+        }
       }
 
       .factory-line-timer {
@@ -186,8 +228,17 @@
         white-space: nowrap;
       }
 
+      // Square and compact, so the name and up to three of them fit the narrowest card.
       .factory-line-add,
-      .factory-line-toggle {
+      .factory-line-toggle,
+      .factory-line-gate {
+        flex: none;
+        justify-content: center;
+        inline-size: 1.5rem;
+        min-inline-size: 1.5rem;
+        block-size: 1.5rem;
+        min-block-size: 1.5rem;
+        padding: 0;
 
         .carbon-icon {
           inline-size: 1rem;
@@ -886,6 +937,13 @@
     }
   }
 
+  // Says which of the line's gates now decides what a removed setting used to.
+  .factory-gate-note {
+    @include type.type-style('helper-text-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
   .factory-numbers {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
@@ -1454,5 +1512,24 @@
   :is(h1, h2, h3, h4, h5, h6) {
     @include type.type-style('heading-compact-02');
     margin-block: space.$spacing-05 space.$spacing-03;
+  }
+}
+
+// A stage gate's settings, in a dialog outside the page: one column of fields with room to breathe.
+@layer carbon-app {
+  .factory-gate-fields {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+
+    > p {
+      margin: 0;
+    }
+
+    .factory-gate-help {
+      @include type.type-style('helper-text-01');
+      margin-block-start: calc(-1 * #{space.$spacing-03});
+      color: var(--cds-text-secondary);
+    }
   }
 }

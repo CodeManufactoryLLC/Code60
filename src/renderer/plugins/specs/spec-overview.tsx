@@ -1,6 +1,6 @@
 import { Link } from "@carbon/react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
-import type { Factory, FactoryItem, SpecTask } from "../../../bridge/index.js";
+import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
 import { formatDateTime, Icon, PullRequestStatusIcon } from "../../kit.js";
 import {
   type StageStanding,
@@ -80,17 +80,20 @@ function pullLink(pull: SpecPull, openLink: SpecsApi["openWebLink"]) {
 /** In review's tab: what the Factory opened on GitHub, where it stands and the last review. */
 export function SpecPullRequest({
   factory,
+  deploying,
   item,
   openLink,
 }: {
   factory: Factory | undefined;
+  /** Deploying's gate on the line, once read: whether a merge waits for a person. */
+  deploying?: FactoryLineGate | undefined;
   item: FactoryItem | undefined;
   openLink: SpecsApi["openWebLink"];
 }) {
   const pull = specPull(item);
   if (!item || !pull) return null;
   const stage = pullRequestStage(item);
-  const merge = mergeWords(factory);
+  const merge = mergeWords(deploying, item);
   return (
     <div className="spec-pull-request">
       <p>
@@ -123,17 +126,20 @@ export function SpecPullRequest({
  */
 export function SpecDeploy({
   factory,
+  deploying,
   item,
   openLink,
 }: {
   factory: Factory | undefined;
+  /** Deploying's gate on the line, once read: whether a merge waits for a person. */
+  deploying?: FactoryLineGate | undefined;
   item: FactoryItem | undefined;
   openLink: SpecsApi["openWebLink"];
 }) {
   const pull = specPull(item);
   if (!item || !pull) return null;
   const stage = pullRequestStage(item);
-  const merge = mergeWords(factory);
+  const merge = mergeWords(deploying, item);
   return (
     <div className="spec-pull-request">
       <p>

@@ -853,7 +853,7 @@ describe("Factory repair of a staged build, end to end", () => {
       await tick();
       const waiting = await item(first.id);
       expect(waiting).toMatchObject({ stage: "merge" });
-      expect(waiting.note).toContain("Waiting for a person to merge pull request 12.");
+      expect(waiting.note).toContain("Waiting for a person: Merge moves it to Deploying.");
       // The Factory writes that note on the build's workflow without waiting for it: once it is
       // on disk, nothing else changes the first record.
       await vi.waitFor(

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   FACTORY_DEFAULT_SETTINGS,
+  FACTORY_LINE_DEFAULTS,
   type Factory,
   type FactoryItem,
   type SpecTask,
@@ -151,11 +152,14 @@ describe("pull request words", () => {
     expect(pullRequestStage(item({ stage: "deploy" }))).toBe("Checking the merge");
   });
 
-  it("says who merges, from the Factory's settings", () => {
+  it("says who merges, from Deploying's gate on the line", () => {
+    const deploying = FACTORY_LINE_DEFAULTS["factory-deploying"];
     expect(mergeWords(undefined)).toBeUndefined();
-    expect(mergeWords(factory())).toBe("Merge on GitHub");
-    expect(mergeWords(factory({ settings: { ...factory().settings, autoMerge: true } }))).toBe(
-      "Merges automatically",
+    expect(mergeWords(deploying)).toBe("Merges when you press Merge");
+    expect(mergeWords({ ...deploying, control: "system" })).toBe("Merges automatically");
+    // A spec the gate holds waits for play, even before the gates are read.
+    expect(mergeWords(undefined, item({ heldFor: "factory-deploying" }))).toBe(
+      "Waiting for you to press Merge",
     );
   });
 });
@@ -295,6 +299,7 @@ describe("spec page parts", () => {
     const open = renderToStaticMarkup(
       <SpecPullRequest
         factory={factory()}
+        deploying={FACTORY_LINE_DEFAULTS["factory-deploying"]}
         item={item({
           pull: 4,
           repository: "acme/app",
@@ -316,7 +321,7 @@ describe("spec page parts", () => {
     expect(open).toContain("Review 2 of 4");
     expect(open).toContain("Waiting to merge");
     expect(open).toContain("Approved ccccccc");
-    expect(open).toContain("Merge on GitHub");
+    expect(open).toContain("Merges when you press Merge");
     expect(open).toContain("Add a test for empty reports.");
     const merged = renderToStaticMarkup(
       <SpecPullRequest
@@ -327,7 +332,7 @@ describe("spec page parts", () => {
     );
     expect(merged).toContain("Merged ddddddd");
     expect(merged).toContain('aria-label="Merged pull request"');
-    expect(merged).not.toContain("Merge on GitHub");
+    expect(merged).not.toContain("Merges when you press Merge");
     const closed = renderToStaticMarkup(
       <SpecPullRequest
         factory={factory()}
@@ -351,6 +356,7 @@ describe("spec page parts", () => {
     const waiting = renderToStaticMarkup(
       <SpecDeploy
         factory={factory()}
+        deploying={FACTORY_LINE_DEFAULTS["factory-deploying"]}
         item={item({ pull: 4, repository: "acme/app", stage: "merge", approvedCommit: sha("c") })}
         openLink={noLink}
       />,
@@ -360,7 +366,7 @@ describe("spec page parts", () => {
     expect(waiting).toContain("in acme/app");
     expect(waiting).toContain("Approved ccccccc");
     expect(waiting).toContain("Waiting to merge");
-    expect(waiting).toContain("Merge on GitHub");
+    expect(waiting).toContain("Merges when you press Merge");
     const merged = renderToStaticMarkup(
       <SpecDeploy
         factory={factory()}
@@ -369,7 +375,7 @@ describe("spec page parts", () => {
       />,
     );
     expect(merged).toContain("Merged ddddddd");
-    expect(merged).not.toContain("Merge on GitHub");
+    expect(merged).not.toContain("Merges when you press Merge");
     expect(merged).not.toContain("Checking the merge");
     expect(merged).toContain('data-state="merged"');
   });

@@ -21,6 +21,10 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
     "ALTER TABLE code60_factory ADD COLUMN settings TEXT;" +
       "ALTER TABLE code60_factory ADD COLUMN last_started_at TEXT;" +
       "ALTER TABLE code60_factory_items ADD COLUMN build TEXT",
+    // The line's gates, one row for every project (SEC-2.3.10).
+    "CREATE TABLE IF NOT EXISTS code60_factory_line (" +
+      "id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, revision INTEGER NOT NULL, " +
+      "pulled_at TEXT, updated_at TEXT NOT NULL)",
   ],
 };
 
@@ -98,6 +102,9 @@ type Build = Pick<
   | "stoppedAt"
   | "asked"
   | "extraReviews"
+  | "heldFor"
+  | "releasedFor"
+  | "passed"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -153,7 +160,13 @@ const buildOf = ({
   stoppedAt,
   asked,
   extraReviews,
+  heldFor,
+  releasedFor,
+  passed,
 }: FactoryItem): Build => ({
+  ...(passed ? { passed } : {}),
+  ...(heldFor ? { heldFor } : {}),
+  ...(releasedFor ? { releasedFor } : {}),
   ...(provider ? { provider } : {}),
   ...(builtWith ? { builtWith } : {}),
   ...(asked ? { asked } : {}),

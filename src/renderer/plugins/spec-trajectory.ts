@@ -1,13 +1,17 @@
 import {
   canApproveSpec,
   type Factory,
+  type FactoryHeldStage,
   type FactoryItem,
+  type FactoryLinePlace,
+  factoryLinePlace,
+  lineStepToWrite,
   type ProjectTask,
   SPEC_STEP_LABELS,
-  SPEC_STEPS,
   type SpecStep,
   type SpecSteps,
 } from "../../bridge/index.js";
+import type { LineGates } from "./factory/factory-line-gates.js";
 import { type FactoryNextPull, factoryNextPull } from "./factory/factory-model.js";
 
 type Status = ProjectTask["status"];
@@ -58,65 +62,22 @@ export const TRAJECTORY_ABOUT: Readonly<Record<TrajectoryStage, string>> = {
   done: "The work is merged and its checks passed.",
 };
 
-/** Where a spec is on its trajectory. */
-export interface TrajectoryPlace {
-  stage: TrajectoryStage;
-  /** The spec needs attention: its work stopped in this stage and waits for a person. */
-  stalled: boolean;
-  /** A person started the spec's workflow by hand instead of the Factory. */
-  byHand: boolean;
-}
-
-const STOPPED_STAGE = {
-  build: "factory-building",
-  review: "factory-review",
-  repair: "factory-review",
-  merge: "factory-deploying",
-  deploy: "factory-deploying",
-} as const satisfies Record<NonNullable<FactoryItem["stoppedAt"]>, TrajectoryStage>;
+/** Where a spec is on its trajectory: its stage, and whether it stalled or runs by hand. */
+export type TrajectoryPlace = FactoryLinePlace;
 
 /** The first step that is not written or is out of date; none once all four stand. */
-const stepToWrite = (steps: SpecSteps): SpecStep | undefined =>
-  SPEC_STEPS.find((step) => steps[step].status === "empty" || steps[step].outdated === true);
+const stepToWrite = lineStepToWrite;
 
 /**
- * The stage a spec is in, from its steps, its task's status and its Factory item. While a draft it
- * is on the first step still to write, or on Plan once all four are written and it waits for
- * approval. A spec that needs attention stays on the stage where its work stopped, marked stalled:
- * where the Factory recorded, else where its pull request shows it got to. A run by hand sits on
- * Building. Steps not read yet place a draft on Intent.
+ * The stage a spec is in, from its steps, its task's status and its Factory item, as the backend
+ * counts it for the line's gates: a draft on the first step still to write, or on Plan once all
+ * four are written and it waits for approval; a spec that needs attention where it stopped.
  */
-export function trajectoryPlace(
+export const trajectoryPlace = (
   steps: SpecSteps | undefined,
   status: Status | undefined,
   item?: FactoryItem | undefined,
-): TrajectoryPlace {
-  const at = (stage: TrajectoryStage, flags: Partial<TrajectoryPlace> = {}): TrajectoryPlace => ({
-    stage,
-    stalled: false,
-    byHand: false,
-    ...flags,
-  });
-  switch (status) {
-    case undefined:
-    case "spec":
-      return at(steps ? (stepToWrite(steps) ?? "plan") : "intent");
-    case "running":
-      return at("factory-building", { byHand: true });
-    case "factory-attention": {
-      const stopped = item?.stoppedAt
-        ? STOPPED_STAGE[item.stoppedAt]
-        : item?.mergeCommit
-          ? "factory-deploying"
-          : item?.pull
-            ? "factory-review"
-            : "factory-building";
-      return at(stopped, { stalled: true });
-    }
-    default:
-      return at(status);
-  }
-}
+): TrajectoryPlace => factoryLinePlace(steps, status, item);
 
 /** How a stage stands for a spec at `place`: behind it, where it is, or still ahead. */
 export type StageStanding = "done" | "current" | "stalled" | "ahead";
@@ -150,7 +111,16 @@ type Advance =
   | { kind: "approve" }
   | { kind: "queue" }
   | { kind: "pull" }
-  | { kind: "continue" };
+  | { kind: "continue" }
+  /** Lets a spec that a gate holds into its stage: the Factory takes that step. */
+  | { kind: "release"; stage: FactoryHeldStage };
+
+/** What play says for a spec a gate holds before each stage. */
+export const RELEASE_LABELS: Readonly<Record<FactoryHeldStage, string>> = {
+  "factory-review": "Send to review",
+  "factory-deploying": "Merge",
+  done: "Mark done",
+};
 
 /** The play button of a spec: what it does when it can advance, and its hover text either way. */
 export interface AdvanceOffer {
@@ -179,7 +149,8 @@ export function pullBlock(
 export const nextPullOf = (
   factory: Factory | undefined,
   open: boolean,
-): FactoryNextPull | undefined => (factory ? factoryNextPull(factory, open) : undefined);
+  gates?: LineGates | undefined,
+): FactoryNextPull | undefined => (factory ? factoryNextPull(factory, open, gates) : undefined);
 
 const WAITING: Readonly<Partial<Record<TrajectoryStage, string>>> = {
   "factory-building": "The Factory is building it",
@@ -199,8 +170,12 @@ export function specAdvance(
   steps: SpecSteps | undefined,
   /** For a queued spec: why Pull now cannot start it, if anything. */
   pullBlocked?: string | undefined,
+  /** The stage whose gate holds the spec, once the Factory's work before it is done. */
+  heldFor?: FactoryHeldStage | undefined,
 ): AdvanceOffer {
   if (place.stalled) return { action: { kind: "continue" }, label: "Continue" };
+  if (heldFor)
+    return { action: { kind: "release", stage: heldFor }, label: RELEASE_LABELS[heldFor] };
   if (place.byHand) return { label: "Run by hand: follow its workflow" };
   switch (place.stage) {
     case "intent":

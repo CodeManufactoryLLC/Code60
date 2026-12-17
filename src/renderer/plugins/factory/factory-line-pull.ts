@@ -1,6 +1,7 @@
 import type { Factory } from "../../../bridge/index.js";
 import type { PluginProject } from "../projects.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
+import type { LineGates } from "./factory-line-gates.js";
 import { countdown, type FactoryNextPull, factoryNextPull, nextPullAt } from "./factory-model.js";
 
 /** One project's part of the queue: its next pull and its queued specs, first in line first. */
@@ -15,8 +16,11 @@ export function linePulls(
   groups: readonly LineGroup[],
   factories: ReadonlyMap<string, Factory>,
   projects: readonly PluginProject[],
+  /** The line's gates: Building's decides when the next pull comes. */
+  gates?: LineGates | undefined,
 ): LinePull[] {
   const queued = groups.find((group) => group.stage === "factory-queued")?.rows ?? [];
+  const building = groups.find((group) => group.stage === "factory-building")?.rows.length ?? 0;
   const pulls: LinePull[] = [];
   for (const project of projects) {
     const rows = queued
@@ -26,7 +30,7 @@ export function linePulls(
     if (rows.length === 0 || !factory) continue;
     pulls.push({
       projectId: project.id,
-      next: factoryNextPull(factory, project.active),
+      next: factoryNextPull(factory, project.active, gates, building),
       queued: rows,
     });
   }
@@ -51,6 +55,10 @@ export function queuedTimer(
     return { text, label: `Next pull in ${text}` };
   }
   if (pulls.some(({ next }) => next.kind === "busy")) return { text: "Waiting", label: "Waiting" };
+  if (pulls.some(({ next }) => next.kind === "full"))
+    return { text: "Full", label: "Building is at its backpressure limit" };
+  if (pulls.some(({ next }) => next.kind === "manual"))
+    return { text: "By hand", label: "Building's gate is a person's: pull now to start a build" };
   if (pulls.some(({ next }) => next.kind === "closed")) return { text: "Closed", label: "Closed" };
   if (pulls.some(({ next }) => next.kind === "off")) return { text: "Off", label: "Off" };
   return undefined;
@@ -65,6 +73,13 @@ export function pullBlocked(pulls: readonly LinePull[]): string | undefined {
   return "Off";
 }
 
-/** The projects that would start a build on Pull now: on, open, not busy, with a queued spec. */
+/**
+ * The projects that would start a build on Pull now: on, open, not busy, with a queued spec. A
+ * person's gate and a full Building still let a person pull.
+ */
 export const pullable = (pulls: readonly LinePull[]): LinePull[] =>
-  pulls.filter(({ next, queued }) => next.kind === "waiting" && queued.length > 0);
+  pulls.filter(
+    ({ next, queued }) =>
+      (next.kind === "waiting" || next.kind === "manual" || next.kind === "full") &&
+      queued.length > 0,
+  );

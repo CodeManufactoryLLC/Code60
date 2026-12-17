@@ -119,10 +119,12 @@ export interface FactoryStatusResult {
   factory: {
     enabled: boolean;
     baseBranch: string;
+    /** Building's gate on the line: one start every this many minutes, when the system's. */
     minutesBetweenBuilds: number;
     minutesPerBuild: number;
     buildsPerSpec: number;
     reviewsPerBuild: number;
+    /** Whether Deploying's gate on the line is the system's, so merges need no person. */
     merges: boolean;
     /** The Factory's own provider, its Build with setting; absent for Code60's default. */
     buildWith?: string;

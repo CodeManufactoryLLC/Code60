@@ -17,6 +17,7 @@ import {
   trajectoryPlace,
 } from "../spec-trajectory.js";
 import { type SpecPull, specPull } from "../specs/spec-overview-model.js";
+import type { LineGates } from "./factory-line-gates.js";
 import { type SpecProvider, specProvider } from "./factory-model.js";
 
 /** One spec on the line: its title, its project and when it last changed. */
@@ -42,6 +43,8 @@ export interface LineRow {
   pull?: SpecPull | undefined;
   /** What the card's play button does, or why it is off; absent, the card has no play button. */
   advance?: AdvanceOffer | undefined;
+  /** The stage the line shows the spec on. */
+  stage?: TrajectoryStage | undefined;
 }
 
 const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
@@ -87,6 +90,8 @@ export interface LineSources {
   specs?: ReadonlyMap<string, ProjectSpecSummary> | undefined;
   /** Each project's Factory, by project id: where a stalled spec stopped, and the next pull. */
   factories?: ReadonlyMap<string, Factory> | undefined;
+  /** The line's gates: Building's decides when the next pull comes. */
+  gates?: LineGates | undefined;
 }
 
 /**
@@ -97,7 +102,7 @@ export interface LineSources {
 export function factoryLine(
   all: AllProjectTasks,
   projects: readonly PluginProject[],
-  { specs, factories }: LineSources = {},
+  { specs, factories, gates }: LineSources = {},
 ): LineGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const byStage = new Map<TrajectoryStage, LineRow[]>();
@@ -115,7 +120,7 @@ export function factoryLine(
       const pull = specPull(item);
       const blocked =
         task.status === "factory-queued"
-          ? pullBlock(task, queued, nextPullOf(factory, project.active))
+          ? pullBlock(task, queued, nextPullOf(factory, project.active, gates))
           : undefined;
       const rows = byStage.get(place.stage) ?? [];
       rows.push({
@@ -129,7 +134,8 @@ export function factoryLine(
         ...(place.stalled ? { stalled: true } : {}),
         ...(place.byHand ? { byHand: true } : {}),
         ...(pull ? { pull } : {}),
-        advance: specAdvance(place, spec?.steps, blocked),
+        advance: specAdvance(place, spec?.steps, blocked, item?.heldFor),
+        stage: place.stage,
       });
       byStage.set(place.stage, rows);
     }
