@@ -432,29 +432,17 @@ describe("spec page parts", () => {
     );
   });
 
-  it("heads a stage with its name, how it stands for the spec and what happens in it", () => {
-    const stage = (shown: TrajectoryStage, place: TrajectoryPlace) =>
-      renderToStaticMarkup(
-        <SpecStage stage={shown} place={place} actions={<button type="button">Edit</button>}>
-          <p>content</p>
-        </SpecStage>,
-      );
-    const ahead = stage("factory-review", at("requirements"));
-    expect(ahead).toContain('<h2 id="spec-stage-factory-review">In review</h2>');
-    expect(ahead).toContain('data-standing="ahead"');
-    expect(ahead).toContain("Not reached yet: this spec is at 2 Requirements.");
-    expect(ahead).toContain("a reviewer reads it");
-    expect(ahead).toContain(">Edit<");
-    expect(ahead).toContain("<p>content</p>");
-    expect(stage("intent", at("requirements"))).toContain("Finished.");
-    expect(stage("requirements", at("requirements"))).toContain("This spec is here.");
-    expect(stage("factory-building", at("factory-building", { byHand: true }))).toContain(
-      "This spec is here, run by hand.",
+  it("heads a stage with its name and actions, then its content, with no text between", () => {
+    const html = renderToStaticMarkup(
+      <SpecStage stage="factory-review" actions={<button type="button">Edit</button>}>
+        <p>content</p>
+      </SpecStage>,
     );
-    const stalled = stage("factory-building", at("factory-building", { stalled: true }));
-    expect(stalled).toContain('data-standing="stalled"');
-    expect(stalled).toContain("Needs attention: the work stopped here.");
-    expect(stage("done", at("done"))).toContain("Finished.");
+    expect(html).toContain('<h2 id="spec-stage-factory-review">In review</h2>');
+    expect(html).toContain(">Edit<");
+    expect(html).toContain("<p>content</p>");
+    expect(html).not.toContain("data-standing");
+    expect(html).not.toContain("spec-stage-about");
   });
 
   it("lists the stages as numbered tabs down the left, marked by how they stand, over one panel", () => {

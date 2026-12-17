@@ -8,7 +8,6 @@ import {
   stageStanding,
   standingWords,
   TRAJECTORY,
-  TRAJECTORY_ABOUT,
   trajectoryLabel,
   trajectoryNumber,
   trajectoryPlace,
@@ -51,7 +50,6 @@ describe("a spec's trajectory", () => {
       "10 Done",
     ]);
     expect(trajectoryNumber("factory-review")).toBe(8);
-    expect(Object.keys(TRAJECTORY_ABOUT)).toEqual(TRAJECTORY.map((stage) => stage.id));
     expect(isTrajectoryStage("design")).toBe(true);
     expect(isTrajectoryStage("activity")).toBe(false);
   });

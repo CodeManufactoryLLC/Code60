@@ -171,13 +171,13 @@ describe("Spec view", () => {
   const offered = (html: string) =>
     [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(([, label]) => label);
 
-  it("shows one step on its tab: its heading, how it stands, what it is for and what is written", () => {
+  it("shows one step on its tab: its heading, then what is written", () => {
     const html = render(spec);
     // Intent, requirements and design are written, so the spec is at the plan and Design is behind it.
     expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
-    expect(html).toContain('data-standing="done"');
-    expect(html).toContain("Finished.");
-    expect(html).toContain("How the work will meet the requirements.");
+    expect(html).not.toContain("Finished.");
+    expect(html).not.toContain("How the work will meet the requirements.");
+    expect(html).toContain("A store in core keeps the list.");
     // Only the plan is left to write, which is the page's play button: nothing to generate here.
     expect(offered(html)).toEqual([]);
     expect(html).not.toContain(">Approve spec<");
@@ -191,16 +191,17 @@ describe("Spec view", () => {
     const fresh = render({ ...spec, steps: steps("draft", "empty") });
     expect(fresh).toContain('<h2 id="spec-stage-intent">Intent</h2>');
     expect(offered(fresh)).toEqual(["Generate full spec"]);
-    expect(fresh).toContain("Finished.");
-    // The step it is on says so; a step ahead opens too, and says where the spec is instead.
+    // A step ahead opens too. No text sits under a stage's heading.
     const here = render({ ...spec, steps: steps("draft", "empty") }, "requirements");
-    expect(here).toContain('data-standing="current"');
-    expect(here).toContain("This spec is here.");
     expect(here).not.toContain("specs-table");
     const ahead = render({ ...spec, steps: steps("draft", "empty") }, "plan");
-    expect(ahead).toContain('data-standing="ahead"');
-    expect(ahead).toContain("Not reached yet: this spec is at 2 Requirements.");
-    expect(ahead).toContain("Approving the spec here makes it Ready.");
+    expect(ahead).toContain('<h2 id="spec-stage-plan">Plan</h2>');
+    for (const gone of [
+      "This spec is here.",
+      "Not reached yet: this spec is at",
+      "Approving the spec here",
+    ])
+      expect(fresh + here + ahead).not.toContain(gone);
     // No form steps, no Back or Next, no menus.
     for (const gone of ["cds--progress", ">Back<", ">Next<", ">Generate<", "More actions"])
       expect(html + fresh + here + ahead).not.toContain(gone);
@@ -243,7 +244,6 @@ describe("Spec view", () => {
     const written = render(whole);
     // The plan is where the spec waits for approval; nothing is left to generate.
     expect(written).toContain('<h2 id="spec-stage-plan">Plan</h2>');
-    expect(written).toContain("This spec is here.");
     expect(written).not.toContain("Approve spec");
     expect(written).not.toContain("Generate");
     const html = render({
@@ -256,7 +256,6 @@ describe("Spec view", () => {
     });
     // The spec is back on the outdated design, which says so; play writes it again.
     expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
-    expect(html).toContain("This spec is here.");
     expect(html).toContain('role="status"');
     expect(html).toContain("An earlier step changed since the design was written.");
     expect(offered(html)).toEqual([]);

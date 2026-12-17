@@ -1493,21 +1493,7 @@
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
 
-  // How a stage stands for this spec, then what happens in it.
-  .spec-stage-standing {
-    @include type.type-style('label-01');
-    margin: 0;
-    color: var(--cds-text-secondary);
-
-    &[data-standing='current'] {
-      color: var(--cds-text-primary);
-    }
-
-    &[data-standing='stalled'] {
-      color: var(--cds-text-error);
-    }
-  }
-
+  // The Activity tab's empty state.
   .spec-stage-about {
     margin: 0;
     max-inline-size: 60ch;

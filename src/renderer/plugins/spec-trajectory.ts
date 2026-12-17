@@ -45,23 +45,6 @@ export const trajectoryName = (stage: TrajectoryStage): string =>
 export const trajectoryLabel = (stage: TrajectoryStage): string =>
   `${trajectoryNumber(stage)} ${trajectoryName(stage)}`;
 
-/** What happens to a spec in each stage, in a sentence or two. */
-export const TRAJECTORY_ABOUT: Readonly<Record<TrajectoryStage, string>> = {
-  intent: "What the spec is for and why, in plain words.",
-  requirements: "What must be true when the work is done, each requirement with an id.",
-  design: "How the work will meet the requirements.",
-  plan: "The tasks that build the spec, by stage and lane. Approving the spec here makes it Ready.",
-  ready: "The spec is approved. It waits for you to add it to the Factory queue.",
-  "factory-queued":
-    "The spec waits its turn. The Factory builds the first queued spec of a project on its schedule; Pull now starts it sooner.",
-  "factory-building": "A workflow builds the spec on a branch of its own and pushes it.",
-  "factory-review":
-    "The Factory opens a pull request, a reviewer reads it and repairs follow its findings.",
-  "factory-deploying":
-    "The approved pull request merges and the Factory follows the checks of the merge commit.",
-  done: "The work is merged and its checks passed.",
-};
-
 /** Where a spec is on its trajectory: its stage, and whether it stalled or runs by hand. */
 export type TrajectoryPlace = FactoryLinePlace;
 
@@ -91,7 +74,7 @@ export function stageStanding(stage: TrajectoryStage, place: TrajectoryPlace): S
   return stage === "done" ? "done" : "current";
 }
 
-/** A stage's standing in a few words, for its tab's title and its panel's first line. */
+/** A stage's standing in a few words, for its tab's screen reader text. */
 export function standingWords(stage: TrajectoryStage, place: TrajectoryPlace): string {
   switch (stageStanding(stage, place)) {
     case "done":
