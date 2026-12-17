@@ -1117,8 +1117,8 @@
       "summary": "Recurring checklist that keeps Code60 current with protocols, vendor harness pins, runtimes, external services, CI and security hygiene.",
       "updated": "2026-12-12",
       "path": "knowledge/operations/runbooks/project-upkeep.md",
-      "lines": 119,
-      "bytes": 8770,
+      "lines": 118,
+      "bytes": 8628,
       "code_refs": [
         "src/contracts/compatibility.ts",
         "src/application/provider-artifacts.ts",
@@ -1635,11 +1635,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs are in KB-REF-021 and Factory in KB-REF-024.",
+      "summary": "Generated capability specs for the Projects plugin. Specs are in KB-REF-021 and Factory in KB-REF-024.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 66,
-      "bytes": 6566,
+      "lines": 37,
+      "bytes": 3577,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1647,7 +1647,6 @@
       "tags": [
         "capabilities",
         "plugins",
-        "settings",
         "reference"
       ]
     },
@@ -1661,7 +1660,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs.md",
       "lines": 38,
-      "bytes": 8345,
+      "bytes": 8357,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

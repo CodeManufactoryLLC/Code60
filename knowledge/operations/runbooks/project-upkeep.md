@@ -70,7 +70,6 @@ For each provider, compare the pin with the latest release and read its changelo
 
 - [ ] `@playwright/mcp` and `@upstash/context7-mcp` (`BUNDLED_MCP_PACKAGES`, repeated in `mcp.default.json`): `npm run upkeep:bump -- playwright` or `context7`.
 - [ ] Contributor tools Dependabot cannot see: gitleaks `VERSION` in `scripts/scan-secrets.mjs`, TLA+ tools in `scripts/tla.mjs`, the Structurizr image in `scripts/c4.mjs`. Change version and hash or digest together.
-- [ ] OpenSpec: `OPENSPEC_TESTED_VERSION` (`npm run upkeep:bump -- openspec`); check a new major against the JSON the plugin reads.
 - [ ] Hugging Face revisions in `scripts/prepare-models.mjs` still download (`npm run prepare:models`).
 - [ ] OpenRouter still serves the default Code60 Agent model in `src/commuter/agent.ts`. A model change stales prompt evals ([prompt-evals.md](../prompt-evals.md)).
 
@@ -91,7 +90,7 @@ For each provider, compare the pin with the latest release and read its changelo
 
 ### 3.6 Security outside the lockfile
 
-- [ ] `npm audit` and Dependabot never see what Code60 installs at run time: ACP adapters, provider CLIs, `@playwright/mcp`, Context7, OpenSpec. Check the GitHub Advisory Database and vendor security pages for the pinned releases.
+- [ ] `npm audit` and Dependabot never see what Code60 installs at run time: ACP adapters, provider CLIs, `@playwright/mcp`, Context7. Check the GitHub Advisory Database and vendor security pages for the pinned releases.
 
 ## 4. Quarterly
 

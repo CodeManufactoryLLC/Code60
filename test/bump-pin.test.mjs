@@ -144,9 +144,6 @@ describe("pin bump", () => {
       expect(after[file]).toContain(`node:${NEXT_NODE}-bookworm-slim@${AMD64}`);
 
     expect(after["mcp.default.json"]).toContain(`@playwright/mcp@${NEXT}`);
-    expect(after["src/contracts/compatibility.ts"]).toContain(
-      `OPENSPEC_TESTED_VERSION = "${NEXT}"`,
-    );
     expect(after["src/application/codex-provider.ts"]).toContain(
       `MANAGED_CODEX_VERSION = "${NEXT}"`,
     );

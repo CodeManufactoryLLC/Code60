@@ -104,15 +104,6 @@ These are configured in [`mcp.default.json`](mcp.default.json).
 | `@upstash/context7-mcp` | `4.5.1` | 2 |
 | Any MCP server you add | Not pinned | 3 |
 
-## Plugin tools
-
-Commands that first-party plugins run from your own installation. Code60 never installs them; it finds them on your `PATH`.
-
-| Tool | Tested release | Used by | Tier | Evidence |
-|---|---|---|---|---|
-| [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec`, npm package `@fission-ai/openspec`) | `1.14.2` | OpenSpec plugin: validate, archive and new change. Browsing reads the files and needs no command. | 2 | [`cli.test.ts`](src/application/plugins/openspec/cli.test.ts) runs a fake `openspec` that prints the JSON 1.14.2 prints; the real 1.14.2 was checked by hand. |
-| Other `openspec` releases | Not tested | Same | 3 | A release with a different major version shows a note on the OpenSpec page. |
-
 ## Version policy
 
 - **Providers and adapters:** Code60 supports the exact pinned release, not a range. Updating a pin is a code change that goes through CI like any other.

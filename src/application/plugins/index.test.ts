@@ -334,26 +334,18 @@ describe("HostPlugins", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
-  it("refuses calls to a switched-off plugin and keeps the switch for when it is switched on", async () => {
+  it("ignores a saved switch for the removed OpenSpec plugin and keeps it saved", async () => {
     const { plugins, switches } = host({}, memorySwitches({ openspec: false }));
-    await expect(plugins.invoke("openspec", "cli", {})).rejects.toThrow(
-      "OpenSpec is turned off. Turn it on in Settings → Plugins.",
-    );
-    expect(plugins.states()).toEqual({
-      tasks: true,
-      openspec: false,
-      specs: true,
-      factory: true,
-    });
-    await plugins.setEnabled({ plugin: "openspec", enabled: true });
-    expect(switches.current).toEqual({ openspec: true });
-    expect(plugins.states().openspec).toBe(true);
+    expect(plugins.states()).toEqual({ tasks: true, specs: true, factory: true });
+    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
+    expect(switches.current).toEqual({ openspec: false });
+    expect(switches.write).not.toHaveBeenCalled();
   });
 
   it("keeps Projects, Specs and Factory on whatever was saved, and refuses to turn them off", async () => {
     const saved = { tasks: false, specs: false, factory: false };
     const { plugins, switches } = host({}, memorySwitches(saved));
-    expect(plugins.states()).toEqual({ tasks: true, openspec: true, specs: true, factory: true });
+    expect(plugins.states()).toEqual({ tasks: true, specs: true, factory: true });
     expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
     await expect(plugins.setEnabled({ plugin: "factory", enabled: false })).rejects.toThrow(
       "Could not turn off Factory. It is part of Code60.",
@@ -364,29 +356,12 @@ describe("HostPlugins", () => {
     expect(switches.write).not.toHaveBeenCalled();
   });
 
-  it("serializes switch writes and keeps the last choice when a write fails", async () => {
-    const switches = memorySwitches();
-    const { plugins } = host({}, switches);
-    switches.write.mockRejectedValueOnce(new Error("disk is full"));
-    const failed = plugins.setEnabled({ plugin: "openspec", enabled: false });
-    const saved = plugins.setEnabled({ plugin: "openspec", enabled: false });
-    await expect(failed).rejects.toThrow("disk is full");
-    await saved;
-    expect(plugins.states()).toEqual({
-      tasks: true,
-      openspec: false,
-      specs: true,
-      factory: true,
-    });
-    expect(switches.write).toHaveBeenCalledTimes(2);
-  });
-
   it("falls back to defaults when saved switches cannot be read", async () => {
     const switches = memorySwitches();
     switches.read.mockRejectedValueOnce(new Error("unreadable"));
     const { plugins } = host({}, switches);
     expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    expect(plugins.states()).toEqual({ factory: true, tasks: true, openspec: true, specs: true });
+    expect(plugins.states()).toEqual({ factory: true, tasks: true, specs: true });
   });
 });
 

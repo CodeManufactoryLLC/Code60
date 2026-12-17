@@ -53,6 +53,7 @@ describe("navigation registry", () => {
               "rag",
               "episodic-memory",
               "decision-model",
+              "openspec",
               ...retired,
             ].includes(page.id),
         )
@@ -141,24 +142,12 @@ describe("navigation registry", () => {
 });
 
 describe("switched-off plugins", () => {
-  it("hides a switched-off plugin's page from navigation and Commands until it is switched on", () => {
-    const ids = () => pageCommands("chat", "/db", () => {}).map(({ id }) => id);
+  it("never hides Projects, Specs or Factory, whatever a snapshot says", () => {
     try {
-      showPlugins({ openspec: false });
-      expect(pageHidden("openspec")).toBe(true);
-      expect(pageAvailable("openspec", "/db")).toBe(false);
-      expect(ids()).not.toContain("page.openspec");
-      showPlugins({ openspec: true });
-      expect(pageAvailable("openspec", "/db")).toBe(true);
-      expect(ids()).toContain("page.openspec");
       // Projects, Specs and Factory are part of the core: a stale "off" never hides them.
       showPlugins({ tasks: false, specs: false, factory: false });
       for (const id of ["projects", "specs", "factory"] as const)
         expect(pageHidden(id)).toBe(false);
-      showPlugins({ openspec: false });
-      // A snapshot without switches (an older backend) shows every plugin again.
-      showPlugins(undefined);
-      expect(pageHidden("openspec")).toBe(false);
     } finally {
       showPlugins(undefined);
     }

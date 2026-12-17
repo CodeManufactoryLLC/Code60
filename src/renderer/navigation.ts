@@ -36,6 +36,7 @@ export type PageId = (typeof pages)[number]["id"];
  * Retrieval Tests were removed, so their id opens Search, which searches the same saved
  * conversations.
  * The Decision Model was removed, so its id opens Settings, where it was listed.
+ * The OpenSpec plugin was removed, so its id opens Specs, Code60's own spec pages.
  */
 const retiredPages = {
   files: "chat",
@@ -52,6 +53,7 @@ const retiredPages = {
   "episodic-memory": "memories",
   rag: "search",
   "decision-model": "settings",
+  openspec: "specs",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);

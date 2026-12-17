@@ -90,7 +90,6 @@ export async function readPins(root = ROOT) {
     codex: codex.MANAGED_CODEX_VERSION,
     adapters: compatibility.ACP_ADAPTER_PINS,
     bundledMcp: Object.values(compatibility.BUNDLED_MCP_PACKAGES).map(splitPackage),
-    openspec: compatibility.OPENSPEC_TESTED_VERSION,
     mcpProtocol: compatibility.MCP_PROTOCOL_VERSION,
     acpProtocols: compatibility.ACP_PROTOCOL_VERSIONS,
     githubApiVersion: compatibility.GITHUB_REST_API_VERSION,
@@ -173,7 +172,6 @@ export function releaseChecks(context, pins) {
     checks.push(npmRelease(context, "ACP adapters", pin.package, pin.package, pin.version));
   for (const pin of pins.bundledMcp)
     checks.push(npmRelease(context, "Bundled MCP servers", pin.name, pin.name, pin.version));
-  checks.push(npmRelease(context, "Tools", "OpenSpec", "@fission-ai/openspec", pins.openspec));
   checks.push(githubRelease(context, "gitleaks", "gitleaks/gitleaks", pins.gitleaks));
   checks.push(githubRelease(context, "TLA+ tools", "tlaplus/tlaplus", pins.tla));
   checks.push(structurizrCheck(context, pins.structurizr));
@@ -315,7 +313,7 @@ export function runtimePackages(pins) {
   packages.push({ name: "@openai/codex", version: pins.codex });
   for (const pin of Object.values(pins.adapters))
     packages.push({ name: pin.package, version: pin.version });
-  packages.push(...pins.bundledMcp, { name: "@fission-ai/openspec", version: pins.openspec });
+  packages.push(...pins.bundledMcp);
   return packages;
 }
 

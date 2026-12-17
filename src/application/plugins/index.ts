@@ -19,7 +19,6 @@ import { type FactoryAttention, HostFactory } from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
-import { HostOpenSpec } from "./openspec/host.js";
 import { PAIRING_MIGRATIONS, TaskSpecPairs } from "./pairs.js";
 import type { PluginHostPorts } from "./ports.js";
 import { HostSpecs, type SpecToolScope } from "./specs/host.js";
@@ -67,19 +66,6 @@ function tasksHandlers(host: HostProjectTasks): Handlers<"tasks"> {
     move: (input) => host.move(input),
     reorder: (input) => host.reorder(input),
     delete: (input) => host.delete(input),
-  };
-}
-
-function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
-  const host = new HostOpenSpec(ports);
-  return {
-    overview: (input) => host.overview(input),
-    change: (input) => host.change(input),
-    spec: (input) => host.spec(input),
-    cli: () => host.cli(),
-    validate: (input) => host.validate(input),
-    archive: (input) => host.archive(input),
-    create: (input) => host.create(input),
   };
 }
 
@@ -220,7 +206,6 @@ export class HostPlugins {
     });
     this.#handlers = {
       tasks: tasksHandlers(this.#tasks),
-      openspec: openSpecHandlers(scoped("openspec")),
       specs: specsHandlers(this.#specs),
       factory: factoryHandlers(factory),
     };

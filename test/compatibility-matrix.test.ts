@@ -14,7 +14,6 @@ import {
   GITHUB_REST_API_VERSION,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
-  OPENSPEC_TESTED_VERSION,
 } from "../src/contracts/index.js";
 import { nodeRange } from "../src/platform/payload-descriptor.mjs";
 
@@ -156,10 +155,6 @@ describe("COMPATIBILITY.md", () => {
     const stated = [...MATRIX.matchAll(/Electron `([^`]+)`/g)].map((match) => match[1]);
     expect(stated.length).toBeGreaterThan(0);
     for (const version of stated) expect(version).toBe(electron);
-  });
-
-  it("states the tested release of each plugin tool", () => {
-    expect(row("`@fission-ai/openspec`")).toContain(code(OPENSPEC_TESTED_VERSION));
   });
 
   it("names evidence for every Tier 1 and Tier 2 row (CON-7.1.4)", () => {
