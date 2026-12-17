@@ -319,21 +319,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   ),
   ...PLUGINS.map((plugin) => plugin.capability),
   feature(
-    "plugins",
-    "Plugins",
-    "Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Projects, Specs and Factory are the core of Code60 and are always on.",
-    "Settings → Plugins → the switch beside each optional plugin",
-    "none",
-    "human-only",
-    `Lists every optional plugin that ships with this version of Code60 (${SWITCHABLE_PLUGINS.map((plugin) => plugin.label).join(", ")}); Code60 does not install plugins from anywhere else. ${PLUGINS.filter(
-      (plugin) => !plugin.switchable,
-    )
-      .map((plugin) => plugin.label)
-      .join(
-        ", ",
-      )} are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, the System and Settings lists and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.`,
-  ),
-  feature(
     "workers",
     "Workers",
     "Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.",
@@ -731,7 +716,7 @@ export const PAGE_CAPABILITIES = {
   github: "github",
   chat: "projects",
   projects: "project-tasks",
-  openspec: "openspec",
+  openspec: "specs",
   specs: "specs",
   factory: "factory",
   tables: "data",
@@ -779,7 +764,6 @@ export const SETTINGS_CAPABILITIES = {
   text: "settings",
   "polling-settings": "settings",
   notifications: "alerts",
-  plugins: "plugins",
   rules: "global-rules",
   updates: "updates",
   about: "settings",
@@ -1007,9 +991,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs are in KB-REF-021 and Factory in KB-REF-024.",
-    tags: ["capabilities", "plugins", "settings", "reference"],
-    capabilities: ["plugins", "project-tasks", "openspec"],
+      "Generated capability specs for the Projects plugin. Specs are in KB-REF-021 and Factory in KB-REF-024.",
+    tags: ["capabilities", "plugins", "reference"],
+    capabilities: ["project-tasks"],
   },
   {
     id: "specs",

@@ -197,15 +197,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "Stored legacy adapter commands are migrated to the pinned command.",
   },
   {
-    id: "openspec",
-    label: "OpenSpec CLI",
-    kind: "external",
-    scheme: "pinned",
-    public: false,
-    sources: [source("src/contracts/compatibility.ts", "OPENSPEC_TESTED_VERSION")],
-    mismatch: "The OpenSpec plugin reports the tested release beside the installed one.",
-  },
-  {
     id: "managed-codex",
     label: "Managed Codex release",
     kind: "external",

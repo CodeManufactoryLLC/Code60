@@ -20,8 +20,8 @@ type PrimaryItem = (typeof primaryItems)[number];
 
 /**
  * The destinations a hub page lists instead of the sidebar, each alphanumeric by visible label
- * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Memory, Specs and
- * OpenSpec; Settings gathers its own sections with the connections (GitHub, MCP Servers,
+ * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Memory and
+ * Specs; Settings gathers its own sections with the connections (GitHub, MCP Servers,
  * Providers), Commands, System Prompts, and the contributor and experimental pages.
  */
 export const hubPages = {
@@ -32,7 +32,6 @@ export const hubPages = {
     "health-check",
     "heartbeat",
     "memory",
-    "openspec",
     "system-manager",
     "specs",
     "usage",
@@ -49,7 +48,6 @@ export const hubPages = {
     "mcp-servers",
     "mission-control",
     "notifications",
-    "plugins",
     "providers",
     "web-server",
     "rules",

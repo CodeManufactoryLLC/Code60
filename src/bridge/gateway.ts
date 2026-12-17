@@ -54,11 +54,6 @@ export const confirmationPresentation = {
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
   "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
   "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },
-  "archive-openspec-change": {
-    title: "Archive OpenSpec change?",
-    action: "Archive change",
-    danger: false,
-  },
   "reset-prompt": { title: "Reset prompt template?", action: "Reset template", danger: true },
   "discard-worktree": { title: "Discard this worktree?", action: "Discard worktree", danger: true },
   "enable-retention": {

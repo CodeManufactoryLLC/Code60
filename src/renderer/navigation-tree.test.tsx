@@ -106,7 +106,6 @@ describe("navigation tree", () => {
       "Health Check",
       "Maintenance",
       "Memory",
-      "OpenSpec",
       "Services",
       "Specs",
       "Usage",
@@ -114,22 +113,13 @@ describe("navigation tree", () => {
     expect(hubChildren("system", "/db").map(({ label }) => label)).toEqual(labels);
     expect(hubChildren("system", "/db").every(({ available }) => available)).toBe(true);
     const offline = hubChildren("system", null);
-    expect(offline.filter(({ available }) => !available).map(({ id }) => id)).toEqual([
-      "openspec",
-      "specs",
-    ]);
+    expect(offline.filter(({ available }) => !available).map(({ id }) => id)).toEqual(["specs"]);
     expect(offline.find(({ id }) => id === "specs")?.reason).toBe("Connect to a database first");
     expect(offline.find(({ id }) => id === "memory")?.target).toEqual({
       kind: "settings",
       id: "memory",
     });
     expect(offline.find(({ id }) => id === "usage")?.target).toEqual({ kind: "page", id: "usage" });
-    try {
-      showPlugins({ openspec: false });
-      expect(hubChildren("system", "/db").map(({ id }) => id)).not.toContain("openspec");
-    } finally {
-      showPlugins(undefined);
-    }
   });
   it("selects the row of the hub that lists a page, its parent, or the page itself", () => {
     expect(sidebarRowOf("system")).toBe("system");
