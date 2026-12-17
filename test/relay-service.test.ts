@@ -33,6 +33,15 @@ import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 let root: string;
 let agents: FakeAgents;
 let relay: RelayService;
+
+/**
+ * Waits for Relay's turn to end. Burn-in runs this file 20 times on a busy runner, where a turn
+ * can take over a second.
+ */
+const relayIdle = () =>
+  vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+    timeout: UNIT_CONDITION_WAIT_MS,
+  });
 let services: RelayService[];
 function required<T>(value: T | null | undefined): T {
   if (value == null) throw new Error("Missing test fixture value");
@@ -119,10 +128,10 @@ it("does not advertise a disconnected member from a frozen human task", async ()
       codex: required(DEFAULT_CONFIG.agents.codex),
     },
   });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Observe providers" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect((await tool("code60_get_context")).providers).toEqual(["claude", "codex"]);
   await relay.sync("claude", {
     ...DEFAULT_CONFIG,
@@ -177,10 +186,10 @@ it("gates browser controls to active requests, isolates modes and resets them on
   );
   expect(await tool("code60_browser", { action: "status" })).toMatchObject({ mode: "visible" });
   await relay.action({ type: "cancel", id });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await expect(tool("code60_browser", { action: "status" })).rejects.toThrow("active chat request");
   await relay.action({ type: "restart", id });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({
     type: "send",
     id: required(relay.snapshot().run).id,
@@ -200,9 +209,9 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Surviving prefix" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({ type: "send", id, text: "Discarded request marker" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const checkpointId = required(relay.snapshot().checkpoint).id;
   const request = { type: "undo-request" as const, id, checkpointId, replacesDraft: true };
   expect(await relay.action(request)).toBeUndefined();
@@ -212,7 +221,7 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
     checkpointId,
     text: "Discarded request marker",
   });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(confirm).toHaveBeenLastCalledWith("undo-request", expect.stringContaining("unsent"));
   expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0);
   expect(agents.sessions[1]?.prompts).toHaveLength(0);
@@ -244,13 +253,13 @@ it("keeps the reply summary of surviving turns after Undo reconnects Relay", asy
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Surviving request" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({ type: "send", id, text: "Discarded request" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await vi.waitFor(() => expect(relay.snapshot().replies?.count).toBe(2));
   const checkpointId = required(relay.snapshot().checkpoint).id;
   await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(relay.snapshot().replies).toEqual({ count: 1, lastTurn: 1 });
 });
 it("does not await a worker update queued behind the native Undo confirmation", async () => {
@@ -265,7 +274,7 @@ it("does not await a worker update queued behind the native Undo confirmation", 
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Undo this worker request" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   await tool("code60_dispatch_agent", {
     scope,
@@ -329,7 +338,7 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
     await connect();
     let id = required(relay.snapshot().run).id;
     await relay.action({ type: "send", id, text: "Earlier generation" });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     let context = await tool("code60_get_context");
     const old = await tool("code60_dispatch_agent", {
       scope: context.scope,
@@ -340,10 +349,10 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
     });
     await relay.action({ type: "stop", id });
     await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     id = required(relay.snapshot().run).id;
     await relay.action({ type: "send", id, text: "Current generation" });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     context = await tool("code60_get_context");
     const current = await tool("code60_dispatch_agent", {
       scope: context.scope,
@@ -380,7 +389,7 @@ it("keeps one memory owner for Relay across connections", async () => {
     await connect();
     await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
     await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     const sessions = attach.mock.calls.filter((call) => call[1] === "relay");
     expect(sessions).toHaveLength(2);
     // Each connection captures turns under its own key, so Undo stays within it...
@@ -396,7 +405,7 @@ it("keeps one memory owner for Relay across connections", async () => {
       id: required(relay.snapshot().run).id,
       text: "Use the target",
     });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     const context = await tool("code60_get_context");
     await tool("code60_dispatch_agent", {
       scope: context.scope,
@@ -449,7 +458,7 @@ it.each(["constructor", "__proto__", "toString"])(
   async (provider) => {
     await connect();
     await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Task" });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     const { scope } = await tool("code60_get_context");
     const launches = agents.specs.length;
     await expect(
@@ -472,7 +481,7 @@ it("keeps observer failures outside accepted prompts, worker dispatch and cleanu
   });
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const result = await tool("code60_dispatch_agent", {
     scope,
@@ -489,7 +498,7 @@ it("advances only the changed target's detail version during worker follow-ups",
   await mkdir(join(root, "other"));
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Two targets" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   for (const name of ["target", "other"])
     await tool("code60_dispatch_agent", {
@@ -549,7 +558,7 @@ it("pushes compact worker reply counters without transcript or original-prompt b
   agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const result = await tool("code60_dispatch_agent", {
     requestId: "compact-worker",
@@ -605,7 +614,7 @@ it("requires human acceptance of the latest Relay revision and enforces its exac
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Propose target work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await expect(
     tool("code60_create_plan", {
       requestId: "missing-target",
@@ -695,7 +704,7 @@ it("keeps accepted dispatch idempotent when private plan association storage fai
   agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Plan work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { plan } = await propose();
   await relay.planAction({
     type: "accept",
@@ -735,7 +744,7 @@ it("keeps accepted dispatch idempotent when private plan association storage fai
 it("reloads paused Relay plans without prompts or accepted task authority", async () => {
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Propose work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { request, plan } = await propose();
   await relay.planAction({
     type: "accept",
@@ -745,7 +754,7 @@ it("reloads paused Relay plans without prompts or accepted task authority", asyn
   });
   await vi.waitFor(() => expect(relay.snapshot().plans?.[0]?.state).toBe("running"));
   await relay.action({ type: "restart", id: plan.chatId });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions.at(-1)?.prompts).toEqual([]);
   expect((await tool("code60_get_context")).taskId).toBeNull();
   const saved = await relay.readPlan({ chatId: plan.chatId, planId: plan.id });
@@ -763,7 +772,7 @@ it("reloads paused Relay plans without prompts or accepted task authority", asyn
     id: required(relay.snapshot().run).id,
     text: "A new human request",
   });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await expect(tool("code60_create_plan", request)).rejects.toThrow("no live task");
   await expect(
     relay.planAction({
@@ -807,7 +816,7 @@ it("keeps one identity across restarts and injects shared bounded history exactl
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "New request" });
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
   expect(agents.sessions[0]?.prompts[0]).toContain(history.serialized);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({
     type: "send",
     id: required(relay.snapshot().run).id,
@@ -823,7 +832,10 @@ it("dispatches to explicit unopened direct targets and enforces scope and owners
     id: required(relay.snapshot().run).id,
     text: "Work in the target",
   });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  // Burn-in runs this file 20 times on a busy runner; the turn can take over a second to end.
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+    timeout: UNIT_CONDITION_WAIT_MS,
+  });
   const { scope } = await tool("code60_get_context");
   await expect(
     tool("code60_dispatch_agent", {
@@ -859,7 +871,7 @@ it("exposes retry after a failed connection without looping or sending bootstrap
   expect(agents.sessions).toHaveLength(0);
   agents.startError = undefined;
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.specs).toHaveLength(2);
   expect(agents.sessions[0]?.prompts).toEqual([]);
 });
@@ -869,7 +881,7 @@ it("keeps older tasks live and delivers results with their originating authority
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "First task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const firstContext = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope: firstContext.scope,
@@ -880,7 +892,7 @@ it("keeps older tasks live and delivers results with their originating authority
   });
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   await relay.action({ type: "send", id, text: "Second task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const secondContext = await tool("code60_get_context");
   expect(secondContext.taskId).not.toBe(worker.taskId);
   expect(secondContext.scope).not.toBe(firstContext.scope);
@@ -897,7 +909,7 @@ it("qualifies a follow-up worker turn with the human task that sent it", async (
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "First task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const first = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope: first.scope,
@@ -909,9 +921,9 @@ it("qualifies a follow-up worker turn with the human task that sent it", async (
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   agents.sessions[1]?.endTurn("end_turn");
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({ type: "send", id, text: "Second task with follow-up work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const second = await tool("code60_get_context");
   expect(second.taskId).not.toBe(first.taskId);
   const followup = await tool("code60_send_agent", {
@@ -929,7 +941,7 @@ it("qualifies a follow-up worker turn with the human task that sent it", async (
 it("does not pause automation when a scheduled result delivery finds an already drained inbox", async () => {
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   await tool("code60_dispatch_agent", {
     scope,
@@ -939,7 +951,7 @@ it("does not pause automation when a scheduled result delivery finds an already 
     prompt: "Finish one turn",
   });
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await new Promise<void>((resolve) => setTimeout(resolve, 150));
   expect(relay.snapshot().updates?.pending).toBe(0);
   expect(relay.snapshot().updates?.paused).toBe(false);
@@ -949,7 +961,7 @@ it("refreshes verified providers without reconnecting and freezes each task's pr
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "First task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.sync("claude", DEFAULT_CONFIG);
   expect(agents.specs).toHaveLength(1);
   let context = await tool("code60_get_context");
@@ -964,7 +976,7 @@ it("refreshes verified providers without reconnecting and freezes each task's pr
     }),
   ).rejects.toThrow("Unavailable verified provider");
   await relay.action({ type: "send", id, text: "Use the updated provider configuration" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   context = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope: context.scope,
@@ -1005,7 +1017,7 @@ it("stops old workers before retrying a fresh idle connection", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Start a worker" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   await tool("code60_dispatch_agent", {
     scope,
@@ -1016,7 +1028,7 @@ it("stops old workers before retrying a fresh idle connection", async () => {
   });
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   await relay.action({ type: "restart", id });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions[1]?.stops.length).toBeGreaterThan(0);
   expect(agents.sessions[2]?.prompts).toEqual([]);
   expect(relay.snapshot().workers).toEqual([]);
@@ -1030,7 +1042,7 @@ it("exposes target-qualified worker snapshots and human controls without project
     id: required(relay.snapshot().run).id,
     text: "Start a worker",
   });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope,
@@ -1108,7 +1120,7 @@ it("scrolls back through the saved conversation before the live one, page by pag
   const conversationId = required(relay.snapshot().conversationId);
   const run = required(relay.snapshot().run);
   await relay.action({ type: "send", id: run.id, text: "Live request" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await flush(20);
 
   const pages = [];
@@ -1154,7 +1166,7 @@ it("saves thousands of streaming chunks without failing or cancelling the conver
   };
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Stream" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   // Run events reach Relay only once they are saved, in order, so the run can be idle before its
   // last chunks arrive. The turn's end comes after every chunk.
   await vi.waitFor(() =>
@@ -1233,7 +1245,7 @@ it("evicts only above one million serialized characters and resets the budget on
   session.update({ type: "thought", text: reconnectedText });
   await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   required(agents.sessions.at(-1)).update({ type: "thought", text: reconnectedText });
   await vi.waitFor(() =>
     expect(
@@ -1252,7 +1264,7 @@ it("checkpoints live requests when history permissions change without weakening 
   try {
     await relay.action({ type: "send", id, text: "Continue with unavailable history" });
     await vi.waitFor(() => expect(relay.snapshot().historySaving).toBe("unavailable"));
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     await relay.action({ type: "send", id, text: "Another checkpointed request" });
     await vi.waitFor(() => expect(relay.snapshot().run?.turns).toBe(2));
     expect(relay.snapshot().checkpoint).toBeDefined();
@@ -1281,13 +1293,13 @@ it.each(["write", "sync"] as const)(
     await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "First" });
     await vi.waitFor(() => expect(relay.snapshot().historySaving).toBe("unavailable"));
     expect(relay.snapshot().error).toBeNull();
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     await relay.action({
       type: "send",
       id: required(relay.snapshot().run).id,
       text: "Still chatting",
     });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     const { scope } = await tool("code60_get_context");
     await tool("code60_dispatch_agent", {
       scope,
@@ -1299,12 +1311,12 @@ it.each(["write", "sync"] as const)(
     await vi.waitFor(() => expect(agents.sessions[0]?.prompts.length).toBeGreaterThan(2));
     expect(append).toHaveBeenCalledTimes(1);
     await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     expect(relay.snapshot().historySaving).toBe("available");
     expect(relay.snapshot().history?.incomplete).toBe(true);
     expect(agents.sessions.at(-1)?.prompts).toEqual([]);
     await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Second" });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
     await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
     expect(relay.snapshot().history?.serialized).toContain("Second");
     if (stage === "sync")
@@ -1446,7 +1458,7 @@ it("labels Relay chat and worker sessions without leaking full filesystem paths"
   expect(relay.sessionLabel(id)).toBe("Relay");
   expect(relay.sessionLabel("unknown-run")).toBeUndefined();
   await relay.action({ type: "send", id, text: "Check labels" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const context = await tool("code60_get_context");
   const dispatched = await tool("code60_dispatch_agent", {
     scope: context.scope,
@@ -1503,7 +1515,7 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   expect(relay.systemBusy()).toBe(true);
   expect(await relay.systemBrief("Incident brief two")).toBe(false);
   expect(await first).toBe(true);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
     expect.stringContaining("Incident brief one"),
   ]);
@@ -1518,10 +1530,10 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   expect(relay.systemBusy()).toBe(false);
   expect(await relay.systemBrief("Incident brief held")).toBe(false);
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(relay.systemReady()).toBe(true);
   expect(await relay.systemBrief("Incident brief three")).toBe(true);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief held");
   expect(prompts).not.toContain("Incident brief two");
@@ -1530,7 +1542,7 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
   expect(relay.systemBusy()).toBe(false);
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(relay.systemReady()).toBe(true);
 });
 it("drops a brief that is no longer current when Relay comes to it", async () => {
@@ -1543,7 +1555,7 @@ it("drops a brief that is no longer current when Relay comes to it", async () =>
   await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
   current = true;
   expect(await relay.systemBrief("Gate request current", check)).toBe(true);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Gate request stale");
   expect(prompts).toContain("Gate request current");
@@ -1628,7 +1640,7 @@ it("lets an incident turn answer only the waiting build its brief names (SEC-1.3
     spec: { id: specId, projectId },
   });
   expect(await relay.systemBrief(renderIncidentBrief([brief("factory_waiting")]))).toBe(true);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const app = { project: "/work/app" };
   const answer = { ...app, workflowId, questionId, answer: "Use the spec's file." };
 
@@ -1696,15 +1708,15 @@ it("lets an incident turn answer only the waiting build its brief names (SEC-1.3
   // A brief without a factory_waiting case allows no project tool at all.
   waiting = true;
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(await relay.systemBrief(renderIncidentBrief([brief("spec_attention")]))).toBe(true);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await expect(tool("code60_factory_status", app)).rejects.toThrow(refused);
   await expect(tool("code60_answer_workflow", answer)).rejects.toThrow(refused);
 
   // A person's request is a turn of its own, which the incident rule does not touch.
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Help" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await tool("code60_answer_workflow", { ...answer, workflowId: otherWorkflow });
   await tool("code60_list_workflows", app);
   await tool("code60_factory_status", { project: "/work/other" });
@@ -1781,19 +1793,19 @@ it("shows its recorded working state on each turn and drops an undone request's 
   const id = required(relay.snapshot().run).id;
   const lastPrompt = () => agents.sessions.at(-1)?.prompts.at(-1) ?? "";
   await relay.action({ type: "send", id, text: "Plan the release" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(lastPrompt()).toContain(CHAT_STATE_EMPTY);
   await tool("code60_record_state", { goal: "Ship release 2" });
 
   await relay.action({ type: "send", id, text: "Start building" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(lastPrompt()).toContain("Goal: Ship release 2");
   await tool("code60_record_state", { phase: "building", reason: "Plan accepted" });
   await expect(tool("code60_record_state", { done: true })).rejects.toThrow("needs a reason");
 
   const checkpointId = required(relay.snapshot().checkpoint).id;
   await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Continue" });
   await vi.waitFor(() => expect(lastPrompt()).toContain("Continue"));
   expect(lastPrompt()).toContain("Goal: Ship release 2");
@@ -1805,7 +1817,7 @@ it("wakes itself with a due timer as one automatic message, once the person has 
   const id = required(relay.snapshot().run).id;
   // Relay waits for the person's first message before any automatic turn (SEC-1.3.11).
   await relay.action({ type: "send", id, text: "Watch the deploy" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
   try {
     await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 });
@@ -1864,7 +1876,7 @@ it("holds the Relay queue after Stop, drops incident briefs for queued requests,
   const id = await busyRelay();
   await relay.action({ type: "send", id, text: "HANG held" });
   await relay.action({ type: "cancel", id });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await relay.action({ type: "history", id, before: null });
   expect(relayAgent().prompts).toHaveLength(1);
   expect(relay.snapshot()).toMatchObject({ queueHeld: true, queued: [{ state: "held" }] });
@@ -1874,7 +1886,7 @@ it("holds the Relay queue after Stop, drops incident briefs for queued requests,
   // A queued request takes the next idle turn ahead of an incident brief.
   await relay.action({ type: "send", id, text: "next request" });
   relayAgent().endTurn("end_turn");
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(await relay.systemBrief("Incident brief")).toBe(false);
   await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
   expect(relayAgent().prompts[2]).toContain("next request");
@@ -1913,7 +1925,7 @@ it("queues human replies to a busy Relay worker and sends them when it is idle",
   agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const id = (
     await tool("code60_dispatch_agent", {
@@ -1971,7 +1983,7 @@ it("brings a saved Relay queue back held after a restart and never sends it by i
   expect(restarted.prompts).toEqual([]);
   // A reconnect in the same process keeps the queue held too.
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(relay.snapshot()).toMatchObject({ queueHeld: true, queued: [{ state: "held" }] });
   expect(agents.sessions.flatMap((session) => session.prompts).join("\n")).not.toContain(
     "Saved for later",
@@ -1987,7 +1999,7 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
   agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const id = (
     await tool("code60_dispatch_agent", {
@@ -2044,7 +2056,10 @@ it(
     const id = required(relay.snapshot().run).id;
     for (let index = 0; index < 1_100; index++) {
       await relay.action({ type: "send", id, text: `Message ${index}` });
-      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { interval: 1 });
+      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+        interval: 1,
+        timeout: UNIT_CONDITION_WAIT_MS,
+      });
     }
     expect(agents.sessions[0]?.prompts).toHaveLength(1_100);
     expect(relay.snapshot().error).toBeNull();
@@ -2064,7 +2079,7 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Dispatching task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const first = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope: first.scope,
@@ -2076,7 +2091,7 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   for (const text of ["Second", "Third", "Fourth"]) {
     await relay.action({ type: "send", id, text });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
   }
   const state = internals(relay);
   state.pruneTasks();
@@ -2099,7 +2114,7 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   // The live worker's task still authorizes follow-ups from a later request.
   agents.sessions[1]?.endTurn("end_turn");
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
   const later = await tool("code60_get_context");
   expect(
@@ -2115,7 +2130,7 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Start work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { scope } = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
     scope,
@@ -2130,13 +2145,13 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
   agents.sessions[1]?.endTurn("end_turn");
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
   expect(agents.sessions[0]?.prompts[1]).toContain("Worker reply");
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   // An idle worker can still take follow-ups, so nothing is released yet.
   expect(state.reported.get(runId)).toBe(1);
   const { scope: next } = await tool("code60_get_context");
   await tool("code60_stop_agent", { scope: next, runId });
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
   expect(state.replies.has(runId)).toBe(false);
   expect(state.reported.has(runId)).toBe(false);
@@ -2152,7 +2167,7 @@ it("rewinds the latest request after earlier tasks were released", async () => {
   const id = required(relay.snapshot().run).id;
   for (const text of ["Kept one", "Kept two", "Rewound request"]) {
     await relay.action({ type: "send", id, text });
-    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    await relayIdle();
   }
   const state = internals(relay);
   // Earlier tasks were released; the count still covers every task the connection began.
@@ -2166,7 +2181,7 @@ it("rewinds the latest request after earlier tasks were released", async () => {
   // Rewind reconnects with no tasks and a fresh count; it never trims tasks by the saved count.
   expect(state.tasks.size).toBe(0);
   expect(state.releasedTasks).toBe(0);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const nextId = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id: nextId, text: "After rewind" });
   await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(1));
@@ -2174,14 +2189,14 @@ it("rewinds the latest request after earlier tasks were released", async () => {
   expect(agents.sessions[1]?.prompts[0]).not.toContain("Rewound request");
   // The next checkpoint counts from the new connection, and only its own task is held.
   expect(begin.mock.calls.at(-1)?.[0].taskCount).toBe(0);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(state.tasks.size).toBe(1);
 });
 it("still refuses a message when 1,024 tasks are all referenced, and accepts it once they are released", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "First" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const state = internals(relay);
   const entry = required([...state.tasks.values()][0]);
   // Running tool calls refer to every one of these tasks, so none may be released.
@@ -2195,7 +2210,7 @@ it("still refuses a message when 1,024 tasks are all referenced, and accepts it 
   expect(state.tasks.size).toBe(1_024);
   state.toolHolds.clear();
   await relay.action({ type: "send", id, text: "Accepted" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions[0]?.prompts.at(-1)).toContain("Accepted");
   expect(state.tasks.size).toBeLessThan(1_024);
 });
@@ -2204,7 +2219,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Plan work" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const { plan } = await propose();
   await relay.planAction({
     type: "accept",
@@ -2213,7 +2228,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
     revision: plan.revision,
   });
   await vi.waitFor(() => expect(relay.snapshot().plans?.[0]?.state).toBe("running"));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const planTaskId = required(plan.tasks[0]).id;
   const { scope } = await tool("code60_get_context");
   const worker = await tool("code60_dispatch_agent", {
@@ -2232,7 +2247,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
   await tool("code60_stop_agent", { scope, runId });
   await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   // Release case: the assignment goes although the worker is still listed for this connection.
   expect(state.plans.assignments.has(runId)).toBe(false);
   expect(state.workerReplies.has(runId)).toBe(false);
@@ -2244,7 +2259,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
   );
   // The retired worker no longer holds its task, but its open plan still does.
   await relay.action({ type: "send", id, text: "Later request" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   state.pruneTasks();
   expect(state.tasks.has(String(worker.taskId))).toBe(true);
 });
@@ -2264,7 +2279,10 @@ it(
     let peak = 0;
     for (let index = 0; index < WORKER_MESSAGES; index++) {
       await relay.action({ type: "send", id, text: `Message ${index}` });
-      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { interval: 1 });
+      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+        interval: 1,
+        timeout: UNIT_CONDITION_WAIT_MS,
+      });
       const { scope } = await tool("code60_get_context");
       const { runId } = await tool("code60_dispatch_agent", {
         scope,
@@ -2283,7 +2301,10 @@ it(
         { interval: 1 },
       );
       await tool("code60_stop_agent", { scope: (await tool("code60_get_context")).scope, runId });
-      await vi.waitFor(() => expect(state.retiring.size).toBe(0), { interval: 1 });
+      await vi.waitFor(() => expect(state.retiring.size).toBe(0), {
+        interval: 1,
+        timeout: UNIT_CONDITION_WAIT_MS,
+      });
       peak = Math.max(peak, state.tasks.size);
     }
     expect(relay.snapshot().error).toBeNull();
