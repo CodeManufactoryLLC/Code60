@@ -27,6 +27,7 @@ import {
   shownSpecTab,
   shownSpecTabs,
   specActivity,
+  specPull,
   specTabLabel,
 } from "./spec-overview-model.js";
 
@@ -116,6 +117,29 @@ describe("shownSpecTabs", () => {
   it("leaves out a pull request with no repository", () => {
     expect(pullRequestUrl(item({ pull: 3 }))).toBeUndefined();
     expect(pullRequestUrl(undefined)).toBeUndefined();
+  });
+
+  it("gives a spec's pull request its number, link and GitHub state", () => {
+    expect(specPull(undefined)).toBeUndefined();
+    expect(specPull(item({ pull: 3 }))).toBeUndefined();
+    const url = "https://github.com/acme/app/pull/3";
+    // An item the Factory has not read from GitHub yet counts as open.
+    expect(specPull(item({ pull: 3, repository: "acme/app" }))).toEqual({
+      number: 3,
+      url,
+      state: "open",
+    });
+    expect(specPull(item({ pull: 3, repository: "acme/app", pullState: "closed" }))?.state).toBe(
+      "closed",
+    );
+    expect(specPull(item({ pull: 3, repository: "acme/app", pullState: "merged" }))?.state).toBe(
+      "merged",
+    );
+    // A merge commit means merged, whatever the last read said.
+    expect(
+      specPull(item({ pull: 3, repository: "acme/app", pullState: "open", mergeCommit: sha("d") }))
+        ?.state,
+    ).toBe("merged");
   });
 });
 
@@ -290,6 +314,8 @@ describe("spec page parts", () => {
       />,
     );
     expect(open).toContain(">#4<");
+    expect(open).toContain('data-state="open"');
+    expect(open).toContain('aria-label="Open pull request"');
     expect(open).toContain("at ccccccc");
     expect(open).toContain("Branch code60/spec-1");
     expect(open).toContain("Review 2 of 4");
@@ -305,7 +331,17 @@ describe("spec page parts", () => {
       />,
     );
     expect(merged).toContain("Merged ddddddd");
+    expect(merged).toContain('aria-label="Merged pull request"');
     expect(merged).not.toContain("Merges when you press Merge");
+    const closed = renderToStaticMarkup(
+      <SpecPullRequest
+        factory={factory()}
+        item={item({ pull: 4, repository: "acme/app", pullState: "closed" })}
+        openLink={noLink}
+      />,
+    );
+    expect(closed).toContain('data-state="closed"');
+    expect(closed).toContain('aria-label="Closed pull request"');
   });
 
   it("shows the merge on Deploying and Done: the approved commit, then the merge", () => {
@@ -326,6 +362,7 @@ describe("spec page parts", () => {
       />,
     );
     expect(waiting).toContain(">#4<");
+    expect(waiting).toContain('data-state="open"');
     expect(waiting).toContain("in acme/app");
     expect(waiting).toContain("Approved ccccccc");
     expect(waiting).toContain("Waiting to merge");
@@ -340,6 +377,7 @@ describe("spec page parts", () => {
     expect(merged).toContain("Merged ddddddd");
     expect(merged).not.toContain("Merges when you press Merge");
     expect(merged).not.toContain("Checking the merge");
+    expect(merged).toContain('data-state="merged"');
   });
 
   it("says why a spec stopped on the stage where it stopped, and nothing for any other spec", () => {

@@ -1,4 +1,5 @@
 import type { Factory, FactoryItem, FactoryLineGate, ProjectTask } from "../../../bridge/index.js";
+import type { PullRequestState } from "../../kit.js";
 import {
   TRAJECTORY,
   type TrajectoryPlace,
@@ -62,6 +63,24 @@ export function nextSpecTab(
 export function pullRequestUrl(item: FactoryItem | undefined): string | undefined {
   if (!item?.pull || !item.repository) return undefined;
   return `https://github.com/${item.repository}/pull/${item.pull}`;
+}
+
+/** A spec's pull request: its number, its page on GitHub and where it stands there. */
+export interface SpecPull {
+  number: number;
+  url: string;
+  state: PullRequestState;
+}
+
+/**
+ * The pull request the Factory opened for a spec, or undefined while it has none. A merge commit
+ * means merged; an item the Factory has not read from GitHub yet counts as open.
+ */
+export function specPull(item: FactoryItem | undefined): SpecPull | undefined {
+  const url = pullRequestUrl(item);
+  if (!item?.pull || !url) return undefined;
+  const state = item.mergeCommit ? "merged" : (item.pullState ?? "open");
+  return { number: item.pull, url, state };
 }
 
 const short = (commit: string | undefined) => commit?.slice(0, 7);
