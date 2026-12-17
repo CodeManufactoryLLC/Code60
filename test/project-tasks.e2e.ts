@@ -119,12 +119,11 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
-    // One not reached yet says so, where the spec is instead, and what happens there.
+    // One not reached yet opens too.
     await stageTab("factory-building").click();
     await expect(
       specsPage(page).getByRole("heading", { name: "Building", exact: true }),
     ).toBeVisible();
-    await expect(specsPage(page)).toContainText("Not reached yet: this spec is at 2 Requirements.");
     // The arrow keys move between the tabs.
     await stageTab("factory-building").press("ArrowUp");
     await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");

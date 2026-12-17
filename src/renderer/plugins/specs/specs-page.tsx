@@ -646,7 +646,7 @@ export function SpecsPage({
                 />
               )}
               {isTrajectoryStage(tab) && !isSpecStep(tab) && (
-                <SpecStage stage={tab} place={place}>
+                <SpecStage stage={tab}>
                   {tab === place.stage && place.stalled && (
                     <SpecAttention task={specTask} factory={projectFactory} item={item} />
                   )}
@@ -865,7 +865,6 @@ export function SpecView({
     <article className="spec-document">
       <SpecStage
         stage={step}
-        place={place}
         actions={
           drafting &&
           (canEdit || canWriteRest) &&

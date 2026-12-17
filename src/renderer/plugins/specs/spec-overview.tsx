@@ -3,10 +3,10 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
 import { formatDateTime, Icon, PullRequestStatusIcon } from "../../kit.js";
 import {
+  isTrajectoryStage,
   type StageStanding,
   stageStanding,
   standingWords,
-  TRAJECTORY_ABOUT,
   type TrajectoryPlace,
   type TrajectoryStage,
   trajectoryName,
@@ -215,18 +215,15 @@ export function SpecActivity({
 }
 
 /**
- * One stage of an open spec, as its tab shows it: the stage's name with its actions beside it, how
- * the stage stands for this spec (finished, here, stopped here, or not reached yet and where the
- * spec is instead), what happens in the stage, then what the stage has to show.
+ * One stage of an open spec, as its tab shows it: the stage's name with its actions beside it, then
+ * what the stage has to show.
  */
 export function SpecStage({
   stage,
-  place,
   actions,
   children,
 }: {
   stage: TrajectoryStage;
-  place: TrajectoryPlace;
   /** The stage's own controls, at the end of its heading's row. */
   actions?: ReactNode;
   children?: ReactNode;
@@ -237,10 +234,6 @@ export function SpecStage({
         <h2 id={`spec-stage-${stage}`}>{trajectoryName(stage)}</h2>
         {actions}
       </div>
-      <p className="spec-stage-standing" data-standing={stageStanding(stage, place)}>
-        {standingWords(stage, place)}.
-      </p>
-      <p className="spec-stage-about">{TRAJECTORY_ABOUT[stage]}</p>
       {children}
     </section>
   );
@@ -275,8 +268,8 @@ export function SpecTabs({
   /** The shown tab's panel. */
   children: ReactNode;
 }) {
-  const stages = shown.filter((each): each is TrajectoryStage => each in TRAJECTORY_ABOUT);
-  const extras = shown.filter((each) => !(each in TRAJECTORY_ABOUT));
+  const stages = shown.filter(isTrajectoryStage);
+  const extras = shown.filter((each) => !isTrajectoryStage(each));
   const move = (event: KeyboardEvent) => {
     const to = nextSpecTab(shown, tab, event.key);
     if (!to) return;
