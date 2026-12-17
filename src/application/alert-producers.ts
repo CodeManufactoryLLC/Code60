@@ -276,35 +276,46 @@ export function collectFactoryAlerts(specs: readonly FactoryAttention[]): AlertI
   }));
 }
 
+/** The Factory's Needs attention specs and the specs whose build waits on a question. */
+export interface FactoryLists {
+  attention: FactoryAttention[];
+  waiting: FactoryAttention[];
+}
+
 /**
- * Reads the Factory's Needs attention column again only when the database or a Projects or
- * Factory write may have changed it. Returns undefined while nothing changed or no database can
- * be read, so the alerts and Debugger cases already shown stay as they are.
+ * Reads the Factory's Needs attention column and its waiting builds again only when the database
+ * or a Projects or Factory write may have changed them. Returns undefined while nothing changed
+ * or no database can be read, so the alerts and Debugger cases already shown stay as they are.
  */
 export function factoryAttentionReader(
-  plugins: Pick<HostPlugins, "factoryAttention" | "revisions">,
+  plugins: Pick<HostPlugins, "factoryAttention" | "factoryWaiting" | "revisions">,
 ) {
   let last: string | undefined;
-  return (databaseEpoch: number | undefined): FactoryAttention[] | undefined => {
+  return (databaseEpoch: number | undefined): FactoryLists | undefined => {
     const revisions = plugins.revisions();
     const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}`;
     if (key === last) return undefined;
     try {
-      const specs = plugins.factoryAttention();
+      const lists = { attention: plugins.factoryAttention(), waiting: plugins.factoryWaiting() };
       last = key;
-      return specs;
+      return lists;
     } catch {
       return undefined;
     }
   };
 }
 
-/** The Factory's alerts, read again only after a change (see `factoryAttentionReader`). */
-export function factoryAlertReader(plugins: Pick<HostPlugins, "factoryAttention" | "revisions">) {
+/**
+ * The Factory's alerts, read again only after a change (see `factoryAttentionReader`). Only
+ * Needs attention specs alert: a waiting build's workflow already alerts that it needs input.
+ */
+export function factoryAlertReader(
+  plugins: Pick<HostPlugins, "factoryAttention" | "factoryWaiting" | "revisions">,
+) {
   const read = factoryAttentionReader(plugins);
   return (databaseEpoch: number | undefined): AlertInput[] | undefined => {
-    const specs = read(databaseEpoch);
-    return specs && collectFactoryAlerts(specs);
+    const lists = read(databaseEpoch);
+    return lists && collectFactoryAlerts(lists.attention);
   };
 }
 
