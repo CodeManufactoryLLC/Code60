@@ -21,7 +21,7 @@ import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
 import { CHAT_STATE_EMPTY, type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
-import { renderIncidentBrief } from "../src/contracts/index.js";
+import { emptySessionState, renderIncidentBrief } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
@@ -1957,6 +1957,50 @@ it("shows its recorded working state on each turn and drops an undone request's 
   await vi.waitFor(() => expect(lastPrompt()).toContain("Continue"));
   expect(lastPrompt()).toContain("Goal: Ship release 2");
   expect(lastPrompt()).not.toContain("Phase: building");
+});
+
+it("starts a fresh session on the same provider once its context passes the limit", async () => {
+  const usage = (used: number) => ({
+    type: "sessionState" as const,
+    state: {
+      ...emptySessionState(),
+      usage: { used, size: 1_000_000, reportedAt: "2026-12-17T12:00:00.000Z" },
+    },
+  });
+  agents.script = (text, session) => {
+    // 250,000 tokens is past the limit: 200,000, or half of this one-million-token window. Only
+    // the request itself counts, not the earlier conversation a fresh session carries.
+    session.update(usage(/request ---\nBig task/.test(text) ? 250_000 : 40_000));
+    return "end_turn";
+  };
+  relay = create(undefined, vi.fn(), async () => true);
+  const before = agents.sessions.length + 1;
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  expect(agents.sessions).toHaveLength(before);
+  await relay.action({ type: "send", id, text: "Small task" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(agents.sessions).toHaveLength(before);
+
+  await relay.action({ type: "send", id, text: "Big task" });
+  await vi.waitFor(() => expect(agents.sessions).toHaveLength(before + 1));
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const previous = required(agents.sessions[before - 1]);
+  const fresh = required(agents.sessions[before]);
+  // The previous session is stopped once the fresh one is in place.
+  await vi.waitFor(() => expect(previous.stops.length).toBeGreaterThan(0));
+  expect(required(relay.snapshot().run).id).toBe(id);
+
+  await relay.action({ type: "send", id, text: "What next?" });
+  await vi.waitFor(() => expect(fresh.prompts.at(-1)).toContain("What next?"));
+  const sent = fresh.prompts.at(-1) ?? "";
+  // The recent conversation, the note and the working state carry over; nothing else is lost.
+  expect(sent).toContain("--- Previous conversation");
+  expect(sent).toContain("Big task");
+  expect(sent).toContain("Started a fresh Relay session: the conversation reached 250,000 tokens");
+  expect(sent).toContain(CHAT_STATE_EMPTY);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(agents.sessions).toHaveLength(before + 1);
 });
 
 it("wakes itself with a due timer as one automatic message, once the person has written", async () => {
