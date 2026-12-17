@@ -13,6 +13,30 @@ export const SPEC_TOKENS_REFRESH_MS = 5_000;
 export const lineTokens = (read: FactoryTokens): ReadonlyMap<string, number> =>
   new Map(read.specs.map(({ specId, totalTokens }) => [specId, totalTokens]));
 
+/**
+ * Whether two reads of the line's tokens hold the same totals, so an unchanged poll can keep
+ * the Map already shown and React skips re-rendering the Factory page, hidden or not.
+ */
+export function sameLineTokens(
+  shown: ReadonlyMap<string, number> | undefined,
+  next: ReadonlyMap<string, number>,
+): boolean {
+  if (!shown || shown.size !== next.size) return false;
+  for (const [specId, tokens] of next) {
+    if (shown.get(specId) !== tokens) return false;
+  }
+  return true;
+}
+
+/** Whether two reads of one spec's tokens hold the same total and stages, in the same order. */
+export const sameSpecTokens = (shown: FactorySpecTokens, next: FactorySpecTokens): boolean =>
+  shown.totalTokens === next.totalTokens &&
+  shown.stages.length === next.stages.length &&
+  shown.stages.every(
+    ({ status, totalTokens }, at) =>
+      next.stages[at]?.status === status && next.stages[at]?.totalTokens === totalTokens,
+  );
+
 /** A count of tokens in a spec's card: whole under a thousand, then 12.4K, 310K or 2.1M. */
 export function compactTokens(tokens: number): string {
   const value = Math.max(0, Math.round(tokens));
