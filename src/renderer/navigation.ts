@@ -33,6 +33,8 @@ export type PageId = (typeof pages)[number]["id"];
  * was removed, so its id opens Settings, where it was listed. Saved run configurations were
  * removed, so their table's id opens the Data Viewer it was listed in. The Memory Tester was
  * removed, so its id opens the Memories table, where application Memory keeps what it saved.
+ * Retrieval Tests were removed, so their id opens Search, which searches the same saved
+ * conversations.
  */
 const retiredPages = {
   files: "chat",
@@ -47,6 +49,7 @@ const retiredPages = {
   "clone-code60": "settings",
   configurations: "tables",
   "episodic-memory": "memories",
+  rag: "search",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);

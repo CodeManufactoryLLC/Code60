@@ -672,17 +672,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Take control moves waiting confirmations to the new window; the old one stays read-only. Stopping the backend confirms cancellation of all interactive and scheduled work. Restart never replays uncertain tasks.",
   ),
   feature(
-    "rag",
-    "Retrieval Tests",
-    "Manually index database-associated chat history.",
-    "Settings → Retrieval Tests",
-    "database",
-    "human-only",
-    "Excludes Relay; no automatic indexing or agent retrieval.",
-    "Choose Clear index to remove the derived index. Cancel keeps it.",
-    "experimental",
-  ),
-  feature(
     "search",
     "Search",
     "Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.",
@@ -772,7 +761,7 @@ export const PAGE_CAPABILITIES = {
   "vector-search": "codebase-search",
   automations: "automations",
   "episodic-memory": "memory",
-  rag: "rag",
+  rag: "search",
   "contributor-tools": "settings",
   "clone-code60": "settings",
   files: "files",
@@ -1010,7 +999,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-008",
     title: "Capabilities: Data, Search, Self-Knowledge, and Experiments",
     summary:
-      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Mission Control.",
+      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.",
     tags: ["capabilities", "inspection", "experiments", "reference"],
     capabilities: [
       "data",
@@ -1018,7 +1007,6 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "codebase-search",
       "logs",
       "knowledge",
-      "rag",
       "mission-control",
       "message-envelopes",
     ],

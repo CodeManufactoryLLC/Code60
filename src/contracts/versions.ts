@@ -520,19 +520,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
 
   // Derived caches
   {
-    id: "conversation-index",
-    label: "Conversation RAG index",
-    kind: "cache",
-    scheme: "key",
-    public: false,
-    sources: [
-      source("src/search/rag.ts", "RAG_CHUNKER"),
-      source("src/application/rag-store.ts", "data.chunker !== JSON.stringify(RAG_CHUNKER)"),
-    ],
-    mismatch:
-      'An index built with another model or chunker fails to load with "Invalid RAG index. Rebuild or clear it."',
-  },
-  {
     id: "codebase-index",
     label: "Codebase search index",
     kind: "cache",

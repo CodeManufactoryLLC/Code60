@@ -640,10 +640,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     probeProvider: (id, signal) => application.health.probeProvider(id, signal),
     projectGitStatuses: () => application.health.projectGitStatuses(),
     memorySnapshot: () => application.memory.snapshot(),
-    ragStatus: async () => ({
-      status: await application.rag.status(),
-      modelRoot: application.health.ragModelRoot(),
-    }),
+    embeddingModelRoot: () => application.health.ragModelRoot(),
     mcpSummary: () => application.mcpOperations.healthSummary(),
     logStatus: () => logs.status(),
   });
@@ -999,7 +996,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     }, true),
     application.mcp.subscribe(() => emit("mcp-changed")),
     application.memory.subscribe(() => emit("memory-changed")),
-    application.rag.subscribe((status) => emit("rag-status", status)),
     application.codebase.subscribe(() => emit("codebase-index-changed")),
     application.terminals.subscribe((event) => emit("terminal-event", event)),
     application.terminals.subscribeChanges(() => emit("terminals-changed")),
