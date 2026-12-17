@@ -214,7 +214,20 @@ export class HostFactory {
     private readonly notices: FactoryNotices,
     /** Absent until the gateway provides the workflow service. */
     private readonly builds: () => FactoryBuilds | undefined = () => undefined,
+    /**
+     * Asks for the next check now instead of at the loop's next interval, so a person's play acts
+     * at once. Does nothing until the gateway starts the loop.
+     */
+    private readonly wake: () => void = () => {},
   ) {}
+
+  /** Wakes the loop once `done` settles, for what a person just asked of it. */
+  private soon<T>(done: Promise<T>): Promise<T> {
+    return done.then((value) => {
+      this.wake();
+      return value;
+    });
+  }
 
   get(request: FactoryIdentity): Factory {
     this.ports.assertDatabase(request.databaseEpoch);
@@ -383,15 +396,64 @@ export class HostFactory {
       await this.follow(project, item, builds);
     // Read before this step's changes: a pull request opened now is reviewed at the next step.
     for (const item of reviewing) await this.reviewStep(project, item, builds);
-    if (!this.factory().state(project).enabled) return;
-    // One task at a time, until its review ends. A merge and its build need no checkout.
-    if (
-      this.factory()
-        .items(project)
-        .some((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
-    )
-      return;
+    const state = this.factory().state(project);
+    if (!state.enabled) return;
+    // Up to Builds at once, each until its review ends. A merge and its build need no worktree
+    // work (SEC-2.3.4).
+    if (this.liveBuilds(project) >= state.settings.buildsAtOnce) return;
     await this.startNext(project, builds);
+  }
+
+  /**
+   * The title of the spec ahead of task `taskId` in its project's merge lane, or undefined when it
+   * is at the head: the lane holds specs past Deploying's gate that have not merged yet, in the
+   * order they joined it.
+   */
+  private laneAhead(project: string, taskId: string, laneAt: string): string | undefined {
+    const tasks = this.tasks().projectTasks(project);
+    const status = new Map(tasks.map((task) => [task.id, task.status]));
+    // Specs that joined at the same moment go in the order of the board.
+    const place = new Map(tasks.map((task, index) => [task.id, index]));
+    const order = (entry: FactoryItem) =>
+      [entry.laneAt ?? "", place.get(entry.taskId) ?? 0] as const;
+    const before = (a: FactoryItem, b: FactoryItem) => {
+      const [at, index] = order(a);
+      const [otherAt, otherIndex] = order(b);
+      return at < otherAt || (at === otherAt && index < otherIndex);
+    };
+    const self = { taskId, laneAt } as FactoryItem;
+    const first = this.factory()
+      .items(project)
+      .filter(
+        (entry) =>
+          entry.taskId !== taskId &&
+          entry.laneAt !== undefined &&
+          status.get(entry.taskId) === "factory-review" &&
+          before(entry, self),
+      )
+      .sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0))[0];
+    if (!first) return undefined;
+    return (this.specOf(project, first.specId)?.title ?? "another spec").slice(0, 200);
+  }
+
+  /** Whether another spec of the project merged after this build's branch last took its base. */
+  private baseMoved(project: string, item: FactoryItem): boolean {
+    const { baseAt } = item;
+    if (!baseAt) return false;
+    return this.factory()
+      .items(project)
+      .some(
+        (entry) =>
+          entry.taskId !== item.taskId && entry.mergedAt !== undefined && entry.mergedAt > baseAt,
+      );
+  }
+
+  /** How many of the project's specs build, wait for review or are repaired: each a worktree. */
+  private liveBuilds(project: string): number {
+    return this.factory()
+      .items(project)
+      .filter((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
+      .length;
   }
 
   /**
@@ -484,7 +546,11 @@ export class HostFactory {
       // GitHub has not named the merge commit yet: the next read does.
       if (!read.mergeCommit) return;
       if (!held) {
-        await this.change(project, taskId, null, { building: item.building, pullState: "merged" });
+        await this.change(project, taskId, null, {
+          building: item.building,
+          pullState: "merged",
+          mergedAt: at,
+        });
         return;
       }
       if (item.building || item.repairing || item.asked) await this.cancel(item);
@@ -493,6 +559,7 @@ export class HostFactory {
         ...dropped,
         stage: "deploy",
         startedAt: at,
+        mergedAt: at,
         mergeCommit: read.mergeCommit,
         pullState: "merged",
         note: `Pull request ${pull} was merged on GitHub. Waiting for the checks of commit ${read.mergeCommit.slice(0, 7)}.`,
@@ -749,6 +816,8 @@ export class HostFactory {
       repairing: false,
       commenting: false,
       merging: false,
+      // A spec that needs a person leaves the merge lane, and joins at its end once it goes on.
+      laneAt: undefined,
       ...patch,
       note: note.slice(0, FACTORY_LIMITS.note),
     };
@@ -1006,11 +1075,12 @@ export class HostFactory {
             checks: settings.checkCommand ? [settings.checkCommand] : [],
           },
         ],
+        concurrent: settings.buildsAtOnce,
       });
       if (outcome === "busy")
         await this.change(project, taskId, "factory-review", {
           repairing: false,
-          note: "Waiting to repair: another workflow is using this project's checkout.",
+          note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
         });
     } catch (error) {
       // A repair that runs despite the error is followed, not flagged; an unreadable state
@@ -1111,6 +1181,7 @@ export class HostFactory {
     const base = this.factory().state(project).settings.baseBranch;
     const name = base.slice(0, 100);
     const done = item.updates ?? 0;
+    const clean = item.cleanUpdates ?? 0;
     const why = read.mergeable === "conflict" ? "conflicts with" : "is behind";
     if (!workflowId) {
       await this.attention(project, taskId, "The record of this task's build is missing.");
@@ -1128,7 +1199,15 @@ export class HostFactory {
       await this.attention(
         project,
         taskId,
-        `Pull request ${pull} still ${why} ${name} after Code60 merged ${name} into it ${plural(done, "time")}, which is the limit.`,
+        `Pull request ${pull} still ${why} ${name} after merging ${name} into it left conflicts ${plural(done, "time")}, which is the limit.`,
+      );
+      return;
+    }
+    if (clean >= FACTORY_LIMITS.cleanUpdates) {
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} ${why} ${name} again after Code60 brought it up to ${name} ${plural(clean, "time")} as other specs merged first, which is the limit.`,
       );
       return;
     }
@@ -1169,7 +1248,10 @@ export class HostFactory {
       repairing: findings === "",
       findings: findings || undefined,
       baseCommit: updated.base,
-      updates: done + 1,
+      baseAt: this.ports.now(),
+      // Only an update that left conflicts counts toward the three a build is allowed; one that
+      // merged cleanly because other specs merged first has a limit of its own (SEC-4.5.17).
+      ...(findings === "" ? { cleanUpdates: clean + 1 } : { updates: done + 1 }),
       // The reviewer reads the new commit, on top of the reviews a person allowed.
       extraReviews: (item.extraReviews ?? 0) + 1,
       approvedCommit: undefined,
@@ -1227,6 +1309,7 @@ export class HostFactory {
       await this.change(project, taskId, "factory-deploying", {
         stage: "deploy",
         startedAt: at,
+        mergedAt: at,
         mergeCommit: state.mergeCommit,
         pullState: "merged",
         note: `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
@@ -1267,11 +1350,6 @@ export class HostFactory {
       );
       return;
     }
-    // Whoever merges it, a pull request that no longer merges is brought up to its base first.
-    if (stale) {
-      await this.updateBase(project, item, builds, state);
-      return;
-    }
     // Deploying's gate stands for merging without a person (SEC-4.5.12): a person's gate waits for
     // play, or for a person to merge on GitHub, which the Factory then follows.
     if (
@@ -1283,6 +1361,23 @@ export class HostFactory {
       ))
     )
       return;
+    // Past the gate, the spec joins its project's merge lane: one merges at a time, first come
+    // first, so builds that ran side by side land one after another (SEC-4.5.12).
+    const laneAt = item.laneAt ?? at;
+    if (!item.laneAt) await this.change(project, taskId, null, { laneAt });
+    const ahead = this.laneAhead(project, taskId, laneAt);
+    if (ahead) {
+      const notice = stale || this.baseMoved(project, item) ? " It needs a base update first." : "";
+      await wait(`Waiting to merge: ${ahead} merges first.${notice}`);
+      return;
+    }
+    // At the head of the lane, and only there, a pull request is brought up to its base: when it
+    // no longer merges, or when another spec merged since its branch took the base, so the
+    // reviewer and the checks see the combined code (SEC-4.5.17).
+    if (stale || this.baseMoved(project, item)) {
+      await this.updateBase(project, { ...item, laneAt }, builds, state);
+      return;
+    }
     let held: string | undefined;
     // Only where a person asked to merge changes to protected paths themself (SEC-4.5.13).
     if (settings.holdProtectedPaths)
@@ -1580,6 +1675,10 @@ export class HostFactory {
         repairing: undefined,
         updating: undefined,
         updates: undefined,
+        cleanUpdates: undefined,
+        baseAt: now,
+        laneAt: undefined,
+        mergedAt: undefined,
         baseCommit: undefined,
         merging: undefined,
         mergeAsked: undefined,
@@ -1600,6 +1699,7 @@ export class HostFactory {
           baseCommit,
           branch,
           tasks,
+          concurrent: settings.buildsAtOnce,
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
@@ -1614,7 +1714,7 @@ export class HostFactory {
             // A build that never started is no first build.
             firstStartedAt: attempts === 0 ? undefined : item.firstStartedAt,
             building: false,
-            note: "Waiting: another workflow is using this project's checkout.",
+            note: "Waiting: another workflow is using this project's repository, or its builds fill Builds at once.",
           });
           return;
         }
@@ -1718,23 +1818,25 @@ export class HostFactory {
 
   /**
    * A person lets a spec that a gate holds go on with play (SEC-2.3.10): the Factory takes the
-   * held step at its next check, with every check it makes on its own, past the gate's minutes
+   * held step at its next check, which this asks for at once, with every check it makes on its own, past the gate's minutes
    * and backpressure limit.
    */
   advance(request: AdvanceFactoryTask): Promise<ProjectTaskBoard> {
-    return this.ports.write(request.databaseEpoch, async () => {
-      const project = this.ports.project(request);
-      const task = this.task(project, request.taskId);
-      if (!task) throw new Error("This spec no longer exists");
-      if (task.revision !== request.revision)
-        throw new Error("This spec changed. Reload and try again.");
-      const factory = this.factory();
-      const item = factory.itemOfTask(project, task.id);
-      if (!item?.heldFor) throw new Error("No gate holds this spec.");
-      factory.saveItem(project, { ...item, releasedFor: item.heldFor }, this.ports.now());
-      this.ports.changed();
-      return { tasks: this.tasks().projectTasks(project) };
-    });
+    return this.soon(
+      this.ports.write(request.databaseEpoch, async () => {
+        const project = this.ports.project(request);
+        const task = this.task(project, request.taskId);
+        if (!task) throw new Error("This spec no longer exists");
+        if (task.revision !== request.revision)
+          throw new Error("This spec changed. Reload and try again.");
+        const factory = this.factory();
+        const item = factory.itemOfTask(project, task.id);
+        if (!item?.heldFor) throw new Error("No gate holds this spec.");
+        factory.saveItem(project, { ...item, releasedFor: item.heldFor }, this.ports.now());
+        this.ports.changed();
+        return { tasks: this.tasks().projectTasks(project) };
+      }),
+    );
   }
 
   /** Saves what changed about a task's build and moves the task; `null` leaves it where it is. */
@@ -1808,8 +1910,8 @@ export class HostFactory {
    * off keeps its queue until it is turned on.
    */
   /**
-   * A person lets the project's Factory pull from its queue at its next check, skipping the
-   * minutes between builds. Nothing is moved here: the loop starts the first queued task with the
+   * A person lets the project's Factory pull from its queue at its next check, which this asks
+   * for at once, skipping the minutes between builds. Nothing is moved here: the loop starts the first queued task with the
    * checks of any pull (SEC-2.3.2). Refused while the Factory is off, its project is closed, a
    * build or its review runs, or nothing is queued.
    */
@@ -1820,12 +1922,13 @@ export class HostFactory {
       throw new Error("Turn this project's Factory on before it pulls from its queue.");
     if (!this.loaded.includes(project))
       throw new Error("Open this project for its Factory to pull from its queue.");
-    if (
-      this.factory()
-        .items(project)
-        .some((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
-    )
-      throw new Error("This project's Factory is already building a spec.");
+    const limit = this.factory().state(project).settings.buildsAtOnce;
+    if (this.liveBuilds(project) >= limit)
+      throw new Error(
+        limit === 1
+          ? "This project's Factory is already building a spec."
+          : `This project's Factory is already building ${limit} specs, its limit of Builds at once.`,
+      );
     if (
       !this.tasks()
         .projectTasks(project)
@@ -1833,6 +1936,7 @@ export class HostFactory {
     )
       throw new Error("This project's queue is empty.");
     this.pullNowAsked.add(project);
+    this.wake();
     return this.read(project);
   }
 
@@ -1884,6 +1988,10 @@ export class HostFactory {
 
   /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
+    return this.soon(this.queueTask(request, by));
+  }
+
+  private queueTask(request: QueueFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -2002,6 +2110,10 @@ export class HostFactory {
    * as many again.
    */
   resume(request: ResumeFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
+    return this.soon(this.resumeTask(request, by));
+  }
+
+  private resumeTask(request: ResumeFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -2073,6 +2185,7 @@ export class HostFactory {
                 mergeAsked: false,
                 updating: false,
                 updates: undefined,
+                cleanUpdates: undefined,
                 startedAt,
               },
               note: `Continued: pull request ${pull} is read again before it is merged.`,

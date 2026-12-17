@@ -205,6 +205,7 @@ const settings: FactorySettings = {
   everyMinutes: 15,
   maxMinutes: 120,
   maxAttempts: 3,
+  buildsAtOnce: 1,
   autoApprove: false,
   maxReviews: 3,
   reviewNotes: "",
@@ -705,6 +706,120 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(2);
   });
 
+  it("builds up to Builds at once side by side, each in its own run (SEC-2.3.4)", async () => {
+    const context = await building({ buildsAtOnce: 2, everyMinutes: 30 });
+    const { plugins, started, queue, tick, wait, statusOf } = context;
+    const pullNow = () => plugins.invoke("factory", "pullNow", identity);
+    await queue("Inbox alerts");
+    await queue("Desktop alerts");
+    const third = await queue("Weekly digest");
+    await tick();
+    expect(started).toHaveLength(1);
+    expect(started[0]?.concurrent).toBe(2);
+    // The second waits for Building's cadence, not for the first build to end.
+    wait(30);
+    await tick();
+    expect(started).toHaveLength(2);
+    expect(new Set(started.map((build) => build.workflowId)).size).toBe(2);
+    // At the limit nothing more starts, and a person's pull now is refused.
+    wait(30);
+    await tick();
+    expect(started).toHaveLength(2);
+    expect(await statusOf(third.id)).toBe("factory-queued");
+    await expect(pullNow()).rejects.toThrow(
+      "This project's Factory is already building 2 specs, its limit of Builds at once.",
+    );
+  });
+
+  it("merges side-by-side builds one at a time, bringing the later one up to its base first (SEC-4.5.12, SEC-4.5.17)", async () => {
+    const context = await building({ buildsAtOnce: 2, autoMerge: true });
+    const { builds, started, queue, tick, wait, item, statusOf } = context;
+    const pulls = new Map<number, FactoryPullRead>();
+    let next = 12;
+    builds.openPullRequest.mockImplementation(async () => {
+      const number = next++;
+      pulls.set(number, { ...context.github });
+      return { outcome: "done", repository: "acme/widgets", number };
+    });
+    builds.pull.mockImplementation(async (_repository, number) => {
+      const read = pulls.get(number);
+      if (!read) throw new Error(`No pull request ${number}`);
+      return read;
+    });
+    // GitHub's merge queue takes each one; it merges when the test says so.
+    builds.merge.mockImplementation(async (_repository, merge) => {
+      const read = pulls.get(merge.number);
+      if (read) read.inQueue = true;
+      return { outcome: "queued" };
+    });
+    const first = await queue("Inbox alerts");
+    const second = await queue("Desktop alerts");
+    await tick();
+    wait(30);
+    await tick();
+    expect(started).toHaveLength(2);
+    builds.state.mockResolvedValue("completed");
+    // Each stage's gate lets one through at a time, so both reach the lane a few minutes apart.
+    for (let step = 0; step < 12; step++) {
+      if ((await item(second.id))?.note?.startsWith("Waiting to merge")) break;
+      wait(5);
+      await tick();
+    }
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect(builds.merge).toHaveBeenLastCalledWith("/repo", expect.objectContaining({ number: 12 }));
+    expect(await item(first.id)).toMatchObject({ mergeAsked: true });
+    expect(await item(second.id)).toMatchObject({
+      stage: "merge",
+      note: "Waiting to merge: Inbox alerts merges first.",
+    });
+    expect(builds.update).not.toHaveBeenCalled();
+
+    // The first merges, which moves the base under the second: it is brought up to it first.
+    const merged = pulls.get(12);
+    if (merged)
+      Object.assign(merged, { state: "merged", inQueue: false, mergeCommit: "e".repeat(40) });
+    await tick();
+    expect(await statusOf(first.id)).toBe("factory-deploying");
+    expect(builds.update).toHaveBeenCalledExactlyOnceWith({
+      repository: "/repo",
+      workflowId: started[1]?.workflowId,
+      base: "main",
+    });
+    expect(await item(second.id)).toMatchObject({ updating: true, cleanUpdates: 1 });
+    expect(await item(second.id)).not.toHaveProperty("updates");
+    // Pushed, reviewed again on the combined code, then merged.
+    const UPDATED = "a".repeat(40);
+    builds.push.mockResolvedValueOnce(UPDATED);
+    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: UPDATED });
+    await tick();
+    const open = pulls.get(13);
+    if (open) open.head = UPDATED;
+    await tick();
+    await tick();
+    expect(builds.merge).toHaveBeenCalledTimes(2);
+    expect(builds.merge).toHaveBeenLastCalledWith(
+      "/repo",
+      expect.objectContaining({ number: 13, head: UPDATED }),
+    );
+  });
+
+  it("wakes the Factory's loop for a person's Pull now, queue and play, so none waits for the next check", async () => {
+    const context = await building({ everyMinutes: 30 });
+    const { plugins, queue, tick } = context;
+    const wake = vi.fn();
+    plugins.attachFactoryWake(wake);
+    await queue("Inbox alerts");
+    expect(wake).toHaveBeenCalledOnce();
+    await queue("Desktop alerts");
+    await tick();
+    // The first build ended; the second waits out Building's 30 minutes, until a person pulls.
+    context.finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    wake.mockClear();
+    await plugins.invoke("factory", "pullNow", identity);
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
   it("refuses a pull now while the Factory is off or its project is closed", async () => {
     const { plugins, queue, tick, factory } = await building({ everyMinutes: 30 });
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);
@@ -1041,7 +1156,7 @@ describe("Factory tick", () => {
     await tick();
     expect(await statusOf(task.id)).toBe("factory-queued");
     expect(await item(task.id)).toMatchObject({
-      note: "Waiting: another workflow is using this project's checkout.",
+      note: "Waiting: another workflow is using this project's repository, or its builds fill Builds at once.",
     });
     expect(await item(task.id)).not.toHaveProperty("attempts");
     expect(await item(task.id)).not.toHaveProperty("building");
@@ -1424,6 +1539,7 @@ describe("Factory review and repair", () => {
             checks: ["npm test"],
           },
         ],
+        concurrent: 1,
       },
     ]);
     expect(await item(task.id)).toMatchObject({ repairing: true, workflowId: build });
@@ -1743,7 +1859,7 @@ describe("Factory review and repair", () => {
     expect(await busy.item(busy.task.id)).toMatchObject({
       stage: "repair",
       workflowId: busy.started[0]?.workflowId,
-      note: "Waiting to repair: another workflow is using this project's checkout.",
+      note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
     });
     expect(await busy.item(busy.task.id)).not.toHaveProperty("repairing");
     await busy.tick();
@@ -2125,7 +2241,8 @@ describe("Factory merge and build", () => {
       stage: "repair",
       repairing: true,
       updating: true,
-      updates: 1,
+      // A clean merge counts apart from the three that may leave conflicts (SEC-4.5.17).
+      cleanUpdates: 1,
       baseCommit: BASE,
       extraReviews: 1,
       note: "Merged main into the branch of pull request 12. Pushing it for another review.",
@@ -2212,11 +2329,17 @@ describe("Factory merge and build", () => {
   });
 
   it("updates a pull request that is behind, and one the merge queue dropped for a conflict", async () => {
-    const behind = await approved({ autoMerge: false });
+    // Held at a person's gate, it is not brought up to its base: only once it may merge.
+    const held = await approved({ autoMerge: false });
+    held.github.mergeable = "behind";
+    await held.tick();
+    expect(held.builds.update).not.toHaveBeenCalled();
+
+    const behind = await approved();
     behind.github.mergeable = "behind";
     await behind.tick();
     expect(behind.builds.update).toHaveBeenCalledOnce();
-    expect((await behind.item(behind.task.id))?.updates).toBe(1);
+    expect((await behind.item(behind.task.id))?.cleanUpdates).toBe(1);
 
     const { builds, github, tick, wait, item, task } = await approved();
     builds.merge.mockResolvedValueOnce({ outcome: "queued" });
@@ -2248,8 +2371,11 @@ describe("Factory merge and build", () => {
     const limit = await approved();
     limit.github.mergeable = "conflict";
     for (let round = 0; round < 3; round++) {
+      limit.builds.update.mockResolvedValueOnce({ base: BASE, conflicts: ["src/inbox.ts"] });
       await limit.tick();
-      // Clean merge, pushed, approved again; the base branch moved meanwhile.
+      // The repair resolves the conflicts, it is pushed and approved again; the base moved meanwhile.
+      await limit.tick();
+      limit.finish("completed");
       const next = String(round + 1).repeat(40);
       limit.builds.push.mockResolvedValueOnce(next);
       limit.builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: next });
@@ -2262,9 +2388,33 @@ describe("Factory merge and build", () => {
     expect(limit.builds.update).toHaveBeenCalledTimes(3);
     expect(await limit.statusOf(limit.task.id)).toBe("factory-attention");
     expect((await limit.item(limit.task.id))?.note).toBe(
-      "Pull request 12 still conflicts with main after Code60 merged main into it 3 times, which is the limit.",
+      "Pull request 12 still conflicts with main after merging main into it left conflicts 3 times, which is the limit.",
     );
     expect(limit.builds.merge).not.toHaveBeenCalled();
+
+    // Merges that leave no conflicts, as other specs merge first, have a limit of their own.
+    const clean = await approved();
+    clean.github.mergeable = "behind";
+    for (let round = 0; round < FACTORY_LIMITS.cleanUpdates; round++) {
+      await clean.tick();
+      const next = String(round + 1)
+        .repeat(40)
+        .slice(0, 40);
+      clean.builds.push.mockResolvedValueOnce(next);
+      clean.builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: next });
+      clean.github.head = next;
+      await clean.tick();
+      await clean.tick();
+      expect(await clean.item(clean.task.id)).toMatchObject({
+        stage: "merge",
+        cleanUpdates: round + 1,
+      });
+    }
+    await clean.tick();
+    expect(clean.builds.update).toHaveBeenCalledTimes(FACTORY_LIMITS.cleanUpdates);
+    expect((await clean.item(clean.task.id))?.note).toBe(
+      "Pull request 12 is behind main again after Code60 brought it up to main 10 times as other specs merged first, which is the limit.",
+    );
 
     const other = await approved();
     Object.assign(other.github, { mergeable: "conflict", base: "release" });

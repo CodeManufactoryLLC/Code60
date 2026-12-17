@@ -9,7 +9,7 @@ import {
   type SettingsProblem,
 } from "./factory-model.js";
 
-type NumberField = "maxMinutes" | "maxAttempts" | "maxReviews";
+type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews";
 
 export const GROUP_TITLES: Record<SettingsGroup, string> = {
   build: "Build",
@@ -103,9 +103,14 @@ export function FactoryFields({
           Building's gate on the Factory line decides when builds start.
         </p>
         <div className="factory-numbers">
+          {number("buildsAtOnce", "Builds at once", FACTORY_LIMITS.buildsAtOnce)}
           {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
           {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
         </div>
+        <p className="factory-gate-note">
+          Each build at once has its own worktree. Approved pull requests merge one at a time, and
+          each is brought up to the base branch first.
+        </p>
         <Checkbox
           id="factory-auto-approve"
           labelText="Let build agents edit files and run commands without asking"

@@ -223,6 +223,7 @@ export function factoryBuilds(
           retries: ATTEMPTS,
           autoApprove: input.autoApprove,
           workflowTimeoutMinutes: input.maxMinutes,
+          concurrent: input.concurrent,
           // Only the command the person saved is run by the engine; the plan's checks never are.
           ...(input.checkCommand ? { trustedChecks: [input.checkCommand] } : {}),
           origin: {
@@ -251,9 +252,9 @@ export function factoryBuilds(
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
     },
-    repair: async ({ workflowId, tasks }) => {
+    repair: async ({ workflowId, tasks, concurrent }) => {
       try {
-        await workflows.extendScheduled(workflowId, tasks);
+        await workflows.extendScheduled(workflowId, tasks, concurrent);
       } catch (error) {
         if (error instanceof WorkflowCheckoutBusyError) return "busy";
         throw error;
@@ -270,17 +271,41 @@ export function factoryBuilds(
 
 /**
  * Ticks every `FACTORY_CHECK_MS` until stopped; a Factory's own schedule decides starts. A tick that
- * fails is tried again at the next one.
+ * fails is tried again at the next one. `wake` ticks now, for a person's play; one tick runs at a
+ * time, and a wake during a tick runs one more right after it, so the request is never lost.
  */
 export function startFactoryLoop(
   tick: () => Promise<void>,
   intervalMs: number = FACTORY_CHECK_MS,
-): () => void {
-  const timer = setInterval(() => {
-    void tick().catch(() => {});
-  }, intervalMs);
+): { stop(): void; wake(): void } {
+  let stopped = false;
+  let running = false;
+  let again = false;
+  const run = () => {
+    if (stopped) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    void tick()
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+        if (!again) return;
+        again = false;
+        run();
+      });
+  };
+  const timer = setInterval(run, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    wake: run,
+  };
 }
 
 /**

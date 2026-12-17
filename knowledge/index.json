@@ -1648,7 +1648,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
-      "bytes": 7689,
+      "bytes": 7917,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1670,7 +1670,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/factory.md",
       "lines": 38,
-      "bytes": 9982,
+      "bytes": 10172,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

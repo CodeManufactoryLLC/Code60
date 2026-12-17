@@ -41,6 +41,8 @@ export interface FactoryBuildStart {
   autoApprove: boolean;
   /** Minutes of running time before the workflow pauses and asks for more (SEC-2.3.4). */
   maxMinutes: number;
+  /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
+  concurrent: number;
   /**
    * The check command a person saved in the Factory's settings, which the workflow engine runs
    * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
@@ -57,6 +59,8 @@ export interface FactoryBuildStart {
 export interface FactoryRepairStart {
   workflowId: string;
   tasks: FactoryBuildStart["tasks"];
+  /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
+  concurrent: number;
 }
 
 /**
@@ -73,7 +77,10 @@ export interface FactoryBuilds {
   providers(): readonly WorkflowProviderOption[];
   /** Code60's default provider, which a build runs with when it names none; null for none. */
   defaultProvider?(): string | null;
-  /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
+  /**
+   * `busy` when another kind of workflow is using the project's repository, or `concurrent`
+   * builds of it already run. Throws when it cannot start.
+   */
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;
   /**

@@ -128,7 +128,7 @@ export function factoryLine(
       const pull = specPull(item);
       const blocked =
         task.status === "factory-queued"
-          ? pullBlock(task, queued, nextPullOf(factory, project.active, gates))
+          ? pullBlock(task, queued, nextPullOf(factory, project.loaded, gates))
           : undefined;
       const rows = byStage.get(place.stage) ?? [];
       rows.push({

@@ -93,6 +93,7 @@ const settings: FactorySettings = {
   everyMinutes: 1,
   maxMinutes: 120,
   maxAttempts: 3,
+  buildsAtOnce: 1,
   autoApprove: false,
   maxReviews: 3,
   reviewNotes: "",

@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryService } from "../src/application/memory-service.js";
+import { MEMORY_MAINTENANCE_MS, MemoryService } from "../src/application/memory-service.js";
 import { MemoryStore } from "../src/application/memory-store.js";
 import { MemoryToolHost } from "../src/application/memory-tool-host.js";
 import { memorySearch } from "../src/application/memory-worker.js";
@@ -659,7 +659,7 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     store.publish(cid, range.cursor, range.boundary, generated([source]), "fixture");
     await service.action({ type: "configure", settings }, async () => true);
     vi.setSystemTime(new Date(Date.parse(at) + 31 * 86400000));
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(MEMORY_MAINTENANCE_MS);
     expect(store.snapshot().count).toBe(0);
   });
   it("recalls project/global evidence with per-turn IDs and keeps worker assignments isolated", async () => {

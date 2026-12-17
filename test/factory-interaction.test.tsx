@@ -143,7 +143,7 @@ const settings = FACTORY_DEFAULT_SETTINGS;
 const off: Factory = { enabled: false, revision: 0, settings, items: [] };
 const on: Factory = { enabled: true, revision: 1, settings, items: [] };
 const identity = { projectId, databaseEpoch: 3 };
-const project = { id: projectId, path: "/code/app", active: true };
+const project = { id: projectId, path: "/code/app", active: true, loaded: true };
 
 function fakeApi(result: Partial<FactoryApi> = {}) {
   return {
@@ -177,8 +177,8 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   // Each test project uses one ID for the database and the window, to keep fixtures short.
   const loaded = open
     ? [
-        { id: projectId, path: "/code/app", active: true },
-        { id: secondId, path: "/code/other", active: false },
+        { id: projectId, path: "/code/app", active: true, loaded: true },
+        { id: secondId, path: "/code/other", active: false, loaded: false },
       ].map(({ id, path, active }) => ({
         id,
         instanceId: id,
@@ -585,8 +585,8 @@ describe("Factory line", () => {
     omitted: 0,
   };
   const projects = [
-    { id: projectId, path: "/code/app", active: true },
-    { id: secondId, path: "/code/other", active: false },
+    { id: projectId, path: "/code/app", active: true, loaded: true },
+    { id: secondId, path: "/code/other", active: false, loaded: false },
   ];
 
   it("lists every stage in line order, each with its specs from every project, newest first", () => {
@@ -1368,8 +1368,8 @@ describe("Actions and New spec on the line", () => {
     omitted: 0,
   };
   const projects = [
-    { id: projectId, path: "/code/app", active: false },
-    { id: secondId, path: "/code/other", active: true },
+    { id: projectId, path: "/code/app", active: false, loaded: false },
+    { id: secondId, path: "/code/other", active: true, loaded: true },
   ];
   /** The line over `read`; `closed` leaves it without a database. */
   function lineSetup({ read = all as AllProjectTasks | undefined, closed = false } = {}) {
@@ -2344,7 +2344,7 @@ describe("Factory line pulls", () => {
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
   const gates = buildingGates(started);
-  const other = { id: secondId, path: "/code/api", active: true };
+  const other = { id: secondId, path: "/code/api", active: true, loaded: true };
   const queuedRow = (projectId: string, title: string, position: number): LineRow => ({
     projectId,
     project: projectId === secondId ? "api" : "app",
@@ -2374,7 +2374,7 @@ describe("Factory line pulls", () => {
     ]);
     expect(queuedTimer(busy, at)).toEqual({
       text: "Waiting",
-      label: "Waiting",
+      label: "Waiting: each Factory builds as many specs as it may at once",
     });
     // Off or closed, it says why nothing is coming.
     const offPulls = linePulls(groups(rows), new Map([[projectId, off]]), [project]);
@@ -2383,12 +2383,19 @@ describe("Factory line pulls", () => {
       label: "Off",
     });
     const closed = linePulls(groups(rows), new Map([[projectId, on]]), [
-      { ...project, active: false },
+      { ...project, active: false, loaded: false },
     ]);
     expect(queuedTimer(closed, at)).toEqual({
       text: "Closed",
       label: "Closed",
     });
+    // Open with nothing running, a project is not closed: its Factory pulls, and play is on.
+    const idle = linePulls(groups(rows), new Map([[projectId, on]]), [
+      { ...project, active: false, loaded: true },
+    ]);
+    expect(idle[0]?.next.kind).toBe("waiting");
+    expect(queuedTimer(idle, at)?.text).not.toBe("Closed");
+    expect(pullBlocked(idle)).toBeUndefined();
     // A Factory still building comes before one that is off.
     const mixed = linePulls(
       groups([...rows, queuedRow(secondId, "Other", 1)]),
@@ -2562,12 +2569,30 @@ describe("Factory next pull", () => {
     ])
       expect(factoryNextPull({ ...on, items: [{ ...item, ...busy }] }, true)).toEqual({
         kind: "busy",
+        limit: 1,
       });
+    // With Builds at once above one, a build still running leaves room for the next.
+    const two = { ...on, settings: { ...on.settings, buildsAtOnce: 2 } };
+    expect(factoryNextPull({ ...two, items: [{ ...item, building: true }] }, true).kind).toBe(
+      "waiting",
+    );
+    expect(
+      factoryNextPull(
+        {
+          ...two,
+          items: [
+            { ...item, building: true },
+            { taskId: secondId, specId: projectId, stage: "review" as const },
+          ],
+        },
+        true,
+      ),
+    ).toEqual({ kind: "busy", limit: 2 });
     // A merge or its checks need no checkout, so they do not hold up the next pull.
     expect(factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, true).kind).toBe(
       "waiting",
     );
-    expect(nextPullText({ kind: "busy" }, at)).toBe("Waiting");
+    expect(nextPullText({ kind: "busy", limit: 1 }, at)).toBe("Waiting");
   });
 
   it("shows the next pull as a timer above the tabs", () => {
@@ -2663,7 +2688,7 @@ describe("Factory fields", () => {
 });
 
 describe("New Factory wizard", () => {
-  const project = { id: secondId, path: "/code/other", active: false };
+  const project = { id: secondId, path: "/code/other", active: false, loaded: false };
   const render = (props: Partial<Parameters<typeof FactoryWizard>[0]> = {}) =>
     elements(
       harness().render(() =>

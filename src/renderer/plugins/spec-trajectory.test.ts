@@ -185,8 +185,11 @@ describe("pullBlock", () => {
     expect(pullBlock(first, [first], { kind: "closed" })).toBe(
       "Open the project to build its queue",
     );
-    expect(pullBlock(first, [first], { kind: "busy" })).toBe(
+    expect(pullBlock(first, [first], { kind: "busy", limit: 1 })).toBe(
       "The Factory is building another spec",
+    );
+    expect(pullBlock(first, [first], { kind: "busy", limit: 3 })).toBe(
+      "The Factory is building 3 specs, its limit of Builds at once",
     );
   });
 

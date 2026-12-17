@@ -13,7 +13,13 @@ export interface PluginProject {
   /** Its stored ID, which plugin requests name it by. */
   id: string;
   path: string;
+  /** Its runtime has a batch of work running. */
   active: boolean;
+  /**
+   * Its runtime is loaded: the project is open, so its Factory builds. An open project with
+   * nothing running is loaded but not active.
+   */
+  loaded: boolean;
 }
 
 /** Every known project, in the order the database lists them, without repeats. */
@@ -22,12 +28,18 @@ export function pluginProjects(
   open: readonly OpenProject[],
 ): PluginProject[] {
   const active = new Set(open.flatMap((project) => (project.active && project.knownId) || []));
+  const loaded = new Set(open.flatMap((project) => project.knownId ?? []));
   const seen = new Set<string>();
   const projects: PluginProject[] = [];
   for (const entry of known) {
     if (seen.has(entry.id)) continue;
     seen.add(entry.id);
-    projects.push({ id: entry.id, path: entry.path, active: active.has(entry.id) });
+    projects.push({
+      id: entry.id,
+      path: entry.path,
+      active: active.has(entry.id),
+      loaded: loaded.has(entry.id),
+    });
   }
   return projects;
 }

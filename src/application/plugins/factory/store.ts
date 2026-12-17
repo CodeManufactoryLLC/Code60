@@ -96,6 +96,10 @@ type Build = Pick<
   | "repairing"
   | "updating"
   | "updates"
+  | "cleanUpdates"
+  | "baseAt"
+  | "laneAt"
+  | "mergedAt"
   | "baseCommit"
   | "merging"
   | "mergeAsked"
@@ -156,6 +160,10 @@ const buildOf = ({
   repairing,
   updating,
   updates,
+  cleanUpdates,
+  baseAt,
+  laneAt,
+  mergedAt,
   baseCommit,
   merging,
   mergeAsked,
@@ -190,6 +198,10 @@ const buildOf = ({
   ...(repairing ? { repairing } : {}),
   ...(updating ? { updating } : {}),
   ...(updates ? { updates } : {}),
+  ...(cleanUpdates ? { cleanUpdates } : {}),
+  ...(baseAt ? { baseAt } : {}),
+  ...(laneAt ? { laneAt } : {}),
+  ...(mergedAt ? { mergedAt } : {}),
   ...(baseCommit ? { baseCommit } : {}),
   ...(commit ? { commit } : {}),
   ...(opening ? { opening } : {}),

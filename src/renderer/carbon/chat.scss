@@ -99,6 +99,13 @@
     margin-block-start: calc(#{space.$spacing-03} - var(--chat-row-gap));
   }
 
+  // A request's changes link is one line of text, not a 48px Carbon button.
+  .conversation-changes .conversation-changes-link.cds--btn {
+    min-block-size: 0;
+    block-size: auto;
+    padding-block: 0;
+  }
+
   .chat-show-earlier {
     align-self: center;
   }

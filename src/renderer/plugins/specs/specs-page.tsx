@@ -381,7 +381,7 @@ export function SpecsPage({
       place,
       spec?.steps,
       specTask?.status === "factory-queued"
-        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.active, gates))
+        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.loaded, gates))
         : undefined,
       projectFactory?.items.find((entry) => entry.taskId === specTask?.id)?.heldFor,
     ),
