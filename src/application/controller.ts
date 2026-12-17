@@ -47,6 +47,8 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
+  privateRecordFs,
+  readDeliveredText,
   recordHelperTurns,
   TaskLoop,
   timerWakeSender,
@@ -1273,6 +1275,19 @@ export class ApplicationHost {
   }
 
   /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
+  /**
+   * The text one prompt delivered, by the hash its envelope names. Chats, Relay, workflows and
+   * helpers each keep their own record store, so every store this backend opened is asked; the
+   * helper ledger and the workflow store use the private filesystem, so it is asked as well.
+   */
+  async deliveredText(sha256: string): Promise<string | null> {
+    return (
+      (await readDeliveredText(this.deps.fs, sha256)) ??
+      (await readDeliveredText(privateRecordFs(), sha256)) ??
+      null
+    );
+  }
+
   async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
     const provider = this.agentSetup.record?.primary;
     this.requireEnabled(provider ?? "");

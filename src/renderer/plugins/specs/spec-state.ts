@@ -1,5 +1,6 @@
 import {
   type AllProjectTasks,
+  actorLabel,
   nextSpecStepToWrite,
   type ProjectSpecSummary,
   type ProjectTask,
@@ -24,6 +25,16 @@ export function specState(steps: SpecSteps, status: Status | undefined): string 
   const next = nextSpecStepToWrite(steps);
   if (next) return `${SPEC_STEP_LABELS[next]} not written`;
   return specStepsApproved(steps) ? "Ready" : "Needs approval";
+}
+
+/**
+ * Who approved the spec, in words: "Approved by you", "Approved by Relay" or "Approved by Code60
+ * (factory line)". Undefined before approval, and for a spec approved before Code60 recorded who.
+ */
+export function specApprover(steps: SpecSteps): string | undefined {
+  const by = specStepsApproved(steps) ? steps.plan.approvedBy : undefined;
+  if (!by) return undefined;
+  return `Approved by ${by.kind === "person" ? "you" : actorLabel(by)}`;
 }
 
 /** Each spec's task status by spec id, from every project's tasks. */

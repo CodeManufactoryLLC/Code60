@@ -97,6 +97,8 @@ interface StoreCoordination {
     RecordFs["readFile"],
     WeakMap<RecordFs["readdir"], Map<string, Promise<RunRecord[]>>>
   >;
+  /** The folders of the stores opened on this filesystem. */
+  directories: Set<string>;
 }
 
 const coordinators = new WeakMap<object, StoreCoordination>();
@@ -165,6 +167,23 @@ function recordFormat(record: RunRecord): number {
 }
 
 /**
+ * The delivered text an envelope names, from whichever record store this process has opened on
+ * `fs` holds it: a chat's, Relay's, a workflow's or the helper ledger's. The text is named by its
+ * content, so the first store that has it has the right one. Undefined when none does.
+ */
+export async function readDeliveredText(fs: RecordFs, sha256: string): Promise<string | undefined> {
+  if (!BLOB_NAME.test(sha256)) return undefined;
+  for (const dir of coordinators.get(fs.recordStoreScope ?? fs)?.directories ?? []) {
+    try {
+      return await fs.readFile(join(dir, BLOBS_DIRECTORY, sha256.slice(0, 2), sha256), "utf8");
+    } catch {
+      // Not in this store, or the store's folder is gone: the next one may hold it.
+    }
+  }
+  return undefined;
+}
+
+/**
  * Stores runs under `<dir>/<id>/`. Writes for one run are serialized so events stay in order
  * and `run.json` replacements never interleave.
  */
@@ -172,9 +191,11 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
   const scope = fs.recordStoreScope ?? fs;
   let shared = coordinators.get(scope);
   if (!shared) {
-    shared = { writes: new Map(), listings: new WeakMap() };
+    shared = { writes: new Map(), listings: new WeakMap(), directories: new Set() };
     coordinators.set(scope, shared);
   }
+  // Every store this process opened is a place a delivered text may be (`readDeliveredText`).
+  shared.directories.add(dir);
   const { writes: queues } = shared;
   let readers = shared.listings.get(fs.readFile);
   if (!readers) {

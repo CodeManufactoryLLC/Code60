@@ -188,6 +188,11 @@ export interface Orchestrator {
   ): Promise<PermissionAnswer>;
   /** Adds a note Code60 writes itself to a run's record, such as a Workflow a tool acted on. */
   note(runId: string, note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void;
+  /** Records a Code60 tool call a run's agent made through the gateway. */
+  toolCalled(
+    runId: string,
+    call: Omit<Extract<RunEventBody, { type: "code60Tool" }>, "type">,
+  ): void;
   /** Cancels every active turn and ends every run. With `force`, skips the grace periods. */
   shutdown(force?: boolean): Promise<void>;
   /** Resolves when every run has a final status. */
@@ -405,6 +410,9 @@ export async function createOrchestrator(
     },
     note(runId, note) {
       find(runId).note(note);
+    },
+    toolCalled(runId, call) {
+      find(runId).toolCalled(call);
     },
     async shutdown(force = false) {
       admission.close();

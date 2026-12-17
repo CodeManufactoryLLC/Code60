@@ -1,3 +1,4 @@
+import type { AgentMessage } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 /** One tool call of a script, by the server and tool Code60 called. */
 export interface ScriptCall {
@@ -19,6 +20,8 @@ export interface Block {
   workflow?: { workflowId?: string; draftId?: string };
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;
+  /** A prompt's envelope: who sent it and what was delivered. Absent on older records. */
+  message?: AgentMessage;
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
   /** Structured fields for one-line step rows; `text` stays the plain-text form. */
   step?: { title: string; meta: string };
@@ -79,14 +82,19 @@ export function transcript(events: readonly RunEvent[]): Block[] {
       case "turnEnd":
       // Workflow steps are shown by the workflow player, not in a transcript.
       case "workflow":
+      // Code60's own record of a tool call is read on the Events page; the transcript shows the
+      // agent's report of the same call.
+      case "code60Tool":
         continue;
       case "prompt":
-        if (event.origin === "automatic") {
-          blocks.push({ key: String(index), type: event.type, text: event.text, automatic: true });
-          continue;
-        }
-        text = event.text;
-        break;
+        blocks.push({
+          key: String(index),
+          type: event.type,
+          text: event.text,
+          ...(event.origin === "automatic" ? { automatic: true } : {}),
+          ...(event.message ? { message: event.message } : {}),
+        });
+        continue;
       case "stderr":
         text = event.text;
         break;

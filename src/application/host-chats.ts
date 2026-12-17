@@ -62,7 +62,7 @@ import type { HostRag } from "./host-rag.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
-import { createMcpGateway } from "./mcp-gateway.js";
+import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
@@ -397,17 +397,19 @@ export class HostChats {
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
     if (!session.mcpGateway) {
       const owner = this.ports.projects.current;
-      session.mcpGateway = await createMcpGateway((name, args, signal) =>
-        this.ports.projects.run(owner, async () => {
-          this.ports.projects.assertCurrent(owner);
-          if (this.ports.closing()) throw new Error("Code60 is shutting down");
-          if (session.revoked) throw new Error("This orchestration chat is no longer current");
-          const result = isMemoryTool(name)
-            ? await this.callMemoryTool(name, args, session)
-            : await this.ports.chatTools.callChatTool(name, args, session, signal);
-          this.ports.projects.assertCurrent(owner);
-          return result;
-        }),
+      session.mcpGateway = await createMcpGateway(
+        (name, args, signal) =>
+          this.ports.projects.run(owner, async () => {
+            this.ports.projects.assertCurrent(owner);
+            if (this.ports.closing()) throw new Error("Code60 is shutting down");
+            if (session.revoked) throw new Error("This orchestration chat is no longer current");
+            const result = isMemoryTool(name)
+              ? await this.callMemoryTool(name, args, session)
+              : await this.ports.chatTools.callChatTool(name, args, session, signal);
+            this.ports.projects.assertCurrent(owner);
+            return result;
+          }),
+        (call) => recordGatewayCall(session.chat, call),
       );
     }
     return [

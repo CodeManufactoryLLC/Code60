@@ -1,6 +1,7 @@
 import { type TurnTiming, timingText } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { McpBadge } from "./mcp-badge.js";
+import { SentMessage } from "./sent-message.js";
 import { type Block, scriptCallStatus } from "./transcript.js";
 
 const toolIcons: Record<string, IconName> = {
@@ -112,6 +113,7 @@ export function ChatSteps({
                 ) : (
                   <span className="chat-step-text chat-step-prose">{step.text}</span>
                 )}
+                {step.type === "prompt" && step.message && <SentMessage message={step.message} />}
               </li>
             );
           })}

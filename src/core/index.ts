@@ -49,21 +49,14 @@ export type { AgentMcpServer, AgentSpec } from "../agents/index.js";
 export { ACP_PROTOCOL_VERSION } from "../agents/index.js";
 export type {
   Actor,
-  ActorRole,
-  AgentMessage,
   DescribedText,
-  MessageChannel,
-  MessagePart,
-  MessagePartInput,
   MessageTrace,
   PromptSender,
 } from "../contracts/index.js";
 export {
-  actorLabel,
   agentActor,
   defaultableSelections,
   PERSON,
-  promptSender,
   SYSTEM,
   systemActor,
 } from "../contracts/index.js";
@@ -526,19 +519,21 @@ export async function prepareRecovery(
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 export { reviewFactoryChange } from "./factory-review.js";
-export { createHelperLedger, type StoredHelperLedger } from "./helper-ledger.js";
+export { createHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export {
   authoredPart,
   bindPermissions,
   catalogPart,
-  MessageDraft,
   measuredPart,
-  promptFingerprint,
   recordHelperTurns,
-  textDigest,
 } from "./kernel/index.js";
-export { createRecordStore, directoryRunsDir } from "./records.js";
+export {
+  createRecordStore,
+  directoryRunsDir,
+  privateRecordFs,
+  readDeliveredText,
+} from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {

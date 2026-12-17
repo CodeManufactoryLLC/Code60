@@ -58,6 +58,25 @@ async function setup(promptSender?: typeof relay) {
   return { orch, store, sent, prompts, reply };
 }
 
+describe("Code60 tool calls", () => {
+  it("records a gateway call on the run of the agent that made it", async () => {
+    const { orch, store } = await setup();
+    const call = {
+      name: "code60_dispatch_worker",
+      input: { sha256: "a".repeat(64), chars: 120 },
+      outcome: "error" as const,
+      durationMs: 14,
+      error: "Refused",
+    };
+    orch.toolCalled("r1", call);
+    expect(store.events.find((event) => event.type === "code60Tool")).toMatchObject({
+      runId: "r1",
+      ...call,
+    });
+    await orch.shutdown();
+  });
+});
+
 describe("who a prompt comes from", () => {
   it("records a dispatched worker's first prompt as its orchestrator's, for the person", async () => {
     const { orch, store, prompts } = await setup(relay);

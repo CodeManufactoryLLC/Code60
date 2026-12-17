@@ -1803,6 +1803,11 @@ export class Run {
     this.emit({ type: "note", ...note });
   }
 
+  /** Records a Code60 tool call this run's agent made, as the gateway saw it. */
+  toolCalled(call: Omit<Extract<RunEventBody, { type: "code60Tool" }>, "type">): void {
+    this.emit({ type: "code60Tool", ...call });
+  }
+
   private permissionSettled(): void {
     if (!this.gate.pending().length && this.status === "waiting" && !this.ending)
       void this.setStatus(this.waitingFromIdle ? "idle" : "running");

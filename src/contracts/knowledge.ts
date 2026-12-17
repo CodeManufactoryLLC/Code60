@@ -436,6 +436,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
+    "message-envelopes",
+    "What was sent to an agent",
+    "See who sent each prompt, the parts Code60 built it from, and the exact text the agent received.",
+    "A chat, Relay or a worker's conversation → Sent by, under a prompt",
+    "none",
+    "read",
+    "Only for prompts recorded since this was added. The text is kept with the run's records. Workflow and helper turns record the same envelope, not yet shown in the Workflow player. A spec's Ready tab says who approved it. Code60 tool calls are recorded by name, input digest and outcome.",
+  ),
+  feature(
     "orchestration-permissions",
     "Code60 auto-approval",
     "Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers, and separately agents' GitHub changes.",
@@ -1047,6 +1056,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "rag",
       "episodic-memory",
       "mission-control",
+      "message-envelopes",
     ],
   },
   {

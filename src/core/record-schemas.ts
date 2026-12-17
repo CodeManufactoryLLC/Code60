@@ -210,6 +210,23 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     workflowId: z.uuid().optional(),
     draftId: z.uuid().optional(),
   }),
+  /**
+   * A Code60 tool the run's agent called through the gateway, as Code60 itself saw it: the
+   * agent's own report of the call is a `toolCall` event. The input is named by digest and size
+   * only, because a call's input may hold a Code Mode script, which is never saved (SEC-4.6.7).
+   */
+  z.object({
+    type: z.literal("code60Tool"),
+    name: z.string().max(128),
+    input: z.object({
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      chars: z.number().int().nonnegative(),
+    }),
+    outcome: z.enum(["ok", "error"]),
+    durationMs: z.number().int().nonnegative(),
+    /** The refusal or failure the agent was given, shortened. */
+    error: z.string().max(500).optional(),
+  }),
   z.object({
     type: z.literal("turnEnd"),
     turn: z.number().int().positive(),

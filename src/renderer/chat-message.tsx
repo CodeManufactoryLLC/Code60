@@ -3,6 +3,7 @@ import type { ApplicationClient } from "../bridge/index.js";
 import { BubbleContent } from "./carbon/transcript-content.js";
 import { ChatMarkdown } from "./chat-markdown.js";
 import { MessageCopy } from "./message-controls.js";
+import { SentMessage, senderLine } from "./sent-message.js";
 import type { Block } from "./transcript.js";
 
 /**
@@ -26,7 +27,8 @@ export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): 
   return (
     before.block.type === after.block.type &&
     before.block.text === after.block.text &&
-    before.block.key === after.block.key
+    before.block.key === after.block.key &&
+    before.block.message?.id === after.block.message?.id
   );
 }
 
@@ -61,12 +63,14 @@ function ChatMessageRow({
   actions?: ReactNode;
 }) {
   const reply = block.type === "message";
+  // A worker's prompt may be its orchestrator's, not the person's: say whose it is.
+  const sender = block.message && block.message.from.kind !== "person" ? block.message : undefined;
   return (
     <article
       className={`event ${reply ? "message" : "prompt"}${className ? ` ${className}` : ""}`}
       data-event-index={eventIndex}
       tabIndex={tabIndex}
-      aria-label={reply ? "Assistant" : "You"}
+      aria-label={reply ? "Assistant" : sender ? senderLine(sender) : "You"}
     >
       {reply ? (
         <BubbleContent as="div" variant="agent" className="agent-message-bubble">
@@ -75,6 +79,7 @@ function ChatMessageRow({
       ) : (
         <BubbleContent>{prompt ?? block.text}</BubbleContent>
       )}
+      {!reply && block.message && <SentMessage message={block.message} />}
       {copyable && (
         <MessageCopy
           text={block.text}

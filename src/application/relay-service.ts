@@ -98,7 +98,7 @@ import {
   type WorkerUpdate,
   workerTranscript,
 } from "./mcp-control.js";
-import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
+import { createMcpGateway, type McpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import {
@@ -1285,10 +1285,13 @@ export class RelayService {
       this.writer = new RelayWriter(store, this.deps.log, () => this.changed());
       browser = new BrowserAutomation(store.workspace, this.env);
       this.browser = browser;
-      gateway = await createMcpGateway((name, args, signal) => {
-        if (!current()) return Promise.reject(new Error("Relay gateway is closed"));
-        return this.tool(name, args, signal);
-      });
+      gateway = await createMcpGateway(
+        (name, args, signal) => {
+          if (!current()) return Promise.reject(new Error("Relay gateway is closed"));
+          return this.tool(name, args, signal);
+        },
+        (call) => recordGatewayCall(this.chat, call),
+      );
       if (!current()) return await retire();
       this.gateway = gateway;
       this.continuityKey = `${store.id}:session:${randomUUID()}`;
@@ -1858,10 +1861,13 @@ export class RelayService {
     const createdGateway = !this.gateway;
     const gateway =
       this.gateway ??
-      (await createMcpGateway((name, args, signal) => {
-        if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
-        return this.tool(name, args, signal);
-      }));
+      (await createMcpGateway(
+        (name, args, signal) => {
+          if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
+          return this.tool(name, args, signal);
+        },
+        (call) => recordGatewayCall(this.chat, call),
+      ));
     const createdBrowser = !this.browser;
     const browser = this.browser ?? new BrowserAutomation(store.workspace, this.env);
     let record: RunRecord;

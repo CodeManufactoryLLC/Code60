@@ -18,7 +18,6 @@ export {
 } from "./message.js";
 export {
   type HelperLedger,
-  inheritHelperLedger,
   oneShot,
   recordHelperTurns,
 } from "./one-shot.js";
