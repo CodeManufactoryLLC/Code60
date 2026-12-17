@@ -62,7 +62,8 @@ export type LineProgressContext = Omit<RowProgressContext, "now">;
  */
 function LineRowProgress({ row, context }: { row: LineRow; context: LineProgressContext }) {
   const ticking = progressTicks(rowProgress(row, { ...context, now: Date.now() }));
-  const clock = useSecondClock(ticking);
+  // A spec that needs attention also keeps how long ago it stopped current.
+  const clock = useSecondClock(ticking || !!row.stalled);
   const progress = rowProgress(row, { ...context, now: clock });
   if (!progress) return null;
   return (

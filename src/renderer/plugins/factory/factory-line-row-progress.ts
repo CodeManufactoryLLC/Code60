@@ -2,6 +2,7 @@ import type { LineGroup, LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 import { deployProgress } from "./factory-line-progress-deploy.js";
 import { buildingProgress, draftProgress, queuedProgress } from "./factory-line-progress-early.js";
+import { attentionProgress, doneProgress, reviewProgress } from "./factory-line-progress-review.js";
 import type { LinePull } from "./factory-line-pull.js";
 
 /** What the line knows besides a row that its progress strip reads. */
@@ -36,8 +37,14 @@ export function lineProgressContext(
   return { ...context, building };
 }
 
-/** A row's progress strip for the stage it is in, or none while what it reads is unknown. */
+/**
+ * A row's progress strip for the stage it is in, or none while what it reads is unknown. Running (a
+ * workflow a person started) keeps only the workflow stages bar; a spec that needs attention shows
+ * where it stopped, whatever stage it sits in.
+ */
 export function rowProgress(row: LineRow, context: RowProgressContext): LineProgress | undefined {
+  if (row.byHand) return undefined;
+  if (row.stalled) return attentionProgress(row.item, row.task, context.now);
   switch (row.stage) {
     case "intent":
     case "requirements":
@@ -59,6 +66,10 @@ export function rowProgress(row: LineRow, context: RowProgressContext): LineProg
       return row.item && row.settings && buildingProgress(row.item, row.settings, context.now);
     case "factory-deploying":
       return row.item ? deployProgress(row.item, row.settings, context.now) : undefined;
+    case "factory-review":
+      return row.item && row.settings ? reviewProgress(row.item, row.settings) : undefined;
+    case "done":
+      return doneProgress(row.item);
     default:
       return undefined;
   }
