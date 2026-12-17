@@ -14,8 +14,7 @@ import {
 } from "../core/index.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStore } from "./chat-store.js";
-import { mergeRagEvents } from "./rag-sources.js";
-import { RAG_LIMITS, readRagFile } from "./rag-store.js";
+import { HISTORY_READ_LIMITS, mergeHistoryEvents, readHistoryFile } from "./history-files.js";
 import { type IndexedPaths, projectSearchEvidence } from "./search-evidence.js";
 
 export type SearchEvidence = SearchSummarySource & { at: string };
@@ -107,7 +106,7 @@ export function projectEvidenceReader(
   indexed?: IndexedPaths,
 ): SearchEvidenceReader {
   return async (project, query, includeFiles, signal, add, issue) => {
-    let remaining = RAG_LIMITS.sourceBytes;
+    let remaining = HISTORY_READ_LIMITS.sourceBytes;
     const take = (text: string) => {
       remaining -= Buffer.byteLength(text);
       if (remaining < 0) throw new Error("Project history read limit reached");
@@ -125,7 +124,7 @@ export function projectEvidenceReader(
               throw new Error("Unsafe history directory");
           }
           return take(
-            await readRagFile(
+            await readHistoryFile(
               path,
               Math.max(
                 0,
@@ -155,10 +154,10 @@ export function projectEvidenceReader(
           continue;
         }
         const names = await bounded.fs.readdir(store.dir);
-        if (names.length > RAG_LIMITS.conversations)
+        if (names.length > HISTORY_READ_LIMITS.conversations)
           issue("Some saved history exceeds the project read limit");
         for (const id of names
-          .slice(0, RAG_LIMITS.conversations)
+          .slice(0, HISTORY_READ_LIMITS.conversations)
           .filter((id) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id))) {
           signal.throwIfAborted();
           try {
@@ -226,7 +225,7 @@ export function projectEvidenceReader(
             }
             const current = captured.find((entry) => entry.runId === saved.runId);
             // Keep original event indexes; masking with status events prevents indexing rewound text.
-            const events = mergeRagEvents(history.events, current?.events ?? []).map(
+            const events = mergeHistoryEvents(history.events, current?.events ?? []).map(
               (event, index): RunEvent =>
                 checkpoints.visible(saved.runId, index)
                   ? event
@@ -260,7 +259,7 @@ export function projectEvidenceReader(
       try {
         const disk = await workerStores.get(record)?.readEvents(record.id);
         const current = captured.find((entry) => entry.runId === record.id);
-        const events = mergeRagEvents(disk ?? [], current?.events ?? []).map(
+        const events = mergeHistoryEvents(disk ?? [], current?.events ?? []).map(
           (event, index): RunEvent =>
             (exclusions.get(record.id) ?? []).some((r) => index >= r.from && index < r.to)
               ? {

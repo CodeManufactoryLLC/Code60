@@ -57,6 +57,14 @@ describe("page redirects", () => {
     expect(resolvePage("episodic-memory")).toBe("memories");
   });
 
+  it("opens Search for the removed Retrieval Tests", () => {
+    expect(resolvePage("rag")).toBe("search");
+  });
+
+  it("opens Settings for the removed Decision Model", () => {
+    expect(resolvePage("decision-model")).toBe("settings");
+  });
+
   it("opens Specs for the removed OpenSpec plugin", () => {
     expect(resolvePage("openspec")).toBe("specs");
   });
@@ -154,9 +162,7 @@ describe("page redirects", () => {
       "heartbeat",
       "system-manager",
       "usage",
-      "rag",
       "container-preview",
-      "decision-model",
       "mission-control",
       "web-server",
       "token-vision",

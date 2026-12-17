@@ -49,7 +49,6 @@ import { parseAlertRequest } from "./alerts.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
-import { parseDecisionCancel, parseDecisionRequest } from "./decision.js";
 import { parseDetailIdentity, parseDetailRequest } from "./details.js";
 import { parseDevTelemetryIngest } from "./dev-telemetry.js";
 import {
@@ -99,7 +98,6 @@ import { parseModelDefaultAction } from "./model-defaults.js";
 import { parsePlanAction, parsePlanRead } from "./plans.js";
 import { type PluginCall, parsePluginCall, parsePluginEnabled } from "./plugins/index.js";
 import { parseProjectAction } from "./projects.js";
-import { parseRagCancel, parseRagIdentity, parseRagQuery } from "./rag.js";
 import { parseReviewAction, parseReviewFileRead, parseReviewRead } from "./reviews.js";
 import { parseTaskAction } from "./tasks.js";
 import {
@@ -312,19 +310,11 @@ export const OPERATIONS = {
   "orchestration-test": op(none("Invalid request")).returns<void>(),
   "orchestration-test-cancel": op(none("Invalid request")).returns<void>(),
 
-  // Memory, RAG and codebase index
+  // Memory and codebase index
   "memory-snapshot": op(none("Invalid request")).returns<Bridge.MemorySnapshot>(),
   "memory-browse": op(parseMemoryBrowse).returns<Bridge.MemoryPage>(),
   "memory-detail": op(parseMemoryDetail).returns<Bridge.MemoryDetail>(),
   "memory-action": op(parseMemoryAction).returns<boolean>(),
-  "rag-status": op(none("Invalid request")).returns<Bridge.RagStatus>(),
-  "rag-rebuild": op(parseRagIdentity).returns<void>(),
-  "rag-retrieve": op(parseRagQuery).returns<Bridge.RagResults>(),
-  "rag-cancel": op(parseRagCancel).returns<void>(),
-  "rag-clear": op(parseRagIdentity).returns<boolean>(),
-  "decision-status": op(none("Invalid request")).returns<Bridge.DecisionStatus>(),
-  "decision-run": op(parseDecisionRequest).returns<Bridge.DecisionResult>(),
-  "decision-cancel": op(parseDecisionCancel).returns<void>(),
   "codebase-index-overview": op(ignore).returns<Bridge.CodebaseIndexOverview>(),
   "codebase-index-reindex": op(parseCodebaseRepoKeyRequest).returns<{ started: boolean }>(),
   "codebase-index-add": op(ignore).returns<{ added: boolean; repoKey?: string }>(),

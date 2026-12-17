@@ -21,7 +21,6 @@ describe("navigation registry", () => {
   it("uses the supplied artwork for Memory, Providers and the experiments", () => {
     expect(settingsIcons.memory).toBe("app-bookshelf");
     expect(pageDefinitions.providers.icon).toBe("app-helmet");
-    expect(pageDefinitions.rag.icon).toBe("flask");
   });
   it("uses the supplied artwork for Search, tables and Table defaults", () => {
     expect(pageDefinitions.search.icon).toBe("app-search");
@@ -34,8 +33,8 @@ describe("navigation registry", () => {
     const listed = (["apps", "settings", "advanced", "experiments", "assistants"] as const).flatMap(
       (parent) => staticChildren(parent, "/db").map(({ id }) => id),
     );
-    // Remote Access and the experiments keep their pages under the retired hubs.
-    expect(listed).toContain("rag");
+    // Remote Access keeps its page under the retired hubs.
+    expect(listed).toContain("web-server");
     for (const id of retired) expect(listed).not.toContain(id);
   });
   it("defines every static destination once and routes aliases to rendered pages", () => {
@@ -51,7 +50,9 @@ describe("navigation registry", () => {
               "automations",
               "clone-code60",
               "configurations",
+              "rag",
               "episodic-memory",
+              "decision-model",
               "openspec",
               ...retired,
             ].includes(page.id),

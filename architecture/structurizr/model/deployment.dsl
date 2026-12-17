@@ -11,8 +11,6 @@ deploymentEnvironment "NativeHost" {
             containerInstance code60.gateway
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
-            containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.credentialHelper
             containerInstance code60.ptyHelper
@@ -24,7 +22,6 @@ deploymentEnvironment "NativeHost" {
             containerInstance code60.recordsAndLogs
             containerInstance code60.configAndMcpState
             containerInstance code60.embeddingModel
-            containerInstance code60.decisionModel
         }
     }
     deploymentNode "Trusted LAN Device" "Optional Remote Access (Beta) browser." "Web Browser" {
@@ -43,8 +40,6 @@ deploymentEnvironment "DockerContainer" {
             containerInstance code60.managementCli
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
-            containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.ptyHelper
             containerInstance code60.embeddingModel
@@ -70,8 +65,6 @@ deploymentEnvironment "DesktopPackage" {
             containerInstance code60.gateway
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
-            containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.credentialHelper
             containerInstance code60.ptyHelper

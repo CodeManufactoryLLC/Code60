@@ -37,7 +37,6 @@ export const confirmationPresentation = {
   "clear-usage": { title: "Clear usage history?", action: "Clear usage history", danger: true },
   "stop-backend": { title: "Stop Code60 Backend?", action: "Stop backend", danger: true },
   "stop-runs": { title: "Stop all runs?", action: "Stop all runs", danger: true },
-  "clear-index": { title: "Clear RAG index?", action: "Clear index", danger: true },
   "remove-codebase-index": {
     title: "Remove repository index?",
     action: "Remove index",

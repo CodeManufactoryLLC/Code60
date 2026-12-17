@@ -33,6 +33,9 @@ export type PageId = (typeof pages)[number]["id"];
  * was removed, so its id opens Settings, where it was listed. Saved run configurations were
  * removed, so their table's id opens the Data Viewer it was listed in. The Memory Tester was
  * removed, so its id opens the Memories table, where application Memory keeps what it saved.
+ * Retrieval Tests were removed, so their id opens Search, which searches the same saved
+ * conversations.
+ * The Decision Model was removed, so its id opens Settings, where it was listed.
  * The OpenSpec plugin was removed, so its id opens Specs, Code60's own spec pages.
  */
 const retiredPages = {
@@ -48,6 +51,8 @@ const retiredPages = {
   "clone-code60": "settings",
   configurations: "tables",
   "episodic-memory": "memories",
+  rag: "search",
+  "decision-model": "settings",
   openspec: "specs",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;

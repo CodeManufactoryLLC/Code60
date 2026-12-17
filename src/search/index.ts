@@ -10,13 +10,4 @@ export {
   rankCodebaseHits,
   type VectorCandidate,
 } from "./codebase-chunker.js";
-export {
-  checkedVector,
-  chunkText,
-  conversationMessages,
-  embedMessages,
-  RAG_CHUNKER,
-  type RagEmbedder,
-  type RagSource,
-  topMatches,
-} from "./rag.js";
+export { checkedVector, chunkText, type RagEmbedder, topMatches } from "./embedding.js";

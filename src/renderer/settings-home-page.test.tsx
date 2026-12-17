@@ -10,7 +10,6 @@ const labels = [
   "Auto-Refresh",
   "Commands",
   "Container Preview",
-  "Decision Model",
   "GitHub",
   "Keyboard Shortcuts",
   "MCP Servers",
@@ -18,7 +17,6 @@ const labels = [
   "Notifications",
   "Providers",
   "Remote Access (Beta)",
-  "Retrieval Tests",
   "Rules",
   "System Prompts",
   "Table Defaults",
@@ -49,7 +47,7 @@ describe("Settings home", () => {
       const disabled = [...html.matchAll(/<button[^>]*data-feature="([^"]+)"[^>]*>/g)]
         .filter((match) => match[0].includes("disabled"))
         .map((match) => match[1]);
-      expect(disabled).toEqual(database ? [] : ["commands", "rag", "prompts"]);
+      expect(disabled).toEqual(database ? [] : ["commands", "prompts"]);
     },
   );
   it("opens each destination by its section or page id", () => {

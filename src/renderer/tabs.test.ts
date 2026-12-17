@@ -6,7 +6,6 @@ describe("page tabs", () => {
     expect(initialTabs).toEqual({
       open: [
         "home",
-        "rag",
         "logs",
         "chat",
         "sessions",
@@ -33,7 +32,6 @@ describe("page tabs", () => {
         "container-preview",
         "token-vision",
         "debugger",
-        "decision-model",
         "projects",
         "inbox",
         "specs",

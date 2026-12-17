@@ -16,7 +16,6 @@ import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
-import { DecisionModelPage } from "./decision-model-page.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -63,7 +62,6 @@ import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { projectChatsApi } from "./project-chats.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
-import { RagPage } from "./rag.js";
 import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
 import { historyView, sessionsView } from "./session-presentation.js";
@@ -412,14 +410,6 @@ export function AppPages(props: AppPagesProps) {
       />
     ),
     chat: <ChatWorkspace {...props} />,
-    rag: (
-      <RagPage
-        key={databaseKey}
-        api={api}
-        database={database}
-        databaseEpoch={snapshot?.databaseEpoch}
-      />
-    ),
     settings: (
       <>
         {settingsSection === null && (
@@ -671,7 +661,6 @@ export function AppPages(props: AppPagesProps) {
         onColorChange={setTokenVisionColor}
       />
     ),
-    "decision-model": <DecisionModelPage api={api} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
     "container-preview": (
       <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />

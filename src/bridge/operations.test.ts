@@ -52,7 +52,7 @@ describe("operation table", () => {
     expect(() => parse("mcp-targets", null)).toThrow("Invalid MCP management request.");
     expect(() => parse("terminal-list", 1)).toThrow("Invalid terminal list request.");
     expect(() => parse("stop-all", null)).toThrow("Invalid request");
-    expect(() => parse("rag-status", {})).toThrow("Invalid request");
+    expect(() => parse("memory-snapshot", {})).toThrow("Invalid request");
     expect(parse("github-repositories", null)).toBeUndefined();
     expect(() => parse("github-repositories", {})).toThrow("Invalid GitHub repositories request.");
   });

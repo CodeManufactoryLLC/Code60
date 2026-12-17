@@ -1,33 +1,9 @@
-import type { RunEvent } from "../core/index.js";
-
-/** Bump the version whenever chunk boundaries or embedded text change. */
-export const RAG_CHUNKER = {
-  id: "message-tokens",
-  version: 2,
-  maxTokens: 512,
-  overlapTokens: 64,
-} as const;
-
 /**
- * Where a chunk came from. Future repository sources add their own kinds (file path, symbol,
- * line range) rather than reusing conversation fields.
+ * Text chunking, vector checks and ranking shared by the Codebase Index and application Memory.
+ * The chunk limits are part of the Memory index identity (`MEMORY_MODEL` in memory-worker.ts):
+ * change them only together with it.
  */
-interface RagConversationSource {
-  version: 1;
-  kind: "conversation";
-  runId: string;
-  conversation: "chat" | "worker";
-  title: string;
-  agent: string;
-  project: string | null;
-}
-export type RagSource = RagConversationSource;
-
-export interface RagMessage {
-  role: "user" | "assistant";
-  at: string;
-  text: string;
-}
+const CHUNK_LIMITS = { maxTokens: 512, overlapTokens: 64 } as const;
 
 /** Text-to-vector operations. Query and document embeddings may differ for some models. */
 export interface RagEmbedder {
@@ -42,31 +18,6 @@ export interface RagSpan {
   end: number;
 }
 
-/** Human prompts and assistant replies, with streamed reply chunks merged into one message. */
-export function conversationMessages(events: readonly RunEvent[]): RagMessage[] {
-  const messages: RagMessage[] = [];
-  let reply: RagMessage | undefined;
-  const close = () => {
-    if (reply?.text.trim()) messages.push(reply);
-    reply = undefined;
-  };
-  for (const event of events) {
-    if (event.type === "message") {
-      reply ??= { role: "assistant", at: event.at, text: "" };
-      reply.text += event.text;
-    } else if (event.type === "acp" || event.type === "sessionState") {
-      // Raw ACP copies and session metadata do not interrupt a streamed reply.
-    } else {
-      close();
-      // Automatic prompts are Code60 worker updates, not human requests.
-      if (event.type === "prompt" && event.origin !== "automatic" && event.text.trim())
-        messages.push({ role: "user", at: event.at, text: event.text });
-    }
-  }
-  close();
-  return messages;
-}
-
 interface Piece extends RagSpan {
   cost: number;
 }
@@ -78,8 +29,8 @@ interface Piece extends RagSpan {
 export function chunkText(
   text: string,
   countTokens: (text: string) => number,
-  maxTokens: number = RAG_CHUNKER.maxTokens,
-  overlapTokens: number = RAG_CHUNKER.overlapTokens,
+  maxTokens: number = CHUNK_LIMITS.maxTokens,
+  overlapTokens: number = CHUNK_LIMITS.overlapTokens,
 ): RagSpan[] {
   if (
     !Number.isInteger(maxTokens) ||
@@ -182,53 +133,6 @@ function codePointBoundary(text: string, index: number): number {
 function nextCodePoint(text: string, index: number): number {
   const code = text.charCodeAt(index);
   return index + (code >= 0xd800 && code <= 0xdbff ? 2 : 1);
-}
-
-export interface RagIndexedChunk extends RagSpan {
-  /** Index of the message in the input list. */
-  message: number;
-  text: string;
-}
-
-/** Chunks and embeds messages, returning vectors in chunk order as one flat array. */
-export async function embedMessages(
-  embedder: RagEmbedder,
-  messages: readonly { text: string }[],
-  dimensions: number,
-  batchSize = 8,
-  options: { maxChunks?: number; progress?: (completed: number, total: number) => void } = {},
-): Promise<{ chunks: RagIndexedChunk[]; vectors: Float32Array }> {
-  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 8)
-    throw new Error("Invalid embedding batch size");
-  if (messages.some((message) => new TextEncoder().encode(message.text).byteLength > 1_048_576))
-    throw new Error("A RAG message exceeds the 1 MiB text limit");
-  const chunks: RagIndexedChunk[] = [];
-  for (const [index, message] of messages.entries()) {
-    for (const span of chunkText(message.text, (text) => embedder.countTokens(text))) {
-      if (chunks.length >= (options.maxChunks ?? 10_000))
-        throw new Error("RAG supports at most 10,000 chunks");
-      chunks.push({ ...span, message: index, text: message.text.slice(span.start, span.end) });
-    }
-  }
-  const vectors = new Float32Array(chunks.length * dimensions);
-  // Similar lengths in a batch reduce padding work; vectors keep the original chunk order.
-  const order = chunks
-    .map((_, index) => index)
-    .sort((a, b) => {
-      const left = chunks[a]?.text.length ?? 0;
-      const right = chunks[b]?.text.length ?? 0;
-      return left - right || a - b;
-    });
-  for (let offset = 0; offset < order.length; offset += batchSize) {
-    const batch = order.slice(offset, offset + batchSize);
-    const embedded = await embedder.embedDocuments(batch.map((index) => chunks[index]?.text ?? ""));
-    if (embedded.length !== batch.length) throw new Error("The embedding model returned no vector");
-    batch.forEach((index, position) => {
-      vectors.set(checkedVector(embedded[position], dimensions), index * dimensions);
-    });
-    options.progress?.(Math.min(offset + batchSize, order.length), order.length);
-  }
-  return { chunks, vectors };
 }
 
 export function checkedVector(vector: Float32Array | undefined, dimensions: number): Float32Array {

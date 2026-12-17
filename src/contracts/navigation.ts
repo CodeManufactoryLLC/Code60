@@ -253,10 +253,11 @@ export const pages = [
     id: "rag",
     initialOrder: -1,
     label: "Retrieval Tests",
-    group: "experiments",
-    order: 1,
+    group: "legacy",
+    order: 6,
     database: true,
     icon: "flask",
+    internal: true,
   },
   {
     id: "clone-code60",
@@ -317,11 +318,12 @@ export const pages = [
   {
     id: "decision-model",
     label: "Decision Model",
-    group: "advanced",
-    order: 6,
+    group: "legacy",
+    order: 7,
     initialOrder: 36,
     database: false,
     icon: "flask",
+    internal: true,
   },
   {
     id: "contributor-tools",
