@@ -27,12 +27,12 @@ describe("Code60 table tools", () => {
     ]);
   });
   it("offers exactly a read and search tool for each UI table", async () => {
-    expect(MCP_TABLE_TOOL_DEFINITIONS).toHaveLength(12);
+    expect(MCP_TABLE_TOOL_DEFINITIONS).toHaveLength(10);
     expect(MCP_TABLE_TOOL_DEFINITIONS.every((tool) => tool.readOnly && !tool.destructive)).toBe(
       true,
     );
     expect(MCP_TOOL_DEFINITIONS).toHaveLength(
-      13 +
+      11 +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "github").length +
         MCP_CONTROL_TOOL_DEFINITIONS.length +
         MCP_ACTIVITY_TOOL_DEFINITIONS.length +

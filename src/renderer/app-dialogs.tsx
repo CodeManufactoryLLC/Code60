@@ -3,7 +3,7 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
 import { pluginProjects, storedProjectId } from "./plugins/index.js";
-import { LaunchConfirmation, NewRun, NewSession } from "./run-dialogs.js";
+import { NewSession } from "./run-dialogs.js";
 import type { useUpdateNotice } from "./updates.js";
 
 type DialogProps = Pick<
@@ -39,15 +39,7 @@ export function AppDialogs({
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
   const directory = snapshot?.directory;
-  const {
-    setup,
-    setSetup,
-    configurationEditor,
-    setConfigurationEditor,
-    confirmation,
-    setConfirmation,
-    setSelected,
-  } = project;
+  const { setup, setSetup, setSelected } = project;
   return (
     <>
       {updateNotice.notice && (
@@ -97,50 +89,8 @@ export function AppDialogs({
               if (!first) return;
               setSelected(first);
               setSetup(false);
-              setConfirmation({ launchId: first });
+              notify("Agents started.");
             });
-          }}
-        />
-      )}
-      {configurationEditor && snapshot && (
-        <NewRun
-          snapshot={snapshot}
-          busy={busy}
-          error={error}
-          configurationName={configurationEditor === "new" ? "" : configurationEditor.name}
-          initial={configurationEditor === "new" ? undefined : configurationEditor.settings}
-          onClose={() => setConfigurationEditor(undefined)}
-          onStart={async (request, name) => {
-            const { prompt: _prompt, configurationId: _id, ...settings } = request;
-            if (
-              await attempt(() =>
-                api.saveConfiguration({
-                  name: name ?? "",
-                  settings,
-                  ...(configurationEditor === "new" ? {} : { id: configurationEditor.id }),
-                }),
-              )
-            ) {
-              setConfigurationEditor(undefined);
-              notify("Run configuration saved.");
-            }
-          }}
-        />
-      )}
-      {confirmation && (
-        <LaunchConfirmation
-          busy={busy}
-          error={error}
-          onClose={() => {
-            setConfirmation(undefined);
-            setError("");
-          }}
-          onSave={async (name) => {
-            const saved = await attempt(() =>
-              api.saveConfiguration({ name, launchId: confirmation.launchId }),
-            );
-            if (saved) notify("Run configuration saved.");
-            return saved;
           }}
         />
       )}

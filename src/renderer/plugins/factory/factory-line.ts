@@ -54,6 +54,8 @@ export interface LineRow {
   settings?: FactorySettings | undefined;
   /** The spec's four step states, once every spec is read. */
   steps?: SpecSteps | undefined;
+  /** The first queued spec of a project whose Factory is read and on: the one it builds next. */
+  next?: true | undefined;
   /**
    * A system gate had Relay write a step of the spec, and the spec has not changed since, so the
    * gate does not ask again until it does.
@@ -111,8 +113,11 @@ export interface LineSources {
 }
 
 /**
- * Every known project's specs grouped by the stage of their trajectory, in line order, the most
- * recently changed first within a stage. Every stage is listed, with or without specs. A spec that
+ * Every known project's specs grouped by the stage of their trajectory, in line order. Queued
+ * lists each project's specs together, projects in the order of `projects`, each in its queue
+ * order, so an edit never moves a spec; its first spec is marked `next` while its project's
+ * Factory is read and on. Every other stage lists the most recently changed first, a spec that
+ * needs attention before the rest. Every stage is listed, with or without specs. A spec that
  * needs attention sits in the stage where it stopped, and each row says what its play button does.
  */
 export function factoryLine(
@@ -121,6 +126,7 @@ export function factoryLine(
   { specs, factories, gates, asked }: LineSources = {},
 ): LineGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
+  const order = new Map(projects.map((project, index) => [project.id, index]));
   const asks = new Map(asked?.map((ask) => [ask.specId, ask]));
   const byStage = new Map<TrajectoryStage, LineRow[]>();
   for (const board of all.boards) {
@@ -163,6 +169,14 @@ export function factoryLine(
   }
   return TRAJECTORY.map(({ id, name }) => {
     const rows = byStage.get(id) ?? [];
+    if (id === "factory-queued") {
+      const rank = (row: LineRow) => order.get(row.projectId) ?? projects.length;
+      rows.sort(
+        (a, b) =>
+          rank(a) - rank(b) || a.task.position - b.task.position || a.title.localeCompare(b.title),
+      );
+      return { stage: id, name, rows: markNext(rows, factories) };
+    }
     rows.sort(
       (a, b) =>
         // A spec that needs attention is never hidden under a stack.
@@ -171,6 +185,22 @@ export function factoryLine(
         a.title.localeCompare(b.title),
     );
     return { stage: id, name, rows };
+  });
+}
+
+/**
+ * Queued's rows, in its order, with each project's first row marked `next` while that project's
+ * Factory is read and on.
+ */
+function markNext(
+  rows: readonly LineRow[],
+  factories: ReadonlyMap<string, Factory> | undefined,
+): LineRow[] {
+  const marked = new Set<string>();
+  return rows.map((row) => {
+    if (marked.has(row.projectId) || factories?.get(row.projectId)?.enabled !== true) return row;
+    marked.add(row.projectId);
+    return { ...row, next: true };
   });
 }
 

@@ -14,7 +14,6 @@ describe("page tabs", () => {
         "messages",
         "events",
         "search",
-        "configurations",
         "worktrees",
         "polling",
         "prompts",

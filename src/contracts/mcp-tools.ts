@@ -173,14 +173,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
 }
 
 /** UI-backed Code60 tables available through the read-only MCP server. */
-export const MCP_TABLES = [
-  "sessions",
-  "messages",
-  "events",
-  "configurations",
-  "worktrees",
-  "polling",
-] as const;
+export const MCP_TABLES = ["sessions", "messages", "events", "worktrees", "polling"] as const;
 
 export type McpTable = (typeof MCP_TABLES)[number];
 type McpTableAction = "read" | "search";
@@ -282,7 +275,6 @@ const tableTitles: Record<McpTable, string> = {
   sessions: "Sessions",
   messages: "Messages",
   events: "Events",
-  configurations: "Configurations",
   worktrees: "Worktrees",
   polling: "Polling",
 };

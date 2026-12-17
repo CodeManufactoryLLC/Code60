@@ -12,7 +12,6 @@ import type {
   ProjectEntry,
   ProjectView,
   PromptTemplates,
-  RunConfiguration,
   Snapshot,
 } from "../bridge/index.js";
 import {
@@ -77,7 +76,6 @@ export interface HostSnapshotsPorts {
     revisions(): Partial<Record<PluginId, number>>;
     states(): Record<PluginId, boolean>;
   };
-  configurations(): RunConfiguration[];
   commands(): Command[];
   config(): Config | undefined;
   savedPrompts(): Partial<PromptTemplates>;
@@ -536,7 +534,6 @@ export class HostSnapshots {
       databaseError: this.ports.databaseError(),
       databaseEpoch: this.ports.projects.databaseEpoch,
       knownProjects: this.knownProjectEntries(known),
-      configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
       plugins: this.ports.plugins().states(),
       ...(this.ports.database() ? { pluginRevisions: this.ports.plugins().revisions() } : {}),

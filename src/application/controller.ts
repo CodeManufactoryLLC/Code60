@@ -15,8 +15,6 @@ import type {
   OrchestrationProvider,
   ProjectEntry,
   PromptTemplates,
-  RunConfiguration,
-  RunSettings,
   SequencedEvent,
   Snapshot,
   StartRequest,
@@ -216,7 +214,6 @@ export class ApplicationHost {
       pending: [],
       replies: new Map(),
       warnings: [],
-      launches: new Map(),
       worktrees: null,
       fileContext: null,
       files: null,
@@ -296,7 +293,7 @@ export class ApplicationHost {
   readonly changes: HostChatChanges;
   /** Manual conversation index (RAG) operations. */
   readonly ragIndex: HostRag;
-  /** Run configurations, commands and prompt template edits saved in the database. */
+  /** Commands and prompt template edits saved in the database. */
   readonly library: HostLibrary;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
@@ -379,16 +376,9 @@ export class ApplicationHost {
     },
     changed: () => this.changed(),
   });
-  private configurations: RunConfiguration[] = [];
   /** Template edits saved in the connected database. */
   private savedPrompts: Partial<PromptTemplates> = {};
   private commands: Command[] = [];
-  private get launches(): Map<string, { settings: RunSettings; at: string; saved: boolean }> {
-    return this.projectState.launches;
-  }
-  private set launches(value: Map<string, { settings: RunSettings; at: string; saved: boolean }>) {
-    this.projectState.launches = value;
-  }
   private get worktrees(): WorktreeListing | null {
     return this.projectState.worktrees;
   }
@@ -834,7 +824,6 @@ export class ApplicationHost {
       loadedOnDemand: (owner) => this.onDemand.has(owner),
       indexedChats: (path) => this.chatIndex.chats(path),
       plugins: () => this.plugins,
-      configurations: () => this.configurations,
       commands: () => this.commands,
       config: () => this.config,
       savedPrompts: () => this.savedPrompts,
@@ -851,7 +840,6 @@ export class ApplicationHost {
       chatOwner: (id) => this.snapshots.chatOwner(id),
       database: () => this.database,
       commands: () => this.commands,
-      configurations: () => this.configurations,
       config: () => this.config,
       savedPrompts: () => this.savedPrompts,
       revision: () => this.revision,
@@ -925,18 +913,10 @@ export class ApplicationHost {
     this.library = new HostLibrary({
       clock: this.deps.clock,
       dialogs: this.dialogs,
-      projects: this.projectHost,
-      poller: { poll: (key, reason) => this.poller.poll(key, reason) },
       requireDatabase: () => this.requireDatabase(),
       databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
-      enabledConfig: () => this.enabledConfig(),
-      requireEnabled: (provider) => this.requireEnabled(provider),
       config: () => this.config,
       readPrompts: (database) => this.readPrompts(database),
-      configurations: () => this.configurations,
-      setConfigurations: (value) => {
-        this.configurations = value;
-      },
       setCommands: (value) => {
         this.commands = value;
       },
@@ -1028,7 +1008,6 @@ export class ApplicationHost {
       enabledConfig: () => this.enabledConfig(),
       requireEnabled: (provider) => this.requireEnabled(provider),
       database: () => this.database,
-      configurations: () => this.configurations,
       requireWorkspace: () => this.requireWorkspace(),
       requireScope: (scope, session) => this.chats.requireScope(scope, session),
       assertCapacity: (session, ownReservation) =>
@@ -1102,10 +1081,6 @@ export class ApplicationHost {
       enabledConfig: () => this.enabledConfig(),
       orchestrationAutoApproval: this.orchestrationAutoApproval,
       savedPrompts: () => this.savedPrompts,
-      configurations: () => this.configurations,
-      setConfigurations: (value) => {
-        this.configurations = value;
-      },
       revision: () => this.revision,
       connectorResources: (role, root) => this.connectorResources(role, root),
       codebaseSessionResources: (path) => this.codebase.workerResources(path, this.connectors),
@@ -1192,10 +1167,6 @@ export class ApplicationHost {
         this.orchestration = value;
       },
       readPrompts: (database) => this.readPrompts(database),
-      configurations: () => this.configurations,
-      setConfigurations: (value) => {
-        this.configurations = value;
-      },
       commands: () => this.commands,
       setCommands: (value) => {
         this.commands = value;
@@ -2092,13 +2063,11 @@ export class ApplicationHost {
   private attach(database: ProjectDatabase): void {
     const projects = database.list();
     const known = database.all();
-    const configurations = database.configurations();
     const prompts = this.readPrompts(database);
     const commands = database.commands();
     this.projects = projects;
     this.knownProjects = known;
     void this.chatIndex.indexRecent(database.path, known);
-    this.configurations = configurations;
     this.savedPrompts = prompts;
     this.commands = commands;
     this.database = database;

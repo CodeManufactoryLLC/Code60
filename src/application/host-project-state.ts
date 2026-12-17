@@ -4,7 +4,6 @@ import type {
   FileSnapshot,
   GitReadiness,
   MemoryExtractionResult,
-  RunSettings,
   SequencedEvent,
   WorktreeListing,
 } from "../bridge/index.js";
@@ -35,7 +34,6 @@ export interface ProjectState {
   pending: SequencedEvent[];
   replies: Map<string, ConversationReplies>;
   warnings: string[];
-  launches: Map<string, { settings: RunSettings; at: string; saved: boolean }>;
   worktrees: WorktreeListing | null;
   fileContext: FileContext | null;
   files: FileSnapshot | null;

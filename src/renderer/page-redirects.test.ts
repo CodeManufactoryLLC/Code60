@@ -49,6 +49,10 @@ describe("page redirects", () => {
     expect(resolvePage("clone-code60")).toBe("settings");
   });
 
+  it("opens the Data Viewer for the removed saved run configurations table", () => {
+    expect(resolvePage("configurations")).toBe("tables");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);

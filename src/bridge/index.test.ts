@@ -4,7 +4,6 @@ import {
   PROMPT_TEMPLATE_LIMIT,
   parseAction,
   parseBoolean,
-  parseConfigurationId,
   parseDatabaseMode,
   parseDeleteCommand,
   parseDiffIdentity,
@@ -23,7 +22,6 @@ import {
   parseReviewRead,
   parseRunSettings,
   parseSaveCommand,
-  parseSaveConfiguration,
   parseSavePromptTemplate,
   parseStart,
   parseUpdateAction,
@@ -342,31 +340,8 @@ describe("desktop IPC validation", () => {
       expect(() => parseStart({ ...settings, ...fence })).toThrow();
     expect(() => parseRunSettings({ ...settings, projectId, databaseEpoch: 0 })).toThrow();
   });
-  it("validates named settings and launch-backed saves without accepting prompts", () => {
-    expect(parseSaveConfiguration({ name: " Team ", settings })).toEqual({
-      name: "Team",
-      settings,
-    });
-    expect(parseSaveConfiguration({ name: "Team", launchId: "run-1" })).toEqual({
-      name: "Team",
-      launchId: "run-1",
-    });
-    expect(parseStart({ ...settings, configurationId: "config-1" }).configurationId).toBe(
-      "config-1",
-    );
-    for (const value of [
-      { name: "", settings },
-      { name: "a\nb", settings },
-      { name: "a".repeat(129), settings },
-      { name: "Team", settings, launchId: "run-1" },
-      { name: "Team" },
-      { name: "Team", settings: { ...settings, prompt: "secret" } },
-      { name: "Team", launchId: "run-1", id: "config-1" },
-      { name: "Team", settings, extra: true },
-    ])
-      expect(() => parseSaveConfiguration(value)).toThrow();
-    for (const value of ["../config", "", "/file", null, "a".repeat(81)])
-      expect(() => parseConfigurationId(value)).toThrow();
+  it("refuses the removed run configuration field on a start", () => {
+    expect(() => parseStart({ ...settings, configurationId: "config-1" })).toThrow();
   });
 
   it("checks saved settings without launching agents", () => {

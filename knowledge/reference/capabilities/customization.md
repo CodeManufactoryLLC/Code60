@@ -4,7 +4,7 @@ title: "Capabilities: Customization, Memory, and Settings"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.
+summary: Generated capability specs for Commands, System Prompts, model defaults, Memory, handoff, and Settings.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -63,20 +63,6 @@ Schema version: 1
 - Pages: none
 - Settings sections: `rules`
 - Tools: none
-
-## Saved configurations
-
-- ID: `configurations`
-- Status: shipped
-- Purpose: Reuse saved run settings.
-- Access: System → Data Viewer → Configurations
-- Prerequisite: database
-- Agent access: read
-- Confirmation: Existing permissions apply.
-- Limits: Saved settings are not live provider health.
-- Pages: `configurations`
-- Settings sections: none
-- Tools: `code60_read_configurations`, `code60_search_configurations`
 
 ## Model and reasoning
 
