@@ -5,14 +5,12 @@ import {
   type AgentSetupRecord,
   type CodeModeOff,
   type ModelDefaultsRecord,
-  type PluginSwitches,
   type PollSettingsPatch,
   parseAgentSetupRecord,
   parseBoolean,
   parseCodeModeOff,
   parseGlobalRules,
   parseModelDefaults,
-  parsePluginSwitches,
   parsePollSettings,
   parseUserKeymap,
   type UserKeymap,
@@ -55,9 +53,6 @@ export interface DesktopPreferences {
   /** The user's global rules for agents; empty when none are saved. */
   globalRules?(): Promise<string>;
   setGlobalRules?(rules: string): Promise<void>;
-  /** Settings → Plugins choices; a plugin with no entry uses its default. */
-  plugins?(): Promise<PluginSwitches>;
-  setPlugins?(switches: PluginSwitches): Promise<void>;
   /** The user's keyboard shortcut changes; empty when none are saved. */
   keybindings?(): Promise<UserKeymap>;
   setKeybindings?(keymap: UserKeymap): Promise<void>;
@@ -215,13 +210,6 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setGlobalRules(rules) {
       return update({ globalRules: parseGlobalRules(rules) });
-    },
-    async plugins() {
-      const value = (await load(true)).plugins;
-      return value === undefined ? {} : parsePluginSwitches(value);
-    },
-    setPlugins(switches) {
-      return update({ plugins: parsePluginSwitches(switches) });
     },
     async keybindings() {
       const value = (await load(true)).keybindings;

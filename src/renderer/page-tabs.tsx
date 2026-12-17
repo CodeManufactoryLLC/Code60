@@ -21,7 +21,6 @@ import {
   isSettingsSection,
   pageAvailable,
   pageDefinitions,
-  pageHidden,
   settingsLabels,
   startPage,
 } from "./navigation.js";
@@ -81,7 +80,7 @@ export const statusDestinations = {
 } as const satisfies Record<"backend" | ServiceDot["id"], PageId | SettingsSectionId>;
 type StatusDestination = (typeof statusDestinations)[keyof typeof statusDestinations];
 
-/** The click handler for a status dot, or none while its page is switched off or unavailable. */
+/** The click handler for a status dot, or none while its page is unavailable. */
 export function statusOpener(
   to: StatusDestination,
   database: string | null,
@@ -527,9 +526,7 @@ function PageTabList({
   const selectedRow = sidebarRowOf(
     tabs.active === "settings" ? (settingsSection ?? "settings") : tabs.active,
   );
-  // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
-  const rows = primaryItems.filter((item) => !pageHidden(item));
-  const visible = rows.filter((item) => pageAvailable(item, database));
+  const visible = primaryItems.filter((item) => pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
     const button = document.getElementById(sidebarPageElementId(item));
@@ -592,7 +589,7 @@ function PageTabList({
     <SideNavItems className="page-tabs">
       <li className="cds--side-nav__item product-nav-primary">
         <div role="tablist" aria-label="Primary" aria-orientation="vertical">
-          {rows.map((item) => (
+          {primaryItems.map((item) => (
             <div key={item} data-sidebar-item={item}>
               {link(item)}
             </div>

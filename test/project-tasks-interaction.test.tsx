@@ -1092,7 +1092,7 @@ describe("specs and the Factory from the list", () => {
     expect(plugins.open).toHaveBeenCalledTimes(1);
   });
 
-  it("names no spec actions while the Specs and Factory plugins are off", async () => {
+  it("names no spec actions when none are offered", async () => {
     const page = onePage([ready]);
     await page.load();
     call(page.list(), "onSelect", ready.id);

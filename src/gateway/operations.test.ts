@@ -93,8 +93,6 @@ describe("application operation handlers", () => {
     const task = { projectId: randomUUID(), databaseEpoch: 4 };
     const call = { plugin: "tasks", method: "list", input: task } as const;
     await all["plugin-call"]?.(call, context);
-    const enabled = { plugin: "tasks", enabled: false } as const;
-    await all["plugin-enabled"]?.(enabled, context);
     expect(calls).toEqual(
       expect.arrayContaining([
         { path: "controller.mcpOperations.read", args: [target] },
@@ -102,7 +100,6 @@ describe("application operation handlers", () => {
         { path: "controller.memory.detail", args: ["m1"] },
         { path: "controller.library.deleteCommand", args: [{ id: "c1" }, 4] },
         { path: "controller.plugins.call", args: [call] },
-        { path: "controller.plugins.setEnabled", args: [enabled] },
       ]),
     );
   });

@@ -86,7 +86,7 @@ describe("Project task details", () => {
     expect(html).not.toContain(">No tags<");
   });
 
-  it("offers Open spec while the Specs plugin is on, Edit always, and a labelled Close button", () => {
+  it("offers Open spec when given, Edit always, and a labelled Close button", () => {
     const html = details(task(), vi.fn());
     expect(html).toContain(">Open spec</button>");
     expect(html.indexOf(">Open spec<")).toBeLessThan(html.indexOf(">Edit<"));

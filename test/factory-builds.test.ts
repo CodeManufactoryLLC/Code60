@@ -176,7 +176,6 @@ async function factoryLine() {
     now: () => new Date(Date.UTC(2026, 11, 15, 0, minutes, seconds++)).toISOString(),
     readProjectText: () => Promise.reject(new Error("Not used here")),
     changed: () => undefined,
-    switches: { read: async () => ({ factory: true }), write: async () => undefined },
   });
   // The fake origin holds whatever the task's local branch holds when the Factory pushes.
   delivery.pushFactoryBranch.mockImplementation((async (_directory: string, branch: string) =>

@@ -1,10 +1,8 @@
 import {
   type ParentPageId,
-  type PluginId,
   pages,
   parentPageIds,
   type PageDefinition as SharedPageDefinition,
-  SWITCHABLE_PLUGINS,
   settingsSections,
 } from "../bridge/index.js";
 import { pageCommandId } from "./command-registry.js";
@@ -76,26 +74,8 @@ export const settingsIcons = Object.fromEntries(
 export function isSettingsSection(id: string): id is SettingsSectionId {
   return settingsSectionIds.some((section) => section === id);
 }
-let switchedOff: ReadonlySet<PageId> = new Set();
-/**
- * Records which plugins are on, from each snapshot (Settings → Plugins). Pages of switched-off
- * plugins leave the sidebar, the System and Settings lists and Commands until they are switched on
- * again; the pages of Projects, Specs and Factory never leave, since those plugins cannot be
- * switched off.
- */
-export function showPlugins(states: Partial<Record<PluginId, boolean>> | undefined): void {
-  switchedOff = new Set(
-    SWITCHABLE_PLUGINS.filter((plugin) => states?.[plugin.id] === false).map(
-      (plugin) => plugin.page.id,
-    ),
-  );
-}
-/** True for the page of a switched-off plugin. */
-export function pageHidden(id: PageId): boolean {
-  return switchedOff.has(id);
-}
 export function pageAvailable(id: PageId, database: string | null) {
-  return !pageHidden(id) && (!pageDefinitions[id].database || database !== null);
+  return !pageDefinitions[id].database || database !== null;
 }
 /** Where Code60 starts: the Factory line once a database can show it, Home before that. */
 export function startPage(database: string | null): "factory" | "home" {
@@ -126,7 +106,7 @@ export function pageCommands(
   };
   const label = (id: PageId) => pageDefinitions[id].paletteLabel ?? pageDefinitions[id].label;
   return pages
-    .filter(({ id }) => !pageDefinitions[id].internal && !pageHidden(id))
+    .filter(({ id }) => !pageDefinitions[id].internal)
     .map(({ id }) => id)
     .sort((a, b) => rank(a) - rank(b) || label(a).localeCompare(label(b)))
     .map((id): Command => {

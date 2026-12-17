@@ -220,11 +220,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
-    // The Factory is part of Code60 and always on; each project's Factory stays off until a
-    // person turns it on (SEC-2.3.1).
-    await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
-      .toBe(true);
+    // Each project's Factory stays off until a person turns it on (SEC-2.3.1).
     const openFactoryPage = async () => {
       const nav = await openNavigation(page);
       await nav.getByRole("tab", { name: "Factory", exact: true }).click();

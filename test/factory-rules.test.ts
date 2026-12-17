@@ -57,9 +57,8 @@ describe("Project Factory rules", () => {
       );
   });
 
-  it("shows its page by default, and no agent tool turns it on or changes it (SEC-2.3.1)", () => {
-    // Only the page is on by default; each project's Factory starts off (factory host tests).
-    expect(FACTORY_PLUGIN.defaultEnabled).toBe(true);
+  it("lets no agent tool turn a Factory on or change it (SEC-2.3.1)", () => {
+    // Each project's Factory starts off (factory host tests).
     expect(FACTORY_PLUGIN.capability.agentAccess).toBe("existing-tools");
     const agentTools = Object.entries(TOOL_CAPABILITIES)
       .filter(([name, capability]) => name.includes("factory") || capability === "factory")

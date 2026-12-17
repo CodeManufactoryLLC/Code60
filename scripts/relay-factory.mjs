@@ -455,7 +455,6 @@ export async function factoryLine(modules, name) {
     confirm: async () => true,
     now,
     changed: () => {},
-    switches: { read: async () => ({}), write: async () => undefined },
   });
   plugins.attachFactoryBuilds({ providers: () => PROVIDERS });
   const scope = { project: PROJECT, epoch: 1 };

@@ -584,8 +584,6 @@ export function canApproveSpec(steps: SpecSteps): boolean {
 export const SPECS_PLUGIN = {
   id: "specs",
   label: "Specs",
-  defaultEnabled: true,
-  switchable: false,
   page: {
     id: "specs",
     initialOrder: 39,
