@@ -799,6 +799,23 @@ describe("Factory tick", () => {
     );
   });
 
+  it("wakes the Factory's loop for a person's Pull now, queue and play, so none waits for the next check", async () => {
+    const context = await building({ everyMinutes: 30 });
+    const { plugins, queue, tick } = context;
+    const wake = vi.fn();
+    plugins.attachFactoryWake(wake);
+    await queue("Inbox alerts");
+    expect(wake).toHaveBeenCalledOnce();
+    await queue("Desktop alerts");
+    await tick();
+    // The first build ended; the second waits out Building's 30 minutes, until a person pulls.
+    context.finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    wake.mockClear();
+    await plugins.invoke("factory", "pullNow", identity);
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
   it("refuses a pull now while the Factory is off or its project is closed", async () => {
     const { plugins, queue, tick, factory } = await building({ everyMinutes: 30 });
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);

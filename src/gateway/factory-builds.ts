@@ -262,17 +262,41 @@ export function factoryBuilds(
 
 /**
  * Ticks every `FACTORY_CHECK_MS` until stopped; a Factory's own schedule decides starts. A tick that
- * fails is tried again at the next one.
+ * fails is tried again at the next one. `wake` ticks now, for a person's play; one tick runs at a
+ * time, and a wake during a tick runs one more right after it, so the request is never lost.
  */
 export function startFactoryLoop(
   tick: () => Promise<void>,
   intervalMs: number = FACTORY_CHECK_MS,
-): () => void {
-  const timer = setInterval(() => {
-    void tick().catch(() => {});
-  }, intervalMs);
+): { stop(): void; wake(): void } {
+  let stopped = false;
+  let running = false;
+  let again = false;
+  const run = () => {
+    if (stopped) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    void tick()
+      .catch(() => {})
+      .finally(() => {
+        running = false;
+        if (!again) return;
+        again = false;
+        run();
+      });
+  };
+  const timer = setInterval(run, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    wake: run,
+  };
 }
 
 /**
