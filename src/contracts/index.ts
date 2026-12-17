@@ -85,7 +85,8 @@ export const promptTemplatesSchema = z.strictObject({
   ).optional(),
   "utility.chat-title": promptTemplateSchema("utility.chat-title").optional(),
   "utility.search-overview": promptTemplateSchema("utility.search-overview").optional(),
-  "memory.episodic-instructions": promptTemplateSchema("memory.episodic-instructions").optional(),
+  /** Retired with the Memory Tester: still accepted so an older config loads, then ignored. */
+  "memory.episodic-instructions": z.string().optional(),
 });
 
 /** IPC limits historically count UTF-16 code units, including surrogate pairs. */

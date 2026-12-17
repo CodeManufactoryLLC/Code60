@@ -23,6 +23,14 @@ describe("Operating Contract configuration", () => {
     }
   });
 
+  it("loads a config that still edits the removed Memory Tester prompt, and ignores the edit", () => {
+    const config = parseConfig({
+      prompts: { "memory.episodic-instructions": "Extract facts.", "task.continue": "Go on." },
+    });
+    expect(config.prompts["task.continue"]).toBe("Go on.");
+    expect(config.prompts).not.toHaveProperty("memory.episodic-instructions");
+  });
+
   it("rejects incomplete, empty, or unexpected clauses", () => {
     for (const clauses of [
       { role: "Role only." },

@@ -9,7 +9,6 @@ updated: 2026-12-15
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
-  - src/core/episodic-memory.ts
 related:
   - KB-REF-014
   - KB-OPS-004

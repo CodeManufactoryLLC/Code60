@@ -24,6 +24,7 @@ export type UsageSurface = z.infer<typeof usageSurfaceSchema>;
 const USAGE_HELPER_KINDS = [
   "chat-title",
   "agent-memory",
+  // The removed Memory Tester's helper: nothing records it now, but saved usage rows name it.
   "episodic-memory",
   "search-summary",
   "workflow-draft",

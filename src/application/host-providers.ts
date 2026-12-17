@@ -39,7 +39,6 @@ export interface HostProvidersPorts {
   syncOrchestrationChat(): Promise<void>;
   /** Reserves the Relay runtime for a provider change; returns its release. */
   beginProviderChange(): (() => void) | undefined;
-  stopAllMemoryExtractions(): Promise<void>;
   cancelSearchSummary(): Promise<void>;
   /** Publishes a new snapshot. */
   changed(): void;
@@ -123,7 +122,6 @@ export class HostProviders {
           const record = await this.ports.agentSetup.manage(request);
           // A null record means the only provider was disconnected, so there is no primary left.
           if (request.type === "set-primary" || record === null) {
-            await this.ports.stopAllMemoryExtractions();
             await this.ports.cancelSearchSummary();
             this.ports.resetChatIdentity();
             this.ports.setOrchestration({
@@ -205,7 +203,6 @@ export class HostProviders {
       const mode = this.ports.agentSetup.snapshot().session?.mode;
       const record = await this.ports.agentSetup.finish(request);
       if (mode === "primary") {
-        await this.ports.stopAllMemoryExtractions();
         await this.ports.cancelSearchSummary();
         this.ports.resetChatIdentity();
       }
@@ -262,7 +259,6 @@ export class HostProviders {
       if (provider !== null && !Object.hasOwn(this.ports.config()?.agents ?? {}, provider))
         throw new Error(`Unavailable provider: ${provider}`);
       await this.cancelOrchestrationTest();
-      await this.ports.stopAllMemoryExtractions();
       await this.ports.cancelSearchSummary();
       // Nothing to save: agent setup's primary is the orchestration provider.
       this.ports.setOrchestration({

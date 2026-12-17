@@ -46,13 +46,13 @@ import {
 
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
-    expect(PROMPT_IDS).toHaveLength(11);
-    expect(READONLY_PROMPT_IDS).toHaveLength(55);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(66);
-    expect(PROMPT_CATALOG).toHaveLength(66);
+    expect(PROMPT_IDS).toHaveLength(10);
+    expect(READONLY_PROMPT_IDS).toHaveLength(54);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(64);
+    expect(PROMPT_CATALOG).toHaveLength(64);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(66);
+    expect(unique.size).toBe(64);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -364,7 +364,6 @@ describe("prompt templates", () => {
     ["task.continue", "Continue {{planId}}", /unknown merge field 'planId'/],
     ["utility.chat-title", "Title {{message}}", /unknown merge field 'message'/],
     ["utility.search-overview", "Overview {{query}}", /unknown merge field 'query'/],
-    ["memory.episodic-instructions", "Extract {{events}}", /unknown merge field 'events'/],
     ["handoff.summary", "{{prompts}} {{nope}}", /unknown merge field 'nope'/],
     ["handoff.summary", "{{message}}", /unknown merge field 'message'/],
     ["handoff.summary", "{{prompts}} {{ unclosed", /malformed merge field/],
