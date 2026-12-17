@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
+import { readdir, unlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { TaskLoop, type TaskProposal } from "../core/index.js";
@@ -43,6 +44,8 @@ const file = z.strictObject({
 const manifest = z.array(file).max(10_000);
 const blob = z.strictObject({ data: z.string().max(44_739_244) });
 const blobLimit = 44_739_344;
+const baselineName = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
+const blobName = /^([a-f0-9]{64})\.json$/;
 type FolderGit = ReturnType<typeof TaskLoop.folderGit>;
 
 /** Content-addressed private preimages shared across direct checkpoints, never repository copies. */
@@ -107,6 +110,64 @@ export class FolderCheckpoints {
     const id = randomUUID();
     await writeRelayState(join(this.root, `${id}.json`), records, undefined, 4_194_304);
     return { baseline: id, bytes, rawBytes };
+  }
+  /**
+   * Deletes baseline manifests not in `keep` and blobs that no kept manifest lists, touching only
+   * uuid and sha256-hex file names. Returns the bytes `capture` charged for exactly the files
+   * deleted. Unreadable files are left alone and not counted; if any kept manifest cannot be read,
+   * no blob is deleted, because its references are unknown. Blobs are only checked when `full` is
+   * set or a baseline was deleted, since that means reading every kept manifest.
+   */
+  async collect(keep: ReadonlySet<string>, full = false): Promise<number> {
+    let names: string[];
+    try {
+      names = await readdir(this.root);
+    } catch (cause) {
+      if (storageCode(cause) === "ENOENT") return 0;
+      throw cause;
+    }
+    const charged = async (name: string, schema: z.ZodType, limit: number) => {
+      try {
+        const value = await readRelayState(join(this.root, name), limit);
+        schema.parse(value);
+        return { value, bytes: Buffer.byteLength(JSON.stringify(value)) };
+      } catch {
+        return undefined;
+      }
+    };
+    const remove = async (name: string, bytes: number) => {
+      try {
+        await unlink(join(this.root, name));
+        return bytes;
+      } catch (cause) {
+        if (storageCode(cause) === "ENOENT") return 0;
+        throw cause;
+      }
+    };
+    let freed = 0;
+    let dropped = full;
+    const baselines = names.flatMap((name) => baselineName.exec(name)?.[1] ?? []);
+    for (const id of baselines) {
+      if (keep.has(id)) continue;
+      const saved = await charged(`${id}.json`, manifest, 4_194_304);
+      if (saved) freed += await remove(`${id}.json`, saved.bytes);
+      dropped = true;
+    }
+    if (!dropped) return freed;
+    const kept = new Set<string>();
+    for (const id of baselines) {
+      if (!keep.has(id)) continue;
+      const saved = await charged(`${id}.json`, manifest, 4_194_304);
+      if (!saved) return freed;
+      for (const record of saved.value as z.infer<typeof manifest>) kept.add(record.hash);
+    }
+    for (const name of names) {
+      const hash = blobName.exec(name)?.[1];
+      if (!hash || kept.has(hash)) continue;
+      const saved = await charged(name, blob, blobLimit);
+      if (saved) freed += await remove(name, saved.bytes);
+    }
+    return freed;
   }
   async changes(
     project: string,
