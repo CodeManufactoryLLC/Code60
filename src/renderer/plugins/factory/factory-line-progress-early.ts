@@ -5,42 +5,66 @@ import {
   SPEC_STEPS,
   type SpecStep,
   type SpecSteps,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
+import { type WorkflowStageStatus, workflowStages } from "../../kit.js";
 import type { LineRow } from "./factory-line.js";
-import type { LineProgress, LineSegment, SegmentState } from "./factory-line-progress.js";
+import {
+  conditionsLabel,
+  type LineProgress,
+  type LineSegment,
+  type SegmentState,
+} from "./factory-line-progress.js";
 import type { LinePull } from "./factory-line-pull.js";
 import { countdown, nextPullAt } from "./factory-model.js";
 
 /**
- * Progress strips for the stages before review: Draft and Ready (the spec's four steps), Queued
- * (the place in the queue and the wait for the next pull) and Building (attempts and time used).
+ * The conditions of the stages before review: each Draft step (written), Ready (approved), Queued
+ * (Pull now may start the build) and Building (the workflow's tasks).
  */
 
-/** A step's segment state: approved is done, a draft waits for a person, unless it is outdated. */
-function stepState(step: SpecSteps[SpecStep]): SegmentState {
-  if (step.status === "approved") return "done";
-  if (step.status === "draft") return step.outdated ? "outdated" : "waiting";
-  return "empty";
-}
+/** Whether a step is written and current. */
+const written = (step: SpecSteps[SpecStep]): boolean =>
+  step.status !== "empty" && step.outdated !== true;
 
 /**
- * A spec's four steps, Intent to Plan, as approved, a draft waiting for review, outdated or not
- * written. A chat writing a step is not visible to the line, so no step shows as working. Its
- * label names the stage: Draft while the spec is written (Intent to Plan), or Ready.
+ * A draft's conditions in its column: its steps up to and including the column's step, each done
+ * once written. A spec sits on the first step still to write, so the steps before are written; it
+ * leaves the column when the column's step is written, the moment the pie fills. On Plan, all four
+ * written fills the pie and play approves the spec. `writing` names the step Relay was asked to
+ * write, which shows as at work.
  */
-export function draftProgress(steps: SpecSteps, stage: "Draft" | "Ready"): LineProgress {
+export function draftProgress(
+  steps: SpecSteps,
+  column: SpecStep,
+  writing?: SpecStep | undefined,
+): LineProgress {
+  const segments = SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(column) + 1).map(
+    (step): LineSegment => ({
+      key: step,
+      name: `${SPEC_STEP_LABELS[step]} written`,
+      state: written(steps[step])
+        ? "done"
+        : steps[step].outdated
+          ? "outdated"
+          : step === writing
+            ? "working"
+            : "empty",
+    }),
+  );
+  return { segments, label: conditionsLabel(SPEC_STEP_LABELS[column], segments) };
+}
+
+/** A Ready spec's conditions: its four steps approved. */
+export function readyProgress(steps: SpecSteps): LineProgress {
   const segments = SPEC_STEPS.map(
     (step): LineSegment => ({
       key: step,
-      name: SPEC_STEP_LABELS[step],
-      state: stepState(steps[step]),
+      name: `${SPEC_STEP_LABELS[step]} approved`,
+      state: steps[step].status === "approved" && !steps[step].outdated ? "done" : "empty",
     }),
   );
-  const approved = segments.filter((segment) => segment.state === "done").length;
-  return {
-    segments,
-    label: `${stage}: ${approved} of ${segments.length} steps approved`,
-  };
+  return { segments, label: conditionsLabel("Ready", segments) };
 }
 
 /** Whether every one of a spec's steps is approved. */
@@ -57,112 +81,128 @@ export function draftCount(rows: readonly Pick<LineRow, "steps">[]): string {
 }
 
 /**
- * A queued spec's place in its project's queue as 'N of M'. The first in line shows instead why it
- * waits: a bar that drains toward the next pull while the Factory waits to pull (in step with the
- * Queued timer, captioned with its place), a still hatched bar with Waiting for and the building
- * spec's title while the project builds, or an empty bar with Off or Closed. None while the spec
- * is not in `pull`.
+ * A queued spec's conditions, the same ones Pull now checks: its project's Factory is on, its
+ * project is open, the Factory has room to build, and the spec is first in line. The pie fills
+ * exactly when Pull now may start the build. The place in line and when the system next pulls
+ * go in the caption. None while the spec is not in `pull`.
  */
 export function queuedProgress(
   row: Pick<LineRow, "specId">,
   pull: LinePull,
   now: number,
   {
-    everyMinutes,
     building,
   }: {
-    /** Minutes between two pulls, so the bar knows its whole length. */
-    everyMinutes?: number | undefined;
     /** The title of the spec the project builds now, if known. */
     building?: string | undefined;
   } = {},
 ): LineProgress | undefined {
   const index = pull.queued.findIndex((queued) => queued.specId === row.specId);
   if (index < 0) return undefined;
-  const place = `${index + 1} of ${pull.queued.length}`;
-  if (index > 0) return { segments: [], caption: place, label: `Queued: ${place}` };
-  const segment = (state: SegmentState, fill?: number): LineSegment[] => [
-    { key: "pull", name: "Next pull", state, ...(fill === undefined ? {} : { fill }) },
-  ];
   const { next } = pull;
+  const on = next.kind !== "off";
+  const open = on && next.kind !== "closed";
+  const segments: LineSegment[] = [
+    { key: "on", name: "Factory on", state: on ? "done" : "waiting" },
+    { key: "open", name: "Project open", state: open ? "done" : on ? "waiting" : "empty" },
+    {
+      key: "room",
+      name: "Room to build",
+      state: !open ? "empty" : next.kind === "busy" ? "held" : "done",
+    },
+    { key: "first", name: "First in line", state: index === 0 ? "done" : "held" },
+  ];
+  const place = `${index + 1} of ${pull.queued.length}`;
+  const words = queuedWords(pull, now, index === 0, building);
+  return {
+    segments,
+    caption: words ? `${place} · ${words}` : place,
+    label: `${conditionsLabel("Queued", segments)}, ${place} in line`,
+    ...(next.kind === "waiting" && index === 0 ? { ticks: true } : {}),
+  };
+}
+
+/** What the first queued spec waits for, in the Queued timer's words; nothing for the rest. */
+function queuedWords(
+  { next }: LinePull,
+  now: number,
+  first: boolean,
+  building: string | undefined,
+): string | undefined {
   switch (next.kind) {
-    case "waiting": {
-      const at = nextPullAt(next, now);
-      // The bar is the share of the wait still left, so it drains as the pull nears. Unknown, the
-      // next check may pull: the bar is empty.
-      const remaining = at === undefined ? 0 : Math.max(0, at - now);
-      const whole = Math.max(1, everyMinutes ?? 0) * 60_000;
-      const fill = Math.min(1, remaining / whole);
-      const words = at === undefined ? "next pull soon" : `next pull in ${countdown(remaining)}`;
-      return {
-        segments: segment("working", fill),
-        caption: place,
-        label: `Queued: ${place}, ${words}`,
-      };
-    }
-    case "busy": {
-      const words = building ? `Waiting for ${building}` : "Waiting for a build";
-      return {
-        segments: segment("held"),
-        caption: words,
-        label: `Queued: ${place}, ${words}`,
-      };
-    }
     case "off":
+      return "Factory off";
     case "closed":
+      return "Project closed";
+    case "busy":
+      return first ? (building ? `Waiting for ${building}` : "Waiting for a build") : undefined;
     case "manual":
-    case "full": {
-      const words = QUEUE_STOP_WORDS[next.kind];
-      return {
-        segments: segment("empty"),
-        caption: words,
-        label: `Queued: ${place}, ${words}`,
-      };
+      return first ? "Pulled by hand" : undefined;
+    case "full":
+      return first ? "Building is full" : undefined;
+    case "waiting": {
+      if (!first) return undefined;
+      const at = nextPullAt(next, now);
+      return at === undefined
+        ? "Next pull soon"
+        : `Next pull in ${countdown(Math.max(0, at - now))}`;
     }
   }
 }
 
-/** Why the first queued spec is not counting down to a pull, in the Queued timer's words. */
-const QUEUE_STOP_WORDS = {
-  off: "Off",
-  closed: "Closed",
-  manual: "By hand",
-  full: "Full",
-} as const;
+const TASK_STATE: Record<WorkflowStageStatus, SegmentState> = {
+  accepted: "done",
+  active: "working",
+  paused: "waiting",
+  failed: "failed",
+  cancelled: "failed",
+  pending: "empty",
+};
 
-/** The share of the time budget past which the time line turns amber. */
+/** The share of the time budget past which the caption warns. */
 const BUILD_WARN_AT = 0.8;
 
 /**
- * A building spec's attempt as 'Attempt N of M' and a thin time line that fills with the time
- * since the build started, as a share of the Factory's maximum build minutes, capped at full.
- * Without a start time the time line is left out.
+ * A building spec's conditions: each task of its workflow accepted. Before the workflow is read,
+ * one Build condition stands for them, done once the Factory holds the spec for review. The
+ * caption counts the attempt and the minutes used of the Factory's budget, and warns past 80%.
  */
 export function buildingProgress(
-  item: Pick<FactoryItem, "attempts" | "startedAt">,
+  item: Pick<FactoryItem, "attempts" | "startedAt" | "heldFor">,
   settings: Pick<FactorySettings, "maxAttempts" | "maxMinutes">,
   now: number,
+  run?: WorkflowRecord | undefined,
 ): LineProgress {
+  const built = item.heldFor === "factory-review";
+  const tasks = run ? workflowStages(run) : [];
+  const segments: LineSegment[] =
+    tasks.length > 0
+      ? tasks.map((task) => ({
+          key: `task-${task.index}`,
+          name: task.name,
+          state: built ? "done" : TASK_STATE[task.status],
+        }))
+      : [{ key: "build", name: "Build", state: built ? "done" : "working" }];
   const attempt = `Attempt ${item.attempts ?? 1} of ${settings.maxAttempts}`;
   const started = item.startedAt ? Date.parse(item.startedAt) : Number.NaN;
-  if (Number.isNaN(started))
-    return { segments: [], caption: attempt, label: `Building: ${attempt}` };
-  const fill = Math.min(1, Math.max(0, (now - started) / (settings.maxMinutes * 60_000)));
-  const used = Math.round(fill * 100);
+  const label = conditionsLabel("Building", segments);
+  if (Number.isNaN(started) || built) return { segments, caption: attempt, label };
+  const used = Math.max(0, now - started);
+  const share = used / (settings.maxMinutes * 60_000);
+  const minutes = Math.floor(used / 60_000);
   return {
-    segments: [{ key: "time", name: "Time used", state: "working", fill }],
-    caption: attempt,
-    label: `Building: ${attempt}, ${used}% of ${settings.maxMinutes} minutes used`,
+    segments,
+    caption: `${attempt} · ${minutes} of ${settings.maxMinutes} min`,
+    label: `${label}, ${minutes} of ${settings.maxMinutes} minutes used`,
+    ticks: true,
+    ...(share > BUILD_WARN_AT ? { warn: true } : {}),
   };
 }
 
-/** Whether a progress has a timed segment past `BUILD_WARN_AT`: its time line turns amber. */
-export const progressWarns = (progress: LineProgress | undefined): boolean =>
-  !!progress?.segments.some(
-    (segment) =>
-      segment.fill !== undefined && segment.key === "time" && segment.fill > BUILD_WARN_AT,
-  );
-
-/** Whether a progress has a timed segment that moves, so it is drawn again each second. */
+/** Whether a progress counts time, so it is drawn again each second. */
 export const progressTicks = (progress: LineProgress | undefined): boolean =>
+  !!progress?.ticks ||
   !!progress?.segments.some((segment) => segment.fill !== undefined && segment.state === "working");
+
+/** Whether a progress's caption warns. */
+export const progressWarns = (progress: LineProgress | undefined): boolean => !!progress?.warn;

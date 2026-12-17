@@ -5,7 +5,12 @@ import {
   type ProjectTask,
 } from "../../../bridge/index.js";
 import { messageAgeText } from "../../kit.js";
-import type { LineProgress, LineSegment, SegmentState } from "./factory-line-progress.js";
+import {
+  conditionsLabel,
+  type LineProgress,
+  type LineSegment,
+  type SegmentState,
+} from "./factory-line-progress.js";
 
 /** What the Factory does now for a spec in In review, as the caption says it. */
 const REVIEWING = "Reviewing";
@@ -30,12 +35,12 @@ type ReviewItem = Pick<
 >;
 
 /**
- * A spec's progress through In review: one slot per review round it is allowed (the Factory's
- * maximum plus any a person allowed on top), each a Review and a Repair segment, then Merge. The
- * rounds the reviewer finished are filled; the step running now is marked and named in the
- * caption. A round that approved has nothing to repair, unless the Factory brings the branch up
- * to its base branch afterwards: that update's repair takes the round's Repair segment. While the
- * spec's workflow waits with a question, the step it stopped at waits instead and a badge says so.
+ * A spec's conditions in In review: each review round it has run so far (a Review and, when the
+ * reviewer asked for changes, a Repair), then Approved, and Up to date with its base branch while
+ * the Factory brings the branch up to date. Rounds not run are not drawn: the round budget is in
+ * the caption. The pie fills when the reviewer approved and nothing more runs, which is when the
+ * spec may be merged; the merge itself belongs to Deploying's gate. While the spec's workflow
+ * waits with a question, the condition it stopped at waits instead and a badge says so.
  */
 export function reviewProgress(
   item: ReviewItem,
@@ -43,36 +48,48 @@ export function reviewProgress(
 ): LineProgress {
   const finished = item.reviews ?? 0;
   const allowed = Math.max(1, settings.maxReviews + (item.extraReviews ?? 0), finished);
+  const approved = item.stage === "merge" || item.stage === "deploy";
   // Posting findings comes before the stage moves on to the repair.
   const reviewing =
     item.stage === "review" && !item.updating && !item.commenting && !item.repairing;
   const repairing =
     !reviewing &&
-    (item.stage === "repair" || !!item.repairing || !!item.commenting || !!item.updating);
-  // The round whose step runs now: the next review, or the repair after the last one.
-  const current = reviewing ? finished : Math.max(0, finished - 1);
-  const states = (round: number): [SegmentState, SegmentState] => {
-    if (round < current) return ["done", "done"];
-    if (round > current) return ["empty", "empty"];
-    if (reviewing) return ["working", "empty"];
-    if (repairing) return [finished > round ? "done" : "empty", "working"];
-    // Approved, or nothing more to do: the round's review is done and it had nothing to repair.
-    return [finished > round ? "done" : "empty", "empty"];
-  };
-  const segments: LineSegment[] = [];
-  // Nothing runs until a person answers: the step that would run waits.
+    !item.updating &&
+    (item.stage === "repair" || !!item.repairing || !!item.commenting);
   const held = (state: SegmentState): SegmentState =>
     item.asked && state === "working" ? "waiting" : state;
-  for (let round = 0; round < allowed; round++) {
-    const [review, repair] = states(round).map(held) as [SegmentState, SegmentState];
-    segments.push(
-      { key: `review-${round + 1}`, name: `Review ${round + 1}`, state: review },
-      { key: `repair-${round + 1}`, name: `Repair ${round + 1}`, state: repair },
-    );
+  const segments: LineSegment[] = [];
+  for (let round = 1; round <= finished; round++) {
+    segments.push({ key: `review-${round}`, name: `Review ${round}`, state: "done" });
+    // A round the reviewer did not approve had a repair: done once the next round started, at
+    // work while it runs. The last round has none when it approved.
+    const last = round === finished;
+    if (!last || repairing || reviewing)
+      segments.push({
+        key: `repair-${round}`,
+        name: `Repair ${round}`,
+        state: last && repairing ? held("working") : "done",
+      });
   }
-  const merge = mergeState(item, reviewing || repairing);
-  segments.push({ key: "merge", name: "Merge", state: held(merge) });
-  const caption = item.asked
+  if (reviewing)
+    segments.push({
+      key: `review-${finished + 1}`,
+      name: `Review ${finished + 1}`,
+      state: held("working"),
+    });
+  if (item.updating || (item.updates ?? 0) > 0)
+    segments.push({
+      key: "base",
+      name: "Up to date with base",
+      state: held(item.updating ? "working" : "done"),
+    });
+  segments.push({
+    key: "approved",
+    name: "Approved",
+    state: approved && !item.updating && !repairing ? "done" : "empty",
+  });
+  const merge = approved && !item.updating ? mergeState(item) : undefined;
+  const activity = item.asked
     ? undefined
     : reviewing
       ? REVIEWING
@@ -87,12 +104,12 @@ export function reviewProgress(
               : merge === "working"
                 ? MERGING
                 : undefined;
-  const round = Math.min(current + 1, allowed);
+  const round = `Round ${Math.min(reviewing ? finished + 1 : Math.max(1, finished), allowed)} of up to ${allowed}`;
   return {
     segments,
-    ...(caption ? { caption } : {}),
+    caption: activity ? `${round} · ${activity}` : round,
     ...(item.asked ? { badge: QUESTION_WAITING } : {}),
-    label: `In review: round ${round} of ${allowed}${caption ? `, ${caption}` : item.asked ? `, ${QUESTION_WAITING}` : ""}`,
+    label: `${conditionsLabel("In review", segments)}, ${round.toLowerCase()}`,
   };
 }
 
@@ -107,56 +124,41 @@ function baseUpdate(item: Pick<FactoryItem, "stage" | "updates">): number {
 }
 
 /**
- * The Merge segment. Deploying's gate decides who merges an approved pull request, not the old
- * auto merge setting (which only seeds that gate): while the gate holds the spec, the host sets
- * `heldFor` and it waits, for a person's play or a merge on GitHub, or for the gate's turn or
- * room; otherwise the Factory merges.
+ * Who merges an approved spec. Deploying's gate decides: while it holds the spec, the host sets
+ * `heldFor` and the spec waits for a person's play or a merge on GitHub; otherwise the Factory
+ * merges.
  */
-function mergeState(item: ReviewItem, busy: boolean): SegmentState {
-  if (item.stage === "deploy") return "done";
-  if (item.stage !== "merge" || busy) return "empty";
+function mergeState(item: ReviewItem): "working" | "waiting" {
   if (item.merging || item.mergeAsked) return "working";
   return item.heldFor === "factory-deploying" ? "waiting" : "working";
 }
-
-/** The steps a spec in Needs attention may have stopped at, in the order the Factory takes them. */
-const PIPELINE = [
-  { key: "build", name: "Build" },
-  { key: "review", name: "Review" },
-  { key: "repair", name: "Repair" },
-  { key: "merge", name: "Merge" },
-  { key: "deploy", name: "Deploy" },
-] as const satisfies readonly { key: NonNullable<FactoryItem["stoppedAt"]>; name: string }[];
 
 /** The badge of a spec whose workflow waits with a question for a person. */
 export const QUESTION_WAITING = "Question waiting";
 
 /**
- * A spec's place in Needs attention: the Factory's pipeline with the steps before the one it
- * stopped at done and that one failed; Build when no stopping point was saved. The caption says
- * how long ago the spec moved there.
+ * A spec in Needs attention keeps its stage's conditions, with the first one not met marked failed
+ * (or a failed Stopped condition when every one was met). The caption says how long ago it
+ * stopped; play continues it, which is repair work, not an advance.
  */
 export function attentionProgress(
-  item: Pick<FactoryItem, "stoppedAt" | "asked"> | undefined,
+  base: LineProgress | undefined,
+  item: Pick<FactoryItem, "asked"> | undefined,
   task: Pick<ProjectTask, "updatedAt">,
   now: number,
 ): LineProgress {
-  const stopped = Math.max(
-    0,
-    PIPELINE.findIndex((step) => step.key === item?.stoppedAt),
-  );
-  const segments = PIPELINE.map(
-    (step, index): LineSegment => ({
-      ...step,
-      state: index < stopped ? "done" : index === stopped ? "failed" : "empty",
-    }),
-  );
+  const segments = [...(base?.segments ?? [])];
+  const blocking = segments.findIndex((segment) => segment.state !== "done");
+  if (blocking < 0) segments.push({ key: "stopped", name: "Stopped", state: "failed" });
+  else segments[blocking] = { ...(segments[blocking] as LineSegment), state: "failed" };
   const at = Date.parse(task.updatedAt);
   const caption = Number.isFinite(at) ? `Stopped ${messageAgeText(at, now)}` : "Stopped";
+  const blocked = segments.find((segment) => segment.state === "failed")?.name ?? "Stopped";
   return {
     segments,
     caption,
     ...(item?.asked ? { badge: QUESTION_WAITING } : {}),
-    label: `Needs attention: stopped at step ${stopped + 1} of ${PIPELINE.length}, ${PIPELINE[stopped]?.name ?? "Build"}`,
+    label: `Needs attention: stopped at ${blocked}`,
+    ticks: true,
   };
 }

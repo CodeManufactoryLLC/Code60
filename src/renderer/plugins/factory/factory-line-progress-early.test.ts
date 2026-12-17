@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { FactoryItem, FactorySettings, SpecSteps } from "../../../bridge/index.js";
+import type {
+  FactoryItem,
+  FactorySettings,
+  SpecSteps,
+  WorkflowRecord,
+} from "../../../bridge/index.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
+import { progressFull } from "./factory-line-progress.js";
 import {
   buildingProgress,
   draftCount,
@@ -8,6 +14,7 @@ import {
   progressTicks,
   progressWarns,
   queuedProgress,
+  readyProgress,
 } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
 import { lineProgressContext, rowProgress } from "./factory-line-row-progress.js";
@@ -21,6 +28,13 @@ const approved: SpecSteps = {
   requirements: { status: "approved" },
   design: { status: "approved" },
   plan: { status: "approved" },
+};
+
+const written: SpecSteps = {
+  intent: { status: "draft" },
+  requirements: { status: "draft" },
+  design: { status: "draft" },
+  plan: { status: "draft" },
 };
 
 const mixed: SpecSteps = {
@@ -52,43 +66,47 @@ function pullOf(next: FactoryNextPull, count = 3): LinePull {
   };
 }
 
+const states = (progress: { segments: { state: string }[] } | undefined) =>
+  progress?.segments.map((segment) => segment.state);
+
 describe("draftProgress", () => {
-  it("shows every step done for an approved spec", () => {
-    const progress = draftProgress(approved, "Ready");
-    expect(progress.segments.map((segment) => segment.state)).toEqual([
-      "done",
-      "done",
-      "done",
-      "done",
-    ]);
+  it("counts a column's steps up to its own, each done once written", () => {
+    const progress = draftProgress(mixed, "design");
     expect(progress.segments.map((segment) => segment.name)).toEqual([
-      "Intent",
-      "Requirements",
-      "Design",
-      "Plan",
+      "Intent written",
+      "Requirements written",
+      "Design written",
     ]);
-    expect(progress.label).toBe("Ready: 4 of 4 steps approved");
+    // Written is enough: approval comes on Plan. An outdated step is not met.
+    expect(states(progress)).toEqual(["done", "done", "outdated"]);
+    expect(progress.label).toBe("Design: 2 of 3 done");
+    expect(progressFull(progress)).toBe(false);
   });
 
-  it("shows a draft as waiting, an outdated draft as outdated and an empty step as empty", () => {
-    const progress = draftProgress(mixed, "Draft");
-    expect(progress.segments.map((segment) => segment.state)).toEqual([
-      "done",
-      "waiting",
-      "outdated",
-      "empty",
-    ]);
-    expect(progress.segments.some((segment) => segment.state === "working")).toBe(false);
-    expect(progress.label).toBe("Draft: 1 of 4 steps approved");
+  it("fills Plan's pie once all four are written, so play approves the spec", () => {
+    const progress = draftProgress(written, "plan");
+    expect(states(progress)).toEqual(["done", "done", "done", "done"]);
+    expect(progressFull(progress)).toBe(true);
   });
 
-  it("shows an unwritten spec as four empty steps", () => {
+  it("shows the step Relay was asked to write as at work", () => {
     const empty = { status: "empty" } as const;
     const progress = draftProgress(
-      { intent: empty, requirements: empty, design: empty, plan: empty },
-      "Draft",
+      { intent: { status: "draft" }, requirements: empty, design: empty, plan: empty },
+      "requirements",
+      "requirements",
     );
-    expect(progress.segments.every((segment) => segment.state === "empty")).toBe(true);
+    expect(states(progress)).toEqual(["done", "working"]);
+    expect(states(draftProgress({ ...written, intent: empty }, "intent"))).toEqual(["empty"]);
+  });
+});
+
+describe("readyProgress", () => {
+  it("is full when all four steps are approved, so play queues the spec", () => {
+    const progress = readyProgress(approved);
+    expect(progressFull(progress)).toBe(true);
+    expect(progress.label).toBe("Ready: 4 of 4 done");
+    expect(states(readyProgress(mixed))).toEqual(["done", "empty", "empty", "empty"]);
   });
 });
 
@@ -102,97 +120,113 @@ describe("draftCount", () => {
 describe("queuedProgress", () => {
   const waiting: FactoryNextPull = { kind: "waiting", from: NOW + 5 * MINUTE };
 
-  it("gives every spec its place in its project's queue", () => {
-    const pull = pullOf(waiting);
-    expect(queuedProgress(row("s2"), pull, NOW)).toEqual({
-      segments: [],
-      caption: "2 of 3",
-      label: "Queued: 2 of 3",
-    });
-    expect(queuedProgress(row("s9"), pull, NOW)).toBeUndefined();
-  });
-
-  it("drains the first spec's bar toward the next pull while the Factory waits", () => {
-    const progress = queuedProgress(row("s1"), pullOf(waiting), NOW, { everyMinutes: 20 });
-    expect(progress?.caption).toBe("1 of 3");
-    expect(progress?.segments).toEqual([
-      { key: "pull", name: "Next pull", state: "working", fill: 0.25 },
+  it("is full for the first in line while Pull now may start its build", () => {
+    const progress = queuedProgress(row("s1"), pullOf(waiting), NOW);
+    expect(progress?.segments.map((segment) => segment.name)).toEqual([
+      "Factory on",
+      "Project open",
+      "Room to build",
+      "First in line",
     ]);
-    expect(progress?.label).toBe("Queued: 1 of 3, next pull in 5:00");
+    expect(progressFull(progress)).toBe(true);
+    // The next pull is words, not a condition: the system acts on a spec that may already go.
+    expect(progress?.caption).toBe("1 of 3 · Next pull in 5:00");
     expect(progressTicks(progress)).toBe(true);
+    const soon = queuedProgress(row("s1"), pullOf({ kind: "waiting", from: 0 }), NOW);
+    expect(soon?.caption).toBe("1 of 3 · Next pull soon");
   });
 
-  it("empties the bar when the next pull may come at the next check", () => {
-    const progress = queuedProgress(row("s1"), pullOf({ kind: "waiting", from: 0 }), NOW, {
-      everyMinutes: 15,
-    });
-    expect(progress?.segments[0]?.fill).toBe(0);
-    expect(progress?.label).toBe("Queued: 1 of 3, next pull soon");
+  it("holds the rest behind the first, with their place in line", () => {
+    const progress = queuedProgress(row("s2"), pullOf(waiting), NOW);
+    expect(states(progress)).toEqual(["done", "done", "done", "held"]);
+    expect(progress?.caption).toBe("2 of 3");
+    expect(progress?.label).toBe("Queued: 3 of 4 done, 2 of 3 in line");
+    expect(progressTicks(progress)).toBe(false);
+    expect(queuedProgress(row("s9"), pullOf(waiting), NOW)).toBeUndefined();
   });
 
-  it("fills the bar when the wait is longer than the gate's minutes, or they are unknown", () => {
-    const long = queuedProgress(row("s1"), pullOf(waiting), NOW, { everyMinutes: 1 });
-    expect(long?.segments[0]?.fill).toBe(1);
-    const unknown = queuedProgress(row("s1"), pullOf(waiting), NOW);
-    expect(unknown?.segments[0]?.fill).toBe(1);
-  });
-
-  it("holds the bar still and names the building spec while the project builds", () => {
+  it("holds Room to build while the project builds, naming the building spec", () => {
     const progress = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW, {
       building: "Add login",
     });
     // Held for a build, not a person's turn: never `waiting`.
-    expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "held" }]);
-    expect(progress?.caption).toBe("Waiting for Add login");
-    expect(progressTicks(progress)).toBe(false);
+    expect(states(progress)).toEqual(["done", "done", "held", "done"]);
+    expect(progress?.caption).toBe("1 of 1 · Waiting for Add login");
     const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW);
-    expect(unnamed?.caption).toBe("Waiting for a build");
+    expect(unnamed?.caption).toBe("1 of 1 · Waiting for a build");
   });
 
-  it("leaves the bar empty with Off or Closed", () => {
+  it("waits for a person while the Factory is off or the project closed", () => {
+    const off = queuedProgress(row("s1"), pullOf({ kind: "off" }), NOW);
+    expect(states(off)).toEqual(["waiting", "empty", "empty", "done"]);
+    expect(off?.caption).toBe("1 of 3 · Factory off");
+    const closed = queuedProgress(row("s1"), pullOf({ kind: "closed" }), NOW);
+    expect(states(closed)).toEqual(["done", "waiting", "empty", "done"]);
+    expect(closed?.caption).toBe("1 of 3 · Project closed");
+  });
+
+  it("stays full when the gate is a person's or Building is full: Pull now still may", () => {
     for (const [kind, words] of [
-      ["off", "Off"],
-      ["closed", "Closed"],
-      ["manual", "By hand"],
-      ["full", "Full"],
+      ["manual", "Pulled by hand"],
+      ["full", "Building is full"],
     ] as const) {
       const progress = queuedProgress(row("s1"), pullOf({ kind }), NOW);
-      expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "empty" }]);
-      expect(progress?.caption).toBe(words);
+      expect(progressFull(progress)).toBe(true);
+      expect(progress?.caption).toBe(`1 of 3 · ${words}`);
     }
   });
 });
 
+function run(tasks: { name: string; state: string }[]): WorkflowRecord {
+  return {
+    state: "running",
+    definition: { tasks: tasks.map(({ name }) => ({ name })) },
+    snapshot: { status: "running", tasks: tasks.map((task, index) => ({ index, ...task })) },
+  } as unknown as WorkflowRecord;
+}
+
 describe("buildingProgress", () => {
   const started = new Date(NOW - 50 * MINUTE).toISOString();
 
-  it("counts attempts against the Factory's maximum, the first when none is saved", () => {
+  it("has one condition per workflow task, met once the task is accepted", () => {
+    const progress = buildingProgress(
+      {},
+      settings,
+      NOW,
+      run([
+        { name: "Schema", state: "accepted" },
+        { name: "API", state: "implementing" },
+        { name: "UI", state: "pending" },
+      ]),
+    );
+    expect(progress.segments.map((segment) => segment.name)).toEqual(["Schema", "API", "UI"]);
+    expect(states(progress)).toEqual(["done", "working", "empty"]);
+    expect(progress.label).toBe("Building: 1 of 3 done");
+  });
+
+  it("stands one Build condition for the tasks until the workflow is read", () => {
+    expect(states(buildingProgress({}, settings, NOW))).toEqual(["working"]);
+    // Held for review, the build is done: the pie is full and play sends it to review.
+    const held = buildingProgress({ heldFor: "factory-review" }, settings, NOW);
+    expect(progressFull(held)).toBe(true);
+  });
+
+  it("counts attempts and minutes in the caption, never in the pie", () => {
     expect(buildingProgress({ attempts: 2 }, settings, NOW).caption).toBe("Attempt 2 of 3");
     expect(buildingProgress({}, settings, NOW).caption).toBe("Attempt 1 of 3");
-  });
-
-  it("leaves out the time line without a start time", () => {
-    expect(buildingProgress({ attempts: 1 }, settings, NOW).segments).toEqual([]);
-  });
-
-  it("fills the time line with the share of the maximum build minutes used", () => {
     const progress = buildingProgress({ attempts: 1, startedAt: started }, settings, NOW);
-    expect(progress.segments).toEqual([
-      { key: "time", name: "Time used", state: "working", fill: 0.5 },
-    ]);
-    expect(progress.label).toBe("Building: Attempt 1 of 3, 50% of 100 minutes used");
-    expect(progressWarns(progress)).toBe(false);
+    expect(progress.caption).toBe("Attempt 1 of 3 · 50 of 100 min");
+    expect(progress.label).toBe("Building: 0 of 1 done, 50 of 100 minutes used");
+    expect(progress.segments.every((segment) => segment.fill === undefined)).toBe(true);
     expect(progressTicks(progress)).toBe(true);
+    expect(progressWarns(progress)).toBe(false);
   });
 
-  it("turns amber past 80 percent and stops at full", () => {
+  it("warns past 80 percent of the time budget", () => {
     const at80 = buildingProgress({ startedAt: started }, settings, NOW + 30 * MINUTE);
     expect(progressWarns(at80)).toBe(false);
     const past = buildingProgress({ startedAt: started }, settings, NOW + 31 * MINUTE);
     expect(progressWarns(past)).toBe(true);
-    const over = buildingProgress({ startedAt: started }, settings, NOW + 500 * MINUTE);
-    expect(over.segments[0]?.fill).toBe(1);
-    expect(progressWarns(over)).toBe(true);
   });
 });
 
@@ -204,25 +238,24 @@ describe("rowProgress", () => {
       rows: list ?? [],
     }));
 
-  it("shows the steps on Draft and Ready rows once read", () => {
+  it("reads a draft's column and Ready's approvals once the steps are read", () => {
     expect(rowProgress(row("a", { stage: "design", steps: mixed }), { now: NOW })?.label).toBe(
-      "Draft: 1 of 4 steps approved",
+      "Design: 2 of 3 done",
     );
     expect(rowProgress(row("a", { stage: "ready", steps: approved }), { now: NOW })?.label).toBe(
-      "Ready: 4 of 4 steps approved",
+      "Ready: 4 of 4 done",
     );
     expect(rowProgress(row("a", { stage: "plan" }), { now: NOW })).toBeUndefined();
   });
 
-  it("reads a queued row's pull, the gate's minutes and the project's building spec", () => {
+  it("reads a queued row's pull and the project's building spec", () => {
     const building = row("b", { stage: "factory-building", title: "Add login" });
     const context = lineProgressContext(groups({ "factory-building": [building] }), {
       pulls: [pullOf({ kind: "busy", limit: 1 })],
-      pullEveryMinutes: 10,
     });
     expect(context.building?.get("p1")).toBe("Add login");
     const progress = rowProgress(row("s1", { stage: "factory-queued" }), { ...context, now: NOW });
-    expect(progress?.caption).toBe("Waiting for Add login");
+    expect(progress?.caption).toBe("1 of 3 · Waiting for Add login");
     expect(rowProgress(row("s1", { stage: "factory-queued" }), { now: NOW })).toBeUndefined();
   });
 
@@ -240,24 +273,51 @@ describe("rowProgress", () => {
     expect(context.building?.get("p1")).toBe("Fix search");
   });
 
-  it("falls back to the Factory's minutes between builds without the gate", () => {
-    const waiting = pullOf({ kind: "waiting", from: NOW + 5 * MINUTE });
-    const progress = rowProgress(row("s1", { stage: "factory-queued", settings }), {
-      now: NOW,
-      pulls: [waiting],
-    });
-    expect(progress?.segments[0]?.fill).toBeCloseTo(1 / 3);
-  });
-
-  it("shows a building row's attempts once its item and settings are read", () => {
+  it("reads a building row's workflow once its item and settings are read", () => {
     const item = { attempts: 2 } as FactoryItem;
-    expect(
-      rowProgress(row("a", { stage: "factory-building", item, settings }), { now: NOW })?.caption,
-    ).toBe("Attempt 2 of 3");
+    const tasks = run([{ name: "Schema", state: "accepted" }]);
+    const progress = rowProgress(
+      row("a", { stage: "factory-building", item, settings, run: tasks }),
+      {
+        now: NOW,
+      },
+    );
+    expect(progressFull(progress)).toBe(true);
     expect(
       rowProgress(row("a", { stage: "factory-building", item }), { now: NOW }),
     ).toBeUndefined();
-    // A row the line has placed in no stage has no strip; Done has its own (T5).
     expect(rowProgress(row("a", { stage: undefined }), { now: NOW })).toBeUndefined();
+  });
+
+  it("shows a run by hand as its workflow's tasks", () => {
+    const tasks = run([{ name: "Fix", state: "implementing" }]);
+    const progress = rowProgress(
+      row("h", { stage: "factory-building", byHand: true, settings, run: tasks }),
+      { now: NOW },
+    );
+    expect(states(progress)).toEqual(["working"]);
+    expect(rowProgress(row("h", { stage: "factory-building", byHand: true }), { now: NOW })).toBe(
+      undefined,
+    );
+  });
+
+  it("keeps a stopped spec's stage conditions with the one that stopped it failed", () => {
+    const progress = rowProgress(
+      row("x", {
+        stage: "factory-building",
+        stalled: true,
+        item: {} as FactoryItem,
+        settings,
+        task: { id: "x", updatedAt: new Date(NOW - 5 * MINUTE).toISOString() } as LineRow["task"],
+        run: run([
+          { name: "Schema", state: "accepted" },
+          { name: "API", state: "failed" },
+        ]),
+      }),
+      { now: NOW },
+    );
+    expect(states(progress)).toEqual(["done", "failed"]);
+    expect(progress?.label).toBe("Needs attention: stopped at API");
+    expect(progress?.caption).toMatch(/^Stopped /);
   });
 });

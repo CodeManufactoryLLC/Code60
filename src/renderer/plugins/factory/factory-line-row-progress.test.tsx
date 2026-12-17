@@ -27,58 +27,106 @@ function row(specId: string, extra: Partial<LineRow>): LineRow {
 
 const noop = () => undefined;
 
-describe("progress strips on the line", () => {
-  it("draws a row's strip with the line's context, and none without it", () => {
+describe("the pie on each spec's card", () => {
+  const draw = (group: LineGroup, onPlay?: () => void) =>
+    renderToStaticMarkup(
+      <FactoryLineStage group={group} onOpenSpec={noop} onPlay={onPlay} progress={{}} />,
+    );
+
+  it("turns a Ready spec's full pie into play, which queues it", () => {
+    const html = draw(
+      {
+        stage: "ready",
+        name: "Ready",
+        rows: [
+          row("a", {
+            stage: "ready",
+            steps: approved,
+            advance: { action: { kind: "queue" }, label: "Add to Factory queue" },
+          }),
+        ],
+      },
+      noop,
+    );
+    expect(html).toContain('aria-label="Add to Factory queue: Spec a"');
+    expect(html).toContain("data-full");
+    expect(html).not.toContain("disabled");
+  });
+
+  it("offers a Plan spec's step to write in the pie, and approval only once all four are written", () => {
+    const writing = draw(
+      {
+        stage: "plan",
+        name: "Plan",
+        rows: [
+          row("p", {
+            stage: "plan",
+            steps: { ...approved, plan: { status: "empty" } },
+            advance: { action: { kind: "write", step: "plan" }, label: "Write plan" },
+          }),
+        ],
+      },
+      noop,
+    );
+    expect(writing).toContain("factory-line-play-work");
+    expect(writing).toContain('aria-label="Write plan: Spec p"');
+    expect(writing).toContain('aria-description="Plan: 3 of 4 done"');
+    expect(writing.match(/data-state="done"/g)).toHaveLength(3);
+    // No words go with a draft's pie, so nothing is drawn under its title.
+    expect(writing).not.toContain("factory-line-row-progress");
+  });
+
+  it("shows play as before on a line that passes no conditions", () => {
     const group: LineGroup = {
       stage: "ready",
       name: "Ready",
-      rows: [row("a", { stage: "ready", steps: approved })],
+      rows: [
+        row("a", {
+          stage: "ready",
+          advance: { action: { kind: "queue" }, label: "Add to Factory queue" },
+        }),
+      ],
     };
-    const html = renderToStaticMarkup(
-      <FactoryLineStage group={group} onOpenSpec={noop} progress={{}} />,
+    const bare = renderToStaticMarkup(
+      <FactoryLineStage group={group} onOpenSpec={noop} onPlay={noop} />,
     );
-    expect(html).toContain('aria-label="Ready: 4 of 4 steps approved"');
-    expect(html).toContain('data-stage="ready"');
-    const bare = renderToStaticMarkup(<FactoryLineStage group={group} onOpenSpec={noop} />);
     expect(bare).not.toContain("factory-line-row-progress");
+    expect(bare).not.toContain("disabled");
   });
 
-  it("marks a building row's time line amber past 80 percent and lights the stage", () => {
+  it("warns in a building row's caption past 80 percent of its minutes", () => {
     const startedAt = new Date(Date.now() - 90 * 60_000).toISOString();
-    const group: LineGroup = {
-      stage: "factory-building",
-      name: "Building",
-      rows: [row("b", { stage: "factory-building", item: { startedAt } as never, settings })],
-    };
-    const html = renderToStaticMarkup(
-      <FactoryLineStage group={group} onOpenSpec={noop} progress={{}} active />,
-    );
-    expect(html).toContain("data-warn");
-    expect(html).toContain("Attempt 1 of 3");
-    expect(html).toContain("data-time-line");
-  });
-
-  it("keeps a stalled building row's strip at full height, without the thin time line", () => {
-    const startedAt = new Date(Date.now() - 90 * 60_000).toISOString();
-    const group: LineGroup = {
+    const html = draw({
       stage: "factory-building",
       name: "Building",
       rows: [
         row("b", {
           stage: "factory-building",
-          stalled: true,
           item: { startedAt } as never,
           settings,
+          advance: { label: "The Factory is building it" },
         }),
       ],
-    };
-    const html = renderToStaticMarkup(
-      <FactoryLineStage group={group} onOpenSpec={noop} progress={{}} active />,
-    );
-    expect(html).toContain("factory-line-row-progress");
-    expect(html).not.toContain("data-time-line");
+    });
+    expect(html).toContain("data-warn");
+    expect(html).toContain("Attempt 1 of 3 · 90 of 100 min");
   });
 
+  it("draws no pie for a spec in Done", () => {
+    const html = draw(
+      {
+        stage: "done",
+        name: "Done",
+        rows: [row("d", { stage: "done", advance: { label: "Done" }, item: {} as never })],
+      },
+      noop,
+    );
+    expect(html).not.toContain("factory-line-wedge");
+    expect(html).toMatch(/class="factory-line-play"[^>]*data-full=""[^>]*disabled=""/);
+  });
+});
+
+describe("the line's heading", () => {
   it("shows the Draft count, without Ready's specs, beside the Intent card's name", () => {
     const groups: LineGroup[] = TRAJECTORY.map(({ id, name }) => ({
       stage: id,
