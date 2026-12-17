@@ -47,8 +47,10 @@ import {
   type Orchestrator,
   openWorkspace,
   TaskLoop,
+  timerWakeSender,
   WorkflowProviderError,
   type Workspace,
+  workerUpdatesSender,
 } from "../core/index.js";
 import {
   type CredentialStorePort,
@@ -270,7 +272,8 @@ export class ApplicationHost {
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
-    brief: async (...a: [string, (() => boolean)?]) => !this.closing && this.relay.briefRelay(...a),
+    brief: async (...a: [string, (() => boolean)?, ("supervisor" | "line")?]) =>
+      !this.closing && this.relay.briefRelay(...a),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -431,10 +434,21 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId) =>
+      sendAutomatic: (session, text, taskId, kind) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendTask(session, text, "automatic", taskId ?? null);
+          return this.chats.sendTask(
+            session,
+            text,
+            kind === "wakes"
+              ? timerWakeSender()
+              : workerUpdatesSender(
+                  "worker.updates.project",
+                  this.activePrompts()["worker.updates.project"],
+                  taskId,
+                ),
+            taskId ?? null,
+          );
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -1039,8 +1053,10 @@ export class ApplicationHost {
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
-      startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
-      continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
+      startBatch: (request, registerWorkers, origin) =>
+        this.runs.startBatch(request, registerWorkers, origin),
+      continueRun: (workspace, id, text, sender) =>
+        this.runs.continueRun(workspace, id, text, sender),
       saveChat: (session) => this.chats.saveChat(session),
       persistChatSoon: (session) => this.chats.persistChatSoon(session),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),

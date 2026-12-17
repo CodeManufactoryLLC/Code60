@@ -191,7 +191,12 @@ describe("Specs", () => {
     );
     const done = await approve(withPlan.spec);
     expect(Object.values(done.steps)).toEqual(
-      Array.from({ length: 4 }, () => ({ status: "approved", approvedAt: done.updatedAt })),
+      // The Specs page's Approve is the person's; Relay and the line approve by their own paths.
+      Array.from({ length: 4 }, () => ({
+        status: "approved",
+        approvedAt: done.updatedAt,
+        approvedBy: { kind: "person" },
+      })),
     );
     await expect(approve(done)).rejects.toThrow("This spec is already approved.");
     expect((await tool("code60_read_spec", { specId: done.id })).next).toContain(
@@ -368,7 +373,11 @@ describe("Specs", () => {
     });
     const reapproved = await approve(again.spec);
     expect(reapproved.steps.intent).toEqual(approved.steps.intent);
-    expect(reapproved.steps.plan).toEqual({ status: "approved", approvedAt: reapproved.updatedAt });
+    expect(reapproved.steps.plan).toEqual({
+      status: "approved",
+      approvedAt: reapproved.updatedAt,
+      approvedBy: { kind: "person" },
+    });
     expect(reapproved.updatedAt).not.toBe(approved.updatedAt);
   });
 

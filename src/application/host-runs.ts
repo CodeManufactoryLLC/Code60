@@ -26,10 +26,12 @@ import {
   type Config,
   type CoreDeps,
   commandDeps,
+  type DispatchOrigin,
   discardRun,
   executeDiff,
   listRuns,
   type Orchestrator,
+  type PromptSender,
   prepareDiff,
   prepareRecovery,
   prepareRuns,
@@ -430,7 +432,12 @@ export class HostRuns {
   }
 
   /** Restores the run's ACP session and sends the message, or hands off to a fresh session. */
-  async continueRun(workspace: Workspace, id: string, text: string): Promise<RecoveryActionResult> {
+  async continueRun(
+    workspace: Workspace,
+    id: string,
+    text: string,
+    sender?: PromptSender,
+  ): Promise<RecoveryActionResult> {
     await this.ports.git.requireGitRun(id);
     // A released chat worker is registered again first, so the restored or handed-off run's
     // events reach its chat. It stays pinned until the run has started.
@@ -440,8 +447,8 @@ export class HostRuns {
     try {
       const restored = await this.resumeRun(workspace, id);
       if (restored.type === "handoff-required")
-        return await this.handoffRun(workspace, id, text, restored.reason);
-      restored.orchestrator.reply(id, text);
+        return await this.handoffRun(workspace, id, text, restored.reason, sender);
+      restored.orchestrator.reply(id, text, sender);
       this.ports.changed();
       return { type: "restored" };
     } finally {
@@ -525,6 +532,7 @@ export class HostRuns {
     id: string,
     text: string,
     reason: string,
+    sender?: PromptSender,
   ): Promise<RecoveryActionResult> {
     const run = await this.recoverableRun(workspace, id);
     const enabledConfig = await this.ports.enabledConfig();
@@ -553,7 +561,7 @@ export class HostRuns {
     const emitted: [RunEvent, Delivery][] = [];
     const off = prepared.orchestrator.onEvent((event, delivery) => emitted.push([event, delivery]));
     try {
-      await prepared.orchestrator.handoff(id, summary, text, reason);
+      await prepared.orchestrator.handoff(id, summary, text, reason, undefined, sender);
     } catch (error) {
       off();
       throw error;
@@ -600,6 +608,7 @@ export class HostRuns {
   async startBatch(
     request: StartRequest,
     registerWorkers?: (ids: string[], workspace: Workspace) => void,
+    origin?: DispatchOrigin,
   ): Promise<string[]> {
     const launchEpoch = this.ports.projects.current.state.launchEpoch;
     await this.ports.git.requireGitRun();
@@ -623,6 +632,7 @@ export class HostRuns {
       this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
       {
         ...request,
+        ...origin,
         cwd: workspace.dir,
         env: this.ports.env,
         mode: "interactive",

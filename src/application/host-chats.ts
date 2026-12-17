@@ -19,7 +19,7 @@ import {
   renderAssistantRules,
   type SavedChat,
 } from "../bridge/index.js";
-import type { ModeChange } from "../core/index.js";
+import type { ModeChange, PromptSender } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
   type AgentMcpServer,
@@ -32,6 +32,7 @@ import {
   type DescribedText,
   measuredPart,
   type Orchestrator,
+  personActionSender,
   prepareOrchestrationChat,
   type RunEvent,
   type RunView,
@@ -331,7 +332,7 @@ export class HostChats {
   async sendTask(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     taskId: string | null | undefined = session.taskId,
   ): Promise<{ dispatched: Promise<boolean> }> {
     const task = session.tasks.find((task) => task.id === taskId);
@@ -815,7 +816,7 @@ export class HostChats {
   private async continueChat(
     session: ChatSession,
     text: string,
-    origin: "automatic" | undefined,
+    origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
   ): Promise<void> {
@@ -1446,9 +1447,10 @@ export class HostChats {
         if (!task || task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
           throw new Error("Open this task's project before continuing");
         const prompt = this.ports.activePrompts()["task.continue"];
+        const sender = personActionSender("task.continue", prompt);
         if (!session.restored && session.chat && run?.status === "idle")
-          await this.sendTask(session, prompt, "automatic", task.id);
-        else await this.continueChat(session, prompt, "automatic", undefined, task.id);
+          await this.sendTask(session, prompt, sender, task.id);
+        else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
         await this.messages.send(session, request);
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");

@@ -108,6 +108,13 @@ export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
+export {
+  briefSender,
+  personActionSender,
+  reviewSender,
+  timerWakeSender,
+  workerUpdatesSender,
+} from "./senders.js";
 export type {
   ScriptCallReport,
   SessionResourceControls,
@@ -291,7 +298,13 @@ export function commandDeps(deps: CoreDeps, workspace: Workspace): CommandDeps {
   return { git: deps.git, store: workspace.store, clock: deps.clock, processes: deps.processes };
 }
 
-export interface RunRequest {
+/** Where dispatched runs come from: the agent that wrote their prompt and the work they serve. */
+export interface DispatchOrigin {
+  promptSender?: { from: Actor; onBehalfOf?: Actor };
+  trace?: () => Partial<MessageTrace>;
+}
+
+export interface RunRequest extends DispatchOrigin {
   sessionResources?: SessionResourceFactory;
   /** Narrow structured permission allowlist for built-in read-only tools. */
   allowPermission?: (request: import("../agents/index.js").PermissionRequest) => boolean;
@@ -437,6 +450,8 @@ export async function prepareRuns(
         : { allow, allowAll: request.allowAll === true },
       prompts: config.prompts,
       ...(request.owner === undefined ? {} : { owner: request.owner }),
+      ...(request.promptSender === undefined ? {} : { promptSender: request.promptSender }),
+      ...(request.trace === undefined ? {} : { trace: request.trace }),
       ...(request.initialSettings === undefined
         ? {}
         : { initialSettings: request.initialSettings }),

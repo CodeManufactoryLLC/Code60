@@ -56,7 +56,9 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
+  type Actor,
   agentActor,
+  briefSender,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
@@ -64,12 +66,18 @@ import {
   type DescribedText,
   measuredPart,
   type Orchestrator,
+  PERSON,
+  personActionSender,
   prepareOrchestrationChat,
   type RunEvent,
   type RunRecord,
   type RunView,
   readOrchestrationChat,
+  reviewSender,
   SYSTEM,
+  systemActor,
+  timerWakeSender,
+  workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -234,6 +242,8 @@ export class RelayService {
     /** Asked again just before delivery; false drops the brief as no longer needed. */
     current?: (() => boolean) | undefined;
     settle: (delivered: boolean) => void;
+    /** The part of Code60 the brief comes from: the Debugger Supervisor or the Factory line. */
+    source: "supervisor" | "line";
   }[] = [];
   private systemHeld = false;
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
@@ -312,6 +322,8 @@ export class RelayService {
         await this.checkpoints.coverDirect(target.cwd, () => this.authorize(owner));
       },
       event: (worker, event) => this.workerEvent(worker, event),
+      sender: () => this.dispatchSender(),
+      trace: () => (this.store ? { traceId: this.store.id, chatId: this.store.id } : {}),
       checkout: (worker) =>
         this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1)),
       changed: (targetId) => this.changed(targetId),
@@ -409,10 +421,14 @@ export class RelayService {
    * `current` said, just before delivery, that it is no longer needed; a brief is never queued
    * behind other work or sent twice.
    */
-  systemBrief(text: string, current?: () => boolean): Promise<boolean> {
+  systemBrief(
+    text: string,
+    current?: () => boolean,
+    source: "supervisor" | "line" = "supervisor",
+  ): Promise<boolean> {
     if (!this.systemReady()) return Promise.resolve(false);
     return new Promise((settle) => {
-      this.systemInbox.push({ text, current, settle });
+      this.systemInbox.push({ text, current, settle, source });
       this.scheduleDelivery();
     });
   }
@@ -426,7 +442,7 @@ export class RelayService {
     const wakes = this.timers.pending().slice(0, 16);
     let sent = false;
     try {
-      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), "automatic"));
+      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), timerWakeSender()));
     } catch {
       sent = false;
     }
@@ -444,7 +460,7 @@ export class RelayService {
       sent =
         !this.systemHeld &&
         (brief.current?.() ?? true) &&
-        !!(await this.chat?.reply(run.id, brief.text, "automatic"));
+        !!(await this.chat?.reply(run.id, brief.text, briefSender(systemActor(brief.source))));
     } catch {
       sent = false;
     }
@@ -462,6 +478,13 @@ export class RelayService {
       conversationId: this.store.id,
       generation: this.generation,
       ...(this.identity ? { assistant: true as const } : {}),
+    };
+  }
+  /** Relay or this Custom Assistant as the writer of a worker's prompt, acting for the person. */
+  private dispatchSender(): { from: Actor; onBehalfOf: Actor } {
+    return {
+      from: agentActor(this.identity ? "assistant" : "relay", this.store?.id),
+      onBehalfOf: PERSON,
     };
   }
   private knowledgeContext(): DescribedText {
@@ -2321,7 +2344,10 @@ export class RelayService {
           }
           worker.owner = { ...owner };
           try {
-            worker.orchestrator.reply(worker.id, request.prompt);
+            worker.orchestrator.reply(worker.id, request.prompt, {
+              channel: "dispatch",
+              ...this.dispatchSender(),
+            });
           } catch (cause) {
             worker.owner = previous;
             throw cause;
@@ -2603,7 +2629,7 @@ export class RelayService {
             const sent = await chat.reply(
               run.id,
               renderRelayAcceptedPlanPrompt(plan.id, plan.proposalRevision, planMarkdown(plan)),
-              "automatic",
+              personActionSender("plan.accepted.relay"),
             );
             if (!sent) throw new Error("Relay did not send the accepted plan");
           } catch (cause) {
@@ -2640,7 +2666,7 @@ export class RelayService {
             const sent = await chat.reply(
               run.id,
               renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
-              "automatic",
+              reviewSender("review.feedback-prefix.relay"),
             );
             if (!sent) throw new Error("Relay did not send the feedback");
             accepted = true;
@@ -2690,7 +2716,7 @@ export class RelayService {
               `Worker results for originating task ${taskId}. Target labels are authoritative provenance, not completion proof.`,
               ...updates.map(formatWorkerUpdate),
             ].join("\n"),
-            "automatic",
+            workerUpdatesSender("worker.updates.relay", undefined, taskId),
           );
           // Keep the results queued; the chain's failure handler pauses delivery.
           if (!sent) throw new Error("Relay did not send worker results");

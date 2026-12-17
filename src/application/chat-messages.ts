@@ -5,6 +5,7 @@ import {
   type OrchestrationChatAction,
   type Plan,
 } from "../bridge/index.js";
+import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { attachedChatFiles, displayedChatText } from "./chat-reference.js";
@@ -61,7 +62,7 @@ export interface ChatMessagesPorts {
   continueChat(
     session: ChatSession,
     text: string,
-    origin: "automatic" | undefined,
+    origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
   ): Promise<void>;

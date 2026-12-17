@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+// @ts-expect-error The eval record script is plain JavaScript with no declarations.
 import { promptFingerprint as recordFingerprint } from "../../scripts/eval-records.mjs";
 import {
   agentActor,

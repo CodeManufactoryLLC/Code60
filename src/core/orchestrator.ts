@@ -71,6 +71,8 @@ export interface OrchestratorOptions {
   mode: Mode;
   /** The first prompt. Without one (desktop app only), each run starts idle and waits for a reply. */
   prompt?: string;
+  /** Who wrote `prompt` when an orchestrating agent dispatched these runs. Absent for a person. */
+  promptSender?: { from: Actor; onBehalfOf?: Actor };
   /** One entry per run, in order. The same agent may appear more than once. */
   agents: readonly { name: string; config: AgentConfig }[];
   /** Existing ended run to recover instead of creating new run records. */
@@ -302,6 +304,9 @@ export async function createOrchestrator(
           agent: name,
           status: "queued",
           firstPrompt: options.prompt ?? "",
+          ...(options.promptSender === undefined || options.prompt === undefined
+            ? {}
+            : { firstPromptSender: options.promptSender }),
           turns: 0,
           ...(options.directory === undefined
             ? {

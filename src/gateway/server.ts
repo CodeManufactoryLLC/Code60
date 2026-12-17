@@ -523,7 +523,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   // The line's system gates have Relay write a spec's next step in its system lane: only while
   // Relay is idle, never queued behind a person's work, and shown as automatic, not as theirs.
   application.plugins.attachSpecWriter(({ text, current }) =>
-    application.escalation.brief(text, current),
+    application.escalation.brief(text, current, "line"),
   );
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
