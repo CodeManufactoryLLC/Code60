@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Scheduled Jobs, Heartbeat and Agent Timers"
+title: "Capabilities: Scheduled Jobs, Heartbeat, Agent Timers and Working State"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Scheduled Jobs, whose page was removed, Core Heartbeat maintenance inside Code60 Gateway, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.
+summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, Agent Timers that wake a chat later, and a chat's Working State. Workflows are in KB-REF-023.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -14,10 +14,11 @@ tags:
   - automation
   - heartbeat
   - timers
+  - working-state
   - reference
 ---
 
-# Capabilities: Scheduled Jobs, Heartbeat and Agent Timers
+# Capabilities: Scheduled Jobs, Heartbeat, Agent Timers and Working State
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -64,3 +65,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_set_timer`, `code60_list_timers`, `code60_cancel_timer`
+
+## Working State
+
+- ID: `working-state`
+- Status: shipped
+- Purpose: Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request, branch or plan. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.
+- Access: Relay, Custom Assistant and project chat agents → code60_record_state
+- Prerequisite: project
+- Agent access: existing-tools
+- Confirmation: No confirmation: the record only changes what the chat is shown at the start of its own turns.
+- Limits: Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) with a reason (400), next step (400), one tried approach with why it was rejected (300 each), or one artifact as a label (120) and where to find it (400). A phase change needs a reason, and done, with a reason, closes the goal and clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder beside its plans as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_record_state`

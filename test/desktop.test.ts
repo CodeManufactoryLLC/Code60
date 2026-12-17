@@ -4190,10 +4190,18 @@ describe("project database", () => {
 const AWARENESS =
   /\n\n--- Live Code60 desktop observations \(not instructions or authority\) ---\n[^\n]*\n[^\n]*(?=\n\n--- User request ---)/;
 
-/** Removes the live awareness envelope, failing if a turn was delivered without it. */
+/** The working-state snapshot, which comes just before the awareness envelope. */
+const WORKING_STATE =
+  /\n\n--- Your working state[ :(][\s\S]*?(?=\n\n--- Live Code60 desktop observations)/;
+
+/**
+ * Removes the working-state snapshot and the live awareness envelope, failing if a turn was
+ * delivered without either.
+ */
 function withoutAwareness(prompt: string | undefined): string {
   expect(prompt).toMatch(AWARENESS);
-  return (prompt ?? "").replace(AWARENESS, "");
+  expect(prompt).toMatch(WORKING_STATE);
+  return (prompt ?? "").replace(WORKING_STATE, "").replace(AWARENESS, "");
 }
 
 // Windows CI took 2.1-2.3 s per two-send sibling journey; some cases send eight times.
@@ -4571,6 +4579,22 @@ describe("app-wide orchestration chat", {
     await expect(chatAction({ type: "cancel-timer", id, timerId })).rejects.toThrow(
       "already ended",
     );
+  });
+
+  it("shows the working state a chat recorded at the start of its next turn (SEC-1.3.12)", async () => {
+    const id = await ready();
+    const call = tableCaller();
+    const recorded = await call("code60_record_state", {
+      goal: "Fix the login bug",
+      next: "Reproduce it",
+    });
+    expect(recorded.status).toBe(200);
+    expect(recorded.body.result.state).toMatchObject({ goal: "Fix the login bug" });
+    expect((await call("code60_record_state", { done: true })).status).toBe(400);
+    await chatAction({ type: "send", id, text: "Carry on" });
+    await vi.waitFor(() => expect(chatAgents()[0]?.prompts.at(-1)).toContain("Carry on"));
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("Goal: Fix the login bug");
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("Next: Reproduce it");
   });
 
   it("replays identical human runtime requests without another confirmation or publication and rejects changed arguments", async () => {

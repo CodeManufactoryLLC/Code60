@@ -559,6 +559,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation: a timer only sends the chat a message, and each turn it starts runs under the chat's usual permissions.",
   ),
   feature(
+    "working-state",
+    "Working State",
+    "Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request, branch or plan. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.",
+    "Relay, Custom Assistant and project chat agents → code60_record_state",
+    "project",
+    "existing-tools",
+    "Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) with a reason (400), next step (400), one tried approach with why it was rejected (300 each), or one artifact as a label (120) and where to find it (400). A phase change needs a reason, and done, with a reason, closes the goal and clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder beside its plans as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable.",
+    "No confirmation: the record only changes what the chat is shown at the start of its own turns.",
+  ),
+  feature(
     "system-manager",
     "Services",
     "Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.",
@@ -815,6 +825,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_set_timer: "agent-timers",
   code60_list_timers: "agent-timers",
   code60_cancel_timer: "agent-timers",
+  code60_record_state: "working-state",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -928,11 +939,11 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Scheduled Jobs, Heartbeat and Agent Timers",
+    title: "Capabilities: Scheduled Jobs, Heartbeat, Agent Timers and Working State",
     summary:
-      "Generated capability specs for Scheduled Jobs, whose page was removed, Core Heartbeat maintenance inside Code60 Gateway, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.",
-    tags: ["capabilities", "automation", "heartbeat", "timers", "reference"],
-    capabilities: ["automations", "heartbeat", "agent-timers"],
+      "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, Agent Timers that wake a chat later, and a chat's Working State. Workflows are in KB-REF-023.",
+    tags: ["capabilities", "automation", "heartbeat", "timers", "working-state", "reference"],
+    capabilities: ["automations", "heartbeat", "agent-timers", "working-state"],
   },
   {
     id: "connectors",

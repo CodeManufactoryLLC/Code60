@@ -199,7 +199,7 @@ export class HostChats {
     const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
     const rules = renderAssistantRules(session);
     const awareness = this.ports.knowledgeModel.knowledgeContext(session);
-    return describedChatContext(contract, rules, awareness);
+    return describedChatContext(contract, rules, awareness, session.workingState?.snapshot());
   }
 
   async saveChat(
@@ -288,6 +288,7 @@ export class HostChats {
     const { events } = await this.chatHistory(session.saved);
     await this.chatCheckpoints(session);
     session.plans = await this.openPlanStore(session.chatDirectory, session.saved.runId);
+    await session.openWorkingState(session.chatDirectory, this.ports.deps.clock);
     const released = session.releasedRevision;
     session.chatEvents = events.map((event) => ({
       revision: released ?? this.ports.nextRevision(),
@@ -661,6 +662,7 @@ export class HostChats {
     );
     session.chatDirectory = directory;
     try {
+      await session.openWorkingState(directory, this.ports.deps.clock);
       const mcpServers = await this.mcpAgentServer(session);
       const chat = await prepareOrchestrationChat(
         this.ports.memory.attach(
@@ -1061,6 +1063,7 @@ export class HostChats {
     if (session.restored && !session.plans) {
       session.plans = await this.openPlanStore(directory, record.id);
     }
+    if (!session.workingState) await session.openWorkingState(directory, this.ports.deps.clock);
     const hadGateway = Boolean(session.mcpGateway);
     let nextChat: Orchestrator | undefined;
     const buffered: RunEvent[] = [];
@@ -1214,6 +1217,7 @@ export class HostChats {
       session.titleSource = restored.titleSource ?? (restored.title ? "person" : undefined);
       session.titleAttempted = restored.title != null;
       await session.plans?.rewind(restored.plans);
+      await session.workingState?.rewind(checkpoint.id);
       await this.ports.memory.rewind(
         `project:${restored.continuityKey ?? session.chatDirectory}`,
         restored.turn,

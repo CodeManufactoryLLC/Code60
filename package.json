@@ -48,6 +48,7 @@
     "test:workflow-coordinator:live": "npm run build && node scripts/evaluate-workflow-coordinator.mjs",
     "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
     "test:relay-factory:live": "npm run build && node scripts/evaluate-relay-factory.mjs",
+    "test:working-state:live": "npm run build && node scripts/evaluate-working-state.mjs",
     "measure:code-mode:live": "npm run build && node scripts/measure-code-mode.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",

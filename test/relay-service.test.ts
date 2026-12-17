@@ -20,7 +20,7 @@ import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
-import { type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
+import { CHAT_STATE_EMPTY, type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
@@ -1641,6 +1641,31 @@ it("keeps its own timers", async () => {
   expect(await tool("code60_cancel_timer", { timerId: set.timerId })).toEqual({
     cancelled: set.timerId,
   });
+});
+
+it("shows its recorded working state on each turn and drops an undone request's changes", async () => {
+  relay = create(undefined, vi.fn(), async () => true);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  const lastPrompt = () => agents.sessions.at(-1)?.prompts.at(-1) ?? "";
+  await relay.action({ type: "send", id, text: "Plan the release" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(lastPrompt()).toContain(CHAT_STATE_EMPTY);
+  await tool("code60_record_state", { goal: "Ship release 2" });
+
+  await relay.action({ type: "send", id, text: "Start building" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(lastPrompt()).toContain("Goal: Ship release 2");
+  await tool("code60_record_state", { phase: "building", reason: "Plan accepted" });
+  await expect(tool("code60_record_state", { done: true })).rejects.toThrow("needs a reason");
+
+  const checkpointId = required(relay.snapshot().checkpoint).id;
+  await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Continue" });
+  await vi.waitFor(() => expect(lastPrompt()).toContain("Continue"));
+  expect(lastPrompt()).toContain("Goal: Ship release 2");
+  expect(lastPrompt()).not.toContain("Phase: building");
 });
 
 it("wakes itself with a due timer as one automatic message, once the person has written", async () => {
