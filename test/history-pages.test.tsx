@@ -48,8 +48,8 @@ const props = (extra: Partial<HistoryPageProps>): HistoryPageProps => ({
   ],
   data,
   projects: [
-    { id: "stored-a", path: "/repos/alpha", active: false },
-    { id: "stored-b", path: "/repos/beta", active: false },
+    { id: "stored-a", path: "/repos/alpha", active: false, loaded: false },
+    { id: "stored-b", path: "/repos/beta", active: false, loaded: false },
   ],
   filter: ALL_PROJECTS,
   workspace: "/data/default.sqlite",
