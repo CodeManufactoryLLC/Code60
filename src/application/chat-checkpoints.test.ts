@@ -868,6 +868,19 @@ it("finds no request for a source that only a dropped checkpoint owned", async (
   expect(checkpoints.requestForSource(keptSource)).toEqual({ chatId: "chat", turn: 2 });
 });
 
+it("integrates a source again without error after its only checkpoint was dropped", async () => {
+  await request(1);
+  const droppedSource = randomUUID();
+  await associate(droppedSource);
+  for (let turn = 2; turn <= 102; turn++) await request(turn);
+  expect(checkpoints.requestForSource(droppedSource)).toBeUndefined();
+  // integrate() calls requestForSource() and must treat the dropped source as new.
+  await expect(associate(droppedSource)).resolves.toBeUndefined();
+  expect(checkpoints.requestForSource(droppedSource)).toEqual({ chatId: "chat", turn: 102 });
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.requestForSource(droppedSource)).toEqual({ chatId: "chat", turn: 102 });
+});
+
 it("undoes recent requests exactly as before once older checkpoints were dropped", async () => {
   const ids: string[] = [];
   for (let turn = 1; turn <= 103; turn++) ids.push(await request(turn));
