@@ -3021,6 +3021,12 @@ describe("WorkflowEngine", () => {
       const messages = events.filter((event) => event.kind === "message");
       expect(messages[0]?.detail).toMatchObject({ actor: chat });
       expect(messages[1]?.detail).not.toHaveProperty("actor");
+      // The task's agent is told which guidance an assistant sent; the person's is passed as typed.
+      const guided = prompts.find((prompt) => prompt.includes("Prefer the small fix."));
+      expect(guided).toContain(
+        "Sent by a chat's assistant, an agent acting for the person: Prefer the small fix.",
+      );
+      expect(guided).toMatch(/[^:] From the page\.|"From the page\./);
       expect(await detailOf(run.runId, "pause_requested")).toMatchObject({ actor: chat });
       expect(await detailOf(run.runId, "resumed")).toMatchObject({ actor: chat });
     });

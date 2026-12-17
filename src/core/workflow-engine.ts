@@ -32,14 +32,17 @@ import {
   planExtension,
   renderGlobalRules,
   renderResumeNotice,
+  renderWorkflowAgentGuidance,
   renderWorkflowBarrierRepair,
   renderWorkflowConflictResolved,
+  renderWorkflowGuidanceFirst,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
   renderWorkflowUnattendedDecision,
   SYSTEM,
   WORKFLOW_LANES,
   WORKFLOW_PARALLEL_LIMIT,
+  WORKFLOW_RESULT_REPAIR,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowActor,
   type WorkflowEvent,
@@ -1716,9 +1719,11 @@ export class WorkflowEngine {
     const target = task === undefined ? undefined : r.slots[task];
     if (task !== undefined && (!target || target.state === "accepted"))
       throw new Error("This task is not waiting for or doing work.");
+    // Guidance from a chat's assistant says so where the task's agents read it.
+    const guidance = actor ? renderWorkflowAgentGuidance(message) : message;
     for (const slot of target ? [target] : pausedSlots(r)) {
-      slot.messages.push(message);
-      slot.guidance.push(message);
+      slot.messages.push(guidance);
+      slot.guidance.push(guidance);
     }
     this.note(r, "message", {
       message,
@@ -2899,10 +2904,7 @@ export class WorkflowEngine {
     role: Role,
     session: string,
   ): Promise<void> {
-    const feedback =
-      role === "verifier"
-        ? WORKFLOW_VERDICT_REPAIR
-        : `Invalid ${role} response. Return the requested final JSON object.`;
+    const feedback = role === "verifier" ? WORKFLOW_VERDICT_REPAIR : WORKFLOW_RESULT_REPAIR;
     if (this.apply(r, { type: "reply_unreadable", slot, feedback }) === "again") {
       await this.save(r, role === "verifier" ? "invalid_verdict" : "invalid_reply", { session });
       return;
@@ -3113,7 +3115,7 @@ export class WorkflowEngine {
           ? reason
           : candidate.revision !== revision
             ? "Source changed during verification. Submit the current candidate."
-            : `Address user guidance before resubmitting: ${[...messages, ...slot.messages].join("\n")}`,
+            : renderWorkflowGuidanceFirst([...messages, ...slot.messages]),
       );
       return;
     }

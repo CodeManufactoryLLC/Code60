@@ -33,9 +33,9 @@ describe("prompt editor model", () => {
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(61);
+    expect(items).toHaveLength(62);
     expect(filterPromptCatalog(items, "", "editable")).toHaveLength(11);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(50);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(51);
     const plan = items.find((entry) => entry.id === "plan.accepted.project");
     expect(plan?.editable && plan.source).toBe("database");
     expect(plan?.editable && plan.template).toBe("Custom plan {{planId}}");
