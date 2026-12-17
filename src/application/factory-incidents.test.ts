@@ -398,6 +398,8 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     forget: () => {
       known = [];
     },
+    /** The Factory's next check with the project closed: it stays known. */
+    close: () => plugins.factoryTick([], identity.databaseEpoch),
     turnOff: async () =>
       plugins.invoke("factory", "setEnabled", {
         ...identity,
@@ -943,5 +945,20 @@ describe("a Factory build waiting on a question in the Debugger", () => {
     await forgotten.h.observe();
     forgotten.h.forget();
     await expectSettled(forgotten.h);
+  });
+
+  it("settles when its project is closed, and opens again when it is opened while still waiting", async () => {
+    const { h, task } = await waiting();
+    const before = (await h.observe()).open[0];
+    await h.close();
+    expect(h.plugins.factoryWaiting()).toEqual([]);
+    expect(await h.item(task.id)).toMatchObject({ asked: true });
+    await expectSettled(h);
+    expect(h.service.snapshot().history[0]?.id).toBe(before?.id);
+
+    await h.tick();
+    const { open } = await h.observe();
+    expect(open).toMatchObject([{ symptoms: [{ code: "factory_waiting" }] }]);
+    expect(open[0]?.id).not.toBe(before?.id);
   });
 });

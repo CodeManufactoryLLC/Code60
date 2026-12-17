@@ -341,12 +341,15 @@ export function applyDebugObservations(
     }
     caseIds.set(seen.signature, current.id);
     if (sameSymptom(current.symptoms[0], seen.symptom)) continue;
-    // A newer symptom brings its own fix, as a Factory spec's case does when it stops waiting.
-    const { howToFix: _earlier, ...kept } = current;
+    // A newer symptom's fix replaces the earlier one. A Factory spec's case reads only as its
+    // newest symptom (a waiting build has no fix), so only there does a symptom without a fix
+    // drop the earlier fix; every other case keeps its fix.
+    const { howToFix: earlier, ...kept } = current;
+    const howToFix = seen.howToFix ?? (current.subject.kind === "spec" ? undefined : earlier);
     cases[index] = {
       ...kept,
       title: seen.title,
-      ...(seen.howToFix ? { howToFix: seen.howToFix } : {}),
+      ...(howToFix ? { howToFix } : {}),
       symptoms: [seen.symptom, ...current.symptoms].slice(0, DEBUG_LIMITS.symptoms),
       updatedAt: now,
     };
