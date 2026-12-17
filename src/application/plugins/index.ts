@@ -276,6 +276,11 @@ export class HostPlugins {
     return this.#factory.needingAttention();
   }
 
+  /** Every spec whose Factory build waits on a question; throws without a database. */
+  factoryWaiting(): FactoryAttention[] {
+    return this.#factory.waitingOnQuestion();
+  }
+
   /** One counter per plugin that has written since the application started. */
   revisions(): Partial<Record<PluginId, number>> {
     return { ...this.#revisions };
