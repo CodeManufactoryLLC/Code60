@@ -5040,31 +5040,28 @@ describe("app-wide orchestration chat", {
     );
   });
 
-  it.each(["plan", "business-evaluation"])(
-    "delivers the complete $%s built-in without saving it",
-    async (name) => {
-      const id = await ready();
-      const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === name);
-      if (!builtin) throw new Error(`Missing $${name}`);
-      for (const suffix of [
-        "",
-        " A tool for independent bookshops.\nCompare possible business models.",
-      ]) {
-        const text = `$${name}${suffix}`;
-        await chatAction({ type: "send", id, text, command: name });
-        await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-        expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
-          `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nCommand $${name}: ${builtin.title}\n${builtin.prompt}${suffix ? `\n\nAdditional instructions:\n${suffix.trim()}` : ""}`,
-        );
-        expect(controller.snapshot().commands).toEqual([]);
-        expect(
-          shownChat()
-            .events.map(({ event }) => event)
-            .findLast((event) => event.type === "prompt"),
-        ).toMatchObject({ text });
-      }
-    },
-  );
+  it.each(["plan"])("delivers the complete $%s built-in without saving it", async (name) => {
+    const id = await ready();
+    const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === name);
+    if (!builtin) throw new Error(`Missing $${name}`);
+    for (const suffix of [
+      "",
+      " A tool for independent bookshops.\nCompare possible business models.",
+    ]) {
+      const text = `$${name}${suffix}`;
+      await chatAction({ type: "send", id, text, command: name });
+      await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+      expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
+        `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nCommand $${name}: ${builtin.title}\n${builtin.prompt}${suffix ? `\n\nAdditional instructions:\n${suffix.trim()}` : ""}`,
+      );
+      expect(controller.snapshot().commands).toEqual([]);
+      expect(
+        shownChat()
+          .events.map(({ event }) => event)
+          .findLast((event) => event.type === "prompt"),
+      ).toMatchObject({ text });
+    }
+  });
 
   it("expands the latest command on send but records the exact typed text", async () => {
     const id = await ready();

@@ -39,10 +39,11 @@ import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
   compactTokens,
   exactTokens,
-  keptTokens,
   LINE_TOKENS_REFRESH_MS,
   lineTokens,
   SPEC_TOKENS_REFRESH_MS,
+  sameLineTokens,
+  sameSpecTokens,
   stageRows,
   tokenButton,
 } from "../src/renderer/plugins/factory/factory-tokens.js";
@@ -125,16 +126,47 @@ describe("Factory token counts", () => {
       label: "12,430 tokens spent on Login. Show by stage",
     });
     expect(lineTokens({ specs: [{ specId, totalTokens: 7 }] }).get(specId)).toBe(7);
-    const seven = lineTokens({ specs: [{ specId, totalTokens: 7 }] });
-    expect(keptTokens(seven, new Map([[specId, 7]]))).toBe(seven);
-    expect(keptTokens(seven, new Map([[specId, 8]])).get(specId)).toBe(8);
-    expect(keptTokens(seven, new Map()).size).toBe(0);
-    expect(keptTokens(seven, new Map([["other", 7]])).get("other")).toBe(7);
-    expect(keptTokens(undefined, seven)).toBe(seven);
     expect(stageRows(spent)).toEqual([
       { stage: "Building", tokens: "120,000" },
       { stage: "In review", tokens: "32,340" },
     ]);
+  });
+
+  it("tells an unchanged read of tokens from one that moved", () => {
+    const shown = new Map([
+      [specId, 5],
+      ["other", 9],
+    ]);
+    expect(sameLineTokens(undefined, new Map())).toBe(false);
+    expect(sameLineTokens(shown, new Map([...shown].reverse()))).toBe(true);
+    expect(sameLineTokens(shown, new Map([[specId, 5]]))).toBe(false);
+    expect(sameLineTokens(shown, new Map([...shown, [specId, 6]]))).toBe(false);
+    expect(
+      sameLineTokens(
+        shown,
+        new Map([
+          [specId, 5],
+          ["another", 9],
+        ]),
+      ),
+    ).toBe(false);
+    expect(sameLineTokens(new Map(), new Map())).toBe(true);
+
+    expect(sameSpecTokens(spent, structuredClone(spent))).toBe(true);
+    expect(sameSpecTokens(spent, { ...spent, totalTokens: 152_341 })).toBe(false);
+    expect(sameSpecTokens(spent, { ...spent, stages: spent.stages.slice(0, 1) })).toBe(false);
+    expect(
+      sameSpecTokens(spent, {
+        ...spent,
+        stages: [spent.stages[0], { status: "factory-review", totalTokens: 1 }],
+      } as FactorySpecTokens),
+    ).toBe(false);
+    expect(
+      sameSpecTokens(spent, {
+        ...spent,
+        stages: [spent.stages[0], { status: "factory-building", totalTokens: 32_340 }],
+      } as FactorySpecTokens),
+    ).toBe(false);
   });
 
   it("shows each spec's running total under its title, which opens its breakdown", () => {
@@ -194,18 +226,24 @@ describe("Factory token counts", () => {
       await settle();
       expect(specTokens).toHaveBeenCalledWith({ databaseEpoch: 3, projectId, taskId });
       tree = show();
-      expect(tree.find((node) => node.type === TokenTable)?.props.value).toEqual(spent);
+      const shownValue = tree.find((node) => node.type === TokenTable)?.props.value;
+      expect(shownValue).toEqual(spent);
+      // An unchanged read keeps the numbers already shown, so the dialog does not re-render.
+      specTokens.mockResolvedValueOnce(structuredClone(spent));
+      await vi.advanceTimersByTimeAsync(SPEC_TOKENS_REFRESH_MS);
+      await settle();
+      expect(show().find((node) => node.type === TokenTable)?.props.value).toBe(shownValue);
       specTokens.mockRejectedValueOnce(new Error("No database."));
       await vi.advanceTimersByTimeAsync(SPEC_TOKENS_REFRESH_MS);
       await settle();
-      expect(specTokens).toHaveBeenCalledTimes(2);
+      expect(specTokens).toHaveBeenCalledTimes(3);
       expect(show().find((node) => node.type === TokenTable)?.props.value).toEqual(spent);
       call(modal?.props.onClose);
       expect(onClose).toHaveBeenCalledOnce();
       harness().unmount();
       // Closing stops the reads.
       await vi.advanceTimersByTimeAsync(SPEC_TOKENS_REFRESH_MS * 2);
-      expect(specTokens).toHaveBeenCalledTimes(2);
+      expect(specTokens).toHaveBeenCalledTimes(3);
 
       const failing = {
         specTokens: async (): Promise<FactorySpecTokens> => {
@@ -236,23 +274,24 @@ describe("Factory token counts", () => {
       harness().unmount();
       use(3);
       await settle();
-      expect(use(3)?.get(specId)).toBe(5);
+      const shown = use(3);
+      expect(shown?.get(specId)).toBe(5);
+      // An unchanged read keeps the Map shown, so a hidden Factory page does not re-render.
+      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
+      await settle();
+      expect(tokens).toHaveBeenCalledTimes(2);
+      expect(use(3)).toBe(shown);
+      // A read that moved a total shows the new totals.
+      tokens.mockResolvedValueOnce({ specs: [{ specId, totalTokens: 8 }] });
+      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
+      await settle();
+      expect(use(3)?.get(specId)).toBe(8);
       // A failed read keeps the totals shown.
       tokens.mockRejectedValueOnce(new Error("No database."));
       await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
       await settle();
-      expect(tokens).toHaveBeenCalledTimes(2);
-      expect(use(3)?.get(specId)).toBe(5);
-      // A read with the same totals keeps the shown ones, so the line is not drawn again.
-      const shown = use(3);
-      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
-      await settle();
-      expect(tokens).toHaveBeenCalledTimes(3);
-      expect(use(3)).toBe(shown);
-      tokens.mockResolvedValueOnce({ specs: [{ specId, totalTokens: 9 }] });
-      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
-      await settle();
-      expect(use(3)?.get(specId)).toBe(9);
+      expect(tokens).toHaveBeenCalledTimes(4);
+      expect(use(3)?.get(specId)).toBe(8);
     } finally {
       vi.useRealTimers();
     }

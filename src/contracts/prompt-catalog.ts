@@ -133,7 +133,6 @@ export const READONLY_PROMPT_IDS = [
   "workflow.coordinator-feedback",
   "command.create-command",
   "command.plan",
-  "command.business-evaluation",
   "command.catch-me-up",
   "command.big-picture",
   "command.pushback",

@@ -14,17 +14,28 @@ export const lineTokens = (read: FactoryTokens): ReadonlyMap<string, number> =>
   new Map(read.specs.map(({ specId, totalTokens }) => [specId, totalTokens]));
 
 /**
- * The tokens to keep after a read: the ones already shown when the read found the same totals, so
- * a periodic read that changes nothing does not draw the line again, shown or hidden.
+ * Whether two reads of the line's tokens hold the same totals, so an unchanged poll can keep
+ * the Map already shown and React skips re-rendering the Factory page, hidden or not.
  */
-export function keptTokens(
+export function sameLineTokens(
   shown: ReadonlyMap<string, number> | undefined,
-  read: ReadonlyMap<string, number>,
-): ReadonlyMap<string, number> {
-  if (!shown || shown.size !== read.size) return read;
-  for (const [specId, tokens] of read) if (shown.get(specId) !== tokens) return read;
-  return shown;
+  next: ReadonlyMap<string, number>,
+): boolean {
+  if (!shown || shown.size !== next.size) return false;
+  for (const [specId, tokens] of next) {
+    if (shown.get(specId) !== tokens) return false;
+  }
+  return true;
 }
+
+/** Whether two reads of one spec's tokens hold the same total and stages, in the same order. */
+export const sameSpecTokens = (shown: FactorySpecTokens, next: FactorySpecTokens): boolean =>
+  shown.totalTokens === next.totalTokens &&
+  shown.stages.length === next.stages.length &&
+  shown.stages.every(
+    ({ status, totalTokens }, at) =>
+      next.stages[at]?.status === status && next.stages[at]?.totalTokens === totalTokens,
+  );
 
 /** A count of tokens in a spec's card: whole under a thousand, then 12.4K, 310K or 2.1M. */
 export function compactTokens(tokens: number): string {
