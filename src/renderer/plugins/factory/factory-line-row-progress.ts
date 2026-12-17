@@ -1,5 +1,6 @@
 import type { LineGroup, LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
+import { deployProgress } from "./factory-line-progress-deploy.js";
 import { buildingProgress, draftProgress, queuedProgress } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
 
@@ -56,6 +57,8 @@ export function rowProgress(row: LineRow, context: RowProgressContext): LineProg
     }
     case "factory-building":
       return row.item && row.settings && buildingProgress(row.item, row.settings, context.now);
+    case "factory-deploying":
+      return row.item ? deployProgress(row.item, row.settings, context.now) : undefined;
     default:
       return undefined;
   }
