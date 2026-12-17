@@ -253,10 +253,11 @@ export const pages = [
     id: "rag",
     initialOrder: -1,
     label: "Retrieval Tests",
-    group: "experiments",
-    order: 1,
+    group: "legacy",
+    order: 6,
     database: true,
     icon: "flask",
+    internal: true,
   },
   {
     id: "clone-code60",

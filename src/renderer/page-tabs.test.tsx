@@ -424,7 +424,7 @@ describe("database connection navigation", () => {
     );
     expect(selected).toEqual(["tab-settings"]);
   });
-  it.each(["github", "providers", "prompts", "rag", "token-vision", "advanced"] as const)(
+  it.each(["github", "providers", "prompts", "web-server", "token-vision", "advanced"] as const)(
     "selects the Settings row while %s, a page Settings lists, shows",
     (active) => {
       const html = navigation("/db", undefined, null, active);

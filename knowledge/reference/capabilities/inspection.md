@@ -4,7 +4,7 @@ title: "Capabilities: Data, Search, Self-Knowledge, and Experiments"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Mission Control.
+summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -46,7 +46,7 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
 - Limits: Questions match on their meaningful words, ignoring words such as how, what and the. Result-type tabs (All, Conversations, Memories, Files, Help, Projects, Thinking) show counts; type and sort reread the submitted search without rescanning. All leaves out Thinking. Each saved conversation is one result listing its matches with who said each; Show more expands any result's full text in place. A title or match opens it; help opens its page or Settings section and memories open Memories. Overview citations scroll to and expand their result. Search needs no selected project. Includes project identity, saved project sessions/transcripts, bounded documentation/source evidence (found anywhere in a project through its Codebase Index when one is already built; Search never builds, fetches or refreshes an index), active memories and the shipped capability catalog; excludes other databases, Relay and Custom Assistant histories. More results loads pages of 50. Submitted results stay stable across project/page selection; new projects enter the next search. Missing/corrupt sources show partial results. Overview helpers use captured evidence, denied permissions and no gateway; failures preserve literal results. Agents cannot request Search.
-- Pages: `search`
+- Pages: `rag`, `search`
 - Settings sections: none
 - Tools: none
 
@@ -91,20 +91,6 @@ Schema version: 1
 - Pages: `home`
 - Settings sections: none
 - Tools: `code60_get_capabilities`, `code60_get_app_state`, `code60_list_customizations`, `code60_read_customization`, `code60_read_view`
-
-## Retrieval Tests
-
-- ID: `rag`
-- Status: experimental
-- Purpose: Manually index database-associated chat history.
-- Access: Settings → Retrieval Tests
-- Prerequisite: database
-- Agent access: human-only
-- Confirmation: Choose Clear index to remove the derived index. Cancel keeps it.
-- Limits: Excludes Relay; no automatic indexing or agent retrieval.
-- Pages: `rag`
-- Settings sections: none
-- Tools: none
 
 ## Mission Control
 

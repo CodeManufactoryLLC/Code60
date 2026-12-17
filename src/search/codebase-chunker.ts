@@ -1,6 +1,6 @@
 import type { PermissionRequest } from "../agents/index.js";
 import { CODEBASE_SEARCH_SERVER_NAME, isCodebaseSearchTool } from "../contracts/index.js";
-import { chunkText } from "./rag.js";
+import { chunkText } from "./embedding.js";
 
 /** Bump the version whenever code chunk boundaries or embedded header format change. */
 export const CODEBASE_CHUNKER = {

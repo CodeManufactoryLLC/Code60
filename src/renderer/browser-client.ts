@@ -312,14 +312,6 @@ export function createBrowserClient(
     onMemoryChanged: (listener) => {
       return events.on("memory-changed", listener);
     },
-    ragStatus: () => call("rag-status"),
-    rebuildRag: (request) => call("rag-rebuild", request),
-    retrieveRag: (request) => call("rag-retrieve", request),
-    cancelRag: (requestId) => call("rag-cancel", requestId),
-    clearRag: (request) => call("rag-clear", request),
-    onRagStatus: (listener) => {
-      return events.on("rag-status", listener);
-    },
     decisionStatus: () => call("decision-status"),
     runDecision: (request) => call("decision-run", request),
     cancelDecision: (requestId) => call("decision-cancel", requestId),

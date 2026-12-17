@@ -11,7 +11,6 @@ deploymentEnvironment "NativeHost" {
             containerInstance code60.gateway
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
             containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.credentialHelper
@@ -43,7 +42,6 @@ deploymentEnvironment "DockerContainer" {
             containerInstance code60.managementCli
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
             containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.ptyHelper
@@ -70,7 +68,6 @@ deploymentEnvironment "DesktopPackage" {
             containerInstance code60.gateway
             containerInstance code60.mcpSidecar
             containerInstance code60.mcpAdapter
-            containerInstance code60.ragWorker
             containerInstance code60.decisionWorker
             containerInstance code60.memoryWorker
             containerInstance code60.credentialHelper
