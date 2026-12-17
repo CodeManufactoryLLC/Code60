@@ -247,6 +247,8 @@ describe("Factory token counts", () => {
       allTasks: vi.fn(async () => all),
       // The line reads the Factory of a project with specs from Queued on, for their provider.
       get: vi.fn(async () => ({ enabled: false, revision: 1, settings: {}, items: [] })),
+      // The line draws without its gates when they cannot be read.
+      line: vi.fn(async () => Promise.reject(new Error("Not read."))),
       tokens: vi.fn(async () => ({ specs: [{ specId, totalTokens: 9 }] })),
       specTokens: vi.fn(async () => spent),
     } as unknown as FactoryApi;

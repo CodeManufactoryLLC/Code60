@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AdvanceFactoryTask,
   ALL_FACTORIES_LIMIT,
   type AllFactories,
   type AllFactoriesRequest,
@@ -12,8 +13,11 @@ import {
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
   type Factory,
+  type FactoryHeldStage,
   type FactoryIdentity,
   type FactoryItem,
+  type FactoryLine,
+  type FactoryLineStage,
   type FactoryReview,
   type FactoryReviewStream,
   type FactorySpecTokens,
@@ -23,6 +27,8 @@ import {
   factoryStageLabel,
   factoryStageTokens,
   isFactoryStatus,
+  lineDueAt,
+  lineFull,
   NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
@@ -34,6 +40,7 @@ import {
   type ResumeFactoryTask,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
+  type SaveFactoryLine,
   type SaveFactorySettings,
   type SetFactoryEnabled,
   type Spec,
@@ -45,6 +52,7 @@ import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
 import type { FactoryBuildState, FactoryBuilds, FactoryPullRead } from "./builds.js";
+import { type FactoryLineStore, factoryLineStore, lineCounts, lineSpecs } from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
@@ -74,6 +82,13 @@ const detailOf = (error: unknown): { detail?: string } => {
   return typeof detail === "string" && detail !== ""
     ? { detail: detail.slice(0, FACTORY_LIMITS.detail) }
     : {};
+};
+
+/** A held stage's name, and what play does to let a spec into it. */
+const HELD: Record<FactoryHeldStage, { name: string; play: string }> = {
+  "factory-review": { name: "In review", play: "Send to review" },
+  "factory-deploying": { name: "Deploying", play: "Merge" },
+  done: { name: "Done", play: "Mark done" },
 };
 
 /** GitHub's own limit for a pull request body is 65536 characters. */
@@ -155,8 +170,11 @@ const openPull = (item: Pick<FactoryItem, "pull" | "pullState">): number | undef
 const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
   item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
 
-/** Who takes a step of the Factory page: a person, or the built-in Relay's tool (SEC-2.3.9). */
-export type FactoryActor = "person" | "relay";
+/**
+ * Who takes a step of the Factory page: a person, the built-in Relay's tool (SEC-2.3.9), or the
+ * line's system gate a person set (SEC-2.3.10).
+ */
+export type FactoryActor = "person" | "relay" | "line";
 
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
@@ -629,6 +647,8 @@ export class HostFactory {
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
     if (!item.commit) {
+      // Nothing leaves Code60 until In review's gate lets the spec in (SEC-2.3.10).
+      if (!(await this.gate(project, item, "factory-review", "Built."))) return;
       let commit: string;
       try {
         commit = await builds.push({
@@ -1241,12 +1261,17 @@ export class HostFactory {
       await this.updateBase(project, item, builds, state);
       return;
     }
-    if (!settings.autoMerge) {
-      await wait(
-        `The reviewer approved commit ${approvedCommit.slice(0, 7)}. Waiting for a person to merge pull request ${pull}.`,
-      );
+    // Deploying's gate stands for merging without a person (SEC-4.5.12): a person's gate waits for
+    // play, or for a person to merge on GitHub, which the Factory then follows.
+    if (
+      !(await this.gate(
+        project,
+        item,
+        "factory-deploying",
+        `The reviewer approved commit ${approvedCommit.slice(0, 7)} of pull request ${pull}.`,
+      ))
+    )
       return;
-    }
     let held: string | undefined;
     // Only where a person asked to merge changes to protected paths themself (SEC-4.5.13).
     if (settings.holdProtectedPaths)
@@ -1364,13 +1389,12 @@ export class HostFactory {
       !settings.requireChecks &&
       elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
     if (checks === "success" || quiet) {
-      await this.change(project, taskId, "done", {
-        stage: undefined,
-        note:
-          checks === "success"
-            ? `Merged as ${short}, and its checks passed.`
-            : `Merged as ${short}. No check ran on it.`,
-      });
+      const merged =
+        checks === "success"
+          ? `Merged as ${short}, and its checks passed.`
+          : `Merged as ${short}. No check ran on it.`;
+      if (!(await this.gate(project, item, "done", merged))) return;
+      await this.change(project, taskId, "done", { stage: undefined, note: merged });
       // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
       await builds.tidy(taskId);
       return;
@@ -1396,14 +1420,19 @@ export class HostFactory {
    * minutes between builds have passed, or at once when a person asked to pull now.
    */
   private async startNext(project: string, builds: FactoryBuilds): Promise<void> {
-    const { settings, lastStartedAt } = this.factory().state(project);
+    const { settings } = this.factory().state(project);
     const now = this.ports.now();
     // A request to pull now counts for this one pull, whether or not it starts a build.
     const asked = this.pullNowAsked.delete(project);
+    // Without a person's Pull now, Building's gate decides: only a system gate pulls, once its
+    // minutes have passed and while Building is under its backpressure limit (SEC-2.3.10).
+    const line = this.lineStore().read();
+    const gate = line.settings["factory-building"];
     if (
       !asked &&
-      lastStartedAt &&
-      Date.parse(now) - Date.parse(lastStartedAt) < settings.everyMinutes * 60_000
+      (gate.control === "human" ||
+        lineDueAt(gate, line.pulledAt["factory-building"]) > Date.parse(now) ||
+        lineFull(gate, this.lineCount("factory-building")))
     )
       return;
     const queued = this.tasks()
@@ -1522,6 +1551,9 @@ export class HostFactory {
         merging: undefined,
         mergeAsked: undefined,
         mergeCommit: undefined,
+        heldFor: undefined,
+        releasedFor: undefined,
+        passed: undefined,
       });
       try {
         const outcome = await builds.start({
@@ -1553,6 +1585,7 @@ export class HostFactory {
         }
         await this.ports.write(this.epoch, async () => {
           this.factory().started(project, now);
+          if (!asked) this.lineStore().pulled("factory-building", now);
           this.ports.changed();
         });
       } catch (error) {
@@ -1563,6 +1596,110 @@ export class HostFactory {
       }
       return;
     }
+  }
+
+  /**
+   * Whether the line's gate of `stage` lets the Factory move the spec on now (SEC-2.3.10). A person
+   * let it through with play, or the gate is the system's, its minutes since its last pull have
+   * passed and the stage is under its backpressure limit. Otherwise the spec waits where it is,
+   * with `done` and why it waits as its note, and is held for that stage.
+   */
+  private async gate(
+    project: string,
+    item: FactoryItem,
+    stage: FactoryHeldStage,
+    done: string,
+  ): Promise<boolean> {
+    // A step taken again after this gate let the spec in is not held again.
+    if (item.passed === stage) return true;
+    const now = this.ports.now();
+    const { settings, pulledAt } = this.lineStore().read();
+    const gate = settings[stage];
+    const released = item.releasedFor === stage;
+    const { name, play } = HELD[stage];
+    const why = released
+      ? undefined
+      : gate.control === "human"
+        ? `Waiting for a person: ${play} moves it to ${name}.`
+        : lineFull(gate, this.lineCount(stage))
+          ? `Waiting: ${name} is at its backpressure limit of ${gate.limit}.`
+          : lineDueAt(gate, pulledAt[stage]) > Date.parse(now)
+            ? `Waiting its turn: the line moves a spec to ${name} every ${plural(gate.everyMinutes, "minute")}.`
+            : undefined;
+    if (why) {
+      const note = `${done} ${why}`.slice(0, FACTORY_LIMITS.note);
+      if (item.heldFor !== stage || item.note !== note)
+        await this.change(project, item.taskId, null, {
+          building: item.building,
+          heldFor: stage,
+          note,
+        });
+      return false;
+    }
+    await this.ports.write(this.epoch, async () => {
+      // A person's play is theirs: only the system's own pull sets the gate's clock.
+      if (!released) this.lineStore().pulled(stage, now);
+    });
+    await this.change(project, item.taskId, null, {
+      building: item.building,
+      heldFor: undefined,
+      releasedFor: undefined,
+      passed: stage,
+    });
+    return true;
+  }
+
+  private lineStore(): FactoryLineStore {
+    return factoryLineStore(this.ports.storage());
+  }
+
+  /** How many specs of every known project `stage` holds now. */
+  private lineCount(stage: FactoryLineStage): number {
+    return lineCounts(this.lineSpecs())[stage] ?? 0;
+  }
+
+  private lineSpecs() {
+    return lineSpecs(
+      this.ports.storage(),
+      this.ports.knownProjects().map(({ path }) => path),
+    );
+  }
+
+  /** The line's gates, how many specs each stage holds and when each system gate last pulled. */
+  line(request: AllFactoriesRequest): FactoryLine {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const { settings, revision, pulledAt } = this.lineStore().read();
+    return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()) };
+  }
+
+  /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.3.1). */
+  saveLine(request: SaveFactoryLine): Promise<FactoryLine> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      this.lineStore().save(request.settings, request.revision, this.ports.now());
+      this.ports.changed();
+      return this.line(request);
+    });
+  }
+
+  /**
+   * A person lets a spec that a gate holds go on with play (SEC-2.3.10): the Factory takes the
+   * held step at its next check, with every check it makes on its own, past the gate's minutes
+   * and backpressure limit.
+   */
+  advance(request: AdvanceFactoryTask): Promise<ProjectTaskBoard> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const project = this.ports.project(request);
+      const task = this.task(project, request.taskId);
+      if (!task) throw new Error("This spec no longer exists");
+      if (task.revision !== request.revision)
+        throw new Error("This spec changed. Reload and try again.");
+      const factory = this.factory();
+      const item = factory.itemOfTask(project, task.id);
+      if (!item?.heldFor) throw new Error("No gate holds this spec.");
+      factory.saveItem(project, { ...item, releasedFor: item.heldFor }, this.ports.now());
+      this.ports.changed();
+      return { tasks: this.tasks().projectTasks(project) };
+    });
   }
 
   /** Saves what changed about a task's build and moves the task; `null` leaves it where it is. */
@@ -1733,7 +1870,13 @@ export class HostFactory {
             `${problem} Connect it on the Providers page, or queue the spec with another provider.`,
           );
       }
-      this.enqueue(project, task, spec, by === "relay" ? "Queued by Relay." : undefined, provider);
+      const note =
+        by === "relay"
+          ? "Queued by Relay."
+          : by === "line"
+            ? "Queued by the line: Queued's gate is the system's."
+            : undefined;
+      this.enqueue(project, task, spec, note, provider);
       return { tasks: this.tasks().projectTasks(project) };
     });
   }

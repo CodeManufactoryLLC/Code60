@@ -1,4 +1,5 @@
 import type {
+  AdvanceFactoryTask,
   AllFactories,
   AllFactoriesRequest,
   AllProjectTasks,
@@ -6,6 +7,7 @@ import type {
   ApplicationClient,
   Factory,
   FactoryIdentity,
+  FactoryLine,
   FactoryReviewStream,
   FactorySpecTokens,
   FactoryTaskRequest,
@@ -13,6 +15,7 @@ import type {
   ProjectTaskBoard,
   QueueFactoryTask,
   ResumeFactoryTask,
+  SaveFactoryLine,
   SaveFactorySettings,
   SetFactoryEnabled,
   WorkflowRead,
@@ -31,6 +34,12 @@ export interface FactoryApi {
   resume(request: ResumeFactoryTask): Promise<ProjectTaskBoard>;
   /** Lets the project's Factory pull from its queue now; returns its Factory. */
   pullNow(request: FactoryIdentity): Promise<Factory>;
+  /** The line's gates, how many specs each stage holds and when each system gate last pulled. */
+  line(request: AllFactoriesRequest): Promise<FactoryLine>;
+  /** Saves the line's gates. */
+  saveLine(request: SaveFactoryLine): Promise<FactoryLine>;
+  /** Lets a spec a gate holds go on; returns its project's tasks. */
+  advance(request: AdvanceFactoryTask): Promise<ProjectTaskBoard>;
   /** What the reviewer has written so far in a task's running review; null when none runs. */
   reviewStream(request: FactoryTaskRequest): Promise<FactoryReviewStream>;
   /** Estimated tokens spent building each spec the Factory built. */
@@ -65,6 +74,9 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       queue: (request) => client.pluginCall("factory", "queue", request),
       resume: (request) => client.pluginCall("factory", "resume", request),
       pullNow: (request) => client.pluginCall("factory", "pullNow", request),
+      line: (request) => client.pluginCall("factory", "line", request),
+      saveLine: (request) => client.pluginCall("factory", "saveLine", request),
+      advance: (request) => client.pluginCall("factory", "advance", request),
       reviewStream: (request) => client.pluginCall("factory", "reviewStream", request),
       tokens: (request) => client.pluginCall("factory", "tokens", request),
       specTokens: (request) => client.pluginCall("factory", "specTokens", request),

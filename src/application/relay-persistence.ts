@@ -1,5 +1,5 @@
 import type { BigIntStats } from "node:fs";
-import { type LogInput, logInputSchema } from "../bridge/index.js";
+import { type LogInput, logErrorCode } from "../bridge/index.js";
 
 const identityFields = ["dev", "ino", "size", "mtimeNs", "ctimeNs"] as const;
 export function changedJournalFields(previous: BigIntStats, current: BigIntStats) {
@@ -22,8 +22,6 @@ export class RelayPersistenceError extends Error {
           ? "Relay history has an incomplete tail. Check storage before continuing."
           : "Relay history persistence failed",
     );
-    const code = (cause as { code?: unknown } | null)?.code;
-    const parsed = logInputSchema.shape.errorCode.safeParse(code);
-    this.code = parsed.success ? (parsed.data ?? "UNKNOWN") : "UNKNOWN";
+    this.code = logErrorCode(cause);
   }
 }

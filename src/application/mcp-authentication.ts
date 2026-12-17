@@ -85,6 +85,8 @@ interface Attempt {
   controller: AbortController;
   status: "pending" | "authenticated" | "cancelled" | "reauthorization-required";
   done: Promise<void>;
+  /** True once `done` has settled; only ended attempts are pruned. */
+  ended: boolean;
   cleanup?: (() => Promise<void>) | undefined;
 }
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -475,12 +477,14 @@ export class McpAuthentication {
       controller,
       status: "pending",
       done: Promise.resolve(),
+      ended: false,
     };
     this.attempts.set(id, attempt);
     this.previews.delete(previewId);
     const timer = setTimeout(() => controller.abort(), 300_000);
     timer.unref();
     let callback: Awaited<ReturnType<OAuthCallbackPort>> | undefined;
+    let running = false;
     const grantId = randomUUID();
     const grantBinding: CredentialBinding = {
       ...capture,
@@ -688,10 +692,13 @@ export class McpAuthentication {
           this.changed();
         }
       })();
-      void attempt.done.catch(() => {
-        attempt.status = "reauthorization-required";
-        this.changed();
-      });
+      running = true;
+      void attempt.done
+        .catch(() => {
+          attempt.status = "reauthorization-required";
+          this.changed();
+        })
+        .finally(() => this.settled(attempt));
       this.changed();
       return { attemptId: id, authorizationUrl, status: "pending", storage };
     } catch (error) {
@@ -707,12 +714,25 @@ export class McpAuthentication {
       }, true).catch(() => {});
       await callback?.close();
       attempt.cleanup = undefined;
+      // If the callback work already started, its own settle handler prunes.
+      if (!running) this.settled(attempt);
       this.changed();
       if (error instanceof CredentialFailure) throw error;
       throw new Error(
         "Authorization could not start; review registration and secure storage. No temporary fallback or automatic retry occurred",
       );
     }
+  }
+  /**
+   * Status reads need only the newest result per scope, so once an attempt ends, older ended
+   * attempts of that scope are dropped. Attempts still running stay for cancel and shutdown.
+   */
+  private settled(attempt: Attempt) {
+    attempt.ended = true;
+    const ended = [...this.attempts.values()].filter(
+      (entry) => entry.ended && entry.scope === attempt.scope,
+    );
+    for (const older of ended.slice(0, -1)) this.attempts.delete(older.id);
   }
   cancel(page: string, id: string) {
     const attempt = this.attempts.get(id);

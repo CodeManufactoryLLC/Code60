@@ -112,7 +112,9 @@ describe("desktop-only lifecycle diagnostics", () => {
     agents.sessions[0]?.endTurn("end_turn");
     await flush();
     expect(orchestrator.runs()[0]?.status).toBe("idle");
-    vi.spyOn(store, "appendEvent").mockRejectedValue(new Error("api_key=private"));
+    vi.spyOn(store, "appendEvent").mockRejectedValue(
+      Object.assign(new Error("api_key=private"), { code: "EMFILE" }),
+    );
     vi.spyOn(store, "save").mockRejectedValue(new Error("private filesystem"));
     orchestrator.reply("r1", "second private prompt");
     await clock.advance(10000);
@@ -127,7 +129,13 @@ describe("desktop-only lifecycle diagnostics", () => {
       outcome: "timed_out",
       durationMs: 10000,
     });
-    expect(records.filter((record) => record.event === "persistence.failed")).toHaveLength(1);
+    const failures = records.filter((record) => record.event === "persistence.failed");
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      errorCategory: "storage",
+      errorCode: "EMFILE",
+      persistenceStage: "write",
+    });
     expect(JSON.stringify(records)).not.toMatch(/private|api_key/);
     vi.restoreAllMocks();
   });

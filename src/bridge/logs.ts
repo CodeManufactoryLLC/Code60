@@ -8,7 +8,14 @@ export type {
   LogSink,
   LogStatus,
 } from "../contracts/index.js";
-export { emitLog, LOG_EVENTS, logInputSchema, logRecordSchema } from "../contracts/index.js";
+export {
+  emitLog,
+  LOG_EVENTS,
+  logErrorCode,
+  logErrorCodeSchema,
+  logInputSchema,
+  logRecordSchema,
+} from "../contracts/index.js";
 export const parseLogQuery = (value: unknown) => parseValue(logQuerySchema, value);
 export const parseLogDetail = (value: unknown) => parseValue(logDetailSchema, value);
 export const parseLogClear = (value: unknown) => parseValue(logClearSchema, value);

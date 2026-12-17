@@ -32,8 +32,8 @@ export function QueuedTimer({ pulls, now }: { pulls: readonly LinePull[]; now?: 
 }
 
 /**
- * Building's Pull now: each project's Factory pulls its first queued spec without waiting out the
- * minutes between builds. Off while nothing queued can start.
+ * Building's Pull now: each project's Factory pulls its first queued spec without waiting for
+ * Building's gate. Off while nothing queued can start.
  */
 export function PullNow({
   pulls,

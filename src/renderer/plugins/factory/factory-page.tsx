@@ -2,6 +2,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import type {
   AllProjectTasks,
   Factory,
+  FactoryLine,
+  FactoryLineGate,
+  FactoryLineStage,
   ProjectSpecSummary,
   Snapshot,
 } from "../../../bridge/index.js";
@@ -11,8 +14,10 @@ import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
+import { BackpressureDialog } from "./factory-gate-dialog.js";
 import type { LineRow } from "./factory-line.js";
 import { FACTORY_READ_STATUSES, factoryLine, withProviders } from "./factory-line.js";
+import { backpressureWarning, lineAtLimit } from "./factory-line-gates.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
@@ -128,9 +133,32 @@ export function FactoryPage({
       live = false;
     };
   }, [factoriesKey]);
+  // The line's gates, read again with the line; a failed read shows the line without them.
+  const [gates, setGates] = useState<FactoryLine>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
+  useEffect(() => {
+    if (epoch === undefined) return;
+    let live = true;
+    api.line({ databaseEpoch: epoch }).then(
+      (read) => live && setGates(read),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [listKey]);
+  const saveGate = async (stage: FactoryLineStage, gate: FactoryLineGate) => {
+    if (epoch === undefined || !gates) throw new Error("Connect to a database.");
+    const saved = await api.saveLine({
+      databaseEpoch: epoch,
+      settings: { ...gates.settings, [stage]: gate },
+      revision: gates.revision,
+    });
+    setGates(saved);
+  };
   const groups =
     allTasks.state === "ready" && summaries
-      ? factoryLine(allTasks.value, projects, { specs: summaries, factories })
+      ? factoryLine(allTasks.value, projects, { specs: summaries, factories, gates })
       : undefined;
   // Each spec's running total of tokens, shown once first read.
   const spent = useLineTokens(api, epoch, listKey);
@@ -147,10 +175,29 @@ export function FactoryPage({
     // The countdown moves to the next check at once.
     setFactories((shown) => new Map(shown).set(projectId, factory));
   };
-  const pulls = groups ? linePulls(groups, factories, projects) : [];
+  const pulls = groups ? linePulls(groups, factories, projects, gates) : [];
+  // Pull now past Building's backpressure limit asks first.
+  const [pullWarning, setPullWarning] = useState<{
+    message: string;
+    run(): void;
+    cancel(): void;
+  }>();
+  const buildingGate = gates?.settings["factory-building"];
+  const building = groups?.find((group) => group.stage === "factory-building")?.rows.length ?? 0;
+  const guardedPull = (projectId: string) =>
+    lineAtLimit(buildingGate, building) && buildingGate
+      ? new Promise<void>((resolve, reject) =>
+          setPullWarning({
+            message: backpressureWarning("factory-building", building, buildingGate.limit),
+            run: () => void pullNow(projectId).then(resolve, reject),
+            // Cancelled, nothing is pulled and Pull now is free again.
+            cancel: resolve,
+          }),
+        )
+      : pullNow(projectId);
   const asides = {
     "factory-queued": <QueuedTimer pulls={pulls} />,
-    "factory-building": <PullNow pulls={pulls} onPull={pullNow} />,
+    "factory-building": <PullNow pulls={pulls} onPull={guardedPull} />,
   };
   const welcome = (
     <section className="welcome">
@@ -179,6 +226,9 @@ export function FactoryPage({
             onWatch={workflow && epoch !== undefined ? setWatched : undefined}
             onPull={pullNow}
             tokens={spent && { spent, onOpen: setCounted }}
+            gates={gates}
+            onSaveGate={epoch === undefined ? undefined : saveGate}
+            onAdvance={api.advance}
           />
         )}
         {watched && workflow && epoch !== undefined && (
@@ -188,6 +238,20 @@ export function FactoryPage({
             row={watched}
             workflow={workflow}
             onClose={() => setWatched(undefined)}
+          />
+        )}
+        {pullWarning && (
+          <BackpressureDialog
+            stage="factory-building"
+            message={pullWarning.message}
+            onPull={() => {
+              setPullWarning(undefined);
+              pullWarning.run();
+            }}
+            onClose={() => {
+              setPullWarning(undefined);
+              pullWarning.cancel();
+            }}
           />
         )}
         {counted && epoch !== undefined && (

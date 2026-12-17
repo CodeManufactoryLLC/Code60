@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   FACTORY_LIMITS,
+  FACTORY_LINE_DEFAULTS,
+  type FactoryLineSettings,
   type FactoryReview,
   type FactoryReviewInput,
   type FactorySettings,
@@ -546,6 +548,19 @@ async function building(saved?: Partial<FactorySettings>) {
       settings: { ...settings, ...saved },
       revision: (await factory()).revision,
     });
+  // The minutes between builds are Building's gate on the line now (SEC-2.3.10).
+  if (saved?.everyMinutes !== undefined)
+    await plugins.invoke("factory", "saveLine", {
+      databaseEpoch: identity.databaseEpoch,
+      settings: {
+        ...FACTORY_LINE_DEFAULTS,
+        "factory-building": {
+          ...FACTORY_LINE_DEFAULTS["factory-building"],
+          everyMinutes: saved.everyMinutes,
+        },
+      },
+      revision: 0,
+    });
   const queue = async (name: string) => {
     const task = await readyTask(context, name);
     await context.enqueue(task.id);
@@ -637,7 +652,7 @@ describe("Factory tick", () => {
     expect(builds.cancel).not.toHaveBeenCalled();
   });
 
-  it("waits for its schedule between starts", async () => {
+  it("waits for Building's gate between starts (SEC-2.3.10)", async () => {
     const { started, queue, tick, finish, wait } = await building({ everyMinutes: 30 });
     await queue("Inbox alerts");
     await queue("Desktop alerts");
@@ -1308,7 +1323,7 @@ describe("Factory review and repair", () => {
     expect(builds.comment).not.toHaveBeenCalled();
     expect(builds.merge).not.toHaveBeenCalled();
     expect((await item(task.id))?.note).toBe(
-      `The reviewer approved commit ${COMMIT.slice(0, 7)}. Waiting for a person to merge pull request 12.`,
+      `The reviewer approved commit ${COMMIT.slice(0, 7)} of pull request 12. Waiting for a person: Merge moves it to Deploying.`,
     );
   });
 
@@ -3400,5 +3415,214 @@ describe("Factory provider", () => {
     await context.tick();
     expect(context.started[0]).not.toHaveProperty("provider");
     expect(await context.item(task.id)).not.toHaveProperty("builtWith");
+  });
+});
+
+describe("The line's gates (SEC-2.3.10)", () => {
+  const all = { databaseEpoch: identity.databaseEpoch };
+  /** Saves gates on top of the line's current ones, as a person does in the Factory page. */
+  const gates = async (
+    { plugins }: Pick<ReturnType<typeof host>, "plugins">,
+    changes: Partial<{ [Stage in keyof FactoryLineSettings]: Partial<FactoryLineSettings[Stage]> }>,
+  ) => {
+    const line = await plugins.invoke("factory", "line", all);
+    const settings = { ...line.settings };
+    for (const [stage, gate] of Object.entries(changes) as [keyof FactoryLineSettings, object][])
+      settings[stage] = { ...settings[stage], ...gate };
+    return plugins.invoke("factory", "saveLine", { ...all, settings, revision: line.revision });
+  };
+
+  it("reads the defaults until a person saves, and refuses a stale save or a system Intent", async () => {
+    const context = host();
+    const line = await context.plugins.invoke("factory", "line", all);
+    expect(line).toMatchObject({ revision: 0, settings: FACTORY_LINE_DEFAULTS, pulledAt: {} });
+    const saved = await gates(context, { "factory-review": { backpressure: true, limit: 2 } });
+    expect(saved.revision).toBe(1);
+    expect(saved.settings["factory-review"]).toMatchObject({ backpressure: true, limit: 2 });
+    await expect(
+      context.plugins.invoke("factory", "saveLine", {
+        ...all,
+        settings: FACTORY_LINE_DEFAULTS,
+        revision: 0,
+      }),
+    ).rejects.toThrow("The line's gates changed. Reload and try again.");
+    await expect(gates(context, { intent: { control: "system" } })).rejects.toThrow();
+  });
+
+  it("counts every project's specs by the stage the line shows them on", async () => {
+    const context = await building();
+    // A new spec's Intent is written from its description, so it waits on Requirements.
+    await context.addTask("Draft");
+    await context.queue("Inbox alerts");
+    const { counts } = await context.plugins.invoke("factory", "line", all);
+    expect(counts).toEqual({ requirements: 1, "factory-queued": 1 });
+  });
+
+  it("pulls nothing into Building while its gate is a person's, until they pull now", async () => {
+    const context = await building();
+    await gates(context, { "factory-building": { control: "human" } });
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    expect(context.started).toHaveLength(0);
+    await context.plugins.invoke("factory", "pullNow", identity);
+    await context.tick();
+    expect(context.started).toHaveLength(1);
+    expect(await context.statusOf(task.id)).toBe("factory-building");
+  });
+
+  it("pulls nothing into Building while it is at its backpressure limit", async () => {
+    const context = await building();
+    await gates(context, { "factory-building": { backpressure: true, limit: 1 } });
+    // A spec run by hand sits on Building and counts toward its limit.
+    const manual = await readyTask(context, "Run by hand");
+    projectTaskStore(context.store).placeProjectTask(
+      "/repo",
+      { id: manual.id, revision: manual.revision, status: "running", index: 0 },
+      new Date().toISOString(),
+    );
+    await context.queue("Inbox alerts");
+    await context.tick();
+    expect(context.started).toHaveLength(0);
+    expect((await context.plugins.invoke("factory", "line", all)).counts).toMatchObject({
+      "factory-building": 1,
+    });
+  });
+
+  it("holds a finished build until a person sends it to review, then delivers it", async () => {
+    const context = await building();
+    await gates(context, { "factory-review": { control: "human" } });
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    await context.tick();
+    expect(context.builds.push).not.toHaveBeenCalled();
+    expect(await context.item(task.id)).toMatchObject({
+      heldFor: "factory-review",
+      building: true,
+      note: "Built. Waiting for a person: Send to review moves it to In review.",
+    });
+    const taken = await context.taskOf(task.id);
+    await context.plugins.invoke("factory", "advance", {
+      ...identity,
+      taskId: task.id,
+      revision: taken.revision,
+    });
+    await context.tick();
+    expect(context.builds.push).toHaveBeenCalledOnce();
+    const pushed = await context.item(task.id);
+    expect(pushed).toMatchObject({ passed: "factory-review", commit: COMMIT });
+    expect(pushed).not.toHaveProperty("heldFor");
+    expect(pushed).not.toHaveProperty("releasedFor");
+    await context.tick();
+    expect(await context.statusOf(task.id)).toBe("factory-review");
+  });
+
+  it("refuses play on a spec no gate holds", async () => {
+    const context = await building();
+    const task = await context.queue("Inbox alerts");
+    const taken = await context.taskOf(task.id);
+    await expect(
+      context.plugins.invoke("factory", "advance", {
+        ...identity,
+        taskId: task.id,
+        revision: taken.revision,
+      }),
+    ).rejects.toThrow("No gate holds this spec.");
+  });
+
+  it("lets one spec into a system gate's stage per its minutes", async () => {
+    const context = await building();
+    await gates(context, { "factory-review": { everyMinutes: 10 } });
+    const first = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    await context.tick();
+    expect(context.builds.push).toHaveBeenCalledOnce();
+    // The first build passed the gate; a later push of the same build is not held again.
+    expect((await context.item(first.id))?.passed).toBe("factory-review");
+    const { pulledAt } = await context.plugins.invoke("factory", "line", all);
+    expect(pulledAt["factory-review"]).toEqual(expect.any(String));
+  });
+
+  it("moves a merged spec to Done only once Done's gate lets it", async () => {
+    const context = await building({ autoMerge: true });
+    await gates(context, { done: { control: "human" } });
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    for (let step = 0; step < 4; step++) await context.tick();
+    Object.assign(context.github, { state: "merged", mergeCommit: "e".repeat(40) });
+    await context.tick();
+    expect(await context.statusOf(task.id)).toBe("factory-deploying");
+    await context.tick();
+    expect(await context.statusOf(task.id)).toBe("factory-deploying");
+    expect(await context.item(task.id)).toMatchObject({ heldFor: "done" });
+    const taken = await context.taskOf(task.id);
+    await context.plugins.invoke("factory", "advance", {
+      ...identity,
+      taskId: task.id,
+      revision: taken.revision,
+    });
+    await context.tick();
+    expect(await context.statusOf(task.id)).toBe("done");
+  });
+
+  it("merges only through Deploying's gate, whose default follows a Factory's merging switch", async () => {
+    const off = host();
+    expect(
+      (await off.plugins.invoke("factory", "line", all)).settings["factory-deploying"].control,
+    ).toBe("human");
+    const on = await building({ autoMerge: true });
+    expect(
+      (await on.plugins.invoke("factory", "line", all)).settings["factory-deploying"].control,
+    ).toBe("system");
+  });
+
+  it("queues a Ready spec once Queued's gate is the system's, unless Queued is full", async () => {
+    const context = await building();
+    const ready = await readyTask(context, "Inbox alerts");
+    await context.tick();
+    expect(await context.statusOf(ready.id)).toBe("ready");
+    await gates(context, {
+      "factory-queued": { control: "system", backpressure: true, limit: 1 },
+      "factory-building": { control: "human" },
+    });
+    await context.tick();
+    expect(await context.statusOf(ready.id)).toBe("factory-queued");
+    expect(await context.item(ready.id)).toMatchObject({
+      note: "Queued by the line: Queued's gate is the system's.",
+    });
+    const second = await readyTask(context, "Desktop alerts");
+    context.wait(10);
+    await context.tick();
+    // Queued holds its limit of one.
+    expect(await context.statusOf(second.id)).toBe("ready");
+  });
+
+  it("approves a fully written spec once Ready's gate is the system's", async () => {
+    const context = await building();
+    const task = await context.addTask("Inbox alerts");
+    await writeAll(context, task.specId);
+    await gates(context, { ready: { control: "system" } });
+    await context.tick();
+    expect(await context.statusOf(task.id)).toBe("ready");
+  });
+
+  it("has Relay write a spec's next step once that step's gate is the system's, once", async () => {
+    const context = await building();
+    const writer = vi.fn(async (_project: string, _specId: string, _text: string) => {});
+    context.plugins.attachSpecWriter(writer);
+    // The new spec waits on Requirements: Design's gate pulls it in by writing them.
+    const task = await context.addTask("Inbox alerts");
+    await gates(context, { design: { control: "system" } });
+    await context.tick();
+    expect(writer).toHaveBeenCalledOnce();
+    expect(writer.mock.calls[0]?.[0]).toBe("/repo");
+    expect(writer.mock.calls[0]?.[1]).toBe(task.specId);
+    expect(writer.mock.calls[0]?.[2]).toContain("requirements");
+    context.wait(10);
+    await context.tick();
+    // Relay is not asked for the same step again while it writes it.
+    expect(writer).toHaveBeenCalledOnce();
   });
 });
