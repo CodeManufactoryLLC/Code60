@@ -11,6 +11,7 @@ import {
   doneProgress,
   QUESTION_WAITING,
   reviewProgress,
+  totalTimeText,
 } from "./factory-line-progress-review.js";
 import { rowProgress } from "./factory-line-row-progress.js";
 
@@ -203,6 +204,43 @@ describe("doneProgress", () => {
     expect(doneProgress({ attempts: 1, reviews: 1, updates: 1 }).caption).toBe(
       "1 attempt · 1 review · 1 base update",
     );
+  });
+
+  it("leads with the total time from the first build's start to Done", () => {
+    const progress = doneProgress({
+      firstStartedAt: "2026-12-14T09:00:00.000Z",
+      doneAt: "2026-12-16T12:30:00.000Z",
+      attempts: 2,
+      reviews: 1,
+    });
+    expect(progress.caption).toBe("2d 3h · 2 attempts · 1 review");
+    expect(progress.label).toBe("Done in 2d 3h: 2 attempts · 1 review");
+    expect(
+      doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", doneAt: "2026-12-16T10:45:30Z" })
+        .label,
+    ).toBe("Done in 45m");
+  });
+
+  it("leaves the time out when the first build's start is missing or after Done", () => {
+    expect(doneProgress({ doneAt: "2026-12-16T12:30:00Z", attempts: 1 }).caption).toBe("1 attempt");
+    // Marked done by hand: no Done time, so no total.
+    expect(doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", attempts: 1 }).label).toBe(
+      "Done: 1 attempt",
+    );
+    expect(
+      doneProgress({ firstStartedAt: "2026-12-16T13:00:00Z", doneAt: "2026-12-16T12:00:00Z" })
+        .label,
+    ).toBe("Done");
+  });
+
+  it("writes total times in their two largest units", () => {
+    const minute = 60_000;
+    expect(totalTimeText(20_000)).toBe("under 1m");
+    expect(totalTimeText(35 * minute)).toBe("35m");
+    expect(totalTimeText(60 * minute)).toBe("1h");
+    expect(totalTimeText(252 * minute)).toBe("4h 12m");
+    expect(totalTimeText(1440 * minute)).toBe("1d");
+    expect(totalTimeText(1620 * minute + 59_000)).toBe("1d 3h");
   });
 
   it("has no caption when nothing is known", () => {

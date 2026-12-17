@@ -931,6 +931,29 @@ describe("Factory tick", () => {
     const task = await queue("Inbox alerts");
     await tick();
     expect(await item(task.id)).not.toHaveProperty("headBranch");
+    // A build that never started is no first build; the next start is.
+    expect(await item(task.id)).not.toHaveProperty("firstStartedAt");
+    await tick();
+    expect((await item(task.id))?.firstStartedAt).toBe((await item(task.id))?.startedAt);
+  });
+
+  it("stamps no Done time on a spec a person marks done by hand (REQ-8.1)", async () => {
+    const { plugins, queue, tick, finish, item, statusOf, taskOf } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    finish("failed");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await plugins.invoke("tasks", "move", {
+      ...identity,
+      id: task.id,
+      revision: (await taskOf(task.id)).revision,
+      to: "done",
+    });
+    expect(await statusOf(task.id)).toBe("done");
+    const done = await item(task.id);
+    expect(done?.firstStartedAt).toEqual(expect.any(String));
+    expect(done).not.toHaveProperty("doneAt");
   });
 
   it("says why a build ended badly", async () => {
@@ -1883,6 +1906,29 @@ describe("Factory merge and build", () => {
     await tick();
     expect(builds.merge).toHaveBeenCalledOnce();
     expect(builds.checks).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the first build's start to Done and the Factory still reads the Done spec (REQ-8.1)", async () => {
+    const { github, tick, item, statusOf, task, wait } = await approved({ autoMerge: false });
+    const first = (await item(task.id))?.firstStartedAt;
+    expect(first).toEqual(expect.any(String));
+    // Every later step moves startedAt on; the first build's start stays.
+    expect((await item(task.id))?.startedAt).not.toBe(first);
+    expect(await item(task.id)).not.toHaveProperty("doneAt");
+    wait(30);
+    Object.assign(github, { state: "merged", mergeCommit: MERGED, head: "f".repeat(40) });
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    // A Done spec keeps its item in the Factory's read, with what the line's summary shows.
+    const done = await item(task.id);
+    expect(done).toMatchObject({ firstStartedAt: first, attempts: 1, reviews: 1 });
+    // The Factory's own Done is stamped: after the half hour that passed.
+    const total = Date.parse(done?.doneAt ?? "") - Date.parse(first ?? "");
+    expect(total).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(total).toBeLessThan(35 * 60_000);
+    await tick();
+    expect((await item(task.id))?.firstStartedAt).toBe(first);
   });
 
   it("builds the next task while an approved one waits for its merge", async () => {

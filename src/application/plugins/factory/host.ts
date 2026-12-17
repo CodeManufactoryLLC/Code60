@@ -1419,7 +1419,12 @@ export class HostFactory {
           ? `Merged as ${short}, and its checks passed.`
           : `Merged as ${short}. No check ran on it.`;
       if (!(await this.gate(project, item, "done", merged))) return;
-      await this.change(project, taskId, "done", { stage: undefined, note: merged });
+      // The Factory's own Done ends the line's total time; Mark done by hand stamps nothing.
+      await this.change(project, taskId, "done", {
+        stage: undefined,
+        doneAt: this.ports.now(),
+        note: merged,
+      });
       // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
       await builds.tidy(taskId);
       return;
@@ -1555,6 +1560,9 @@ export class HostFactory {
         builtRevision: spec.revision,
         attempts: attempts + 1,
         startedAt: now,
+        // The first build of this revision starts the spec's total time, which Done shows.
+        firstStartedAt: attempts === 0 ? now : item.firstStartedAt,
+        doneAt: undefined,
         building: true,
         note: undefined,
         commit: undefined,
@@ -1603,6 +1611,8 @@ export class HostFactory {
             headBranch: undefined,
             attempts,
             startedAt: undefined,
+            // A build that never started is no first build.
+            firstStartedAt: attempts === 0 ? undefined : item.firstStartedAt,
             building: false,
             note: "Waiting: another workflow is using this project's checkout.",
           });
@@ -1962,7 +1972,11 @@ export class HostFactory {
         approvedRevision: spec.revision,
         // Builds of this revision still count toward the limit (SEC-2.3.4).
         ...(linked?.builtRevision === spec.revision
-          ? { builtRevision: linked.builtRevision, attempts: linked.attempts }
+          ? {
+              builtRevision: linked.builtRevision,
+              attempts: linked.attempts,
+              ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
+            }
           : {}),
         // What was sent for the task stays on record (SEC-2.3.8).
         ...(linked?.sent ? { sent: linked.sent } : {}),

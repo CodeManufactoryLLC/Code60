@@ -75,6 +75,8 @@ type Build = Pick<
   | "builtRevision"
   | "attempts"
   | "startedAt"
+  | "firstStartedAt"
+  | "doneAt"
   | "building"
   | "note"
   | "detail"
@@ -133,6 +135,8 @@ const buildOf = ({
   builtRevision,
   attempts,
   startedAt,
+  firstStartedAt,
+  doneAt,
   building,
   note,
   detail,
@@ -197,6 +201,8 @@ const buildOf = ({
   ...(builtRevision ? { builtRevision } : {}),
   ...(attempts ? { attempts } : {}),
   ...(startedAt ? { startedAt } : {}),
+  ...(firstStartedAt ? { firstStartedAt } : {}),
+  ...(doneAt ? { doneAt } : {}),
   ...(building ? { building } : {}),
   ...(note ? { note } : {}),
   ...(note && detail ? { detail } : {}),
