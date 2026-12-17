@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Scheduled Jobs, Heartbeat and Agent Timers"
+title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger and Agent Timers"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Scheduled Jobs, whose page was removed, Core Heartbeat maintenance inside Code60 Gateway, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.
+summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, the Debugger's Problems cases, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -13,11 +13,12 @@ tags:
   - capabilities
   - automation
   - heartbeat
+  - debugger
   - timers
   - reference
 ---
 
-# Capabilities: Scheduled Jobs, Heartbeat and Agent Timers
+# Capabilities: Scheduled Jobs, Heartbeat, Debugger and Agent Timers
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -50,6 +51,20 @@ Schema version: 1
 - Pages: `heartbeat`
 - Settings sections: none
 - Tools: `code60_get_heartbeat_status`
+
+## Debugger
+
+- ID: `debugger`
+- Status: shipped
+- Purpose: One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows, agent runs and Factory specs: one case per spec in Needs attention (failed builds included) or whose build waits on a question the Factory put to its workflow. A waiting spec's case says only that its build waits, since other builds can go on beside it; it has no repair, so Relay is briefed and may answer the question; it settles when the question is answered, the spec moves Back to Ready, leaves the Factory's columns or is deleted, the Factory is turned off, or its project is forgotten (a closed but still-known project keeps it); and when the waiting build is stopped it keeps its case, now as Needs attention with that title, fix and repair. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.
+- Access: System → Debugger
+- Prerequisite: none
+- Agent access: existing-tools
+- Confirmation: Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.
+- Limits: Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, or queue a stopped Factory spec again, once per failure. Relay gets 2 briefs per case (20 minutes each) and 12 a day, then a person gets it; a brief starts a turn only when Relay is idle, connected and not stopped; a case waits 20 minutes on an unreachable Relay, 2 hours on a busy one; the Hand unrepaired problems to Relay switch turns this off. Sign-ins and installs go to a person. A brief about a spec also carries its stored spec and project ids. A turn a brief starts gets no worker, plan, timer or project authority, refused by Code60 itself; the one exception is a factory_waiting case, where it may read that project's Factory, the spec and its build's workflow, and answer the question that build waits on with code60_answer_workflow while it still waits, and no other workflow. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.
+- Pages: `debugger`
+- Settings sections: none
+- Tools: `code60_incident_list`, `code60_incident_get`, `code60_incident_probe`, `code60_incident_repair`, `code60_incident_ask`, `code60_incident_close`
 
 ## Agent Timers
 
