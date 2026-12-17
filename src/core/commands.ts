@@ -12,6 +12,7 @@ import {
   HISTORICAL_IDENTITY_REASON,
   type Processes,
   recordedAgentAlive,
+  runEndedMs,
 } from "./processes.js";
 import { assertRunId, type RecordStore } from "./records.js";
 import { ACTIVE_STATUSES, RefusedError, type RunRecord } from "./types.js";
@@ -80,7 +81,7 @@ export async function listRuns(deps: CommandDeps): Promise<ListedRun[]> {
       const agentAlive =
         record.agentPid !== undefined &&
         !ACTIVE_STATUSES.has(record.status) &&
-        (await recordedAgentAlive(deps.processes, record));
+        (await recordedAgentAlive(deps.processes, deps.store, record));
       const listed: ListedRun = { record, agentAlive };
       if (agentAlive) {
         const line = await deps.processes.commandLine(record.agentPid as number);
@@ -139,7 +140,7 @@ export async function discardRun(
   if (ACTIVE_STATUSES.has(record.status)) {
     throw new RefusedError(`run ${id} is ${record.status}; finish or cancel it before discarding`);
   }
-  if (await recordedAgentAlive(deps.processes, record)) {
+  if (await recordedAgentAlive(deps.processes, deps.store, record)) {
     throw new RefusedError(
       `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or System → Services first`,
     );
@@ -169,19 +170,7 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
       `run ${id} is ${record.status} and owned by a live process (PID ${record.ownerPid}); stop it from there`,
     );
   }
-  return stopLeftoverAgent(deps, record, await endedAt(deps.store, record));
-}
-
-/** When an ended run ended: its end time, or else when it was last given an ended status. */
-async function endedAt(store: RecordStore, record: RunRecord): Promise<number | undefined> {
-  if (record.endedAt !== undefined) return Date.parse(record.endedAt);
-  // An interrupted run keeps no end time; the status event that interrupted it has one.
-  const events = await store.readEvents(record.id).catch(() => []);
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i];
-    if (event?.type === "status" && !ACTIVE_STATUSES.has(event.status)) return Date.parse(event.at);
-  }
-  return undefined;
+  return stopLeftoverAgent(deps, record, await runEndedMs(deps.store, record));
 }
 
 /**

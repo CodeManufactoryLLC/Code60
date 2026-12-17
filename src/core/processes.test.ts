@@ -8,7 +8,25 @@ import {
   recordedAgentAlive,
   recordedAgentOwnership,
   recordedEndedMs,
+  runEndedMs,
 } from "./processes.js";
+import type { RunRecord } from "./record-schemas.js";
+import type { RunEvent } from "./types.js";
+
+const run = (over: Partial<RunRecord> = {}): RunRecord => ({
+  id: "run-1",
+  agent: "claude",
+  status: "finished",
+  firstPrompt: "fix it",
+  turns: 1,
+  base: "abc",
+  branch: "code60/run-1",
+  worktree: "/repo.worktrees/run-1",
+  ownerPid: 7,
+  startedAt: "2026-11-27T08:00:00.000Z",
+  ...over,
+});
+const events = (list: RunEvent[] = []) => ({ readEvents: async () => list });
 
 describe("leftover ownership checks", () => {
   it("reads process and group state through the host platform", async () => {
@@ -27,9 +45,9 @@ describe("leftover ownership checks", () => {
 
   it("treats a record without an agent process as not alive", async () => {
     const processes = createProcesses(createFakeHost({ groups: [42] }));
-    expect(await recordedAgentAlive(processes, {})).toBe(false);
-    expect(await recordedAgentAlive(processes, { agentPid: 42 })).toBe(true);
-    expect(await recordedAgentAlive(processes, { agentPid: 43 })).toBe(false);
+    expect(await recordedAgentAlive(processes, events(), run())).toBe(false);
+    expect(await recordedAgentAlive(processes, events(), run({ agentPid: 42 }))).toBe(true);
+    expect(await recordedAgentAlive(processes, events(), run({ agentPid: 43 }))).toBe(false);
   });
 
   it("asks politely first and forces a group that does not stop", () => {
@@ -53,13 +71,13 @@ describe("recorded agent ownership", () => {
   const startedAt = "2026-11-27T08:00:00.000Z";
   const endedAt = "2026-11-27T08:05:00.000Z";
   const at = (iso: string, offsetMs = 0) => Date.parse(iso) + offsetMs;
-  const record = {
+  const record = run({
     agentPid: 42,
     agentCommandLine: "claude --acp",
     startedAt,
     endedAt,
     worktree: "/repo.worktrees/run-1",
-  };
+  });
   const { agentCommandLine: _, ...unrecorded } = record;
   const ownership = (processes: Processes, over: object = {}, endedMs?: number) =>
     recordedAgentOwnership(processes, { ...record, ...over }, endedMs);
@@ -175,7 +193,7 @@ describe("recorded agent ownership", () => {
     ];
     for (const [processes, over, expected, alive] of cases) {
       expect(await ownership(processes, over)).toBe(expected);
-      expect(await recordedAgentAlive(processes, { ...record, ...over })).toBe(alive);
+      expect(await recordedAgentAlive(processes, events(), { ...record, ...over })).toBe(alive);
     }
   });
 
@@ -197,9 +215,47 @@ describe("recorded agent ownership", () => {
       },
       stopGroup: () => undefined,
     };
-    expect(await recordedAgentAlive(processes, record)).toBe(false);
+    expect(await recordedAgentAlive(processes, events(), record)).toBe(false);
     expect(claims).toEqual([
       { directory: record.worktree, startedFrom: at(startedAt), startedUntil: at(endedAt) },
     ]);
+  });
+
+  it("reads when an ended run without an end time ended from its last ended status", async () => {
+    const { endedAt: _ended, ...open } = record;
+    const interruptedAt = "2026-11-27T08:03:00.000Z";
+    const ledger = events([
+      { runId: "run-1", at: "2026-11-27T08:01:00.000Z", type: "status", status: "running" },
+      { runId: "run-1", at: interruptedAt, type: "status", status: "interrupted" },
+      { runId: "run-1", at: "2026-11-27T08:04:00.000Z", type: "status", status: "running" },
+    ] as RunEvent[]);
+    expect(await runEndedMs(ledger, { ...open, status: "interrupted" })).toBe(at(interruptedAt));
+    expect(await runEndedMs(ledger, record)).toBe(at(endedAt));
+    expect(await runEndedMs(ledger, { ...open, status: "running" })).toBeUndefined();
+    expect(await runEndedMs(events(), open)).toBeUndefined();
+    const unreadable = { readEvents: async () => Promise.reject(new Error("gone")) };
+    expect(await runEndedMs(unreadable, open)).toBeUndefined();
+  });
+
+  it("bounds a leaderless group by the stored end of a run that recorded none", async () => {
+    const { endedAt: _ended, agentCommandLine: _line, ...open } = record;
+    const interruptedAt = "2026-11-27T08:03:00.000Z";
+    const ledger = events([
+      { runId: "run-1", at: interruptedAt, type: "status", status: "interrupted" },
+    ] as RunEvent[]);
+    // Only a member that started after the run ended works in its worktree.
+    const processes = createProcesses(
+      createFakeHost({
+        groups: [42],
+        groupMembers: {
+          42: [{ pid: 50, workingDirectory: open.worktree, startedAt: at(interruptedAt, 60_000) }],
+        },
+      }),
+    );
+    const interrupted = { ...open, status: "interrupted" as const };
+    expect(await recordedAgentAlive(processes, ledger, interrupted)).toBe(false);
+    expect(await recordedAgentOwnership(processes, interrupted, at(interruptedAt))).toBe(
+      "stranger",
+    );
   });
 });

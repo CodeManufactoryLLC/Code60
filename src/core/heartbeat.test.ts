@@ -22,7 +22,7 @@ import {
   runHeartbeatSweep,
   type TempCleanupFs,
 } from "./index.js";
-import { createProcesses, type Processes } from "./processes.js";
+import { createProcesses, type Processes, recordedAgentAlive } from "./processes.js";
 import type { RunRecord } from "./types.js";
 
 const tempRoots: string[] = [];
@@ -356,6 +356,47 @@ describe("core heartbeat engine", () => {
       expect(result).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
       expect(host.stops).toEqual([]);
       expect([...host.groups].sort()).toEqual([5021, 5031, 5041]);
+    });
+
+    it("bounds a run with no end time by its stored ended status, as stop does", async () => {
+      const root = await makeTempDir("code60-hb-no-end-");
+      const interruptedAt = "2026-11-27T08:03:00.000Z";
+      // Works in the worktree, but started after the run was interrupted: someone else's shell.
+      const host = createFakeHost({
+        processes: [5102],
+        groups: [5101],
+        groupMembers: {
+          5101: [
+            {
+              pid: 5102,
+              startedAt: at(interruptedAt, 60_000),
+              workingDirectory: join(root, "run-no-end"),
+            },
+          ],
+        },
+      });
+      const deps = makeFakeDeps(root, join(root, ".git"), { processes: createProcesses(host) });
+      const workspace = await openWorkspace(deps, root, {});
+      const { endedAt: _, ...record } = ended(root, "run-no-end", 5101);
+      await workspace.store.save({ ...record, status: "interrupted" });
+      await workspace.store.appendEvent({
+        runId: "run-no-end",
+        at: interruptedAt,
+        type: "status",
+        status: "interrupted",
+        reason: "owner exited",
+      });
+
+      // A stranger: no incident, no stop, and the worktree audit does not count it alive.
+      expect(await sweep(deps, root)).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
+      expect(host.stops).toEqual([]);
+      expect(host.groups.has(5101)).toBe(true);
+      expect(
+        await recordedAgentAlive(deps.processes, workspace.store, {
+          ...record,
+          status: "interrupted",
+        }),
+      ).toBe(false);
     });
 
     it("never stops a live leader whose command line differs, even working in the worktree during the run", async () => {

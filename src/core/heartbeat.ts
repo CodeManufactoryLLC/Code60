@@ -21,7 +21,7 @@ import { diagnosticMessage, samePath } from "../platform/index.js";
 import { markInterrupted, stopRun } from "./commands.js";
 import type { CoreDeps } from "./index.js";
 import { commandDeps, openWorkspace } from "./index.js";
-import { recordedAgentAlive, recordedAgentOwnership, recordedEndedMs } from "./processes.js";
+import { recordedAgentAlive, recordedAgentOwnership, runEndedMs } from "./processes.js";
 import { ACTIVE_STATUSES, RefusedError, type RunRecord } from "./types.js";
 
 const OWN_BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -174,7 +174,11 @@ export async function checkAndCleanOrphans(
   for (const record of records) {
     if (ACTIVE_STATUSES.has(record.status)) continue;
     if (record.agentPid === undefined) continue;
-    const ownership = await recordedAgentOwnership(deps.processes, record, recordedEndedMs(record));
+    const ownership = await recordedAgentOwnership(
+      deps.processes,
+      record,
+      await runEndedMs(workspace.store, record),
+    );
     // A stranger reused the ID: it is not the run's, and no repair could or should stop it.
     if (ownership === "none" || ownership === "stranger") continue;
 
@@ -408,7 +412,7 @@ export async function auditAndPruneWorktrees(
     const endedMs = recordTerminalMs(record);
     if (endedMs === null || nowMs - endedMs < minAgeMs) continue;
     // Guard 3: verified dead agent process.
-    if (await recordedAgentAlive(deps.processes, record)) continue;
+    if (await recordedAgentAlive(deps.processes, workspace.store, record)) continue;
     // Guard 4: not pinned by any active review, checkpoint, workflow, or scheduled job.
     if (options.pinnedRunIds?.has(record.id)) continue;
     if (await isPinnedWorktree(wt.path, options.pinnedWorktrees)) continue;

@@ -660,7 +660,7 @@ export class Run {
     ) {
       throw new RefusedError("Provider can be changed only when the session is idle or ended");
     }
-    if (wasEnded && (await recordedAgentAlive(this.deps.processes, this.record))) {
+    if (wasEnded && (await recordedAgentAlive(this.deps.processes, this.deps.store, this.record))) {
       throw new RefusedError(
         `the leftover agent for run ${this.id} is still alive (process group ${this.record.agentPid}); stop it before switching providers`,
       );
@@ -1043,7 +1043,7 @@ export class Run {
       throw new RefusedError(`run ${this.id} is ${this.status}; only a paused run can be resumed`);
     if (record.discardedAt !== undefined)
       throw new RefusedError(`run ${this.id} was discarded and cannot be resumed`);
-    if (await recordedAgentAlive(this.deps.processes, record))
+    if (await recordedAgentAlive(this.deps.processes, this.deps.store, record))
       throw new RefusedError(
         `the leftover agent for run ${this.id} is still alive (process group ${record.agentPid}); stop it before resuming`,
       );
@@ -1355,7 +1355,7 @@ export class Run {
     }
     if (this.status === "paused")
       throw new RefusedError(`run ${this.id} is paused; resume it instead of recovering it`);
-    if (await recordedAgentAlive(this.deps.processes, this.record)) {
+    if (await recordedAgentAlive(this.deps.processes, this.deps.store, this.record)) {
       throw new RefusedError(
         `the leftover agent for run ${this.id} is still alive (process group ${this.record.agentPid}); stop it before retrying`,
       );
