@@ -949,6 +949,8 @@ describe("Factory tick", () => {
       expect(await statusOf(task.id)).toBe("factory-queued");
     }
     expect((await item(task.id))?.attempts).toBe(2);
+    // Both builds stay findable from the item, the earlier one first.
+    expect((await item(task.id))?.workflowIds).toEqual(started.map((build) => build.workflowId));
     await tick();
     expect(started).toHaveLength(2);
     expect(await statusOf(task.id)).toBe("factory-attention");

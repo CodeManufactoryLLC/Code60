@@ -171,6 +171,29 @@ export type AgentMessage = z.infer<typeof agentMessageSchema>;
 export type MessageHeader = Pick<AgentMessage, "channel" | "intent" | "from" | "to" | "trace"> &
   Partial<Pick<AgentMessage, "onBehalfOf">>;
 
+/**
+ * One isolated helper turn (a title, an overview, a review, a draft, a memory extraction), as the
+ * record store's helper ledger keeps it. Helpers have no run, so this is their whole record: what
+ * was sent, how the turn ended and, when it is kept, the reply.
+ */
+export const helperTurnSchema = z.strictObject({
+  at: z.string().max(64),
+  promptId: z.string().min(1).max(128),
+  helperKind: z.string().min(1).max(64),
+  /** The agent's stop reason; absent when the turn failed or was cancelled before it ended. */
+  stopReason: z.string().max(64).optional(),
+  message: agentMessageSchema,
+  /** False when the delivered text was not kept, as for memory extraction over a transcript. */
+  textKept: z.boolean(),
+  reply: z
+    .strictObject({
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      chars: z.number().int().nonnegative(),
+    })
+    .optional(),
+});
+export type HelperTurn = z.infer<typeof helperTurnSchema>;
+
 /** A text with the parts it was built from, such as the context sent ahead of each request. */
 export interface DescribedText {
   text: string;

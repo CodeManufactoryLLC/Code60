@@ -75,6 +75,7 @@ type Build = Pick<
   | "provider"
   | "builtWith"
   | "workflowId"
+  | "workflowIds"
   | "builtRevision"
   | "attempts"
   | "startedAt"
@@ -139,6 +140,7 @@ const buildOf = ({
   provider,
   builtWith,
   workflowId,
+  workflowIds,
   builtRevision,
   attempts,
   startedAt,
@@ -213,6 +215,7 @@ const buildOf = ({
   ...(pullState ? { pullState } : {}),
   ...(sent?.length ? { sent } : {}),
   ...(workflowId ? { workflowId } : {}),
+  ...(workflowIds?.length ? { workflowIds } : {}),
   ...(builtRevision ? { builtRevision } : {}),
   ...(attempts ? { attempts } : {}),
   ...(startedAt ? { startedAt } : {}),

@@ -12,6 +12,7 @@ import {
   FACTORY_PULL_READS_PER_STEP,
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
+  FACTORY_WORKFLOW_HISTORY,
   type Factory,
   type FactoryCheckRun,
   type FactoryHeldStage,
@@ -1706,6 +1707,7 @@ export class HostFactory {
       // Saved before the workflow starts, so a restart in between finds the claim.
       await this.change(project, task.id, "factory-building", {
         workflowId,
+        workflowIds: [...(item.workflowIds ?? []), workflowId].slice(-FACTORY_WORKFLOW_HISTORY),
         builtWith: runWith,
         builtRevision: spec.revision,
         attempts: attempts + 1,
@@ -1763,6 +1765,8 @@ export class HostFactory {
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
+            // A build that never started built nothing.
+            workflowIds: item.workflowIds,
             headBranch: undefined,
             attempts,
             startedAt: undefined,
@@ -2145,8 +2149,9 @@ export class HostFactory {
               ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
             }
           : {}),
-        // What was sent for the task stays on record (SEC-2.3.8).
+        // What was sent for the task stays on record (SEC-2.3.8), and so do its earlier builds.
         ...(linked?.sent ? { sent: linked.sent } : {}),
+        ...(linked?.workflowIds ? { workflowIds: linked.workflowIds } : {}),
         ...(note ? { note } : {}),
         ...(provider ? { provider } : {}),
       },

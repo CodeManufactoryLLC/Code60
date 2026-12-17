@@ -526,6 +526,7 @@ export async function prepareRecovery(
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 export { reviewFactoryChange } from "./factory-review.js";
+export { createHelperLedger, type StoredHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export {
   authoredPart,
@@ -534,12 +535,14 @@ export {
   MessageDraft,
   measuredPart,
   promptFingerprint,
+  recordHelperTurns,
   textDigest,
 } from "./kernel/index.js";
 export { createRecordStore, directoryRunsDir } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {
+  traced,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,

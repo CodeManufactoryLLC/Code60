@@ -42,10 +42,12 @@ import {
   type Config,
   type CoreDeps,
   commandDeps,
+  createHelperLedger,
   listRuns,
   loadConfig,
   type Orchestrator,
   openWorkspace,
+  recordHelperTurns,
   TaskLoop,
   timerWakeSender,
   WorkflowProviderError,
@@ -652,6 +654,10 @@ export class ApplicationHost {
       globalRules: () => this.providers.globalRules.text(),
     };
     this.deps = deps;
+    recordHelperTurns(
+      deps.agents,
+      createHelperLedger(dependencies.fs, code60Paths(this.env).helperTurns),
+    );
     this.modelDefaults = new ModelDefaults(storage.preferences, () => this.changed(null));
     const modelRoot =
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url));

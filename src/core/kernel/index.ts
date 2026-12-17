@@ -16,7 +16,12 @@ export {
   promptFingerprint,
   textDigest,
 } from "./message.js";
-export { oneShot } from "./one-shot.js";
+export {
+  type HelperLedger,
+  inheritHelperLedger,
+  oneShot,
+  recordHelperTurns,
+} from "./one-shot.js";
 export {
   type PauseAt,
   pausedAfterRestart,

@@ -256,7 +256,8 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   },
   {
     id: "message-envelopes",
-    label: "Message envelopes on prompt events, and the delivered texts they name (runs/_blobs)",
+    label:
+      "Message envelopes on prompt events and in the helper ledger (helper-turns), and the delivered texts they name (_blobs)",
     kind: "store",
     scheme: "format",
     public: false,
@@ -265,7 +266,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "BLOBS_DIRECTORY"),
     ],
     mismatch:
-      "An envelope this version cannot read is dropped and its prompt stays readable; a delivered text is named by its sha256, so it never changes.",
+      "An envelope this version cannot read is dropped and its prompt stays readable; a helper turn that cannot be read is skipped; a delivered text is named by its sha256, so it never changes.",
   },
   {
     id: "memory-database",
