@@ -156,7 +156,7 @@ export function attentionProgress(
     segments,
     caption,
     ...(item?.asked ? { badge: QUESTION_WAITING } : {}),
-    label: `Needs attention: stopped at ${PIPELINE[stopped]?.name ?? "Build"}`,
+    label: `Needs attention: stopped at step ${stopped + 1} of ${PIPELINE.length}, ${PIPELINE[stopped]?.name ?? "Build"}`,
   };
 }
 

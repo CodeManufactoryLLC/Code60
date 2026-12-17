@@ -175,7 +175,7 @@ describe("attentionProgress", () => {
   it("fails Build when no stopping point was saved, or no item was read", () => {
     const progress = attentionProgress({}, task, NOW);
     expect(states(progress)).toBe("f....");
-    expect(progress.label).toBe("Needs attention: stopped at Build");
+    expect(progress.label).toBe("Needs attention: stopped at step 1 of 5, Build");
     expect(states(attentionProgress(undefined, task, NOW))).toBe("f....");
   });
 
@@ -189,7 +189,7 @@ describe("attentionProgress", () => {
       "Deploy",
     ]);
     expect(progress.caption).toBe("Stopped 45m ago");
-    expect(progress.label).toBe("Needs attention: stopped at Merge");
+    expect(progress.label).toBe("Needs attention: stopped at step 4 of 5, Merge");
     expect(attentionProgress({}, { updatedAt: "unknown" }, NOW).caption).toBe("Stopped");
   });
 
