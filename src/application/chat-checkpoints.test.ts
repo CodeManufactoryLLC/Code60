@@ -850,6 +850,24 @@ it("accepts request 101 and later, dropping the oldest earlier checkpoints", asy
   expect((await savedState()).previous).toHaveLength(100);
 });
 
+it("finds no request for a source that only a dropped checkpoint owned", async () => {
+  await request(1);
+  const droppedSource = randomUUID();
+  await associate(droppedSource);
+  await request(2);
+  const keptSource = randomUUID();
+  await associate(keptSource);
+  for (let turn = 3; turn <= 101; turn++) await request(turn);
+  expect(checkpoints.requestForSource(droppedSource)).toEqual({ chatId: "chat", turn: 1 });
+  await request(102);
+  expect((await savedState()).previous).toHaveLength(100);
+  expect(checkpoints.requestForSource(droppedSource)).toBeUndefined();
+  expect(checkpoints.requestForSource(keptSource)).toEqual({ chatId: "chat", turn: 2 });
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.requestForSource(droppedSource)).toBeUndefined();
+  expect(checkpoints.requestForSource(keptSource)).toEqual({ chatId: "chat", turn: 2 });
+});
+
 it("undoes recent requests exactly as before once older checkpoints were dropped", async () => {
   const ids: string[] = [];
   for (let turn = 1; turn <= 103; turn++) ids.push(await request(turn));
