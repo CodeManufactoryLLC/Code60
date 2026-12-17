@@ -225,6 +225,12 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
       continue;
     }
     const { runId: _runId, seq: _seq, ...body } = event;
+    // The envelope is the person's inspection record; an orchestrator reads the typed text.
+    if (body.type === "prompt") {
+      const { message: _message, ...prompt } = body;
+      raw.push(prompt);
+      continue;
+    }
     raw.push({ ...body });
   }
   return raw.map((entry, index) => {

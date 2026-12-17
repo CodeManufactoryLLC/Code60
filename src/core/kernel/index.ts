@@ -8,6 +8,14 @@ export {
   type EventDelivery,
   type EventStream,
 } from "./events.js";
+export {
+  authoredPart,
+  catalogPart,
+  MessageDraft,
+  measuredPart,
+  promptFingerprint,
+  textDigest,
+} from "./message.js";
 export { oneShot } from "./one-shot.js";
 export {
   type PauseAt,

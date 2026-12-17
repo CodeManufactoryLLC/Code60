@@ -7,9 +7,13 @@ import type {
   PermissionRequest,
 } from "../agents/index.js";
 import {
+  type Actor,
   DEFAULT_PROMPT_TEMPLATES,
+  type DescribedText,
   type LogSink,
+  type MessageTrace,
   type ModeChange,
+  type PromptSender,
   type PromptTemplates,
   type UsageAttribution,
   type UsageSink,
@@ -100,7 +104,11 @@ export interface OrchestratorOptions {
   mcpServers?: readonly AgentMcpServer[];
   sessionResources?: SessionResourceFactory;
   /** Dynamic context prepended to each user turn without changing recorded user text. */
-  promptContext?: () => string;
+  promptContext?: () => string | DescribedText;
+  /** What this orchestrator's agent is, as the receiver of its prompts. */
+  identity?: Actor;
+  /** The work its runs belong to: the chat or conversation they serve. */
+  trace?: () => Partial<MessageTrace>;
   /** Recorded on new runs so project history readers can exclude Relay-owned workers. */
   owner?: "relay";
   /** Interactive only: saved session-option defaults for each provider's new sessions. */
@@ -131,7 +139,7 @@ export interface Orchestrator {
   reply(
     runId: string,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     deliveredText?: string,
   ): Promise<boolean>;
   /** Attempts ACP restoration; a handoff offer does not mutate the ended run. */
@@ -143,7 +151,7 @@ export interface Orchestrator {
     text: string,
     reason: string,
     deliveredText?: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
   ): Promise<void>;
   setMode(runId: string, change: ModeChange): Promise<void>;
   /** Starts and verifies a new provider session before retiring the previous one. */
@@ -256,6 +264,8 @@ export async function createOrchestrator(
     ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
     ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
     ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+    ...(options.identity === undefined ? {} : { identity: options.identity }),
+    ...(options.trace === undefined ? {} : { trace: options.trace }),
     turnTimeoutMs: options.turnTimeoutMs,
     ...(options.autoContinue === undefined ? {} : { autoContinueLimit: options.autoContinue }),
     cancelGraceMs: options.cancelGraceMs ?? CANCEL_GRACE_MS,

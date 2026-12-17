@@ -1,7 +1,10 @@
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
 import type {
+  Actor,
+  DescribedText,
   LogSink,
+  MessageTrace,
   MissionControlEventSink,
   PromptTemplates,
   UsageAttribution,
@@ -44,7 +47,26 @@ import { CODE60_VERSION } from "./version.js";
 
 export type { AgentMcpServer, AgentSpec } from "../agents/index.js";
 export { ACP_PROTOCOL_VERSION } from "../agents/index.js";
-export { defaultableSelections } from "../contracts/index.js";
+export type {
+  Actor,
+  ActorRole,
+  AgentMessage,
+  DescribedText,
+  MessageChannel,
+  MessagePart,
+  MessagePartInput,
+  MessageTrace,
+  PromptSender,
+} from "../contracts/index.js";
+export {
+  actorLabel,
+  agentActor,
+  defaultableSelections,
+  PERSON,
+  promptSender,
+  SYSTEM,
+  systemActor,
+} from "../contracts/index.js";
 export type {
   CodebaseFolderState,
   CodebaseGitOps,
@@ -147,7 +169,9 @@ export async function prepareOrchestrationChat(
     mcpServers?: readonly AgentMcpServer[];
     sessionResources?: import("./session-resources.js").SessionResourceFactory;
     orchestrationAutoApproval?: () => boolean;
-    promptContext?: () => string;
+    promptContext?: () => string | DescribedText;
+    identity?: Actor;
+    trace?: () => Partial<MessageTrace>;
     recovery?: RunRecord;
     /** Saved session-option defaults applied to each newly created session. */
     initialSettings?: readonly SessionSelection[];
@@ -176,6 +200,8 @@ export async function prepareOrchestrationChat(
       mcpServers: [...(options.mcpServers ?? [])],
       ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
       ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+      ...(options.identity === undefined ? {} : { identity: options.identity }),
+      ...(options.trace === undefined ? {} : { trace: options.trace }),
       ...(options.initialSettings?.length
         ? { initialSettings: () => options.initialSettings }
         : {}),
@@ -486,7 +512,15 @@ export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 export { reviewFactoryChange } from "./factory-review.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
-export { bindPermissions } from "./kernel/index.js";
+export {
+  authoredPart,
+  bindPermissions,
+  catalogPart,
+  MessageDraft,
+  measuredPart,
+  promptFingerprint,
+  textDigest,
+} from "./kernel/index.js";
 export { createRecordStore, directoryRunsDir } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";

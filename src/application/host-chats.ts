@@ -23,14 +23,20 @@ import type { ModeChange } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
   type AgentMcpServer,
+  agentActor,
+  authoredPart,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  catalogPart,
+  type DescribedText,
+  measuredPart,
   type Orchestrator,
   prepareOrchestrationChat,
   type RunEvent,
   type RunView,
   readOrchestrationChat,
+  SYSTEM,
   type Workspace,
 } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
@@ -193,9 +199,32 @@ export class HostChats {
   }
 
   /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
-  private chatPromptContext(session: ChatSession): string {
+  private chatPromptContext(session: ChatSession): DescribedText {
     const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
-    return `${contract}${renderAssistantRules(session)}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`;
+    const rules = renderAssistantRules(session);
+    const awareness = this.ports.knowledgeModel.knowledgeContext(session);
+    return {
+      text: `${contract}${rules}\n\n${awareness}`,
+      parts: [
+        measuredPart(
+          catalogPart(
+            "contract.operating",
+            { kind: "contract", author: SYSTEM, authority: "may-instruct" },
+            contract,
+          ),
+          contract,
+        ),
+        ...(rules === "" ? [] : [measuredPart(authoredPart(SYSTEM, "contract"), rules)]),
+        measuredPart(
+          catalogPart("context.desktop-awareness", {
+            kind: "memory",
+            author: SYSTEM,
+            authority: "data-only",
+          }),
+          awareness.length + 2,
+        ),
+      ],
+    };
   }
 
   async saveChat(
@@ -664,6 +693,8 @@ export class HostChats {
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -856,6 +887,8 @@ export class HostChats {
             this.ports.projects.current.state.workspace?.dir,
           ),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -1066,6 +1099,8 @@ export class HostChats {
             this.ports.projects.current.state.workspace?.dir,
           ),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),

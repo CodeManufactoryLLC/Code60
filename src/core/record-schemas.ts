@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  actorSchema,
+  agentMessageSchema,
   compactionStatusSchema,
   noticeSeveritySchema,
   runIdSchema,
@@ -80,6 +82,13 @@ export const runRecordSchema = z
       .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
+    /**
+     * Who wrote the first prompt when it was not the person: the orchestrating agent that
+     * dispatched this worker, and whose authority it acted under. Absent on older records.
+     */
+    firstPromptSender: z
+      .strictObject({ from: actorSchema, onBehalfOf: actorSchema.optional() })
+      .optional(),
     /** Format 2: the run this child run belongs to, such as a workflow. */
     parent: runIdSchema.optional(),
     /** Format 2: what a child run does for its parent, such as `worker` or `verifier`. */
@@ -112,6 +121,12 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     text: z.string(),
     /** Absent for prompts the user wrote; "automatic" for prompts Code60 generated itself. */
     origin: z.literal("automatic").optional(),
+    /**
+     * What was sent for this turn: sender, receiver, the parts the delivered text was built from
+     * and the hash its exact text is stored under. Absent on prompts recorded before envelopes,
+     * and on a prompt whose text could not be stored. Older readers ignore it.
+     */
+    message: agentMessageSchema.optional().catch(undefined),
   }),
   z.object({ type: z.literal("message"), text: z.string() }),
   z.object({ type: z.literal("thought"), text: z.string() }),

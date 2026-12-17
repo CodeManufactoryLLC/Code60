@@ -17,7 +17,9 @@ import {
 } from "./factory-prompts.js";
 import { renderFactoryToolText } from "./factory-tools.js";
 import {
+  assembleOperatingContract,
   CHAT_TITLE_GUARDRAIL,
+  DEFAULT_PROMPT_TEMPLATES,
   GLOBAL_RULES_TEMPLATE,
   INCIDENT_BRIEF_TEMPLATE,
   PROMPT_FIELDS,
@@ -846,4 +848,16 @@ export const INTERNAL_PROMPT_IDS: readonly InternalPromptId[] = PROMPT_CATALOG.m
 
 export function findPromptCatalogEntry(id: string): PromptCatalogEntry | undefined {
   return PROMPT_CATALOG.find((entry) => entry.id === id);
+}
+
+/**
+ * The text a prompt ships with: what its eval records are judged on. A delivered prompt built
+ * from any other text was edited by the person.
+ */
+export function builtInPromptText(id: InternalPromptId): string {
+  const entry = findPromptCatalogEntry(id);
+  if (!entry) throw new Error(`Unknown prompt catalog ID '${id}'`);
+  if (!entry.editable) return entry.builtInText;
+  const template = DEFAULT_PROMPT_TEMPLATES[entry.id];
+  return typeof template === "string" ? template : assembleOperatingContract(template);
 }

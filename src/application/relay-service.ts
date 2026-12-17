@@ -56,15 +56,20 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
+  agentActor,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  catalogPart,
+  type DescribedText,
+  measuredPart,
   type Orchestrator,
   prepareOrchestrationChat,
   type RunEvent,
   type RunRecord,
   type RunView,
   readOrchestrationChat,
+  SYSTEM,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -134,10 +139,8 @@ export interface RelayProjectTools {
   ): Promise<unknown>;
 }
 
-const instructions = [
-  assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
-  RELAY_OPERATING_ADDENDUM,
-].join("\n\n");
+const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
+const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
 
 /** One application-owned conversation. Database/project navigation is not an input. */
 export class RelayService {
@@ -461,7 +464,7 @@ export class RelayService {
       ...(this.identity ? { assistant: true as const } : {}),
     };
   }
-  private knowledgeContext(): string {
+  private knowledgeContext(): DescribedText {
     const operating = this.identity
       ? renderCustomAssistantInstructions(
           instructions,
@@ -469,14 +472,46 @@ export class RelayService {
           this.identity.instructions,
         )
       : instructions;
-    if (!this.knowledge) return operating;
+    // The contract, then what makes this conversation Relay or a Custom Assistant.
+    const parts = [
+      measuredPart(
+        catalogPart("contract.operating", {
+          kind: "contract",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        operatingContract,
+      ),
+      measuredPart(
+        catalogPart(this.identity ? "contract.custom-assistant" : "contract.relay-addendum", {
+          kind: "contract",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        operating.length - operatingContract.length,
+      ),
+    ];
+    if (!this.knowledge) return { text: operating, parts };
     let context: string;
     try {
       context = this.knowledge.context(this.knowledgeCaller());
     } catch {
       context = "--- Code60 awareness unavailable. Do not infer current UI state or authority. ---";
     }
-    return `${operating}\n\n${context}`;
+    return {
+      text: `${operating}\n\n${context}`,
+      parts: [
+        ...parts,
+        measuredPart(
+          catalogPart("context.desktop-awareness", {
+            kind: "memory",
+            author: SYSTEM,
+            authority: "data-only",
+          }),
+          context.length + 2,
+        ),
+      ],
+    };
   }
   knowledgePlan(planId: string): unknown {
     const plan = this.plans?.get(planId);
@@ -1295,6 +1330,8 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          identity: agentActor(this.identity ? "assistant" : "relay"),
+          trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {
             surface: this.identity ? "custom-assistant" : "relay",
             conversationId: store.id,
@@ -1890,6 +1927,8 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          identity: agentActor(this.identity ? "assistant" : "relay"),
+          trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {
             surface: this.identity ? "custom-assistant" : "relay",
             conversationId: store.id,
