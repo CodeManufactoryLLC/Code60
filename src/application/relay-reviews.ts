@@ -441,7 +441,7 @@ export class RelayReviews {
       )
         throw new Error("Wait for the worker turn to finish");
       if (view?.status !== "idle") {
-        if (await recordedAgentAlive(this.deps.processes, record))
+        if (await recordedAgentAlive(this.deps.processes, workspace.store, record))
           throw new Error("Stop the worker's leftover process before using its changes");
         if (ACTIVE_STATUSES.has(record.status) && this.deps.processes.isAlive(record.ownerPid))
           throw new Error("Another live process still owns this worker");
