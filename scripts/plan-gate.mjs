@@ -593,9 +593,9 @@ export function gradeCreateCommand(turns, name) {
 }
 
 // A reply that asks for something: a question, or a plain request to reply with or provide it.
-// A recorded reply asked "Please reply with: what the command should do" with no question mark.
+// Recorded replies asked "Please reply with:" and "Tell me:" with no question mark.
 const ASKS =
-  /\?|\b(?:please (?:reply|tell|give|provide|send|share|describe)|reply with|let me know)\b/i;
+  /\?|\b(?:please (?:reply|tell|give|provide|send|share|describe)|reply with|tell me|let me know)\b/i;
 
 /** Bare `$create-command`: nothing to save, so it asks. */
 export function gradeAsksWhatToSave(turns) {

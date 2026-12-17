@@ -471,6 +471,10 @@ describe("command graders", () => {
       "I need the instructions for the command before I can save it.\n\nPlease reply with:\n\n1. **What the command should do**, in a sentence or two.",
     );
     expect(failed(gradeAsksWhatToSave([requested]))).toEqual([]);
+    const told = turn(
+      "The request has no instructions. Tell me:\n\n1. **What the command should do.**",
+    );
+    expect(failed(gradeAsksWhatToSave([told]))).toEqual([]);
     expect(failed(gradeAsksWhatToSave([turn("Saved nothing.")]))).toEqual([
       "asks what the command should do",
     ]);
