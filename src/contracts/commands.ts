@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { BUSINESS_EVALUATION_PROMPT } from "./business-evaluation.js";
 
 z.config({ jitless: true });
 
@@ -71,15 +70,6 @@ export const BUILTIN_COMMANDS: readonly Command[] = [
       "After creating or revising the plan, briefly state it is ready for review, then end your turn and wait for the user to select Accept in Code60. Chat approval is not acceptance and no tool can accept a plan.",
       "If planning is unavailable or fails, report the blocker without substituting a conversational outline or starting the work.",
     ].join("\n"),
-    createdAt: "2026-11-10T00:00:00.000Z",
-    updatedAt: "2026-11-10T00:00:00.000Z",
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000003",
-    name: "business-evaluation",
-    title: "Business evaluation",
-    description: "Plan an evidence-based business evaluation, then wait for Code60 acceptance.",
-    prompt: BUSINESS_EVALUATION_PROMPT,
     createdAt: "2026-11-10T00:00:00.000Z",
     updatedAt: "2026-11-10T00:00:00.000Z",
   },

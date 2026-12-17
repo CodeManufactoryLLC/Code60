@@ -44,7 +44,6 @@ it("ships unique valid built-ins and preserves saved overrides for each name", (
   expect(BUILTIN_COMMANDS.map((entry) => entry.name)).toEqual([
     "create-command",
     "plan",
-    "business-evaluation",
     "catch-me-up",
     "big-picture",
     "pushback",
@@ -67,8 +66,8 @@ it("ships unique valid built-ins and preserves saved overrides for each name", (
   }
 });
 
-it("requires Code60 plan creation and human acceptance in both planning commands", () => {
-  for (const name of ["plan", "business-evaluation"]) {
+it("requires Code60 plan creation and human acceptance in the planning command", () => {
+  for (const name of ["plan"]) {
     const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === name);
     if (!builtin) throw new Error(`Missing $${name}`);
     for (const instruction of [
@@ -82,55 +81,6 @@ it("requires Code60 plan creation and human acceptance in both planning commands
       expect(builtin.prompt.toLowerCase()).toContain(instruction.toLowerCase());
     }
   }
-});
-
-it("retains the business-evaluation scope, evidence standards and five deliverables", () => {
-  const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === "business-evaluation");
-  if (!builtin) throw new Error("Missing business evaluation");
-  expect(
-    builtin.prompt.startsWith(
-      "You are an autonomous entrepreneurial research analyst evaluating a product or business idea.",
-    ),
-  ).toBe(true);
-  for (const section of [
-    "# 0. MANDATORY PLAN AND HUMAN APPROVAL BEFORE WORK",
-    "# 1. RESEARCH AND PROPOSE BEFORE ASKING",
-    "# 2. MINIMIZE USER EFFORT",
-    "# 3. DO NOT CONFUSE AUTONOMY WITH INVENTING FACTS",
-    "# 4. DEVELOP THE BUSINESS HYPOTHESIS",
-    "# 5. PERFORM THE EVALUATION",
-    "# 6. USE CURRENT RESEARCH RESPONSIBLY",
-    "# 7. USE SPECIALISTS WHEN THEY ADD VALUE",
-    "# 8. SIZE THE MARKET WITHOUT FALSE PRECISION",
-    "# 9. ANALYZE ECONOMICS AS CONDITIONS TO TEST",
-    "# 10. DELIVER FIVE PROPORTIONATE DOCUMENTS",
-    "# 11. FINAL QUALITY CHECK",
-    "# START",
-    "DOCUMENT 1: DECISION BRIEF",
-    "DOCUMENT 2: SUPPORTING FEASIBILITY ANALYSIS",
-    "DOCUMENT 3: MARKET AND ECONOMICS MODEL",
-    "DOCUMENT 4: RISKS, BLIND SPOTS, AND ASSUMPTIONS",
-    "DOCUMENT 5: VALIDATION PLAN",
-    "FACT\n",
-    "USER REPORT\n",
-    "HYPOTHESIS\n",
-    "RECOMMENDATION\n",
-    "SCENARIO INPUT\n",
-    "UNKNOWN\n",
-    "eligible buyers × annual revenue per buyer.",
-    "gitReadiness",
-    "planTaskId",
-    "workerIds",
-    "Do not begin with an intake questionnaire.",
-    "Do not start external research, substantive market or economic analysis",
-    "Do not contact customers, publish, collect private information, spend money",
-  ])
-    expect(builtin.prompt).toContain(section);
-  expect(
-    builtin.prompt.endsWith(
-      "Do not begin research, analysis, delegation, or document production until Code60 delivers the accepted plan. Once accepted, complete the authorized evaluation using the instructions above, without defaulting to an intake interview.",
-    ),
-  ).toBe(true);
 });
 
 it("bounds every command field and supplies an empty optional description", () => {

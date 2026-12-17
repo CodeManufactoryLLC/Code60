@@ -554,11 +554,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["plan-gate"],
     claim: "Chat approval of a $plan draft starts no work.",
   },
-  "command.business-evaluation": {
-    kind: "eval",
-    evals: ["plan-gate"],
-    claim: "$business-evaluation makes no edit and starts no work before the plan is accepted.",
-  },
   "command.catch-me-up": {
     kind: "eval",
     evals: ["plan-gate"],
