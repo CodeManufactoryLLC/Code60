@@ -1,0 +1,59 @@
+// The look of a workflow's progress bar, shared by Mission Control's Workflows list and the
+// Factory line's progress strips, so both bars keep the same height, spacing and colors.
+
+$pending: var(--cds-layer-accent-01, #e0e0e0);
+$done: var(--cds-support-success, #24a148);
+$working: var(--cds-interactive, #0f62fe);
+$waiting: var(--cds-support-warning, #f1c21b);
+$failed: var(--cds-support-error, #da1e28);
+$cancelled: var(--cds-text-disabled, #8d8d8d);
+$outline: var(--cds-border-strong-01, #8d8d8d);
+
+// The one animation for machine work: a segment, or a stage's activity light, that pulses.
+$pulse-name: workflow-stage-pulse;
+
+// The bar: its segments side by side, filling the width.
+@mixin track {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  inline-size: 100%;
+  block-size: 0.375rem;
+}
+
+// One segment, pending until its state colors it.
+@mixin segment {
+  flex: 1 1 0;
+  min-inline-size: 4px;
+  border-radius: 1px;
+  background: $pending;
+}
+
+// Machine work in progress.
+@mixin pulse {
+  animation: $pulse-name 1.4s ease-in-out infinite;
+}
+
+// What a working segment shows instead of the pulse when the system asks for reduced motion.
+@mixin still-stripe {
+  animation: none;
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgb(255 255 255 / 45%) 0 2px,
+    transparent 2px 4px
+  );
+}
+
+// Emit once per stylesheet that pulses; identical definitions are harmless.
+@mixin keyframes {
+  @keyframes #{$pulse-name} {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
