@@ -205,13 +205,9 @@ describe("A stage's gate on the line", () => {
   const gateButton = (tree: Node[]) =>
     tree.find((node) => String(node.props.className).includes("factory-line-gate"));
 
-  it("cuts the card's upper right corner and puts a person or the system there", () => {
+  it("puts a person or the system at the card's upper right", () => {
     const onGate = vi.fn();
     const human = stage({ gate: gate(), onGate });
-    expect(
-      human.find((node) => String(node.props.className).includes("factory-line-card"))?.props
-        .className,
-    ).toContain("factory-line-chamfer");
     expect(gateButton(human)?.props).toMatchObject({
       "aria-label": "Human-controlled gate into Building: settings",
       "aria-haspopup": "dialog",

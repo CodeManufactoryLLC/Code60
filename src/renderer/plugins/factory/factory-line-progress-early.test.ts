@@ -143,10 +143,10 @@ describe("queuedProgress", () => {
     });
     // Held for a build, not a person's turn: never `waiting`.
     expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "held" }]);
-    expect(progress?.caption).toBe("1 of 1 · Waiting for Add login");
+    expect(progress?.caption).toBe("Waiting for Add login");
     expect(progressTicks(progress)).toBe(false);
     const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW);
-    expect(unnamed?.caption).toBe("1 of 1 · Waiting for a build");
+    expect(unnamed?.caption).toBe("Waiting for a build");
   });
 
   it("leaves the bar empty with Off or Closed", () => {
@@ -158,7 +158,7 @@ describe("queuedProgress", () => {
     ] as const) {
       const progress = queuedProgress(row("s1"), pullOf({ kind }), NOW);
       expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "empty" }]);
-      expect(progress?.caption).toBe(`1 of 3 · ${words}`);
+      expect(progress?.caption).toBe(words);
     }
   });
 });
@@ -222,7 +222,7 @@ describe("rowProgress", () => {
     });
     expect(context.building?.get("p1")).toBe("Add login");
     const progress = rowProgress(row("s1", { stage: "factory-queued" }), { ...context, now: NOW });
-    expect(progress?.caption).toBe("1 of 3 · Waiting for Add login");
+    expect(progress?.caption).toBe("Waiting for Add login");
     expect(rowProgress(row("s1", { stage: "factory-queued" }), { now: NOW })).toBeUndefined();
   });
 
