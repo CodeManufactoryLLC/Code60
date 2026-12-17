@@ -35,6 +35,7 @@ import type { McpAuthentication } from "./mcp-authentication.js";
 import { CredentialFailure } from "./mcp-credentials.js";
 import type { McpManagement } from "./mcp-management.js";
 import type { McpRuntime } from "./mcp-runtime.js";
+import { SettledReceipts } from "./settled-receipts.js";
 
 /** Per-process salt for in-memory request fingerprints; never persisted. */
 const fingerprintSalt = randomBytes(16);
@@ -173,10 +174,10 @@ export class McpOperations {
     this.connectors.detach(page);
     this.authentication?.detach(page);
   }
-  private readonly authenticationRequests = new Map<
-    string,
-    { fingerprint: string; result: Promise<McpAuthenticationResponse> }
-  >();
+  private readonly authenticationRequests = new SettledReceipts<McpAuthenticationResponse>({
+    limit: 4096,
+    limitMessage: "Authentication request limit reached; restart the backend before more requests",
+  });
   async authenticate(value: unknown, page: string): Promise<McpAuthenticationResponse> {
     const request = parseMcpManagement(mcpAuthenticationRequestSchema, value);
     if (this.ports.isClosing() || !this.authentication)
@@ -188,19 +189,12 @@ export class McpOperations {
     // request can carry a credential secret, so derive it with a salted password KDF rather than a
     // fast digest. Lookup and insert below stay synchronous after this await.
     const fingerprint = await secretFingerprint(JSON.stringify([request, page]));
-    const prior = this.authenticationRequests.get(request.requestId);
-    if (prior) {
-      if (prior.fingerprint !== fingerprint)
-        throw new Error("Conflicting authentication request ID");
-      return prior.result;
-    }
-    if (this.authenticationRequests.size >= 4096)
-      throw new Error(
-        "Authentication request limit reached; restart the backend before more requests",
-      );
-    const result = this.performAuthentication(request, page);
-    this.authenticationRequests.set(request.requestId, { fingerprint, result });
-    return result;
+    return this.authenticationRequests.run(
+      request.requestId,
+      fingerprint,
+      () => this.performAuthentication(request, page),
+      "Conflicting authentication request ID",
+    );
   }
   private async performAuthentication(
     request: McpAuthenticationRequest,
@@ -278,10 +272,10 @@ export class McpOperations {
       );
     }
   }
-  private readonly runtimeRequests = new Map<
-    string,
-    { fingerprint: string; result: Promise<McpRuntimeResponse> }
-  >();
+  private readonly runtimeRequests = new SettledReceipts<McpRuntimeResponse>({
+    limit: 4096,
+    limitMessage: "MCP runtime request limit reached; restart the backend before more requests",
+  });
   async runtime(value: unknown, page: string): Promise<McpRuntimeResponse> {
     const request = parseMcpManagement(mcpRuntimeRequestSchema, value);
     if ("target" in request)
@@ -292,18 +286,12 @@ export class McpOperations {
     const fingerprint = createHash("sha256")
       .update(JSON.stringify([request, page]))
       .digest("hex");
-    const previous = this.runtimeRequests.get(request.requestId);
-    if (previous) {
-      if (previous.fingerprint !== fingerprint) throw new Error("Conflicting MCP request ID");
-      return previous.result;
-    }
-    if (this.runtimeRequests.size >= 4096)
-      throw new Error(
-        "MCP runtime request limit reached; restart the backend before more requests",
-      );
-    const result = this.performRuntime(request, page);
-    this.runtimeRequests.set(request.requestId, { fingerprint, result });
-    return result;
+    return this.runtimeRequests.run(
+      request.requestId,
+      fingerprint,
+      () => this.performRuntime(request, page),
+      "Conflicting MCP request ID",
+    );
   }
   private async performRuntime(
     request: McpRuntimeRequest,

@@ -708,4 +708,128 @@ describe("durable automation scheduler", () => {
     expect(s.scheduler.status().block).toBeNull();
     await s.scheduler.stop();
   });
+
+  it("keeps dispatching past 5,000 stored executions by trimming the oldest finished ones", async () => {
+    const s = setup();
+    await s.scheduler.initialize();
+    const automation = (await s.scheduler.request({ action: "create", draft })) as Automation;
+    await s.advance(60);
+    await flush();
+    const running = s.store.state.executions[0] as Execution;
+    expect(running.status).toBe("running");
+    // Fill the store to the limit behind the still running execution, which stays the oldest.
+    const finished = Array.from(
+      { length: 4999 },
+      (_, index): Execution => ({
+        ...running,
+        id: randomUUID(),
+        sequence: running.sequence + 1 + index,
+        startedAt: running.claimedAt,
+        endedAt: running.claimedAt,
+        status: "finished",
+      }),
+    );
+    s.store.state.executions.push(...finished);
+    s.store.state.sequence = running.sequence + finished.length;
+    expect(s.store.state.executions).toHaveLength(5000);
+
+    await s.advance(60);
+    const afterSchedule = s.store.state.executions;
+    expect(afterSchedule).toHaveLength(4001);
+    expect(afterSchedule[0]).toMatchObject({ id: running.id, status: "running" });
+    // 1,000 finished executions went, oldest first; the rest keep their order.
+    expect(afterSchedule.slice(1, -1).map((execution) => execution.id)).toEqual(
+      finished.slice(1000).map((execution) => execution.id),
+    );
+    expect(afterSchedule.at(-1)).toMatchObject({
+      sequence: running.sequence + 5000,
+      trigger: "schedule",
+      status: "skipped",
+      reason: "busy",
+    });
+
+    // Below the limit again, nothing more is trimmed.
+    await s.scheduler.request({ action: "runNow", id: automation.id });
+    expect(s.store.state.executions).toHaveLength(4002);
+    expect(s.store.state.executions[0]?.id).toBe(running.id);
+    expect(s.store.state.executions[1]?.id).toBe(finished[1000]?.id);
+    expect(s.store.state.executions.at(-1)?.trigger).toBe("manual");
+
+    s.release();
+    await flush();
+    expect(s.store.state.executions[0]).toMatchObject({ id: running.id, status: "finished" });
+    await s.scheduler.stop();
+  });
+
+  it("never trims unfinished executions or the one a block points at", async () => {
+    const s = setup();
+    await s.scheduler.initialize();
+    const automation = (await s.scheduler.request({ action: "create", draft })) as Automation;
+    await s.advance(60);
+    await flush();
+    const running = s.store.state.executions[0] as Execution;
+    const filler = Array.from(
+      { length: 4999 },
+      (_, index): Execution => ({
+        ...running,
+        id: randomUUID(),
+        sequence: running.sequence + 1 + index,
+        // Every other one is still claimed, so only half of the history may be trimmed.
+        status: index % 2 === 0 ? "claimed" : "finished",
+      }),
+    );
+    const blocking = filler[1] as Execution;
+    s.store.state.executions.push(...filler);
+    s.store.state.sequence = running.sequence + filler.length;
+    s.store.state.block = { reason: "leftover_agent", executionId: blocking.id, runId: null };
+
+    await s.scheduler.request({ action: "runNow", id: automation.id });
+    const kept = s.store.state.executions;
+    expect(kept).toHaveLength(4001);
+    const unfinishedBefore = [running, ...filler].filter(
+      (execution) => execution.status !== "finished",
+    );
+    expect(unfinishedBefore).toHaveLength(2501);
+    const keptIds = new Set(kept.map((execution) => execution.id));
+    expect(unfinishedBefore.every((execution) => keptIds.has(execution.id))).toBe(true);
+    expect(keptIds.has(blocking.id)).toBe(true);
+    // The 1,000 dropped are the oldest finished ones after the blocking execution.
+    const trimmable = filler.filter(
+      (execution) => execution.status === "finished" && execution.id !== blocking.id,
+    );
+    expect(trimmable.slice(0, 1000).some((execution) => keptIds.has(execution.id))).toBe(false);
+    expect(trimmable.slice(1000).every((execution) => keptIds.has(execution.id))).toBe(true);
+    expect(kept.at(-1)).toMatchObject({ trigger: "manual", status: "skipped", reason: "blocked" });
+
+    s.release();
+    await flush();
+    await s.scheduler.stop();
+  });
+
+  it("refuses dispatch only when 5,000 unfinished executions leave nothing to trim", async () => {
+    const s = setup();
+    await s.scheduler.initialize();
+    const automation = (await s.scheduler.request({ action: "create", draft })) as Automation;
+    await s.advance(60);
+    await flush();
+    const running = s.store.state.executions[0] as Execution;
+    s.store.state.executions.push(
+      ...Array.from(
+        { length: 4999 },
+        (_, index): Execution => ({
+          ...running,
+          id: randomUUID(),
+          sequence: running.sequence + 1 + index,
+          status: "claimed",
+        }),
+      ),
+    );
+    await expect(s.scheduler.request({ action: "runNow", id: automation.id })).rejects.toThrow(
+      "Execution metadata limit reached",
+    );
+    expect(s.store.state.executions).toHaveLength(5000);
+    s.release();
+    await flush();
+    await s.scheduler.stop();
+  });
 });

@@ -23,6 +23,7 @@ import { CodeModeService } from "./code-mode-service.js";
 import type { McpAuthentication } from "./mcp-authentication.js";
 import { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 import { CredentialFailure } from "./mcp-credentials.js";
+import { SettledReceipts } from "./settled-receipts.js";
 
 /** Backend ports. No paths or definitions cross the human/browser runtime surface. */
 export interface McpRuntimePorts {
@@ -160,15 +161,18 @@ export class McpRuntime {
       done: Promise<void>;
     }
   >();
-  private readonly actions = new Map<string, { fingerprint: string; result: Promise<void> }>();
+  private readonly actions = new SettledReceipts<void>({
+    limit: 4096,
+    limitMessage:
+      "MCP action receipt limit reached; start a new backend before more connection actions",
+  });
   private readonly previews = new Map<
     string,
     { page: string; expires: number; fingerprint: string; configuration: string }
   >();
-  private readonly testReceipts = new Map<
-    string,
-    { fingerprint: string; result: ReturnType<McpRuntime["performTest"]> }
-  >();
+  private readonly testReceipts = new SettledReceipts<
+    Awaited<ReturnType<McpRuntime["performTest"]>>
+  >({ limit: 4096, limitMessage: "MCP test receipt limit reached" });
   private readonly observations = new Map<string, Instance["status"]>();
   private readonly authenticationFacts = new Map<string, AuthenticationObservation>();
   private live = 0;
@@ -914,15 +918,12 @@ export class McpRuntime {
       input.cwd,
       input.page,
     ]);
-    const previous = this.testReceipts.get(input.requestId);
-    if (previous) {
-      if (previous.fingerprint !== hash) throw new Error("Conflicting MCP request ID");
-      return previous.result;
-    }
-    if (this.testReceipts.size >= 4096) throw new Error("MCP test receipt limit reached");
-    const result = this.performTest(input);
-    this.testReceipts.set(input.requestId, { fingerprint: hash, result });
-    return result;
+    return this.testReceipts.runOrThrow(
+      input.requestId,
+      hash,
+      () => this.performTest(input),
+      "Conflicting MCP request ID",
+    );
   }
   private async performTest(input: {
     targetId: string;
@@ -1181,21 +1182,15 @@ export class McpRuntime {
     validate: () => Promise<unknown>,
   ) {
     const hash = fingerprint([targetId, generation, action, ids]);
-    const previous = this.actions.get(requestId);
-    if (previous) {
-      if (previous.fingerprint !== hash) throw new Error("Conflicting MCP request ID");
-      return previous.result;
-    }
-    if (this.actions.size >= 4096)
-      throw new Error(
-        "MCP action receipt limit reached; start a new backend before more connection actions",
-      );
-    const result = (async () => {
-      await validate();
-      await this.performConnectionAction(targetId, generation, action, ids);
-    })();
-    this.actions.set(requestId, { fingerprint: hash, result });
-    return result;
+    return this.actions.runOrThrow(
+      requestId,
+      hash,
+      async () => {
+        await validate();
+        await this.performConnectionAction(targetId, generation, action, ids);
+      },
+      "Conflicting MCP request ID",
+    );
   }
   private async performConnectionAction(
     targetId: string,
@@ -1222,6 +1217,8 @@ export class McpRuntime {
   }
   private async finishClose() {
     this.closed = true;
+    this.actions.clear();
+    this.testReceipts.clear();
     for (const test of this.tests.values()) test.controller.abort();
     const sessions = [...this.sessions.values()];
     for (const session of sessions) {

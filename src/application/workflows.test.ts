@@ -677,6 +677,162 @@ it("revokes a disposed form's picker and approval capabilities", async () => {
   expect(f.startAgent).not.toHaveBeenCalled();
 });
 
+it("evicts the least recently used idle form past 32 open forms, never a pinned or drafting one", async () => {
+  const f = await fixture();
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const service = f.open(undefined, () => f.repo);
+  const touch = (formId: string, revision = 0) =>
+    service.request({ action: "invalidate", formId, revision });
+
+  // The three oldest forms: one pinned to a project, one with a draft running, one idle.
+  const pinned = randomUUID();
+  const pinnedChoice = (await service.request({
+    action: "projectRepository",
+    formId: pinned,
+    projectId: randomUUID(),
+    databaseEpoch: 1,
+  })) as WorkflowRepository;
+  await touch(pinned);
+  let finishDraft: (value: WorkflowDraftReply) => void = () => {};
+  f.generate.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        finishDraft = done;
+      }),
+  );
+  const drafting = randomUUID();
+  const runningDraft = service.request({
+    action: "draft",
+    formId: drafting,
+    revision: 0,
+    requestId: randomUUID(),
+    fields: { name: "", tasks: [] },
+    messages: [{ role: "user", text: "Fix it" }],
+  });
+  await waitFor(() => expect(f.generate).toHaveBeenCalled());
+  const idle = randomUUID();
+  const idleChoice = (await service.request({
+    action: "pickRepository",
+    formId: idle,
+  })) as WorkflowRepository;
+  const idleDraft = { ...f.draft, repositoryToken: idleChoice.token };
+  const idleReview = (await service.request({
+    action: "review",
+    formId: idle,
+    revision: 0,
+    draft: idleDraft,
+  })) as WorkflowReview;
+
+  // Thirty more forms that are never disposed make 33: past the old cap, each is accepted.
+  const later = Array.from({ length: 30 }, () => randomUUID());
+  for (const formId of later) await expect(touch(formId)).resolves.toBeNull();
+
+  // The idle form made room, and every request naming it is refused without applying anything.
+  for (const request of [
+    { action: "start", formId: idle, revision: 0, approvalId: idleReview.approvalId },
+    { action: "review", formId: idle, revision: 0, draft: idleDraft },
+    { action: "invalidate", formId: idle, revision: 1 },
+    { action: "pickRepository", formId: idle },
+    {
+      action: "draft",
+      formId: idle,
+      revision: 1,
+      requestId: randomUUID(),
+      fields: { name: "", tasks: [] },
+      messages: [{ role: "user", text: "Fix it" }],
+    },
+  ])
+    await expect(service.request(request)).rejects.toThrow("Workflow form changed");
+  expect(f.startAgent).not.toHaveBeenCalled();
+  expect(f.generate).toHaveBeenCalledTimes(1);
+
+  // The pinned form kept its pin and its repository choice.
+  await expect(service.request({ action: "pickRepository", formId: pinned })).rejects.toThrow(
+    "spec's project",
+  );
+  await expect(
+    service.request({
+      action: "review",
+      formId: pinned,
+      revision: 0,
+      draft: { ...f.draft, repositoryToken: pinnedChoice.token },
+    }),
+  ).resolves.toMatchObject({ repository: f.repo });
+  // The running draft was not aborted and still lands on its form.
+  finishDraft({ message: "Late result" });
+  await expect(runningDraft).resolves.toMatchObject({ message: "Late result" });
+  // Disposing the evicted form lets its page open it again.
+  await service.request({ action: "disposeForm", formId: idle });
+  await expect(touch(idle)).resolves.toBeNull();
+});
+
+it("keeps a recently used form and evicts the one left longest", async () => {
+  const f = await fixture();
+  const touch = (formId: string) =>
+    f.service.request({ action: "invalidate", formId, revision: 0 });
+  // The fixture's own form is the first of 32.
+  const forms = [f.formId, ...Array.from({ length: 31 }, () => randomUUID())];
+  await f.approve();
+  for (const formId of forms.slice(1)) await touch(formId);
+  await touch(f.formId);
+  await touch(randomUUID());
+  await expect(touch(forms[1] ?? "")).rejects.toThrow("Workflow form changed");
+  await expect(f.approve()).resolves.toMatchObject({ repository: f.repo });
+  for (const formId of forms.slice(3)) await expect(touch(formId)).resolves.toBeNull();
+});
+
+it("refuses a new form only when every open form is pinned or drafting", async () => {
+  const f = await fixture();
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const service = f.open(undefined, () => f.repo);
+  const pending: Promise<unknown>[] = [];
+  const finish: ((value: WorkflowDraftReply) => void)[] = [];
+  f.generate.mockImplementation(
+    () =>
+      new Promise((done) => {
+        finish.push(done);
+      }),
+  );
+  for (let index = 0; index < 32; index++) {
+    const formId = randomUUID();
+    if (index % 2 === 0) {
+      await service.request({
+        action: "projectRepository",
+        formId,
+        projectId: randomUUID(),
+        databaseEpoch: 1,
+      });
+      await service.request({ action: "invalidate", formId, revision: 0 });
+      continue;
+    }
+    pending.push(
+      service.request({
+        action: "draft",
+        formId,
+        revision: 0,
+        requestId: randomUUID(),
+        fields: { name: "", tasks: [] },
+        messages: [{ role: "user", text: "Fix it" }],
+      }),
+    );
+  }
+  await waitFor(() => expect(finish).toHaveLength(16));
+  const extra = randomUUID();
+  await expect(
+    service.request({ action: "invalidate", formId: extra, revision: 0 }),
+  ).rejects.toThrow("Too many open workflow forms");
+  // Once a draft ends, its form is idle and makes room.
+  finish[0]?.({ message: "Done" });
+  await pending[0];
+  await expect(
+    service.request({ action: "invalidate", formId: extra, revision: 0 }),
+  ).resolves.toBeNull();
+  for (const done of finish.slice(1)) done({ message: "Done" });
+  await Promise.all(pending);
+});
+
 it("refuses a second registry writer without displacing the current owner", async () => {
   const f = await fixture();
   const other = f.open();
