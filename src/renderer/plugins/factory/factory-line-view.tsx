@@ -65,6 +65,8 @@ function LineRowProgress({ row, context }: { row: LineRow; context: LineProgress
     <div
       className="factory-line-row-progress"
       data-stage={row.stage}
+      // Only Building's own time line is thin; a stalled row shows where it stopped at full height.
+      data-time-line={row.stage === "factory-building" && !row.stalled ? "" : undefined}
       data-warn={progressWarns(progress) ? "" : undefined}
     >
       <FactoryLineStrip progress={progress} />

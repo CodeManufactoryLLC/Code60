@@ -116,36 +116,36 @@ describe("queuedProgress", () => {
     const progress = queuedProgress(row("s1"), pullOf(waiting), NOW, { everyMinutes: 20 });
     expect(progress?.caption).toBe("1 of 3");
     expect(progress?.segments).toEqual([
-      { key: "pull", name: "Next pull", state: "working", fill: 0.75 },
+      { key: "pull", name: "Next pull", state: "working", fill: 0.25 },
     ]);
     expect(progress?.label).toBe("Queued: 1 of 3, next pull in 5:00");
     expect(progressTicks(progress)).toBe(true);
   });
 
-  it("fills the bar when the next pull may come at the next check", () => {
+  it("empties the bar when the next pull may come at the next check", () => {
     const progress = queuedProgress(row("s1"), pullOf({ kind: "waiting", from: 0 }), NOW, {
       everyMinutes: 15,
     });
-    expect(progress?.segments[0]?.fill).toBe(1);
+    expect(progress?.segments[0]?.fill).toBe(0);
     expect(progress?.label).toBe("Queued: 1 of 3, next pull soon");
   });
 
-  it("empties the bar when the wait is longer than the gate's minutes, or unknown", () => {
+  it("fills the bar when the wait is longer than the gate's minutes, or they are unknown", () => {
     const long = queuedProgress(row("s1"), pullOf(waiting), NOW, { everyMinutes: 1 });
-    expect(long?.segments[0]?.fill).toBe(0);
+    expect(long?.segments[0]?.fill).toBe(1);
     const unknown = queuedProgress(row("s1"), pullOf(waiting), NOW);
-    expect(unknown?.segments[0]?.fill).toBe(0);
+    expect(unknown?.segments[0]?.fill).toBe(1);
   });
 
   it("holds the bar still and names the building spec while the project builds", () => {
-    const progress = queuedProgress(row("s1"), pullOf({ kind: "busy" }, 1), NOW, {
+    const progress = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW, {
       building: "Add login",
     });
     // Held for a build, not a person's turn: never `waiting`.
     expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "held" }]);
     expect(progress?.caption).toBe("1 of 1 · Waiting for Add login");
     expect(progressTicks(progress)).toBe(false);
-    const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy" }, 1), NOW);
+    const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW);
     expect(unnamed?.caption).toBe("1 of 1 · Waiting for a build");
   });
 
@@ -217,7 +217,7 @@ describe("rowProgress", () => {
   it("reads a queued row's pull, the gate's minutes and the project's building spec", () => {
     const building = row("b", { stage: "factory-building", title: "Add login" });
     const context = lineProgressContext(groups({ "factory-building": [building] }), {
-      pulls: [pullOf({ kind: "busy" })],
+      pulls: [pullOf({ kind: "busy", limit: 1 })],
       pullEveryMinutes: 10,
     });
     expect(context.building?.get("p1")).toBe("Add login");
@@ -246,7 +246,7 @@ describe("rowProgress", () => {
       now: NOW,
       pulls: [waiting],
     });
-    expect(progress?.segments[0]?.fill).toBeCloseTo(2 / 3);
+    expect(progress?.segments[0]?.fill).toBeCloseTo(1 / 3);
   });
 
   it("shows a building row's attempts once its item and settings are read", () => {
