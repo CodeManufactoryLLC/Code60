@@ -30,13 +30,52 @@ import {
   lineTitle,
   lineWaitsForInput,
 } from "./factory-line.js";
+import { stageActive } from "./factory-line-active.js";
+import { useSecondClock } from "./factory-line-clock.js";
 import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
 import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
+import {
+  draftCount,
+  progressHolds,
+  progressTicks,
+  progressWarns,
+} from "./factory-line-progress-early.js";
+import type { LinePull } from "./factory-line-pull.js";
+import {
+  lineProgressContext,
+  type RowProgressContext,
+  rowProgress,
+} from "./factory-line-row-progress.js";
+import { FactoryLineStrip } from "./factory-line-strip.js";
 import { buildsWith } from "./factory-model.js";
 import { FactoryStageSpecs } from "./factory-stage-specs.js";
 import { hasStream } from "./factory-stream.js";
 import { tokenButton } from "./factory-tokens.js";
+
+/** What every row's progress strip reads besides the row, except the time. */
+export type LineProgressContext = Omit<RowProgressContext, "now">;
+
+/**
+ * A spec's progress strip for its stage. It is drawn again each second only while it shows a
+ * timed bar that moves, on the clock Queued's timer shares.
+ */
+function LineRowProgress({ row, context }: { row: LineRow; context: LineProgressContext }) {
+  const ticking = progressTicks(rowProgress(row, { ...context, now: Date.now() }));
+  const clock = useSecondClock(ticking);
+  const progress = rowProgress(row, { ...context, now: clock });
+  if (!progress) return null;
+  return (
+    <div
+      className="factory-line-row-progress"
+      data-stage={row.stage}
+      data-warn={progressWarns(progress) ? "" : undefined}
+      data-hold={progressHolds(progress) ? "" : undefined}
+    >
+      <FactoryLineStrip progress={progress} />
+    </div>
+  );
+}
 
 /** Opens a spec's stream in a dialog. */
 export type LineWatch = (row: LineRow) => void;
@@ -90,8 +129,11 @@ export function FactoryLineStage({
   gate,
   onGate,
   active = false,
+  progress,
 }: {
   group: LineGroup;
+  /** What each spec's progress strip reads; absent, the specs show no strip. */
+  progress?: LineProgressContext | undefined;
   /** The machine is at work on a step of one of the stage's specs: its number shows a pulsing light. */
   active?: boolean;
   /** The stage's gate: who moves specs into it, and its backpressure limit. */
@@ -265,6 +307,8 @@ export function FactoryLineStage({
                     )}
                     {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                     {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
+                    {/* The spec's progress through its stage; Building's sits under the workflow's bar. */}
+                    {progress && <LineRowProgress row={row} context={progress} />}
                     {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                     {(tokens || onWatch || onActions) && (
                       <div className="factory-line-spec-foot">
@@ -308,6 +352,15 @@ export function FactoryLineStage({
   );
 }
 
+/** The stages a spec is written in, counted together by the Draft count. */
+const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
+  "intent",
+  "requirements",
+  "design",
+  "plan",
+  "ready",
+]);
+
 /** A spec's running total of tokens; opens its tokens by stage. */
 function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
   const { text, label } = tokenButton(row.title, tokens.spent.get(row.specId) ?? 0);
@@ -343,8 +396,11 @@ export function FactoryLineFlow({
   tokens,
   gates,
   onSaveGate,
+  pulls,
 }: {
   groups: readonly LineGroup[];
+  /** Each project's queue and next pull, once the Factories are read; the strips read them. */
+  pulls?: readonly LinePull[] | undefined;
   /** The line's gates, once read. */
   gates?: LineGates | undefined;
   /** Saves one stage's gate; absent, the gates show but do not open. */
@@ -382,6 +438,17 @@ export function FactoryLineFlow({
   const gated = gating && gates?.settings[gating];
   const listing = groups.find((group) => group.stage === listed);
   const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const progress = lineProgressContext(groups, {
+    pulls,
+    pullEveryMinutes: gates?.settings["factory-building"]?.everyMinutes,
+  });
+  const now = Date.now();
+  // Beside New spec: how many of the specs being written, Intent to Ready, are approved.
+  const drafting = groups.filter((group) => DRAFT_STAGES.has(group.stage)).flatMap((g) => g.rows);
+  const drafts =
+    drafting.length > 0 ? (
+      <span className="factory-line-draft-count">{draftCount(drafting)}</span>
+    ) : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
   useLayoutEffect(() => {
     const root = container.current;
@@ -448,8 +515,19 @@ export function FactoryLineFlow({
                 playDisabled={playDisabled}
                 onNew={group.stage === "intent" ? onNew : undefined}
                 newDisabled={newDisabled}
-                aside={asides?.[group.stage]}
+                aside={
+                  group.stage === "intent" ? (
+                    <>
+                      {drafts}
+                      {asides?.intent}
+                    </>
+                  ) : (
+                    asides?.[group.stage]
+                  )
+                }
                 tokens={tokens}
+                progress={progress}
+                active={stageActive(group, (row) => rowProgress(row, { ...progress, now }))}
                 open={opened.has(group.stage)}
                 onToggle={() => toggle(group.stage)}
                 onList={() => setListed(group.stage)}
@@ -498,7 +576,10 @@ export function FactoryLine({
   tokens,
   gates,
   onSaveGate,
+  pulls,
 }: {
+  /** Each project's queue and next pull, once the Factories are read. */
+  pulls?: readonly LinePull[] | undefined;
   /** The line's gates, once read. */
   gates?: LineGates | undefined;
   /** Saves one stage's gate. */
@@ -544,6 +625,7 @@ export function FactoryLine({
           tokens={tokens}
           gates={gates}
           onSaveGate={onSaveGate}
+          pulls={pulls}
         />
       )}
     </div>
