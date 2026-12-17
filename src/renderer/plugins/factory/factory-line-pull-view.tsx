@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon } from "../../kit.js";
+import { useSecondClock } from "./factory-line-clock.js";
 import { type LinePull, pullable, pullBlocked, queuedTimer } from "./factory-line-pull.js";
 
 /**
@@ -7,14 +8,8 @@ import { type LinePull, pullable, pullBlocked, queuedTimer } from "./factory-lin
  * `now` is for tests; the page reads the clock.
  */
 export function QueuedTimer({ pulls, now }: { pulls: readonly LinePull[]; now?: number }) {
-  const [clock, setClock] = useState(() => Date.now());
   const counting = now === undefined && pulls.some(({ next }) => next.kind === "waiting");
-  useEffect(() => {
-    if (!counting) return;
-    setClock(Date.now());
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [counting]);
+  const clock = useSecondClock(counting);
   const shown = queuedTimer(pulls, now ?? clock);
   if (!shown) return null;
   return (
