@@ -71,3 +71,31 @@ describe("the Factory read's check runs", () => {
     ).toThrow();
   });
 });
+
+describe("the first build's start", () => {
+  it("is read with an item and never taken from the browser", () => {
+    const at = "2026-12-16T10:00:00.000Z";
+    expect(
+      FACTORY_METHODS.get.result.parse(factory({ ...item, firstStartedAt: at })).items[0]
+        ?.firstStartedAt,
+    ).toBe(at);
+    expect(() =>
+      FACTORY_METHODS.get.result.parse(factory({ ...item, firstStartedAt: "x".repeat(41) })),
+    ).toThrow();
+    expect(() =>
+      FACTORY_METHODS.setEnabled.parse({
+        ...identity,
+        enabled: true,
+        revision: 1,
+        firstStartedAt: at,
+      }),
+    ).toThrow();
+    expect(() =>
+      FACTORY_METHODS.saveSettings.parse({
+        ...identity,
+        settings: { ...FACTORY_DEFAULT_SETTINGS, firstStartedAt: at },
+        revision: 1,
+      }),
+    ).toThrow();
+  });
+});

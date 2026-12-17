@@ -291,6 +291,17 @@ export const factoryItemSchema = z.strictObject({
   /** How many builds the Factory started for the task. */
   attempts: counter.optional(),
   startedAt: z.string().max(40).optional(),
+  /**
+   * When the first build of the spec's approved revision started. Set by the Factory alone, kept
+   * while `startedAt` moves on with each step, and set again when a new revision builds; absent
+   * for builds started by an older release.
+   */
+  firstStartedAt: z.string().max(40).optional(),
+  /**
+   * When the Factory itself moved the spec to Done after its merge commit's checks; absent for a
+   * spec a person marked done, and cleared when a build starts again.
+   */
+  doneAt: z.string().max(40).optional(),
   /** True while that workflow runs for the Factory. */
   building: z.boolean().optional(),
   /** The commit of the build that was pushed to `origin`. */

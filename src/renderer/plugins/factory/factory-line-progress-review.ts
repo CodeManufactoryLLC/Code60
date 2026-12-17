@@ -163,23 +163,41 @@ export function attentionProgress(
 const counted = (count: number | undefined, one: string, many: string): string | undefined =>
   count ? `${count} ${count === 1 ? one : many}` : undefined;
 
+/** A total time in its two largest whole units, such as "2d 3h", "4h 12m" or "35m". */
+export function totalTimeText(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
+  if (hours) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
+  return minutes ? `${minutes}m` : "under 1m";
+}
+
 /**
- * A spec in Done: one full, still segment and what it took, leaving out any count that is zero:
- * build attempts, review rounds and base updates. No time is shown: the Factory saves no first
- * build's start, and `item.startedAt` is reset at each step, so at Done it is the merge.
+ * A spec in Done: one full, still segment and what it took. First the time from its first build's
+ * start (`firstStartedAt`) to the Factory's own Done (`doneAt`), left out when either is missing:
+ * for a spec a person marked done, or one an older release finished. Then the counts,
+ * leaving out any that is zero: build attempts, review rounds and base updates.
  */
 export function doneProgress(
-  item: Pick<FactoryItem, "attempts" | "reviews" | "updates"> | undefined,
+  item:
+    | Pick<FactoryItem, "attempts" | "reviews" | "updates" | "firstStartedAt" | "doneAt">
+    | undefined,
 ): LineProgress {
-  const parts = [
+  const from = Date.parse(item?.firstStartedAt ?? "");
+  const to = Date.parse(item?.doneAt ?? "");
+  const time = Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : undefined;
+  const total = time === undefined ? undefined : totalTimeText(time);
+  const counts = [
     counted(item?.attempts, "attempt", "attempts"),
     counted(item?.reviews, "review", "reviews"),
     counted(item?.updates, "base update", "base updates"),
   ].filter((part): part is string => part !== undefined);
-  const caption = parts.join(" · ");
+  const caption = [...(total ? [total] : []), ...counts].join(" · ");
+  const label = `Done${total ? ` in ${total}` : ""}${counts.length ? `: ${counts.join(" · ")}` : ""}`;
   return {
     segments: [{ key: "done", name: "Done", state: "done" }],
     ...(caption ? { caption } : {}),
-    label: caption ? `Done: ${caption}` : "Done",
+    label,
   };
 }

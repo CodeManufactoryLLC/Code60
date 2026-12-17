@@ -234,7 +234,8 @@
 
   @include stages.keyframes;
 
-  // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still.
+  // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still as
+  // a ring around a small center, so it still reads as machine work rather than a plain dot.
   @media (prefers-reduced-motion: reduce) {
     .factory-line-segment[data-state='working']:not([data-timed]),
     .factory-line-segment[data-state='working'] > .factory-line-segment-fill {
@@ -242,6 +243,9 @@
     }
 
     .factory-line-number[data-active]::after {
+      box-sizing: border-box;
+      border: 1px solid stages.$working;
+      background: radial-gradient(circle, stages.$working 0 1px, transparent 1px);
       animation: none;
     }
   }
