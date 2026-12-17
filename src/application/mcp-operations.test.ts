@@ -131,3 +131,41 @@ it.each([
   await expect(entry.send(request)).resolves.toBeDefined();
   expect(entry.effect()).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  {
+    name: "authentication",
+    send: (request: object) => operations.authenticate(request, "page"),
+    request: signOutRequest,
+    effect: () => signOut,
+    success: { status: "signed-out" },
+  },
+  {
+    name: "runtime",
+    send: (request: object) => operations.runtime(request, "page"),
+    request: enableRequest,
+    effect: () => setEnabled,
+    success: { completed: true },
+  },
+])("an unfinished $name request keeps its receipt past the expiry", async (entry) => {
+  let finish: (value: object) => void = () => {};
+  entry.effect().mockImplementationOnce(
+    () =>
+      new Promise<object>((done) => {
+        finish = done;
+      }),
+  );
+  const request = entry.request();
+  const first = entry.send(request);
+  await vi.waitFor(() => expect(entry.effect()).toHaveBeenCalledTimes(1));
+
+  // Far past the expiry, with other requests sweeping the map, the repeat still joins the first.
+  elapsed += 10 * EXPIRY_MS;
+  await entry.send(entry.request());
+  const repeat = entry.send(request);
+  expect(entry.effect()).toHaveBeenCalledTimes(2);
+  finish(entry.name === "authentication" ? { status: "signed-out" } : {});
+  await expect(first).resolves.toEqual(entry.success);
+  await expect(repeat).resolves.toEqual(entry.success);
+  expect(entry.effect()).toHaveBeenCalledTimes(2);
+});
