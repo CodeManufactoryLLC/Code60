@@ -93,7 +93,7 @@ export const knowledgeSchemas = {
   }),
   code60_list_customizations: z.strictObject({
     ...page,
-    kind: z.enum(["all", "command", "prompt", "configuration", "setting"]).default("all"),
+    kind: z.enum(["all", "command", "prompt", "setting"]).default("all"),
   }),
   code60_read_customization: z.strictObject({
     id: reference,
@@ -151,12 +151,12 @@ export const MCP_KNOWLEDGE_TOOL_DEFINITIONS = [
   {
     name: "code60_list_customizations",
     description:
-      "List effective command, prompt, configuration and safe setting metadata. Saved commands override bundled names. Relay never adopts database prompt overrides.",
+      "List effective command, prompt and safe setting metadata. Saved commands override bundled names. Relay never adopts database prompt overrides.",
     properties: {
       ...paging,
       kind: {
         type: "string",
-        enum: ["all", "command", "prompt", "configuration", "setting"],
+        enum: ["all", "command", "prompt", "setting"],
       },
     },
   },
@@ -418,15 +418,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Database overrides precede config and built-ins for the 10 editable templates. Safety wrappers, strict JSON schemas, built-in commands, and Relay/Custom Assistant prompts are read-only; Relay stays independent of project databases.",
   ),
   feature(
-    "configurations",
-    "Saved configurations",
-    "Reuse saved run settings.",
-    "System → Data Viewer → Configurations",
-    "database",
-    "read",
-    "Saved settings are not live provider health.",
-  ),
-  feature(
     "global-rules",
     "Global rules",
     "Write natural-language rules that Code60 sends to every agent, in every project.",
@@ -649,7 +640,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "System → Data Viewer",
     "database",
     "read",
-    "Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New configuration/session actions are visible toolbar buttons. Worktrees lists the worktrees of every loaded project, with a Project column and filter; sizes are measured only while it shows. Events and Messages list every loaded project's history the same way, and Polling every loaded project's own sources. Diagnostic logs and memory records are not agent-readable.",
+    "Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New session actions are visible toolbar buttons. Worktrees lists the worktrees of every loaded project, with a Project column and filter; sizes are measured only while it shows. Events and Messages list every loaded project's history the same way, and Polling every loaded project's own sources. Diagnostic logs and memory records are not agent-readable.",
   ),
   feature(
     "settings",
@@ -701,16 +692,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Separate from application Memory. Extracts from the loaded project chosen in its Project field.",
     "Existing experiment controls.",
     "experimental",
-  ),
-  feature(
-    "clone-source",
-    "Clone Code60",
-    "Clone the Code60 source into the container's first writable workspace root for development.",
-    "Settings → Clone Code60",
-    "none",
-    "human-only",
-    "Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and a failure shows a fixed message with Git's own words below it, credentials redacted and cut to 2 KiB. No Git credentials are used.",
-    "Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.",
   ),
   feature(
     "search",
@@ -804,10 +785,10 @@ export const PAGE_CAPABILITIES = {
   "episodic-memory": "episodic-memory",
   rag: "rag",
   "contributor-tools": "settings",
-  "clone-code60": "clone-source",
+  "clone-code60": "settings",
   files: "files",
   sessions: "data",
-  configurations: "configurations",
+  configurations: "data",
   memories: "memory",
   messages: "data",
   events: "data",
@@ -912,8 +893,6 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_search_messages: "data",
   code60_read_events: "data",
   code60_search_events: "data",
-  code60_read_configurations: "configurations",
-  code60_search_configurations: "configurations",
   code60_read_worktrees: "data",
   code60_search_worktrees: "data",
   code60_read_polling: "data",
@@ -963,7 +942,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-002",
     title: "Capabilities: Workspace Navigation and Panels",
     summary:
-      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.",
+      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
     tags: ["capabilities", "workspace", "panels", "reference"],
     capabilities: [
       "page-navigation",
@@ -974,7 +953,6 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "plans",
       "reviews",
       "apply-undo",
-      "clone-source",
     ],
   },
   {
@@ -982,13 +960,12 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-003",
     title: "Capabilities: Customization, Memory, and Settings",
     summary:
-      "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
+      "Generated capability specs for Commands, System Prompts, model defaults, Memory, handoff, and Settings.",
     tags: ["capabilities", "customization", "settings", "reference"],
     capabilities: [
       "commands",
       "prompts",
       "global-rules",
-      "configurations",
       "model-settings",
       "memory",
       "continuity",

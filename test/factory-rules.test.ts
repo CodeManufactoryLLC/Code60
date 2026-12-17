@@ -26,6 +26,7 @@ import {
   parseGithubWriteRequest,
   parseIncidentArgs,
   SAFETY_CRITICAL_PROMPT_IDS,
+  specFilePath,
   TOOL_CAPABILITIES,
 } from "../src/contracts/index.js";
 
@@ -43,6 +44,7 @@ describe("Project Factory rules", () => {
       "SEC-2.3.7",
       "SEC-2.3.8",
       "SEC-2.3.9",
+      "SEC-2.3.11",
       "SEC-4.5.11",
       "SEC-4.5.12",
       "SEC-4.5.13",
@@ -87,6 +89,16 @@ describe("Project Factory rules", () => {
       "tokens",
       "specTokens",
     ]);
+  });
+
+  it("keeps specs in Code60 until a person puts them in pull requests (SEC-2.3.11)", () => {
+    expect(FACTORY_DEFAULT_SETTINGS.specStorage).toBe("database");
+    // Settings saved before the choice existed read as Code60 only.
+    const { specStorage: _, ...older } = FACTORY_DEFAULT_SETTINGS;
+    expect(factorySettingsSchema.parse(older).specStorage).toBe("database");
+    expect(specFilePath("3f9a2c4e-8b1d-4e6f-9a0b-1c2d3e4f5a6b")).toBe(
+      ".code60/specs/3f9a2c4e-8b1d-4e6f-9a0b-1c2d3e4f5a6b.md",
+    );
   });
 
   it("lets an agent put back only a stopped spec, through one Debugger repair (SEC-2.3.2)", () => {

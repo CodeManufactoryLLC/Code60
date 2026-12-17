@@ -11,9 +11,7 @@ import {
   type PromptId,
   type PromptTemplate,
   type PromptTemplates,
-  parseRunSettings,
   parseValue,
-  type RunConfiguration,
   validatePromptTemplate,
 } from "../bridge/index.js";
 import {
@@ -48,10 +46,6 @@ export interface ProjectDatabase {
   record(path: string, openedAt: string): void;
   remove(path: string): void;
   clear(): void;
-  configurations(): RunConfiguration[];
-  saveConfiguration(configuration: RunConfiguration): void;
-  deleteConfiguration(id: string): void;
-  useConfiguration(id: string, at: string): void;
   promptTemplates(): SavedPromptTemplates;
   savePromptTemplate(id: PromptId, template: PromptTemplate, at: string): void;
   deletePromptTemplate(id: PromptId): void;
@@ -85,6 +79,9 @@ const COMMAND_TABLE =
   "CREATE TABLE code60_commands (" +
   "id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, title TEXT NOT NULL, " +
   "description TEXT NOT NULL, prompt TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
+// Saved run configurations were removed. Their table is still created and kept, unread and
+// unwritten, so an older Code60 that checks for it can still open the database and no saved rows
+// are lost (VER-4.2.2).
 const CONFIG_TABLE =
   "CREATE TABLE code60_run_configurations (" +
   "id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, " +
@@ -304,46 +301,6 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     },
     clear: () => {
       clear.run();
-    },
-    configurations: () =>
-      database
-        .prepare(
-          "SELECT id, name, settings, uses, last_used FROM code60_run_configurations ORDER BY name_key, id",
-        )
-        .all()
-        .map((row) => ({
-          id: String(row.id),
-          name: String(row.name),
-          settings: parseRunSettings(JSON.parse(String(row.settings))),
-          uses: Number(row.uses),
-          lastUsed: row.last_used === null ? null : String(row.last_used),
-        })),
-    saveConfiguration: (entry) => {
-      const duplicate = database
-        .prepare("SELECT id FROM code60_run_configurations WHERE name_key = ? AND id != ?")
-        .get(entry.name.toLowerCase(), entry.id);
-      if (duplicate) throw new Error("A run configuration with that name already exists");
-      database
-        .prepare(
-          "INSERT INTO code60_run_configurations (id, name, name_key, settings, uses, last_used) VALUES (?, ?, ?, ?, ?, ?) " +
-            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, settings = excluded.settings",
-        )
-        .run(
-          entry.id,
-          entry.name,
-          entry.name.toLowerCase(),
-          JSON.stringify(parseRunSettings(entry.settings)),
-          entry.uses,
-          entry.lastUsed,
-        );
-    },
-    deleteConfiguration: (id) => {
-      database.prepare("DELETE FROM code60_run_configurations WHERE id = ?").run(id);
-    },
-    useConfiguration: (id, at) => {
-      database
-        .prepare("UPDATE code60_run_configurations SET uses = uses + 1, last_used = ? WHERE id = ?")
-        .run(at, id);
     },
     promptTemplates: () => {
       const saved: SavedPromptTemplates = { templates: {}, skipped: [] };

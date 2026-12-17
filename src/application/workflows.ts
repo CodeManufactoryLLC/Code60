@@ -34,6 +34,7 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
+  type OwnFile,
   type SessionResourceFactory,
   traced,
   WorkflowEngine,
@@ -858,24 +859,37 @@ export class DesktopWorkflows {
   /**
    * Factory: commits what an ended workflow left in its worktree, without hooks or
    * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
+   * `file` is written first, in place of whatever the workflow left at its path.
    */
-  async commitScheduled(workflowId: string, message: string): Promise<string> {
+  async commitScheduled(workflowId: string, message: string, file?: OwnFile): Promise<string> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
     if (!record || !ended(record)) throw new Error("The workflow has not ended");
     await this.target(record);
     if (!this.deps.git.commitWorktree) throw new Error("This build of Code60 cannot commit");
-    return this.deps.git.commitWorktree(record.worktree, record.branch, traced(message, record.id));
+    return this.deps.git.commitWorktree(
+      record.worktree,
+      record.branch,
+      traced(message, record.id),
+      file,
+    );
+  }
+
+  /** Factory: whether Git's ignore rules in `repository` keep `path` out of a build's commit. */
+  async ignoredScheduled(repository: string, path: string): Promise<boolean> {
+    return (await this.deps.git.ignored?.(repository, path)) ?? false;
   }
 
   /**
    * Factory: merges the commit `base` of the base branch into a completed build's branch, in its
    * worktree, after committing what the build left there (SEC-4.5.17). Files Git could not
-   * combine are committed with their conflicts and listed, for a repair to resolve.
+   * combine are committed with their conflicts and listed, for a repair to resolve. `file` is
+   * Code60's own: it is written again and committed after the merge, so it is never listed.
    */
   async mergeScheduledBase(
     workflowId: string,
     base: string,
+    file?: OwnFile,
   ): Promise<{ commit: string; merged: boolean; conflicts: string[] }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
@@ -885,7 +899,15 @@ export class DesktopWorkflows {
     const { commitWorktree, mergeFactoryBase } = this.deps.git;
     if (!commitWorktree || !mergeFactoryBase) throw new Error("This build of Code60 cannot merge");
     await commitWorktree(record.worktree, record.branch, "Work left before the base update");
-    return mergeFactoryBase(record.worktree, record.branch, base);
+    const merged = await mergeFactoryBase(record.worktree, record.branch, base);
+    if (!file) return merged;
+    const commit = await commitWorktree(
+      record.worktree,
+      record.branch,
+      traced("Write the spec file again after the base update", record.id),
+      file,
+    );
+    return { ...merged, commit, conflicts: merged.conflicts.filter((path) => path !== file.path) };
   }
 
   /**
@@ -920,6 +942,7 @@ export class DesktopWorkflows {
     from: string,
     limit: number,
     base?: string,
+    exclude?: readonly string[],
   ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
@@ -927,7 +950,12 @@ export class DesktopWorkflows {
     if (!record || !first) throw new Error("Unknown workflow");
     await this.target(record);
     // After a base update the branch holds the base branch too: compare against what was merged.
-    const text = await this.deps.git.diff(record.worktree, base ?? first.baseline);
+    const text = await this.deps.git.diff(
+      record.worktree,
+      base ?? first.baseline,
+      undefined,
+      exclude,
+    );
     return {
       text: text.slice(0, limit),
       truncated: text.length > limit,

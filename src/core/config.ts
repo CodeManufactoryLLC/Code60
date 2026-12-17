@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG: Config = {
 /** Upper bound for `autoContinue`, the automatic continues per headless run. */
 const AUTO_CONTINUE_MAX = 20;
 
-/** Parses the same duration grammar used by saved run configurations. */
+/** Parses the same duration grammar used by run settings. */
 export function parseDuration(text: string): number {
   try {
     return parseValue(durationSchema, text);

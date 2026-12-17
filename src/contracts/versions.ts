@@ -219,7 +219,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   // Stored data
   {
     id: "project-database",
-    label: "Code60 database (projects, commands, configurations, prompt templates)",
+    label: "Code60 database (projects, commands, prompt templates)",
     kind: "store",
     scheme: "format",
     public: true,
@@ -588,6 +588,16 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "Eval records hold each prompt's fingerprint, and a changed prompt makes its records stale. A run's prompt events name the fingerprint of every catalogued part they delivered (VER-6.1.1).",
   },
   {
+    id: "spec-files",
+    label: "Spec files in a project's repository (.code60/specs/<id>.md)",
+    kind: "content",
+    scheme: "format",
+    public: true,
+    sources: [source("src/contracts/plugins/spec-file.ts", "SPEC_FILE_FORMAT")],
+    mismatch:
+      "Each file states its format in its header. Code60 writes these files and never reads them back, so a format change only changes what people and their tools read.",
+  },
+  {
     id: "saved-ids",
     label: "Ids saved data refers to (commands, workflow stages and roles, plugins, pages)",
     kind: "content",
@@ -624,6 +634,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/index.ts", '".code60", "runs"'),
       source("src/core/orchestrator.ts", "branch: `code60/"),
       source("src/git/tasks.ts", "refs/code60/tasks/"),
+      source("src/contracts/plugins/spec-file.ts", '".code60/specs"'),
     ],
     mismatch:
       "Maintenance finds Code60 worktrees by branch name, so a renamed convention leaves old ones behind.",

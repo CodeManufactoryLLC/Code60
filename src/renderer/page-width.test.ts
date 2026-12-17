@@ -7,7 +7,6 @@ it("keeps full width for dense tables, boards and workbenches only", () => {
   expect(full.sort()).toEqual(
     [
       "chat",
-      "configurations",
       "debugger",
       "events",
       "factory",

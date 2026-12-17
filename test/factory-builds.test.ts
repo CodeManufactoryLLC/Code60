@@ -569,6 +569,56 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
+  it("commits the spec file at each push and writes it again after a base update, so its conflict never reaches a repair (SEC-2.3.11)", async () => {
+    const { workflows, builds, input, git, repo, delivery } = await setup();
+    const build = input();
+    await builds.start(build);
+    await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    const specFile = { path: ".code60/specs/s.md", text: "# Spec, revision 7\n" };
+    expect(await builds.ignored(repo, specFile.path)).toBe(false);
+    await fs.writeFile(join(worktree, "inbox.ts"), "export const unread = 1;\n");
+    await builds.push({
+      repository: repo,
+      workflowId: build.workflowId,
+      branch: build.branch,
+      target: build.branch,
+      message: "Inbox alerts",
+      specFile,
+    });
+    expect(delivery.pushFactoryBranch).toHaveBeenLastCalledWith(repo, build.branch, build.branch);
+    expect(git("show", `refs/heads/${build.branch}:${specFile.path}`)).toBe("# Spec, revision 7");
+
+    // The base branch holds another revision of the same file, and a change of its own.
+    await fs.mkdir(join(repo, ".code60", "specs"), { recursive: true });
+    await fs.writeFile(join(repo, specFile.path), "# Spec, revision 6\n");
+    await fs.writeFile(join(repo, "inbox.ts"), "export const unread = 2;\n");
+    git("add", ".");
+    git("commit", "-m", "Landed meanwhile");
+    const base = git("rev-parse", "main");
+    delivery.fetchFactoryBase.mockResolvedValue(base);
+    expect(
+      await builds.update({
+        repository: repo,
+        workflowId: build.workflowId,
+        base: "main",
+        specFile,
+      }),
+    ).toEqual({ base, conflicts: ["inbox.ts"] });
+    expect(await fs.readFile(join(worktree, specFile.path), "utf8")).toBe(specFile.text);
+    expect(git("show", `refs/heads/${build.branch}:${specFile.path}`)).toBe("# Spec, revision 7");
+
+    // The review leaves the file out only when asked to.
+    const left = await builds.diff(build.workflowId, build.workflowId, base, [specFile.path]);
+    expect(left.text).toContain("inbox.ts");
+    expect(left.text).not.toContain(specFile.path);
+    expect((await builds.diff(build.workflowId, build.workflowId, base)).text).toContain(
+      specFile.path,
+    );
+  });
+
   it("repairs in the build's own run, records its steps there, and lets the run decide a stopped step", async () => {
     const { workflows, builds, input, git, hold } = await setup();
     const build = input();

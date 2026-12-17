@@ -36,6 +36,7 @@ import {
   type UsageTurnRecord,
 } from "../bridge/index.js";
 import { formatDateTime } from "./date-format.js";
+import { triggerDownload } from "./download-file.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { PageTitle } from "./page-title.js";
@@ -172,18 +173,6 @@ function summarizeHotspots(items: UsageHotspot[]): HotspotTotals {
     sum.lowerBoundTurns += item.lowerBoundTurns;
   }
   return sum;
-}
-
-function triggerDownload(filename: string, mimeType: string, content: string): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
 type TurnScope =

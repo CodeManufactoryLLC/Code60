@@ -364,10 +364,6 @@ export function applicationOperations(
     "delivered-text": (sha256) => controller.chats.deliveredText(sha256),
 
     start: (request) => controller.startRuns(request),
-    "configuration-save": ({ request, databaseEpoch }) =>
-      controller.library.saveConfiguration(request, databaseEpoch),
-    "configuration-delete": ({ request: id, databaseEpoch }) =>
-      controller.library.deleteConfiguration(id, databaseEpoch),
     "prompt-save": ({ request, databaseEpoch }) =>
       controller.library.savePromptTemplate(request, databaseEpoch),
     "prompt-reset": ({ request: id, databaseEpoch }) =>

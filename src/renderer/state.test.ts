@@ -78,7 +78,6 @@ const snapshot = (revision: number, directory = "/repo"): Fixture => ({
   revision,
   database: "/db.sqlite",
   databaseError: null,
-  configurations: [],
   commands: [],
   directory,
   agents: ["claude"],

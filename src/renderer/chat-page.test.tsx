@@ -195,6 +195,17 @@ describe("orchestration chat contract", () => {
     expect(html).not.toMatch(disabled);
     expect(render("idle", [], [], [], [], null)).toMatch(disabled);
   });
+  it("puts Export transcript after Attach files and enables it once there is a message", () => {
+    const empty = render("idle", [], []);
+    const disabled = /<button[^>]*aria-label="Export transcript"[^>]*disabled=""/;
+    expect(empty.indexOf('aria-label="Export transcript"')).toBeGreaterThan(
+      empty.indexOf('aria-label="Attach files"'),
+    );
+    expect(empty).toMatch(disabled);
+    const said = render("idle", [], [], [event({ type: "prompt", turn: 1, text: "Go" })]);
+    expect(said).toContain('aria-label="Export transcript"');
+    expect(said).not.toMatch(disabled);
+  });
   it("lists files with code references and offers Send for attachment-only drafts", () => {
     const reference = {
       reviewId: "b6555384-79d3-4e54-98ba-a1b262c1a6d1",

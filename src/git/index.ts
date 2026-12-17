@@ -1,4 +1,6 @@
-import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
@@ -8,7 +10,6 @@ import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
 
-export { type CloneRepositoryOps, cloneRepository } from "./clone.js";
 export type {
   CodebaseFolderState,
   CodebaseGitOps,
@@ -30,6 +31,15 @@ interface RepoInfo {
   topLevel: string;
   /** Absolute path of the common Git directory shared by all worktrees. */
   commonDir: string;
+}
+
+/**
+ * A file Code60 writes itself into a worktree just before it commits, such as the spec of a
+ * Factory build. `path` is relative to the worktree's root, with `/` between folders.
+ */
+export interface OwnFile {
+  readonly path: string;
+  readonly text: string;
 }
 
 export interface WorktreeSpec {
@@ -95,7 +105,14 @@ export interface Git {
    * Staged workflows: commits every change in a worktree to the `code60/*` branch
    * checked out there. Resolves with the branch tip, which is unchanged when nothing differed.
    */
-  commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
+  commitWorktree?(
+    worktree: string,
+    branch: string,
+    message: string,
+    file?: OwnFile,
+  ): Promise<string>;
+  /** Whether Git's ignore rules keep `path`, relative to `repoDir`, out of `git add -A`. */
+  ignored?(repoDir: string, path: string): Promise<boolean>;
   /**
    * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
    * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
@@ -135,8 +152,16 @@ export interface Git {
   mergeBranch?(worktree: string, into: string, from: string, message: string): Promise<BranchMerge>;
   /** Staged workflows: abandons a merge left in place in a `code60/*` worktree, if there is one. */
   abortMerge?(worktree: string, branch: string): Promise<void>;
-  /** Diff of the worktree against `base`, including untracked files and agent commits. */
-  diff(worktree: string, base: string, signal?: AbortSignal): Promise<string>;
+  /**
+   * Diff of the worktree against `base`, including untracked files and agent commits, leaving out
+   * the paths in `exclude`, each relative to the worktree's root.
+   */
+  diff(
+    worktree: string,
+    base: string,
+    signal?: AbortSignal,
+    exclude?: readonly string[],
+  ): Promise<string>;
   reviewSnapshot?(
     worktree: string,
     base: string,
@@ -224,6 +249,66 @@ async function assertCheckedOut(worktree: string, branch: string): Promise<void>
   assertOwnBranch(branch);
   const head = (await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], worktree)).trim();
   if (head !== branch) throw new Error(`refusing to touch branch '${head}'`);
+}
+
+const missingEntry = (error: unknown): null => {
+  if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return null;
+  throw error;
+};
+
+/**
+ * Writes `file` into `worktree` as a regular file, in place of whatever was at its path. Missing
+ * folders are created; a symbolic link or a file where a folder belongs is refused, so the write
+ * never leaves the worktree. The text goes to a new file that then takes the path's place.
+ */
+async function writeOwnFile(worktree: string, file: OwnFile): Promise<void> {
+  const segments = file.path.split("/");
+  const name = segments.pop();
+  const cannot = (why: string) =>
+    new Error(`Code60 cannot write ${file.path.slice(0, 200)}: ${why}.`);
+  if (
+    !name ||
+    segments[0] === ".git" ||
+    [...segments, name].some((part) => ["", ".", ".."].includes(part) || /[\\\0]/.test(part))
+  )
+    throw cannot("it is not a plain path inside the repository");
+  let directory = worktree;
+  for (const segment of segments) {
+    directory = join(directory, segment);
+    const info = await lstat(directory).catch(missingEntry);
+    if (!info) await mkdir(directory);
+    else if (!info.isDirectory()) throw cannot(`${segment} is not a folder`);
+  }
+  const target = join(directory, name);
+  if ((await lstat(target).catch(missingEntry))?.isDirectory())
+    throw cannot("a folder is in its place");
+  const temporary = join(directory, `.code60-${randomUUID()}.tmp`);
+  const handle = await hostPlatform().openNoFollow(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+  );
+  try {
+    await handle.writeFile(file.text);
+  } finally {
+    await handle.close();
+  }
+  try {
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+/** Whether Git's ignore rules keep `path` out of `git add -A`; a tracked file never is. */
+async function ignoredByGit(worktree: string, path: string): Promise<boolean> {
+  try {
+    await runGit(["check-ignore", "--quiet", "--", path], worktree);
+    return true;
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return false;
+    throw error;
+  }
 }
 
 async function mergeInProgress(worktree: string): Promise<boolean> {
@@ -595,8 +680,17 @@ export function createGit(options: CreateGitOptions = {}): Git {
       });
     },
 
-    async commitWorktree(worktree, branch, message) {
+    ignored: ignoredByGit,
+
+    async commitWorktree(worktree, branch, message, file) {
       await assertCheckedOut(worktree, branch);
+      if (file) {
+        await writeOwnFile(worktree, file);
+        if (await ignoredByGit(worktree, file.path))
+          throw new Error(
+            `Git ignores ${file.path.slice(0, 200)}, so it cannot be committed. Stop ignoring .code60/specs in the repository, or keep specs in Code60 only.`,
+          );
+      }
       await runGit(["add", "-A", "--", "."], worktree);
       const merging = await mergeInProgress(worktree);
       const staged = await runGit(["status", "--porcelain", "-z"], worktree);
@@ -608,7 +702,13 @@ export function createGit(options: CreateGitOptions = {}): Git {
             env: await ownIdentity(worktree),
           },
         );
-      return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+      const head = (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+      if (file) {
+        const listed = await runGit(["ls-tree", "--name-only", head, "--", file.path], worktree);
+        if (listed.trim() !== file.path)
+          throw new Error(`${file.path.slice(0, 200)} was written but is not in the commit.`);
+      }
+      return head;
     },
 
     async pushFactoryBranch(repoDir, branch, commit, target, to, signal) {
@@ -851,15 +951,20 @@ export function createGit(options: CreateGitOptions = {}): Git {
       );
     },
 
-    async diff(worktree, base, signal) {
+    async diff(worktree, base, signal, exclude = []) {
+      const left = exclude.map((path) => `:(top,literal,exclude)${path}`);
       return withSnapshotIndex(
         worktree,
         (env) =>
-          runGit(["diff", "--cached", "--no-color", "--no-ext-diff", base, "--"], worktree, {
-            env,
-            timeoutMs: 120_000,
-            signal,
-          }),
+          runGit(
+            ["diff", "--cached", "--no-color", "--no-ext-diff", base, "--", ...left],
+            worktree,
+            {
+              env,
+              timeoutMs: 120_000,
+              signal,
+            },
+          ),
         signal,
       );
     },

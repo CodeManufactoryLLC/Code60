@@ -13,8 +13,6 @@ export function bindDatabaseWrites(
     openProject: (path) => api.openProject(path, databaseEpoch),
     removeProject: (path) => api.removeProject(path, databaseEpoch),
     clearProjects: () => api.clearProjects(databaseEpoch),
-    saveConfiguration: (request) => api.saveConfiguration(request, databaseEpoch),
-    deleteConfiguration: (id) => api.deleteConfiguration(id, databaseEpoch),
     saveCommand: (request) => api.saveCommand(request, databaseEpoch),
     deleteCommand: (request) => api.deleteCommand(request, databaseEpoch),
     savePromptTemplate: (request) => api.savePromptTemplate(request, databaseEpoch),

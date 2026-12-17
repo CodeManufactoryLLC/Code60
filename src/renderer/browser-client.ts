@@ -263,7 +263,6 @@ export function createBrowserClient(
     mcpMove: (request) => call("mcp-move", request),
     onMcpChanged: (listener) => events.on("mcp-changed", listener),
 
-    cloneCode60: (request) => call("clone-code60", request),
     webServerStatus: () => call("web-server-status"),
     setWebServerEnabled: (request) => call("web-server-enabled", request),
     createWebServerCode: () => call("web-server-code"),
@@ -417,10 +416,6 @@ export function createBrowserClient(
     testOrchestrationProvider: () => call("orchestration-test"),
     cancelOrchestrationTest: () => call("orchestration-test-cancel"),
     start: (request) => call("start", request),
-    saveConfiguration: (request, databaseEpoch) =>
-      call("configuration-save", { request, databaseEpoch }),
-    deleteConfiguration: (request, databaseEpoch) =>
-      call("configuration-delete", { request, databaseEpoch }),
     savePromptTemplate: (request, databaseEpoch) => call("prompt-save", { request, databaseEpoch }),
     saveCommand: (request, databaseEpoch) => call("command-save", { request, databaseEpoch }),
     deleteCommand: (request, databaseEpoch) => call("command-delete", { request, databaseEpoch }),

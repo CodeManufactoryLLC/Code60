@@ -8,7 +8,6 @@ const labels = [
   "Appearance",
   "Auto-Approve",
   "Auto-Refresh",
-  "Clone Code60",
   "Commands",
   "Container Preview",
   "Decision Model",

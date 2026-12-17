@@ -1,4 +1,12 @@
-import { type CSSProperties, type ReactNode, useId, useState } from "react";
+import { Tag } from "@carbon/react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FactoryLineGate } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -274,6 +282,12 @@ export function FactoryLineStage({
                         {lineTitle(row.title)}
                       </button>
                       {waiting && <span className="sr-only">Needs input</span>}
+                      {/* The spec its project's Factory builds next; a mark, not an action. */}
+                      {row.next && (
+                        <Tag size="sm" type="blue" aria-label="Next to build">
+                          Next
+                        </Tag>
+                      )}
                       {onPlay && row.advance && (
                         <AppButton
                           variant="quiet"

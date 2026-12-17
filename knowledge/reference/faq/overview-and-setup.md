@@ -74,7 +74,6 @@ The earlier command-line installer was removed. Contributors can run Code60 from
 Desktop apps for macOS, Windows, and Linux, published today as unsigned previews, are planned to replace the Docker image. See [Does Code60 have a native desktop app?](#does-code60-have-a-native-desktop-app)
 
 - **Linux development container:** Contributors run `npm run devcontainer -- start` for the optional [Linux development container](../../../.devcontainer/README.md).
-- **Clone Code60:** In the Docker image, open **Settings → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
 
 Optional Docker agent workers for stricter filesystem and network boundaries appear on the future roadmap. Code60 runs without them.
 

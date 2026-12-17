@@ -197,7 +197,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     }
   });
 
-  it("migrates schema 1 without losing project history and persists configurations", () => {
+  it("migrates schema 1 without losing project history and keeps the retired configurations table", () => {
     const path = join(directory, "old.sqlite");
     const old = new (sqlite().DatabaseSync)(path);
     old.exec(
@@ -209,29 +209,31 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     old.close();
     const db = openProjectDatabase(path, false);
     expect(db.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
-    expect(db.configurations()).toEqual([]);
     expect(db.promptTemplates()).toEqual({ templates: {}, skipped: [] });
-    const settings = {
-      agents: ["claude", "codex"],
-      parallel: "2",
-      allow: ["read"],
-      allowAll: false,
-    };
-    db.saveConfiguration({ id: "team", name: "Team", settings, uses: 0, lastUsed: null });
-    expect(() =>
-      db.saveConfiguration({ id: "other", name: "TEAM", settings, uses: 0, lastUsed: null }),
-    ).toThrow(/already exists/);
-    db.useConfiguration("team", "2026-02-01T12:00:00.000Z");
-    db.saveConfiguration({ id: "team", name: "Renamed", settings, uses: 0, lastUsed: null });
-    db.clear();
     db.close();
-    const again = openProjectDatabase(path, false);
-    expect(again.configurations()).toEqual([
-      { id: "team", name: "Renamed", settings, uses: 1, lastUsed: "2026-02-01T12:00:00.000Z" },
+    // Saved run configurations were removed, but their table stays so an older Code60 that
+    // checks for it still opens this database.
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(check.prepare("SELECT * FROM code60_run_configurations").all()).toEqual([]);
+    check.close();
+  });
+
+  it("leaves rows of the retired run configurations table untouched", () => {
+    const path = join(directory, "saved.sqlite");
+    openProjectDatabase(path, true).close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec(
+      "INSERT INTO code60_run_configurations VALUES ('team', 'Team', 'team', '{\"agents\":[\"claude\"]}', 1, NULL);",
+    );
+    raw.close();
+    const db = openProjectDatabase(path, false);
+    db.record("/repo", "2026-02-01");
+    db.close();
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(check.prepare("SELECT id, name FROM code60_run_configurations").all()).toEqual([
+      { id: "team", name: "Team" },
     ]);
-    again.deleteConfiguration("team");
-    expect(again.configurations()).toEqual([]);
-    again.close();
+    check.close();
   });
 
   it("upgrades schema 2 in place and keeps saved prompt template edits", () => {

@@ -8,7 +8,6 @@ import {
   ALERT_PREFIXES,
   AlertService,
   ApplicationHost,
-  CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFactoryAlerts,
@@ -799,10 +798,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage.cumulativeTokenSeries(windowStartMs, windowEndMs, bucketMs, bucketCount),
   });
   recordTelemetryEvent = missionControl.eventSink;
-  const cloneCode60 = new CloneCode60Service({
-    available: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
-    roots: () => activeRoots,
-  });
   // Listener, pairing and container workspace-root policy belongs to the gateway rather
   // than ApplicationHost, so these operations are implemented here.
   const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
@@ -816,10 +811,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       if (input != null) throw new Error("Unexpected preview arguments.");
       return { enabled: true, ports: await preview.list() };
     },
-    "clone-code60": (request) =>
-      cloneCode60.handle(request, (presentation, detail) =>
-        interactions.confirm(presentation, detail),
-      ),
     "backend-stop": async () => {
       if (
         await interactions.confirm(
@@ -1752,7 +1743,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       lifecycle.close();
       preview?.close();
       for (const dispose of disposers) dispose();
-      await cloneCode60.close();
       await heartbeat.stop();
       await debuggerService.stop();
       missionControl.stop();
@@ -1894,7 +1884,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     };
   } catch (error) {
     for (const dispose of disposers) dispose();
-    await cloneCode60.close().catch(() => {});
     await heartbeat.stop().catch(() => {});
     await debuggerService.stop().catch(() => {});
     missionControl.stop();

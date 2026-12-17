@@ -35,7 +35,7 @@ test("browser: Carbon tables preserve selection, query scope, settings and upstr
     const page = app.page;
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const table = page.getByRole("table", { name: "Configurations", exact: true });
+    const table = page.getByRole("table", { name: "Sessions", exact: true });
     await expect(page.locator(".cds--toolbar-content")).toHaveCSS("display", "flex");
     await expect(table.locator("tbody tr")).toHaveCount(50);
     await expect(table.locator("tbody tr").first()).toContainText("Job 60");
@@ -48,7 +48,7 @@ test("browser: Carbon tables preserve selection, query scope, settings and upstr
     await page.getByRole("button", { name: "Next page", exact: true }).click();
     await expect(table.locator("tbody tr")).toHaveCount(11);
     await expect(table.getByRole("radio", { name: "Select Job 59", exact: true })).toBeChecked();
-    const search = page.getByRole("searchbox", { name: "Search Configurations", exact: true });
+    const search = page.getByRole("searchbox", { name: "Search Sessions", exact: true });
     await search.fill("Job 59");
     await expect(table.locator("tbody tr")).toHaveCount(1);
     await expect(table.getByRole("radio")).toBeChecked();
@@ -59,7 +59,7 @@ test("browser: Carbon tables preserve selection, query scope, settings and upstr
     await expect(table.locator("tbody tr")).toHaveCount(50);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByRole("dialog", {
-      name: "Configurations table settings",
+      name: "Sessions table settings",
       exact: true,
     });
     await expect(settings).toBeVisible();
@@ -73,7 +73,7 @@ test("browser: Carbon tables preserve selection, query scope, settings and upstr
     await expect(table).toHaveClass(/cds--data-table--lg/);
     expect(
       await page.evaluate(() =>
-        JSON.parse(localStorage.getItem("code60.tableView.v1:configurations") ?? "null"),
+        JSON.parse(localStorage.getItem("code60.tableView.v1:sessions") ?? "null"),
       ),
     ).toMatchObject({
       density: "low",

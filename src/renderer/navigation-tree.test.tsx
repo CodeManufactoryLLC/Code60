@@ -55,7 +55,6 @@ describe("navigation tree", () => {
   });
   it("resolves only immediate children in alphabetical order with real destinations", () => {
     expect(staticChildren("tables", null).map(({ id }) => id)).toEqual([
-      "configurations",
       "events",
       "logs",
       "memories",

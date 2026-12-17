@@ -51,6 +51,8 @@ export {
   specContextItemSchema,
   specContextItemSize,
   specContextProblems,
+  specFileMarkdown,
+  specFilePath,
   specOpenQuestions,
   specPlanRunProblems,
   specPlanWorkflow,

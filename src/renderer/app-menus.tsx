@@ -32,24 +32,10 @@ export function AppMenus({
   sessionCommands,
 }: MenusProps) {
   const snapshot = state?.snapshot;
-  const {
-    scope,
-    menu,
-    configurationMenu,
-    worktreeMenu,
-    pollMenu,
-    setConfigurationEditor,
-    setConfigurationMenu,
-    setWorktreeMenu,
-    setPollMenu,
-    setMenu,
-  } = project;
+  const { scope, menu, worktreeMenu, pollMenu, setWorktreeMenu, setPollMenu, setMenu } = project;
   const workspace = scope.workspace;
   // Sessions lists every project's runs, so its menu finds the run in any of them.
   const menuRun = findSessionRun(state, menu?.id);
-  const menuConfiguration = snapshot?.configurations.find(
-    (entry) => entry.id === configurationMenu?.id,
-  );
   // Worktrees lists every loaded project's worktrees, so its menu finds one in any of them.
   const menuWorktree =
     worktreeMenu?.workspace === (scope.database ?? "")
@@ -61,37 +47,6 @@ export function AppMenus({
   return (
     <>
       {/* Menus render outside page panels, which clip their contents. */}
-      {configurationMenu && menuConfiguration && (
-        <ActionsMenu
-          bounds={configurationMenu.bounds}
-          label={`Actions for ${menuConfiguration.name}`}
-          groups={[
-            [
-              {
-                label: "Edit",
-                icon: "document",
-                disabled: busy,
-                reason: "Busy",
-                run: () => {
-                  setError("");
-                  setConfigurationEditor(menuConfiguration);
-                },
-              },
-            ],
-            [
-              {
-                label: "Delete",
-                icon: "trash-can",
-                disabled: busy,
-                reason: "Busy",
-                danger: true,
-                run: () => void attempt(() => api.deleteConfiguration(menuConfiguration.id)),
-              },
-            ],
-          ]}
-          onClose={() => setConfigurationMenu(undefined)}
-        />
-      )}
       {worktreeMenu && menuWorktree && (
         <ActionsMenu
           bounds={worktreeMenu.bounds}

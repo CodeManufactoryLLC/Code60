@@ -31,7 +31,6 @@ function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     revision: 1,
     database: "/tmp/db.sqlite",
     databaseError: null,
-    configurations: [],
     commands: [],
     agents: [],
     defaultAgent: "codex",

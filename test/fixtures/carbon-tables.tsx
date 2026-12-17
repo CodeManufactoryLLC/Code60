@@ -73,7 +73,7 @@ function Fixture() {
         <DataTable
           rows={rows}
           columns={[...columns]}
-          tableId="configurations"
+          tableId="sessions"
           workspace={workspace}
           initialSort="count"
           initialDescending

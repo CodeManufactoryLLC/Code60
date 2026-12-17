@@ -7,8 +7,6 @@ it("keeps delayed database actions on their captured epoch rather than a replace
     "connectDatabase",
     "openProject",
     "removeProject",
-    "saveConfiguration",
-    "deleteConfiguration",
     "saveCommand",
     "deleteCommand",
     "savePromptTemplate",

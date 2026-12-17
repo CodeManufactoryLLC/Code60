@@ -45,6 +45,14 @@ describe("page redirects", () => {
     expect(resolvePage("files")).toBe("chat");
   });
 
+  it("opens Settings for the removed Clone Code60 page", () => {
+    expect(resolvePage("clone-code60")).toBe("settings");
+  });
+
+  it("opens the Data Viewer for the removed saved run configurations table", () => {
+    expect(resolvePage("configurations")).toBe("tables");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);
@@ -139,7 +147,6 @@ describe("page redirects", () => {
       "heartbeat",
       "system-manager",
       "usage",
-      "clone-code60",
       "episodic-memory",
       "rag",
       "container-preview",

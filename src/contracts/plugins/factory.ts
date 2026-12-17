@@ -130,6 +130,9 @@ export const FACTORY_PULL_READS_PER_STEP = 5;
 export const FACTORY_PULL_IDLE_MINUTES = 5;
 
 /** What a person lets the Factory do. Only the Factory page saves these (SEC-2.3.1). */
+/** Where a project keeps its specs: in Code60's database only, or also in its repository. */
+export const FACTORY_SPEC_STORAGE = ["database", "repository"] as const;
+
 export const factorySettingsSchema = z.strictObject({
   /** The local branch each build starts from. */
   baseBranch: z.string().trim().min(1).max(FACTORY_LIMITS.branch),
@@ -165,6 +168,12 @@ export const factorySettingsSchema = z.strictObject({
    * the reviewer approved.
    */
   holdProtectedPaths: z.boolean().default(false),
+  /**
+   * Where the project keeps its specs. `database`: in Code60 only. `repository`: also as a file in
+   * each pull request, which the Factory writes from the spec revision it built just before each
+   * push (SEC-2.3.11). Database unless a person chooses the repository.
+   */
+  specStorage: z.enum(FACTORY_SPEC_STORAGE).default("database"),
   /** The provider every build runs with unless its spec names one; absent for Code60's default. */
   provider: factoryProviderSchema.optional(),
 });
@@ -184,6 +193,7 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   requireChecks: true,
   protectedPaths: "",
   holdProtectedPaths: false,
+  specStorage: "database",
 };
 
 /** Paths the Factory never merges a change to on its own; no setting removes them (SEC-4.5.13). */
@@ -326,6 +336,15 @@ export const factoryItemSchema = z.strictObject({
   building: z.boolean().optional(),
   /** The commit of the build that was pushed to `origin`. */
   commit: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
+  /**
+   * The pushed commit when the Factory wrote the spec's file itself just before pushing it
+   * (SEC-2.3.11), so the reviewer may leave that one file out of what it reads. Absent when the
+   * pushed commit holds no file of Code60's own.
+   */
+  specFileCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
     .optional(),

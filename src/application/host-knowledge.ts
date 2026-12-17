@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { Command, PromptTemplates, RunConfiguration } from "../bridge/index.js";
+import type { Command, PromptTemplates } from "../bridge/index.js";
 import {
   availableCommands,
   DEFAULT_PROMPT_TEMPLATES,
@@ -35,7 +35,6 @@ export interface HostKnowledgePorts {
   chatOwner(id: string): ProjectOwner | undefined;
   database(): ProjectDatabase | undefined;
   commands(): Command[];
-  configurations(): RunConfiguration[];
   config(): Config | undefined;
   savedPrompts(): Partial<PromptTemplates>;
   revision(): number;
@@ -237,14 +236,6 @@ export class HostKnowledge {
             prompt: command.prompt,
             usableInCallerComposer: caller.kind === "project",
           },
-        });
-      for (const configuration of this.ports.configurations())
-        customizations.push({
-          id: `configuration:${configuration.id}`,
-          kind: "configuration",
-          title: configuration.name,
-          source: "database",
-          value: { name: configuration.name, settings: configuration.settings },
         });
     }
     for (const prompt of promptStates(

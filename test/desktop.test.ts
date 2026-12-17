@@ -39,7 +39,6 @@ import {
   type PollSettingsPatch,
   type ProjectRequestIdentity,
   type PromptTemplates,
-  type RunConfiguration,
   recentProjects,
 } from "../src/bridge/index.js";
 import {
@@ -243,7 +242,6 @@ const databases = new Map<
     entries: Map<string, string>;
     /** Stored project IDs, minted on first read like schema 8 does on insert. */
     ids: Map<string, string>;
-    configurations: RunConfiguration[];
     prompts: Partial<PromptTemplates>;
     commands: Command[];
     store: PluginStore;
@@ -274,7 +272,6 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
     data = {
       entries: new Map(),
       ids: new Map(),
-      configurations: [],
       prompts: {},
       commands: [],
       store: memoryPluginStore(),
@@ -311,7 +308,6 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
       shared.entries.clear();
       shared.ids.clear();
     },
-    configurations: () => structuredClone(shared.configurations),
     commands: () => structuredClone(shared.commands).sort((a, b) => a.name.localeCompare(b.name)),
     command: (name) =>
       structuredClone(
@@ -335,30 +331,6 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
       shared.commands = shared.commands.filter((item) => item.id !== id);
     },
     pluginStore: () => shared.store,
-    saveConfiguration: (entry) => {
-      if (shared.failWrites) throw new Error("disk is full");
-      if (
-        shared.configurations.some(
-          (item) => item.id !== entry.id && item.name.toLowerCase() === entry.name.toLowerCase(),
-        )
-      )
-        throw new Error("A run configuration with that name already exists");
-      shared.configurations = [
-        ...shared.configurations.filter((item) => item.id !== entry.id),
-        structuredClone(entry),
-      ];
-    },
-    deleteConfiguration: (id) => {
-      shared.configurations = shared.configurations.filter((item) => item.id !== id);
-    },
-    useConfiguration: (id, at) => {
-      if (shared.failWrites) throw new Error("disk is full");
-      const entry = shared.configurations.find((item) => item.id === id);
-      if (entry) {
-        entry.uses++;
-        entry.lastUsed = at;
-      }
-    },
     promptTemplates: () => ({ templates: { ...shared.prompts }, skipped: [] }),
     savePromptTemplate: (id, template) => {
       if (shared.failWrites) throw new Error("disk is full");
@@ -2304,16 +2276,11 @@ describe("retained project runtimes", {
     const command = { name: "epoch-check", title: "First", prompt: "Original" };
     const template = { id: "handoff.first-turn" as const, template: "Edit {{message}}" };
     await controller.library.saveCommand(command, epoch);
-    await controller.library.saveConfiguration({ name: "First", settings: request }, epoch);
     await controller.library.savePromptTemplate(template, epoch);
     const commandId = controller.snapshot().commands[0]?.id as string;
-    const configurationId = controller.snapshot().configurations[0]?.id as string;
     const operations = (databaseEpoch?: number) => [
       () => controller.library.saveCommand(command, databaseEpoch),
       () => controller.library.deleteCommand({ id: commandId }, databaseEpoch),
-      () =>
-        controller.library.saveConfiguration({ name: "Stale", settings: request }, databaseEpoch),
-      () => controller.library.deleteConfiguration(configurationId, databaseEpoch),
       () => controller.library.savePromptTemplate(template, databaseEpoch),
       () => controller.library.resetPromptTemplate(template.id, databaseEpoch),
     ];
@@ -2331,23 +2298,16 @@ describe("retained project runtimes", {
       await expect(operation()).rejects.toThrow("database instance changed");
     expect(savedDatabase(firstPath)).toEqual(first);
     expect(controller.snapshot().commands).toEqual([]);
-    expect(controller.snapshot().configurations).toEqual([]);
     expect(databases.get(secondPath)?.prompts).toEqual({});
     const current = controller.snapshot().databaseEpoch as number;
     await controller.library.saveCommand({ ...command, name: "current" }, current);
-    await controller.library.saveConfiguration({ name: "Current", settings: request }, current);
     await controller.library.savePromptTemplate(template, current);
     await controller.library.deleteCommand(
       { id: controller.snapshot().commands[0]?.id as string },
       current,
     );
-    await controller.library.deleteConfiguration(
-      controller.snapshot().configurations[0]?.id as string,
-      current,
-    );
     await controller.library.resetPromptTemplate(template.id, current);
     expect(controller.snapshot().commands).toEqual([]);
-    expect(controller.snapshot().configurations).toEqual([]);
     expect(databases.get(secondPath)?.prompts).toEqual({});
     expect(shownChat().run?.id).toBe(relayId);
     expect(agents.sessions[0]?.prompts).toEqual([]);
@@ -3750,138 +3710,20 @@ describe("desktop orchestration", () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it("manages configurations across projects but not databases, without storing prompts", async () => {
-    await controller.library.saveConfiguration(
-      {
-        name: " Team ",
-        settings: { ...request, agents: ["claude", "codex"] },
-      },
-      currentEpoch(),
-    );
-    const entry = controller.snapshot().configurations[0] as RunConfiguration;
-    expect(entry).toMatchObject({
-      name: "Team",
-      uses: 0,
-      lastUsed: null,
-      settings: { parallel: "4", turnTimeout: "30m" },
-    });
-    await openProject(directory);
-    const ids = await controller.runs.start({
-      ...shown(),
-      ...entry.settings,
-      configurationId: entry.id,
-      prompt: "private task",
-      parallel: "1",
-    });
-    expect(ids).toHaveLength(2);
-    expect(controller.snapshot().configurations[0]).toMatchObject({
-      uses: 1,
-      lastUsed: expect.any(String),
-    });
-    await controller.library.saveConfiguration(
-      {
-        name: "New settings",
-        launchId: ids[0] as string,
-      },
-      currentEpoch(),
-    );
-    expect(controller.snapshot().configurations[1]).toMatchObject({
-      uses: 1,
-      settings: { parallel: "1" },
-    });
-    expect(JSON.stringify(controller.snapshot().configurations)).not.toContain("private task");
-    expect(agents.sessions.length).toBeLessThanOrEqual(1);
-    await expect(
-      controller.library.saveConfiguration(
-        { name: "Again", launchId: ids[0] as string },
-        currentEpoch(),
-      ),
-    ).rejects.toThrow(/already saved/);
-    await expect(
-      controller.library.saveConfiguration({ name: "TEAM", settings: request }, currentEpoch()),
-    ).rejects.toThrow(/already exists/);
-    await controller.library.saveConfiguration(
-      {
-        id: entry.id,
-        name: "Renamed",
-        settings: request,
-      },
-      currentEpoch(),
-    );
-    expect(controller.snapshot().configurations[1]?.uses).toBe(1);
-    await controller.stopAll();
-    const other = join(directory, "other-config-project");
-    await fs.mkdir(other);
-    await openProject(other);
-    expect(controller.snapshot().configurations).toHaveLength(2);
-    confirm.mockResolvedValueOnce(false);
-    expect(await controller.library.deleteConfiguration(entry.id, currentEpoch())).toBe(false);
-    expect(await controller.library.deleteConfiguration(entry.id, currentEpoch())).toBe(true);
-    expect(controller.snapshot().configurations).toHaveLength(1);
-    await controller.connect(join(directory, "second.sqlite"), true);
-    expect(controller.snapshot().configurations).toEqual([]);
-    await expect(
-      controller.runs.start({ ...request, ...shown(), configurationId: entry.id }),
-    ).rejects.toThrow();
-  });
-
-  it("does not count Git-blocked launches and keeps saved configurations usable after setup", async () => {
-    const first = await start();
-    await controller.library.saveConfiguration({ name: "Saved", launchId: first }, currentEpoch());
-    const entry = controller.snapshot().configurations[0] as RunConfiguration;
-    await controller.runs.action({ type: "finish", id: first });
-    await vi.waitFor(() => expect(controller.active).toBe(false));
+  it("does not start a Git-blocked launch and starts it once Git is set up", async () => {
     const ready = git.repoInfo;
     git.repoInfo = async () => {
       throw new Error("no repo");
     };
     await openProject(directory);
-    await expect(
-      controller.runs.start({ ...shown(), ...entry.settings, configurationId: entry.id }),
-    ).rejects.toThrow("Set up Git");
-    expect(controller.snapshot().configurations[0]?.uses).toBe(1);
+    await expect(controller.runs.start({ ...shown(), ...request })).rejects.toThrow("Set up Git");
     expect(confirm).not.toHaveBeenCalled();
+    expect(shownRuns()).toEqual([]);
     git.repoInfo = ready;
-    await controller.runs.start({ ...shown(), ...entry.settings, configurationId: entry.id });
-    expect(controller.snapshot().configurations[0]?.uses).toBe(2);
+    const [id] = await controller.runs.start({ ...shown(), ...request });
+    expect(id).toBeTruthy();
   });
 
-  it("keeps accepted launches running when usage or saving fails and permits save retry", async () => {
-    await controller.library.saveConfiguration({ name: "Team", settings: request }, currentEpoch());
-    const entry = controller.snapshot().configurations[0] as RunConfiguration;
-    await openProject(directory);
-    const data = databases.get(join(directory, "first.sqlite"));
-    if (data) data.failWrites = true;
-    const [id] = await controller.runs.start({ ...request, ...shown(), configurationId: entry.id });
-    expect(id).toBeTruthy();
-    expect(controller.snapshot().warnings.join(" ")).toContain("Agents started");
-    await expect(
-      controller.library.saveConfiguration(
-        { name: "Saved", launchId: id as string },
-        currentEpoch(),
-      ),
-    ).rejects.toThrow(/disk is full/);
-    if (data) data.failWrites = false;
-    await controller.library.saveConfiguration(
-      { name: "Saved", launchId: id as string },
-      currentEpoch(),
-    );
-    expect(controller.snapshot().configurations).toHaveLength(2);
-    await vi.waitFor(() => expect(agents.sessions).toHaveLength(1));
-    await expect(
-      controller.library.saveConfiguration(
-        {
-          name: "Bad",
-          settings: { ...request, agents: ["missing"] },
-        },
-        currentEpoch(),
-      ),
-    ).rejects.toThrow(/not enabled/);
-    await expect(
-      controller.runs.start({ ...request, ...shown(), configurationId: "unknown" }),
-    ).rejects.toThrow(/Unknown run configuration/);
-    expect(shownRuns()).toHaveLength(1);
-  });
   it("starts without a prompt, streams follow-ups, finishes, and loads recorded history", async () => {
     const id = await start();
     agents.script = (_text, session) => {
@@ -5368,10 +5210,6 @@ describe("app-wide orchestration chat", {
     );
     expect((await call("code60_read_sessions")).body.result.rows).toEqual([]);
     await openProject(directory);
-    await controller.library.saveConfiguration(
-      { name: "Team Alpha", settings: request },
-      currentEpoch(),
-    );
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
     await controller.polling.poll(["worktrees"], shown());
     const [runId] = await controller.runs.start({
@@ -5409,10 +5247,8 @@ describe("app-wide orchestration chat", {
     expect(statusEvents.body.result.rows).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: "status", status: "running" })]),
     );
-    const configurations = await call("code60_search_configurations", { query: "alpha" });
-    expect(configurations.body.result.rows).toEqual([
-      expect.objectContaining({ name: "Team Alpha", agents: 1, uses: 0 }),
-    ]);
+    // Saved run configurations were removed, and their table tools with them.
+    expect((await call("code60_read_configurations")).status).toBe(400);
     const worktrees = await call("code60_read_worktrees");
     expect(worktrees.body.result.rows).toEqual([
       expect.objectContaining({ path: directory, branch: "main", sizeBytes: 42 }),
@@ -5443,7 +5279,6 @@ describe("app-wide orchestration chat", {
     expect((await call("code60_read_sessions")).body.result.rows).not.toEqual([]);
     expect((await call("code60_read_messages")).body.result.rows).not.toEqual([]);
     expect((await call("code60_read_events")).body.result.rows).not.toEqual([]);
-    expect((await call("code60_read_configurations")).body.result.total).toBe(1);
     expect((await call("code60_read_worktrees")).status).toBe(200);
 
     await setProvider(null);

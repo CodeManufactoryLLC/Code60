@@ -46,7 +46,6 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
-import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
@@ -74,7 +73,6 @@ import {
   parseBoolean,
   parseCodebaseRepoKeyRequest,
   parseCodebaseUiSearchRequest,
-  parseConfigurationId,
   parseDatabaseMode,
   parseDeleteCommand,
   parseDeliveredText,
@@ -91,7 +89,6 @@ import {
   parseProjectPath,
   parsePromptTemplateId,
   parseSaveCommand,
-  parseSaveConfiguration,
   parseSavePromptTemplate,
   parseSearchSummary,
   parseSearchSummaryRequestId,
@@ -355,10 +352,8 @@ export const OPERATIONS = {
   "search-summary-cancel": op((value) => parseSearchSummaryRequestId(value)).returns<void>(),
   "delivered-text": op((value) => parseDeliveredText(value)).returns<string | null>(),
 
-  // Runs, configurations, prompts and commands
+  // Runs, prompts and commands
   start: op((value) => parseStart(value)).returns<string[]>(),
-  "configuration-save": op(withEpoch((value) => parseSaveConfiguration(value))).returns<void>(),
-  "configuration-delete": op(withEpoch((value) => parseConfigurationId(value))).returns<boolean>(),
   "prompt-save": op(withEpoch((value) => parseSavePromptTemplate(value))).returns<void>(),
   "prompt-reset": op(withEpoch((value) => parsePromptTemplateId(value))).returns<boolean>(),
   "command-save": op(withEpoch((value) => parseSaveCommand(value)))
@@ -403,7 +398,6 @@ export const OPERATIONS = {
   "web-link": op(parseWebLink).returns<boolean>(),
 
   // Server-owned operations (implemented by the gateway server, not ApplicationHost)
-  "clone-code60": op(parseCloneCode60Request).returns<Bridge.CloneCode60Status>(),
   "backend-stop": op(ignore).returns<boolean>(),
   "web-server-status": op(unchecked).returns<Bridge.WebServerStatus>().accepts<undefined>(),
   "web-server-enabled": op(unchecked)
@@ -430,7 +424,6 @@ export type OperationResult<K extends OperationName> = Types<K>["result"];
 
 /** Operations implemented by the gateway server itself rather than application services. */
 export const SERVER_OPERATIONS = [
-  "clone-code60",
   "backend-stop",
   "web-server-status",
   "web-server-enabled",

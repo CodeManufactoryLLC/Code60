@@ -27,7 +27,7 @@ export type KnowledgeCaller =
     };
 export interface Customization {
   id: string;
-  kind: "command" | "prompt" | "configuration" | "setting";
+  kind: "command" | "prompt" | "setting";
   title: string;
   source: string;
   value: unknown;

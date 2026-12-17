@@ -583,7 +583,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Appearance",
       "Auto-Approve",
       "Auto-Refresh",
-      "Clone Code60",
       "Commands",
       "Container Preview",
       "Decision Model",
