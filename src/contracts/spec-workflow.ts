@@ -5,6 +5,7 @@ import {
   specRequirementState,
   specStepsApproved,
 } from "./plugins/specs.js";
+import { renderAuthored } from "./prompts.js";
 import { workflowStageProblems } from "./workflow-stages.js";
 import type { WorkflowDraft } from "./workflows.js";
 
@@ -62,6 +63,10 @@ function withContext(own: string, context: string): string {
   return `${own}${separator}${shorten(context, room)}`;
 }
 
+/** The spec's design as a task carries it: named as an agent's writing, which it is. */
+const authoredDesign = (parts: readonly string[]): string =>
+  parts.length ? renderAuthored("an agent, in this spec's Design step", parts.join("\n\n")) : "";
+
 function placedTasks(spec: Spec): WorkflowTask[] {
   const context = contextBlock(spec.context);
   const requirements = new Map(spec.requirements.map((item) => [item.id, item]));
@@ -80,9 +85,14 @@ function placedTasks(spec: Spec): WorkflowTask[] {
       covered.length
         ? `Requirements this task covers:\n${covered.map((item) => `- ${item.id} (${item.title}): ${item.text.trim()}`).join("\n")}`
         : "",
-      summary ? `Design summary:\n${shorten(summary, DESIGN_PART_LIMIT)}` : "",
-      ...design.map(
-        (section) => `Design: ${section.title}\n${shorten(section.body.trim(), DESIGN_PART_LIMIT)}`,
+      authoredDesign(
+        [
+          summary ? `Design summary:\n${shorten(summary, DESIGN_PART_LIMIT)}` : "",
+          ...design.map(
+            (section) =>
+              `Design: ${section.title}\n${shorten(section.body.trim(), DESIGN_PART_LIMIT)}`,
+          ),
+        ].filter(Boolean),
       ),
     ]
       .filter(Boolean)

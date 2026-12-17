@@ -82,7 +82,7 @@ describe("spec assistant prompts", () => {
     const rules = renderSpecAssistant(specId);
     expect(rules).toContain("No step needs approval before you write the next one");
     expect(rules).toContain(
-      "Only the person approves the spec, once, with Approve spec on the Specs page after all four steps are written. Approval in chat does not count, and no tool approves a spec.",
+      "You never approve the spec. The person approves it, once, with Approve spec on the Specs page after all four steps are written; Relay, or a Factory gate the person handed to the system, may approve it in the person's place. Approval in chat does not count, and you have no tool that approves a spec.",
     );
     expect(rules).not.toContain("do not write");
   });

@@ -46,7 +46,6 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
-  TaskLoop,
   WorkflowProviderError,
   type Workspace,
 } from "../core/index.js";
@@ -60,7 +59,7 @@ import {
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
-import { ApplicationAgents } from "./application-agents.js";
+import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
 import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
@@ -87,6 +86,7 @@ import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
+import { keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
@@ -270,7 +270,7 @@ export class ApplicationHost {
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
-    brief: async (...a: [string, (() => boolean)?]) => !this.closing && this.relay.briefRelay(...a),
+    brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -431,10 +431,10 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId) =>
+      sendAutomatic: (session, text, taskId, kind) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendTask(session, text, "automatic", taskId ?? null);
+          return this.chats.sendAutomatic(session, text, taskId, kind);
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -637,7 +637,7 @@ export class ApplicationHost {
       agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
       globalRules: () => this.providers.globalRules.text(),
     };
-    this.deps = deps;
+    this.deps = keepingHelperTurns(deps, dependencies.fs, this.env);
     this.modelDefaults = new ModelDefaults(storage.preferences, () => this.changed(null));
     const modelRoot =
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url));
@@ -1039,8 +1039,8 @@ export class ApplicationHost {
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
-      startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
-      continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
+      startBatch: (...a) => this.runs.startBatch(...a),
+      continueRun: (...a) => this.runs.continueRun(...a),
       saveChat: (session) => this.chats.saveChat(session),
       persistChatSoon: (session) => this.chats.persistChatSoon(session),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),

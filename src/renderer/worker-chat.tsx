@@ -294,6 +294,7 @@ export function WorkerChat({
             )
           }
           openLink={api.openWebLink}
+          readDelivered={api.deliveredText}
           onCopied={onCopied}
           target={
             target?.eventIndex === undefined || loading

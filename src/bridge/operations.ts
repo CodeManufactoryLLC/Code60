@@ -77,6 +77,7 @@ import {
   parseConfigurationId,
   parseDatabaseMode,
   parseDeleteCommand,
+  parseDeliveredText,
   parseDiffIdentity,
   parseDiffRequest,
   parseFileContext,
@@ -352,6 +353,7 @@ export const OPERATIONS = {
     .accepts<ProjectSearchOpenRequest>(),
   "search-summary": op((value) => parseSearchSummary(value)).returns<Bridge.SearchSummaryResult>(),
   "search-summary-cancel": op((value) => parseSearchSummaryRequestId(value)).returns<void>(),
+  "delivered-text": op((value) => parseDeliveredText(value)).returns<string | null>(),
 
   // Runs, configurations, prompts and commands
   start: op((value) => parseStart(value)).returns<string[]>(),

@@ -78,7 +78,14 @@ import {
   type ServerOperationName,
   webServerEnabledSchema,
 } from "../bridge/index.js";
-import { CODE60_VERSION, type CoreDeps, defaultDeps, stateHome } from "../core/index.js";
+import {
+  CODE60_VERSION,
+  type CoreDeps,
+  createHelperLedger,
+  defaultDeps,
+  recordHelperTurns,
+  stateHome,
+} from "../core/index.js";
 import {
   type BackendConnection,
   type CredentialStorePort,
@@ -472,6 +479,11 @@ export async function startGateway(options: GatewayOptions = {}) {
   const globalRules = () => application.providers.globalRules.text();
   const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
   const workflowAgents = providerAgents(workflowBaseDeps.agents, env, openRouterKeys);
+  // The Factory reviewer's turns are kept with the other helpers'.
+  recordHelperTurns(
+    workflowAgents,
+    createHelperLedger(workflowBaseDeps.fs, code60Paths(env).helperTurns),
+  );
   const workflows = new DesktopWorkflows(
     env,
     {
@@ -523,7 +535,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   // The line's system gates have Relay write a spec's next step in its system lane: only while
   // Relay is idle, never queued behind a person's work, and shown as automatic, not as theirs.
   application.plugins.attachSpecWriter(({ text, current }) =>
-    application.escalation.brief(text, current),
+    application.escalation.brief(text, current, "line"),
   );
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;

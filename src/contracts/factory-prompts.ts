@@ -6,6 +6,8 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { renderAuthored } from "./prompts.js";
+
 /**
  * Characters of a diff one review reads. A longer diff is not reviewed at all (SEC-2.3.6).
  * At three characters a token, the diff, the prompt around it and the longest reply the reviewer
@@ -62,9 +64,13 @@ export function renderFactoryReview(input: FactoryReviewInput): string {
   );
 }
 
+/** How a repair task names the author of the findings it carries. */
+const FACTORY_REVIEWER_NAME = "the Factory's reviewer, an agent";
+
 /** The instructions of the one task a review's findings become (workflow.factory-repair). */
 export const FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE =
-  "Fix the problems a review found in the changes on this branch. Change only what the fixes need, and keep everything the spec asks for.\n\nWhat the review found:\n{{findings}}";
+  "Fix the problems a review found in the changes on this branch. Change only what the fixes need, and keep everything the spec asks for.\n\nWhat the review found:\n" +
+  renderAuthored(FACTORY_REVIEWER_NAME, "{{findings}}");
 
 /** What the verifier of that task checks. */
 export const FACTORY_REPAIR_VERIFY =

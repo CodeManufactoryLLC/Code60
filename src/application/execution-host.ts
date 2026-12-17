@@ -11,7 +11,7 @@ import type {
   SessionSelection,
   Workspace,
 } from "../core/index.js";
-import { ACTIVE_STATUSES, prepareRuns } from "../core/index.js";
+import { ACTIVE_STATUSES, type Actor, type MessageTrace, prepareRuns } from "../core/index.js";
 import { ExecutionBaselines } from "./execution-baselines.js";
 
 type WorkspaceMode = "direct" | "worktree";
@@ -112,6 +112,10 @@ export class ExecutionHost {
       changed(targetId?: string): void;
       warning(message: string): void;
       initialSettings?(provider: string): readonly SessionSelection[];
+      /** The orchestrating agent whose prompts these workers receive. */
+      sender?(): { from: Actor; onBehalfOf?: Actor };
+      /** The conversation the workers' turns belong to. */
+      trace?(): Partial<MessageTrace>;
       checkout?(worker: ExecutionWorker): Promise<void>;
       checkpoint?(
         owner: ExecutionOwner,
@@ -338,6 +342,8 @@ export class ExecutionHost {
         prompt: request.prompt,
         orchestrationAutoApproval: this.hooks.orchestrationAutoApproval ?? (() => true),
         owner: "relay",
+        ...(this.hooks.sender ? { promptSender: this.hooks.sender() } : {}),
+        ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),
         ...(base === undefined ? {} : { base }),
         ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),

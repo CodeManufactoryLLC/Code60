@@ -36,6 +36,7 @@ export {
   FACTORY_TOKEN_SPECS_LIMIT,
   FACTORY_TOOL_LIMITS,
   FACTORY_UNTRUSTED_NOTICE,
+  FACTORY_WORKFLOW_HISTORY,
   type Factory,
   type FactoryChangeResult,
   type FactoryCheckRun,

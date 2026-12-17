@@ -949,6 +949,8 @@ describe("Factory tick", () => {
       expect(await statusOf(task.id)).toBe("factory-queued");
     }
     expect((await item(task.id))?.attempts).toBe(2);
+    // Both builds stay findable from the item, the earlier one first.
+    expect((await item(task.id))?.workflowIds).toEqual(started.map((build) => build.workflowId));
     await tick();
     expect(started).toHaveLength(2);
     expect(await statusOf(task.id)).toBe("factory-attention");
@@ -3404,6 +3406,9 @@ describe("Relay's Factory tools (SEC-2.3.9)", () => {
       untrusted: true,
       spec: { specId: task.specId, revision, stage: "Ready" },
     });
+    // The record says Relay approved it, so it never reads as the person's approval.
+    const saved = await plugins.invoke("specs", "get", { ...identity, id: task.specId });
+    expect(saved.steps.plan.approvedBy).toEqual({ kind: "agent", role: "relay" });
 
     // Queueing names the revision Relay read, and records that Relay did it.
     await expect(
@@ -3887,6 +3892,9 @@ describe("The line's gates (SEC-2.3.10)", () => {
     await gates(context, { ready: { control: "system" } });
     await context.tick();
     expect(await context.statusOf(task.id)).toBe("ready");
+    // The line's gate approved it, and the spec says so.
+    const saved = await context.plugins.invoke("specs", "get", { ...identity, id: task.specId });
+    expect(saved.steps.intent.approvedBy).toEqual({ kind: "system", role: "line" });
   });
 
   /** Relay's system lane as the gateway attaches it: `taken` says whether Relay took each request. */

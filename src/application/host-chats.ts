@@ -19,14 +19,17 @@ import {
   renderAssistantRules,
   type SavedChat,
 } from "../bridge/index.js";
-import type { ModeChange } from "../core/index.js";
+import type { ModeChange, PromptSender } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
   type AgentMcpServer,
+  agentActor,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  type DescribedText,
   type Orchestrator,
+  personActionSender,
   prepareOrchestrationChat,
   type RunEvent,
   type RunView,
@@ -49,13 +52,14 @@ import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
+import { automaticSender, deliveredTextOf, describedChatContext } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostRag } from "./host-rag.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
-import { createMcpGateway } from "./mcp-gateway.js";
+import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
@@ -193,9 +197,11 @@ export class HostChats {
   }
 
   /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
-  private chatPromptContext(session: ChatSession): string {
+  private chatPromptContext(session: ChatSession): DescribedText {
     const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
-    return `${contract}${renderAssistantRules(session)}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`;
+    const rules = renderAssistantRules(session);
+    const awareness = this.ports.knowledgeModel.knowledgeContext(session);
+    return describedChatContext(contract, rules, awareness);
   }
 
   async saveChat(
@@ -299,10 +305,21 @@ export class HostChats {
     session.historyLoaded = true;
   }
 
+  /** The text one prompt delivered, by the hash its envelope names. */
+  deliveredText(sha256: string): Promise<string | null> {
+    return deliveredTextOf(this.ports.deps.fs, sha256);
+  }
+
+  /** Sends a timer wake or the workers' updates to the chat, recorded as Code60's, not typed. */
+  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: "updates" | "wakes") {
+    const template = this.ports.activePrompts()["worker.updates.project"];
+    return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
+  }
+
   async sendTask(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     taskId: string | null | undefined = session.taskId,
   ): Promise<{ dispatched: Promise<boolean> }> {
     const task = session.tasks.find((task) => task.id === taskId);
@@ -367,17 +384,19 @@ export class HostChats {
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
     if (!session.mcpGateway) {
       const owner = this.ports.projects.current;
-      session.mcpGateway = await createMcpGateway((name, args, signal) =>
-        this.ports.projects.run(owner, async () => {
-          this.ports.projects.assertCurrent(owner);
-          if (this.ports.closing()) throw new Error("Code60 is shutting down");
-          if (session.revoked) throw new Error("This orchestration chat is no longer current");
-          const result = isMemoryTool(name)
-            ? await this.callMemoryTool(name, args, session)
-            : await this.ports.chatTools.callChatTool(name, args, session, signal);
-          this.ports.projects.assertCurrent(owner);
-          return result;
-        }),
+      session.mcpGateway = await createMcpGateway(
+        (name, args, signal) =>
+          this.ports.projects.run(owner, async () => {
+            this.ports.projects.assertCurrent(owner);
+            if (this.ports.closing()) throw new Error("Code60 is shutting down");
+            if (session.revoked) throw new Error("This orchestration chat is no longer current");
+            const result = isMemoryTool(name)
+              ? await this.callMemoryTool(name, args, session)
+              : await this.ports.chatTools.callChatTool(name, args, session, signal);
+            this.ports.projects.assertCurrent(owner);
+            return result;
+          }),
+        (call) => recordGatewayCall(session.chat, call),
       );
     }
     return [
@@ -664,6 +683,8 @@ export class HostChats {
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -784,7 +805,7 @@ export class HostChats {
   private async continueChat(
     session: ChatSession,
     text: string,
-    origin: "automatic" | undefined,
+    origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
   ): Promise<void> {
@@ -856,6 +877,8 @@ export class HostChats {
             this.ports.projects.current.state.workspace?.dir,
           ),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -1066,6 +1089,8 @@ export class HostChats {
             this.ports.projects.current.state.workspace?.dir,
           ),
           promptContext: () => this.chatPromptContext(session),
+          identity: agentActor("chat"),
+          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
             surface: "project-chat",
             conversationId: basename(directory),
@@ -1411,9 +1436,10 @@ export class HostChats {
         if (!task || task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
           throw new Error("Open this task's project before continuing");
         const prompt = this.ports.activePrompts()["task.continue"];
+        const sender = personActionSender("task.continue", prompt);
         if (!session.restored && session.chat && run?.status === "idle")
-          await this.sendTask(session, prompt, "automatic", task.id);
-        else await this.continueChat(session, prompt, "automatic", undefined, task.id);
+          await this.sendTask(session, prompt, sender, task.id);
+        else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
         await this.messages.send(session, request);
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");

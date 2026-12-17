@@ -1153,6 +1153,64 @@ describe("WorkflowEngine", () => {
       expect(existsSync(join(stateDir, "workflows.sqlite"))).toBe(false);
     });
 
+    it("records a child turn as fully as a chat turn, with the text it was sent", async () => {
+      const prompts: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        prompts.push(prompt);
+        emit({ type: "thought", text: "Reading the task." });
+        emit({ type: "notice", severity: "warning", title: "Rate limited" });
+        emit({
+          type: "toolCall",
+          toolCallId: "t1",
+          title: "Read out.txt",
+          kind: "read",
+          status: "completed",
+          mcp: { server: "files" },
+        });
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        globalRules: () => "Be brief.",
+      });
+      const run = await engine.start(plan("recorded"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+
+      const store = createRecordStore(privateRecordFs(), join(stateDir, "runs"));
+      const [worker, verifier] = readRecord(run.runId).children as [string, string];
+      const events = readLedger(worker);
+      expect(events.map((event: { type: string }) => event.type)).toEqual(
+        expect.arrayContaining(["prompt", "thought", "notice", "toolCall", "message", "turnEnd"]),
+      );
+      expect(events.find((event: { type: string }) => event.type === "toolCall")).toMatchObject({
+        mcp: { server: "files" },
+      });
+      for (const [index, child] of [worker, verifier].entries()) {
+        const prompt = readLedger(child).find((event: { type: string }) => event.type === "prompt");
+        const role = index === 0 ? "worker" : "verifier";
+        expect(prompt.message).toMatchObject({
+          v: 1,
+          channel: "workflow",
+          from: { kind: "system" },
+          to: { kind: "agent", role, id: child },
+          trace: { traceId: run.runId, workflowId: run.runId, runId: child, taskId: "Task" },
+        });
+        expect(prompt.message.parts.map((part: { promptId?: string }) => part.promptId)).toEqual([
+          "context.global-rules",
+          `workflow.${role}`,
+          undefined,
+        ]);
+        // The parts account for every character, and the stored text is the text delivered.
+        expect(
+          prompt.message.parts.reduce(
+            (sum: number, part: { chars: number }) => sum + part.chars,
+            0,
+          ),
+        ).toBe(prompts[index]?.length);
+        expect(await store.readBlob(prompt.message.delivered.sha256)).toBe(prompts[index]);
+      }
+    });
+
     it("pauses at the end of the turn, restores the session on resume and reports what changed", async () => {
       const prompts: string[] = [];
       let release: () => void = () => {};
@@ -2963,6 +3021,12 @@ describe("WorkflowEngine", () => {
       const messages = events.filter((event) => event.kind === "message");
       expect(messages[0]?.detail).toMatchObject({ actor: chat });
       expect(messages[1]?.detail).not.toHaveProperty("actor");
+      // The task's agent is told which guidance an assistant sent; the person's is passed as typed.
+      const guided = prompts.find((prompt) => prompt.includes("Prefer the small fix."));
+      expect(guided).toContain(
+        "Sent by a chat's assistant, an agent acting for the person: Prefer the small fix.",
+      );
+      expect(guided).toMatch(/[^:] From the page\.|"From the page\./);
       expect(await detailOf(run.runId, "pause_requested")).toMatchObject({ actor: chat });
       expect(await detailOf(run.runId, "resumed")).toMatchObject({ actor: chat });
     });

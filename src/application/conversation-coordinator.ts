@@ -8,6 +8,7 @@ import {
   type SequencedEvent,
   type TaskContext,
 } from "../bridge/index.js";
+import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type Orchestrator, type RunEvent, type RunView } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -142,13 +143,15 @@ interface CoordinationDeps {
   deliver(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     deliveredText?: string,
   ): Promise<boolean>;
   sendAutomatic?(
     session: ChatSession,
     text: string,
     taskId: string | undefined,
+    /** What the text carries: worker results, or the chat's own due timers. */
+    kind: "updates" | "wakes",
   ): Promise<{ dispatched: Promise<boolean> }>;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
@@ -429,7 +432,7 @@ export class ConversationCoordinator {
   send(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     deliveredText?: string,
     taskId: string | null | undefined = session.taskId,
   ): Promise<boolean> {
@@ -657,7 +660,7 @@ export class ConversationCoordinator {
     try {
       const text = this.deps.formatUpdates(updates);
       const dispatched = this.deps.sendAutomatic
-        ? (await this.deps.sendAutomatic(session, text, taskId)).dispatched
+        ? (await this.deps.sendAutomatic(session, text, taskId, "updates")).dispatched
         : this.send(session, text, "automatic", undefined, taskId ?? null);
       // Keep the batch queued (and pause updates) when memory preparation refused dispatch.
       if (!(await dispatched)) {
@@ -688,7 +691,7 @@ export class ConversationCoordinator {
     try {
       const text = renderTimerWake(wakes);
       const dispatched = this.deps.sendAutomatic
-        ? (await this.deps.sendAutomatic(session, text, taskId)).dispatched
+        ? (await this.deps.sendAutomatic(session, text, taskId, "wakes")).dispatched
         : this.send(session, text, "automatic", undefined, taskId ?? null);
       if (!(await dispatched)) {
         this.pause(session);

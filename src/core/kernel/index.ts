@@ -8,7 +8,19 @@ export {
   type EventDelivery,
   type EventStream,
 } from "./events.js";
-export { oneShot } from "./one-shot.js";
+export {
+  authoredPart,
+  catalogPart,
+  MessageDraft,
+  measuredPart,
+  promptFingerprint,
+  textDigest,
+} from "./message.js";
+export {
+  type HelperLedger,
+  oneShot,
+  recordHelperTurns,
+} from "./one-shot.js";
 export {
   type PauseAt,
   pausedAfterRestart,

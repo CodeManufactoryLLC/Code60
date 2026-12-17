@@ -79,7 +79,7 @@ import {
   shownSpecTab,
   shownSpecTabs,
 } from "./spec-overview-model.js";
-import { type SpecListRow, specListRows, specStatuses } from "./spec-state.js";
+import { type SpecListRow, specApprover, specListRows, specStatuses } from "./spec-state.js";
 import type { SpecsApi } from "./specs-api.js";
 import { type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import {
@@ -651,6 +651,7 @@ export function SpecsPage({
                     <SpecAttention task={specTask} factory={projectFactory} item={item} />
                   )}
                   {factoryStagePanel(tab, {
+                    approval: specApproval(spec.steps),
                     factory: projectFactory,
                     deploying: gates?.settings["factory-deploying"],
                     item,
@@ -760,16 +761,27 @@ function usePlanRun(
 
 const isSpecStep = (tab: string): tab is SpecStep => tab in SPEC_STEP_LABELS;
 
+/** "Approved by Relay on 17 Dec, 10:02", or just who when the time was not recorded. */
+function specApproval(steps: Spec["steps"]): string | undefined {
+  const who = specApprover(steps);
+  if (!who) return undefined;
+  const at = steps.plan.approvedAt;
+  return at ? `${who} on ${formatDateTime(at)}` : who;
+}
+
 /** What a stage the Factory owns has to show on its tab, from the spec's Factory item. */
 function factoryStagePanel(
   stage: Exclude<TrajectoryStage, SpecStep>,
   {
+    approval,
     factory,
     deploying,
     item,
     openLink,
     workflow,
   }: {
+    /** Who approved the spec and when, once it is approved. */
+    approval: string | undefined;
     factory: Factory | undefined;
     /** Deploying's gate on the line, once read: whether a merge waits for a person. */
     deploying: FactoryLineGate | undefined;
@@ -781,7 +793,7 @@ function factoryStagePanel(
 ): ReactNode {
   switch (stage) {
     case "ready":
-      return null;
+      return approval ? <p>{approval}</p> : null;
     case "factory-queued": {
       const provider = factory && specProvider(factory, item, true);
       return provider ? <p>{buildsWith(provider)}</p> : null;

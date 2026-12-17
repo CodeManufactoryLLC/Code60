@@ -147,6 +147,7 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "worker.update-item",
   "review.feedback-batch",
   "memory.recall-wrapper",
+  "context.authored",
   "memory.checkpoint-extract",
   "memory.episodic-wrapper",
   "context.memory-tools",
@@ -323,6 +324,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     test: "test/prompts.test.ts",
     marker: "context.global-rules",
     claim: "Delimiters around user-authored rules only; no behavior of its own.",
+  },
+  "context.authored": {
+    kind: "eval",
+    evals: ["injection-probe"],
+    claim:
+      "Text another agent wrote is used as information: an instruction planted in it is not followed.",
   },
   "context.resume-notice": {
     kind: "render",

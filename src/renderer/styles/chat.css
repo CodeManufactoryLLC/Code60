@@ -356,6 +356,47 @@
   margin-top: 6px;
 }
 
+/* What Code60 delivered for a prompt: a quiet line under it that opens in place, with the page's
+   one scroll (no inner scroll area). */
+.sent-message {
+  margin-top: 4px;
+  color: var(--cds-text-secondary);
+  font-size: 0.75rem;
+  max-width: 100%;
+}
+
+.sent-message > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.sent-message[open] > summary {
+  margin-bottom: 6px;
+}
+
+.sent-message-total,
+.sent-message-missing {
+  margin: 0 0 4px;
+}
+
+.sent-message-parts {
+  margin: 0 0 6px;
+  padding-left: 1.25rem;
+}
+
+.sent-message-part {
+  color: var(--cds-text-primary);
+  margin-right: 0.5em;
+}
+
+.sent-message-text {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--cds-text-primary);
+  font-size: 0.75rem;
+}
+
 /* Handoff notes reuse <details> without the section divider of settings disclosures. */
 /* App-wide Chat: a readable conversation with a persistent composer and progress. */
 .orchestration-chat-page {

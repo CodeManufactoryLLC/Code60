@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   AgentSession,
   AgentSpec,
@@ -251,6 +252,15 @@ export class MemoryStore implements RecordStore {
   }
   async list() {
     return [...this.records.values()].map((r) => structuredClone(r));
+  }
+  readonly blobs = new Map<string, string>();
+  async putBlob(text: string) {
+    const sha256 = createHash("sha256").update(text, "utf8").digest("hex");
+    this.blobs.set(sha256, text);
+    return sha256;
+  }
+  async readBlob(sha256: string) {
+    return this.blobs.get(sha256);
   }
   statuses(id: string): string[] {
     return this.events

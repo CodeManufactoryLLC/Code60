@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type Actor,
   type AddSpecContext,
   type AllSpecs,
   type AllSpecsRequest,
@@ -10,6 +11,7 @@ import {
   type LinkSpecRun,
   nextSpecStepToWrite,
   outdatedSpecSteps,
+  PERSON,
   parseSpecToolArgs,
   type RefreshSpecContext,
   type RemoveSpecContext,
@@ -244,10 +246,12 @@ export class HostSpecs {
   }
 
   /**
-   * A person approves the whole spec: every step at once, once all four are written. The revision
-   * guards against a chat edit in between.
+   * Approves the whole spec: every step at once, once all four are written. The revision guards
+   * against a chat edit in between. `by` is who approved, set by the caller's own code path and
+   * never read from the request: the person on the Specs page, the built-in Relay's tool
+   * (SEC-2.3.9) or the line's system gate (SEC-2.3.10).
    */
-  approve(request: ApproveSpec): Promise<Spec> {
+  approve(request: ApproveSpec, by: Actor = PERSON): Promise<Spec> {
     return this.ports.write(request.databaseEpoch, async () => {
       const specs = this.specs();
       const project = this.ports.project(request);
@@ -264,7 +268,7 @@ export class HostSpecs {
       }
       for (const step of SPEC_STEPS) assertReferences(spec, step);
       const at = this.ports.now();
-      const approved = { status: "approved", approvedAt: at } as const;
+      const approved = { status: "approved", approvedAt: at, approvedBy: by } as const;
       const next: Spec = {
         ...spec,
         // A step approved earlier and not changed since keeps the time it was approved.

@@ -122,6 +122,8 @@ export const factoryStageLabel = (status: string): FactoryStageLabel | null =>
 export const FACTORY_LABEL_BACKOFF_MINUTES = [2, 10, 60] as const;
 /** Specs whose labels the Factory changes in one step of one project. */
 export const FACTORY_LABELS_PER_STEP = 3;
+/** How many of a task's builds the Factory remembers the workflow of. */
+export const FACTORY_WORKFLOW_HISTORY = 20;
 /** Pull requests the Factory reads in one step of one project, to follow them in every stage. */
 export const FACTORY_PULL_READS_PER_STEP = 5;
 /** Minutes between two reads of a pull request whose spec the Factory is not working on. */
@@ -299,6 +301,11 @@ export const factoryItemSchema = z.strictObject({
   builtWith: factoryProviderSchema.optional(),
   /** The workflow building the task, or the one that last built it. */
   workflowId: z.string().uuid().optional(),
+  /**
+   * Every workflow that built the task, oldest first, so an earlier build's turns can still be
+   * found after the spec is built again. Absent on items an older release wrote.
+   */
+  workflowIds: z.array(z.string().uuid()).max(FACTORY_WORKFLOW_HISTORY).optional(),
   /** The spec revision that workflow was built from. */
   builtRevision: counter.min(1).optional(),
   /** How many builds the Factory started for the task. */

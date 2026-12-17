@@ -590,6 +590,7 @@ export function ChatPage({
           onShowEarlier={() => setVisible((count) => count + 300)}
           onReachTop={reachTop}
           openLink={api.openWebLink}
+          readDelivered={api.deliveredText}
           onCopied={onCopied}
           target={
             target?.eventIndex === undefined

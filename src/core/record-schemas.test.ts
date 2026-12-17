@@ -82,4 +82,41 @@ describe("limit stop record fields", () => {
       "outcome",
     );
   });
+
+  it("keeps a prompt's envelope and drops one it cannot read", () => {
+    const prompt = { runId: "run-1", at, type: "prompt", turn: 1, text: "hello" };
+    const message = {
+      v: 1,
+      id: "m1",
+      channel: "request",
+      intent: "instruct",
+      from: { kind: "person" },
+      to: { kind: "agent", role: "chat", id: "run-1" },
+      trace: { traceId: "run-1", runId: "run-1" },
+      parts: [
+        { kind: "instruction", author: { kind: "person" }, authority: "may-instruct", chars: 5 },
+      ],
+      delivered: { sha256: "b".repeat(64), chars: 5 },
+    };
+    expect(runEventSchema.parse({ ...prompt, message })).toMatchObject({ message });
+    // A newer envelope version must not make the prompt, or the run's history, unreadable.
+    const newer = runEventSchema.parse({ ...prompt, message: { ...message, v: 2 } });
+    expect(newer).toMatchObject({ text: "hello" });
+    expect((newer as { message?: unknown }).message).toBeUndefined();
+    expect(runEventSchema.parse(prompt)).not.toHaveProperty("origin");
+  });
+
+  it("keeps who wrote a dispatched worker's first prompt", () => {
+    const firstPromptSender = {
+      from: { kind: "agent", role: "relay" },
+      onBehalfOf: { kind: "person" },
+    };
+    expect(runRecordSchema.parse({ ...record, firstPromptSender }).firstPromptSender).toEqual(
+      firstPromptSender,
+    );
+    expect(
+      runRecordSchema.safeParse({ ...record, firstPromptSender: { from: { kind: "robot" } } })
+        .success,
+    ).toBe(false);
+  });
 });
