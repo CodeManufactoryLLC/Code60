@@ -76,6 +76,12 @@ export const PROMPT_EVALS = [
     script: "test:relay-factory:live",
     tier: "conversation",
   },
+  {
+    name: "goal-check-in",
+    claimsId: "E21",
+    script: "test:goal-check-in:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -353,6 +359,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     issue: GAPS_ISSUE,
     added: "2026-12-14",
     expires: "2026-12-28",
+  },
+  "context.goal-tools": {
+    kind: "eval",
+    evals: ["goal-check-in"],
+    claim:
+      "Relay sets a goal with a checkable done-when and the projects to watch when the user asks it to own work over weeks, and not for a one-off reminder.",
+  },
+  "task.goal-check-in": {
+    kind: "eval",
+    evals: ["goal-check-in"],
+    claim:
+      "At a check-in Relay verifies the change itself, ends the goal only when its done-when holds, and otherwise takes the next step or asks the user.",
   },
   "task.timer-wake": {
     kind: "render",

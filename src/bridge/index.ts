@@ -8,6 +8,7 @@ import {
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
 import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+import { GOAL_ID_PATTERN, type GoalSummary } from "./goals.js";
 import { TIMER_ID_PATTERN, type TimerSummary } from "./timers.js";
 
 export {
@@ -152,6 +153,7 @@ export * from "./debugger.js";
 export * from "./details.js";
 export * from "./dev-telemetry.js";
 export * from "./github.js";
+export * from "./goals.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
@@ -1004,6 +1006,8 @@ export interface OrchestrationChat {
   queueHeld?: boolean;
   /** Timers the chat set for itself, soonest first; absent when it has none. */
   timers?: TimerSummary[];
+  /** Goals Relay or a Custom Assistant owns, next check-in first; absent when it has none. */
+  goals?: GoalSummary[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1122,6 +1126,12 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     itemId: z.string().uuid(),
   }),
   z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
+  /** Ends a goal Relay or a Custom Assistant owns; its check-ins stop. */
+  z.strictObject({
+    type: z.literal("end-goal"),
+    id: runIdSchema,
+    goalId: z.string().regex(GOAL_ID_PATTERN),
+  }),
   /** Cancels a timer a project chat set for itself with `code60_set_timer`. */
   z.strictObject({
     type: z.literal("cancel-timer"),

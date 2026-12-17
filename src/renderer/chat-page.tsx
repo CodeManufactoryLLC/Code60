@@ -27,6 +27,7 @@ import {
   useChatDraft,
 } from "./chat-draft.js";
 import { readChatFiles } from "./chat-files.js";
+import { ChatGoalList } from "./chat-goal-list.js";
 import {
   chatFailureReason,
   continueAfterLimitText,
@@ -192,6 +193,7 @@ export function ChatPage({
   const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
   const queued = chat?.queued ?? [];
   const timers = chat?.timers ?? [];
+  const goals = chat?.goals ?? [];
   const target = request?.id === run?.id ? request : undefined;
   const blocks = useMemo(() => transcript(events), [events]);
   const blockCount = blocks.length;
@@ -509,6 +511,13 @@ export function ChatPage({
             }
             onClear={() => void action({ type: "clear-queue", id: run.id })}
             onResume={() => void action({ type: "resume-queue", id: run.id })}
+          />
+        )}
+        {run && (
+          <ChatGoalList
+            goals={goals}
+            disabled={busy || !available}
+            onEnd={(goal) => void action({ type: "end-goal", id: run.id, goalId: goal.goalId })}
           />
         )}
         {run && (

@@ -1341,6 +1341,10 @@ export class HostChats {
       return this.ports.changeHarnessMode(request.id, request.change, true).then(() => undefined);
     if (request.type === "save-model-default")
       return this.ports.saveModelDefault(request.id, true).then(() => undefined);
+    if (request.type === "end-goal")
+      return Promise.reject(
+        new Error("Project chats own no goals; Relay and Custom Assistants do."),
+      );
     if (request.type === "cancel-timer") {
       try {
         if (!this.chatSession(request.id).timers.cancel(request.timerId))

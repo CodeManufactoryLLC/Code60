@@ -499,6 +499,16 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "No format stamp found in the owning module (VER-4.1.1).",
   },
   {
+    id: "chat-goals",
+    label: "Goals of Relay and Custom Assistants (goals.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [source("src/application/chat-goals.ts", "GOALS_FILE_FORMAT")],
+    mismatch:
+      "A file in another format fails validation; it is preserved and reported, and the conversation owns no goals until it is fixed.",
+  },
+  {
     id: "worker-queues",
     label: "Worker queues (worker-queues.json)",
     kind: "store",
