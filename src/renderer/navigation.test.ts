@@ -35,7 +35,7 @@ describe("navigation registry", () => {
     const listed = (["apps", "settings", "advanced", "experiments", "assistants"] as const).flatMap(
       (parent) => staticChildren(parent, "/db").map(({ id }) => id),
     );
-    // Clone Code60, Remote Access and the experiments keep their pages under the retired hubs.
+    // Remote Access and the experiments keep their pages under the retired hubs.
     expect(listed).toContain("episodic-memory");
     for (const id of retired) expect(listed).not.toContain(id);
   });
@@ -45,7 +45,14 @@ describe("navigation registry", () => {
       pages
         .filter(
           (page) =>
-            !["files", "custom-agents", "workflows", "automations", ...retired].includes(page.id),
+            ![
+              "files",
+              "custom-agents",
+              "workflows",
+              "automations",
+              "clone-code60",
+              ...retired,
+            ].includes(page.id),
         )
         .map((page) => page.id),
     );

@@ -46,7 +46,6 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
-import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
@@ -403,7 +402,6 @@ export const OPERATIONS = {
   "web-link": op(parseWebLink).returns<boolean>(),
 
   // Server-owned operations (implemented by the gateway server, not ApplicationHost)
-  "clone-code60": op(parseCloneCode60Request).returns<Bridge.CloneCode60Status>(),
   "backend-stop": op(ignore).returns<boolean>(),
   "web-server-status": op(unchecked).returns<Bridge.WebServerStatus>().accepts<undefined>(),
   "web-server-enabled": op(unchecked)
@@ -430,7 +428,6 @@ export type OperationResult<K extends OperationName> = Types<K>["result"];
 
 /** Operations implemented by the gateway server itself rather than application services. */
 export const SERVER_OPERATIONS = [
-  "clone-code60",
   "backend-stop",
   "web-server-status",
   "web-server-enabled",
