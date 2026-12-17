@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
-import type { AllProjectTasks, PluginProjectRequest } from "../../../bridge/index.js";
+import type {
+  AllProjectTasks,
+  FactoryLineGate,
+  FactoryLineStage,
+  PluginProjectRequest,
+} from "../../../bridge/index.js";
 import { AnchoredMenu, ErrorNotice, type Rectangle } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
 import { type TaskSpecs, useSpecActions } from "../tasks/spec-actions.js";
+import { BackpressureDialog } from "./factory-gate-dialog.js";
 import type { LineRow } from "./factory-line.js";
+import {
+  backpressureWarning,
+  type LineGates,
+  lineAtLimit,
+  playTarget,
+} from "./factory-line-gates.js";
 import {
   FactoryLine,
   type LineAsides,
@@ -33,7 +45,17 @@ export function FactoryLineWork({
   onWatch,
   onPull,
   tokens,
+  gates,
+  onSaveGate,
+  onAdvance,
 }: {
+  /** The line's gates: play past a stage's backpressure limit asks first. */
+  gates?: LineGates | undefined;
+  onSaveGate?: ((stage: FactoryLineStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
+  /** Lets a spec a gate holds go on: the push, the merge or Done. */
+  onAdvance?:
+    | ((request: PluginProjectRequest & { taskId: string; revision: number }) => Promise<unknown>)
+    | undefined;
   /** Pull now for one project's Factory, for play on its first queued spec. */
   onPull?: ((projectId: string) => Promise<unknown>) | undefined;
   api: ProjectTasksApi;
@@ -67,7 +89,25 @@ export function FactoryLineWork({
       ? undefined
       : { projectId, databaseEpoch };
   const first = identityOf(projects[0]?.id);
-  const play: LinePlay = (row) => {
+  // A pull that would take a stage past its backpressure limit, waiting for the person's answer.
+  const [warning, setWarning] = useState<{
+    stage: FactoryLineStage;
+    message: string;
+    run(): void;
+  }>();
+  /** Runs `run` at once, or asks first when it pulls a spec into a stage at its limit. */
+  const guard = (stage: FactoryLineStage | undefined, run: () => void) => {
+    const gate = stage && gates?.settings[stage];
+    const count =
+      (read.state === "ready" && read.groups.find((group) => group.stage === stage)?.rows.length) ||
+      0;
+    if (stage && gate && lineAtLimit(gate, count))
+      setWarning({ stage, message: backpressureWarning(stage, count, gate.limit), run });
+    else run();
+  };
+  const play: LinePlay = (row) =>
+    guard(row.stage && playTarget({ advance: row.advance, stage: row.stage }), () => take(row));
+  const take: LinePlay = (row) => {
     const identity = identityOf(row.projectId);
     const action = row.advance?.action;
     if (!identity || !action) return;
@@ -94,6 +134,8 @@ export function FactoryLineWork({
         );
       case "continue":
         return act("Could not continue the spec.", () => Promise.resolve(specs.resume?.(task)));
+      case "release":
+        return act("Could not move the spec on.", () => Promise.resolve(onAdvance?.(task)));
     }
   };
   const menuAt = menu && identityOf(menu.row.projectId);
@@ -107,11 +149,13 @@ export function FactoryLineWork({
         onWatch={onWatch}
         onPlay={play}
         playDisabled={session.busy}
-        onNew={() => first && work.openEditor(first)}
+        onNew={() => guard("intent", () => first && work.openEditor(first))}
         newDisabled={session.busy || !first}
         omitted={all?.omitted ?? 0}
         asides={asides}
         tokens={tokens}
+        gates={gates}
+        onSaveGate={onSaveGate}
       />
       {menu && menuAt && (
         <AnchoredMenu
@@ -129,6 +173,17 @@ export function FactoryLineWork({
       )}
       {work.dialog}
       {work.queueDialog}
+      {warning && (
+        <BackpressureDialog
+          stage={warning.stage}
+          message={warning.message}
+          onPull={() => {
+            setWarning(undefined);
+            warning.run();
+          }}
+          onClose={() => setWarning(undefined)}
+        />
+      )}
       <p className="sr-only" role="status" aria-live="polite">
         {session.announcement}
       </p>

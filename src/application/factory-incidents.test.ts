@@ -203,6 +203,17 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     settings: { ...settings, ...saved },
     revision: (await factory()).revision,
   });
+  // The line's gates as these settings meant them: a build every minute, merged without asking.
+  const line = await plugins.invoke("factory", "line", { databaseEpoch: identity.databaseEpoch });
+  await plugins.invoke("factory", "saveLine", {
+    databaseEpoch: identity.databaseEpoch,
+    revision: line.revision,
+    settings: {
+      ...line.settings,
+      "factory-building": { ...line.settings["factory-building"], everyMinutes: 1 },
+      "factory-deploying": { ...line.settings["factory-deploying"], control: "system" },
+    },
+  });
 
   const board = () => plugins.invoke("tasks", "list", identity);
   const taskOf = async (id: string) => {

@@ -16,6 +16,7 @@ import {
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
 import { type FactoryAttention, HostFactory } from "./factory/host.js";
+import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
 import { HostOpenSpec } from "./openspec/host.js";
@@ -111,6 +112,9 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
     reviewStream: (input) => host.reviewStream(input),
     tokens: (input) => host.tokens(input),
     specTokens: (input) => host.specTokens(input),
+    line: (input) => host.line(input),
+    saveLine: (input) => host.saveLine(input),
+    advance: (input) => host.advance(input),
   };
 }
 
@@ -146,6 +150,8 @@ export class HostPlugins {
   readonly #factory: HostFactory;
   readonly #factoryTools: FactoryTools;
   #builds: FactoryBuilds | undefined;
+  #writer: SpecStepWriter | undefined;
+  readonly #lineGates: FactoryLineGates;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
   readonly #project: PluginHostPorts["project"];
@@ -197,6 +203,12 @@ export class HostPlugins {
     this.#tasks = new HostProjectTasks(tasks, pairs, {
       release: (project, taskId, note) => factory.release(project, taskId, note),
     });
+    this.#lineGates = new FactoryLineGates({
+      ports: scoped("factory"),
+      factory,
+      specs: this.#specs,
+      writer: () => this.#writer,
+    });
     this.#factoryTools = new FactoryTools({
       ports,
       factory,
@@ -225,12 +237,19 @@ export class HostPlugins {
     this.#builds = builds;
   }
 
+  /** The gateway provides Relay, which writes a spec's steps for the line's system gates. */
+  attachSpecWriter(writer: SpecStepWriter): void {
+    this.#writer = writer;
+  }
+
   /**
    * One Factory step for each open project, against the database of `databaseEpoch`, then each
    * manual run is followed. Factory and Projects are always on.
    */
   async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
     await this.#factory.tick(loadedPaths, databaseEpoch);
+    // The line's system gates on the stages a spec is written, approved and queued in.
+    await this.#lineGates.step(loadedPaths, databaseEpoch);
     const builds = this.#builds;
     if (builds)
       await this.#tasks.followRuns((workflowId) => builds.state(workflowId), databaseEpoch);

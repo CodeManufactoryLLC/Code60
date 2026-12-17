@@ -69,8 +69,9 @@ describe("Project Factory rules", () => {
       expect(Object.keys(tool.inputSchema.properties)).not.toEqual(
         expect.arrayContaining([expect.stringMatching(/enable|setting|limit|branch|commit/i)]),
       );
-    // The page reaches ten methods; none of them approves a spec step or starts a build, and
-    // the review stream and the token counts only read.
+    // The page reaches thirteen methods; none of them approves a spec step or starts a build,
+    // and the review stream, the token counts and the line only read. Only a person saves the
+    // line's gates or lets a held spec through (SEC-2.3.10); no agent tool reaches either.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
       "listAll",
@@ -80,6 +81,9 @@ describe("Project Factory rules", () => {
       "resume",
       "pullNow",
       "reviewStream",
+      "line",
+      "saveLine",
+      "advance",
       "tokens",
       "specTokens",
     ]);
