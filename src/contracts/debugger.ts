@@ -19,7 +19,7 @@ z.config({ jitless: true });
  * from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 5;
+export const DEBUG_STATE_FORMAT = 6;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -364,6 +364,8 @@ export const DEBUG_EVENT_CODES = [
   "workflow_sign_in",
   /** A Factory spec in Needs attention; settles when the spec leaves that column. */
   "factory_attention",
+  /** A Factory build waiting on a question; settles when the question ends. */
+  "factory_waiting",
 ] as const;
 export type DebugEventCode = (typeof DEBUG_EVENT_CODES)[number];
 
@@ -502,8 +504,8 @@ export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
  * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
  * everything they had, and the Supervisor gives each open one an owner on its first pass.
  * Format 2 lacked only the daily limit as a reason a case reached a person, format 3 only the
- * repair that runs a job again, and format 4 only Factory spec cases and their repair, so each
- * reads as it is.
+ * repair that runs a job again, format 4 only Factory spec cases and their repair, and format 5
+ * only Factory build questions, so each reads as it is.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
@@ -515,7 +517,7 @@ export function parseDebugState(raw: unknown): DebugPersistedState {
       relayBriefs: [],
     });
   }
-  if (format === 2 || format === 3 || format === 4)
+  if (format === 2 || format === 3 || format === 4 || format === 5)
     return debugPersistedStateSchema.parse({ ...(raw as object), format: DEBUG_STATE_FORMAT });
   return debugPersistedStateSchema.parse(raw);
 }

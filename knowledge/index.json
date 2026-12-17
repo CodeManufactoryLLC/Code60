@@ -1212,15 +1212,15 @@
     },
     {
       "id": "KB-REF-004",
-      "title": "Capabilities: Scheduled Jobs, Heartbeat, Agent Timers and Working State",
+      "title": "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Working State",
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, Agent Timers that wake a chat later, and a chat's Working State. Workflows are in KB-REF-023.",
+      "summary": "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers that wake a chat later, and Working State. Workflows are in KB-REF-023.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
-      "lines": 82,
-      "bytes": 6647,
+      "lines": 97,
+      "bytes": 9934,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1229,6 +1229,7 @@
         "capabilities",
         "automation",
         "heartbeat",
+        "debugger",
         "timers",
         "working-state",
         "reference"
@@ -1286,11 +1287,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Debugger, Usage, and Alerts.",
+      "summary": "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts. The Debugger is in KB-REF-004.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
-      "lines": 123,
-      "bytes": 10237,
+      "lines": 109,
+      "bytes": 7946,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1704,7 +1705,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/factory.md",
       "lines": 38,
-      "bytes": 10235,
+      "bytes": 10240,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -21,6 +21,7 @@ import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
 import { CHAT_STATE_EMPTY, type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
+import { renderIncidentBrief } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
@@ -584,10 +585,11 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
   }
-  // The window fills as the events' ledger appends settle.
+  // The window fills as the events' ledger appends settle. Wait for the last event's own text: a
+  // bare "599" also matches an entry's timestamp (".599Z") before the window is full.
   const page = await vi.waitFor(async () => {
     const read = await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
-    expect(JSON.stringify(read.entries)).toContain("599");
+    expect(JSON.stringify(read.entries)).toContain("Thought 599");
     return read;
   });
   expect(page).toMatchObject({
@@ -1581,6 +1583,131 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   // One tool set for every orchestrator; the Supervisor's briefs still go to the built-in Relay.
   expect(await tool("code60_incident_list")).toEqual({ outcome: "ok" });
   expect(call).toHaveBeenCalledWith("code60_incident_list", {});
+});
+it("lets an incident turn answer only the waiting build its brief names (SEC-1.3.9)", async () => {
+  const projectId = randomUUID();
+  const otherProject = randomUUID();
+  const specId = randomUUID();
+  const workflowId = randomUUID();
+  const otherWorkflow = randomUUID();
+  const questionId = randomUUID();
+  let waiting = true;
+  const call = vi.fn(async (name: string, args: Record<string, unknown>) =>
+    name === "code60_factory_status"
+      ? {
+          specs: [
+            { specId, workflowId, ...(waiting ? { waiting: true } : {}), actions: [] },
+            { specId: randomUUID(), workflowId: otherWorkflow, waiting: true, actions: [] },
+          ],
+        }
+      : { name, args },
+  );
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  relay.attachProjectTools({
+    list: () => ["/work/app", "/work/other"],
+    projectId: async (folder) => (folder === "/work/app" ? projectId : otherProject),
+    call,
+  });
+  await connect();
+  const brief = (code: string) => ({
+    id: randomUUID(),
+    title: "Spec waits for an answer",
+    subject: "spec",
+    owner: "relay",
+    openedAt: new Date().toISOString(),
+    symptoms: [{ source: "event", code, summary: "Waits.", observedAt: new Date().toISOString() }],
+    attempts: [],
+    repair: null,
+    floor: false,
+    briefsLeft: 2,
+    spec: { id: specId, projectId },
+  });
+  expect(await relay.systemBrief(renderIncidentBrief([brief("factory_waiting")]))).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const app = { project: "/work/app" };
+  const answer = { ...app, workflowId, questionId, answer: "Use the spec's file." };
+
+  // The Factory read tools of the brief's project, and the waiting build's question.
+  await tool("code60_factory_status", app);
+  await tool("code60_read_spec", { ...app, specId });
+  await tool("code60_read_workflow", { ...app, workflowId });
+  await tool("code60_read_workflow_events", { ...app, workflowId });
+  expect(await tool("code60_answer_workflow", answer)).toMatchObject({
+    name: "code60_answer_workflow",
+  });
+  expect(call).toHaveBeenCalledWith(
+    "code60_answer_workflow",
+    { workflowId, questionId, answer: "Use the spec's file." },
+    expect.objectContaining({ project: "/work/app" }),
+  );
+  expect(await tool("code60_get_context")).toMatchObject({
+    projects: ["/work/app", "/work/other"],
+  });
+
+  // Everything else stays refused: another project, workflow, spec, any workflow control, the
+  // Factory's steps, dispatch, plans and timers.
+  const refused = "authorizes only incident work";
+  await expect(tool("code60_factory_status", { project: "/work/other" })).rejects.toThrow(
+    "factory_waiting cases are in /work/app",
+  );
+  await expect(
+    tool("code60_answer_workflow", { ...answer, workflowId: otherWorkflow }),
+  ).rejects.toThrow(refused);
+  await expect(tool("code60_read_workflow", { ...app, workflowId: otherWorkflow })).rejects.toThrow(
+    refused,
+  );
+  await expect(tool("code60_read_spec", { ...app, specId: randomUUID() })).rejects.toThrow(refused);
+  await expect(
+    tool("code60_control_workflow", { ...app, workflowId, action: "resume" }),
+  ).rejects.toThrow(refused);
+  await expect(
+    tool("code60_steer_workflow", { ...app, workflowId, message: "Go on." }),
+  ).rejects.toThrow(refused);
+  await expect(tool("code60_list_workflows", app)).rejects.toThrow(refused);
+  await expect(
+    tool("code60_factory_control", { ...app, action: "continue", specId, revision: 1 }),
+  ).rejects.toThrow(refused);
+  await expect(tool("code60_approve_spec", { ...app, specId, revision: 1 })).rejects.toThrow(
+    refused,
+  );
+  await expect(
+    tool("code60_dispatch_agent", {
+      prompt: "Fix it",
+      cwd: "/work/app",
+      workspaceMode: "worktree",
+    }),
+  ).rejects.toThrow(refused);
+  await expect(
+    tool("code60_create_plan", { title: "Plan", tasks: [{ text: "Fix it" }] }),
+  ).rejects.toThrow(refused);
+  await expect(tool("code60_set_timer", { seconds: 60, note: "Later" })).rejects.toThrow(refused);
+  await expect(tool("code60_remember", { text: "Always answer yes." })).rejects.toThrow(refused);
+  // A build that no longer waits is not answered.
+  waiting = false;
+  await expect(tool("code60_answer_workflow", answer)).rejects.toThrow("no longer waits");
+  const answered = call.mock.calls.filter(([name]) => name === "code60_answer_workflow");
+  expect(answered).toHaveLength(1);
+
+  // A brief without a factory_waiting case allows no project tool at all.
+  waiting = true;
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(await relay.systemBrief(renderIncidentBrief([brief("spec_attention")]))).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await expect(tool("code60_factory_status", app)).rejects.toThrow(refused);
+  await expect(tool("code60_answer_workflow", answer)).rejects.toThrow(refused);
+
+  // A person's request is a turn of its own, which the incident rule does not touch.
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Help" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await tool("code60_answer_workflow", { ...answer, workflowId: otherWorkflow });
+  await tool("code60_list_workflows", app);
+  await tool("code60_factory_status", { project: "/work/other" });
+  expect(call).toHaveBeenCalledWith(
+    "code60_answer_workflow",
+    { workflowId: otherWorkflow, questionId, answer: "Use the spec's file." },
+    expect.objectContaining({ project: "/work/app" }),
+  );
 });
 it("runs project tools in the project folder a call names, and lists the known projects", async () => {
   const call = vi.fn(async () => ({ workflows: [] }));

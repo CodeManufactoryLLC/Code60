@@ -989,15 +989,15 @@ export class ApplicationHost {
     });
     // Relay and Custom Assistants call the project tools a project chat has, in the known project
     // whose folder the call names, loaded on demand and held for the call.
+    const knownAt = async (folder: string) => {
+      for (const entry of this.knownProjects)
+        if (await samePath(entry.path, folder).catch(() => false)) return entry;
+    };
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
+      projectId: async (folder) => (await knownAt(folder))?.id,
       call: async (name, args, { project, chat, signal }) => {
-        let known: ProjectEntry | undefined;
-        for (const entry of this.knownProjects)
-          if (await samePath(entry.path, project).catch(() => false)) {
-            known = entry;
-            break;
-          }
+        const known = await knownAt(project);
         if (!known)
           throw new Error(
             `${project} is not a known project. Name a folder from code60_get_context's projects, or add the folder as a project first.`,

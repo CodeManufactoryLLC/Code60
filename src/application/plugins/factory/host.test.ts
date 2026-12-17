@@ -906,6 +906,8 @@ describe("Factory tick", () => {
     });
     // The workflow's own alert asks for the answer; the spec is not in Needs attention.
     expect(plugins.factoryAttention()).toEqual([]);
+    // Nor is it waiting on a question the Factory asked: the workflow asked its own.
+    expect(plugins.factoryWaiting()).toEqual([]);
 
     // Once a person has answered, the build runs again and the note goes.
     finish("running");

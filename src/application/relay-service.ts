@@ -29,12 +29,15 @@ import type {
 import {
   assembleOperatingContract,
   DEFAULT_PROMPT_TEMPLATES,
+  type FactoryStatusResult,
   type IncidentTool,
+  incidentBriefWaitingSpecs,
   isActivityTool,
   isChatQueueAction,
   isChatStateTool,
   isCodebaseSearchTool,
   isFactoryTool,
+  isIncidentBriefPrompt,
   isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
@@ -143,12 +146,48 @@ const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 export interface RelayProjectTools {
   /** The known projects' folders, which a project tool call names. */
   list(): readonly string[];
+  /** The stored id of the known project at a folder, which incident briefs name. */
+  projectId?(folder: string): Promise<string | undefined>;
   call(
     name: string,
     args: Record<string, unknown>,
     context: { project: string; chat: Orchestrator | undefined; signal?: AbortSignal },
   ): Promise<unknown>;
 }
+
+/**
+ * What a turn an incident brief started may call besides the incident tools (`SEC-1.3.9`): reads
+ * of Relay's own context, and nothing that dispatches, controls a worker, changes a plan or sets
+ * a timer. Project tools are refused too, except the reads and the one answer a factory_waiting
+ * case allows (`INCIDENT_FACTORY_TOOLS`).
+ */
+const INCIDENT_TURN_CONTROL_READS: ReadonlySet<string> = new Set([
+  "code60_get_context",
+  "code60_list_agents",
+  "code60_read_agent",
+  "code60_read_plan",
+  "code60_list_timers",
+]);
+
+/** Memory changes an incident turn may not make: its brief and the builds it reads are data. */
+const INCIDENT_MEMORY_WRITES: ReadonlySet<string> = new Set([
+  "code60_remember",
+  "code60_update_memory",
+  "code60_promote_memory",
+  "code60_forget_memory",
+]);
+
+/** The project tools a factory_waiting case allows, all scoped to the spec's build. */
+const INCIDENT_FACTORY_TOOLS: ReadonlySet<string> = new Set([
+  "code60_factory_status",
+  "code60_read_spec",
+  "code60_read_workflow",
+  "code60_read_workflow_events",
+  "code60_answer_workflow",
+]);
+
+const INCIDENT_REFUSAL =
+  "This turn was started by an incident brief, which authorizes only incident work: no workers, plans, other workflows or project changes (SEC-1.3.9). Call code60_incident_ask if a person must act.";
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
 const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
@@ -183,6 +222,12 @@ export class RelayService {
   private gateway: McpGateway | undefined;
   private browser: BrowserAutomation | undefined;
   private browserTurn: number | undefined;
+  /**
+   * The turn an incident brief started, with the specs of its factory_waiting cases. Set before
+   * the brief is sent and by its own prompt, and cleared only by another prompt, so neither an
+   * early nor a late call escapes it.
+   */
+  private incidentTurn: { specs: { id: string; projectId: string }[] } | undefined;
   private config: Config | undefined;
   private provider: string | undefined;
   private key = "";
@@ -461,6 +506,8 @@ export class RelayService {
     const brief = this.systemInbox.shift();
     if (!brief) return;
     let sent = false;
+    // Restricted before Relay can see the brief; the brief's own prompt event confirms it.
+    this.incidentTurn = { specs: incidentBriefWaitingSpecs(brief.text) };
     try {
       sent =
         !this.systemHeld &&
@@ -2037,7 +2084,13 @@ export class RelayService {
   }
   private event(event: RunEvent): void {
     if (event.runId === this.chat?.runs()[0]?.id) {
-      if (event.type === "prompt") this.browserTurn = event.turn;
+      if (event.type === "prompt") {
+        this.browserTurn = event.turn;
+        this.incidentTurn =
+          event.origin === "automatic" && isIncidentBriefPrompt(event.text)
+            ? { specs: incidentBriefWaitingSpecs(event.text) }
+            : undefined;
+      }
       if (
         event.type === "turnEnd" ||
         (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
@@ -2169,6 +2222,67 @@ export class RelayService {
       runId: null,
     };
   }
+  /**
+   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`, amended 2026-12-16).
+   * Besides the incident tools and reads of Relay's own context, it may read the Factory of a
+   * project in its factory_waiting cases, read those specs and their builds' workflows, and answer
+   * the question a build waits on. Every other workflow, worker, plan and project action is
+   * refused, as is any call while the build is not waiting.
+   */
+  private async checkIncidentTurn(
+    specs: readonly { id: string; projectId: string }[],
+    name: string,
+    args: unknown,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (
+      isIncidentTool(name) ||
+      isKnowledgeTool(name) ||
+      (isMemoryTool(name) && !INCIDENT_MEMORY_WRITES.has(name)) ||
+      isActivityTool(name) ||
+      isCodebaseSearchTool(name) ||
+      INCIDENT_TURN_CONTROL_READS.has(name)
+    )
+      return;
+    if (!INCIDENT_FACTORY_TOOLS.has(name) || !specs.length || !this.projectTools)
+      throw new Error(INCIDENT_REFUSAL);
+    const tools = this.projectTools;
+    const call = splitProjectArgument(args);
+    const projectId = await tools.projectId?.(call.project).catch(() => undefined);
+    const briefed = specs.filter((spec) => spec.projectId === projectId);
+    if (!briefed.length) {
+      const folders: string[] = [];
+      for (const folder of tools.list()) {
+        const id = await tools.projectId?.(folder).catch(() => undefined);
+        if (specs.some((spec) => spec.projectId === id)) folders.push(folder);
+      }
+      throw new Error(
+        `${INCIDENT_REFUSAL} Its factory_waiting cases are in ${folders.join(", ") || "a project that is no longer known"}.`,
+      );
+    }
+    if (name === "code60_factory_status") return;
+    if (name === "code60_read_spec") {
+      if (briefed.some((spec) => spec.id === call.args.specId)) return;
+      throw new Error(INCIDENT_REFUSAL);
+    }
+    // The workflow must be the current build of a briefed spec, read from the Factory now.
+    const status = (await tools.call(
+      "code60_factory_status",
+      {},
+      { project: call.project, chat: this.chat, ...(signal ? { signal } : {}) },
+    )) as Partial<FactoryStatusResult> | undefined;
+    const build = (status?.specs ?? []).find(
+      (entry) =>
+        briefed.some((spec) => spec.id === entry.specId) &&
+        !!entry.workflowId &&
+        entry.workflowId === call.args.workflowId,
+    );
+    if (!build) throw new Error(INCIDENT_REFUSAL);
+    if (name === "code60_answer_workflow" && build.waiting !== true)
+      throw new Error(
+        "That build no longer waits on a question. Check it again with code60_factory_status.",
+      );
+  }
   /** Holds the calling task while a tool call runs, so a slow dispatch keeps its authority. */
   private async tool(name: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
     const taskId = this.task?.taskId;
@@ -2185,6 +2299,8 @@ export class RelayService {
   }
   private async runTool(name: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.closing || !this.gateway) throw new Error("Relay gateway is closed");
+    if (this.incidentTurn)
+      await this.checkIncidentTurn(this.incidentTurn.specs, name, args, signal);
     if (name === "code60_browser") {
       if (!this.browser) throw new Error("This browser session has ended.");
       const run = this.chat?.runs()[0];

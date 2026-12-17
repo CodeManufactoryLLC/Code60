@@ -3,6 +3,13 @@ import { DEBUG_LIMITS, DEBUG_STATE_FORMAT, parseDebugState } from "./debugger.js
 import { isFactoryTool } from "./factory-tools.js";
 import { INCIDENT_TOOLS, isIncidentTool, parseIncidentArgs } from "./incidents.js";
 import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
+import {
+  INCIDENT_BRIEF_TEMPLATE,
+  incidentBriefWaitingSpecs,
+  isIncidentBriefPrompt,
+  RELAY_OPERATING_ADDENDUM,
+  renderIncidentBrief,
+} from "./prompts.js";
 
 const id = "3f2b8f0e-7a61-4a52-9d58-0d7a3d1f6c11";
 
@@ -145,7 +152,104 @@ describe("Debugger state format", () => {
     ).toThrow();
   });
 
+  it("reads format 5 as it is: it lacked only Factory build questions", () => {
+    const state = parseDebugState({
+      format: 5,
+      revision: 6,
+      lastHeartbeatRunId: null,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-15T10:00:00.000Z"],
+      cases: [],
+    });
+    expect(state).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 6,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-15T10:00:00.000Z"],
+    });
+  });
+
+  it("reads format 6 with a case for a Factory build waiting on a question", () => {
+    const specId = "01900000-0000-4000-8000-000000000002";
+    const at = "2026-12-16T10:00:00.000Z";
+    const waiting = {
+      id: "01900000-0000-4000-8000-000000000004",
+      signature: "0123456789abcdef",
+      subject: { kind: "spec", id: specId },
+      title: "Spec waits for an answer: Inbox alerts",
+      trigger: "detector",
+      state: "open",
+      remedy: "guided",
+      link: {
+        kind: "spec",
+        id: specId,
+        projectId: "01900000-0000-4000-8000-000000000001",
+        label: "Open spec",
+      },
+      symptoms: [
+        {
+          source: "event",
+          origin: "factory",
+          code: "factory_waiting",
+          summary: "The Factory's build of this spec waits for an answer.",
+          observedAt: at,
+        },
+      ],
+      openedAt: at,
+      updatedAt: at,
+    };
+    const base = { revision: 1, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
+    expect(DEBUG_STATE_FORMAT).toBe(6);
+    expect(parseDebugState({ ...base, format: 6, cases: [waiting] }).cases[0]).toEqual(waiting);
+    expect(() => parseDebugState({ ...base, format: 7, cases: [] })).toThrow();
+  });
+
   it("rejects an unknown format", () => {
     expect(() => parseDebugState({ format: 99, revision: 0, cases: [] })).toThrow();
+  });
+});
+
+describe("incident brief prompts", () => {
+  let next = 0;
+  const randomUUID = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+  const spec = { id: "00000000-0000-4000-8000-00000000a001", projectId: randomUUID() };
+  const brief = (code: string, extra: object = { spec }) => ({
+    id: randomUUID(),
+    symptoms: [{ source: "event", code, summary: "Waits.", observedAt: "2026-12-16T00:00:00Z" }],
+    ...extra,
+  });
+
+  it("marks only a rendered brief as an incident turn", () => {
+    expect(isIncidentBriefPrompt(renderIncidentBrief([]))).toBe(true);
+    expect(isIncidentBriefPrompt("Code60 incident brief.")).toBe(false);
+    expect(isIncidentBriefPrompt(`Hello\n${renderIncidentBrief([])}`)).toBe(false);
+  });
+
+  it("reads the specs of factory_waiting cases only (SEC-1.3.9)", () => {
+    expect(
+      incidentBriefWaitingSpecs(
+        renderIncidentBrief([
+          brief("factory_waiting"),
+          brief("spec_attention", { spec: { id: randomUUID(), projectId: randomUUID() } }),
+          brief("factory_waiting", {}),
+          brief("factory_waiting", { spec: { id: "../x", projectId: spec.projectId } }),
+        ]),
+      ),
+    ).toEqual([spec]);
+    expect(
+      incidentBriefWaitingSpecs(JSON.stringify({ incidents: [brief("factory_waiting")] })),
+    ).toEqual([]);
+    const head = renderIncidentBrief([]).replace(/\{[\s\S]*$/, "");
+    expect(incidentBriefWaitingSpecs(`${head}not json`)).toEqual([]);
+    expect(incidentBriefWaitingSpecs(`${head}{"incidents": 1}`)).toEqual([]);
+  });
+
+  it("words the factory_waiting exception the same in the brief and Relay's addendum", () => {
+    const sentence =
+      "For a factory_waiting case, read that spec's build with code60_factory_status and code60_read_workflow, and answer its waiting question with code60_answer_workflow when the answer is clear; otherwise call code60_incident_ask.";
+    expect(INCIDENT_BRIEF_TEMPLATE).toContain(sentence);
+    expect(RELAY_OPERATING_ADDENDUM).toContain(sentence);
+    expect(INCIDENT_BRIEF_TEMPLATE).toContain("start unrelated work");
+    expect(RELAY_OPERATING_ADDENDUM).toContain("Do not dispatch workers, change plans");
   });
 });

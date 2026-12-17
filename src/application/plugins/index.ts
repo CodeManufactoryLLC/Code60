@@ -176,7 +176,7 @@ export class HostPlugins {
     const specs = scoped("specs");
     const factory = new HostFactory(
       scoped("factory"),
-      { tasks: () => tasks.changed() },
+      { tasks: () => tasks.changed(), opened: () => ports.changed() },
       () => this.#builds,
       () => this.#wake?.(),
     );
@@ -259,6 +259,16 @@ export class HostPlugins {
   /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
   factoryAttention(): FactoryAttention[] {
     return this.#factory.needingAttention();
+  }
+
+  /** Every spec whose Factory build waits on a question; throws without a database. */
+  factoryWaiting(): FactoryAttention[] {
+    return this.#factory.waitingOnQuestion();
+  }
+
+  /** Changes when the open projects do, which can change `factoryWaiting` with no write. */
+  factoryOpenedRevision(): number {
+    return this.#factory.openedRevision();
   }
 
   /** One counter per plugin that has written since the application started. */
