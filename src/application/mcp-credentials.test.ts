@@ -315,6 +315,26 @@ it("stops counting finished request receipts once they expire, and dedupes until
         "Synthetic validation failure",
       );
       expect(validate).toHaveBeenCalledTimes(2);
+
+      // An unfinished write keeps its receipt however long it runs; the repeat sweeps and joins it.
+      let release: () => void = () => {};
+      const slow = vi.fn(async () => {});
+      slow.mockImplementationOnce(
+        () =>
+          new Promise<void>((done) => {
+            release = done;
+          }),
+      );
+      const unfinished = randomUUID();
+      const running = fresh.put(value, "slow", "temporary", unfinished, slow);
+      await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(1));
+      elapsed += 10 * 300_000;
+      expect(fresh.put(value, "slow", "temporary", unfinished, slow)).toBe(running);
+      release();
+      await running;
+      // One write validates three times; a second run of the request would have doubled that.
+      expect(slow).toHaveBeenCalledTimes(3);
+      expect(await fresh.get(value)).toMatchObject({ secret: "slow" });
     } finally {
       await fresh.close();
     }

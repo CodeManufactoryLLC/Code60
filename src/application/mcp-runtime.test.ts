@@ -757,6 +757,70 @@ describe("MCP runtime ownership and policy", () => {
       expect(await runtime.test(request())).toEqual({ connection: "connected", tools: 1 });
       expect(inputs).toHaveLength(4097);
     });
+    it("keeps an unfinished action or test receipt past the expiry", async () => {
+      const generation = randomUUID();
+      let failValidation: (error: Error) => void = () => {};
+      const validate = vi.fn(
+        () =>
+          new Promise<never>((_, reject) => {
+            failValidation = reject;
+          }),
+      );
+      const actionId = randomUUID();
+      const action = () =>
+        runtime.connectionAction(
+          targetId,
+          generation,
+          "reconnect",
+          ["fixture"],
+          actionId,
+          validate,
+        );
+      const firstAction = action();
+
+      const request = {
+        targetId,
+        serverId: "fixture",
+        revision,
+        definition,
+        cwd: directory,
+        page: "page",
+        requestId: randomUUID(),
+      };
+      const connect = ports.connect;
+      let failConnection: (error: Error) => void = () => {};
+      const connecting = vi.fn(
+        () =>
+          new Promise<never>((_, reject) => {
+            failConnection = reject;
+          }),
+      );
+      ports.connect = connecting;
+      const firstTest = runtime.test(request);
+      await vi.waitFor(() => expect(connecting).toHaveBeenCalledTimes(1));
+      ports.connect = connect;
+
+      // Far past the expiry, with other requests sweeping both maps, each repeat joins the first.
+      elapsed += 10 * 300_000;
+      await expect(
+        runtime.connectionAction(targetId, generation, "reconnect", ["fixture"], randomUUID(), () =>
+          Promise.reject(new Error("Synthetic validation failure")),
+        ),
+      ).rejects.toThrow("Synthetic validation failure");
+      expect(await runtime.test({ ...request, requestId: randomUUID() })).toEqual({
+        connection: "connected",
+        tools: 1,
+      });
+      expect(action()).toBe(firstAction);
+      expect(runtime.test(request)).toBe(firstTest);
+      expect(validate).toHaveBeenCalledTimes(1);
+      expect(connecting).toHaveBeenCalledTimes(1);
+
+      failValidation(new Error("Synthetic late failure"));
+      await expect(firstAction).rejects.toThrow("Synthetic late failure");
+      failConnection(new Error("Synthetic connection failure"));
+      expect(await firstTest).toMatchObject({ connection: "failed" });
+    });
   });
 });
 
