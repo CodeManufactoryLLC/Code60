@@ -88,11 +88,20 @@ describe("reviewProgress", () => {
   });
 
   it("shows Merge working while the merge is asked for or Deploying's gate lets it through", () => {
-    for (const flags of [{ merging: true }, { mergeAsked: true }, {}]) {
-      const progress = reviewProgress({ stage: "merge", reviews: 1, ...flags }, settings);
-      expect(states(progress)).toBe("d.....w");
-      expect(progress.caption).toBe("Merging");
-    }
+    // The old auto merge setting only seeds Deploying's gate: a person's gate sets heldFor, so
+    // the setting itself decides nothing here.
+    const autoMerging = { ...settings, autoMerge: true };
+    for (const merges of [settings, autoMerging])
+      for (const flags of [{ merging: true }, { mergeAsked: true }, {}]) {
+        const progress = reviewProgress({ stage: "merge", reviews: 1, ...flags }, merges);
+        expect(states(progress)).toBe("d.....w");
+        expect(progress.caption).toBe("Merging");
+      }
+    const held = reviewProgress(
+      { stage: "merge", reviews: 1, heldFor: "factory-deploying" },
+      autoMerging,
+    );
+    expect(held.caption).toBe("Waiting for merge");
     // A person pressed play: the gate let it through, whatever the old auto merge setting says.
     const played = reviewProgress(
       { stage: "merge", reviews: 1, passed: "factory-deploying" } as FactoryItem,

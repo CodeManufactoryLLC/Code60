@@ -1052,13 +1052,14 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.firstStartedAt).toBe((await item(task.id))?.startedAt);
   });
 
-  it("stamps no Done time on a spec a person marks done by hand (REQ-8.1)", async () => {
-    const { plugins, queue, tick, finish, item, statusOf, taskOf } = await building();
+  it("stamps the Done time of a spec a person marks done by hand (REQ-8.1)", async () => {
+    const { plugins, queue, tick, finish, item, statusOf, taskOf, wait } = await building();
     const task = await queue("Inbox alerts");
     await tick();
     finish("failed");
     await tick();
     expect(await statusOf(task.id)).toBe("factory-attention");
+    wait(20);
     await plugins.invoke("tasks", "move", {
       ...identity,
       id: task.id,
@@ -1066,9 +1067,32 @@ describe("Factory tick", () => {
       to: "done",
     });
     expect(await statusOf(task.id)).toBe("done");
+    const moved = (await taskOf(task.id)).updatedAt;
+    wait(5);
+    await tick();
     const done = await item(task.id);
     expect(done?.firstStartedAt).toEqual(expect.any(String));
-    expect(done).not.toHaveProperty("doneAt");
+    // Stamped at the move, not at the step that saw it.
+    expect(done?.doneAt).toBe(moved);
+    const total = Date.parse(done?.doneAt ?? "") - Date.parse(done?.firstStartedAt ?? "");
+    expect(total).toBeGreaterThanOrEqual(20 * 60_000);
+    await tick();
+    expect((await item(task.id))?.doneAt).toBe(moved);
+    // Out of Done and back, without a new build: the later move into Done is the one that counts.
+    const move = async (to: "ready" | "done") =>
+      plugins.invoke("tasks", "move", {
+        ...identity,
+        id: task.id,
+        revision: (await taskOf(task.id)).revision,
+        to,
+      });
+    await move("ready");
+    wait(10);
+    await move("done");
+    const again = (await taskOf(task.id)).updatedAt;
+    await tick();
+    expect((await item(task.id))?.doneAt).toBe(again);
+    expect(Date.parse(again) - Date.parse(moved)).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
   it("says why a build ended badly", async () => {
@@ -2057,9 +2081,11 @@ describe("Factory merge and build", () => {
   });
 
   it("follows a merge a person made, also with merging off", async () => {
-    const { builds, github, tick, statusOf, task } = await approved({ autoMerge: false });
+    const { builds, github, tick, statusOf, task, item } = await approved({ autoMerge: false });
     await tick();
     expect(builds.merge).not.toHaveBeenCalled();
+    // A person's Deploying gate holds it, which the line's strip shows as waiting for a merge.
+    expect(await item(task.id)).toMatchObject({ heldFor: "factory-deploying" });
     expect(builds.paths).not.toHaveBeenCalled();
     Object.assign(github, { state: "merged", mergeCommit: MERGED, head: "f".repeat(40) });
     await tick();

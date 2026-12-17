@@ -385,6 +385,7 @@ export class HostFactory {
   }
 
   private async work(project: string, builds: FactoryBuilds): Promise<void> {
+    await this.stampDone(project);
     // Every spec's pull request is read first, so no step acts on one that was merged or closed.
     await this.trackPulls(project, builds);
     const reviewing = this.factory()
@@ -402,6 +403,53 @@ export class HostFactory {
     // work (SEC-2.3.4).
     if (this.liveBuilds(project) >= state.settings.buildsAtOnce) return;
     await this.startNext(project, builds);
+  }
+
+  /**
+   * Stamps the time a spec reached Done (REQ-8.1) on every spec in Done that started a build, so
+   * the line's summary shows its total time also when a person moved it there: the task's latest
+   * move into Done, as the tasks store saved it, or now when none was saved. A later move into
+   * Done, after the spec left it, stamps again. The stamp is never taken from the browser.
+   */
+  private async stampDone(project: string): Promise<void> {
+    const at = (time: string | undefined) => Date.parse(time ?? "");
+    // A task changes `updatedAt` on every move, so one that has not changed since its stamp needs
+    // no look at its moves. The Factory's own Done stamps and moves within the same second.
+    const stale = (item: FactoryItem, task: ProjectTask | undefined) =>
+      task?.status === "done" &&
+      !!item.firstStartedAt &&
+      (!item.doneAt || at(task.updatedAt) > at(item.doneAt) + 1000);
+    const tasks = new Map(
+      this.tasks()
+        .projectTasks(project)
+        .map((task) => [task.id, task]),
+    );
+    const now = this.ports.now();
+    const stamps = this.factory()
+      .items(project)
+      .flatMap((item) => {
+        if (!stale(item, tasks.get(item.taskId)) || !item.firstStartedAt) return [];
+        const entered = this.tasks()
+          .stageMoves(project, item.taskId)
+          .filter((move) => move.status === "done")
+          .at(-1)?.at;
+        // A move time that cannot be read, or one before the first build, falls back to now.
+        const reached = at(entered) >= at(item.firstStartedAt) ? entered : undefined;
+        if (item.doneAt && (!reached || at(reached) <= at(item.doneAt) + 1000)) return [];
+        return [{ taskId: item.taskId, seen: item.doneAt, doneAt: reached ?? now }];
+      });
+    if (!stamps.length) return;
+    await this.ports.write(this.epoch, async () => {
+      const factory = this.factory();
+      for (const { taskId, seen, doneAt } of stamps) {
+        const item = factory.itemOfTask(project, taskId);
+        // Only while the spec is still in Done and nothing stamped it in between.
+        if (!item || item.doneAt !== seen || this.task(project, taskId)?.status !== "done")
+          continue;
+        factory.saveItem(project, { ...item, doneAt }, this.ports.now());
+      }
+      this.ports.changed();
+    });
   }
 
   /**
@@ -1514,7 +1562,8 @@ export class HostFactory {
           ? `Merged as ${short}, and its checks passed.`
           : `Merged as ${short}. No check ran on it.`;
       if (!(await this.gate(project, item, "done", merged))) return;
-      // The Factory's own Done ends the line's total time; Mark done by hand stamps nothing.
+      // The Factory's own Done ends the line's total time; a person's move to Done is stamped at
+      // the next step, by stampDone.
       await this.change(project, taskId, "done", {
         stage: undefined,
         doneAt: this.ports.now(),
