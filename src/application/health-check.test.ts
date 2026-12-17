@@ -23,7 +23,6 @@ function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         loaded: { active: false, chatIds: [], workerIds: [] },
       },
     ],
-    configurations: [],
     commands: [],
     agents: ["claude"],
     defaultAgent: "claude",

@@ -10,7 +10,6 @@ export type TableId =
   | "sessions"
   | "messages"
   | "events"
-  | "configurations"
   | "worktrees"
   | "polling"
   | "projects"

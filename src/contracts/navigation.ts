@@ -344,10 +344,11 @@ export const pages = [
     id: "configurations",
     initialOrder: 8,
     label: "Configurations",
-    group: "tables",
+    group: "legacy",
     order: 0,
     database: true,
     icon: "app-table",
+    internal: true,
   },
   {
     id: "memories",

@@ -38,7 +38,7 @@ import { useTicker } from "./ticker.js";
 export const labels: Record<PollKey, string> = {
   history: "Run history",
   config: "Agent config",
-  configurations: "Run configurations",
+  configurations: "Commands and prompts",
   worktrees: "Worktrees",
   files: "Files",
 };

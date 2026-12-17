@@ -87,7 +87,6 @@ async function setup(
     clear() {
       projects.splice(0);
     },
-    configurations: () => [],
     commands: () => [],
     command: () => undefined,
     saveCommand() {},
@@ -95,9 +94,6 @@ async function setup(
     pluginStore: () => {
       throw new Error("No plugin storage in this test");
     },
-    saveConfiguration() {},
-    deleteConfiguration() {},
-    useConfiguration() {},
     promptTemplates: () => ({ templates: { ...savedPrompts }, skipped: [] }),
     savePromptTemplate() {},
     deletePromptTemplate() {},

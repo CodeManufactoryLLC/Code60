@@ -7,7 +7,6 @@ import type {
   PollSettingsPatch,
   PollVisibility,
   PromptTemplates,
-  RunConfiguration,
 } from "../bridge/index.js";
 import {
   type ProjectRequestIdentity,
@@ -66,8 +65,6 @@ export interface HostPollingPorts {
   setOrchestration(value: OrchestrationProvider): void;
   /** Reads saved template edits, recording skipped ones as warnings. */
   readPrompts(database: ProjectDatabase): Partial<PromptTemplates>;
-  configurations(): RunConfiguration[];
-  setConfigurations(value: RunConfiguration[]): void;
   commands(): Command[];
   setCommands(value: Command[]): void;
   savedPrompts(): Partial<PromptTemplates>;
@@ -78,7 +75,10 @@ export interface HostPollingPorts {
   changed(): void;
 }
 
-/** Repeated external reads (history, config, configurations, worktrees, files) and file contexts. */
+/**
+ * Repeated external reads (history, config, the database's saved commands and prompt edits,
+ * worktrees, files) and file contexts.
+ */
 export class HostPolling {
   constructor(private readonly ports: HostPollingPorts) {}
 
@@ -209,7 +209,6 @@ export class HostPolling {
         }
       } else {
         const database = this.ports.requireDatabase();
-        this.ports.setConfigurations(database.configurations());
         this.ports.setSavedPrompts(this.ports.readPrompts(database));
         this.ports.setCommands(database.commands());
       }

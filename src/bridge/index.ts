@@ -403,6 +403,11 @@ export interface WorktreeListing {
   worktrees: GitWorktree[];
 }
 
+/**
+ * Polling sources. `configurations` re-reads the connected database's saved commands and prompt
+ * edits; it kept the id of the run configurations it once also read (removed), because saved
+ * polling settings name it (VER-6.1.2).
+ */
 export const pollKeys = ["history", "config", "configurations", "worktrees", "files"] as const;
 export type PollKey = (typeof pollKeys)[number];
 export interface PollSetting {
@@ -554,7 +559,6 @@ export interface Snapshot {
   runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
-  configurations: RunConfiguration[];
   commands: Command[];
   /** Bumped after every project task write so open views can reload their list. */
   /** Whether each first-party plugin is on; absent in snapshots from before plugins existed. */
@@ -582,15 +586,6 @@ export interface Snapshot {
 export type StartRequest = z.infer<typeof startSchema>;
 export type RunSettings = z.infer<typeof runSettingsSchema>;
 
-export interface RunConfiguration {
-  id: string;
-  name: string;
-  settings: RunSettings;
-  uses: number;
-  lastUsed: string | null;
-}
-
-export type SaveConfiguration = z.infer<typeof saveConfigurationSchema>;
 export type SavePromptTemplate = z.infer<typeof savePromptTemplateSchema>;
 export type Action = z.infer<typeof actionSchema>;
 
@@ -903,7 +898,6 @@ export interface ApplicationClient {
   cancelOrchestrationTest(): Promise<void>;
   /** New session IDs in batch order; empty when confirmation is declined. */
   start(request: StartRequest): Promise<string[]>;
-  saveConfiguration(request: SaveConfiguration, databaseEpoch?: number): Promise<void>;
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
@@ -918,7 +912,6 @@ export interface ApplicationClient {
     method: M,
     input: import("./plugins/index.js").PluginInput<P, M>,
   ): Promise<import("./plugins/index.js").PluginResult<P, M>>;
-  deleteConfiguration(id: string, databaseEpoch?: number): Promise<boolean>;
   /** Saves an edited template in the connected database. */
   savePromptTemplate(request: SavePromptTemplate, databaseEpoch?: number): Promise<void>;
   /** Asks for confirmation, then removes the saved edit; resolves false when declined. */
@@ -1181,41 +1174,28 @@ const startFieldsSchema = z.strictObject(
     turnTimeout: boundedString("turnTimeout", 256).optional(),
     allow: stringList("permissions", 11),
     allowAll: z.boolean({ error: "Invalid allowAll" }),
-    configurationId: configurationIdSchema.optional(),
   },
   { error: objectError },
 );
 
 // Omit absent optional properties, preserving the exact optional request contract.
 const startSchema = startFieldsSchema
-  .transform(
-    ({
-      prompt,
-      parallel,
-      base,
-      turnTimeout,
-      configurationId,
-      projectId,
-      databaseEpoch,
-      ...required
-    }) => ({
-      ...required,
-      ...(projectId === undefined ? {} : { projectId }),
-      ...(databaseEpoch === undefined ? {} : { databaseEpoch }),
-      ...(prompt === undefined ? {} : { prompt }),
-      ...(parallel === undefined ? {} : { parallel }),
-      ...(base === undefined ? {} : { base }),
-      ...(turnTimeout === undefined ? {} : { turnTimeout }),
-      ...(configurationId === undefined ? {} : { configurationId }),
-    }),
-  )
+  .transform(({ prompt, parallel, base, turnTimeout, projectId, databaseEpoch, ...required }) => ({
+    ...required,
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(databaseEpoch === undefined ? {} : { databaseEpoch }),
+    ...(prompt === undefined ? {} : { prompt }),
+    ...(parallel === undefined ? {} : { parallel }),
+    ...(base === undefined ? {} : { base }),
+    ...(turnTimeout === undefined ? {} : { turnTimeout }),
+  }))
   .refine(
     (request) => (request.projectId === undefined) === (request.databaseEpoch === undefined),
     "Project identity and database epoch must be supplied together",
   );
 
 const runSettingsSchema = startFieldsSchema
-  .omit({ prompt: true, configurationId: true, projectId: true, databaseEpoch: true })
+  .omit({ prompt: true, projectId: true, databaseEpoch: true })
   .extend({
     agents: stringList("agents", 32).refine(
       (names) => names.length > 0 && names.every((name) => name.trim().length > 0),
@@ -1249,34 +1229,6 @@ const runSettingsSchema = startFieldsSchema
     ...(base === undefined ? {} : { base }),
     ...(turnTimeout === undefined ? {} : { turnTimeout }),
   }));
-
-const saveConfigurationSchema = z
-  .strictObject(
-    {
-      id: configurationIdSchema.optional(),
-      name: boundedString("configuration name", 128)
-        .trim()
-        .refine(
-          (name) =>
-            name.length > 0 &&
-            [...name].every(
-              (character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127,
-            ),
-          "Invalid configuration name",
-        ),
-      settings: runSettingsSchema.optional(),
-      launchId: configurationIdSchema.optional(),
-    },
-    { error: objectError },
-  )
-  .refine(
-    (value) => (value.settings === undefined) !== (value.launchId === undefined),
-    "Supply settings or a launched batch",
-  )
-  .refine(
-    (value) => value.id === undefined || value.launchId === undefined,
-    "Cannot overwrite from a launch",
-  );
 
 const promptIdSchema = z.enum(PROMPT_IDS as [PromptId, ...PromptId[]], {
   error: "Unknown prompt template",
@@ -1485,10 +1437,7 @@ export const parsePollRequest = (value: unknown) => parseValue(pollRequestSchema
 export const parsePollSettings = (value: unknown) => parseValue(pollSettingsSchema, value);
 export const parsePollVisibility = (value: unknown) => parseValue(visibilitySchema, value);
 export const parseStart = (value: unknown) => parseValue(startSchema, value);
-export const parseConfigurationId = (value: unknown) => parseValue(configurationIdSchema, value);
 export const parseRunSettings = (value: unknown) => parseValue(runSettingsSchema, value);
-export const parseSaveConfiguration = (value: unknown) =>
-  parseValue(saveConfigurationSchema, value);
 export const parseSaveCommand = (value: unknown) => parseValue(saveCommandSchema, value);
 export const parseDeleteCommand = (value: unknown) => parseValue(deleteCommandSchema, value);
 export const parsePromptTemplateId = (value: unknown) => parseValue(promptIdSchema, value);

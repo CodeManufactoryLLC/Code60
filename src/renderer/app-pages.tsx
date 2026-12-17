@@ -13,7 +13,6 @@ import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
-import { ConfigurationsTable } from "./configurations.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { DatabaseActions } from "./database-actions.js";
@@ -130,19 +129,7 @@ export function AppPages(props: AppPagesProps) {
     }),
     [navigation.projectPending, navigation.conversationPending, splash],
   );
-  const {
-    scope,
-    selected,
-    setSelected,
-    selectedConfiguration,
-    setSelectedConfiguration,
-    setConfigurationEditor,
-    setConfigurationMenu,
-    setPollMenu,
-    setWorktreeMenu,
-    setSetup,
-    setMenu,
-  } = project;
+  const { scope, selected, setSelected, setPollMenu, setWorktreeMenu, setSetup, setMenu } = project;
   const database = scope.database;
   const directory = scope.project;
   const databaseKey = JSON.stringify([database, state?.databaseGeneration ?? 0]);
@@ -515,37 +502,6 @@ export function AppPages(props: AppPagesProps) {
           charts={charts}
           onCharts={setCharts}
         />
-      </>
-    ),
-    configurations: (
-      <>
-        {database && snapshot ? (
-          <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
-            <ConfigurationsTable
-              key={databaseKey}
-              tableId="configurations"
-              workspace={database}
-              onAdd={() => {
-                setError("");
-                setConfigurationEditor("new");
-              }}
-              addDisabled={busy}
-              configurations={snapshot.configurations}
-              selected={selectedConfiguration}
-              onSelect={setSelectedConfiguration}
-              onActions={(id, bounds) => {
-                setSelectedConfiguration(id);
-                setConfigurationMenu({ id, bounds });
-              }}
-              lines={lines}
-              density={density}
-              fit={fit}
-              textStyles={textStyles}
-            />
-          </main>
-        ) : (
-          noDatabase
-        )}
       </>
     ),
     prompts: (

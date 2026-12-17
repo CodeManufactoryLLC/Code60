@@ -417,10 +417,6 @@ export function createBrowserClient(
     testOrchestrationProvider: () => call("orchestration-test"),
     cancelOrchestrationTest: () => call("orchestration-test-cancel"),
     start: (request) => call("start", request),
-    saveConfiguration: (request, databaseEpoch) =>
-      call("configuration-save", { request, databaseEpoch }),
-    deleteConfiguration: (request, databaseEpoch) =>
-      call("configuration-delete", { request, databaseEpoch }),
     savePromptTemplate: (request, databaseEpoch) => call("prompt-save", { request, databaseEpoch }),
     saveCommand: (request, databaseEpoch) => call("command-save", { request, databaseEpoch }),
     deleteCommand: (request, databaseEpoch) => call("command-delete", { request, databaseEpoch }),

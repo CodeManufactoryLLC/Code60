@@ -45,7 +45,14 @@ describe("navigation registry", () => {
       pages
         .filter(
           (page) =>
-            !["files", "custom-agents", "workflows", "automations", ...retired].includes(page.id),
+            ![
+              "files",
+              "custom-agents",
+              "workflows",
+              "automations",
+              "configurations",
+              ...retired,
+            ].includes(page.id),
         )
         .map((page) => page.id),
     );

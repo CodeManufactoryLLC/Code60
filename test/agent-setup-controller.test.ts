@@ -242,7 +242,7 @@ it("a failed addition remains disabled after abandonment", async () => {
 });
 
 it.runIf(sqliteAvailable())(
-  "enforces enabled membership in manual dispatch, saved configurations and authenticated worker tools",
+  "enforces enabled membership in manual dispatch and authenticated worker tools",
   async () => {
     let working = false;
     const { dir, controller, agents, identity, attempt } = await fixture(() =>
@@ -262,12 +262,6 @@ it.runIf(sqliteAvailable())(
     await expect(controller.runs.start({ ...request, ...shown() })).rejects.toThrow(
       "unknown agent",
     );
-    await expect(
-      controller.library.saveConfiguration(
-        { name: "Unverified", settings: request },
-        shown().databaseEpoch,
-      ),
-    ).rejects.toThrow("not enabled");
     expect(controller.snapshot().runs).toEqual([]);
     // A project chat, given a person's task, holds the worker tools.
     await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });

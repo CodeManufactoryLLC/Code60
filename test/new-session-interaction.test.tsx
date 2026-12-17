@@ -22,15 +22,6 @@ const harness = () => {
   return runtime.current;
 };
 type Node = ReturnType<typeof elements>[number];
-const text = (node: unknown): string =>
-  typeof node === "string" || typeof node === "number"
-    ? String(node)
-    : Array.isArray(node)
-      ? node.map(text).join("")
-      : node && typeof node === "object" && "props" in node
-        ? text((node as Node).props.children)
-        : "";
-
 afterEach(() => {
   harness().unmount();
 });
@@ -56,7 +47,7 @@ const request = {
 
 function setup(initialProject: string | undefined) {
   const onStart = vi.fn(async () => {});
-  const snapshot = { configurations: [] } as unknown as Snapshot;
+  const snapshot = {} as unknown as Snapshot;
   let tree: Node[] = [];
   const render = () => {
     tree = elements(
@@ -75,42 +66,33 @@ function setup(initialProject: string | undefined) {
     return tree;
   };
   render();
-  const find = (type: unknown) =>
-    tree.find((node) => node.type === type)?.props as
-      | (Record<string, (...args: unknown[]) => unknown> & { project?: unknown })
-      | undefined;
-  const proceed = () => {
-    // The modal's buttons sit in its footer prop.
-    const footer = tree.flatMap((node) => elements(node.props.footer));
-    const button = footer.find((node) => text(node) === "Do not use a run configuration");
-    if (typeof button?.props.onClick !== "function") throw new Error("No button");
-    button.props.onClick();
-    render();
-  };
-  const call = (type: unknown, name: string, ...args: unknown[]) => {
-    const handler = find(type)?.[name];
+  // The dialog is one form: the project picker sits inside it, above the prompt.
+  const form = () => tree.find((node) => node.type === NewRun)?.props;
+  const picker = () => (form()?.projectPicker as Node | undefined)?.props;
+  const call = (name: string, ...args: unknown[]) => {
+    const handler = form()?.[name];
     if (typeof handler !== "function") throw new Error(`No ${name}`);
     return handler(...args);
   };
-  return { onStart, render, find, call, proceed };
+  return { onStart, render, form, picker, call };
 }
 
 describe("New Session", () => {
   it("starts in the project shown at first, or the one chosen", async () => {
     const shown = setup(beta.id);
-    expect(shown.find(ProjectPicker)?.project).toEqual(beta);
-    shown.call(ProjectPicker, "onChoose", alpha.id);
+    expect((shown.form()?.projectPicker as Node).type).toBe(ProjectPicker);
+    expect(shown.picker()?.project).toEqual(beta);
+    (shown.picker()?.onChoose as (id: string) => void)(alpha.id);
     shown.render();
-    expect(shown.find(ProjectPicker)?.project).toEqual(alpha);
-    shown.proceed();
-    await shown.call(NewRun, "onStart", request);
+    expect(shown.picker()?.project).toEqual(alpha);
+    await shown.call("onStart", request);
     expect(shown.onStart).toHaveBeenCalledWith({ ...request, projectId: alpha.id });
   });
 
   it("starts in the first project when none was shown", async () => {
     const first = setup(undefined);
-    first.proceed();
-    await first.call(NewRun, "onStart", request);
+    expect(first.form()?.startDisabled).toBe(false);
+    await first.call("onStart", request);
     expect(first.onStart).toHaveBeenCalledWith({ ...request, projectId: alpha.id });
   });
 });

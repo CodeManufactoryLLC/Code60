@@ -74,7 +74,6 @@ import {
   parseBoolean,
   parseCodebaseRepoKeyRequest,
   parseCodebaseUiSearchRequest,
-  parseConfigurationId,
   parseDatabaseMode,
   parseDeleteCommand,
   parseDeliveredText,
@@ -91,7 +90,6 @@ import {
   parseProjectPath,
   parsePromptTemplateId,
   parseSaveCommand,
-  parseSaveConfiguration,
   parseSavePromptTemplate,
   parseSearchSummary,
   parseSearchSummaryRequestId,
@@ -355,10 +353,8 @@ export const OPERATIONS = {
   "search-summary-cancel": op((value) => parseSearchSummaryRequestId(value)).returns<void>(),
   "delivered-text": op((value) => parseDeliveredText(value)).returns<string | null>(),
 
-  // Runs, configurations, prompts and commands
+  // Runs, prompts and commands
   start: op((value) => parseStart(value)).returns<string[]>(),
-  "configuration-save": op(withEpoch((value) => parseSaveConfiguration(value))).returns<void>(),
-  "configuration-delete": op(withEpoch((value) => parseConfigurationId(value))).returns<boolean>(),
   "prompt-save": op(withEpoch((value) => parseSavePromptTemplate(value))).returns<void>(),
   "prompt-reset": op(withEpoch((value) => parsePromptTemplateId(value))).returns<boolean>(),
   "command-save": op(withEpoch((value) => parseSaveCommand(value)))

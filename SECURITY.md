@@ -163,7 +163,7 @@ Scope: a Factory belongs to one project. Every task has exactly one spec, and th
 
 ### 3.1 Run records and transcripts
 
-Code60 stores run records and transcripts as unencrypted local `run.json` and `events.jsonl` files, plus project metadata and saved configurations in the connected SQLite database (for non-Git runs, the directory key is derived from the directory's absolute path). Filesystem permissions do not protect against processes running as the same user, administrator access, backups, or copies. Records can contain initial and follow-up prompts, agent messages, thoughts, raw ACP updates, tool inputs/outputs, stderr, and process metadata.
+Code60 stores run records and transcripts as unencrypted local `run.json` and `events.jsonl` files, plus project metadata, saved commands and prompt edits in the connected SQLite database (for non-Git runs, the directory key is derived from the directory's absolute path). Filesystem permissions do not protect against processes running as the same user, administrator access, backups, or copies. Records can contain initial and follow-up prompts, agent messages, thoughts, raw ACP updates, tool inputs/outputs, stderr, and process metadata.
 
 | Run type | Record directory |
 | --- | --- |

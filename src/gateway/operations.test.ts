@@ -89,7 +89,7 @@ describe("application operation handlers", () => {
     await all["mcp-read"]?.(target, context);
     await all["terminal-write"]?.({ id: "t", data: "x" }, context);
     await all["memory-detail"]?.({ id: "m1" }, context);
-    await all["configuration-delete"]?.({ request: "c1", databaseEpoch: 4 }, context);
+    await all["command-delete"]?.({ request: { id: "c1" }, databaseEpoch: 4 }, context);
     const task = { projectId: randomUUID(), databaseEpoch: 4 };
     const call = { plugin: "tasks", method: "list", input: task } as const;
     await all["plugin-call"]?.(call, context);
@@ -100,7 +100,7 @@ describe("application operation handlers", () => {
         { path: "controller.mcpOperations.read", args: [target] },
         { path: "controller.terminals.write", args: [{ id: "t", data: "x" }] },
         { path: "controller.memory.detail", args: ["m1"] },
-        { path: "controller.library.deleteConfiguration", args: ["c1", 4] },
+        { path: "controller.library.deleteCommand", args: [{ id: "c1" }, 4] },
         { path: "controller.plugins.call", args: [call] },
         { path: "controller.plugins.setEnabled", args: [enabled] },
       ]),

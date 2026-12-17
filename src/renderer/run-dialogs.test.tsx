@@ -7,7 +7,6 @@ it("names an unavailable provider once, in one short line", () => {
   const snapshot = {
     agents: ["claude"],
     defaultAgent: "codex",
-    configurations: [],
   } as unknown as Snapshot;
   const html = renderToStaticMarkup(
     <NewRun

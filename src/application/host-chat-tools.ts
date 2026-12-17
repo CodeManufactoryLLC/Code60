@@ -6,7 +6,6 @@ import type {
   OrchestrationProvider,
   PollKey,
   RecoveryActionResult,
-  RunConfiguration,
   SequencedEvent,
   SpecTool,
   SpecToolResult,
@@ -127,7 +126,7 @@ function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
 const pollSourceLabels: Record<PollKey, string> = {
   history: "Run history",
   config: "Agent config",
-  configurations: "Run configurations",
+  configurations: "Commands and prompts",
   worktrees: "Worktrees",
   files: "Files",
 };
@@ -159,7 +158,6 @@ export interface HostChatToolsPorts {
   enabledConfig(): Promise<Config>;
   requireEnabled(provider: string): void;
   database(): ProjectDatabase | undefined;
-  configurations(): RunConfiguration[];
   requireWorkspace(): Workspace;
   /** Checks the chat's worker scope and returns the open workspace. */
   requireScope(scope: string, session: ChatSession): Workspace;
@@ -559,21 +557,6 @@ export class HostChatTools {
           ),
         };
       });
-    }
-    if (table === "configurations") {
-      return this.ports
-        .configurations()
-        .map((entry) => ({
-          name: entry.name,
-          provider: [...new Set(entry.settings.agents)].join(", "),
-          agents:
-            entry.settings.agents.length === 1
-              ? Number(entry.settings.parallel ?? 1)
-              : entry.settings.agents.length,
-          uses: entry.uses,
-          lastUsed: entry.lastUsed ?? "Never",
-        }))
-        .toSorted((a, b) => a.name.localeCompare(b.name));
     }
     if (table === "worktrees") {
       const listing = this.ports.projects.current.state.worktrees;

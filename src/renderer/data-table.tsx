@@ -60,7 +60,6 @@ const tableTitles: Record<TableId, string> = {
   sessions: "Sessions",
   messages: "Messages",
   events: "Events",
-  configurations: "Configurations",
   worktrees: "Worktrees",
   polling: "Polling",
   projects: "Projects",

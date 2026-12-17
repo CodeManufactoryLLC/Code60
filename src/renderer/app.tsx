@@ -260,16 +260,13 @@ export function App({
   });
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
-  const appDialogOpen = Boolean(
-    project.setup || project.configurationEditor || project.confirmation,
-  );
+  const appDialogOpen = Boolean(project.setup);
   useErrorToast(error, setError, splash || appDialogOpen, notify);
   const {
     scope,
     selected,
     setSelected,
     setSetup,
-    setConfigurationMenu,
     setWorktreeMenu,
     setPollMenu,
     setMenu,
@@ -316,7 +313,6 @@ export function App({
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const selectPage = (id: import("./navigation.js").PageId) => {
     setMenu(undefined);
-    setConfigurationMenu(undefined);
     setPollMenu(undefined);
     setWorktreeMenu(undefined);
     setTabs((current) => updateTabs(current, { type: "select", id }));

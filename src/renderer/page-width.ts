@@ -14,7 +14,6 @@ const fullWidthPages: ReadonlySet<RenderedPageId> = new Set<RenderedPageId>([
   "health-check",
   "heartbeat",
   "usage",
-  "configurations",
   "events",
   "logs",
   "memories",

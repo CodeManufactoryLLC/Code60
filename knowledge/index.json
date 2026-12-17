@@ -1195,11 +1195,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Commands, System Prompts, Configurations, model defaults, Memory, handoff, and Settings.",
+      "summary": "Generated capability specs for Commands, System Prompts, model defaults, Memory, handoff, and Settings.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
-      "lines": 150,
-      "bytes": 9795,
+      "lines": 136,
+      "bytes": 9356,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1313,7 +1313,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 10127,
+      "bytes": 10131,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1361,7 +1361,7 @@
       "updated": "2026-12-16",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
       "lines": 104,
-      "bytes": 8988,
+      "bytes": 8972,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
