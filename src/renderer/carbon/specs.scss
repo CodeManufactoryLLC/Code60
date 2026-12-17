@@ -429,6 +429,8 @@
     background: var(--cds-layer-02);
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
+    // Steps not started yet must show against the card's own layer.
+    --workflow-stage-pending: var(--cds-layer-accent-02);
 
     .mission-control-workflow-stages {
       margin-block-end: space.$spacing-02;
@@ -903,6 +905,7 @@
     border: 0;
     border-radius: 10px;
     background: var(--cds-layer-02);
+    --workflow-stage-pending: var(--cds-layer-accent-02);
 
     > summary {
       display: flex;

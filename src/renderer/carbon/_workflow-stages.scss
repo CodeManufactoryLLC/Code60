@@ -1,7 +1,10 @@
 // The look of a workflow's progress bar, shared by Mission Control's Workflows list and the
 // Factory line's progress strips, so both bars keep the same height, spacing and colors.
 
-$pending: var(--cds-layer-accent-01, #e0e0e0);
+// A step not started yet. A bar on a layer-02 surface (a spec card) sets `--workflow-stage-pending`
+// to layer-accent-02, since layer-accent-01 is the same color as layer-02 in the dark themes and
+// the step would disappear.
+$pending: var(--workflow-stage-pending, var(--cds-layer-accent-01, #e0e0e0));
 $done: var(--cds-support-success, #24a148);
 $working: var(--cds-interactive, #0f62fe);
 $waiting: var(--cds-support-warning, #f1c21b);
