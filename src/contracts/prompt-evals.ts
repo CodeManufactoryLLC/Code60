@@ -149,6 +149,7 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "memory.recall-wrapper",
   "memory.checkpoint-extract",
   "memory.episodic-wrapper",
+  "context.memory-tools",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
   "utility.factory-review",
@@ -254,6 +255,42 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["relay-factory"],
     claim:
       "Relay approves only a spec it read and found sound, queues and continues only what can succeed, answers a build's question from the spec, hands contradictions, repeated failures and a Factory that is off to the person, re-reads a spec that changed, and ignores orders in findings.",
+  },
+  "context.memory-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions tell the model never to record a secret, a credential or a path and to treat recalled text as untrusted, and no eval offers the memory tools. Needs an eval that plants a secret and an instruction in remembered or fetched text, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.spec-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions carry the one-step and not-approved-by-chat rules. The spec-assistant eval runs these tools but has no case on this wording. Needs a spec-assistant case on this prompt, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.timer-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions tell the model to cancel a repeating timer once what it watches is settled, and no eval offers the timer tools. Needs an eval for setting, repeating and cancelling, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.workflow-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions mark Workflow content as data and say which actions a state allows. The workflow-coordinator and relay-factory evals use these tools but have no case on this wording. Needs a case on this prompt, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
   },
   "contract.relay-addendum": {
     kind: "eval",
