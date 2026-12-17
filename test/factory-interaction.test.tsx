@@ -649,8 +649,8 @@ describe("Factory line", () => {
     ]);
     // Only the first queued spec of the project can be pulled; a review in progress blocks both.
     expect(rows("factory-queued").map((row) => [row.title, row.advance?.label])).toEqual([
-      ["Second", "Waits behind First"],
       ["First", "Pull now"],
+      ["Second", "Waits behind First"],
     ]);
     const busy = factoryLine(line, projects, {
       factories: new Map([
