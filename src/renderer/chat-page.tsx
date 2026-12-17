@@ -43,6 +43,7 @@ import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
 import { useConversationRevisions } from "./conversation-revisions.js";
 import { errorMessage } from "./error-message.js";
+import { ExportChatButton } from "./export-chat-button.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
@@ -443,10 +444,13 @@ export function ChatPage({
   const controls = (
     <SessionInfo
       leading={
-        <AttachButton
-          disabled={!available || !run || busy}
-          onFiles={(files) => void attachFiles(files)}
-        />
+        <>
+          <AttachButton
+            disabled={!available || !run || busy}
+            onFiles={(files) => void attachFiles(files)}
+          />
+          <ExportChatButton title={chat?.title ?? (relay ? "Relay" : "Chat")} blocks={blocks} />
+        </>
       }
       harness={run?.agent}
       sessionId={switchTargetId ?? ""}
