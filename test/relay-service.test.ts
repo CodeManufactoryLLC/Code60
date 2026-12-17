@@ -1155,6 +1155,11 @@ it("saves thousands of streaming chunks without failing or cancelling the conver
   await connect();
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Stream" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  // Run events reach Relay only once they are saved, in order, so the run can be idle before its
+  // last chunks arrive. The turn's end comes after every chunk.
+  await vi.waitFor(() =>
+    expect(relay.snapshot().events.some(({ event }) => event.type === "turnEnd")).toBe(true),
+  );
   const live = relay.snapshot().events;
   expect(live.some(({ event }) => event.type === "prompt" && event.text === "Stream")).toBe(true);
   expect(live.flatMap(({ event }) => (event.type === "message" ? [event.text] : [])).join("")).toBe(
