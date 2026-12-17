@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger and Agent Timers"
+title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, the Debugger's Problems cases, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.
+summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers and Agent Goals. Workflows are in KB-REF-023.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -15,10 +15,11 @@ tags:
   - heartbeat
   - debugger
   - timers
+  - goals
   - reference
 ---
 
-# Capabilities: Scheduled Jobs, Heartbeat, Debugger and Agent Timers
+# Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -79,3 +80,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_set_timer`, `code60_list_timers`, `code60_cancel_timer`
+
+## Agent Goals
+
+- ID: `agent-goals`
+- Status: shipped
+- Purpose: Relay or a Custom Assistant can own a goal that takes days or weeks, such as getting specs through a project's Factory: Code60 checks in with the conversation on the goal's schedule until it is ended, and only when something the goal watches changed.
+- Access: Relay and Custom Assistant agents → code60_set_goal, code60_list_goals and code60_end_goal; the conversation's composer → a goal's End
+- Prerequisite: none
+- Agent access: existing-tools
+- Confirmation: No confirmation: a check-in only sends the conversation a message, and its turn runs under the conversation's usual permissions (SEC-1.3.13).
+- Limits: Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_set_goal`, `code60_list_goals`, `code60_end_goal`

@@ -103,6 +103,7 @@ export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
 export {
   briefSender,
+  goalCheckInSender,
   personActionSender,
   reviewSender,
   timerWakeSender,

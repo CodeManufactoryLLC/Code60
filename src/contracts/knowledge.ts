@@ -559,6 +559,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation: a timer only sends the chat a message, and each turn it starts runs under the chat's usual permissions.",
   ),
   feature(
+    "agent-goals",
+    "Agent Goals",
+    "Relay or a Custom Assistant can own a goal that takes days or weeks, such as getting specs through a project's Factory: Code60 checks in with the conversation on the goal's schedule until it is ended, and only when something the goal watches changed.",
+    "Relay and Custom Assistant agents → code60_set_goal, code60_list_goals and code60_end_goal; the conversation's composer → a goal's End",
+    "none",
+    "existing-tools",
+    "Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End.",
+    "No confirmation: a check-in only sends the conversation a message, and its turn runs under the conversation's usual permissions (SEC-1.3.13).",
+  ),
+  feature(
     "system-manager",
     "Services",
     "Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.",
@@ -815,6 +825,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_set_timer: "agent-timers",
   code60_list_timers: "agent-timers",
   code60_cancel_timer: "agent-timers",
+  code60_set_goal: "agent-goals",
+  code60_list_goals: "agent-goals",
+  code60_end_goal: "agent-goals",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -928,11 +941,11 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger and Agent Timers",
+    title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals",
     summary:
-      "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat maintenance, the Debugger's Problems cases, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.",
-    tags: ["capabilities", "automation", "heartbeat", "debugger", "timers", "reference"],
-    capabilities: ["automations", "heartbeat", "debugger", "agent-timers"],
+      "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers and Agent Goals. Workflows are in KB-REF-023.",
+    tags: ["capabilities", "automation", "heartbeat", "debugger", "timers", "goals", "reference"],
+    capabilities: ["automations", "heartbeat", "debugger", "agent-timers", "agent-goals"],
   },
   {
     id: "connectors",

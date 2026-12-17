@@ -36,6 +36,7 @@ import {
   isChatQueueAction,
   isCodebaseSearchTool,
   isFactoryTool,
+  isGoalTool,
   isIncidentBriefPrompt,
   isIncidentTool,
   isKnowledgeTool,
@@ -50,6 +51,7 @@ import {
   RELAY_HISTORY_PAGE_SIZE,
   RELAY_OPERATING_ADDENDUM,
   renderCustomAssistantInstructions,
+  renderGoalCheckIn,
   renderPageContext,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
@@ -67,6 +69,7 @@ import {
   type CoreDeps,
   catalogPart,
   type DescribedText,
+  goalCheckInSender,
   measuredPart,
   type Orchestrator,
   PERSON,
@@ -86,8 +89,9 @@ import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatGoals, type FactoryLine, factoryLine } from "./chat-goals.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
-import { ChatTimers } from "./chat-timers.js";
+import { ChatTimers, type TimerClock } from "./chat-timers.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { EventWindow } from "./event-window.js";
@@ -138,6 +142,8 @@ import { WorkerEventWindows } from "./worker-event-windows.js";
 import { WorkerMessages } from "./worker-messages.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
+/** The saved goals of one conversation: three goals, each with up to five Factory lines. */
+const MAX_GOALS_FILE_BYTES = 1024 * 1024;
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
 /** The project tools Relay and Custom Assistants call, in the project folder each call names. */
@@ -165,6 +171,7 @@ const INCIDENT_TURN_CONTROL_READS: ReadonlySet<string> = new Set([
   "code60_read_agent",
   "code60_read_plan",
   "code60_list_timers",
+  "code60_list_goals",
 ]);
 
 /** Memory changes an incident turn may not make: its brief and the builds it reads are data. */
@@ -328,6 +335,9 @@ export class RelayService {
     },
     (stall) => this.workerStalled(stall),
   );
+
+  /** Goals this conversation owns, saved beside its store; undefined until the store opens. */
+  private goals: ChatGoals | undefined;
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -506,6 +516,64 @@ export class RelayService {
     }
     if (!sent) return;
     this.timers.acknowledge(wakes);
+    this.changed();
+  }
+
+  /** Whether goal check-ins wait and may go: a person's Stop or Cancel holds them. */
+  private goalLaneOpen(): boolean {
+    return !this.systemHeld && (this.goals?.pending().length ?? 0) > 0;
+  }
+
+  /**
+   * Sends due goal check-ins as one automatic message, under a task of their own as a person's
+   * request would start (SEC-1.3.13). They stay waiting when it is refused.
+   */
+  private async deliverCheckIns(run: { id: string; turns: number }): Promise<void> {
+    const goals = this.goals;
+    const chat = this.chat;
+    const store = this.store;
+    const config = this.config;
+    const checkIns = goals?.pending().slice() ?? [];
+    if (!goals || !chat || !store || !config || !checkIns.length) return;
+    const previous = this.task;
+    const previousScope = this.scope;
+    const task = { id: store.id, generation: this.generation, taskId: randomUUID() };
+    this.task = task;
+    this.tasks.set(task.taskId, {
+      owner: task,
+      config: structuredClone(config),
+      origin: { chatId: run.id, turn: run.turns + 1 },
+    });
+    this.scope = randomUUID();
+    const text = renderGoalCheckIn(checkIns);
+    // After a restart the recent conversation has not been carried yet; the check-in carries it.
+    const carried = this.historyPending && this.initialHistory;
+    let sent = false;
+    try {
+      sent = !!(await chat.reply(
+        run.id,
+        text,
+        goalCheckInSender(),
+        carried ? `${this.initialHistory}\n\n--- Goal check-in ---\n${text}` : undefined,
+      ));
+    } catch {
+      sent = false;
+    }
+    if (!sent) {
+      this.tasks.delete(task.taskId);
+      if (this.task === task) {
+        this.task = previous;
+        this.scope = previousScope;
+      }
+      return;
+    }
+    if (carried) {
+      this.historyPending = false;
+      this.initialHistory = "";
+    }
+    // The check-in's own workers report back to it, as they would to a person's request.
+    this.paused = false;
+    goals.acknowledge(checkIns);
     this.changed();
   }
 
@@ -901,6 +969,76 @@ export class RelayService {
     await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
   }
 
+  /** Relay's clock as goal check-ins schedule on it; its timeouts never hold the process open. */
+  private goalClock(): TimerClock {
+    return {
+      now: () => this.deps.clock.now().getTime(),
+      schedule: (run, delay) => {
+        const handle = this.deps.clock.setTimeout(run, delay);
+        (handle as { unref?: () => void } | undefined)?.unref?.();
+        return () => this.deps.clock.clearTimeout(handle);
+      },
+    };
+  }
+
+  /** Opens the saved goals and resumes their check-ins (SEC-1.3.13). */
+  private async loadGoals(store: RelayStore): Promise<void> {
+    const path = join(store.root, "goals.json");
+    let previous: unknown;
+    const goals = new ChatGoals(
+      {
+        read: async () => {
+          try {
+            previous = await readRelayState(path, MAX_GOALS_FILE_BYTES);
+            return previous;
+          } catch (cause) {
+            if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+            throw cause;
+          }
+        },
+        write: async (value) => {
+          await writeRelayState(path, value, previous, MAX_GOALS_FILE_BYTES);
+          previous = value;
+        },
+      },
+      (projects) => this.readFactoryLines(projects),
+      this.goalClock(),
+    );
+    goals.onDue = () => this.scheduleDelivery();
+    goals.onChange = () => this.changed();
+    this.goals = goals;
+    try {
+      await goals.load();
+    } catch {
+      this.goals = undefined;
+      goals.stop();
+      this.error = "Relay's goals could not be read. The file was preserved.";
+    }
+  }
+
+  /** Each project's Factory line as a goal compares it; a project it cannot read maps to null. */
+  private async readFactoryLines(
+    projects: readonly string[],
+  ): Promise<Record<string, FactoryLine>> {
+    const tools = this.projectTools;
+    const entries = await Promise.all(
+      projects.map(async (project): Promise<[string, FactoryLine]> => {
+        if (!tools || this.identity) return [project, null];
+        try {
+          const status = (await tools.call(
+            "code60_factory_status",
+            {},
+            { project, chat: this.chat },
+          )) as Partial<FactoryStatusResult> | undefined;
+          return [project, Array.isArray(status?.specs) ? factoryLine(status.specs) : null];
+        } catch {
+          return [project, null];
+        }
+      }),
+    );
+    return Object.fromEntries(entries);
+  }
+
   private async loadQueue(store: RelayStore): Promise<void> {
     this.queueFile = new QueueFile(join(store.root, "queue.json"), {
       read: (path) => readRelayState(path, MAX_QUEUE_FILE_BYTES),
@@ -1262,6 +1400,7 @@ export class RelayService {
         async (store) => {
           this.store = store;
           await this.loadQueue(store);
+          await this.loadGoals(store);
           return store;
         },
         (cause: unknown) => {
@@ -1502,6 +1641,7 @@ export class RelayService {
       updates: { paused: this.paused, pending: this.inbox.length + this.feedback.length },
       ...queueView(this.messages, summary),
       plans: this.plans?.list() ?? [],
+      ...(this.goals?.size ? { goals: this.goals.list() } : {}),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
         this.error,
@@ -1621,6 +1761,15 @@ export class RelayService {
     if (request.type === "send" && request.delivery === "interrupt")
       return this.interrupt(undefined, request);
     if (isChatQueueAction(request)) return this.queueAction(request);
+    if (request.type === "end-goal") {
+      const goals = this.goals;
+      if (this.closing || !goals || request.id !== this.chat?.runs()[0]?.id)
+        return Promise.reject(new Error("This session is no longer current"));
+      return goals.end(request.goalId).then((ended) => {
+        if (!ended) throw new Error("This goal has already ended.");
+        return undefined;
+      });
+    }
     if (request.type === "permission") {
       const chat = this.chat;
       if (
@@ -2338,6 +2487,22 @@ export class RelayService {
       this.changed();
       return result;
     }
+    if (isGoalTool(name)) {
+      if (!this.goals) throw new Error("Goals are unavailable");
+      // Only Relay reads a project's Factory (SEC-2.3.9).
+      if (
+        this.identity &&
+        name === "code60_set_goal" &&
+        Array.isArray((args as { projects?: unknown } | undefined)?.projects) &&
+        ((args as { projects: unknown[] }).projects.length ?? 0) > 0
+      )
+        throw new Error(
+          "Only Relay watches a project's Factory. Leave projects out, or ask Relay to own this goal.",
+        );
+      const result = await this.goals.call(name, args);
+      this.changed();
+      return result;
+    }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
       return this.knowledge.call(name, args, this.knowledgeCaller());
@@ -2582,6 +2747,7 @@ export class RelayService {
       return;
     }
     this.reported.set(worker.id, view.turns);
+    this.goals?.noteWorkerTurn();
     this.inbox.push({
       taskId: worker.owner.taskId,
       runId: worker.id,
@@ -2731,7 +2897,11 @@ export class RelayService {
         this.plans?.active()?.state === "queued");
     const humanLane =
       this.messages.queue.length > 0 && !this.messages.queueHeld && !this.messages.interrupting;
-    if (this.delivery || this.closing || (!workerLanes && !humanLane && !this.systemInbox.length))
+    if (
+      this.delivery ||
+      this.closing ||
+      (!workerLanes && !humanLane && !this.goalLaneOpen() && !this.systemInbox.length)
+    )
       return;
     this.delivery = setTimeout(() => {
       this.delivery = undefined;
@@ -2770,10 +2940,17 @@ export class RelayService {
           return;
         }
         // Worker lanes wait for a human request; the system lane does not.
-        if (this.paused) return this.deliverSystem(run);
+        // A goal check-in does not wait for a person's first message after a restart, only for
+        // their Stop or Cancel to be answered by a message (SEC-1.3.13).
+        if (this.paused)
+          return this.goalLaneOpen() ? this.deliverCheckIns(run) : this.deliverSystem(run);
         const pending = this.plans?.pending();
         if (!pending && !this.feedback.length && !this.inbox.length)
-          return this.timers.pending().length ? this.deliverWakes(run) : this.deliverSystem(run);
+          return this.timers.pending().length
+            ? this.deliverWakes(run)
+            : this.goalLaneOpen()
+              ? this.deliverCheckIns(run)
+              : this.deliverSystem(run);
         // Human work goes first; the Supervisor offers its brief again on its next pass.
         this.dropSystemBriefs();
         if (pending) {
@@ -2920,6 +3097,7 @@ export class RelayService {
     this.stalls.stop();
     this.closing = true;
     this.timers.disarm();
+    this.goals?.stop();
     const results = await Promise.allSettled([
       this.stopChat(force),
       this.execution.shutdown(force),

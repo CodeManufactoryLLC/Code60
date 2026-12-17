@@ -11,6 +11,7 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { MCP_GOAL_TOOL_DEFINITIONS } from "./goal-tools.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_TIMER_TOOL_DEFINITIONS } from "./timer-tools.js";
@@ -29,6 +30,7 @@ export function renderToolText(tools: readonly DescribedTool[]): string {
 export const renderMemoryToolText = (): string => renderToolText(MCP_MEMORY_TOOL_DEFINITIONS);
 export const renderSpecToolText = (): string => renderToolText(MCP_SPEC_TOOL_DEFINITIONS);
 export const renderTimerToolText = (): string => renderToolText(MCP_TIMER_TOOL_DEFINITIONS);
+export const renderGoalToolText = (): string => renderToolText(MCP_GOAL_TOOL_DEFINITIONS);
 export const renderWorkflowToolText = (): string => renderToolText(MCP_WORKFLOW_TOOL_DEFINITIONS);
 
 /**
@@ -40,6 +42,7 @@ export const TOOL_KIND_PROMPTS = {
   memory: "context.memory-tools",
   spec: "context.spec-tools",
   timer: "context.timer-tools",
+  goal: "context.goal-tools",
   workflow: "context.workflow-tools",
   factory: "context.factory-tools",
 } as const;
