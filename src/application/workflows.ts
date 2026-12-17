@@ -53,6 +53,10 @@ import { WorkflowTemplateStore } from "./workflow-templates.js";
 
 const maximum = 16 * 1024 * 1024;
 const WORKFLOW_HISTORY_LIMIT = 1000;
+/** Forms tracked at once; past this the least recently used idle form is evicted. */
+const WORKFLOW_FORM_LIMIT = 32;
+/** Evicted form ids remembered so their late requests are refused; the oldest are forgotten first. */
+const EVICTED_FORM_MEMORY = 1024;
 const recordSchema = z.strictObject({
   stopPending: z.boolean().optional(),
   id: z.uuid(),
@@ -236,7 +240,10 @@ export class DesktopWorkflows {
   >();
   private choices = new Map<string, Choice>();
   private approvals = new Map<string, Approval>();
+  /** Open forms and their revisions, least recently used first. */
   private forms = new Map<string, number>();
+  /** Forms evicted to make room, oldest first, so a late request is refused rather than reopened. */
+  private evictedForms = new Set<string>();
   /** Forms whose repository is a project's, fixed for the life of the form (a spec's plan). */
   private pinnedForms = new Set<string>();
   private drafts = new Map<
@@ -938,6 +945,7 @@ export class DesktopWorkflows {
     this.choices.clear();
     this.approvals.clear();
     this.forms.clear();
+    this.evictedForms.clear();
     this.cancelDrafts();
     await Promise.all([...this.drafts.values()].map((draft) => draft.done.catch(() => {})));
   }
@@ -1106,11 +1114,46 @@ export class DesktopWorkflows {
   }
 
   private form(formId: string, revision: number) {
-    if (this.forms.size >= 32 && !this.forms.has(formId))
-      throw new Error("Too many open workflow forms");
-    const current = this.forms.get(formId) ?? -1;
-    if (current > revision) throw new Error("Workflow form changed");
+    this.refuseEvicted(formId);
+    const current = this.forms.get(formId);
+    if (current === undefined && this.forms.size >= WORKFLOW_FORM_LIMIT) this.evictForm();
+    if ((current ?? -1) > revision) throw new Error("Workflow form changed");
+    // Re-inserting keeps the map in least recently used order.
+    this.forms.delete(formId);
     this.forms.set(formId, revision);
+  }
+
+  /** A form that was evicted lost its choices and approvals; its page must reload it. */
+  private refuseEvicted(formId: string) {
+    if (this.evictedForms.has(formId)) throw new Error("Workflow form changed");
+  }
+
+  /** Make room by dropping the least recently used form that is not pinned and has no draft running. */
+  private evictForm() {
+    for (const formId of this.forms.keys()) {
+      if (this.pinnedForms.has(formId) || this.drafts.has(formId)) continue;
+      this.releaseForm(formId);
+      this.evictedForms.add(formId);
+      for (const oldest of this.evictedForms) {
+        if (this.evictedForms.size <= EVICTED_FORM_MEMORY) break;
+        this.evictedForms.delete(oldest);
+      }
+      return;
+    }
+    throw new Error("Too many open workflow forms");
+  }
+
+  /** Forget a form with its pin, choices and approvals, and abort its draft. */
+  private releaseForm(formId: string) {
+    const draft = this.drafts.get(formId);
+    draft?.abort.abort();
+    this.forms.delete(formId);
+    this.pinnedForms.delete(formId);
+    for (const [key, choice] of this.choices)
+      if (choice.formId === formId) this.choices.delete(key);
+    for (const [key, approval] of this.approvals)
+      if (approval.formId === formId) this.approvals.delete(key);
+    return draft;
   }
 
   private choice(token: string, formId: string) {
@@ -1141,6 +1184,7 @@ export class DesktopWorkflows {
 
   /** Offer a verified repository to one form as an opaque, expiring choice. */
   private offer(formId: string, path: string, identity: string, gitIdentity: string) {
+    this.refuseEvicted(formId);
     this.drafts.get(formId)?.abort.abort();
     for (const [key, choice] of this.choices)
       if (choice.formId === formId || choice.expires < Date.now()) this.choices.delete(key);
@@ -1650,14 +1694,8 @@ export class DesktopWorkflows {
     const request = parseWorkflowRequest(value);
     if (this.closed) throw new Error("Workflows is closing");
     if (request.action === "disposeForm") {
-      const draft = this.drafts.get(request.formId);
-      draft?.abort.abort();
-      this.forms.delete(request.formId);
-      this.pinnedForms.delete(request.formId);
-      for (const [key, choice] of this.choices)
-        if (choice.formId === request.formId) this.choices.delete(key);
-      for (const [key, approval] of this.approvals)
-        if (approval.formId === request.formId) this.approvals.delete(key);
+      const draft = this.releaseForm(request.formId);
+      this.evictedForms.delete(request.formId);
       await draft?.done.catch(() => {});
       return null;
     }
@@ -1725,6 +1763,13 @@ export class DesktopWorkflows {
       request.action === "templateRepository"
     )
       return this.templateAction(request, generation);
+    if (
+      request.action === "pickRepository" ||
+      request.action === "projectRepository" ||
+      request.action === "draftRepository" ||
+      request.action === "start"
+    )
+      this.refuseEvicted(request.formId);
     if (request.action === "pickRepository") {
       if (this.pinnedForms.has(request.formId))
         throw new Error("This workflow runs in its spec's project");
@@ -1762,6 +1807,8 @@ export class DesktopWorkflows {
           .then(() => this.templates.verify(claimed, normalizedDraft.tasks))
           .catch(() => ({ ...claimed, modified: true }));
       }
+      // The form may have been evicted while its repository was checked.
+      this.refuseEvicted(request.formId);
       for (const [key, approval] of this.approvals)
         if (approval.formId === request.formId || approval.expires < Date.now())
           this.approvals.delete(key);
