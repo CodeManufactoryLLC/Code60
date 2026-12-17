@@ -57,10 +57,11 @@ export function draftCount(rows: readonly Pick<LineRow, "steps">[]): string {
 }
 
 /**
- * A queued spec's place in its project's queue as 'N of M' and, for the first in line, why it
+ * A queued spec's place in its project's queue as 'N of M'. The first in line shows instead why it
  * waits: a bar that drains toward the next pull while the Factory waits to pull (in step with the
- * Queued timer), a still hatched bar with Waiting for and the building spec's title while the
- * project builds, or an empty bar with Off or Closed. None while the spec is not in `pull`.
+ * Queued timer, captioned with its place), a still hatched bar with Waiting for and the building
+ * spec's title while the project builds, or an empty bar with Off or Closed. None while the spec
+ * is not in `pull`.
  */
 export function queuedProgress(
   row: Pick<LineRow, "specId">,
@@ -103,7 +104,7 @@ export function queuedProgress(
       const words = building ? `Waiting for ${building}` : "Waiting for a build";
       return {
         segments: segment("held"),
-        caption: `${place} · ${words}`,
+        caption: words,
         label: `Queued: ${place}, ${words}`,
       };
     }
@@ -114,7 +115,7 @@ export function queuedProgress(
       const words = QUEUE_STOP_WORDS[next.kind];
       return {
         segments: segment("empty"),
-        caption: `${place} · ${words}`,
+        caption: words,
         label: `Queued: ${place}, ${words}`,
       };
     }

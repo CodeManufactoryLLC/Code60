@@ -128,17 +128,19 @@
     }
   }
 
-  // A spec's progress through its stage: the workflow stages bar's look, then a caption and badge.
+  // A spec's progress through its stage: the workflow stages bar's look on its own line, so every
+  // bar spans the card's full width, then the caption and badge close beneath it.
   .factory-line-progress {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: space.$spacing-03;
+    gap: space.$spacing-02 space.$spacing-03;
     min-inline-size: 0;
   }
 
   .factory-line-strip {
     @include stages.track;
-    flex: 1 1 auto;
+    flex: 1 0 100%;
     min-inline-size: 0;
   }
 
@@ -201,8 +203,11 @@
 
   .factory-line-caption {
     @include type.type-style('label-01');
-    flex: none;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
     color: var(--cds-text-secondary);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 

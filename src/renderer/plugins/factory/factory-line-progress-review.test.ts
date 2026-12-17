@@ -111,24 +111,24 @@ describe("reviewProgress", () => {
   it("counts base updates from 1 while Git merges the base and after, while it is repaired", () => {
     const merging = reviewProgress({ stage: "merge", reviews: 1, updating: true }, settings);
     expect(states(merging)).toBe("dw.....");
-    expect(merging.caption).toBe("Updating from base · Update 1 of 3");
+    expect(merging.caption).toBe("Base update 1 of 3");
     // Git's merge is done: the count went up and a review was allowed on top.
     const repairing = reviewProgress(
       { stage: "repair", reviews: 1, updating: true, updates: 1, extraReviews: 1 },
       settings,
     );
     expect(states(repairing)).toBe("dw.......");
-    expect(repairing.caption).toBe("Updating from base · Update 1 of 3");
+    expect(repairing.caption).toBe("Base update 1 of 3");
     // Any other stage while updating reads the count as it stands.
     const pushing = reviewProgress(
       { stage: "review", reviews: 2, updating: true, updates: 2, extraReviews: 1 },
       settings,
     );
     expect(states(pushing)).toBe("dddw.....");
-    expect(pushing.caption).toBe("Updating from base · Update 2 of 3");
+    expect(pushing.caption).toBe("Base update 2 of 3");
     expect(
       reviewProgress({ stage: "merge", reviews: 1, updating: true, updates: 5 }, settings).caption,
-    ).toBe("Updating from base · Update 3 of 3");
+    ).toBe("Base update 3 of 3");
   });
 
   it("fills the update's round and reviews again in the next one", () => {

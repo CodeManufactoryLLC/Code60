@@ -11,7 +11,6 @@ import type { LineProgress, LineSegment, SegmentState } from "./factory-line-pro
 const REVIEWING = "Reviewing";
 const POSTING = "Posting findings";
 const REPAIRING = "Repairing";
-const UPDATING = "Updating from base";
 const WAITING_FOR_MERGE = "Waiting for merge";
 const MERGING = "Merging";
 
@@ -78,7 +77,7 @@ export function reviewProgress(
     : reviewing
       ? REVIEWING
       : item.updating
-        ? `${UPDATING} · Update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
+        ? `Base update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
         : item.commenting
           ? POSTING
           : repairing
