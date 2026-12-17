@@ -261,6 +261,7 @@ describe("rowProgress", () => {
     expect(
       rowProgress(row("a", { stage: "factory-building", item }), { now: NOW }),
     ).toBeUndefined();
-    expect(rowProgress(row("a", { stage: "done" }), { now: NOW })).toBeUndefined();
+    // A row the line has placed in no stage has no strip; Done has its own (T5).
+    expect(rowProgress(row("a", { stage: undefined }), { now: NOW })).toBeUndefined();
   });
 });
