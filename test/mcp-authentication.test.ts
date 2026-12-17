@@ -601,3 +601,101 @@ it("revokes prior active OAuth grants on reauthorization and aborts pending atte
   await fetch(callbackUrl).catch(() => undefined);
   expect(remote.counts.token).toBe(tokensBeforeForget);
 });
+type AttemptView = { id: string; scope: string; status: string; ended: boolean };
+const attemptsOf = (target: McpAuthentication) => [
+  ...(target as unknown as { attempts: Map<string, AttemptView> }).attempts.values(),
+];
+it("keeps only the newest ended sign-in attempt for a scope and still reports its result", async () => {
+  const ids: string[] = [];
+  for (let round = 0; round < 3; round++) ids.push((await signedIn()).started.attemptId!);
+  await vi.waitFor(() => expect(attemptsOf(auth).map((entry) => entry.id)).toEqual([ids[2]]));
+  expect(attemptsOf(auth)[0]).toMatchObject({ status: "authenticated", ended: true });
+  expect((await auth.status(captured, "page")).status).toBe("authenticated");
+
+  // A later cancelled attempt replaces the authenticated one as the newest result.
+  const preview = await review();
+  const started = await auth.start(captured, "page", preview.previewId!, "temporary");
+  expect(attemptsOf(auth)).toHaveLength(2);
+  auth.cancel("page", started.attemptId!);
+  await vi.waitFor(() =>
+    expect(attemptsOf(auth).map((entry) => entry.id)).toEqual([started.attemptId]),
+  );
+  expect((await auth.status(captured, "page")).status).toBe("cancelled");
+
+  // Another server keeps its own newest ended attempt.
+  const first = captured;
+  captured = { ...captured, serverId: "other-service" };
+  const other = await signedIn();
+  await vi.waitFor(() =>
+    expect(attemptsOf(auth).map((entry) => entry.id)).toEqual([
+      started.attemptId,
+      other.started.attemptId,
+    ]),
+  );
+  expect((await auth.status(first, "page")).status).toBe("cancelled");
+  expect((await auth.status(captured, "page")).status).toBe("authenticated");
+});
+const PAST_HISTORY_CAP_TIMEOUT_MS = 120_000;
+it(
+  "accepts sign-ins past the old 4096 history cap and still limits pending attempts to 32",
+  async () => {
+    let fail = true;
+    const aborted: AbortSignal[] = [];
+    const repeated = new McpAuthentication(
+      join(root, "repeated"),
+      {
+        credentials: native,
+        callback: async (input) => {
+          if (fail) throw new Error("Synthetic callback listener failure");
+          aborted.push(input.signal);
+          return {
+            redirectUri: "http://127.0.0.1:9/callback",
+            result: new Promise((_, reject) =>
+              input.signal.addEventListener("abort", () => reject(new Error("aborted")), {
+                once: true,
+              }),
+            ),
+            close: async () => {},
+          };
+        },
+      },
+      () => {},
+      revoke,
+    );
+    try {
+      const begin = async (capture: AuthenticationCapture) => {
+        const preview = await repeated.preview(capture, "page", remote.issuer);
+        return repeated.start(capture, "page", preview.previewId!, "temporary");
+      };
+      for (let round = 0; round < 4097; round++)
+        await expect(begin(captured)).rejects.toThrow("Authorization could not start");
+      expect(attemptsOf(repeated)).toHaveLength(1);
+      expect(attemptsOf(repeated)[0]).toMatchObject({ ended: true });
+      expect((await repeated.status(captured, "page")).status).not.toBe("pending");
+
+      // Ended attempts do not count toward the pending limit, and the 33rd pending is refused.
+      fail = false;
+      const servers = Array.from({ length: 33 }, (_, index) => ({
+        ...captured,
+        serverId: `service-${index}`,
+      }));
+      for (const server of servers.slice(0, 32))
+        expect((await begin(server)).status).toBe("pending");
+      await expect(begin(servers[32]!)).rejects.toThrow("Authentication attempt limit reached");
+      const pending = attemptsOf(repeated).filter((entry) => entry.status === "pending");
+      expect(pending).toHaveLength(32);
+      expect(pending.every((entry) => !entry.ended)).toBe(true);
+      expect(attemptsOf(repeated)).toHaveLength(33);
+
+      // Pending attempts are never pruned; once they end, each scope keeps exactly one.
+      repeated.invalidateOwners();
+      await vi.waitFor(() => expect(attemptsOf(repeated).every((entry) => entry.ended)).toBe(true));
+      expect(aborted.every((signal) => signal.aborted)).toBe(true);
+      expect(attemptsOf(repeated)).toHaveLength(33);
+      expect((await begin(servers[32]!)).status).toBe("pending");
+    } finally {
+      await repeated.close();
+    }
+  },
+  PAST_HISTORY_CAP_TIMEOUT_MS,
+);
