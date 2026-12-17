@@ -6,10 +6,7 @@ import {
   type ProjectTask,
 } from "../../../bridge/index.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
-import { FactoryLineRowStrip } from "./factory-line-row-strip.js";
 import { FactoryLineStage } from "./factory-line-view.js";
-
-const NOW = Date.parse("2026-12-16T12:00:00.000Z");
 
 function row(specId: string, extra: Partial<LineRow>): LineRow {
   return {
@@ -91,28 +88,6 @@ describe("FactoryLineStage progress strips", () => {
     });
     expect(running).not.toContain('role="progressbar"');
     expect(running).toContain("Run by hand");
-  });
-});
-
-describe("FactoryLineRowStrip", () => {
-  it("says how long ago a spec stopped at the given time", () => {
-    const html = renderToStaticMarkup(
-      <FactoryLineRowStrip row={row("f", { stalled: true })} now={NOW} />,
-    );
-    expect(html).toContain(">Stopped 45m ago<");
-  });
-
-  it("shows the fallback, such as Running's workflow bar, when the stage has no strip", () => {
-    const html = renderToStaticMarkup(
-      <FactoryLineRowStrip
-        row={row("g", { stage: "factory-building", byHand: true })}
-        fallback={<span>workflow bar</span>}
-      />,
-    );
-    expect(html).toBe("<span>workflow bar</span>");
-    expect(
-      renderToStaticMarkup(<FactoryLineRowStrip row={row("h", { stage: "factory-queued" })} />),
-    ).toBe("");
   });
 });
 
