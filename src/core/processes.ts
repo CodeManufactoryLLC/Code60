@@ -1,6 +1,8 @@
 import { realpath } from "node:fs/promises";
 import { type GroupMember, type HostPlatform, hostPlatform } from "../platform/index.js";
 import type { RunRecord } from "./record-schemas.js";
+import type { RecordStore } from "./records.js";
+import { ACTIVE_STATUSES } from "./types.js";
 
 /** What a run claims about its agent's processes: where they worked and when they started. */
 interface GroupClaim {
@@ -184,13 +186,39 @@ export function recordedEndedMs(record: Pick<Partial<RunRecord>, "endedAt">): nu
 }
 
 /**
+ * When an ended run ended: its recorded end time, or else when it was last given an ended status.
+ * Undefined for a run that is still active or whose end cannot be read. Every ownership decision
+ * about an ended run uses this, so `stop`, Heartbeat and the alive check agree.
+ */
+export async function runEndedMs(
+  store: Pick<RecordStore, "readEvents">,
+  record: Pick<RunRecord, "id" | "status" | "endedAt">,
+): Promise<number | undefined> {
+  if (ACTIVE_STATUSES.has(record.status)) return undefined;
+  if (record.endedAt !== undefined) return recordedEndedMs(record);
+  // An interrupted run keeps no end time; the status event that interrupted it has one.
+  const events = await store.readEvents(record.id).catch(() => []);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.type === "status" && !ACTIVE_STATUSES.has(event.status)) {
+      const ended = Date.parse(event.at);
+      return Number.isNaN(ended) ? undefined : ended;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Whether a run's recorded agent may still be running: its group is the run's, or it exists and
- * cannot be told apart. A stranger that reused the ID counts as gone.
+ * cannot be told apart. A stranger that reused the ID counts as gone. It takes the whole run
+ * record and its store, so it decides with the same fields and end time as `stop`.
  */
 export async function recordedAgentAlive(
   processes: Processes,
-  record: AgentOwnershipRecord & Pick<Partial<RunRecord>, "endedAt">,
+  store: Pick<RecordStore, "readEvents">,
+  record: RunRecord,
 ): Promise<boolean> {
-  const ownership = await recordedAgentOwnership(processes, record, recordedEndedMs(record));
+  const ended = await runEndedMs(store, record);
+  const ownership = await recordedAgentOwnership(processes, record, ended);
   return ownership === "owned" || ownership === "unknown";
 }
