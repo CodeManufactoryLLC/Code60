@@ -14,6 +14,7 @@ import type { Processes } from "../src/core/processes.js";
 import type { RecordStore } from "../src/core/records.js";
 import type { RunEvent, RunRecord } from "../src/core/types.js";
 import type { ChangedFile, Git, GitWorktree, WorktreeSpec } from "../src/git/index.js";
+import type { GroupMember } from "../src/platform/index.js";
 
 export const flush = async (times = 5) => {
   for (let i = 0; i < times; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -275,9 +276,13 @@ export class FakeProcesses implements Processes {
   async commandLine(pid: number) {
     return this.commandLines.get(pid);
   }
-  /** No group can be tied to a run by its working directory here. */
-  async claimingMember() {
-    return undefined;
+  /**
+   * What `claimingMember` answers per group: a member proves the claim, undefined means the
+   * members were listed and none proves it. Groups not set here cannot be listed (null).
+   */
+  claims = new Map<number, GroupMember | undefined>();
+  async claimingMember(pgid: number) {
+    return this.claims.has(pgid) ? this.claims.get(pgid) : null;
   }
   stopGroup(pgid: number, force: boolean) {
     const signal: NodeJS.Signals = force ? "SIGKILL" : "SIGTERM";

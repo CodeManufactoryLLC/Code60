@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createFakeHost } from "../platform/index.js";
-import { createProcesses, recordedAgentAlive } from "./processes.js";
+import {
+  type AgentOwnership,
+  createProcesses,
+  LEADER_START_WINDOW_MS,
+  type Processes,
+  recordedAgentAlive,
+  recordedAgentOwnership,
+  recordedEndedMs,
+} from "./processes.js";
 
 describe("leftover ownership checks", () => {
   it("reads process and group state through the host platform", async () => {
@@ -38,5 +46,160 @@ describe("leftover ownership checks", () => {
     const processes = createProcesses(createFakeHost());
     for (const group of [0, 1, -1, 1.5, Number.NaN])
       expect(() => processes.stopGroup(group, true)).toThrow("refusing to signal");
+  });
+});
+
+describe("recorded agent ownership", () => {
+  const startedAt = "2026-11-27T08:00:00.000Z";
+  const endedAt = "2026-11-27T08:05:00.000Z";
+  const at = (iso: string, offsetMs = 0) => Date.parse(iso) + offsetMs;
+  const record = {
+    agentPid: 42,
+    agentCommandLine: "claude --acp",
+    startedAt,
+    endedAt,
+    worktree: "/repo.worktrees/run-1",
+  };
+  const { agentCommandLine: _, ...unrecorded } = record;
+  const ownership = (processes: Processes, over: object = {}, endedMs?: number) =>
+    recordedAgentOwnership(processes, { ...record, ...over }, endedMs);
+
+  it("is none without a recorded ID or a live group", async () => {
+    const processes = createProcesses(createFakeHost({ processes: [43], groups: [43] }));
+    expect(await recordedAgentOwnership(processes, {})).toBe("none");
+    expect(await ownership(processes)).toBe("none");
+    // A historical identity changes nothing once the group is gone.
+    expect(await ownership(processes, { agentIdentity: { createdAt: "1" } })).toBe("none");
+  });
+
+  it("is unknown for a historical identity whenever the group exists", async () => {
+    const processes = createProcesses(
+      createFakeHost({ processes: [42], groups: [42], commandLines: { 42: "claude --acp" } }),
+    );
+    expect(await ownership(processes, { agentIdentity: { createdAt: "1" } })).toBe("unknown");
+    expect(await ownership(processes, { ownerIdentity: { createdAt: "1" } })).toBe("unknown");
+  });
+
+  it("decides a live leader by its recorded command line", async () => {
+    const equal = createProcesses(
+      createFakeHost({ processes: [42], groups: [42], commandLines: { 42: "claude --acp" } }),
+    );
+    expect(await ownership(equal)).toBe("owned");
+    const different = createProcesses(
+      createFakeHost({
+        processes: [42],
+        groups: [42],
+        commandLines: { 42: "/usr/libexec/assessmentagent" },
+        // A stranger stays a stranger whatever its directory and start time.
+        groupMembers: {
+          42: [{ pid: 42, startedAt: at(startedAt), workingDirectory: record.worktree }],
+        },
+      }),
+    );
+    expect(await ownership(different)).toBe("stranger");
+    const unreadable: Processes = {
+      ...equal,
+      isAlive: () => true,
+      commandLine: async () => undefined,
+    };
+    expect(await ownership(unreadable)).toBe("unknown");
+  });
+
+  it("ties a live leader without a recorded command line by its own start and directory", async () => {
+    const leader = (startedMs: number, workingDirectory = record.worktree) =>
+      createProcesses(
+        createFakeHost({
+          processes: [42],
+          groups: [42],
+          groupMembers: { 42: [{ pid: 42, startedAt: startedMs, workingDirectory }] },
+        }),
+      );
+    expect(await recordedAgentOwnership(leader(at(startedAt, 1_000)), unrecorded)).toBe("owned");
+    expect(
+      await recordedAgentOwnership(
+        leader(at(startedAt, LEADER_START_WINDOW_MS + 60_000)),
+        unrecorded,
+      ),
+    ).toBe("stranger");
+    expect(
+      await recordedAgentOwnership(leader(at(startedAt, 1_000), "/elsewhere"), unrecorded),
+    ).toBe("stranger");
+  });
+
+  it("ties a group whose leader exited by a member that worked in the run", async () => {
+    const member = (startedMs: number) =>
+      createProcesses(
+        createFakeHost({
+          processes: [43],
+          groups: [42],
+          groupMembers: {
+            42: [{ pid: 43, startedAt: startedMs, workingDirectory: `${record.worktree}/app` }],
+          },
+        }),
+      );
+    const ended = at(endedAt);
+    expect(await ownership(member(at(startedAt, 60_000)), {}, ended)).toBe("owned");
+    // Started after the run ended: someone else's process in the same directory.
+    expect(await ownership(member(at(endedAt, 60 * 60_000)), {}, ended)).toBe("stranger");
+    // Without a known end, any start after the run's own counts.
+    expect(await ownership(member(at(endedAt, 60 * 60_000)))).toBe("owned");
+  });
+
+  it("is unknown when members cannot be listed or the start time cannot be read", async () => {
+    const unlisted = createProcesses(createFakeHost({ groups: [42], groupMembers: { 42: [] } }));
+    expect(await ownership(unlisted)).toBe("unknown");
+    const listed = createProcesses(
+      createFakeHost({
+        processes: [43],
+        groups: [42],
+        groupMembers: { 42: [{ pid: 43, startedAt: at(startedAt), workingDirectory: "/" }] },
+      }),
+    );
+    expect(await ownership(listed, { startedAt: "not a date" })).toBe("unknown");
+    expect(await recordedAgentOwnership(listed, { agentPid: 42 })).toBe("unknown");
+  });
+
+  it("counts only owned and unknown groups as alive", async () => {
+    const answer = (claim: Awaited<ReturnType<Processes["claimingMember"]>>): Processes => ({
+      isAlive: () => false,
+      groupAlive: (pgid) => pgid === 42,
+      commandLine: async () => undefined,
+      claimingMember: async () => claim,
+      stopGroup: () => undefined,
+    });
+    const cases: [Processes, object, AgentOwnership, boolean][] = [
+      [answer(null), { agentPid: 43 }, "none", false],
+      [answer({ pid: 43 }), {}, "owned", true],
+      [answer(undefined), {}, "stranger", false],
+      [answer(null), {}, "unknown", true],
+    ];
+    for (const [processes, over, expected, alive] of cases) {
+      expect(await ownership(processes, over)).toBe(expected);
+      expect(await recordedAgentAlive(processes, { ...record, ...over })).toBe(alive);
+    }
+  });
+
+  it("reads when a run ended from its record alone", () => {
+    expect(recordedEndedMs({ endedAt })).toBe(at(endedAt));
+    expect(recordedEndedMs({})).toBeUndefined();
+    expect(recordedEndedMs({ endedAt: "never" })).toBeUndefined();
+  });
+
+  it("passes a recorded end to the claim of a leaderless group", async () => {
+    const claims: unknown[] = [];
+    const processes: Processes = {
+      isAlive: () => false,
+      groupAlive: () => true,
+      commandLine: async () => undefined,
+      claimingMember: async (_pgid, claim) => {
+        claims.push(claim);
+        return undefined;
+      },
+      stopGroup: () => undefined,
+    };
+    expect(await recordedAgentAlive(processes, record)).toBe(false);
+    expect(claims).toEqual([
+      { directory: record.worktree, startedFrom: at(startedAt), startedUntil: at(endedAt) },
+    ]);
   });
 });

@@ -9,7 +9,12 @@ import {
   type OrchestratorDeps,
   type OrchestratorOptions,
 } from "../src/core/orchestrator.js";
-import type { ModeChange, RunRecord, SessionState } from "../src/core/types.js";
+import {
+  type ModeChange,
+  RefusedError,
+  type RunRecord,
+  type SessionState,
+} from "../src/core/types.js";
 import { userErrorText } from "../src/platform/index.js";
 import {
   FakeAgents,
@@ -1221,12 +1226,13 @@ describe("leftover commands", () => {
     expect(d.store.statuses("r1")).toEqual(["interrupted"]);
   });
 
-  it("reports, and never stops, a live agent an interrupted run cannot be tied to", async () => {
+  it("never stops, and lists as gone, a stranger that reused an interrupted run's agent ID", async () => {
     const d = await deps(base({ status: "running" }));
     d.processes.groups.add(900);
     d.processes.commandLines.set(900, "vim notes.txt");
     const [listed] = await listRuns(d);
-    expect(listed).toMatchObject({ agentAlive: true, agentCommandLine: "vim notes.txt" });
+    expect(listed).toMatchObject({ agentAlive: false });
+    expect(listed?.agentCommandLine).toBeUndefined();
     expect(listed?.record.status).toBe("interrupted");
     expect(d.processes.signals).toEqual([]);
   });
@@ -1268,8 +1274,53 @@ describe("leftover commands", () => {
     const d = await deps(base({ status: "interrupted" }));
     d.processes.groups.add(900);
     d.processes.commandLines.set(900, "vim notes.txt");
-    await expect(stopRun(d, "r1")).rejects.toThrow(/cannot confirm that process 900/);
+    await expect(stopRun(d, "r1")).rejects.toThrow(
+      new RefusedError(
+        "cannot confirm that process 900 is the agent started for run r1; not stopping it" +
+          "\n  recorded: node agent --acp\n  live:     vim notes.txt" +
+          "\n  the leader's command line differs from the one recorded",
+      ),
+    );
     expect(d.processes.signals).toEqual([]);
+  });
+
+  it("stop refuses a group it cannot read, with today's wording", async () => {
+    // The leader is alive but its command line cannot be read.
+    const unreadable = await deps(base({ status: "interrupted" }));
+    unreadable.processes.groups.add(900);
+    unreadable.processes.alive.add(900);
+    await expect(stopRun(unreadable, "r1")).rejects.toThrow(
+      "\n  live:     (unknown)\n  the leader's command line differs from the one recorded",
+    );
+    // The leader is gone and the group's members cannot be listed.
+    const unlisted = await deps(base({ status: "interrupted" }));
+    unlisted.processes.groups.add(900);
+    await expect(stopRun(unlisted, "r1")).rejects.toThrow(
+      "\n  live:     (process group leader is gone)\n  no process in the group works in /w/r1",
+    );
+    for (const d of [unreadable, unlisted]) {
+      expect(await listRuns(d)).toMatchObject([{ agentAlive: true }]);
+      expect(d.processes.signals).toEqual([]);
+    }
+  });
+
+  it("stop refuses a leaderless group none of whose members is the run's", async () => {
+    const d = await deps(base({ status: "interrupted" }));
+    d.processes.groups.add(900);
+    d.processes.claims.set(900, undefined);
+    await expect(stopRun(d, "r1")).rejects.toThrow(
+      "no process in the group works in /w/r1 and started while the run was live",
+    );
+    expect(await listRuns(d)).toMatchObject([{ agentAlive: false }]);
+    expect(d.processes.signals).toEqual([]);
+  });
+
+  it("stop kills a leaderless group a member in the run's worktree proves", async () => {
+    const d = await deps(base({ status: "interrupted" }));
+    d.processes.groups.add(900);
+    d.processes.claims.set(900, { pid: 901, workingDirectory: "/w/r1" });
+    expect(await stopRun(d, "r1")).toMatchObject({ stopped: true, pid: 900 });
+    expect(d.processes.signals).toEqual([{ pgid: 900, signal: "SIGTERM" }]);
   });
 
   it("stop kills a matching agent, escalating to SIGKILL", async () => {
@@ -1289,7 +1340,14 @@ describe("leftover commands", () => {
   it("reads historical native identity metadata without authorizing a stop", async () => {
     const d = await deps(base({ agentIdentity: { createdAt: "42", owner: "S-1-5-21-1" } }));
     expect((await listRuns(d))[0]?.record.agentIdentity?.createdAt).toBe("42");
-    await expect(stopRun(d, "r1")).rejects.toThrow("cannot authorize process termination");
+    // With no group left there is nothing to stop.
+    expect(await stopRun(d, "r1")).toMatchObject({ stopped: false });
+    d.processes.groups.add(900);
+    d.processes.commandLines.set(900, "node agent --acp");
+    expect(await listRuns(d)).toMatchObject([{ agentAlive: true }]);
+    await expect(stopRun(d, "r1")).rejects.toThrow(
+      new RefusedError("Historical native process identities cannot authorize process termination"),
+    );
     expect(d.processes.signals).toEqual([]);
   });
 
