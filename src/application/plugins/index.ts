@@ -1,17 +1,12 @@
 import {
   type FactoryTool,
-  PLUGINS,
   type PluginCall,
-  type PluginEnabled,
   type PluginId,
   type PluginMethodName,
   type PluginParsed,
   type PluginResult,
-  type PluginSwitches,
   parseValue,
   pluginMethodOf,
-  pluginStates,
-  pluginSwitchable,
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
@@ -104,26 +99,6 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   };
 }
 
-/** Where Settings → Plugins choices are kept (the desktop preferences, not a database). */
-export interface PluginSwitchesStore {
-  read(): Promise<PluginSwitches>;
-  write(switches: PluginSwitches): Promise<void>;
-}
-
-/** Switches kept in the desktop preferences; saving fails when the preferences cannot be written. */
-export function preferenceSwitches(preferences: {
-  plugins?(): Promise<PluginSwitches>;
-  setPlugins?(switches: PluginSwitches): Promise<void>;
-}): PluginSwitchesStore {
-  return {
-    read: async () => (await preferences.plugins?.()) ?? {},
-    write: async (switches) => {
-      if (!preferences.setPlugins) throw new Error("Plugin settings cannot be saved");
-      await preferences.setPlugins(switches);
-    },
-  };
-}
-
 /**
  * Routes `plugin-call` to plugin hosts. Input is parsed with the method's bridge
  * schema before a host sees it, and results are checked before they leave the backend.
@@ -140,31 +115,11 @@ export class HostPlugins {
   /** Runs the Factory's next check now; the gateway attaches it once its loop runs. */
   #wake: (() => void) | undefined;
   readonly #lineGates: FactoryLineGates;
-  readonly #switches: PluginSwitchesStore;
-  readonly #changed: () => void;
   readonly #project: PluginHostPorts["project"];
-  #saved: PluginSwitches = {};
-  /** Settles once saved switches are read; calls wait for it so a switched-off plugin never runs. */
-  readonly #loaded: Promise<void>;
-  /** Switch writes run one at a time so two quick changes cannot lose each other. */
-  #writes: Promise<void> = Promise.resolve();
 
-  /**
-   * `switches` stays with this class; plugins get the other ports, with `changed` wrapped per
-   * plugin so each plugin counts its own revisions.
-   */
-  constructor({ switches, ...ports }: PluginHostPorts & { switches: PluginSwitchesStore }) {
-    this.#switches = switches;
-    this.#changed = () => ports.changed();
+  /** Plugins get these ports, with `changed` wrapped per plugin so each counts its own revisions. */
+  constructor(ports: PluginHostPorts) {
     this.#project = ports.project;
-    // Unreadable preferences leave every plugin at its default; Settings shows the same state.
-    this.#loaded = switches.read().then(
-      (saved) => {
-        this.#saved = saved;
-        ports.changed();
-      },
-      () => undefined,
-    );
     const scoped = (plugin: PluginId): PluginHostPorts => ({
       ...ports,
       changed: () => {
@@ -276,38 +231,7 @@ export class HostPlugins {
     return { ...this.#revisions };
   }
 
-  /** Whether each plugin is on, for the snapshot and Settings → Plugins. */
-  states(): Record<PluginId, boolean> {
-    return pluginStates(this.#saved);
-  }
-
-  /**
-   * Saves a Settings → Plugins switch. Projects, Specs and Factory are always on: turning one on
-   * does nothing, and turning one off is refused.
-   */
-  setEnabled({ plugin, enabled }: PluginEnabled): Promise<void> {
-    if (!pluginSwitchable(plugin)) {
-      if (enabled) return Promise.resolve();
-      const label = PLUGINS.find((entry) => entry.id === plugin)?.label ?? plugin;
-      return Promise.reject(new Error(`Could not turn off ${label}. It is part of Code60.`));
-    }
-    const write = this.#writes.then(async () => {
-      await this.#loaded;
-      const next = { ...this.#saved, [plugin]: enabled };
-      await this.#switches.write(next);
-      this.#saved = next;
-      this.#changed();
-    });
-    this.#writes = write.catch(() => undefined);
-    return write;
-  }
-
   async call(call: PluginCall): Promise<unknown> {
-    await this.#loaded;
-    if (!this.states()[call.plugin]) {
-      const label = PLUGINS.find((plugin) => plugin.id === call.plugin)?.label ?? call.plugin;
-      throw new Error(`${label} is turned off. Turn it on in Settings → Plugins.`);
-    }
     const method = pluginMethodOf(call);
     const handlers: Readonly<Record<string, (input: unknown) => unknown>> = this.#handlers[
       call.plugin

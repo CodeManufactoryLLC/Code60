@@ -14,6 +14,7 @@ import {
   type DebugRunbookId,
   type DebugSubject,
   type DebugSymptom,
+  debugRepairFor,
   type HealthCheckId,
   type HealthCheckItem,
   type HealthSnapshot,
@@ -76,6 +77,13 @@ function healthObservation(
   if (!FAILING.has(status)) return undefined;
   const playbook = DEBUG_HEALTH_PLAYBOOKS[item.id];
   const id = subjectId(target?.id);
+  const symptom: DebugSymptom = {
+    source: "health-check",
+    checkId: item.id,
+    status: status as "warning" | "error" | "unavailable",
+    summary: clip(summaryText || item.title, 300),
+    observedAt,
+  };
   return {
     signature: healthSignature(item.id, target?.id),
     subject: id ? { kind: playbook.subject, id } : { kind: playbook.subject },
@@ -83,14 +91,8 @@ function healthObservation(
     remedy: playbook.remedy,
     ...(playbook.runbook ? { runbook: playbook.runbook } : {}),
     ...(item.deepLink ? { link: item.deepLink } : {}),
-    ...(playbook.floor ? { floor: true as const } : {}),
-    symptom: {
-      source: "health-check",
-      checkId: item.id,
-      status: status as "warning" | "error" | "unavailable",
-      summary: clip(summaryText || item.title, 300),
-      observedAt,
-    },
+    ...(playbook.floor && !debugRepairFor({ symptoms: [symptom] }) ? { floor: true as const } : {}),
+    symptom,
   };
 }
 
@@ -344,12 +346,15 @@ export function applyDebugObservations(
     // A newer symptom's fix replaces the earlier one. A Factory spec's case reads only as its
     // newest symptom (a waiting build has no fix), so only there does a symptom without a fix
     // drop the earlier fix; every other case keeps its fix.
-    const { howToFix: earlier, ...kept } = current;
+    const { howToFix: earlier, floor: _floor, ...kept } = current;
     const howToFix = seen.howToFix ?? (current.subject.kind === "spec" ? undefined : earlier);
+    // Whether only a person can act follows the newest symptom: a provider that went from a
+    // drifted command to a missing one now has a repair Relay may run.
     cases[index] = {
       ...kept,
       title: seen.title,
       ...(howToFix ? { howToFix } : {}),
+      ...(seen.floor ? { floor: true as const } : {}),
       symptoms: [seen.symptom, ...current.symptoms].slice(0, DEBUG_LIMITS.symptoms),
       updatedAt: now,
     };

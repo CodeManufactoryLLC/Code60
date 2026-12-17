@@ -363,7 +363,6 @@ export function applicationOperations(
     "command-delete": ({ request, databaseEpoch }) =>
       controller.library.deleteCommand(request, databaseEpoch),
     "plugin-call": (request) => controller.plugins.call(request),
-    "plugin-enabled": (request) => controller.plugins.setEnabled(request),
     action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (

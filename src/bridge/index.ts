@@ -291,7 +291,6 @@ export {
   operatingContractClausePromptId,
   PLUGINS,
   type PluginId,
-  type PluginSwitches,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_LIMIT,
   PROJECT_TASK_MOVE_LABELS,
@@ -321,8 +320,6 @@ export {
   parseGlobalRules,
   parseValue,
   pinnedAdapterCommand,
-  pluginStates,
-  pluginSwitchable,
   projectTaskFieldsSchema,
   projectTaskMoves,
   projectTaskSchema,
@@ -345,7 +342,6 @@ export {
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
   STANDARD_AGENT_COMMANDS,
-  SWITCHABLE_PLUGINS,
   searchEvidenceExcerpt,
   searchKeywords,
   validatePromptTemplate,
@@ -562,9 +558,6 @@ export interface Snapshot {
   database: string | null;
   databaseError: string | null;
   commands: Command[];
-  /** Bumped after every project task write so open views can reload their list. */
-  /** Whether each first-party plugin is on; absent in snapshots from before plugins existed. */
-  plugins?: Record<import("../contracts/index.js").PluginId, boolean>;
   /** One counter per plugin, bumped after each of its writes so open views reload. */
   pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
   agents: string[];
@@ -886,8 +879,6 @@ export interface ApplicationClient {
   saveCommand(request: SaveCommand, databaseEpoch?: number): Promise<void>;
   /** Asks for native confirmation; false when declined. */
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
-  /** Settings → Plugins: turns a first-party plugin on or off for every database. */
-  setPluginEnabled(request: import("./plugins/index.js").PluginEnabled): Promise<void>;
   /** Calls method `method` of a first-party plugin. */
   pluginCall<
     P extends import("../contracts/index.js").PluginId,

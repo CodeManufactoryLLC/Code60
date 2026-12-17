@@ -595,9 +595,6 @@ export function factoryStageTokens(
 export const FACTORY_PLUGIN = {
   id: "factory",
   label: "Factory",
-  // Always on: each project's Factory stays off until a person turns it on (SEC-2.3.1).
-  defaultEnabled: true,
-  switchable: false,
   page: {
     id: "factory",
     initialOrder: 40,

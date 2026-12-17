@@ -6,7 +6,6 @@ import {
   type ParentPageId,
   pageAvailable,
   pageDefinitions,
-  pageHidden,
   pages,
   parentPageIds,
   type SettingsSectionId,
@@ -62,10 +61,7 @@ export function sidebarRowOf(id: PageId | SettingsSectionId): string {
 /** The pages under a parent page, alphanumeric by label: the Data Viewer lists its tables. */
 export function staticChildren(parent: ParentPageId, database: string | null): NavigationNode[] {
   return pages
-    .filter(
-      ({ id }) =>
-        !pageDefinitions[id].internal && !pageHidden(id) && navigationParent(id) === parent,
-    )
+    .filter(({ id }) => !pageDefinitions[id].internal && navigationParent(id) === parent)
     .map(
       ({ id }): NavigationNode => ({
         id,
@@ -79,13 +75,9 @@ export function staticChildren(parent: ParentPageId, database: string | null): N
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/**
- * The destinations a hub page lists (`hubPages`), alphanumeric by label (UX-1.2.3). A switched-off
- * plugin's page leaves the list, as it leaves the sidebar.
- */
+/** The destinations a hub page lists (`hubPages`), alphanumeric by label (UX-1.2.3). */
 export function hubChildren(hub: keyof typeof hubPages, database: string | null): NavigationNode[] {
   return hubPages[hub]
-    .filter((id) => isSettingsSection(id) || !pageHidden(id))
     .map((id): NavigationNode => {
       if (isSettingsSection(id))
         return { id, label: settingsLabels[id], available: true, target: { kind: "settings", id } };

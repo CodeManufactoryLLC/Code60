@@ -136,77 +136,13 @@
     }
   }
 
-  // A spec's progress through its stage: the workflow stages bar's look on its own line, so every
-  // bar spans the card's full width, then the caption and badge close beneath it.
+  // The words that go with a spec's pie, under its title: time, attempts, rounds, the next pull.
   .factory-line-progress {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: space.$spacing-02 space.$spacing-03;
     min-inline-size: 0;
-  }
-
-  .factory-line-strip {
-    @include stages.track;
-    flex: 1 0 100%;
-    min-inline-size: 0;
-  }
-
-  .factory-line-segment {
-    @include stages.segment;
-    // The segment's color: on the segment itself, or on a timed segment's fill.
-    --factory-line-segment-color: #{stages.$pending};
-    position: relative;
-    overflow: hidden;
-
-    &[data-state='done'] {
-      --factory-line-segment-color: #{stages.$done};
-    }
-
-    &[data-state='working'] {
-      --factory-line-segment-color: #{stages.$working};
-    }
-
-    // A person's turn: amber and still.
-    &[data-state='waiting'] {
-      --factory-line-segment-color: #{stages.$waiting};
-    }
-
-    &[data-state='failed'] {
-      --factory-line-segment-color: #{stages.$failed};
-    }
-
-    // Done once, but no longer current: pending, with a dashed edge.
-    &[data-state='outdated'] {
-      outline: 1px dashed stages.$outline;
-      outline-offset: -1px;
-    }
-
-    &:not([data-timed]) {
-      background: var(--factory-line-segment-color);
-    }
-
-    // Held for the machine's other work, such as another spec's build: no person's turn, so not
-    // amber. Pending, still and hatched; after the plain fill so its shorthand does not clear it.
-    &[data-state='held'] {
-      background-image: repeating-linear-gradient(
-        45deg,
-        rgb(0 0 0 / 20%) 0 2px,
-        transparent 2px 4px
-      );
-    }
-
-    &[data-state='working']:not([data-timed]),
-    &[data-state='working'] > .factory-line-segment-fill {
-      @include stages.pulse;
-    }
-  }
-
-  // A timed step fills from its start as its time runs.
-  .factory-line-segment-fill {
-    display: block;
-    block-size: 100%;
-    background: var(--factory-line-segment-color);
   }
 
   .factory-line-caption {
@@ -219,23 +155,146 @@
     white-space: nowrap;
   }
 
+  // A build past most of its time: the caption turns to the warning colour.
+  .factory-line-progress[data-warn] .factory-line-caption {
+    color: var(--cds-text-primary);
+    font-weight: 600;
+
+    &::before {
+      display: inline-block;
+      inline-size: 6px;
+      block-size: 6px;
+      margin-inline-end: space.$spacing-02;
+      border-radius: 50%;
+      background: stages.$waiting;
+      content: '';
+    }
+  }
+
   .factory-line-badge {
     flex: none;
     margin: 0;
   }
 
-  // Under a spec's title, set apart from the workflow's bar above it.
   .factory-line-row-progress {
     margin-block-start: space.$spacing-02;
   }
 
-  // Building's time budget: a thin line under the workflow's bar, amber past 80 percent.
-  .factory-line-row-progress[data-time-line] .factory-line-strip {
-    block-size: 2px;
+  // Play at the card's upper right: a pie of the spec's conditions for leaving its stage, one
+  // wedge per condition, which becomes play (the same circle) once every one is met.
+  .factory-line-play {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--cds-icon-disabled);
+    // The pie sits on the card's layer: a condition not met yet must still show on it.
+    --workflow-stage-pending: var(--cds-layer-accent-02, #e0e0e0);
+
+    > svg {
+      // Play is the same circle as the pie: the icon's size is set by its variable.
+      --icon-size: 2rem;
+      display: block;
+      grid-area: 1 / 1;
+      vertical-align: middle;
+    }
+
+    &:is(button) {
+      cursor: pointer;
+    }
+
+    &:is(button):focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 1px;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
   }
 
-  .factory-line-row-progress[data-warn] .factory-line-segment {
-    --factory-line-segment-color: #{stages.$waiting};
+  // Full and on: play in the theme's colour.
+  .factory-line-play[data-full]:not(:disabled) {
+    color: var(--cds-button-primary);
+
+    &:hover {
+      color: var(--cds-button-primary-hover);
+    }
+  }
+
+  // A step to write, or a stopped spec to continue, in the middle of the pie.
+  .factory-line-play-work {
+    display: grid;
+    grid-area: 1 / 1;
+    place-items: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+    border-radius: 50%;
+    background: var(--cds-layer-02);
+    box-shadow: 0 0 0 1px var(--cds-border-subtle-02);
+    color: var(--cds-button-primary);
+
+    > svg {
+      --icon-size: 0.625rem;
+      vertical-align: middle;
+    }
+  }
+
+  .factory-line-play:is(button):not(:disabled):hover .factory-line-play-work {
+    background: var(--cds-layer-hover-02);
+  }
+
+  .factory-line-play:disabled .factory-line-play-work {
+    color: var(--cds-icon-disabled);
+  }
+
+  // A held wedge takes its hatched pattern from its fill attribute, which any fill set here would
+  // override, so the default colour skips it.
+  .factory-line-wedge:not([data-state='held']) {
+    fill: stages.$pending;
+  }
+
+  .factory-line-wedge {
+
+    &[data-state='done'] {
+      fill: stages.$done;
+    }
+
+    &[data-state='working'] {
+      fill: stages.$working;
+      @include stages.pulse;
+    }
+
+    // A person's turn: amber and still.
+    &[data-state='waiting'] {
+      fill: stages.$waiting;
+    }
+
+    &[data-state='failed'] {
+      fill: stages.$failed;
+    }
+
+    // Met once, but no longer current: not met, with a dashed edge.
+    &[data-state='outdated'] {
+      stroke: stages.$outline;
+      stroke-dasharray: 2 2;
+      stroke-width: 1;
+    }
+  }
+
+  .factory-line-hatch-ground {
+    fill: stages.$pending;
+  }
+
+  .factory-line-hatch-line {
+    stroke: var(--cds-text-secondary, #525252);
+    stroke-width: 1;
   }
 
   // In the Intent card's heading, after the count: how many Draft specs are approved.
@@ -251,9 +310,9 @@
   // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still as
   // a ring around a small center, so it still reads as machine work rather than a plain dot.
   @media (prefers-reduced-motion: reduce) {
-    .factory-line-segment[data-state='working']:not([data-timed]),
-    .factory-line-segment[data-state='working'] > .factory-line-segment-fill {
-      @include stages.still-stripe;
+    // A pie wedge at work holds still at full colour.
+    .factory-line-wedge[data-state='working'] {
+      animation: none;
     }
 
     .factory-line-number[data-active]::after {
@@ -604,11 +663,6 @@
     display: flex;
     flex: none;
     margin-inline-start: auto;
-  }
-
-  // Play, at the card's upper right: the spec's next step, in the theme's colour while it is on.
-  .factory-line-play:not(:disabled) svg {
-    fill: var(--cds-button-primary);
   }
 
   // A spec's running total of tokens, under its title: quiet secondary text that opens its

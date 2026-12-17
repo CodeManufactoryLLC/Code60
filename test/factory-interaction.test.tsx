@@ -772,19 +772,16 @@ describe("Factory line", () => {
           }),
         ),
       );
+    // The card's play: the pie of the spec's conditions, which becomes play once all are met.
+    // When it is on and what it says is drawn by FactoryLinePlay, tested on its own.
     const play = (tree: Node[]) =>
-      tree.find((node) => String(node.props.className).includes("factory-line-play"));
-    // Building: the Factory moves it on, so play is off and says so.
+      tree.find((node) => "row" in node.props && "context" in node.props && "onPlay" in node.props);
     const building = stageOf(base);
-    expect(play(building)?.props).toMatchObject({
-      disabled: true,
-      title: "The Factory is building it",
-      "aria-label": "The Factory is building it: Inbox",
-    });
+    expect(play(building)?.props).toMatchObject({ row: base, disabled: false });
     // Play is the last control of the card's head: its upper right corner.
     const head = building.find((node) => node.props.className === "factory-line-spec-head");
     const controls = ((head?.props.children ?? []) as (Node | false)[]).filter(Boolean) as Node[];
-    expect(controls.at(-1)?.props.className).toContain("factory-line-play");
+    expect(controls.at(-1)).toBe(play(building));
     harness().unmount();
     // Stalled: marked under its title, and play continues it.
     const stalledRow = {
@@ -799,8 +796,8 @@ describe("Factory line", () => {
     expect(
       stalled.find((node) => node.props.className === "factory-line-spec")?.props["data-waiting"],
     ).toBe("");
-    expect(play(stalled)?.props).toMatchObject({ disabled: false, title: "Continue" });
-    call(play(stalled)?.props.onClick);
+    expect(play(stalled)?.props).toMatchObject({ disabled: false, row: stalledRow });
+    call(play(stalled)?.props.onPlay, stalledRow);
     expect(onPlay).toHaveBeenCalledExactlyOnceWith(stalledRow);
     harness().unmount();
     // While an earlier play is at work, every play waits.
@@ -1133,9 +1130,8 @@ describe("Factory line", () => {
         }),
       ),
     );
-    const bar = progress.find((node) => node.type === WorkflowStagesBar);
-    expect(bar?.props).toEqual({ record: run, name: "Login" });
-    expect(plainStage.some((node) => node.type === WorkflowStagesBar)).toBe(false);
+    // A building spec's workflow tasks are its pie's wedges, so the card draws no separate bar.
+    expect(progress.some((node) => node.type === WorkflowStagesBar)).toBe(false);
     expect(progress.find((node) => node.props.className === "factory-line-spec")?.props).toEqual(
       expect.objectContaining({ "data-waiting": undefined }),
     );

@@ -2,7 +2,7 @@ import type { LineGroup, LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 
 /** Whether the machine is at work on a step of this progress: any segment is `working`. */
-export function progressWorking(progress: LineProgress | undefined): boolean {
+function progressWorking(progress: LineProgress | undefined): boolean {
   return !!progress?.segments.some((segment) => segment.state === "working");
 }
 

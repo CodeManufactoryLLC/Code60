@@ -214,7 +214,7 @@ export function FactoryDetail({
   /** Why the last save failed, if it did. */
   error: string | undefined;
   onSave(settings: FactorySettings, enabled: boolean): void;
-  /** Opens a spec on the Specs page; absent while the Specs plugin is off. */
+  /** Opens a spec on the Specs page; absent where the page offers none. */
   onOpenSpec?: ((specId: string) => void) | undefined;
   /** Opens a spec's latest workflow run on the Workflows page. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;

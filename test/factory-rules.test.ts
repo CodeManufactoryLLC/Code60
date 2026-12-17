@@ -57,9 +57,8 @@ describe("Project Factory rules", () => {
       );
   });
 
-  it("shows its page by default, and no agent tool turns it on or changes it (SEC-2.3.1)", () => {
-    // Only the page is on by default; each project's Factory starts off (factory host tests).
-    expect(FACTORY_PLUGIN.defaultEnabled).toBe(true);
+  it("lets no agent tool turn a Factory on or change it (SEC-2.3.1)", () => {
+    // Each project's Factory starts off (factory host tests).
     expect(FACTORY_PLUGIN.capability.agentAccess).toBe("existing-tools");
     const agentTools = Object.entries(TOOL_CAPABILITIES)
       .filter(([name, capability]) => name.includes("factory") || capability === "factory")
@@ -102,12 +101,13 @@ describe("Project Factory rules", () => {
   });
 
   it("lets an agent put back only a stopped spec, through one Debugger repair (SEC-2.3.2)", () => {
-    // Repairs that start work again, rather than run a Maintenance action: each waits for Relay
-    // or a person and for the Retry failed work switch, and only one reaches the Factory.
+    // Repairs that start work again or install, rather than run a Maintenance action: each waits
+    // for Relay or a person and for the Retry failed work switch, and only one reaches the Factory.
     const starts = Object.entries(DEBUG_REPAIRS).filter(([, repair]) => !repair.actionId);
     expect(starts).toEqual([
       ["rerun-job", { label: "Run the job again", domain: "retries", rung: "relay" }],
       ["requeue-spec", { label: "Queue the spec again", domain: "retries", rung: "relay" }],
+      ["install-provider", { label: "Install the provider", domain: "retries", rung: "relay" }],
     ]);
     // Relay names the case and nothing else: no spec, revision or column.
     const id = "01900000-0000-4000-8000-000000000001";

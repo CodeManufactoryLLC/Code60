@@ -143,7 +143,6 @@ export function specHost(modules) {
     confirm: async () => true,
     now: () => new Date(Date.UTC(2026, 11, 7, 9, 0, clock++)).toISOString(),
     changed: () => {},
-    switches: { read: async () => ({}), write: async () => undefined },
   });
   const identity = { projectId: PROJECT_ID, databaseEpoch: 1 };
   return {

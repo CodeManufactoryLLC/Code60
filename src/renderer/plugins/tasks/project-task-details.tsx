@@ -40,7 +40,7 @@ export function ProjectTaskDetails({
   /** Moves focus into the panel when it opens or switches task, as after Enter on a row. */
   focusOnOpen?: boolean;
   onEdit(task: ProjectTask): void;
-  /** Absent while the Specs plugin is off. */
+  /** Absent where the page offers none. */
   onOpenSpec?: ((task: ProjectTask) => void) | undefined;
   onClose(): void;
 }) {

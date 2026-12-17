@@ -339,9 +339,9 @@ export interface TaskActionHandlers {
   move(task: ProjectTask, to: ProjectTaskMove): void;
   reorder(task: ProjectTask, index: number): void;
   remove(task: ProjectTask): void;
-  /** Open spec; absent while the Specs plugin is off. */
+  /** Open spec; absent where the page offers none. */
   spec?(task: ProjectTask): void;
-  /** Add to Factory queue; absent while the Factory plugin is off. */
+  /** Add to Factory queue; absent where the page offers none. */
   queue?(task: ProjectTask): void;
 }
 

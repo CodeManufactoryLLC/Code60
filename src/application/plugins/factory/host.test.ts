@@ -55,7 +55,7 @@ const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 const scope = { project: "/repo", epoch: 1 };
 
 /** Plugin hosts over an in-memory database; the Factory plugin is on unless `saved` says not. */
-function host(saved: Record<string, boolean> = { factory: true }) {
+function host() {
   const store = memoryStore();
   const changed = vi.fn();
   let clock = 0;
@@ -75,10 +75,7 @@ function host(saved: Record<string, boolean> = { factory: true }) {
     readProjectText: () => Promise.reject(new Error("Not used here")),
     changed,
   };
-  const plugins = new HostPlugins({
-    ...ports,
-    switches: { read: async () => saved, write: async () => undefined },
-  });
+  const plugins = new HostPlugins(ports);
   const tool = async (name: string, args: unknown) =>
     (await plugins.specTool(name as never, args, scope)) as SpecToolResult;
   const approve = (spec: Spec) =>
@@ -350,7 +347,7 @@ describe("Factory", () => {
     const context = host();
     const { store, turnOn, enqueue } = context;
     await turnOn();
-    // The spec row is gone without the task hearing of it, as when the plugin was off.
+    // The spec row is gone without the task hearing of it.
     const gone = await readyTask(context, "Gone");
     store.run("DELETE FROM code60_specs WHERE id = ?", gone.specId);
     await expect(enqueue(gone.id)).rejects.toThrow("Approve the spec before you queue it.");
@@ -392,20 +389,13 @@ describe("Factory", () => {
     expect((await factory()).items).toEqual([]);
   });
 
-  it("is on by default with each project's Factory off (SEC-2.3.1)", async () => {
-    const fresh = host({});
-    expect(fresh.plugins.states().factory).toBe(true);
+  it("starts each project's Factory off (SEC-2.3.1)", async () => {
+    const fresh = host();
     expect((await fresh.factory()).enabled).toBe(false);
-  });
-
-  it("keeps working when its plugin was switched off before it became part of the core", async () => {
-    const saved = host({ factory: false });
-    // The plugin is always on, but each project's Factory still starts off until a person turns it on.
-    expect((await saved.factory()).enabled).toBe(false);
-    await saved.turnOn();
-    const task = await readyTask(saved, "Inbox alerts");
+    await fresh.turnOn();
+    const task = await readyTask(fresh, "Inbox alerts");
     await expect(
-      saved.plugins.invoke("factory", "queue", {
+      fresh.plugins.invoke("factory", "queue", {
         ...identity,
         taskId: task.id,
         revision: task.revision,
@@ -874,7 +864,7 @@ describe("Factory tick", () => {
       revision: spec.revision,
       requirements: [...requirements],
     });
-    // A change the Factory did not see, as when its plugin was off, is caught at the tick.
+    // A change the Factory did not see is caught at the tick.
     const unseen = await queue("Desktop alerts");
     store.run("UPDATE code60_factory_items SET approved_revision = 1 WHERE task_id = ?", unseen.id);
 
@@ -1223,8 +1213,8 @@ describe("Factory tick", () => {
     await idle.turnOn();
     await expect(idle.plugins.factoryTick(["/repo"])).resolves.toBeUndefined();
 
-    // Never turned on; a stale saved "off" for the always-on plugin changes nothing.
-    const off = host({ factory: false });
+    // Never turned on.
+    const off = host();
     const start = vi.fn();
     off.plugins.attachFactoryBuilds({
       providers: vi.fn(() => []),
@@ -3981,10 +3971,7 @@ describe("The line's gates (SEC-2.3.10)", () => {
       },
     ]);
     // A restarted backend reads the record from the database and does not ask either.
-    const restarted = new HostPlugins({
-      ...context.ports,
-      switches: { read: async () => ({ factory: true }), write: async () => undefined },
-    });
+    const restarted = new HostPlugins(context.ports);
     const again = relayWriter({ plugins: restarted });
     context.wait(60);
     await restarted.factoryTick(["/repo"], identity.databaseEpoch);

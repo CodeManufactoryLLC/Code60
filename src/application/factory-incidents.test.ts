@@ -131,10 +131,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     now: () => now().toISOString(),
     changed: () => undefined,
   };
-  const plugins = new HostPlugins({
-    ...ports,
-    switches: { read: async () => ({ factory: true }), write: async () => undefined },
-  });
+  const plugins = new HostPlugins(ports);
   const states = new Map<string, FactoryBuildState>();
   const started: string[] = [];
   const origins = new Map<string, WorkflowOrigin>();
@@ -752,7 +749,7 @@ describe("Relay queues a stopped Factory spec again (#704)", () => {
   it("is refused when the spec changed after a person approved it (SEC-2.3.2)", async () => {
     const { h, task, id } = await stopped();
     await turnOnRetries(h);
-    // A change the Factory did not see, as when its plugin was off.
+    // A change the Factory did not see.
     h.store.run("UPDATE code60_factory_items SET approved_revision = 1 WHERE task_id = ?", task.id);
     expect(await repair(h, id)).toMatchObject({
       outcome: "repair_unavailable",

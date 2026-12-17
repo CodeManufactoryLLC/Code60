@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, OpenProject, OrchestrationChat } from "../bridge/index.js";
-import { showPlugins } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import {
   conversationProject,
