@@ -160,17 +160,7 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
       gitVersion: async () => "git version 2.47.0",
       projectGitStatuses: async () => [],
       memorySnapshot: () => app.memory.snapshot(),
-      ragStatus: async () => ({
-        status: {
-          databaseKey: "seam-test",
-          revision: 1,
-          model: "Jina",
-          index: null,
-          operation: null,
-          error: null,
-        },
-        modelRoot: join(stateDir, "models"),
-      }),
+      embeddingModelRoot: () => join(stateDir, "models"),
       mcpSummary: async () => ({
         targetCount: 0,
         unavailableProjects: 0,

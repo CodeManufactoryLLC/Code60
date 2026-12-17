@@ -33,9 +33,9 @@ describe("prompt editor model", () => {
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(66);
-    expect(filterPromptCatalog(items, "", "editable")).toHaveLength(11);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(55);
+    expect(items).toHaveLength(63);
+    expect(filterPromptCatalog(items, "", "editable")).toHaveLength(10);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(53);
     const plan = items.find((entry) => entry.id === "plan.accepted.project");
     expect(plan?.editable && plan.source).toBe("database");
     expect(plan?.editable && plan.template).toBe("Custom plan {{planId}}");
@@ -78,9 +78,6 @@ describe("prompt editor model", () => {
     const search = previewPrompt("utility.search-overview", "Bullet summary.");
     expect(search.ok && search.text).toContain("Bullet summary.");
     expect(search.ok && search.text).toContain("Search data (JSON):");
-    const episodic = previewPrompt("memory.episodic-instructions", "Keep constraints.");
-    expect(episodic.ok && episodic.text).toContain("Keep constraints.");
-    expect(episodic.ok && episodic.text).toContain("Code60 Episodic Memory extraction.");
   });
 
   it("merges the given summary template into the handoff turn preview", () => {

@@ -31,7 +31,7 @@ Structurizr views: `deploy-native`, `deploy-docker` and `deploy-desktop` ([deplo
 
 - **Host requirements:** Node.js 24 (`>=24.22.0 <25`), npm, Git, and a supported ACP provider. Contributor use only; there is no installer, updater or uninstaller.
 - **Supervision:** None. The backend is a foreground process (`node dist/gateway/main.js`, or `npm run dev`) and runs only while that process runs. Code60 registers no `launchd` or `systemd` service (`SEC-1.2.7`).
-- **Process layout:** Gateway binds `127.0.0.1` on the loopback port it used last (kept in `last-port.json`), or an ephemeral one when that port is taken (`SEC-1.1.1`), and spawns bounded child processes as needed (ACP harnesses, MCP sidecar/adapters, RAG/Memory IPC workers, `credential-helper`, `code60-pty`).
+- **Process layout:** Gateway binds `127.0.0.1` on the loopback port it used last (kept in `last-port.json`), or an ephemeral one when that port is taken (`SEC-1.1.1`), and spawns bounded child processes as needed (ACP harnesses, MCP sidecar/adapters, Memory and Codebase Index IPC workers, `credential-helper`, `code60-pty`).
 - **Private storage:** Mode `0700`/`0600` directories under `$XDG_CONFIG_HOME/code60`, `$XDG_DATA_HOME/code60`, and `$XDG_STATE_HOME/code60`, plus user-selected Git repos and SQLite databases.
 - **Optional LAN ingress:** Localhost-only Remote Access (Beta) binds a second HTTP listener on the host's primary RFC1918 IPv4 address using the same gateway port (`SEC-1.4.*`).
 

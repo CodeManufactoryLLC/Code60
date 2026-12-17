@@ -157,7 +157,7 @@ describe("Factory incidents", () => {
   const at = "2026-12-14T10:00:00.000Z";
 
   it("reports one case per spec in Needs attention, with fixed wording and a link to the spec", () => {
-    const report = collectFactoryIncidents([{ projectId, specId, title: "Inbox alerts" }], at);
+    const report = collectFactoryIncidents([{ projectId, specId, title: "Inbox alerts" }], [], at);
     expect(INCIDENT_ORIGINS.factory).toBe("factory");
     expect(report.events).toEqual([
       {
@@ -174,9 +174,40 @@ describe("Factory incidents", () => {
     ]);
     // The column is the whole list: a case about any spec not in it is over.
     expect(report.settled).toEqual({ resolved: [], subjects: new Set([specId]) });
-    expect(collectFactoryIncidents([], at)).toEqual({
+    expect(collectFactoryIncidents([], [], at)).toEqual({
       events: [],
       settled: { resolved: [], subjects: new Set() },
+    });
+  });
+
+  it("reports one case per spec whose build waits on a question, with fixed wording", () => {
+    const waitingId = "01900000-0000-4000-8000-000000000003";
+    const report = collectFactoryIncidents(
+      [{ projectId, specId, title: "Inbox alerts" }],
+      [{ projectId, specId: waitingId, title: "Desktop alerts" }],
+      at,
+    );
+    expect(report.events[1]).toEqual({
+      key: `spec:${waitingId}`,
+      subject: { kind: "spec", id: waitingId },
+      code: "factory_waiting",
+      title: "Spec waits for an answer: Desktop alerts",
+      summary:
+        "The Factory's build of this spec waits for an answer and cannot go on until it gets one.",
+      observedAt: at,
+      howToFix:
+        "Open the spec's build workflow and answer its question, or move the spec Back to Ready.",
+      link: { kind: "spec", id: waitingId, projectId, label: "Open spec" },
+    });
+    expect(report.events.map((event) => event.code)).toEqual([
+      "factory_attention",
+      "factory_waiting",
+    ]);
+    // Both lists together are the whole: a spec in neither is over.
+    expect(report.settled).toEqual({ resolved: [], subjects: new Set([specId, waitingId]) });
+    expect(collectFactoryIncidents([], [{ projectId, specId, title: "A" }], at).settled).toEqual({
+      resolved: [],
+      subjects: new Set([specId]),
     });
   });
 });

@@ -144,7 +144,7 @@ describe("database connection navigation", () => {
     );
     expect(selected).toEqual(["tab-system"]);
   });
-  it("lists every plugin's page and drops an optional plugin's page while it is switched off", () => {
+  it("lists every plugin's page, even when a stale snapshot says it is off", () => {
     const rows = (html: string) =>
       [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
     // A plugin's page is a sidebar row or a destination the System or Settings page lists.
@@ -156,16 +156,9 @@ describe("database connection navigation", () => {
     const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
     expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
     try {
+      // Projects, Specs and Factory are always on, so a saved "off" never hides their pages.
       showPlugins(Object.fromEntries(PLUGINS.map((plugin) => [plugin.id, false])));
-      const html = navigation("/db");
-      for (const plugin of PLUGINS) {
-        const page = plugin.page.id;
-        if (plugin.switchable) {
-          expect(destinations(html)).not.toContain(page);
-          expect(html).not.toContain(`aria-controls="panel-${page}"`);
-        } else expect(destinations(html)).toContain(page);
-      }
-      expect(destinations(html)).toContain("plugins");
+      expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
     } finally {
       showPlugins(undefined);
     }
@@ -424,7 +417,7 @@ describe("database connection navigation", () => {
     );
     expect(selected).toEqual(["tab-settings"]);
   });
-  it.each(["github", "providers", "prompts", "rag", "token-vision", "advanced"] as const)(
+  it.each(["github", "providers", "prompts", "web-server", "token-vision", "advanced"] as const)(
     "selects the Settings row while %s, a page Settings lists, shows",
     (active) => {
       const html = navigation("/db", undefined, null, active);

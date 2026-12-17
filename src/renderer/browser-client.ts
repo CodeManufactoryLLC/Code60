@@ -312,17 +312,6 @@ export function createBrowserClient(
     onMemoryChanged: (listener) => {
       return events.on("memory-changed", listener);
     },
-    ragStatus: () => call("rag-status"),
-    rebuildRag: (request) => call("rag-rebuild", request),
-    retrieveRag: (request) => call("rag-retrieve", request),
-    cancelRag: (requestId) => call("rag-cancel", requestId),
-    clearRag: (request) => call("rag-clear", request),
-    onRagStatus: (listener) => {
-      return events.on("rag-status", listener);
-    },
-    decisionStatus: () => call("decision-status"),
-    runDecision: (request) => call("decision-run", request),
-    cancelDecision: (requestId) => call("decision-cancel", requestId),
     codebaseIndexOverview: () => call("codebase-index-overview"),
     codebaseIndexReindex: (request) => call("codebase-index-reindex", request),
     codebaseIndexAdd: () => call("codebase-index-add"),
@@ -376,8 +365,6 @@ export function createBrowserClient(
     summarizeSearch: (request) => call("search-summary", request),
     cancelSearchSummary: (requestId) => call("search-summary-cancel", requestId),
     deliveredText: (sha256) => call("delivered-text", sha256),
-    extractMemory: (request) => call("memory-extract", request),
-    cancelMemoryExtraction: (requestId) => call("memory-cancel", requestId),
     orchestrationChatAction: (request) => call("orchestration-chat", request),
     snapshot: () => call("snapshot"),
     appSummary: () => call("snapshot-summary"),

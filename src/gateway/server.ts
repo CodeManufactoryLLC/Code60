@@ -640,10 +640,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     probeProvider: (id, signal) => application.health.probeProvider(id, signal),
     projectGitStatuses: () => application.health.projectGitStatuses(),
     memorySnapshot: () => application.memory.snapshot(),
-    ragStatus: async () => ({
-      status: await application.rag.status(),
-      modelRoot: application.health.ragModelRoot(),
-    }),
+    embeddingModelRoot: () => application.health.ragModelRoot(),
     mcpSummary: () => application.mcpOperations.healthSummary(),
     logStatus: () => logs.status(),
   });
@@ -760,6 +757,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       try {
         return collectFactoryIncidents(
           application.plugins.factoryAttention(),
+          application.plugins.factoryWaiting(),
           new Date().toISOString(),
         );
       } catch {
@@ -900,11 +898,19 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
-          const stopped = readFactoryAttention(current.databaseEpoch);
-          if (stopped) {
-            await alerts.syncSource(ALERT_PREFIXES.factory, collectFactoryAlerts(stopped));
+          const factoryLists = readFactoryAttention(current.databaseEpoch);
+          if (factoryLists) {
+            // Only Needs attention alerts: a waiting build's workflow already asks for input.
+            await alerts.syncSource(
+              ALERT_PREFIXES.factory,
+              collectFactoryAlerts(factoryLists.attention),
+            );
             // Not awaited, like the run incidents below.
-            const report = collectFactoryIncidents(stopped, new Date().toISOString());
+            const report = collectFactoryIncidents(
+              factoryLists.attention,
+              factoryLists.waiting,
+              new Date().toISOString(),
+            );
             void debuggerService
               .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
               .catch(devTelemetry().swallowed("gateway.factory_incidents"));
@@ -990,7 +996,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     }, true),
     application.mcp.subscribe(() => emit("mcp-changed")),
     application.memory.subscribe(() => emit("memory-changed")),
-    application.rag.subscribe((status) => emit("rag-status", status)),
     application.codebase.subscribe(() => emit("codebase-index-changed")),
     application.terminals.subscribe((event) => emit("terminal-event", event)),
     application.terminals.subscribeChanges(() => emit("terminals-changed")),

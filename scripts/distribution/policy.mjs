@@ -14,9 +14,9 @@ const APPLICATION_FILES = [
 ];
 
 /**
- * Copies the application files from a checkout into a payload's application folder. The Laya
- * decision model under `models/desplega` (1.7 GB) is for source checkouts only, so no payload
- * carries it.
+ * Copies the application files from a checkout into a payload's application folder. The removed
+ * Laya decision model was downloaded to `models/desplega` (1.7 GB), and a checkout that ran its
+ * prepare script may still have it, so no payload carries that folder.
  */
 export async function copyApplication(root, application) {
   const decisionModel = join(root, "models", "desplega");

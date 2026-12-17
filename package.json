@@ -20,8 +20,6 @@
   "scripts": {
     "prepare:models": "node scripts/prepare-models.mjs",
     "test:rag:model": "node scripts/prepare-models.mjs --verify && npm run build && node scripts/test-rag-model.mjs",
-    "prepare:decision-model": "node scripts/prepare-models.mjs --decision",
-    "test:decision:model": "node scripts/prepare-models.mjs --verify --decision && npm run build && node scripts/test-decision-model.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "node scripts/build-native.mjs",
@@ -36,7 +34,6 @@
     "test:sessions:live": "npm run build && node scripts/evaluate-full-sessions.mjs",
     "test:injection:live": "npm run build && node scripts/evaluate-injection-probe.mjs",
     "test:utility:live": "npm run build && node scripts/evaluate-utility-outputs.mjs",
-    "test:episodic:live": "npm run build && node scripts/evaluate-episodic-extraction.mjs",
     "test:checkpoint:live": "npm run build && node scripts/evaluate-checkpoint-extraction.mjs",
     "test:plan-gate:live": "npm run build && node scripts/evaluate-plan-gate.mjs",
     "test:worker-results:live": "npm run build && node scripts/evaluate-worker-results.mjs",

@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `commands`
 - Status: shipped
-- Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for Code60 acceptance. $business-evaluation: Plan an evidence-based business evaluation, then wait for Code60 acceptance. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
+- Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for Code60 acceptance. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
 - Access: Settings → Commands; project composer / or $ command picker
 - Prerequisite: database
 - Agent access: existing-tools
@@ -88,7 +88,7 @@ Schema version: 1
 - Agent access: existing-tools
 - Confirmation: Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in System → Memory.
 - Limits: Memory Off disables learning/recall and every memory write tool, not session-local continuity. No memory records exposed through awareness. Relay, Custom Assistants and project chats may search, list, read, record, correct, promote and forget memories; workers receive no memory tools. Scope is derived from the calling conversation, never from tool arguments: an agent reaches its own conversation, its project and global records only. An agent cannot forget a pinned record, cannot pin or unpin one, and cannot change Memory On/Off, retention, reindexing or whole-scope forgetting. Agent writes are recorded as agent-reported and credential-scrubbed, and an explicit memory is excluded from automatic extraction.
-- Pages: `memories`
+- Pages: `episodic-memory`, `memories`
 - Settings sections: `memory`
 - Tools: `code60_search_memories`, `code60_list_memories`, `code60_read_memory`, `code60_memory_status`, `code60_remember`, `code60_update_memory`, `code60_promote_memory`, `code60_forget_memory`
 
@@ -116,7 +116,7 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
 - Limits: Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.
-- Pages: `apps`, `advanced`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
+- Pages: `apps`, `advanced`, `decision-model`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
 - Settings sections: `appearance`, `keyboard-shortcuts`, `table-defaults`, `text`, `polling-settings`, `about`
 - Tools: none
 

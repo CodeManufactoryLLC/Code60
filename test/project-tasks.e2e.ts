@@ -220,11 +220,8 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
-    // The Factory is part of Code60 and always on, so Plugins has no switch for it; each project's
-    // Factory stays off until a person turns it on (SEC-2.3.1).
-    await openSettingsPage(page, "Plugins");
-    await expect(page.getByRole("switch", { name: "OpenSpec", exact: true })).toBeVisible();
-    await expect(page.getByRole("switch", { name: "Factory", exact: true })).toHaveCount(0);
+    // The Factory is part of Code60 and always on; each project's Factory stays off until a
+    // person turns it on (SEC-2.3.1).
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);
@@ -397,53 +394,6 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
   }
 });
 
-test("browser: OpenSpec lists every project's changes under its name", async ({ browser }) => {
-  const fixture = await browserApp(browser);
-  try {
-    for (const [name, change] of [
-      ["spec-one", "add-sign-in"],
-      ["spec-two", "add-search"],
-    ] as const) {
-      const repo = join(fixture.directory, name);
-      await mkdir(join(repo, "openspec", "changes", change), { recursive: true });
-      await writeFile(
-        join(repo, "openspec", "changes", change, "tasks.md"),
-        "## 1. Build\n- [x] 1.1 Start\n- [ ] 1.2 Finish\n",
-      );
-      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
-      commitFixture(repo);
-    }
-    const { page } = await fixture.open();
-    page.setDefaultTimeout(10_000);
-    await onboard(page);
-    await createDatabase(page, fixture.directory);
-    await openProject(page, fixture.directory, "spec-one");
-    await openProject(page, fixture.directory, "spec-two");
-    await openSystemPage(page, "OpenSpec");
-
-    const list = page.getByRole("navigation", { name: "Changes", exact: true });
-    // Projects keep the order the database lists them in, the newest first.
-    await expect(list.getByRole("heading")).toHaveText(["spec-two", "spec-one"]);
-    await expect(list.getByRole("region", { name: "spec-two", exact: true })).toContainText(
-      "add-search1 of 2 tasks done",
-    );
-    // Choosing the other project's change opens it; the filter then narrows the list to one.
-    await list.getByRole("button", { name: /^add-sign-in/ }).click();
-    await expect(page.getByRole("region", { name: "add-sign-in", exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 1400, height: 900 });
-    await page.screenshot({ path: test.info().outputPath("openspec-projects.png") });
-    await page
-      .getByRole("tabpanel", { name: "OpenSpec", exact: true })
-      .getByLabel("Project", { exact: true })
-      .selectOption({ label: "spec-two" });
-    await expect(list.getByRole("heading")).toHaveCount(0);
-    await expect(list.getByRole("button", { name: /^add-sign-in/ })).toHaveCount(0);
-    await expect(list.getByRole("button", { name: /^add-search/ })).toBeVisible();
-  } finally {
-    await fixture.close();
-  }
-});
-
 test("browser: Worktrees lists every loaded project's worktrees in one table", async ({
   browser,
 }) => {
@@ -568,36 +518,6 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await expect(history("poll-one")).toHaveCount(0);
     await expect(history("poll-two")).toHaveCount(1);
     await expect(table.getByRole("row").filter({ hasText: "Agent config" })).toHaveCount(0);
-  } finally {
-    await fixture.close();
-  }
-});
-
-test("browser: Memory Tester extracts from any loaded project", async ({ browser }) => {
-  const fixture = await browserApp(browser);
-  try {
-    for (const name of ["memory-one", "memory-two"]) {
-      const repo = join(fixture.directory, name);
-      await mkdir(repo, { recursive: true });
-      await writeFile(join(repo, "README.md"), `# ${name}\n`);
-      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
-      commitFixture(repo);
-    }
-    const { page } = await fixture.open();
-    page.setDefaultTimeout(10_000);
-    await onboard(page);
-    await createDatabase(page, fixture.directory);
-    await openProject(page, fixture.directory, "memory-one");
-    await openProject(page, fixture.directory, "memory-two");
-    await openSettingsPage(page, "Memory Tester");
-    const picker = page.locator("#panel-episodic-memory").getByLabel("Project", { exact: true });
-    await expect(picker.getByRole("option")).toHaveText(["memory-one", "memory-two"]);
-    await picker.selectOption({ label: "memory-one" });
-    await expect(picker.locator("option:checked")).toHaveText("memory-one");
-    // A project with no sessions has nothing to extract.
-    await expect(
-      page.locator("#panel-episodic-memory").getByRole("button", { name: "Extract from 0 events" }),
-    ).toBeDisabled();
   } finally {
     await fixture.close();
   }

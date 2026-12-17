@@ -251,6 +251,69 @@ describe("applying observations", () => {
     expect(debugPersistedStateSchema.parse(relapse.state)).toEqual(relapse.state);
   });
 
+  it("keeps a case's fix through a newer symptom without one, except a Factory spec's case", () => {
+    const newId = ids();
+    const seen = (
+      kind: "job" | "spec",
+      code: "job_failed" | "job_timed_out" | "factory_attention" | "factory_waiting",
+      summary: string,
+      howToFix?: string,
+    ) => ({
+      failing: [
+        {
+          signature: debugSignature([kind, "subject-1"]),
+          subject: { kind, id: "subject-1" },
+          title: summary,
+          remedy: "guided" as const,
+          ...(howToFix ? { howToFix } : {}),
+          symptom: {
+            source: "event" as const,
+            origin: "reporter",
+            code,
+            summary,
+            observedAt: T0.toISOString(),
+          },
+        },
+      ],
+      fixed: [],
+      cleared: () => false,
+    });
+
+    const job = applyDebugObservations(
+      empty(),
+      seen("job", "job_failed", "Failed.", "Run the job again."),
+      { now: T0, newId },
+    );
+    const later = applyDebugObservations(job.state, seen("job", "job_timed_out", "Timed out."), {
+      now: at(1),
+      newId,
+    });
+    expect(later.state.cases[0]).toMatchObject({
+      title: "Timed out.",
+      howToFix: "Run the job again.",
+    });
+    const fixed = applyDebugObservations(
+      later.state,
+      seen("job", "job_failed", "Failed again.", "Check the job's settings."),
+      { now: at(2), newId },
+    );
+    expect(fixed.state.cases[0]).toMatchObject({ howToFix: "Check the job's settings." });
+
+    // A spec's case reads as its newest symptom: a waiting build has no fix to show.
+    const spec = applyDebugObservations(
+      empty(),
+      seen("spec", "factory_attention", "Needs attention.", "Choose Continue."),
+      { now: T0, newId },
+    );
+    const waiting = applyDebugObservations(
+      spec.state,
+      seen("spec", "factory_waiting", "Waits for an answer."),
+      { now: at(1), newId },
+    );
+    expect(waiting.state.cases[0]).toMatchObject({ title: "Waits for an answer." });
+    expect(waiting.state.cases[0]).not.toHaveProperty("howToFix");
+  });
+
   it("marks only the case a person asked about as opened by a person", () => {
     const signature = healthRowSignature("disk-space");
     const result = applyDebugObservations(

@@ -37,7 +37,6 @@ export const confirmationPresentation = {
   "clear-usage": { title: "Clear usage history?", action: "Clear usage history", danger: true },
   "stop-backend": { title: "Stop Code60 Backend?", action: "Stop backend", danger: true },
   "stop-runs": { title: "Stop all runs?", action: "Stop all runs", danger: true },
-  "clear-index": { title: "Clear RAG index?", action: "Clear index", danger: true },
   "remove-codebase-index": {
     title: "Remove repository index?",
     action: "Remove index",
@@ -55,11 +54,6 @@ export const confirmationPresentation = {
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
   "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
   "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },
-  "archive-openspec-change": {
-    title: "Archive OpenSpec change?",
-    action: "Archive change",
-    danger: false,
-  },
   "reset-prompt": { title: "Reset prompt template?", action: "Reset template", danger: true },
   "discard-worktree": { title: "Discard this worktree?", action: "Discard worktree", danger: true },
   "enable-retention": {

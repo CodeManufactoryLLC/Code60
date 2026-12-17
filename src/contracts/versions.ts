@@ -197,15 +197,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "Stored legacy adapter commands are migrated to the pinned command.",
   },
   {
-    id: "openspec",
-    label: "OpenSpec CLI",
-    kind: "external",
-    scheme: "pinned",
-    public: false,
-    sources: [source("src/contracts/compatibility.ts", "OPENSPEC_TESTED_VERSION")],
-    mismatch: "The OpenSpec plugin reports the tested release beside the installed one.",
-  },
-  {
     id: "managed-codex",
     label: "Managed Codex release",
     kind: "external",
@@ -315,7 +306,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [source("src/contracts/debugger.ts", "DEBUG_STATE_FORMAT")],
-    mismatch: "State in another format fails validation.",
+    mismatch: "Formats 1 to 5 are read as the current format; other formats fail validation.",
   },
   {
     id: "automation-state",
@@ -519,19 +510,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   },
 
   // Derived caches
-  {
-    id: "conversation-index",
-    label: "Conversation RAG index",
-    kind: "cache",
-    scheme: "key",
-    public: false,
-    sources: [
-      source("src/search/rag.ts", "RAG_CHUNKER"),
-      source("src/application/rag-store.ts", "data.chunker !== JSON.stringify(RAG_CHUNKER)"),
-    ],
-    mismatch:
-      'An index built with another model or chunker fails to load with "Invalid RAG index. Rebuild or clear it."',
-  },
   {
     id: "codebase-index",
     label: "Codebase search index",

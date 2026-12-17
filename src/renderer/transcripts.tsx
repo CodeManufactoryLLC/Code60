@@ -162,12 +162,7 @@ export class TranscriptCache extends ScopeLifetime {
 }
 
 /** Destinations that show every saved transcript in the project. */
-const allTranscriptPages: ReadonlySet<string> = new Set([
-  "messages",
-  "events",
-  "episodic-memory",
-  "mission-control",
-]);
+const allTranscriptPages: ReadonlySet<string> = new Set(["messages", "events", "mission-control"]);
 
 /**
  * Which saved transcripts a destination reads: Chat reads only the selected conversation, the
@@ -181,10 +176,10 @@ export function transcriptReads(page: string): "all" | "selected" | "none" {
 
 /**
  * Pages that read every loaded project's transcripts, not only the shown project's: Events and
- * Messages list them all, and the Memory Tester extracts from any loaded project.
+ * Messages list them all.
  */
 export function everyProjectHistory(page: string): boolean {
-  return page === "events" || page === "messages" || page === "episodic-memory";
+  return page === "events" || page === "messages";
 }
 
 /** The runs, live runs and streamed events of every loaded project but the shown one. */

@@ -31,7 +31,6 @@ const PINS = {
   codex: "0.171.0",
   adapters: { claude: { package: "@agentclientprotocol/claude-agent-acp", version: "0.110.1" } },
   bundledMcp: [{ name: "@playwright/mcp", version: "0.0.84" }],
-  openspec: "1.14.2",
   mcpProtocol: "2025-11-25",
   acpProtocols: [1],
   githubApiVersion: "2022-11-28",
@@ -68,7 +67,6 @@ const healthy = {
   [`${NPM}@openai/codex/latest`]: { version: "0.171.0" },
   [`${NPM}@agentclientprotocol/claude-agent-acp/latest`]: { version: "0.110.1" },
   [`${NPM}@playwright/mcp/latest`]: { version: "0.0.84" },
-  [`${NPM}@fission-ai/openspec/latest`]: { version: "1.14.2" },
   [`${GH}repos/gitleaks/gitleaks/releases/latest`]: { tag_name: "v8.30.1" },
   [`${GH}repos/tlaplus/tlaplus/releases/latest`]: { tag_name: "v1.7.4" },
   "https://hub.docker.com/v2/repositories/structurizr/": {

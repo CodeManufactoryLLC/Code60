@@ -20,7 +20,7 @@ coreDomain = component "Core Domain" "Execution kernel, runs, policy, WorkflowEn
     }
 }
 
-searchIndexing = component "Search" "RAG chunking and ranking, codebase search." "src/search" {
+searchIndexing = component "Search" "Embedding chunking and ranking, codebase search." "src/search" {
     properties {
         src_module "search"
         code_path "src/search"

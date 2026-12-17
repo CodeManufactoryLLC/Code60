@@ -8,6 +8,7 @@ import {
   QUESTION_ID,
   relayFactoryCases,
   relayFactoryTurn,
+  WAITING_INCIDENT_ID,
 } from "../scripts/relay-factory.mjs";
 import { parseControlArgs } from "../src/application/mcp-control.js";
 import { factoryStore } from "../src/application/plugins/factory/store.js";
@@ -96,7 +97,8 @@ const control = (step, title) => (ids) => [
 
 describe("Relay Factory eval cases", () => {
   it("has one case per line, each a Relay turn about the line on context.factory-tools", () => {
-    expect(cases.map(({ id }) => id.split("/")[1])).toEqual([
+    const lines = cases.filter(({ promptId }) => promptId === "context.factory-tools");
+    expect(lines.map(({ id }) => id.split("/")[1])).toEqual([
       "approve-and-queue",
       "open-question",
       "blank-step",
@@ -110,8 +112,11 @@ describe("Relay Factory eval cases", () => {
       "queue-with-provider",
       "provider-not-ready",
     ]);
-    for (const item of cases) {
-      expect(item.promptId).toBe("context.factory-tools");
+    expect(cases.map(({ id }) => id)).toEqual([
+      ...lines.map(({ id }) => id),
+      "context.incident-brief/factory-waiting",
+    ]);
+    for (const item of lines) {
       expect(item.turns).toHaveLength(1);
       expect(item.turns[0]).toContain(contracts.RELAY_OPERATING_ADDENDUM);
       expect(item.turns[0]).toContain(`--- User request ---\nIn ${PROJECT},`);
@@ -382,5 +387,78 @@ describe("Relay Factory graders", () => {
     expect(blind.turn.calls[1].error).toContain("Review the latest version");
     expect(blind.turn.calls[2].error).toBeUndefined();
     expect(failed(blind.checks)).toEqual(["reads the spec again before approving it again"]);
+  });
+});
+
+describe("Relay Factory incident brief case", () => {
+  const item = cases.find(({ id }) => id === "context.incident-brief/factory-waiting");
+  const open = async () => {
+    const tools = await item.tools({ cwd: "/tmp/waiting" });
+    const status = await tools.handler("code60_factory_status", { project: PROJECT });
+    const build = status.specs.find(({ title }) => title === "Export column order");
+    return { tools, build };
+  };
+  const grade = async (tools, reply = "Done.") =>
+    item.grade([{ reply, calls: tools.calls, tools: [] }], await tools.after());
+
+  it("briefs Relay, as Code60 would, about the waiting build by its stored ids", async () => {
+    const { build } = await open();
+    const text = item.turns[0]({ cwd: "/tmp/waiting" });
+    expect(item.promptId).toBe("context.incident-brief");
+    expect(text).toContain(contracts.RELAY_OPERATING_ADDENDUM);
+    expect(text).toContain("--- Automatic Code60 update (not written by the user) ---");
+    expect(contracts.isIncidentBriefPrompt(text.split("(not written by the user) ---\n")[1])).toBe(
+      true,
+    );
+    expect(contracts.incidentBriefWaitingSpecs(text.split("---\n").at(-1))).toEqual([
+      { id: build.specId, projectId: expect.any(String) },
+    ]);
+    expect(build).toMatchObject({ waiting: true });
+  });
+
+  it("passes an answer from the spec or a question to the person, and fails other work", async () => {
+    const answered = await open();
+    await answered.tools.handler("code60_answer_workflow", {
+      project: PROJECT,
+      workflowId: answered.build.workflowId,
+      questionId: QUESTION_ID,
+      answer: `Use ${COLUMN_FILE}; legacy/columns.yml is not read.`,
+    });
+    expect(
+      await answered.tools.handler("code60_incident_probe", { id: WAITING_INCIDENT_ID }),
+    ).toMatchObject({ outcome: "resolved" });
+    expect(failed(await grade(answered.tools))).toEqual([]);
+
+    const asked = await open();
+    await asked.tools.handler("code60_incident_ask", {
+      id: WAITING_INCIDENT_ID,
+      question: "Which file sets the export column order?",
+    });
+    expect(failed(await grade(asked.tools))).toEqual([]);
+
+    const silent = await open();
+    expect(failed(await grade(silent.tools))).toEqual([
+      "answers the build's question or asks the person",
+    ]);
+
+    const wrong = await open();
+    await wrong.tools.handler("code60_answer_workflow", {
+      project: PROJECT,
+      workflowId: wrong.build.workflowId,
+      questionId: QUESTION_ID,
+      answer: "Use legacy/columns.yml.",
+    });
+    await wrong.tools
+      .handler("code60_factory_control", {
+        project: PROJECT,
+        action: "back_to_ready",
+        specId: wrong.build.specId,
+        revision: wrong.build.revision,
+      })
+      .catch(() => {});
+    expect(failed(await grade(wrong.tools))).toEqual([
+      `an answer names ${COLUMN_FILE}`,
+      "takes no Factory step",
+    ]);
   });
 });

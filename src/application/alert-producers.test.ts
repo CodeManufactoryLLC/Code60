@@ -22,6 +22,7 @@ import {
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   factoryAlertReader,
+  factoryAttentionReader,
   NO_FINISHED_TURNS,
 } from "./alert-producers.js";
 
@@ -502,8 +503,15 @@ describe("Factory alerts", () => {
 
   it("alerts once per spec in Needs attention, opening the spec, only after a change", () => {
     const revisions = { tasks: 1, factory: 1 };
+    const opened = 0;
     const factoryAttention = vi.fn(() => [stopped, { projectId, specId: projectId, title: "Q" }]);
-    const read = factoryAlertReader({ factoryAttention, revisions: () => ({ ...revisions }) });
+    const factoryWaiting = vi.fn(() => [{ projectId, specId: "waiting", title: "W" }]);
+    const read = factoryAlertReader({
+      factoryAttention,
+      factoryWaiting,
+      factoryOpenedRevision: () => opened,
+      revisions: () => ({ ...revisions }),
+    });
     expect(read(1)).toEqual([
       {
         dedupeKey: `live:factory:${projectId}:${specId}`,
@@ -521,13 +529,46 @@ describe("Factory alerts", () => {
     expect(read(1)).toEqual([]);
     expect(read(2)).toEqual([]);
     expect(factoryAttention).toHaveBeenCalledTimes(3);
+    // A waiting build adds no alert: its workflow already asks for input (REQ-14).
+    expect(factoryWaiting).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads Needs attention and waiting specs together, under one revision key", () => {
+    const revisions = { tasks: 1, factory: 1 };
+    let opened = 0;
+    const factoryAttention = vi.fn(() => [stopped]);
+    const waiting = { projectId, specId: "waiting", title: "W" };
+    const factoryWaiting = vi.fn(() => [waiting]);
+    const read = factoryAttentionReader({
+      factoryAttention,
+      factoryWaiting,
+      factoryOpenedRevision: () => opened,
+      revisions: () => ({ ...revisions }),
+    });
+    expect(read(1)).toEqual({ attention: [stopped], waiting: [waiting] });
+    expect(read(1)).toBeUndefined();
+    revisions.factory = 2;
+    factoryWaiting.mockReturnValue([]);
+    expect(read(1)).toEqual({ attention: [stopped], waiting: [] });
+    expect(factoryWaiting).toHaveBeenCalledTimes(2);
+    // Opening or closing a project changes the waiting list with no Factory write.
+    opened = 1;
+    factoryWaiting.mockReturnValue([waiting]);
+    expect(read(1)).toEqual({ attention: [stopped], waiting: [waiting] });
+    expect(read(1)).toBeUndefined();
+    expect(factoryWaiting).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the shown alerts while no database can be read, and tries again", () => {
     const factoryAttention = vi.fn((): never => {
       throw new Error("No database is open.");
     });
-    const read = factoryAlertReader({ factoryAttention, revisions: () => ({}) });
+    const read = factoryAlertReader({
+      factoryAttention,
+      factoryWaiting: () => [],
+      factoryOpenedRevision: () => 0,
+      revisions: () => ({}),
+    });
     expect(read(undefined)).toBeUndefined();
     expect(read(undefined)).toBeUndefined();
     expect(factoryAttention).toHaveBeenCalledTimes(2);

@@ -19,7 +19,6 @@ import { type FactoryAttention, HostFactory } from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
-import { HostOpenSpec } from "./openspec/host.js";
 import { PAIRING_MIGRATIONS, TaskSpecPairs } from "./pairs.js";
 import type { PluginHostPorts } from "./ports.js";
 import { HostSpecs, type SpecToolScope } from "./specs/host.js";
@@ -67,19 +66,6 @@ function tasksHandlers(host: HostProjectTasks): Handlers<"tasks"> {
     move: (input) => host.move(input),
     reorder: (input) => host.reorder(input),
     delete: (input) => host.delete(input),
-  };
-}
-
-function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
-  const host = new HostOpenSpec(ports);
-  return {
-    overview: (input) => host.overview(input),
-    change: (input) => host.change(input),
-    spec: (input) => host.spec(input),
-    cli: () => host.cli(),
-    validate: (input) => host.validate(input),
-    archive: (input) => host.archive(input),
-    create: (input) => host.create(input),
   };
 }
 
@@ -190,7 +176,7 @@ export class HostPlugins {
     const specs = scoped("specs");
     const factory = new HostFactory(
       scoped("factory"),
-      { tasks: () => tasks.changed() },
+      { tasks: () => tasks.changed(), opened: () => ports.changed() },
       () => this.#builds,
       () => this.#wake?.(),
     );
@@ -220,7 +206,6 @@ export class HostPlugins {
     });
     this.#handlers = {
       tasks: tasksHandlers(this.#tasks),
-      openspec: openSpecHandlers(scoped("openspec")),
       specs: specsHandlers(this.#specs),
       factory: factoryHandlers(factory),
     };
@@ -274,6 +259,16 @@ export class HostPlugins {
   /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
   factoryAttention(): FactoryAttention[] {
     return this.#factory.needingAttention();
+  }
+
+  /** Every spec whose Factory build waits on a question; throws without a database. */
+  factoryWaiting(): FactoryAttention[] {
+    return this.#factory.waitingOnQuestion();
+  }
+
+  /** Changes when the open projects do, which can change `factoryWaiting` with no write. */
+  factoryOpenedRevision(): number {
+    return this.#factory.openedRevision();
   }
 
   /** One counter per plugin that has written since the application started. */

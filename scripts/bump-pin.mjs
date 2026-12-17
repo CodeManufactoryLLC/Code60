@@ -94,20 +94,6 @@ export const TARGETS = Object.freeze({
     "@upstash/context7-mcp",
     "Add Context7 from the MCP templates and call it once.",
   ),
-  openspec: {
-    describe: "OpenSpec release the plugin is tested with (@fission-ai/openspec)",
-    current: (pins) => pins.openspec,
-    latest: (context) => npmLatest(context, "@fission-ai/openspec"),
-    edit: async (editor, from, to) => {
-      editor.replace(
-        COMPATIBILITY,
-        `OPENSPEC_TESTED_VERSION = "${from}"`,
-        `OPENSPEC_TESTED_VERSION = "${to}"`,
-      );
-      editor.row("`@fission-ai/openspec`", from, to);
-    },
-    note: "Only a release you have tried: validate, archive and create a change with it before you merge.",
-  },
   node: {
     describe: "Node.js the backend, desktop packages and Docker image run on",
     current: (pins) => pins.node,

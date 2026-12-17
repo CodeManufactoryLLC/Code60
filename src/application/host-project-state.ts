@@ -3,7 +3,6 @@ import type {
   FileContext,
   FileSnapshot,
   GitReadiness,
-  MemoryExtractionResult,
   SequencedEvent,
   WorktreeListing,
 } from "../bridge/index.js";
@@ -37,9 +36,6 @@ export interface ProjectState {
   worktrees: WorktreeListing | null;
   fileContext: FileContext | null;
   files: FileSnapshot | null;
-  memoryExtraction:
-    | { requestId: string; abort: AbortController; done: Promise<MemoryExtractionResult> }
-    | undefined;
   chatKey: string;
   chatStore: ChatStore | undefined;
   chatRegistryLoaded: boolean;

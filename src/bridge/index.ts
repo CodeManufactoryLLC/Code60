@@ -267,7 +267,9 @@ export {
   findMcpTableTool,
   GLOBAL_RULES_LIMIT,
   type InternalPromptId,
+  incidentBriefWaitingSpecs,
   isActivityTool,
+  isIncidentBriefPrompt,
   isMcpControlTool,
   LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
@@ -328,10 +330,10 @@ export {
   QUEUE_FROM_STATUS,
   QUEUE_STATUS,
   RELAY_OPERATING_ADDENDUM,
+  RETIRED_PROMPT_IDS,
   type ReadOnlyPromptCatalogEntry,
   renderAssistantRules,
   renderCustomAssistantInstructions,
-  renderEpisodicMemoryPrompt,
   renderPageContext,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
@@ -766,17 +768,6 @@ export interface ApplicationClient {
     request: import("./relay-reviews.js").RelayReviewRequest,
   ): Promise<import("./relay-reviews.js").RelayReviewResponse>;
   projectAction(request: import("./projects.js").ProjectAction): Promise<void>;
-  ragStatus(): Promise<import("./rag.js").RagStatus>;
-  rebuildRag(request: import("./rag.js").RagIdentity): Promise<void>;
-  retrieveRag(request: import("./rag.js").RagQuery): Promise<import("./rag.js").RagResults>;
-  cancelRag(requestId: string): Promise<void>;
-  clearRag(request: import("./rag.js").RagIdentity): Promise<boolean>;
-  onRagStatus(listener: (status: import("./rag.js").RagStatus) => void): () => void;
-  decisionStatus(): Promise<import("./decision.js").DecisionStatus>;
-  runDecision(
-    request: import("./decision.js").DecisionRequest,
-  ): Promise<import("./decision.js").DecisionResult>;
-  cancelDecision(requestId: string): Promise<void>;
   codebaseIndexOverview(): Promise<import("../contracts/index.js").CodebaseIndexOverview>;
   codebaseIndexReindex(request: { repoKey: string }): Promise<{ started: boolean }>;
   codebaseIndexAdd(): Promise<{ added: boolean; repoKey?: string }>;
@@ -856,8 +847,6 @@ export interface ApplicationClient {
    * envelope. Null when no record store this backend has opened holds it.
    */
   deliveredText(sha256: string): Promise<string | null>;
-  extractMemory(request: MemoryExtractionRequest): Promise<MemoryExtractionResult>;
-  cancelMemoryExtraction(requestId: string): Promise<void>;
   setFileContext(context: FileContext | null): Promise<void>;
   orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
@@ -1455,56 +1444,15 @@ export type {
   MemorySource,
 } from "../contracts/index.js";
 export {
-  DEFAULT_EPISODIC_MEMORY_PROMPT,
   DEFAULT_MEMORY_SETTINGS,
   MEMORY_TYPES,
   memoryRecordSchema,
   memorySettingsSchema,
   memorySourceSchema,
 } from "../contracts/index.js";
-export * from "./decision.js";
 export * from "./memory.js";
-export * from "./rag.js";
 
 const memoryRequestIdSchema = z.string().uuid();
-const memoryExtractionSchema = z
-  .strictObject({
-    requestId: memoryRequestIdSchema,
-    ...projectRequestFields,
-    directory: boundedString("project path", 4096).min(1),
-    prompt: boundedString("extraction prompt", 8_000).refine(
-      (text) => text.trim().length > 0,
-      "Enter an extraction prompt",
-    ),
-    runs: z
-      .array(
-        z.strictObject({
-          id: runIdSchema,
-          count: z.number().int().min(1).max(10_000),
-        }),
-      )
-      .min(1)
-      .max(10_000),
-  })
-  .refine(pairedProjectIdentity, "Name the project instance with its database epoch")
-  .refine(
-    (request) => new Set(request.runs.map((run) => run.id)).size === request.runs.length,
-    "Duplicate session IDs",
-  )
-  .refine(
-    (request) => request.runs.reduce((sum, run) => sum + run.count, 0) <= 10_000,
-    "Extraction supports at most 10,000 events",
-  );
-export type MemoryExtractionRequest = z.infer<typeof memoryExtractionSchema>;
-export interface MemoryExtractionResult {
-  statements: string[];
-  eventCount: number;
-}
-export const parseMemoryExtraction = (value: unknown): MemoryExtractionRequest =>
-  parseValue(memoryExtractionSchema, value);
-export const parseMemoryRequestId = (value: unknown): string =>
-  parseValue(memoryRequestIdSchema, value);
-
 const searchSummarySchema = z.strictObject({
   requestId: memoryRequestIdSchema,
   searchId: memoryRequestIdSchema,

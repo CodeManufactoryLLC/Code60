@@ -7,7 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, memoryExtraction?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
@@ -601,25 +601,6 @@ export function createFakeAgent(options = {}) {
                           : "The recorded sessions report that the parser was fixed. [1]",
                 },
               ];
-      }
-      if (options.memoryExtraction && text.startsWith("Code60 Episodic Memory extraction.")) {
-        const instructions =
-          text.split("Extraction instructions:\n\n")[1]?.split("\n\nReturn only")[0] ?? "";
-        steps =
-          instructions === "Wait for cancellation."
-            ? [{ hang: "cancellable" }]
-            : instructions === "Invalid response."
-              ? [{ message: "not JSON" }]
-              : [
-                  {
-                    message: JSON.stringify({
-                      statements:
-                        instructions === "Extract preferences only."
-                          ? ["The user prefers concise responses."]
-                          : ["The project uses npm.", "The release requires passing tests."],
-                    }),
-                  },
-                ];
       }
       if (options.browserWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);

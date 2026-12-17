@@ -4,7 +4,7 @@ title: "Capabilities: Runtime Lifecycle and Monitoring"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Debugger, Usage, and Alerts.
+summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts. The Debugger is in KB-REF-004.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -78,20 +78,6 @@ Schema version: 1
 - Pages: `health-check`
 - Settings sections: none
 - Tools: none
-
-## Debugger
-
-- ID: `debugger`
-- Status: shipped
-- Purpose: One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows, agent runs and Factory specs in Needs attention (one per spec, failed builds included). Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.
-- Access: System → Debugger
-- Prerequisite: none
-- Agent access: existing-tools
-- Confirmation: Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.
-- Limits: Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, or queue a stopped Factory spec again, once per failure. Relay gets 2 briefs per case (20 minutes each) and 12 a day, then a person gets it; a brief starts a turn only when Relay is idle, connected and not stopped; a case waits 20 minutes on an unreachable Relay, 2 hours on a busy one; the Hand unrepaired problems to Relay switch turns this off. Sign-ins and installs go to a person. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.
-- Pages: `debugger`
-- Settings sections: none
-- Tools: `code60_incident_list`, `code60_incident_get`, `code60_incident_probe`, `code60_incident_repair`, `code60_incident_ask`, `code60_incident_close`
 
 ## Usage
 

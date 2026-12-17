@@ -7,6 +7,7 @@ import {
   parseValue,
   permissionRuleSchema,
   promptTemplatesSchema,
+  RETIRED_PROMPT_IDS,
   STANDARD_AGENT_COMMANDS,
   TOOL_KINDS,
 } from "../contracts/index.js";
@@ -126,11 +127,16 @@ function configError(issue: z.core.$ZodIssue): string {
   }
 }
 
-/** Applies the user's prompt templates; each one left out keeps its built-in default. */
+/**
+ * Applies the user's prompt templates; each one left out keeps its built-in default. A retired
+ * prompt's edit is accepted by the schema and dropped here.
+ */
 function withPromptDefaults(
   overrides: z.infer<typeof promptTemplatesSchema> = {},
 ): PromptTemplates {
-  const given = Object.entries(overrides).filter(([, template]) => template !== undefined);
+  const given = Object.entries(overrides).filter(
+    ([id, template]) => template !== undefined && !RETIRED_PROMPT_IDS.includes(id),
+  );
   return { ...DEFAULT_PROMPT_TEMPLATES, ...Object.fromEntries(given) };
 }
 

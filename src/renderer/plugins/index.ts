@@ -1,8 +1,6 @@
 /** First-party plugin views; the rest of the renderer imports them only here. */
 export { factoryApi } from "./factory/factory-api.js";
 export { FactoryPage } from "./factory/factory-page.js";
-export { openSpecApi } from "./openspec/openspec-api.js";
-export { OpenSpecPage } from "./openspec/openspec-page.js";
 // The project filter and picker, which pages outside the plugins also list projects with.
 export {
   ALL_PROJECTS,

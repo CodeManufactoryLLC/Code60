@@ -158,28 +158,55 @@ export function collectWorkflowIncidents(
 }
 
 /**
- * One case per Factory spec in Needs attention, keyed by the spec. The list is the whole column
- * in every known project, so a case about any other spec is over: the spec was queued again,
- * continued, moved Back to Ready or deleted, or its project was forgotten. The wording is fixed:
- * the note the Factory saved can hold text from GitHub, which never enters a case (SEC-2.3.6).
+ * One case per Factory spec in Needs attention or whose build waits on a question, keyed by the
+ * spec. Each list is the whole of it in every known project, so a case about a spec in neither is
+ * over: the spec was queued again, continued, answered, moved Back to Ready or deleted, its
+ * Factory was turned off, or its project was forgotten. A spec is never in both lists: the
+ * Factory clears the question when it sends a spec to Needs attention, and its case then gets
+ * that newer symptom and its repair. The wording is fixed: the note the Factory saved can hold
+ * text from GitHub or the workflow, which never enters a case (SEC-2.3.6).
  */
 export function collectFactoryIncidents(
-  specs: readonly FactoryAttention[],
+  attention: readonly FactoryAttention[],
+  waiting: readonly FactoryAttention[],
   observedAt: string,
 ): IncidentReport {
+  const event = (
+    spec: FactoryAttention,
+    fixed: Pick<IncidentEvent, "code" | "title" | "summary" | "howToFix">,
+  ): IncidentEvent => ({
+    key: `spec:${spec.specId}`,
+    subject: { kind: "spec", id: spec.specId },
+    observedAt,
+    link: { kind: "spec", id: spec.specId, projectId: spec.projectId, label: "Open spec" },
+    ...fixed,
+  });
   return {
-    events: specs.map((spec) => ({
-      key: `spec:${spec.specId}`,
-      subject: { kind: "spec", id: spec.specId },
-      code: "factory_attention",
-      title: `Spec needs attention: ${spec.title}`,
-      summary: "The Factory stopped on this spec and moved it to Needs attention.",
-      observedAt,
-      howToFix:
-        "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
-      link: { kind: "spec", id: spec.specId, projectId: spec.projectId, label: "Open spec" },
-    })),
-    settled: { resolved: [], subjects: new Set(specs.map((spec) => spec.specId)) },
+    events: [
+      ...attention.map((spec) =>
+        event(spec, {
+          code: "factory_attention",
+          title: `Spec needs attention: ${spec.title}`,
+          summary: "The Factory stopped on this spec and moved it to Needs attention.",
+          howToFix:
+            "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
+        }),
+      ),
+      ...waiting.map((spec) =>
+        event(spec, {
+          code: "factory_waiting",
+          title: `Spec waits for an answer: ${spec.title}`,
+          summary:
+            "The Factory's build of this spec waits for an answer and cannot go on until it gets one.",
+          howToFix:
+            "Open the spec's build workflow and answer its question, or move the spec Back to Ready.",
+        }),
+      ),
+    ],
+    settled: {
+      resolved: [],
+      subjects: new Set([...attention, ...waiting].map((spec) => spec.specId)),
+    },
   };
 }
 
