@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultDeps, TaskLoop } from "../core/index.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { writeRelayState } from "./relay-storage.js";
 
 // Match TaskLoop's real-Git allowance, including native private writes on Windows.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -769,3 +770,240 @@ it("recovers a partially written inverse journal without overwriting newer files
   expect(await readFile(join(a, "file.txt"), "utf8")).toBe("before\n");
   expect(await readFile(join(b, "file.txt"), "utf8")).toBe("before\n");
 }); // File default: sibling two-target restores took 15-19 s on Windows CI.
+
+// The 100 earlier-checkpoint limit trims the oldest instead of refusing a request.
+const savedState = async (store = checkpoints) =>
+  JSON.parse(await readFile(join(store.root, "state.json"), "utf8")) as {
+    previous: { id: string; direct: { baseline: string }[] }[];
+    latest: { id: string } | null;
+    recordedBytes: number;
+    hidden: string[];
+    ranges: unknown[];
+  };
+const request = (turn: number, directProjects?: string[]) =>
+  checkpoints.begin({
+    runId: "chat",
+    turn,
+    text: `Request ${turn}`,
+    before: turn,
+    taskCount: 0,
+    ...(directProjects ? { directProjects } : {}),
+  });
+const exists = (path: string) =>
+  readFile(path).then(
+    () => true,
+    (error) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+/** The bytes capture charged for a stored folder file: its JSON without the trailing newline. */
+const charge = async (path: string) =>
+  Buffer.byteLength(JSON.stringify(JSON.parse(await readFile(path, "utf8"))));
+
+/**
+ * Request 1 captures a folder with a unique and a shared file, request 2 captures it again after
+ * the unique file changed, then 99 more requests fill the 100 earlier checkpoints.
+ */
+async function filledWithBaselines() {
+  const directory = join(root, "plain");
+  await mkdir(directory);
+  await writeFile(join(directory, "shared.txt"), "shared contents");
+  await writeFile(join(directory, "unique.txt"), "first unique contents");
+  checkpoints = await ChatCheckpoints.open(join(root, "plain-checkpoints"));
+  const first = await request(1, [directory]);
+  await writeFile(join(directory, "unique.txt"), "second unique contents");
+  const second = await request(2, [directory]);
+  for (let turn = 3; turn <= 101; turn++) await request(turn);
+  const state = await savedState();
+  expect(state.previous).toHaveLength(100);
+  const folders = join(checkpoints.root, "folders");
+  const baseline = (id: string) => {
+    const entry = [...state.previous].find((checkpoint) => checkpoint.id === id);
+    const value = entry?.direct[0]?.baseline;
+    if (!value) throw new Error("Missing baseline");
+    return join(folders, `${value}.json`);
+  };
+  return {
+    directory,
+    first,
+    second,
+    firstManifest: baseline(first),
+    secondManifest: baseline(second),
+    uniqueBlob: join(folders, `${sha("first unique contents")}.json`),
+    sharedBlob: join(folders, `${sha("shared contents")}.json`),
+  };
+}
+
+it("accepts request 101 and later, dropping the oldest earlier checkpoints", async () => {
+  const ids: string[] = [];
+  for (let turn = 1; turn <= 101; turn++) ids.push(await request(turn));
+  expect((await savedState()).previous).toHaveLength(100);
+  ids.push(await request(102));
+  ids.push(await request(103));
+  const state = await savedState();
+  expect(state.previous.map((entry) => entry.id)).toEqual(ids.slice(2, 102));
+  expect(state.latest?.id).toBe(ids[102]);
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  await expect(request(104)).resolves.toEqual(expect.any(String));
+  expect((await savedState()).previous).toHaveLength(100);
+});
+
+it("undoes recent requests exactly as before once older checkpoints were dropped", async () => {
+  const ids: string[] = [];
+  for (let turn = 1; turn <= 103; turn++) ids.push(await request(turn));
+  const [newest, earlier] = [ids[102], ids[101]];
+  if (!newest || !earlier) throw new Error("Missing requests");
+  expect(checkpoints.undoTarget?.id).toBe(newest);
+  await expect(checkpoints.restore(newest, 200)).resolves.toMatchObject({
+    phase: "restored",
+    text: "Request 103",
+  });
+  await checkpoints.complete(newest);
+  expect(checkpoints.undoTarget?.id).toBe(earlier);
+  await expect(checkpoints.restore(earlier, 200)).resolves.toMatchObject({
+    phase: "restored",
+    text: "Request 102",
+  });
+  expect(checkpoints.visible("chat", 102)).toBe(false);
+});
+
+it("deletes a dropped checkpoint's baseline and unshared blobs and lowers recorded bytes", async () => {
+  const saved = await filledWithBaselines();
+  const freed = (await charge(saved.firstManifest)) + (await charge(saved.uniqueBlob));
+  // Request 102 drops request 1 but keeps its files while request 102 can still be withdrawn.
+  await request(102);
+  expect((await savedState()).previous[0]?.id).toBe(saved.second);
+  expect(await exists(saved.firstManifest)).toBe(true);
+  expect(await exists(saved.uniqueBlob)).toBe(true);
+  const before = (await savedState()).recordedBytes;
+  await request(103);
+  expect(await exists(saved.firstManifest)).toBe(false);
+  expect(await exists(saved.uniqueBlob)).toBe(false);
+  expect((await savedState()).recordedBytes).toBe(before - freed);
+});
+
+it("keeps a blob that a kept checkpoint's baseline still references", async () => {
+  const saved = await filledWithBaselines();
+  await request(102);
+  await request(103);
+  expect(await exists(saved.firstManifest)).toBe(false);
+  expect(await exists(saved.secondManifest)).toBe(true);
+  expect(await exists(saved.sharedBlob)).toBe(true);
+  // Every blob request 2's baseline lists is still stored, so it can still be restored.
+  const listed = JSON.parse(await readFile(saved.secondManifest, "utf8")) as { hash: string }[];
+  for (const { hash } of listed)
+    expect(await exists(join(checkpoints.root, "folders", `${hash}.json`))).toBe(true);
+});
+
+it("abandons a request that dropped checkpoints back to a state whose data is all present", async () => {
+  const saved = await filledWithBaselines();
+  const beforeDrop = await savedState();
+  const dropping = await request(102);
+  expect((await savedState()).previous[0]?.id).toBe(saved.second);
+  await checkpoints.abandon(dropping);
+  const restored = await savedState();
+  expect(restored.previous.map((entry) => entry.id)).toEqual(
+    beforeDrop.previous.map((entry) => entry.id),
+  );
+  expect(restored.previous[0]?.id).toBe(saved.first);
+  expect(await exists(saved.firstManifest)).toBe(true);
+  expect(await exists(saved.uniqueBlob)).toBe(true);
+  // Reopening and the next request's cleanup keep the restored checkpoint's data too.
+  checkpoints = await ChatCheckpoints.open(checkpoints.root);
+  expect(await exists(saved.firstManifest)).toBe(true);
+  await request(102);
+  expect(await exists(saved.firstManifest)).toBe(true);
+  expect(await exists(saved.uniqueBlob)).toBe(true);
+});
+
+it("drops nothing and keeps refusing requests while an Undo is unfinished", async () => {
+  const saved = await filledWithBaselines();
+  const latest = checkpoints.latest?.id;
+  if (!latest) throw new Error("Missing latest request");
+  await checkpoints.restore(latest, 200);
+  const before = await savedState();
+  await expect(request(102)).rejects.toThrow("Finish the interrupted Undo first");
+  checkpoints = await ChatCheckpoints.open(checkpoints.root);
+  await expect(request(102)).rejects.toThrow("Finish the interrupted Undo first");
+  expect(await savedState()).toEqual(before);
+  expect(before.previous[0]?.id).toBe(saved.first);
+  expect(await exists(saved.firstManifest)).toBe(true);
+  expect(await exists(saved.uniqueBlob)).toBe(true);
+});
+
+it("cleans folder data an interrupted cleanup left behind when the chat is next opened", async () => {
+  const directory = join(root, "plain");
+  await mkdir(directory);
+  await writeFile(join(directory, "file.txt"), "kept contents");
+  checkpoints = await ChatCheckpoints.open(join(root, "plain-checkpoints"));
+  await request(1, [directory]);
+  const folders = join(checkpoints.root, "folders");
+  const state = await savedState();
+  // Simulate a crash after a capture or drop: an unreferenced baseline and blob that are counted.
+  const orphanBlob = { data: Buffer.from("orphan contents").toString("base64") };
+  const orphanHash = sha("orphan contents");
+  const orphanManifest = [
+    { path: "orphan.txt", hash: orphanHash, mode: "100644", permissions: 420 },
+  ];
+  const orphanId = randomUUID();
+  await writeRelayState(join(folders, `${orphanHash}.json`), orphanBlob, undefined, 1_048_576);
+  await writeRelayState(join(folders, `${orphanId}.json`), orphanManifest, undefined, 1_048_576);
+  // Files that are not checkpoint data, or that cannot be parsed, are left alone.
+  const unparsable = join(folders, `${sha("not a blob")}.json`);
+  await writeRelayState(unparsable, { other: true }, undefined, 1_048_576);
+  const unrelated = join(folders, "notes.json");
+  await writeRelayState(unrelated, { data: "" }, undefined, 1_048_576);
+  const counted =
+    Buffer.byteLength(JSON.stringify(orphanBlob)) +
+    Buffer.byteLength(JSON.stringify(orphanManifest));
+  await writeFile(
+    join(checkpoints.root, "state.json"),
+    `${JSON.stringify({ ...state, recordedBytes: state.recordedBytes + counted })}\n`,
+  );
+  checkpoints = await ChatCheckpoints.open(checkpoints.root);
+  expect(await exists(join(folders, `${orphanHash}.json`))).toBe(false);
+  expect(await exists(join(folders, `${orphanId}.json`))).toBe(false);
+  expect(await exists(unparsable)).toBe(true);
+  expect(await exists(unrelated)).toBe(true);
+  expect(await exists(join(folders, `${sha("kept contents")}.json`))).toBe(true);
+  const baseline = (await savedState()).latest as { direct?: { baseline: string }[] } | null;
+  expect(await exists(join(folders, `${baseline?.direct?.[0]?.baseline}.json`))).toBe(true);
+  expect((await savedState()).recordedBytes).toBe(state.recordedBytes);
+});
+
+it("loads a saved state file that already holds 100 earlier checkpoints and accepts a request", async () => {
+  const entry = (turn: number) => ({
+    id: randomUUID(),
+    runId: "chat",
+    turn,
+    text: `Saved request ${turn}`,
+    before: turn,
+    taskCount: 0,
+    phase: "active",
+    operations: [],
+    restores: [],
+    sources: [],
+  });
+  const previous = Array.from({ length: 100 }, (_, index) => entry(index + 1));
+  const latest = entry(101);
+  const hidden = [randomUUID()];
+  const ranges = [{ runId: "chat", from: 1, to: 2 }];
+  await writeRelayState(
+    join(checkpoints.root, "state.json"),
+    { format: 1, latest, previous, recordedBytes: 1234, hidden, ranges },
+    undefined,
+    4_194_304,
+  );
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.undoTarget?.id).toBe(latest.id);
+  const id = await request(102);
+  const state = await savedState();
+  expect(state.latest?.id).toBe(id);
+  expect(state.previous.map((saved) => saved.id)).toEqual([
+    ...previous.slice(1).map((saved) => saved.id),
+    latest.id,
+  ]);
+  expect(state).toMatchObject({ format: 1, recordedBytes: 1234, hidden, ranges });
+});
