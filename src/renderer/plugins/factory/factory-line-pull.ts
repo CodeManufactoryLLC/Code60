@@ -39,7 +39,7 @@ export function linePulls(
 
 /**
  * What Queued's timer shows at `now`: the soonest next pull as a countdown, or else why none is
- * coming: Waiting while a Factory with queued specs builds, Closed while its project is not open,
+ * coming: Waiting while a Factory with queued specs builds as many as it may at once, Closed while its project is not open,
  * and Off while no Factory with queued specs is on. None until the Factories are read.
  */
 export function queuedTimer(
@@ -54,7 +54,11 @@ export function queuedTimer(
     const text = countdown(Math.min(...times) - now);
     return { text, label: `Next pull in ${text}` };
   }
-  if (pulls.some(({ next }) => next.kind === "busy")) return { text: "Waiting", label: "Waiting" };
+  if (pulls.some(({ next }) => next.kind === "busy"))
+    return {
+      text: "Waiting",
+      label: "Waiting: each Factory builds as many specs as it may at once",
+    };
   if (pulls.some(({ next }) => next.kind === "full"))
     return { text: "Full", label: "Building is at its backpressure limit" };
   if (pulls.some(({ next }) => next.kind === "manual"))

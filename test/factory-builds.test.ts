@@ -4,7 +4,11 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DesktopWorkflows, type FactoryBuilds } from "../src/application/index.js";
+import {
+  DesktopWorkflows,
+  type FactoryBuilds,
+  WorkflowCheckoutBusyError,
+} from "../src/application/index.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -120,6 +124,7 @@ async function setup(defaultProvider: string | null = "claude") {
     tasks: [{ name: "Add the store", instructions: "Add it", verify: "It exists", checks: [] }],
     autoApprove: false,
     maxMinutes: 90,
+    concurrent: 1,
   });
   return {
     workflows,
@@ -531,6 +536,7 @@ describe("Factory builds as workflows", () => {
     expect(
       await builds.repair({
         workflowId: build.workflowId,
+        concurrent: 1,
         tasks: [
           {
             name: "Resolve the merge with the base branch 1",
@@ -568,6 +574,7 @@ describe("Factory builds as workflows", () => {
       });
     const repair = {
       workflowId: build.workflowId,
+      concurrent: 1,
       tasks: [
         { name: "Fix what the review found 1", instructions: "Fix", verify: "Fixed", checks: [] },
       ],
@@ -649,6 +656,48 @@ describe("Factory builds as workflows", () => {
     await vi.waitFor(async () => expect(await builds.state(first.workflowId)).toBe("cancelled"), {
       timeout: BUILD_WAIT_MS,
     });
+  });
+
+  it("runs builds of one project side by side up to Builds at once, each in its own worktree", async () => {
+    const { workflows, builds, input, hold, repo, git } = await setup();
+    hold();
+    const first = { ...input(), concurrent: 2 };
+    const second = { ...input(), concurrent: 2 };
+    expect(await builds.start(first)).toBe("started");
+    expect(await builds.start(second)).toBe("started");
+    expect(await builds.start({ ...input(), concurrent: 2 })).toBe("busy");
+    const records = await Promise.all(
+      [first, second].map((build) => workflows.readScheduledState(build.workflowId)),
+    );
+    expect(records[0]?.worktree).not.toBe(records[1]?.worktree);
+    expect(git("worktree", "list")).toContain(records[1]?.worktree ?? "?");
+    // Any other kind of workflow still has the repository to itself, both ways.
+    await expect(
+      workflows.startScheduled({
+        workflowId: randomUUID(),
+        name: "Nightly",
+        repository: repo,
+        baseBranch: "main",
+        provider: "claude",
+        tasks: first.tasks,
+        repairs: 1,
+        retries: 1,
+        autoApprove: false,
+        origin: {
+          kind: "scheduled",
+          automationId: randomUUID(),
+          automationName: "Nightly",
+          executionId: randomUUID(),
+          scheduledFor: null,
+        },
+      }),
+    ).rejects.toBeInstanceOf(WorkflowCheckoutBusyError);
+    for (const build of [first, second]) {
+      await builds.cancel(build.workflowId);
+      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("cancelled"), {
+        timeout: BUILD_WAIT_MS,
+      });
+    }
   });
 
   it("starts a build with the provider the Factory names, over Code60's default", async () => {

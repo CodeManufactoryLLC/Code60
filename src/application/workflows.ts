@@ -187,6 +187,9 @@ const freeDiskBytes = (path: string): Promise<bigint | undefined> =>
     () => undefined,
   );
 
+/** At most this many Factory builds of one repository may be live at once. */
+const WORKFLOW_REPOSITORY_LIMIT = 5;
+
 /** Refused because the Workflow or draft is in another project; nothing was changed. */
 const OTHER_PROJECT = "This Workflow belongs to another project.";
 
@@ -219,6 +222,12 @@ export interface ScheduledWorkflowStartInput {
   /** The template the scheduled job's tasks were filled in from, as saved with the job. */
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
+  /**
+   * Factory builds only: how many Factory workflows of this repository may be live at once,
+   * this one included. Any other live workflow of the repository still refuses the start, and
+   * every other start keeps a repository to one live workflow.
+   */
+  concurrent?: number;
   /**
    * Check commands a person saved (the Factory's check command), which the engine runs itself
    * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
@@ -312,12 +321,40 @@ export class DesktopWorkflows {
    * Checked before a workflow gets a record or a worktree: a start the disk cannot hold is
    * refused while nothing is lost. A disk that cannot say how full it is does not block a start.
    */
-  private async preflight(repository: string): Promise<void> {
+  private async preflight(repository: string, live = 0): Promise<void> {
     const free = await this.freeBytes(repository);
-    if (free !== undefined && free < WORKFLOW_FREE_BYTES)
+    // Each live workflow of the repository is still growing into the same disk.
+    const needed = WORKFLOW_FREE_BYTES * BigInt(live + 1);
+    if (free !== undefined && free < needed)
       throw new Error(
-        "Less than 2 GB of disk space is free where this workflow would work. Free some space, then start it again.",
+        `Less than ${2 * (live + 1)} GB of disk space is free where this workflow would work${
+          live > 0
+            ? `, with ${live} other ${live === 1 ? "workflow" : "workflows"} of it running`
+            : ""
+        }. Free some space, then start it again.`,
       );
+  }
+
+  /**
+   * The live workflows of a repository a start or repair must count, or undefined when they
+   * refuse it: a repository runs one workflow at a time, except Factory builds, which run side
+   * by side up to `concurrent` while no other kind of workflow is live there.
+   */
+  private repositoryRoom(
+    identity: string,
+    factory: boolean,
+    concurrent: number | undefined,
+    except?: WorkflowRecord,
+  ): WorkflowRecord[] | undefined {
+    const live = this.entries.filter(
+      (record) => record !== except && record.repositoryIdentity === identity && !ended(record),
+    );
+    const limit = factory
+      ? Math.min(Math.max(Math.trunc(concurrent ?? 1), 1), WORKFLOW_REPOSITORY_LIMIT)
+      : 1;
+    if (live.length >= limit) return undefined;
+    if (live.some((record) => record.origin?.kind !== "factory")) return undefined;
+    return live;
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -550,11 +587,13 @@ export class DesktopWorkflows {
       if (repo.topLevel !== path) throw new Error("Choose the repository root");
       const repoIdentity = await workflowDirectoryIdentity(path);
       const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
-      if (
-        this.entries.some((record) => record.repositoryIdentity === repoIdentity && !ended(record))
-      )
-        throw new WorkflowCheckoutBusyError();
-      await this.preflight(path);
+      const live = this.repositoryRoom(
+        repoIdentity,
+        input.origin.kind === "factory",
+        input.concurrent,
+      );
+      if (!live) throw new WorkflowCheckoutBusyError();
+      await this.preflight(path, live.length);
       const baseline = await this.scheduledBaseline(path, input.baseBranch, input.baseCommit);
       this.providers.resolve(input.provider, path);
       const staged = isStagedWorkflow(input.tasks);
@@ -705,11 +744,13 @@ export class DesktopWorkflows {
 
   /**
    * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
-   * repair of what a review found. Refused while another workflow uses the checkout.
+   * repair of what a review found. Refused while another kind of workflow uses the repository, or
+   * `concurrent` Factory builds of it are already live.
    */
   async extendScheduled(
     workflowId: string,
     tasks: WorkflowDraft["tasks"],
+    concurrent?: number,
   ): Promise<WorkflowRecord> {
     return this.queueAction(async () => {
       await this.load();
@@ -717,11 +758,11 @@ export class DesktopWorkflows {
       if (!record?.snapshot || record.snapshot.status !== "completed")
         throw new Error("The workflow has not completed");
       if (
-        this.entries.some(
-          (other) =>
-            other !== record &&
-            other.repositoryIdentity === record.repositoryIdentity &&
-            !ended(other),
+        !this.repositoryRoom(
+          record.repositoryIdentity,
+          record.origin?.kind === "factory",
+          concurrent,
+          record,
         )
       )
         throw new WorkflowCheckoutBusyError();

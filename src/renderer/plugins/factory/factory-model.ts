@@ -18,6 +18,7 @@ export interface SettingsDraft {
   everyMinutes: string;
   maxMinutes: string;
   maxAttempts: string;
+  buildsAtOnce: string;
   maxReviews: string;
   reviewNotes: string;
   mergeMethod: string;
@@ -36,6 +37,7 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   everyMinutes: String(settings.everyMinutes),
   maxMinutes: String(settings.maxMinutes),
   maxAttempts: String(settings.maxAttempts),
+  buildsAtOnce: String(settings.buildsAtOnce),
   maxReviews: String(settings.maxReviews),
   reviewNotes: settings.reviewNotes,
   mergeMethod: settings.mergeMethod,
@@ -83,7 +85,7 @@ export interface SettingsProblem {
 
 const whole = (
   draft: SettingsDraft,
-  field: "everyMinutes" | "maxMinutes" | "maxAttempts" | "maxReviews",
+  field: "everyMinutes" | "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews",
   max: number,
 ): number | SettingsProblem => {
   const text = draft[field].trim();
@@ -113,6 +115,8 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   if (typeof maxMinutes !== "number") return maxMinutes;
   const maxAttempts = whole(draft, "maxAttempts", FACTORY_LIMITS.maxAttempts);
   if (typeof maxAttempts !== "number") return maxAttempts;
+  const buildsAtOnce = whole(draft, "buildsAtOnce", FACTORY_LIMITS.buildsAtOnce);
+  if (typeof buildsAtOnce !== "number") return buildsAtOnce;
   const maxReviews = whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
   if (typeof maxReviews !== "number") return maxReviews;
   const reviewNotes = draft.reviewNotes.trim();
@@ -137,6 +141,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     everyMinutes,
     maxMinutes,
     maxAttempts,
+    buildsAtOnce,
     maxReviews,
     reviewNotes,
     autoApprove: draft.autoApprove,
@@ -304,7 +309,8 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
 export type FactoryNextPull =
   | { kind: "off" }
   | { kind: "closed" }
-  | { kind: "busy" }
+  /** The project builds as many specs as its Builds at once allows. */
+  | { kind: "busy"; limit: number }
   /** Building's gate is a person's: only Pull now starts a build. */
   | { kind: "manual" }
   /** Building is at its backpressure limit: the system pulls nothing until a spec leaves it. */
@@ -325,12 +331,13 @@ export function factoryNextPull(
 ): FactoryNextPull {
   if (!factory.enabled) return { kind: "off" };
   if (!open) return { kind: "closed" };
+  const limit = factory.settings.buildsAtOnce;
   if (
-    factory.items.some(
+    factory.items.filter(
       (item) => item.building || item.stage === "review" || item.stage === "repair",
-    )
+    ).length >= limit
   )
-    return { kind: "busy" };
+    return { kind: "busy", limit };
   const checked = factory.checkedAt ? Date.parse(factory.checkedAt) : Number.NaN;
   const at = Number.isNaN(checked) ? {} : { checkedAt: checked };
   // A person's Pull now skips the gate: the next check pulls.
@@ -386,7 +393,15 @@ export const SETTINGS_GROUPS = ["build", "review", "merge"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
-  build: ["baseBranch", "provider", "checkCommand", "maxMinutes", "maxAttempts", "autoApprove"],
+  build: [
+    "baseBranch",
+    "provider",
+    "checkCommand",
+    "buildsAtOnce",
+    "maxMinutes",
+    "maxAttempts",
+    "autoApprove",
+  ],
   review: ["maxReviews", "reviewNotes"],
   merge: ["mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
 };

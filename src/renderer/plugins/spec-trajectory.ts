@@ -139,7 +139,10 @@ export function pullBlock(
   if (!next) return "Reading the Factory";
   if (next.kind === "off") return "The Factory of this project is off";
   if (next.kind === "closed") return "Open the project to build its queue";
-  if (next.kind === "busy") return "The Factory is building another spec";
+  if (next.kind === "busy")
+    return next.limit === 1
+      ? "The Factory is building another spec"
+      : `The Factory is building ${next.limit} specs, its limit of Builds at once`;
   const first = queued[0];
   if (first && first.id !== task.id) return `Waits behind ${first.name}`;
   return undefined;
