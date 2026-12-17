@@ -44,6 +44,21 @@ export function revisionSlot(
   return found < 0 ? messageTimes.length : found;
 }
 
+/**
+ * The current Relay run's changes. Earlier runs' messages are saved scrollback, so their changes
+ * have no reply to sit under and would all pile up at the end; they stay in Changes.
+ */
+export function relayTimeline(
+  timeline: readonly { entry: RelayReviewEntry; summary?: ReviewSummary; error?: string }[],
+  generation: number,
+): { entries: Entry[]; errors: string[] } {
+  const own = timeline.filter(({ entry }) => entry.generation === generation);
+  return {
+    entries: own.flatMap(({ summary, entry }) => (summary ? [{ summary, entry }] : [])),
+    errors: own.flatMap(({ error }) => (error ? [error] : [])),
+  };
+}
+
 /** One quiet working-changes link per request. Immutable snapshots stay in Changes. */
 export function useConversationRevisions({
   api,
@@ -83,13 +98,7 @@ export function useConversationRevisions({
     void api.relayReview({ type: "timeline", conversationId, generation }).then(
       (result) => {
         if (!current || result.type !== "timeline") return;
-        setLoaded({
-          owner,
-          entries: result.entries.flatMap(({ summary, entry }) =>
-            summary ? [{ summary, entry }] : [],
-          ),
-          errors: result.entries.flatMap(({ error }) => (error ? [error] : [])),
-        });
+        setLoaded({ owner, ...relayTimeline(result.entries, generation) });
         setError("");
       },
       (cause: unknown) => {

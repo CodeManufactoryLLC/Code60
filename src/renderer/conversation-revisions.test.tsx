@@ -4,9 +4,15 @@ import type {
   ApplicationClient,
   DesktopRun,
   OrchestrationChat,
+  RelayReviewEntry,
   ReviewSummary,
 } from "../bridge/index.js";
-import { revisionCards, revisionSlot, useConversationRevisions } from "./conversation-revisions.js";
+import {
+  relayTimeline,
+  revisionCards,
+  revisionSlot,
+  useConversationRevisions,
+} from "./conversation-revisions.js";
 
 const summary: ReviewSummary = {
   id: "review",
@@ -44,6 +50,20 @@ it("places cards between messages by capture time only for their actual originat
   expect(revisionSlot(summary.revisions[1]?.at ?? "", "old-chat", "chat", times)).toBe(3);
   expect(revisionSlot("invalid", "chat", "chat", times)).toBe(3);
   expect(revisionSlot("2026-11-15T02:00:00Z", "chat", "chat", times)).toBe(3);
+});
+it("keeps only the current Relay run's changes in the conversation", () => {
+  const entry = (generation: number) => ({ generation }) as RelayReviewEntry;
+  expect(
+    relayTimeline(
+      [
+        { entry: entry(306), summary: { ...summary, id: "old" } },
+        { entry: entry(311), error: "Old capture failed" },
+        { entry: entry(315), summary },
+        { entry: entry(315), error: "Capture failed" },
+      ],
+      315,
+    ),
+  ).toEqual({ entries: [{ summary, entry: entry(315) }], errors: ["Capture failed"] });
 });
 it("deduplicates repeated summaries and revision IDs without merging distinct captures", () => {
   const repeated = { ...summary, revisions: [...summary.revisions, ...summary.revisions] };
