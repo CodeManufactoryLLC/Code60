@@ -33,6 +33,7 @@ import {
 import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
 import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
+import { FactoryLineRowStrip } from "./factory-line-row-strip.js";
 import { buildsWith } from "./factory-model.js";
 import { FactoryStageSpecs } from "./factory-stage-specs.js";
 import { hasStream } from "./factory-stream.js";
@@ -263,8 +264,11 @@ export function FactoryLineStage({
                         {row.provider.name}
                       </p>
                     )}
-                    {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
-                    {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
+                    {/* The spec's progress through its stage; a running spec keeps its workflow's bar, as Mission Control shows it. */}
+                    <FactoryLineRowStrip
+                      row={row}
+                      fallback={row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
+                    />
                     {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                     {(tokens || onWatch || onActions) && (
                       <div className="factory-line-spec-foot">
