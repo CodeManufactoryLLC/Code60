@@ -30,7 +30,7 @@ export function linePulls(
     if (rows.length === 0 || !factory) continue;
     pulls.push({
       projectId: project.id,
-      next: factoryNextPull(factory, project.active, gates, building),
+      next: factoryNextPull(factory, project.loaded, gates, building),
       queued: rows,
     });
   }

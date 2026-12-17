@@ -33,7 +33,7 @@ describe("plugin project picker", () => {
     openedAt: `2026-12-0${n}T00:00:00.000Z`,
   });
 
-  it("lists every known project once, loaded or not, marking the active one", () => {
+  it("lists every known project once, marking which are loaded and which have work running", () => {
     const projects = pluginProjects(
       [known(3, "/c"), known(1, "/a"), known(3, "/c"), known(2, "/b")],
       [
@@ -42,9 +42,10 @@ describe("plugin project picker", () => {
       ],
     );
     expect(projects).toEqual([
-      { id: uuid(3), path: "/c", active: false },
-      { id: uuid(1), path: "/a", active: false },
-      { id: uuid(2), path: "/b", active: true },
+      { id: uuid(3), path: "/c", active: false, loaded: false },
+      // Open with nothing running: loaded, so its Factory builds, though not active.
+      { id: uuid(1), path: "/a", active: false, loaded: true },
+      { id: uuid(2), path: "/b", active: true, loaded: true },
     ]);
   });
 
@@ -71,8 +72,8 @@ describe("plugin project picker", () => {
 
 describe("plugin project filter", () => {
   const projects = [
-    { id: uuid(1), path: "/code/app", active: true },
-    { id: uuid(2), path: "/code/api", active: false },
+    { id: uuid(1), path: "/code/app", active: true, loaded: true },
+    { id: uuid(2), path: "/code/api", active: false, loaded: false },
   ];
   type Option = { props: { value: string; text: string } };
 

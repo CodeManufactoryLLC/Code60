@@ -37,8 +37,18 @@ it("offers private app-wide diagnostics without a database and wires explicit re
       api={{ queryLogs } as unknown as ApplicationClient}
       active
       projects={[
-        { id: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a", path: "/repos/alpha", active: false },
-        { id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", path: "/repos/beta", active: false },
+        {
+          id: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          path: "/repos/alpha",
+          active: false,
+          loaded: false,
+        },
+        {
+          id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+          path: "/repos/beta",
+          active: false,
+          loaded: false,
+        },
       ]}
       lines={{ horizontal: false, vertical: false, heading: false }}
       density="high"

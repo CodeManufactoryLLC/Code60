@@ -50,7 +50,7 @@ afterEach(() => harness().unmount());
 
 const app = "01900000-0000-4000-8000-000000000010";
 const identity = { projectId: app, databaseEpoch: 1 };
-const project = { id: app, path: "/code/app", active: true };
+const project = { id: app, path: "/code/app", active: true, loaded: true };
 
 describe("a project's Settings tab", () => {
   function setup(listAll: FactoryApi["listAll"]) {

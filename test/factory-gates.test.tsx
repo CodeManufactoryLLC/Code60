@@ -389,7 +389,7 @@ describe("Pulling past backpressure", () => {
           FactoryLineWork({
             api,
             specs: { queue },
-            projects: [{ id: projectId, path: "/code/app", active: true }],
+            projects: [{ id: projectId, path: "/code/app", active: true, loaded: true }],
             databaseEpoch: 3,
             all: { boards: [{ projectId, tasks: [] }], omitted: 0 },
             read: { state: "ready", groups: [queued] },
