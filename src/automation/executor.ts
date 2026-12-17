@@ -225,7 +225,9 @@ export function createPromptActionHandler(
         ["running", "waiting", "idle", "interrupted"].includes(record.status)
       )
         return "blocked"; // Crash between spawn and publication of process identity.
-      return (await recordedAgentAlive(deps.processes, record)) ? "blocked" : "gone";
+      return (await recordedAgentAlive(deps.processes, workspace.store, record))
+        ? "blocked"
+        : "gone";
     } catch {
       return "blocked";
     }

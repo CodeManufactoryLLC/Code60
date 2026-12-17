@@ -22,7 +22,7 @@ import {
   runHeartbeatSweep,
   type TempCleanupFs,
 } from "./index.js";
-import { createProcesses, type Processes } from "./processes.js";
+import { createProcesses, type Processes, recordedAgentAlive } from "./processes.js";
 import type { RunRecord } from "./types.js";
 
 const tempRoots: string[] = [];
@@ -96,7 +96,8 @@ function makeFakeDeps(
       isAlive: (pid) => alivePids.has(pid),
       groupAlive: (pgid) => aliveGroups.has(pgid),
       commandLine: async (pid) => commandLines[pid],
-      claimingMember: async () => undefined,
+      // These sets cannot list a group's members, so the system cannot say whose it is.
+      claimingMember: async () => null,
       stopGroup(pgid) {
         aliveGroups.delete(pgid);
       },
@@ -144,12 +145,14 @@ describe("core heartbeat engine", () => {
     expect((await workspace.store.read("run-alive")).status).toBe("running");
   });
 
-  it("stops verified orphan agents and escalates unverified orphans", async () => {
+  it("stops verified orphan agents, escalates unverified ones and skips strangers", async () => {
     const root = await makeTempDir("code60-hb-orphan-");
     const common = join(root, ".git");
-    const aliveGroups = new Set([4001, 4002]);
+    const aliveGroups = new Set([4001, 4002, 4003]);
     const deps = makeFakeDeps(root, common, {
       aliveGroups,
+      // 4003's leader is alive but its command line cannot be read.
+      alivePids: new Set([4003]),
       commandLines: {
         4001: "claude --acp",
         4002: "unrelated-process --other",
@@ -187,6 +190,21 @@ describe("core heartbeat engine", () => {
       startedAt: "2026-11-27T08:00:00.000Z",
       endedAt: "2026-11-27T08:05:00.000Z",
     });
+    await workspace.store.save({
+      id: "run-unreadable",
+      agent: "claude",
+      status: "interrupted",
+      firstPrompt: "x",
+      turns: 1,
+      base: "a".repeat(40),
+      branch: "code60/run-unreadable",
+      worktree: join(root, "wt-3"),
+      ownerPid: 1,
+      agentPid: 4003,
+      agentCommandLine: "claude --acp",
+      startedAt: "2026-11-27T08:00:00.000Z",
+      endedAt: "2026-11-27T08:05:00.000Z",
+    });
 
     const result = await checkAndCleanOrphans(
       deps,
@@ -200,10 +218,27 @@ describe("core heartbeat engine", () => {
     expect(result.stoppedCount).toBe(1);
     expect(result.escalatedCount).toBe(1);
     expect(aliveGroups.has(4001)).toBe(false);
+    // A stranger reused 4002: it is neither stopped nor reported.
     expect(aliveGroups.has(4002)).toBe(true);
-    expect(new Set(result.findings.map((f) => f.code))).toEqual(
-      new Set(["orphan_agent_stopped", "orphan_agent_unverified"]),
+    expect(aliveGroups.has(4003)).toBe(true);
+    expect(result.findings.map((f) => [f.code, f.runId, f.severity]).sort()).toEqual([
+      ["orphan_agent_stopped", "run-verified", "info"],
+      ["orphan_agent_unverified", "run-unreadable", "error"],
+    ]);
+
+    // Inspect mode warns about the owned and the unknown group, never the stranger.
+    aliveGroups.add(4001);
+    const inspected = await checkAndCleanOrphans(
+      deps,
+      root,
+      {},
+      { mode: "inspect", autoStopVerifiedOrphans: true },
     );
+    expect(inspected.findings.map((f) => [f.code, f.runId, f.severity]).sort()).toEqual([
+      ["orphan_agent_unverified", "run-unreadable", "warning"],
+      ["orphan_agent_unverified", "run-verified", "warning"],
+    ]);
+    expect(aliveGroups.has(4001)).toBe(true);
   });
 
   describe("orphan agents whose group leader is gone (#682)", () => {
@@ -282,7 +317,7 @@ describe("core heartbeat engine", () => {
       expect(host.groups.has(5011)).toBe(false);
     });
 
-    it("leaves alone a group that cannot be tied to the run, and keeps reporting it", async () => {
+    it("leaves alone a group that cannot be tied to the run, without reporting it", async () => {
       const root = await makeTempDir("code60-hb-untied-");
       const host = createFakeHost({
         processes: [5022, 5032, 5042],
@@ -316,13 +351,52 @@ describe("core heartbeat engine", () => {
       await workspace.store.save(ended(root, "run-later", 5031));
       await workspace.store.save(ended(root, "run-prefix", 5041));
 
+      // Each group's members were listed and none is the run's: strangers, not incidents.
       const result = await sweep(deps, root);
-      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 3 });
-      expect(new Set(result.findings.map((finding) => finding.code))).toEqual(
-        new Set(["orphan_agent_unverified"]),
-      );
+      expect(result).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
       expect(host.stops).toEqual([]);
       expect([...host.groups].sort()).toEqual([5021, 5031, 5041]);
+    });
+
+    it("bounds a run with no end time by its stored ended status, as stop does", async () => {
+      const root = await makeTempDir("code60-hb-no-end-");
+      const interruptedAt = "2026-11-27T08:03:00.000Z";
+      // Works in the worktree, but started after the run was interrupted: someone else's shell.
+      const host = createFakeHost({
+        processes: [5102],
+        groups: [5101],
+        groupMembers: {
+          5101: [
+            {
+              pid: 5102,
+              startedAt: at(interruptedAt, 60_000),
+              workingDirectory: join(root, "run-no-end"),
+            },
+          ],
+        },
+      });
+      const deps = makeFakeDeps(root, join(root, ".git"), { processes: createProcesses(host) });
+      const workspace = await openWorkspace(deps, root, {});
+      const { endedAt: _, ...record } = ended(root, "run-no-end", 5101);
+      await workspace.store.save({ ...record, status: "interrupted" });
+      await workspace.store.appendEvent({
+        runId: "run-no-end",
+        at: interruptedAt,
+        type: "status",
+        status: "interrupted",
+        reason: "owner exited",
+      });
+
+      // A stranger: no incident, no stop, and the worktree audit does not count it alive.
+      expect(await sweep(deps, root)).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
+      expect(host.stops).toEqual([]);
+      expect(host.groups.has(5101)).toBe(true);
+      expect(
+        await recordedAgentAlive(deps.processes, workspace.store, {
+          ...record,
+          status: "interrupted",
+        }),
+      ).toBe(false);
     });
 
     it("never stops a live leader whose command line differs, even working in the worktree during the run", async () => {
@@ -351,7 +425,7 @@ describe("core heartbeat engine", () => {
       await reconcileWorkspaceRuns(deps, root, {}, "maintain");
       expect((await workspace.store.read("run-crashed")).status).toBe("interrupted");
       const result = await sweep(deps, root);
-      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 2 });
+      expect(result).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
       expect(host.stops).toEqual([]);
       expect([...host.groups].sort()).toEqual([5081, 5091]);
     });
@@ -392,7 +466,25 @@ describe("core heartbeat engine", () => {
       }
 
       const result = await sweep(deps, root);
-      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 2 });
+      expect(result).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
+      expect(host.stops).toEqual([]);
+    });
+
+    it("reports a group whose members cannot be listed, and never stops it", async () => {
+      const root = await makeTempDir("code60-hb-unlisted-");
+      // The leader is gone and the system lists no members of its group.
+      const host = createFakeHost({ groups: [5121], groupMembers: { 5121: [] } });
+      const deps = makeFakeDeps(root, join(root, ".git"), { processes: createProcesses(host) });
+      const workspace = await openWorkspace(deps, root, {});
+      await workspace.store.save(ended(root, "run-unlisted", 5121));
+
+      const result = await sweep(deps, root);
+      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 1 });
+      expect(result.findings[0]).toMatchObject({
+        code: "orphan_agent_unverified",
+        severity: "error",
+        runId: "run-unlisted",
+      });
       expect(host.stops).toEqual([]);
     });
 
@@ -431,13 +523,9 @@ describe("core heartbeat engine", () => {
       expect([...host.groups]).toEqual([5071]);
       expect(host.stops.map((stop) => stop.id).sort()).toEqual([5051, 5061]);
 
-      // Heartbeat still reports the one it could not tie to a run, and never stops it.
+      // The reused identifier is a stranger's: Heartbeat neither stops nor reports it.
       const result = await sweep(deps, root);
-      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 1 });
-      expect(result.findings[0]).toMatchObject({
-        code: "orphan_agent_unverified",
-        runId: "run-reused",
-      });
+      expect(result).toEqual({ stoppedCount: 0, escalatedCount: 0, findings: [] });
       expect(host.groups.has(5071)).toBe(true);
     });
   });
@@ -454,19 +542,24 @@ describe("core heartbeat engine", () => {
     const wtFresh = join(root, "wt-fresh");
     const wtPinned = join(root, "wt-pinned");
     const wtLiveAgent = join(root, "wt-live-agent");
+    const wtReused = join(root, "wt-reused");
     const wtUserBranch = join(root, "wt-user-branch");
 
     const removed: Array<{ repoDir: string; path: string; branch: string }> = [];
     const deps = makeFakeDeps(root, common, {
       nowMs,
       removed,
-      aliveGroups: new Set([5555]),
+      aliveGroups: new Set([5555, 5556]),
+      // Another program reused 5556 long after its run ended.
+      alivePids: new Set([5556]),
+      commandLines: { 5556: "/usr/libexec/assessmentagent" },
       worktrees: [
         { path: wtCleanOld, branch: "code60/run-clean-old", createdAt: oldEnd, sizeBytes: null },
         { path: wtDirtyOld, branch: "code60/run-dirty-old", createdAt: oldEnd, sizeBytes: null },
         { path: wtFresh, branch: "code60/run-fresh", createdAt: freshEnd, sizeBytes: null },
         { path: wtPinned, branch: "code60/run-pinned", createdAt: oldEnd, sizeBytes: null },
         { path: wtLiveAgent, branch: "code60/run-live", createdAt: oldEnd, sizeBytes: null },
+        { path: wtReused, branch: "code60/run-reused", createdAt: oldEnd, sizeBytes: null },
         { path: wtUserBranch, branch: "feature/user-work", createdAt: oldEnd, sizeBytes: null },
       ],
       changedByWorktree: {
@@ -475,6 +568,7 @@ describe("core heartbeat engine", () => {
         [wtFresh]: [],
         [wtPinned]: [],
         [wtLiveAgent]: [],
+        [wtReused]: [],
       },
     });
     const workspace = await openWorkspace(deps, root, {});
@@ -521,6 +615,14 @@ describe("core heartbeat engine", () => {
       worktree: wtLiveAgent,
       agentPid: 5555,
     });
+    await workspace.store.save({
+      ...baseRecord,
+      id: "run-reused",
+      branch: "code60/run-reused",
+      worktree: wtReused,
+      agentPid: 5556,
+      agentCommandLine: "claude --acp",
+    });
 
     const result = await auditAndPruneWorktrees(
       deps,
@@ -534,9 +636,13 @@ describe("core heartbeat engine", () => {
       },
     );
 
-    expect(result.prunedCount).toBe(1);
+    expect(result.prunedCount).toBe(2);
     expect(result.dirtyRetainedCount).toBe(1);
-    expect(removed).toEqual([{ repoDir: root, path: wtCleanOld, branch: "code60/run-clean-old" }]);
+    // A group held by a stranger that reused the ID does not keep the worktree.
+    expect(removed).toEqual([
+      { repoDir: root, path: wtCleanOld, branch: "code60/run-clean-old" },
+      { repoDir: root, path: wtReused, branch: "code60/run-reused" },
+    ]);
     // run.json preserved with discardedAt stamped
     const updated = await workspace.store.read("run-clean-old");
     expect(updated.discardedAt).toBe("2026-11-27T12:00:00.000Z");

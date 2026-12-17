@@ -201,7 +201,7 @@ export async function readOrchestrationChat(
   return {
     record,
     events: includeEvents ? await store.readEvents(id) : [],
-    agentAlive: await recordedAgentAlive(deps.processes, record),
+    agentAlive: await recordedAgentAlive(deps.processes, store, record),
   };
 }
 
@@ -453,7 +453,7 @@ export async function prepareRecovery(
       `run ${record.id} is ${record.status}; only ended runs can be recovered`,
     );
   }
-  if (await recordedAgentAlive(deps.processes, record)) {
+  if (await recordedAgentAlive(deps.processes, workspace.store, record)) {
     throw new RefusedError(
       `the leftover agent for run ${record.id} is still alive (process group ${record.agentPid}); stop it before retrying`,
     );

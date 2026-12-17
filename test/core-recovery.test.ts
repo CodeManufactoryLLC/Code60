@@ -291,6 +291,34 @@ describe("ended run recovery", () => {
     expect(record.status).toBe("interrupted");
   });
 
+  it("recovers a run whose agent ID another program reused", async () => {
+    const { agents, processes, orchestrator, record } = await setup();
+    // An unrelated program now leads a group with the run's old agent ID.
+    processes.groups.add(record.agentPid as number);
+    processes.commandLines.set(record.agentPid as number, "/usr/libexec/assessmentagent");
+
+    await orchestrator.restore(record.id);
+
+    expect(agents.restores).toHaveLength(1);
+    expect(processes.signals).toEqual([]);
+  });
+
+  it("retries a run in a fresh session when another program reused its agent ID", async () => {
+    const agents = new FakeAgents(() => "hang");
+    const { processes, orchestrator, record } = await setup(undefined, agents);
+    // An unrelated program now leads a group with the run's old agent ID.
+    processes.groups.add(record.agentPid as number);
+    processes.commandLines.set(record.agentPid as number, "/usr/libexec/assessmentagent");
+
+    await orchestrator.handoff(record.id, "Summary of the run.", "Try again.", "Retry.");
+    await flush();
+
+    expect(agents.sessions).toHaveLength(1);
+    expect(agents.restores).toHaveLength(0);
+    expect(record.status).not.toBe("interrupted");
+    expect(processes.signals).toEqual([]);
+  });
+
   it("sends a handoff and new message together while preserving run identity and transcript", async () => {
     const agents = new FakeAgents(() => "hang");
     const { orchestrator, record, git, store } = await setup(undefined, agents);
