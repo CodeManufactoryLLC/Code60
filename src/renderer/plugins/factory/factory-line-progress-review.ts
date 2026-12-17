@@ -108,8 +108,10 @@ function baseUpdate(item: Pick<FactoryItem, "stage" | "updates">): number {
 }
 
 /**
- * The Merge segment. Deploying's gate decides who merges an approved pull request: while it holds
- * the spec, it waits for a person's play or a merge on GitHub; otherwise the Factory merges.
+ * The Merge segment. Deploying's gate decides who merges an approved pull request, not the old
+ * auto merge setting (which only seeds that gate): while the gate holds the spec, the host sets
+ * `heldFor` and it waits, for a person's play or a merge on GitHub, or for the gate's turn or
+ * room; otherwise the Factory merges.
  */
 function mergeState(item: ReviewItem, busy: boolean): SegmentState {
   if (item.stage === "deploy") return "done";
@@ -175,8 +177,9 @@ export function totalTimeText(ms: number): string {
 
 /**
  * A spec in Done: one full, still segment and what it took. First the time from its first build's
- * start (`firstStartedAt`) to the Factory's own Done (`doneAt`), left out when either is missing:
- * for a spec a person marked done, or one an older release finished. Then the counts,
+ * start (`firstStartedAt`) to the time it reached Done (`doneAt`, stamped whether the Factory or a
+ * person moved it there), left out when either is missing: for a spec that never started a build,
+ * or one an older release finished. Then the counts,
  * leaving out any that is zero: build attempts, review rounds and base updates.
  */
 export function doneProgress(
