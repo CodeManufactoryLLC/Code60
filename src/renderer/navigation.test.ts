@@ -52,6 +52,7 @@ describe("navigation registry", () => {
               "automations",
               "clone-code60",
               "configurations",
+              "decision-model",
               ...retired,
             ].includes(page.id),
         )

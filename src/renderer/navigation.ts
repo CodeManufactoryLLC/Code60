@@ -31,7 +31,8 @@ export type PageId = (typeof pages)[number]["id"];
  * they open Settings on that list. Workflows and Scheduled Jobs were where a person made and ran
  * workflows by hand; the Factory and agents start them now, so both open the Factory. Clone Code60
  * was removed, so its id opens Settings, where it was listed. Saved run configurations were
- * removed, so their table's id opens the Data Viewer it was listed in.
+ * removed, so their table's id opens the Data Viewer it was listed in. The Decision Model was
+ * removed, so its id opens Settings, where it was listed.
  */
 const retiredPages = {
   files: "chat",
@@ -45,6 +46,7 @@ const retiredPages = {
   automations: "factory",
   "clone-code60": "settings",
   configurations: "tables",
+  "decision-model": "settings",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);

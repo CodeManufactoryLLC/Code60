@@ -116,7 +116,7 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
 - Limits: Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.
-- Pages: `apps`, `advanced`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
+- Pages: `apps`, `advanced`, `decision-model`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
 - Settings sections: `appearance`, `keyboard-shortcuts`, `table-defaults`, `text`, `polling-settings`, `about`
 - Tools: none
 

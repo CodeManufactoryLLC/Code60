@@ -44,7 +44,6 @@ export const hubPages = {
     "polling-settings",
     "commands",
     "container-preview",
-    "decision-model",
     "github",
     "keyboard-shortcuts",
     "mcp-servers",

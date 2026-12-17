@@ -49,7 +49,6 @@ import { parseAlertRequest } from "./alerts.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
-import { parseDecisionCancel, parseDecisionRequest } from "./decision.js";
 import { parseDetailIdentity, parseDetailRequest } from "./details.js";
 import { parseDevTelemetryIngest } from "./dev-telemetry.js";
 import {
@@ -328,9 +327,6 @@ export const OPERATIONS = {
   "rag-retrieve": op(parseRagQuery).returns<Bridge.RagResults>(),
   "rag-cancel": op(parseRagCancel).returns<void>(),
   "rag-clear": op(parseRagIdentity).returns<boolean>(),
-  "decision-status": op(none("Invalid request")).returns<Bridge.DecisionStatus>(),
-  "decision-run": op(parseDecisionRequest).returns<Bridge.DecisionResult>(),
-  "decision-cancel": op(parseDecisionCancel).returns<void>(),
   "codebase-index-overview": op(ignore).returns<Bridge.CodebaseIndexOverview>(),
   "codebase-index-reindex": op(parseCodebaseRepoKeyRequest).returns<{ started: boolean }>(),
   "codebase-index-add": op(ignore).returns<{ added: boolean; repoKey?: string }>(),

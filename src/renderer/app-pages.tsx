@@ -16,7 +16,6 @@ import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
-import { DecisionModelPage } from "./decision-model-page.js";
 import { EpisodicMemoryPage, memoryTesterView } from "./episodic-memory.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
@@ -695,7 +694,6 @@ export function AppPages(props: AppPagesProps) {
         onColorChange={setTokenVisionColor}
       />
     ),
-    "decision-model": <DecisionModelPage api={api} />,
     "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
     "container-preview": (
       <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />

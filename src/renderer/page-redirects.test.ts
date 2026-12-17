@@ -53,6 +53,10 @@ describe("page redirects", () => {
     expect(resolvePage("configurations")).toBe("tables");
   });
 
+  it("opens Settings for the removed Decision Model", () => {
+    expect(resolvePage("decision-model")).toBe("settings");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);
@@ -150,7 +154,6 @@ describe("page redirects", () => {
       "episodic-memory",
       "rag",
       "container-preview",
-      "decision-model",
       "mission-control",
       "web-server",
       "token-vision",
