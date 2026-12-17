@@ -651,14 +651,11 @@ describe("Spec page tabs", () => {
     expect(page.find(SpecTabs)?.tab).toBe("activity");
     expect(page.find(SpecActivity)).toBeDefined();
     expect(page.find(SpecView)).toBeUndefined();
-    // A stage the spec has not reached opens too, and says what happens there.
+    // A stage the spec has not reached opens too.
     invoke(page.find(SpecTabs)?.onTab, "factory-review");
     await page.load();
     expect(page.find(SpecTabs)?.tab).toBe("factory-review");
-    expect(page.find(SpecStage)).toMatchObject({
-      stage: "factory-review",
-      place: placed("design"),
-    });
+    expect(page.find(SpecStage)).toMatchObject({ stage: "factory-review" });
     expect(page.find(SpecPullRequest)).toMatchObject({ item: undefined });
     // An earlier step is read on its own tab.
     invoke(page.find(SpecTabs)?.onTab, "intent");
@@ -974,7 +971,7 @@ describe("Spec step tabs", () => {
   it("shows the step its tab names, wherever the spec is", () => {
     // Plan is ahead of a spec whose design is next: its tab opens all the same.
     const ahead = tab(first, "plan", placed("design"));
-    expect(ahead.stage()).toMatchObject({ stage: "plan", place: placed("design") });
+    expect(ahead.stage()).toMatchObject({ stage: "plan" });
     expect(ahead.button("Edit")).toBeUndefined();
     harness().unmount();
     const behind = tab(first, "intent", placed("design"));

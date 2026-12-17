@@ -10,7 +10,6 @@ import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
 
-export { type CloneRepositoryOps, cloneRepository } from "./clone.js";
 export type {
   CodebaseFolderState,
   CodebaseGitOps,

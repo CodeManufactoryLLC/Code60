@@ -36,7 +36,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.2.8` Pairing policy changes MUST be executed as local management actions and MUST revoke active browser sessions without cancelling approved work.
 - `SEC-1.2.9` Closing a browser tab MUST preserve approved execution, whereas stopping the backend MUST stop application and scheduler work together.
 - `SEC-1.2.10` Backend restart MUST restore persisted evidence without replaying uncertain work or approvals.
-- `SEC-1.2.11` The Clone Code60 contributor tool MUST run only in a Code60 container runtime, MUST use the fixed Code60 repository URL, fixed `code60` directory name and a backend-selected workspace root with no browser-supplied remote, path or Git arguments, MUST require human confirmation, MUST NOT overwrite an existing destination, and MUST report failures with fixed messages. Git's own output for a failure MAY be shown beside that message on the Clone Code60 page, only after the credential redaction of `SEC-3.1.3` and within 2 KiB of UTF-8 (amended 2026-12-15: Git's words, redacted and bounded, so the person can see why a clone failed).
+- `SEC-1.2.11` Retired 2026-12-17: the Clone Code60 contributor tool that this stipulation bounded was removed, so Code60 offers no operation that clones its own source; the identifier MUST NOT be reused.
 
 ### 1.3 Scoped local agent controls and non-sandbox limits
 

@@ -29,7 +29,8 @@ export type PageId = (typeof pages)[number]["id"];
  * Custom Assistants and the Assistants page open Chats on its assistants. The Apps, Advanced,
  * Experiments and Contributor Tools pages listed destinations the Settings page lists now, so
  * they open Settings on that list. Workflows and Scheduled Jobs were where a person made and ran
- * workflows by hand; the Factory and agents start them now, so both open the Factory.
+ * workflows by hand; the Factory and agents start them now, so both open the Factory. Clone Code60
+ * was removed, so its id opens Settings, where it was listed.
  */
 const retiredPages = {
   files: "chat",
@@ -41,6 +42,7 @@ const retiredPages = {
   "contributor-tools": "settings",
   workflows: "factory",
   automations: "factory",
+  "clone-code60": "settings",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);

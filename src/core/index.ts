@@ -72,7 +72,6 @@ export type {
   OwnFile,
   ReviewSnapshotFile,
 } from "../git/index.js";
-export { type CloneRepositoryOps, cloneRepository } from "../git/index.js";
 export * from "./agent-memory.js";
 export {
   discardRun,
