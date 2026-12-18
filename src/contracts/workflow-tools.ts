@@ -213,19 +213,11 @@ export interface WorkflowReadDecision {
   /** What the stopped step found. */
   findings?: string;
   taskIndex: number;
-<<<<<<< HEAD
   /**
-   * Permission requests are answered by the person on the Workflows page, never by a tool. A
-   * `choice` is a stop question that offers choices; it is answered as a question is.
+   * Permission requests are answered by the person, never by a tool. A `choice` is a stop
+   * question that offers choices; it is answered as a question is.
    */
   kind: "permission" | "question" | "choice";
-||||||| 5be18c6e
-  /** Permission requests are answered by the person on the Workflows page, never by a tool. */
-  kind: "permission" | "question";
-=======
-  /** Permission requests are answered by the person, never by a tool. */
-  kind: "permission" | "question";
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
 }
 
 export interface WorkflowReadResult extends WorkflowToolUntrusted {
@@ -469,13 +461,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_answer_workflow" as const,
     title: "Answer a Workflow question",
-<<<<<<< HEAD
-    description: `Answer an open question a Workflow task asked. A question of kind choice lists the steps it offers: name one by its id as choice, with an optional note as answer; a text answer alone takes its first choice. Permission requests are answered by the person on the Workflows page, so they are refused here. ${UNTRUSTED}`,
-||||||| 5be18c6e
-    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person on the Workflows page, so they are refused here. ${UNTRUSTED}`,
-=======
-    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
+    description: `Answer an open question a Workflow task asked. A question of kind choice lists the steps it offers: name one by its id as choice, with an optional note as answer; a text answer alone takes its first choice. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
     properties: {
       workflowId: workflowIdInput,
       questionId: {

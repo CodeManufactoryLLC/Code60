@@ -77,9 +77,6 @@ export function lineRuns(
   return {
     list: async () => ((await client.workflow({ action: "list" })) as WorkflowList).entries ?? [],
     specOf: (workflowId) => specs.ofWorkflow({ databaseEpoch, workflowId }),
-    answer: async (request) => {
-      await client.workflow(request);
-    },
   };
 }
 

@@ -11,23 +11,7 @@ export const workflowTaskIsCurrent = (state: string | undefined): boolean =>
     state ?? "",
   );
 
-<<<<<<< HEAD
-type Decision = NonNullable<WorkflowSnapshot["decision"]>;
-export type WorkflowOpenDecision = Decision & {
-  task: string;
-  /** Whether the task asks for permission, which only the person answers; absent when unknown. */
-  kind?: "permission" | "question" | "choice" | undefined;
-};
-||||||| 5be18c6e
-type Decision = NonNullable<WorkflowSnapshot["decision"]>;
-export type WorkflowOpenDecision = Decision & {
-  task: string;
-  /** Whether the task asks for permission, which only the person answers; absent when unknown. */
-  kind?: "permission" | "question" | undefined;
-};
-=======
 const ENDED_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
 
 /**
  * Whether a workflow waits for an answer from the conversation that owns it. False while it has

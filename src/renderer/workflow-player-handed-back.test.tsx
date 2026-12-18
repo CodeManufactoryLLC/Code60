@@ -56,7 +56,7 @@ function render(
 }
 
 describe("a Factory build's stop question in the workflow player", () => {
-  it("shows the question with one button per choice and an optional note (REQ-1.1)", () => {
+  it("waits on its Work Owner, with no choice buttons or answer form (#889)", () => {
     const html = render(
       record({
         status: "paused",
@@ -71,24 +71,9 @@ describe("a Factory build's stop question in the workflow player", () => {
         ],
       }),
     );
-    expect(html).toContain("Your decision: the review limit was reached.");
-    expect(html).toContain(">Repair the findings</button>");
-    expect(html).toContain('title="Starts a repair and a review."');
-    expect(html).toContain(">Leave it in Needs attention</button>");
-    expect(html).toContain("Note (optional)");
-    // Choices replace the free answer and its Send button.
+    expect(html).toContain("Waiting on its Work Owner");
+    expect(html).not.toContain(">Repair the findings</button>");
     expect(html).not.toContain("Send answer");
-  });
-
-  it("keeps the free answer for a question without choices", () => {
-    const html = render(
-      record({
-        status: "paused",
-        decisions: [{ id: questionId, text: "Which API?", taskIndex: 0, kind: "question" }],
-      }),
-    );
-    expect(html).toContain("Send answer");
-    expect(html).not.toContain("Note (optional)");
   });
 });
 
