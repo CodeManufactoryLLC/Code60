@@ -49,7 +49,7 @@ Code60 does not bill for tokens, and actual usage depends on the active **Agent 
 - **Optional helper features:** Active **Memory** extraction, **Search** overviews, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
 - **Debugger briefs to Relay:** With **Hand unrepaired problems to Relay** on, the **Debugger** can start up to 12 **Relay** turns a day. Each turn uses the provider behind **Relay**.
 - **Retries of failed jobs:** With **Retry failed work** on, **Relay** runs a failed scheduled job again, once for each failure. That run uses the job's provider. The switch starts off.
-- **Factory spend:** A spec card on the Factory line shows Usage's token estimate for its builds, repairs and reviews.
+- **Factory spend:** A Factory spec card estimates tokens for its spec chat, that chat's workers, builds, repairs and reviews.
 - **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **System → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?

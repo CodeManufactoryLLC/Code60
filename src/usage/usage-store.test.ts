@@ -114,6 +114,118 @@ describe("UsageStore", () => {
     expect(missing.workflowTokenTurns(["build-1"])).toEqual([]);
   });
 
+  it("sums and lists a spec's turns over its workflows and its chat, each turn once", () => {
+    const dir = tempDir();
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    const store = new UsageStore(dir, { now: () => now });
+    const reported = (totalTokens: number) => ({
+      reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
+      reportedScope: "turn" as const,
+    });
+    try {
+      expect(store.specTokenTotals([]).size).toBe(0);
+      expect(store.specTokenTurns([], [])).toEqual([]);
+      // A turn of the spec's chat only.
+      store.record(
+        sampleObs({
+          at: "2026-11-26T09:00:00.000Z",
+          durationMs: 0,
+          attribution: { surface: "project-chat", conversationId: "chat-a" },
+          ...reported(100),
+        }),
+      );
+      // A worker the chat dispatched, matching by conversation only.
+      store.record(
+        sampleObs({
+          at: "2026-11-26T09:30:00.000Z",
+          durationMs: 0,
+          sessionId: "sess-w",
+          attribution: { surface: "worker", runId: "run-w", conversationId: "chat-a" },
+          ...reported(20),
+        }),
+      );
+      // A turn matching both its workflow and its chat counts once.
+      store.record(
+        sampleObs({
+          at: "2026-11-26T10:00:00.000Z",
+          durationMs: 0,
+          turn: 2,
+          attribution: {
+            surface: "helper",
+            helperKind: "factory-review",
+            workflowId: "build-a",
+            conversationId: "chat-a",
+          },
+          ...reported(1_000),
+        }),
+      );
+      // Another spec's chat-only turn, and an unlinked turn.
+      store.record(
+        sampleObs({
+          sessionId: "sess-b",
+          attribution: { surface: "project-chat", conversationId: "chat-b" },
+          ...reported(7),
+        }),
+      );
+      store.record(
+        sampleObs({
+          sessionId: "sess-x",
+          attribution: { surface: "workflow", workflowId: "other" },
+          ...reported(9),
+        }),
+      );
+      // Ids beyond one batch: the matching ids sit past the first 500.
+      const filler = Array.from({ length: 600 }, (_, index) => `unused-${index}`);
+      const totals = store.specTokenTotals([
+        {
+          key: "spec-a",
+          workflowIds: [...filler, "build-a"],
+          conversationIds: [...filler, "chat-a"],
+        },
+        { key: "spec-b", workflowIds: [], conversationIds: ["chat-b"] },
+        { key: "spec-c", workflowIds: ["missing"], conversationIds: ["missing-chat"] },
+      ]);
+      expect([...totals].sort()).toEqual([
+        ["spec-a", 1_120],
+        ["spec-b", 7],
+      ]);
+      expect(store.specTokenTurns([...filler, "build-a"], [...filler, "chat-a"])).toEqual([
+        {
+          startedAt: "2026-11-26T09:00:00.000Z",
+          tokens: 100,
+          helperKind: null,
+          conversation: true,
+        },
+        { startedAt: "2026-11-26T09:30:00.000Z", tokens: 20, helperKind: null, conversation: true },
+        {
+          startedAt: "2026-11-26T10:00:00.000Z",
+          tokens: 1_000,
+          helperKind: "factory-review",
+          conversation: false,
+        },
+      ]);
+      // The latest turns are kept when there are more than the limit.
+      expect(store.specTokenTurns(["build-a"], ["chat-a"], 2).map((turn) => turn.tokens)).toEqual([
+        20, 1_000,
+      ]);
+      // Existing workflow reads still see only workflow matches.
+      expect([...store.workflowTokenTotals(["build-a"])]).toEqual([["build-a", 1_000]]);
+      expect(store.workflowTokenTurns(["build-a"])).toEqual([
+        { startedAt: "2026-11-26T10:00:00.000Z", tokens: 1_000, helperKind: "factory-review" },
+      ]);
+    } finally {
+      store.close();
+    }
+    // A store that could not open reads as no usage.
+    const missing = openUsageStoreReadOnly(join(tempDir(), "absent"));
+    expect(
+      missing.specTokenTotals([
+        { key: "spec-a", workflowIds: ["build-a"], conversationIds: ["chat-a"] },
+      ]).size,
+    ).toBe(0);
+    expect(missing.specTokenTurns(["build-a"], ["chat-a"])).toEqual([]);
+  });
+
   it("records, aggregates by provider/surface/hotspots, exports, reads offline, and clears", () => {
     const dir = tempDir();
     const now = Date.parse("2026-11-26T12:00:00.000Z");

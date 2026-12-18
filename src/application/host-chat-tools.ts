@@ -215,13 +215,22 @@ function dispatchSender(session: ChatSession): PromptSender {
   return { channel: "dispatch", from: agentActor("chat", chatId), onBehalfOf: PERSON };
 }
 
-/** What a worker this chat starts is told about where it came from. */
-function dispatchOrigin(session: ChatSession): DispatchOrigin {
+/**
+ * What a worker this chat starts is told about where it came from. Its usage turns carry the chat's
+ * conversation id, the one the chat's own turns record, so a chat's tokens include its workers';
+ * the run adds the worker's run and project ids (REQ-2.1, REQ-2.2).
+ */
+export function dispatchOrigin(session: ChatSession): DispatchOrigin {
   const { from, onBehalfOf } = dispatchSender(session);
   const chatId = from.id;
   return {
     promptSender: { from, ...(onBehalfOf ? { onBehalfOf } : {}) },
-    ...(chatId === undefined ? {} : { trace: () => ({ traceId: chatId, chatId }) }),
+    ...(chatId === undefined
+      ? {}
+      : {
+          trace: () => ({ traceId: chatId, chatId }),
+          usageAttribution: { surface: "worker", conversationId: chatId },
+        }),
   };
 }
 
