@@ -6,10 +6,11 @@
 // Liquid glass for the Factory's stage headers and spec cards, after Apple's Liquid Glass. A thin
 // tint of the given layer lets the page or wallpaper through, blurred a little and made more
 // vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
-// surface) bends what lies behind its rounded edge, as thick glass would. A rim catches the light
-// on the upper left and lower right, light gathers along the lower edge inside, and a soft glow
-// follows the pointer (--glass-x and --glass-y). Where the browser cannot blur, or the person asks
-// for less transparency, the surface is the solid layer instead; forced colors draw Canvas.
+// surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
+// light in short arcs at the upper left and lower right corners, light gathers along the lower
+// edge inside, and a soft glow follows the pointer (--glass-x and --glass-y). Where the browser
+// cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
+// forced colors draw Canvas.
 $liquid-glass-shadow:
   inset 0 0 0 0.5px color-mix(in srgb, var(--cds-text-primary) 10%, transparent),
   inset 0 -0.75rem 1.25rem -1rem color-mix(in srgb, white 30%, transparent),
@@ -19,26 +20,37 @@ $liquid-glass-shadow:
 @mixin liquid-glass($layer) {
   position: relative;
   border: 0;
-  background: color-mix(in srgb, #{$layer} 42%, transparent);
+  // A faint light inside the upper left corner, where the rim catches the light, over the tint.
+  background:
+    radial-gradient(
+      ellipse 3rem 2rem at 0 0,
+      color-mix(in srgb, white 10%, transparent),
+      transparent
+    ),
+    color-mix(in srgb, #{$layer} 42%, transparent);
   box-shadow: $liquid-glass-shadow;
   -webkit-backdrop-filter: blur(3px) saturate(190%) brightness(1.08);
   backdrop-filter: var(--glass-lens,) blur(3px) saturate(190%) brightness(1.08);
 
-  // The rim: a hairline brightest where the light falls, on the upper left and lower right.
+  // The rim: a faint hairline all round, where the light catches only a short arc at the upper
+  // left corner and a softer one at the lower right, each fading along its edges.
   &::before {
     position: absolute;
     inset: 0;
     padding: 1px;
     border-radius: inherit;
-    background: linear-gradient(
-      to bottom right,
-      color-mix(in srgb, white 85%, transparent) 0%,
-      color-mix(in srgb, white 20%, transparent) 25%,
-      transparent 45%,
-      transparent 60%,
-      color-mix(in srgb, white 18%, transparent) 80%,
-      color-mix(in srgb, white 60%, transparent) 100%
-    );
+    background:
+      radial-gradient(
+        ellipse 2.5rem 1.75rem at 0 0,
+        color-mix(in srgb, white 70%, transparent),
+        transparent
+      ),
+      radial-gradient(
+        ellipse 2rem 1.25rem at 100% 100%,
+        color-mix(in srgb, white 40%, transparent),
+        transparent
+      ),
+      linear-gradient(color-mix(in srgb, white 6%, transparent) 0 0);
     content: '';
     mask:
       linear-gradient(#000 0 0) content-box exclude,
