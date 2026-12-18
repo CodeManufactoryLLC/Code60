@@ -1,21 +1,38 @@
 import { describe, expect, it } from "vitest";
+import type { WorkflowRecord } from "../bridge/index.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
-  workflowQuestionLines,
+  workflowWaitingText,
+  workflowWaitsForAnswer,
 } from "./workflow-task-list.js";
 
-describe("workflowQuestionLines", () => {
-  it("shows each line of a question, naming the task only when the text does not already", () => {
-    const text =
-      "Fix 1 did not finish after 3 tries.\nWhy: It is wrong.\nAnswer to give it 2 more tries.";
-    expect(workflowQuestionLines({ task: "Fix 1", text })).toEqual([
-      "Fix 1 did not finish after 3 tries.",
-      "Why: It is wrong.",
-      "Answer to give it 2 more tries.",
-    ]);
-    expect(workflowQuestionLines({ task: "T2", text: "Which port?" })).toEqual(["T2: Which port?"]);
-    expect(workflowQuestionLines({ task: "", text: "Which port?" })).toEqual(["Which port?"]);
+describe("workflowWaitsForAnswer", () => {
+  const record = (snapshot: object | undefined, stopPending?: boolean) =>
+    ({ snapshot, stopPending }) as unknown as WorkflowRecord;
+
+  it("waits while it needs input or holds a question, until it stops or ends", () => {
+    expect(workflowWaitsForAnswer(record({ status: "needs_input" }))).toBe(true);
+    expect(workflowWaitsForAnswer(record({ status: "paused", decision: { id: "q" } }))).toBe(true);
+    expect(workflowWaitsForAnswer(record({ status: "running", decisions: [{ id: "q" }] }))).toBe(
+      true,
+    );
+    expect(workflowWaitsForAnswer(record({ status: "running" }))).toBe(false);
+    expect(workflowWaitsForAnswer(record({ status: "needs_input" }, true))).toBe(false);
+    expect(workflowWaitsForAnswer(record({ status: "failed", decision: { id: "q" } }))).toBe(false);
+    expect(workflowWaitsForAnswer(record(undefined))).toBe(false);
+  });
+});
+
+describe("workflowWaitingText", () => {
+  it("names the conversation that owns the workflow", () => {
+    expect(
+      workflowWaitingText({ kind: "factory", taskId: "t", specId: "s", specRevision: 1 }),
+    ).toBe("Waiting on its Work Owner");
+    expect(workflowWaitingText({ kind: "chat", chatId: "c", projectId: "p" })).toBe(
+      "Waiting on the chat that started it",
+    );
+    expect(workflowWaitingText(undefined)).toBe("Waiting for an answer");
   });
 });
 

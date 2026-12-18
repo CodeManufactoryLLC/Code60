@@ -57,7 +57,7 @@ export function FactoryStageCard({
 }: {
   stage: FactoryStage;
   onOpenSpec?: ((specId: string) => void) | undefined;
-  /** Opens a workflow run on the Workflows page. */
+  /** Opens the spec a workflow run builds, at its Building stage. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether a workflow is being checked before it opens: every Open Workflow button waits. */
   opening?: boolean | undefined;
@@ -216,7 +216,7 @@ export function FactoryDetail({
   onSave(settings: FactorySettings, enabled: boolean): void;
   /** Opens a spec on the Specs page; absent where the page offers none. */
   onOpenSpec?: ((specId: string) => void) | undefined;
-  /** Opens a spec's latest workflow run on the Workflows page. */
+  /** Opens the spec of its latest workflow run, at its Building stage. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether a workflow is being checked before it opens. */
   opening?: boolean | undefined;

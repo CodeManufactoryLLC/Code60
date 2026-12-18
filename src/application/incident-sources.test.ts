@@ -64,7 +64,7 @@ describe("scheduler incidents", () => {
       subject: { kind: "job", id: "a" },
       title: "Scheduled job: Job a",
       observedAt: "2026-12-03T10:00:00.000Z",
-      link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
+      link: { kind: "page", id: "schedules", label: "Schedules" },
     });
     expect(events.at(-2)?.observedAt).toBe("2026-12-03T09:59:00.000Z");
     expect(collectSchedulerIncidents([])).toEqual({ events: [], settled: { resolved: [] } });

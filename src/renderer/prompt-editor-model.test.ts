@@ -22,7 +22,7 @@ describe("prompt editor model", () => {
     expect(insertField("", 4, 9, "message")).toEqual({ text: "{{message}}", cursor: 11 });
   });
 
-  it("merges the 60-item catalog with live editable state and filters by ID, name, and mode", () => {
+  it("merges the prompt catalog with live editable state and filters by ID, name, and mode", () => {
     const items = buildPromptCatalogItems([
       {
         id: "plan.accepted.project",

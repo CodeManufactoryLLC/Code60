@@ -801,10 +801,10 @@ export class HeartbeatService {
               title: "Scheduled Jobs history approaching limit",
               summary: `Scheduled Jobs execution history has ${execCount} of 5,000 entries.`,
               howToFix:
-                "Review Scheduled Jobs cadence or prune old job history before it reaches the 5,000-entry limit.",
+                "Pause or end the background jobs you no longer need in Schedules, so history stops growing before it reaches the 5,000-entry limit.",
               remediation: "user_action",
               count: execCount,
-              deepLink: { kind: "page", id: "automations", label: "Open Scheduled Jobs" },
+              deepLink: { kind: "page", id: "schedules", label: "Open Schedules" },
             });
           }
           const jobs = this.ports.scheduler.listEnabledJobs();
@@ -822,10 +822,10 @@ export class HeartbeatService {
                     : "job_repository_drift";
               const howToFix =
                 drift === "base_missing"
-                  ? "Update the job's base branch in Scheduled Jobs or recreate the missing branch."
+                  ? "Recreate the missing branch, or end the job in Schedules."
                   : drift === "provider_drift"
-                    ? "Select an installed, verified provider for this job in Scheduled Jobs."
-                    : "Update the job's repository path in Scheduled Jobs or disable the job.";
+                    ? "Connect and verify the job's provider, or end the job in Schedules."
+                    : "Restore the job's repository, or pause or end the job in Schedules.";
               findings.push({
                 code,
                 audience: "user",
@@ -836,7 +836,7 @@ export class HeartbeatService {
                 remediation: "user_action",
                 targetLabel: job.name,
                 targetHash: heartbeatTargetHash(job.repositoryPath),
-                deepLink: { kind: "page", id: "automations", label: "Open Scheduled Jobs" },
+                deepLink: { kind: "page", id: "schedules", label: "Open Schedules" },
               });
             }
           }
@@ -845,7 +845,7 @@ export class HeartbeatService {
               status: "warning",
               summary: `${findings.length} scheduled-job drift or capacity warning${findings.length === 1 ? "" : "s"} found.`,
               findings,
-              deepLink: { kind: "page", id: "automations", label: "Open Scheduled Jobs" },
+              deepLink: { kind: "page", id: "schedules", label: "Open Schedules" },
             };
           }
           return {

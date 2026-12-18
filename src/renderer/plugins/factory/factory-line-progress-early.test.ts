@@ -228,6 +228,27 @@ describe("buildingProgress", () => {
     const past = buildingProgress({ startedAt: started }, settings, NOW + 31 * MINUTE);
     expect(progressWarns(past)).toBe(true);
   });
+  it("says in a badge what a waiting workflow waits on, and nothing while it works", () => {
+    const waiting = (origin: object) =>
+      ({
+        ...run([{ name: "API", state: "needs_input" }]),
+        origin,
+        snapshot: {
+          status: "needs_input",
+          tasks: [{ index: 0, name: "API", state: "needs_input" }],
+        },
+      }) as unknown as WorkflowRecord;
+    const factory = { kind: "factory", taskId: "t", specId: "s", specRevision: 1 };
+    expect(buildingProgress({}, settings, NOW, waiting(factory)).badge).toBe(
+      "Waiting on its Work Owner",
+    );
+    const chat = { kind: "chat", chatId: "c", projectId: "p" };
+    expect(buildingProgress({ startedAt: started }, settings, NOW, waiting(chat)).badge).toBe(
+      "Waiting on the chat that started it",
+    );
+    const working = run([{ name: "API", state: "implementing" }]);
+    expect(buildingProgress({}, settings, NOW, working).badge).toBeUndefined();
+  });
 });
 
 describe("rowProgress", () => {

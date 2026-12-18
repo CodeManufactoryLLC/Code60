@@ -21,7 +21,6 @@ export const INBOX_ALERT_KEYS = {
   approval: "live:approval:",
   planDraft: "live:plan-draft:",
   signIn: "live:sign-in:",
-  workflowNeedsInput: ":needs-input:",
   workflow: "live:workflow:",
 } as const;
 
@@ -60,17 +59,15 @@ const INBOX_SECTION_LABELS: Record<InboxBucket, string> = {
   "for-info": "For your info",
 };
 
-/** Alerts that wait on a decision or a sign-in from the human, rather than reporting an outcome. */
+/**
+ * Alerts that wait on a decision or a sign-in from the human, rather than reporting an outcome. A
+ * workflow's questions go to the conversation that owns it, so its alerts are only for info.
+ */
 export function inboxBucket(alert: AlertRecord): InboxBucket {
   const key = alert.dedupeKey ?? "";
   switch (alert.source) {
     case "approval":
       return "needs-you";
-    case "workflow":
-      return key.startsWith(INBOX_ALERT_KEYS.workflow) &&
-        key.includes(INBOX_ALERT_KEYS.workflowNeedsInput)
-        ? "needs-you"
-        : "for-info";
     case "plan":
       return key.startsWith(INBOX_ALERT_KEYS.planDraft) ? "needs-you" : "for-info";
     case "provider":

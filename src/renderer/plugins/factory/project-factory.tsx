@@ -45,7 +45,7 @@ export function ProjectFactory({
   revision: string;
   /** Opens a spec of the project on the Specs page; absent where the page offers none. */
   onOpenSpec?: ((specId: string) => void) | undefined;
-  /** Opens a workflow run on the Workflows page. */
+  /** Opens the spec a workflow run builds, at its Building stage. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
 }) {
   // Why the last save failed, shown above the settings.

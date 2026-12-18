@@ -75,7 +75,7 @@ describe("workflow failure", () => {
 });
 
 describe("workflow with stages", () => {
-  const staged = (decisions: object[], extra: object = {}) => {
+  const staged = (decisions: object[], extra: object = {}, origin?: object) => {
     const tasks = [
       {
         name: "Build API",
@@ -106,6 +106,7 @@ describe("workflow with stages", () => {
       definition: { name: "Feature", tasks },
       state: "submitted",
       createdAt: "2026-12-08T12:00:00.000Z",
+      ...(origin ? { origin } : {}),
       snapshot: {
         status: "running",
         activeTaskIndex: 0,
@@ -142,7 +143,7 @@ describe("workflow with stages", () => {
     expect(html.match(/data-current="true"/g)).toHaveLength(2);
   });
 
-  it("shows every open question with the task that asked it", () => {
+  it("says what a waiting workflow waits on, with no way to answer it here", () => {
     const html = staged([
       { id: "q1", text: "Which color?", taskIndex: 0 },
       {
@@ -152,14 +153,23 @@ describe("workflow with stages", () => {
         options: [{ id: "allow", name: "Allow once" }],
       },
     ]);
-    expect(html).toContain('<label for="q1">Build API: Which color?</label>');
-    expect(html).toContain('<label for="q2">Build page: Allow the edit?</label>');
-    expect(html).toContain(">Allow once<");
-    expect(html.match(/Send answer/g)).toHaveLength(2);
+    expect(html).toContain('<p role="status" class="workflow-waiting">Waiting for an answer</p>');
+    expect(html).not.toContain("Which color?");
+    expect(html).not.toContain("Allow once");
+    expect(html).not.toContain("Send answer");
+    expect(html).not.toContain("<textarea");
   });
 
-  it("still shows the single question of a workflow saved before questions were listed", () => {
-    const html = staged([], { decisions: undefined, decision: { id: "q0", text: "Proceed?" } });
-    expect(html).toContain('<label for="q0">Proceed?</label>');
+  it("names a Factory build's Work Owner and a chat-started workflow's chat", () => {
+    const factory = { kind: "factory", taskId: "t", specId: "s", specRevision: 1 };
+    expect(staged([], { status: "needs_input" }, factory)).toContain("Waiting on its Work Owner");
+    const chat = { kind: "chat", chatId: "c", projectId: "p" };
+    expect(
+      staged([], { decisions: undefined, decision: { id: "q0", text: "Go?" } }, chat),
+    ).toContain("Waiting on the chat that started it");
+  });
+
+  it("says nothing of waiting while the workflow works", () => {
+    expect(staged([])).not.toContain("workflow-waiting");
   });
 });

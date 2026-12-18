@@ -67,16 +67,6 @@ export const confirmationPresentation = {
     action: "Archive assistant",
     danger: true,
   },
-  "delete-workflow-template": {
-    title: "Delete workflow template?",
-    action: "Delete template",
-    danger: true,
-  },
-  "delete-workflow-draft": {
-    title: "Delete workflow draft?",
-    action: "Delete draft",
-    danger: true,
-  },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
   "end-schedule": { title: "End schedule?", action: "End schedule", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },

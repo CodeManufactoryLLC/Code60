@@ -16,8 +16,9 @@ export interface AskState {
   /** The page the person is looking at, while that page offers one. */
   page: AskPage | undefined;
   /**
-   * The chat the person picked in the drawer's menu: Relay or a spec's chat, by its conversation
-   * ID. Undefined shows the page's own chat: the spec's chat on a spec, else Relay.
+   * The chat the person picked in the drawer's menu: Relay or a spec's Work Owner, by its
+   * conversation ID. Undefined shows the page's own chat: the spec's Work Owner on a spec, else
+   * Relay.
    */
   chat?: string | undefined;
 }

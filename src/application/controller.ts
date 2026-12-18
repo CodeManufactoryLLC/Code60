@@ -17,6 +17,7 @@ import type {
   PromptTemplates,
   SequencedEvent,
   Snapshot,
+  SpecChatBuildQuestion,
   StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
@@ -1185,8 +1186,8 @@ export class ApplicationHost {
   }
 
   /**
-   * Runs `operation` on the spec chats of the open project at `folder`, in that project's scope.
-   * Undefined when no open project is there: its spec chats cannot take anything now.
+   * Runs `operation` on the Work Owners of the open project at `folder`, in that project's scope.
+   * Undefined when no open project is there: its Work Owners cannot take anything now.
    */
   private async inSpecChats<T>(
     folder: string,
@@ -1201,8 +1202,8 @@ export class ApplicationHost {
   }
 
   /**
-   * Hands one decision of a Factory build to the chat of the spec it builds (SEC-2.3.3); the
-   * engine applies the point's default when the chat gives no answer.
+   * Hands one decision of a Factory build to the Work Owner of the spec it builds (SEC-2.3.3);
+   * the engine applies the point's default when the Work Owner gives no answer.
    */
   specChatDecision(
     target: { repository: string; specId: string; workflowId: string },
@@ -1211,6 +1212,27 @@ export class ApplicationHost {
     return this.inSpecChats(target.repository, (chats) =>
       chats.decide(target.specId, decision, target.workflowId),
     ).catch(() => undefined);
+  }
+
+  /**
+   * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
+   * or the project chat that started it, gets the question as a turn of its own
+   * (SEC-2.3.3). A chat that no longer exists gets nothing; the workflow still waits.
+   */
+  workflowQuestion(
+    target: { repository: string; owner: { specId: string } | { chatId: string } },
+    question: SpecChatBuildQuestion,
+  ): Promise<boolean> {
+    // Undefined when the project is not open here: the question is handed over at a later sweep.
+    return this.inSpecChats(target.repository, (chats) => chats.question(target.owner, question))
+      .then((delivered) => delivered === true)
+      .catch((cause: unknown) => {
+        process.emitWarning(
+          `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
+          { code: "CODE60_SPEC_CHAT" },
+        );
+        return false;
+      });
   }
 
   /** The text one prompt delivered, by the hash its envelope names. */
@@ -1222,12 +1244,13 @@ export class ApplicationHost {
   specChatMoved(project: string, specId: string, status: string, stage: string, note: string) {
     void this.inSpecChats(project, (chats) => chats.moved(specId, status, stage, note)).catch(
       (cause: unknown) =>
-        process.emitWarning(`Could not tell the spec's chat: ${diagnosticMessage(cause)}`, {
+        process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
           code: "CODE60_SPEC_CHAT",
         }),
     );
   }
 
+<<<<<<< HEAD
   /**
    * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
    * chats, and the saved chats of every other known project. A chat's id is its directory's
@@ -1284,6 +1307,34 @@ export class ApplicationHost {
     return result;
   }
 
+||||||| 5be18c6e
+  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
+  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
+    const provider = this.agentSetup.record?.primary;
+    this.requireEnabled(provider ?? "");
+    const agent = provider ? this.config?.agents[provider] : undefined;
+    if (!provider || !agent) throw new Error("Connect a verified primary provider first");
+    const identity = JSON.stringify(agent.command);
+    const cwd = await this.helpers.use();
+    const { draftWorkflow } = await import("../core/index.js");
+    const result = await draftWorkflow(
+      this.deps.agents,
+      { name: provider, command: agent.command, cwd },
+      input,
+      signal,
+      repository ? this.codebaseSessionResources(repository) : undefined,
+    );
+    this.requireEnabled(provider);
+    if (
+      this.agentSetup.record?.primary !== provider ||
+      JSON.stringify(this.config?.agents[provider]?.command) !== identity
+    )
+      throw new Error("Drafting provider changed. Generate the draft again.");
+    return result;
+  }
+
+=======
+>>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
   get hasActiveWork(): boolean {
     return (
       this.relay.active ||

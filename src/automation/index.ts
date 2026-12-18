@@ -1,9 +1,4 @@
-export type {
-  Automation,
-  AutomationAction,
-  AutomationActionDraft,
-  AutomationRequest,
-} from "../contracts/index.js";
+export type { AutomationRequest } from "../contracts/index.js";
 export { AutomationError } from "./errors.js";
 export {
   ExecutionRefused,

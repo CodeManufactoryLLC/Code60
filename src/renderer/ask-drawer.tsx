@@ -26,7 +26,7 @@ export interface AskDrawerProps {
   state: ShownState | undefined;
   ask: Pick<AskState, "page" | "chat">;
   onClose(): void;
-  /** Shows the drawer's chat on the Chats page instead: Relay, or a spec's chat by its ID. */
+  /** Shows the drawer's chat on the Chats page instead: Relay, or a spec's Work Owner by its ID. */
   onOpenInChats(chatId?: string): void;
   /** Shows another chat in the drawer, by the ID its menu lists. */
   onChoose?(chatId: string): void;
@@ -149,7 +149,7 @@ function AskDrawerFrame({
   );
 }
 
-/** The drawer's menu of chats: Relay and the open spec chats; plain text with nothing to pick. */
+/** The drawer's menu of chats: Relay and the open Work Owners; plain text with nothing to pick. */
 function AskChatMenu({
   choices,
   selected,
@@ -158,7 +158,7 @@ function AskChatMenu({
 }: {
   choices: { id: string; label: string }[];
   selected: string | undefined;
-  /** The title while nothing listed is shown, such as a spec whose chat is not started. */
+  /** The title while nothing listed is shown, such as a spec whose Work Owner is not started. */
   fallback: string;
   onChoose: ((chatId: string) => void) | undefined;
 }) {
@@ -184,7 +184,7 @@ function AskChatMenu({
   );
 }
 
-/** The menu's ID for what the drawer shows; undefined while a spec's chat is not started. */
+/** The menu's ID for what the drawer shows; undefined while a spec's Work Owner is not started. */
 const shownChoice = (shown: AskShown): string | undefined =>
   shown.kind === "relay"
     ? shown.chat?.conversationId
@@ -192,7 +192,9 @@ const shownChoice = (shown: AskShown): string | undefined =>
       ? shown.chat.run?.id
       : undefined;
 
-/** Offers to start the shown spec's chat, the one place to work on that spec until it merges. */
+/**
+ * Offers to start the shown spec's Work Owner, the one place to work on the spec until it merges.
+ */
 function StartSpecChat({ start }: { start(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -200,27 +202,27 @@ function StartSpecChat({ start }: { start(): Promise<void> }) {
     setBusy(true);
     setError("");
     void start()
-      .catch((cause: unknown) => setError(errorMessage(cause, "Could not start the chat.")))
+      .catch((cause: unknown) => setError(errorMessage(cause, "Could not start the Work Owner.")))
       .finally(() => setBusy(false));
   };
   return (
     <div className="ask-drawer-start">
       <p>
-        This spec has no chat yet. Its chat writes the spec with you, runs its build and answers for
-        it until it merges.
+        This spec has no Work Owner yet. A Work Owner is the one chat that writes a spec with you,
+        runs its build and answers for it until it merges.
       </p>
       {error && <p className="ask-drawer-error">{error}</p>}
       <Button type="button" size="sm" disabled={busy} onClick={run}>
-        {busy ? "Starting" : "Start chat"}
+        {busy ? "Starting" : "Start Work Owner"}
       </Button>
     </div>
   );
 }
 
 /**
- * Ask: a chat in a drawer on every page. On a spec it shows that spec's chat, the one place to
- * coordinate the spec from its writing to its merge; elsewhere it shows Relay, which coordinates
- * the spec chats. Its menu switches between Relay and the open spec chats. Relay gets the page
+ * Ask: a chat in a drawer on every page. On a spec it shows that spec's Work Owner, the one place
+ * to coordinate the spec from its writing to its merge; elsewhere it shows Relay, which coordinates
+ * the Work Owners. Its menu switches between Relay and the open Work Owners. Relay gets the page
  * the person is looking at with each message. Each chat is the Chats page's own chat view over
  * the same state, so both show the same messages and drafts.
  */
@@ -241,7 +243,7 @@ export function AskDrawer({
   const chat: OrchestrationChat | undefined = shown.kind === "start" ? undefined : shown.chat;
   const chatId = shown.kind === "spec" ? conversationId(shown.chat) : undefined;
   const open = () => onOpenInChats(chatId);
-  // A saved spec chat shows its history once it is loaded, as the Chats page loads it.
+  // A saved Work Owner shows its history once it is loaded, as the Chats page loads it.
   const history = askHistoryRequest(shown);
   const historyKey = history ? `${history.projectId}:${history.id}` : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: it loads once per shown chat.
@@ -254,7 +256,7 @@ export function AskDrawer({
         <AskChatMenu
           choices={choices}
           selected={shownChoice(shown)}
-          fallback={shown.kind === "start" ? "Spec chat" : "Relay"}
+          fallback={shown.kind === "start" ? "Work Owner" : "Relay"}
           onChoose={onChoose}
         />
       }
@@ -277,7 +279,7 @@ export function AskDrawer({
           runs={snapshot?.runs ?? []}
           reviews={snapshot?.reviews ?? []}
           providers={providers}
-          // Relay reads the page; a spec's chat already knows its spec.
+          // Relay reads the page; a Work Owner already knows its spec.
           page={shown.kind === "relay" ? ask.page : undefined}
           // A change preview needs the Chats page's side panel.
           onRevisionPreview={open}

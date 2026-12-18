@@ -4,13 +4,10 @@ import {
   type FactoryItem,
   type ProjectTask,
 } from "../../../bridge/index.js";
+import { WAITING_ON_WORK_OWNER } from "../../kit.js";
 import type { LineRow } from "./factory-line.js";
 import { type LineProgress, progressFull } from "./factory-line-progress.js";
-import {
-  attentionProgress,
-  QUESTION_WAITING,
-  reviewProgress,
-} from "./factory-line-progress-review.js";
+import { attentionProgress, reviewProgress } from "./factory-line-progress-review.js";
 import { rowProgress } from "./factory-line-row-progress.js";
 
 const settings = { ...FACTORY_DEFAULT_SETTINGS, maxReviews: 3, autoMerge: false };
@@ -95,10 +92,10 @@ describe("reviewProgress", () => {
     expect(states(updated)).toBe("ddd");
   });
 
-  it("turns the running condition to waiting with a badge while a question waits", () => {
+  it("turns the running condition to waiting with a badge while it waits on its Work Owner", () => {
     const progress = reviewProgress({ stage: "review", reviews: 1, asked: true }, settings);
     expect(states(progress)).toBe("dda.");
-    expect(progress.badge).toBe(QUESTION_WAITING);
+    expect(progress.badge).toBe("Waiting on its Work Owner");
     expect(progress.caption).toBe("Round 2 of up to 3");
   });
 });
@@ -130,8 +127,8 @@ describe("attentionProgress", () => {
     expect(states(attentionProgress(undefined, undefined, task, NOW))).toBe("f");
   });
 
-  it("shows the Question waiting badge only while a question waits", () => {
-    expect(attentionProgress(base, { asked: true }, task, NOW).badge).toBe(QUESTION_WAITING);
+  it("shows the Work Owner badge only while the workflow waits on it", () => {
+    expect(attentionProgress(base, { asked: true }, task, NOW).badge).toBe(WAITING_ON_WORK_OWNER);
     expect(attentionProgress(base, {}, task, NOW).badge).toBeUndefined();
   });
 });
@@ -160,7 +157,7 @@ describe("rowProgress", () => {
     const item = { stoppedAt: "review", asked: true } as FactoryItem;
     const progress = rowProgress(row({ stage: "done", stalled: true, item }), context);
     expect(progress?.caption).toBe("Stopped 45m ago");
-    expect(progress?.badge).toBe(QUESTION_WAITING);
+    expect(progress?.badge).toBe(WAITING_ON_WORK_OWNER);
   });
 
   it("draws nothing for Done, or before what a stage reads is known", () => {

@@ -9,7 +9,6 @@ const flat = { name: "Build", instructions: "I", verify: "V", checks: [] };
 const staged = { ...flat, id: "T1", stage: 1, lane: "Lane A" };
 const draft = (extra: Partial<WorkflowDraft> = {}): WorkflowDraft => ({
   name: "Release",
-  repositoryToken: crypto.randomUUID(),
   provider: "claude",
   tasks: [flat],
   repairs: 2,

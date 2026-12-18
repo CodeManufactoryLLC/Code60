@@ -297,6 +297,32 @@ describe("alert producers", () => {
       }),
     ]);
     expect(collectWorkflowFailureAlert(wfId, "Release", needsInput)).toBeNull();
+    // A workflow a chat owns raises none: its owner chat has the question (SEC-2.3.3).
+    const id = "550e8400-e29b-41d4-a716-446655440024";
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
+        kind: "factory",
+        taskId: id,
+        specId: id,
+        specRevision: 1,
+      }),
+    ).toEqual([]);
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
+        kind: "chat",
+        chatId: id,
+        projectId: id,
+      }),
+    ).toEqual([]);
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
+        kind: "scheduled",
+        automationId: id,
+        automationName: "Nightly",
+        executionId: id,
+        scheduledFor: null,
+      }),
+    ).toHaveLength(1);
     // A record that could not be saved has its own key, so live workflow syncs leave it alone.
     const [recordAlert] = collectWorkflowRecordAlerts(wfId, "Release", "name: Too long");
     expect(recordAlert).toMatchObject({
