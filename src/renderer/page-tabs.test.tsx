@@ -172,7 +172,43 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain(">Workspace</button>");
   });
-  it("uses the hamburger overlay navigation at every width, starting closed", () => {
+  it("docks the navigation in a desktop-sized window, with Hide sidebar and no menu button", () => {
+    const docked = (hidden: boolean) =>
+      renderToStaticMarkup(
+        <PageTabBar
+          theme="system"
+          onThemeChange={() => {}}
+          tabs={initialTabs}
+          settingsSection={null}
+          database={null}
+          onSelect={() => {}}
+          onOpenChat={() => {}}
+          onSettingsSectionSelect={() => {}}
+          navigation={{ busy: false }}
+          docked={{ hidden, onToggle: () => {} }}
+        />,
+      );
+    const shown = docked(false);
+    expect(shown).not.toContain("product navigation");
+    const history = shown.match(/<div class="sidebar-history"[\s\S]*?<\/div>/)?.[0] ?? "";
+    // The button comes right after Back and Forward, in their group.
+    expect(history.indexOf('aria-label="Forward"')).toBeLessThan(
+      history.indexOf('aria-label="Hide sidebar"'),
+    );
+    const button = shown.match(/<button[^>]*aria-label="Hide sidebar"[^>]*>/)?.[0];
+    expect(button).toContain('aria-expanded="true"');
+    expect(button).toContain('aria-controls="navigation-sidebar"');
+    const sidebar = shown.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
+    expect(sidebar).toContain("cds--side-nav--expanded");
+    // Docked, it has no scrim to click away.
+    expect(shown).not.toContain("cds--side-nav__overlay");
+    const hidden = docked(true);
+    expect(hidden).toMatch(/<button[^>]*aria-label="Show sidebar"[^>]*aria-expanded="false"/);
+    expect(hidden.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0]).not.toContain(
+      "cds--side-nav--expanded",
+    );
+  });
+  it("uses the hamburger overlay navigation in a narrow window, starting closed", () => {
     const html = navigation(null);
     const button = html.match(/<button[^>]*aria-label="Open product navigation"[^>]*>/)?.[0];
     expect(button).toContain('aria-expanded="false"');

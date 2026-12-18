@@ -474,9 +474,22 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
     await expect(page.locator("#panel-system .navigation-list-row").first()).toBeVisible();
     await expect(page.locator("#panel-system [data-slot='card']")).toHaveCount(0);
-    // The product navigation is a hamburger overlay at every width and starts closed.
-    await expect(page.getByRole("button", { name: "Open product navigation" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
+    // A desktop-sized window docks the product navigation beside the page: no menu button, and
+    // Hide sidebar beside Back and Forward hides it and shows it again.
+    const navigation = page.getByRole("navigation", { name: "Product navigation" });
+    const dock = page.locator("#navigation-dock-button");
+    await expect(navigation).toBeVisible();
+    await expect(page.locator("#navigation-menu-button")).toHaveCount(0);
+    await expect(dock).toHaveAccessibleName("Hide sidebar");
+    await dock.click();
+    await expect(navigation).toBeHidden();
+    await expect(dock).toHaveAccessibleName("Show sidebar");
+    await expect(dock).toHaveAttribute("aria-expanded", "false");
+    await dock.click();
+    await expect(navigation).toBeVisible();
+    // Choosing a destination leaves the docked navigation open.
+    await navigation.getByRole("tab", { name: "System", exact: true }).click();
+    await expect(navigation).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
@@ -492,12 +505,20 @@ test("browser: Carbon application navigation, appearance controls and retained d
       ] as const) {
         await page.setViewportSize({ width, height: 1000 });
         const workspace = page.locator(".app-workspace");
+        // A docked navigation takes the start of the workspace: insets count from its edge.
+        if (width >= 1056)
+          await expect(workspace).toHaveAttribute("data-navigation-docked", "true");
+        else await expect(workspace).not.toHaveAttribute("data-navigation-docked");
         const title = page.locator(heading).filter({ visible: true }).first();
         const body = page.locator(content).filter({ visible: true }).first();
         await expect
           .poll(async () => {
             const left = (element: Element) => element.getBoundingClientRect().left;
-            const bounds = await workspace.evaluate((el) => el.getBoundingClientRect().toJSON());
+            const bounds = await workspace.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const start = Number.parseFloat(getComputedStyle(el).paddingInlineStart);
+              return { left: box.left + start, right: box.right };
+            });
             const panelRight = await workspace
               .locator(".page-panel:not([hidden])")
               .evaluate((el) => el.getBoundingClientRect().right);
@@ -514,7 +535,12 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "#panel-system .content-page-title",
       "#panel-system .navigation-list",
     );
+    // A narrow window opens the navigation over the page from its menu button instead.
+    await page.setViewportSize({ width: 900, height: 1000 });
+    await expect(page.locator("#navigation-menu-button")).toBeVisible();
+    await expect(page.locator("#navigation-dock-button")).toHaveCount(0);
     const nav = page.getByRole("navigation", { name: "Product navigation" });
+    await expect(nav).toBeHidden();
     await openNavigation(page);
     // System and Settings are rows that open their pages; nothing in the sidebar is a group.
     await expect(nav.locator("[id^=nav-group-]")).toHaveCount(0);
@@ -2291,7 +2317,8 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
     await expect(sidebar.locator("#tab-custom-agents")).toHaveCount(0);
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
-    await page.locator("#navigation-menu-button").click();
+    // Hide sidebar puts the docked navigation away.
+    await page.locator("#navigation-dock-button").click();
     await expect(sidebar).toBeHidden();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
     await page.keyboard.press("ControlOrMeta+Shift+KeyP");
@@ -2349,15 +2376,16 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     expect(composerLayout?.centerBalanced).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
-    // The overlay navigation is closed, so Carbon's chat history shell starts at the page's left
-    // edge with the conversation to its right.
-    await expect(sidebar).toBeHidden();
+    // The docked navigation stays beside the page, so Carbon's chat history shell starts at the
+    // page's left edge, right after the navigation, with the conversation to its right.
+    await expect(sidebar).toBeVisible();
     const layout = await page.evaluate(() => {
       const history = document.querySelector("cds-aichat-history-shell")?.getBoundingClientRect();
       const conv = document.querySelector(".chat-conversations")?.getBoundingClientRect();
-      return history && conv
+      const nav = document.getElementById("navigation-sidebar")?.getBoundingClientRect();
+      return history && conv && nav
         ? {
-            historyAtPageStart: history.left <= 2,
+            historyAtPageStart: Math.abs(history.left - nav.right) <= 2,
             convRightOfHistory: conv.left >= history.right - 2,
             historyWidth: history.width,
           }

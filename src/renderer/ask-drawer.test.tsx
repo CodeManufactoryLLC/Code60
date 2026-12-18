@@ -39,7 +39,15 @@ const project = { kind: "project", projectId: "p", run: { id: "p-run" } } as Orc
 const api = {} as ApplicationClient;
 const state = (chats: OrchestrationChat[]) =>
   ({
-    snapshot: { chat: project, chats, runs: [], reviews: [], liveIds: [], workers: [] },
+    snapshot: {
+      chat: project,
+      chats,
+      runs: [],
+      reviews: [],
+      liveIds: [],
+      workers: [],
+      database: "/data/code60.sqlite",
+    },
     chatEventsByRun: {},
   }) as unknown as ShownState;
 const SPEC = "00000000-0000-4000-8000-000000000002";
@@ -139,11 +147,21 @@ describe("AskDrawer", () => {
     expect(spec).toContain('id="ask-drawer-chat"');
   });
 
-  it("offers to start a spec's chat when it has none", () => {
+  it("takes messages in a spec's chat: a project chat writes through the database", () => {
+    const html = drawer([project, relay, specChat], { page: specPage });
+    const box = html.slice(html.indexOf("<textarea"), html.indexOf("</textarea>"));
+    expect(box).toContain('aria-label="Message"');
+    expect(box).not.toContain("disabled");
+  });
+
+  it("offers to start a spec's chat when it has none, whether or not its project is open", () => {
     const html = drawer([project, relay], { page: specPage });
     expect(html).toContain("This spec has no chat yet.");
     expect(html).toContain("Start chat");
     expect(html).not.toContain("Open in Chats");
+    // Not Relay: the drawer is about the spec, and Start chat is not held back.
+    expect(html).toContain('<span class="ask-drawer-heading">Spec chat</span>');
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Start chat/);
   });
 
   it("shows a Factory build's spec chat on the build's page", () => {

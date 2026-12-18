@@ -1,4 +1,10 @@
-import { type ChatPage, loadedProjects, type OrchestrationChat } from "../bridge/index.js";
+import {
+  type ApplicationClient,
+  type ChatPage,
+  type KnownProject,
+  loadedProjects,
+  type OrchestrationChat,
+} from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { askRelayChat, askSpecChat } from "./ask-drawer-model.js";
 import { type AskStore, useAskPage } from "./ask-store.js";
@@ -40,12 +46,29 @@ export const specChatStatus = (chat: OrchestrationChat | undefined): "none" | "r
   chat && !chat.archived ? relayStatus(chat) : "none";
 
 /**
+ * Starts the chat of spec `specId` in the project at folder `project`, or opens the one it has.
+ * A spec's chat lives in its project's runtime, so a project that is not loaded is opened first:
+ * no project is active, and a spec may be open on its page while its project is closed.
+ */
+export async function startSpecChat(
+  api: Pick<ApplicationClient, "openProject" | "orchestrationChatAction">,
+  snapshot: { knownProjects?: KnownProject[] | undefined; databaseEpoch?: number | undefined },
+  project: string,
+  specId: string,
+): Promise<void> {
+  const loaded = loadedProjects(snapshot).find((entry) => entry.path === project)?.id;
+  const projectId = loaded ?? (await api.openProject(project, snapshot.databaseEpoch));
+  // A spec has one chat: this opens the one it has, or starts it.
+  await api.orchestrationChatAction({ type: "new", projectId, spec: { id: specId } });
+}
+
+/**
  * What the Specs page asks of its chats (see `SpecChat`), in the Ask drawer: a saved spec's own
  * chat, which writes the spec, runs its build and answers for it until it merges; Relay, told
  * which page the person is on, for a spec not yet created.
  */
 export function specChat(context: SpecChatContext, active: boolean): SpecChat {
-  const snapshot: Pick<ShownSnapshot, "chats" | "knownProjects"> | undefined =
+  const snapshot: Pick<ShownSnapshot, "chats" | "knownProjects" | "databaseEpoch"> | undefined =
     context.state?.snapshot;
   const chats = snapshot?.chats ?? [];
   const relay = askRelayChat(chats);
@@ -67,14 +90,8 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
     ),
     status: (_project, specId) => (specId ? specChatStatus(own(specId)) : relayStatus(relay)),
     async start(project, specId) {
-      if (specId && specChatStatus(own(specId)) === "none") {
-        const projectId = loadedProjects(snapshot ?? {}).find(
-          (entry) => entry.path === project,
-        )?.id;
-        if (!projectId) throw new Error("Open the spec's project first.");
-        // A spec has one chat: this opens the one it has, or starts it.
-        await context.api.orchestrationChatAction({ type: "new", projectId, spec: { id: specId } });
-      }
+      if (specId && specChatStatus(own(specId)) === "none")
+        await startSpecChat(context.api, snapshot ?? {}, project, specId);
       show();
     },
     async send(project, specId, text) {

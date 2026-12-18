@@ -71,6 +71,23 @@ const carbonIcons = {
       },
     ],
   },
+  // Carbon's side panel icons as drawn, for the navigation on the left.
+  "left-panel--close": {
+    size: 32,
+    paths: [
+      {
+        d: "M28,4H4C2.9,4,2,4.9,2,6v20c0,1.1,0.9,2,2,2h24c1.1,0,2-0.9,2-2V6C30,4.9,29.1,4,28,4z M10,26H4V6h6V26z M28,15H17.8 l3.6-3.6L20,10l-6,6l6,6l1.4-1.4L17.8,17H28v9H12V6h16V15z",
+      },
+    ],
+  },
+  "left-panel--open": {
+    size: 32,
+    paths: [
+      {
+        d: "M28,4H4C2.9,4,2,4.9,2,6v20c0,1.1,0.9,2,2,2h24c1.1,0,2-0.9,2-2V6C30,4.9,29.1,4,28,4z M10,26H4V6h6V26z M28,26H12v-9h10.2 l-3.6,3.6L20,22l6-6l-6-6l-1.4,1.4l3.6,3.6H12V6h16V26z",
+      },
+    ],
+  },
   "side-panel--open": {
     size: 32,
     paths: [

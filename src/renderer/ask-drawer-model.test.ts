@@ -4,6 +4,7 @@ import {
   animationFrames,
   askChoices,
   askFocusLifecycle,
+  askHistoryRequest,
   askPageSpec,
   askRelayChat,
   askShown,
@@ -66,6 +67,21 @@ describe("the drawer's chat", () => {
       project: "/repo",
     });
     expect(askShown(chats, undefined, undefined)).toEqual({ kind: "relay", chat: relay });
+  });
+
+  it("loads a shown spec chat's saved history, but not Relay's or a closed one's", () => {
+    const saved = chat({ ...own, projectId: "instance-1" } as never);
+    expect(askHistoryRequest({ kind: "spec", chat: saved })).toEqual({
+      type: "open",
+      projectId: "instance-1",
+      id: "own",
+    });
+    expect(askHistoryRequest({ kind: "spec", chat: own })).toBeUndefined();
+    expect(
+      askHistoryRequest({ kind: "spec", chat: chat({ ...closed, projectId: "i" } as never) }),
+    ).toBeUndefined();
+    expect(askHistoryRequest({ kind: "relay", chat: relay })).toBeUndefined();
+    expect(askHistoryRequest({ kind: "start", specId: SPEC, project: "/repo" })).toBeUndefined();
   });
 
   it("lists Relay and the open spec chats, with a closed one only while it shows", () => {

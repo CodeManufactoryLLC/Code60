@@ -1,7 +1,7 @@
 // The factory-first rebuild's acceptance test: each of four questions a person asks of the
 // Factory is answered a fixed number of clicks from any page. Each test starts on several pages
-// and counts the clicks to the answer. The product navigation is an overlay opened by the header
-// menu button, so a sidebar row costs two clicks: the menu button, then the row.
+// and counts the clicks to the answer. In a desktop-sized window, as here, the product navigation
+// is docked beside the page, so a sidebar row costs one click.
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -47,7 +47,6 @@ class Clicks {
   }
 }
 
-const menuButton = (page: Page) => page.locator("#navigation-menu-button");
 const factoryPage = (page: Page) => page.getByRole("main", { name: "Factory", exact: true });
 /** Where the seeded specs sit: a stopped build on Building, a draft on its next step to write. */
 const STOPPED_STAGE = "7 Building";
@@ -66,15 +65,14 @@ const specProject = (region: Locator, title: string) =>
     `${title}\nProject: ${PROJECT}`,
   );
 
-/** Opens a start page and checks the navigation is closed, as a person finds it. */
+/** Opens a start page and checks the docked navigation shows, as a person finds it. */
 async function startOn(page: Page, start: (typeof STARTS)[number]) {
   await start.open(page);
-  await expect(menuButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#navigation-dock-button")).toHaveAttribute("aria-expanded", "true");
 }
 
-/** A sidebar row, the way a person reaches it: the menu button, then the row. */
+/** A sidebar row, the way a person reaches it: the row in the docked navigation. */
 async function sidebarRow(page: Page, clicks: Clicks, name: string) {
-  await clicks.click(menuButton(page));
   const nav = page.getByRole("navigation", { name: "Product navigation" });
   await clicks.click(
     nav
@@ -168,7 +166,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
 test.describe.configure({ timeout: FACTORY_ACCEPTANCE_JOURNEY_BUDGET_MS });
 
 test.describe("Factory acceptance: four questions", () => {
-  test("what needs me: the Alerts bell in one click, the Inbox row in two", async ({ browser }) => {
+  test("what needs me: the Alerts bell or the Inbox row, in one click", async ({ browser }) => {
     const { fixture, page } = await seededLine(browser);
     try {
       const title = `Spec needs attention: ${STOPPED}`;
@@ -191,7 +189,7 @@ test.describe("Factory acceptance: four questions", () => {
               .getByRole("main", { name: "Inbox", exact: true })
               .getByRole("button", { name: title, exact: true }),
           ).toBeVisible();
-          expect(inbox.count).toBe(2);
+          expect(inbox.count).toBe(1);
         });
       }
     } finally {
@@ -199,7 +197,7 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
-  test("where is spec X: the Factory row's line lists it under its stage in two clicks", async ({
+  test("where is spec X: the Factory row's line lists it under its stage in one click", async ({
     browser,
   }) => {
     const { fixture, page } = await seededLine(browser);
@@ -222,7 +220,7 @@ test.describe("Factory acceptance: four questions", () => {
             "Write the onboarding guid…",
           );
           await specProject(stage(page, DRAFT_STAGE), DRAFT);
-          expect(clicks.count).toBe(2);
+          expect(clicks.count).toBe(1);
         });
       }
     } finally {
@@ -270,7 +268,7 @@ test.describe("Factory acceptance: four questions", () => {
 
       for (const start of STARTS) {
         await test.step(`from ${start.name}`, async () => {
-          // Through the sidebar: the menu button, the Factory row, then the title.
+          // Through the sidebar: the Factory row, then the title.
           await startOn(page, start);
           const sidebar = new Clicks();
           await sidebarRow(page, sidebar, "Factory");
@@ -281,7 +279,7 @@ test.describe("Factory acceptance: four questions", () => {
             }),
           );
           await activity();
-          expect(sidebar.count).toBe(3);
+          expect(sidebar.count).toBe(2);
 
           // Through the Alerts bell: the bell, then the spec's alert.
           await startOn(page, start);
@@ -302,7 +300,7 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
-  test("what landed this week: the line's Done stage, newest first, in two clicks", async ({
+  test("what landed this week: the line's Done stage, newest first, in one click", async ({
     browser,
   }) => {
     const { fixture, page } = await seededLine(browser);
@@ -319,7 +317,7 @@ test.describe("Factory acceptance: four questions", () => {
             LANDED_LONG_AGO,
           ]);
           await specProject(done, LANDED);
-          expect(clicks.count).toBe(2);
+          expect(clicks.count).toBe(1);
         });
       }
     } finally {

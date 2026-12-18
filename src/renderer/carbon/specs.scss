@@ -1299,6 +1299,8 @@ $liquid-glass-shadow:
 
   .specs-details {
     min-width: 0;
+    // The open spec lays out by the width it has, which the Ask drawer narrows, not the window's.
+    container: spec-details / inline-size;
   }
 
   // The spec's context, on its own tab: a plain list of rows, with Add at its end.
@@ -1690,14 +1692,48 @@ $liquid-glass-shadow:
     color: var(--cds-text-secondary);
   }
 
-  // Too narrow for a column of tabs: they sit above the panel instead.
-  @media (max-width: 48rem) {
+  // Too narrow for a column of tabs beside a readable panel: they wrap in rows above the panel
+  // instead, so the panel starts near the top rather than below a long list.
+  @container spec-details (max-width: 46rem) {
     .spec-trajectory {
       grid-template-columns: minmax(0, 1fr);
+      gap: space.$spacing-06;
     }
 
     .spec-trajectory-tabs {
       position: static;
+      flex-flow: row wrap;
+      align-items: stretch;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    // The shown tab is marked along its bottom edge, as a row of tabs is.
+    .spec-trajectory-tab {
+      min-block-size: space.$spacing-07;
+      padding: 0 space.$spacing-04;
+      border-inline-start: 0;
+      border-block-end: 3px solid transparent;
+
+      &[aria-selected='true'] {
+        border-block-end-color: var(--cds-border-interactive);
+      }
+
+      svg {
+        margin-inline-start: 0;
+      }
+    }
+
+    .spec-trajectory-number {
+      min-inline-size: 0;
+    }
+
+    // Between the stages and the spec's own tabs: a short upright rule.
+    .spec-trajectory-rule {
+      align-self: center;
+      block-size: space.$spacing-05;
+      margin: 0 space.$spacing-02;
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--cds-border-subtle-01);
     }
   }
 

@@ -1,7 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openNavigation, openSystemPage } from "./fixtures/browser-actions.js";
+import {
+  closeNavigationOverlay,
+  openNavigation,
+  openSystemPage,
+} from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -53,8 +57,7 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
       .getByRole("tab", { name: "System", exact: true });
     await openNavigation(page);
     await expect(systemRow).toHaveAttribute("aria-selected", "true");
-    await page.locator("#navigation-menu-button").click();
-    await expect(systemRow).toBeHidden();
+    await closeNavigationOverlay(page);
     const terminalsTab = page.getByRole("tab", { name: "Terminals", exact: true });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();
