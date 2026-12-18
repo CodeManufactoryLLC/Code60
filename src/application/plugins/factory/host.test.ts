@@ -910,6 +910,52 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBe("The build failed. Open Workflows to see why.");
   });
 
+  it("stops a build Code60 lost track of and moves its spec to Needs attention", async () => {
+    const { builds, queue, tick, statusOf, item, plugins, wait } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    const since = "2026-12-09T00:00:00.000Z";
+    const health = vi.fn(async () => ({ quietSince: since, outOfSync: true }));
+    Object.assign(builds, { health });
+    // A run that cannot be followed is given a few minutes to come back.
+    wait(4);
+    await tick();
+    expect(builds.cancel).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-building");
+    wait(2);
+    await tick();
+    expect(builds.cancel).toHaveBeenCalledTimes(1);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toBe(
+      "Code60 lost track of this build, so the Factory stopped it. Continue to build it again.",
+    );
+    // Needs attention is what Relay and the person are told of.
+    expect(plugins.factoryAttention().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
+  });
+
+  it("stops a build that is silent for longer than its time limit, and no sooner", async () => {
+    const { builds, queue, tick, statusOf, item, wait } = await building({ maxMinutes: 45 });
+    const task = await queue("Inbox alerts");
+    await tick();
+    const health = vi.fn(async () => ({
+      quietSince: "2026-12-09T00:00:00.000Z",
+      outOfSync: false,
+    }));
+    Object.assign(builds, { health });
+    // The workflow asks for more time at its limit; silence past that and a margin is a stall.
+    wait(59);
+    await tick();
+    expect(builds.cancel).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-building");
+    wait(2);
+    await tick();
+    expect(builds.cancel).toHaveBeenCalledTimes(1);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toContain(
+      "reported nothing for longer than its time limit",
+    );
+  });
+
   it("leaves a build's time limit to its workflow, which stops the clock while it waits (SEC-2.3.4)", async () => {
     const { builds, started, queue, tick, statusOf, item, wait } = await building({
       maxMinutes: 45,

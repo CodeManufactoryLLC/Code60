@@ -84,6 +84,12 @@ export interface FactoryBuilds {
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;
   /**
+   * Whether Code60 still follows the workflow's run, and since when nothing about it changed
+   * (ISO time). Lets the Factory stop a build that says it is running and is not. Undefined
+   * for no record. Never throws.
+   */
+  health?(workflowId: string): Promise<{ quietSince: string; outOfSync: boolean } | undefined>;
+  /**
    * Gives the completed build `workflowId` more tasks, worked on in the same run and checkout: the
    * repair of what a review found. `busy` when another workflow is using the project's checkout.
    * Throws when it cannot start.

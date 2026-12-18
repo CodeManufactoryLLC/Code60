@@ -422,6 +422,11 @@ describe("Factory builds as workflows", () => {
     expect(git("show", "--stat", "--format=", built)).toContain("inbox.ts");
     // Nothing new to commit gives the same commit again.
     expect(await workflows.commitScheduled(build.workflowId, "Again")).toBe(built);
+    // The Factory's stall check: the record follows its run, and says since when it is quiet.
+    const health = await workflows.readScheduledHealth(build.workflowId);
+    expect(health).toMatchObject({ outOfSync: false });
+    expect(Date.parse(health?.quietSince ?? "")).not.toBeNaN();
+    expect(await workflows.readScheduledHealth(randomUUID())).toBeNull();
     const whole = await workflows.readScheduledDiffFrom(
       build.workflowId,
       build.workflowId,

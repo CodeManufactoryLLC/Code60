@@ -23,6 +23,7 @@ import type {
   WorkflowRecord,
   WorkflowRepository,
   WorkflowReview,
+  WorkflowSnapshot,
   WorkflowTemplate,
   WorkflowTemplateFields,
 } from "../bridge/index.js";
@@ -504,6 +505,38 @@ it("follows the tasks of one stage when they are accepted out of plan order", as
       accepted: [{ name: "Second" }, { name: "First" }],
     });
   }, STAGED_RUN_WAIT_MS);
+});
+
+it("reports a run whose state it refuses, once, and says the record no longer follows it", async () => {
+  const f = await fixture();
+  const record = await f.start();
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  expect(await f.service.readScheduledHealth(record.id)).toMatchObject({ outOfSync: false });
+  const engine = (f.service as unknown as { engine: { status(id: string): WorkflowSnapshot } })
+    .engine;
+  const real = engine.status.bind(engine);
+  // A state the record cannot hold: an active task that is none of the workflow's tasks.
+  const status = vi
+    .spyOn(engine, "status")
+    .mockImplementation((id) => ({ ...real(id), activeTaskIndex: 99 }));
+  const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+  try {
+    expect(await f.service.readScheduledHealth(record.id)).toMatchObject({ outOfSync: true });
+    expect(await f.service.readScheduledHealth(record.id)).toMatchObject({ outOfSync: true });
+    const reports = warned.mock.calls.filter(([message]) =>
+      String(message).includes("no longer follows its run"),
+    );
+    expect(reports).toHaveLength(1);
+    expect(String(reports[0]?.[0])).toContain(record.id);
+    // The next state it can take puts the record back in step.
+    status.mockRestore();
+    expect(await f.service.readScheduledHealth(record.id)).toMatchObject({ outOfSync: false });
+    expect(await f.service.readScheduledHealth("missing")).toBeNull();
+  } finally {
+    status.mockRestore();
+    warned.mockRestore();
+  }
+  await f.service.request({ action: "cancel", id: record.id });
 });
 
 it("lists available providers and cancels running workflows cleanly", async () => {

@@ -57,6 +57,7 @@ export function factoryBuilds(
     DesktopWorkflows,
     | "startScheduled"
     | "readScheduledState"
+    | "readScheduledHealth"
     | "cancelScheduled"
     | "commitScheduled"
     | "ignoredScheduled"
@@ -242,6 +243,7 @@ export function factoryBuilds(
       }
       return "started";
     },
+    health: async (workflowId) => (await workflows.readScheduledHealth(workflowId)) ?? undefined,
     state: async (workflowId): Promise<FactoryBuildState> => {
       const record = await workflows.readScheduledState(workflowId);
       if (!record) return "missing";

@@ -2237,6 +2237,9 @@ describe("WorkflowEngine", () => {
                 status: "needs_input",
                 decision: { text: expect.stringContaining("could not check stage 1") },
                 tasks: [{ state: "accepted" }, { state: "accepted" }],
+                // Past its tasks, the run still names one of them: a reader that checks the
+                // index against the task list would refuse the snapshot, and hide the question.
+                activeTaskIndex: 1,
               }),
             );
             expect(prompts.some((prompt) => prompt.includes('"briefing"'))).toBe(false);
