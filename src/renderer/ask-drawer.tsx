@@ -1,13 +1,14 @@
 import { Close, Maximize } from "@carbon/icons-react";
 import { Button, Dropdown } from "@carbon/react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type ApplicationClient, loadedProjects, type OrchestrationChat } from "../bridge/index.js";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
 import {
   ASK_DRAWER_ID,
   type AskShown,
   animationFrames,
   askChoices,
   askFocusLifecycle,
+  askHistoryRequest,
   askShown,
   closesOnEscape,
   connectedProviders,
@@ -18,6 +19,7 @@ import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationId, conversationTitle } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import type { ShownState } from "./shown-view.js";
+import { startSpecChat } from "./spec-chat.js";
 
 export interface AskDrawerProps {
   api: ApplicationClient;
@@ -151,16 +153,19 @@ function AskDrawerFrame({
 function AskChatMenu({
   choices,
   selected,
+  fallback,
   onChoose,
 }: {
   choices: { id: string; label: string }[];
   selected: string | undefined;
+  /** The title while nothing listed is shown, such as a spec whose chat is not started. */
+  fallback: string;
   onChoose: ((chatId: string) => void) | undefined;
 }) {
   const shown = choices.find((choice) => choice.id === selected);
   if (!onChoose || choices.length < 2)
     // The conversation carries its own heading, so the visible title is plain text.
-    return <span className="ask-drawer-heading">{shown?.label ?? "Relay"}</span>;
+    return <span className="ask-drawer-heading">{shown?.label ?? fallback}</span>;
   return (
     <Dropdown
       id="ask-drawer-chat"
@@ -168,7 +173,7 @@ function AskChatMenu({
       size="sm"
       titleText="Chat"
       hideLabel
-      label="Relay"
+      label={fallback}
       items={choices}
       itemToString={(item) => item?.label ?? ""}
       selectedItem={shown ?? null}
@@ -188,23 +193,13 @@ const shownChoice = (shown: AskShown): string | undefined =>
       : undefined;
 
 /** Offers to start the shown spec's chat, the one place to work on that spec until it merges. */
-function StartSpecChat({
-  api,
-  specId,
-  projectId,
-}: {
-  api: ApplicationClient;
-  specId: string;
-  projectId: string | undefined;
-}) {
+function StartSpecChat({ start }: { start(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const start = () => {
-    if (!projectId) return;
+  const run = () => {
     setBusy(true);
     setError("");
-    void api
-      .orchestrationChatAction({ type: "new", projectId, spec: { id: specId } })
+    void start()
       .catch((cause: unknown) => setError(errorMessage(cause, "Could not start the chat.")))
       .finally(() => setBusy(false));
   };
@@ -215,7 +210,7 @@ function StartSpecChat({
         it until it merges.
       </p>
       {error && <p className="ask-drawer-error">{error}</p>}
-      <Button type="button" size="sm" disabled={busy || !projectId} onClick={start}>
+      <Button type="button" size="sm" disabled={busy} onClick={run}>
         {busy ? "Starting" : "Start chat"}
       </Button>
     </div>
@@ -246,19 +241,29 @@ export function AskDrawer({
   const chat: OrchestrationChat | undefined = shown.kind === "start" ? undefined : shown.chat;
   const chatId = shown.kind === "spec" ? conversationId(shown.chat) : undefined;
   const open = () => onOpenInChats(chatId);
+  // A saved spec chat shows its history once it is loaded, as the Chats page loads it.
+  const history = askHistoryRequest(shown);
+  const historyKey = history ? `${history.projectId}:${history.id}` : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it loads once per shown chat.
+  useEffect(() => {
+    if (history) void api.orchestrationChatAction(history).catch(() => undefined);
+  }, [historyKey]);
   return (
     <AskDrawerFrame
-      title={<AskChatMenu choices={choices} selected={shownChoice(shown)} onChoose={onChoose} />}
+      title={
+        <AskChatMenu
+          choices={choices}
+          selected={shownChoice(shown)}
+          fallback={shown.kind === "start" ? "Spec chat" : "Relay"}
+          onChoose={onChoose}
+        />
+      }
       onClose={onClose}
       onOpenInChats={shown.kind === "start" ? undefined : open}
     >
       {shown.kind === "start" ? (
         <StartSpecChat
-          api={api}
-          specId={shown.specId}
-          projectId={
-            loadedProjects(snapshot ?? {}).find((project) => project.path === shown.project)?.id
-          }
+          start={() => startSpecChat(api, snapshot ?? {}, shown.project, shown.specId)}
         />
       ) : (
         <ChatPage
@@ -267,7 +272,8 @@ export function AskDrawer({
           chat={chat ? { ...chat, title: conversationTitle(chats, chat) } : undefined}
           compact
           events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
-          database={null}
+          // A project chat writes through the connected database; Relay needs none.
+          database={shown.kind === "spec" ? (snapshot?.database ?? null) : null}
           runs={snapshot?.runs ?? []}
           reviews={snapshot?.reviews ?? []}
           providers={providers}

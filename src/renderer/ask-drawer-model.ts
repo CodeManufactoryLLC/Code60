@@ -61,6 +61,19 @@ export function askShown(
   return { kind: "relay", chat: relay };
 }
 
+/**
+ * The request that loads the shown spec chat's saved history, as opening it on the Chats page
+ * does; undefined for Relay, which loads its own, and for a chat closed when its spec merged.
+ */
+export function askHistoryRequest(
+  shown: AskShown,
+): { type: "open"; projectId: string; id: string } | undefined {
+  if (shown.kind !== "spec" || shown.chat.archived) return undefined;
+  const { projectId } = shown.chat;
+  const id = shown.chat.run?.id;
+  return projectId && id ? { type: "open", projectId, id } : undefined;
+}
+
 /** The drawer menu's choices: Relay, the shown spec's chat, then the other open spec chats. */
 export function askChoices(
   chats: readonly OrchestrationChat[],
