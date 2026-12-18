@@ -6,6 +6,7 @@ import type {
   PluginProjectRequest,
 } from "../../../bridge/index.js";
 import { AnchoredMenu, ErrorNotice, type Rectangle } from "../../kit.js";
+import type { OpenWebLink } from "../../web-link.js";
 import type { PluginProject } from "../projects.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
@@ -37,6 +38,7 @@ import {
  */
 export function FactoryLineWork({
   api,
+  openLink,
   specs,
   projects,
   databaseEpoch,
@@ -63,6 +65,8 @@ export function FactoryLineWork({
   /** Pull now for one project's Factory, for play on its first queued spec. */
   onPull?: ((projectId: string) => Promise<unknown>) | undefined;
   api: ProjectTasksApi;
+  /** Opens a spec's pull request on GitHub, once main confirms the address. */
+  openLink: OpenWebLink;
   specs: TaskSpecs;
   projects: readonly PluginProject[];
   databaseEpoch: number | undefined;
@@ -148,6 +152,7 @@ export function FactoryLineWork({
       {session.error && !work.editing && <ErrorNotice message={session.error} />}
       <FactoryLine
         read={read}
+        openLink={openLink}
         onOpenSpec={(project, specId) => specs.open?.({ project, specId })}
         onActions={(row, bounds) => setMenu({ row, bounds })}
         onWatch={onWatch}
