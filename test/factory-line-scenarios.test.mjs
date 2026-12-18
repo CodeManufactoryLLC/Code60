@@ -108,12 +108,12 @@ async function line(scenario = {}) {
     tickMs: 25,
     review,
     settings,
-    waiting: async ({ question, decision, workflowId, workflows, item }) => {
+    waiting: async ({ question, decision, workflowId, workflows, item, told }) => {
       // The Factory says so on the spec's card at its next look at the build: a note for a
       // question the build asked, a mark for one the Factory put to it after the build.
       const note = item?.note ?? "";
       if (!item?.asked && !note.includes("waiting for your answer")) return true;
-      questions.push({ question, note, afterBuild: item.asked === true });
+      questions.push({ question, note, afterBuild: item.asked === true, told: told.length });
       if (answer === undefined || questions.length > answers || !decision) return false;
       await workflows.request({
         action: "answer",
@@ -256,6 +256,8 @@ describe("Factory line: where it stops for a person", () => {
       expect(result.note).toMatch(question);
       expect(questions).toHaveLength(1);
       expect(questions[0].afterBuild).toBe(afterBuild);
+      // Each of them is in the list that raises the case Relay is woken for.
+      expect(questions[0].told).toBe(1);
       if (!afterBuild) expect(questions[0].note).toBe(WAITING_NOTE);
     },
     LINE_TEST_MS,
@@ -381,6 +383,7 @@ describe("Factory line: a worker that never answers", () => {
           question: expect.stringContaining("Workflow time limit of 1 minute reached."),
           note: WAITING_NOTE,
           afterBuild: false,
+          told: 1,
         },
       ]);
     },
