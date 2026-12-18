@@ -5,11 +5,12 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-04
+updated: 2026-12-17
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
+  - src/application/provider-handoff.ts
 related:
   - KB-REF-019
   - KB-REF-006
@@ -21,7 +22,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-04`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -65,4 +66,4 @@ Yes, through each **Agent Provider**, with one exception for **Code60 Agent**. C
 Yes, in **Relay**, **Custom Assistants**, and project chats when two or more providers stay active under **Settings → Providers**. Worker chats keep their original provider.
 
 - **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
-- **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a short summary of earlier turns without changing the global primary provider.
+- **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a summary of up to 12,000 characters that keeps the newest turns. The global primary provider stays the same.

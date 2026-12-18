@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Apache-2.0 commercial use, cost, token usage impact, and local usage monitoring.
-updated: 2026-12-15
+updated: 2026-12-17
 code_refs:
   - src/contracts/usage.ts
   - src/usage/usage-store.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Licensing, Pricing, and Token Usage
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Licensing and Pricing
@@ -49,6 +49,7 @@ Code60 does not bill for tokens, and actual usage depends on the active **Agent 
 - **Optional helper features:** Active **Memory** extraction, **Search** overviews, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
 - **Debugger briefs to Relay:** With **Hand unrepaired problems to Relay** on, the **Debugger** can start up to 12 **Relay** turns a day. Each turn uses the provider behind **Relay**.
 - **Retries of failed jobs:** With **Retry failed work** on, **Relay** runs a failed scheduled job again, once for each failure. That run uses the job's provider. The switch starts off.
+- **Factory spend:** A spec card on the Factory line shows Usage's token estimate for its builds, repairs and reviews.
 - **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **System → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?

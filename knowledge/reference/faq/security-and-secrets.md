@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.
-updated: 2026-12-15
+updated: 2026-12-17
 code_refs:
   - src/gateway/server.ts
   - src/application/mcp-gateway.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Security Measures and Secrets
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-14`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security Measures
@@ -41,7 +41,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 - **Process safety:** Code60 spawns subprocesses with argument arrays without a shell and checks process identity before stopping any process. Local management commands authenticate through private filesystem metadata outside browser origins.
 - **Symlink and file guards:** Private configuration and state operations reject symlinks, hard links, and world-writable paths using `O_NOFOLLOW` and atomic staging. New run directories and files use private permissions (`0700` and `0600`).
-- **Diagnostics and redaction:** Operational errors and `stderr` tails apply best-effort redaction for common tokens, headers, and private keys. Diagnostic logs keep only strict event metadata and exclude prompts, transcripts, paths, and secrets.
+- **Diagnostics and redaction:** Operational errors and `stderr` tails apply best-effort redaction for common tokens, headers, and private keys. People see the real error text after that redaction, up to 2 KiB. Diagnostic logs keep only strict event metadata and exclude prompts, transcripts, paths, and secrets.
 - **Contributor telemetry:** Opt-in dev telemetry (`npm run dev -- --telemetry`) starts off and keeps prompts and transcripts on the local machine only. It removes common credential patterns and keeps at most 256 MiB for 3 days.
 - **Desktop notifications:** The desktop app shows only the detail **Settings → Notifications** allows. Code60 Gateway removes the rest before the desktop shell reads an alert.
 
