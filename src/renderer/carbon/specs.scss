@@ -3,6 +3,50 @@
 @use 'sass:meta';
 @use 'workflow-stages' as stages;
 
+// Liquid glass for the Factory's stage headers and spec cards: a frosted, translucent tint of the
+// given layer that blurs and brightens what lies behind it (the grid paper or the wallpaper), a
+// soft sheen from the top, a bright rim and a light shadow beneath. The tint stays opaque enough
+// for the text to read on any image in either theme. Where the browser cannot blur, or the person
+// asks for less transparency, the surface is the solid layer instead; forced colors draw Canvas.
+$liquid-glass-shadow:
+  inset 0 1px 0 color-mix(in srgb, white 45%, transparent),
+  inset 0 -1px 0 color-mix(in srgb, black 6%, transparent),
+  0 0.5rem 1.5rem -0.5rem color-mix(in srgb, black 28%, transparent);
+
+@mixin liquid-glass($layer) {
+  $rim: color-mix(in srgb, white 38%, transparent);
+  border: 1px solid $rim;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, white 16%, transparent) 0%,
+      color-mix(in srgb, white 4%, transparent) 45%,
+      transparent 100%
+    ),
+    color-mix(in srgb, #{$layer} 62%, transparent);
+  box-shadow: $liquid-glass-shadow;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: $layer;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: $layer;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (forced-colors: active) {
+    border-color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 @layer carbon-app {
   // Carbon's diagram parts: the Factory line's card nodes, and edges and arrow markers. The package
   // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
@@ -49,21 +93,13 @@
   }
 
   // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
-  // cards have no background, so it shows through them; each spec keeps its solid card, so it
-  // stays readable on any image.
+  // cards have no background, so it shows through them; each stage's header and each spec sit on
+  // liquid glass, so they read on any image.
   .factory-page[data-wallpaper] {
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     background-attachment: scroll;
-
-    // Each stage's title row (number, name, count and buttons) sits on a solid rounded bar of
-    // the card layer, like the spec cards below it, so it reads on any image in either theme.
-    .factory-line-card .cds--cc--card-node__title {
-      padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.5rem;
-      background-color: var(--cds-layer-01);
-    }
   }
 
   // The list of every spec when none is chosen: a title opens its spec.
@@ -364,11 +400,15 @@
     border: 0;
     background-color: transparent;
 
-    // The stage's icon sits on the line of its name.
+    // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
+    // glass, like the spec cards below it. The icon sits on the line of its name.
     .cds--cc--card-node__title {
+      @include liquid-glass(var(--cds-layer-01));
       display: flex;
       align-items: center;
       gap: space.$spacing-02;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 0.75rem;
 
       .carbon-icon {
         flex: none;
@@ -468,10 +508,10 @@
     flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
-    // The same strong edge whether a card lies open, tops a stack or sits beneath one.
-    border: 1px solid var(--cds-border-strong-01);
-    border-radius: 0.5rem;
-    background: var(--cds-layer-02);
+    // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
+    // beneath one.
+    @include liquid-glass(var(--cds-layer-02));
+    border-radius: 0.75rem;
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
     // Steps not started yet must show against the card's own layer.
@@ -506,7 +546,9 @@
     // among the specs still working.
     &[data-waiting] {
       border-color: var(--cds-support-warning);
-      box-shadow: inset 3px 0 0 var(--cds-support-warning);
+      box-shadow:
+        inset 3px 0 0 var(--cds-support-warning),
+        $liquid-glass-shadow;
     }
   }
 
@@ -566,6 +608,13 @@
       border-block-width: 0;
     }
 
+    // Tucked away entirely while the stack is closed: no glass shadow peeks out beneath it.
+    @media (hover: hover) {
+      &:not([data-open], :has(:focus-visible)) > .factory-line-spec:nth-child(n + 4) {
+        box-shadow: none;
+      }
+    }
+
     &:has(:focus-visible),
     &[data-open] {
       > .factory-line-spec:not(:first-child) {
@@ -573,7 +622,7 @@
         max-block-size: 20rem;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -588,7 +637,7 @@
         max-block-size: none;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
