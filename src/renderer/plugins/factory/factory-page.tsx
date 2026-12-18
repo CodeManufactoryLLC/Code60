@@ -7,7 +7,7 @@ import type {
   Snapshot,
 } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage } from "../../kit.js";
+import { Button as AppButton, errorMessage, type OpenWebLink } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
@@ -38,6 +38,7 @@ type TasksOverview =
  */
 export function FactoryPage({
   api,
+  openLink,
   tasks,
   specs = {},
   snapshot,
@@ -47,6 +48,8 @@ export function FactoryPage({
   workflow,
 }: {
   api: FactoryApi;
+  /** The app client's web-link opener: a card's pull request opens on GitHub through it. */
+  openLink: OpenWebLink;
   /** The Projects plugin, which the line's Actions and New spec change. */
   tasks: ProjectTasksApi;
   /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
@@ -203,6 +206,7 @@ export function FactoryPage({
         ) : (
           <FactoryLineWork
             api={tasks}
+            openLink={openLink}
             specs={specs}
             projects={projects}
             databaseEpoch={epoch}

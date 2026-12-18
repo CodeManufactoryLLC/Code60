@@ -99,6 +99,9 @@ import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-task
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 const harness = () => {
   if (!runtime.current) throw new Error("Hook runtime missing");
   return runtime.current;
@@ -201,6 +204,7 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     tree = elements(
       harness().render(() =>
         FactoryPage({
+          openLink: noLink,
           api: api as FactoryApi,
           tasks,
           specs,
@@ -744,6 +748,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { stage: "requirements", name: "Requirements", rows: [held] },
+          openLink: noLink,
           onOpenSpec: vi.fn(),
         }),
       ),
@@ -765,6 +770,7 @@ describe("Factory line", () => {
         harness().render(() =>
           FactoryLineStage({
             group: { stage: "factory-building", name: "Building", rows: [row] },
+            openLink: noLink,
             onOpenSpec: vi.fn(),
             onActions: vi.fn(),
             onPlay,
@@ -811,6 +817,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { stage: "factory-building", name: "Building", rows: [base] },
+          openLink: noLink,
           onOpenSpec: vi.fn(),
         }),
       ),
@@ -879,6 +886,7 @@ describe("Factory line", () => {
     const work = () =>
       page.render().find((node) => node.type === FactoryLineWork)?.props as {
         api: unknown;
+        openLink: unknown;
         specs: unknown;
         projects: { id: string }[];
         databaseEpoch: number;
@@ -892,6 +900,8 @@ describe("Factory line", () => {
       databaseEpoch: 3,
       all: boards,
     });
+    // A card's pull request opens through the page's web-link opener.
+    expect(work().openLink).toBe(noLink);
     expect(work().projects.map((entry) => entry.id)).toEqual([projectId, secondId]);
     expect(work().read.groups?.map((group) => group.name)).toEqual(STAGES);
     // Any change reads the line again.
@@ -1000,6 +1010,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
+          openLink: noLink,
           onOpenSpec,
           onActions,
           onNew,
@@ -1008,14 +1019,20 @@ describe("Factory line", () => {
       ),
     );
     expect(shown.find((node) => node.type === FactoryLineFlow)?.props.groups).toEqual(groups);
+    expect(shown.find((node) => node.type === FactoryLineFlow)?.props.openLink).toBe(noLink);
     harness().unmount();
     // The flowchart places a card per stage on its grid, in line order.
     const flow = elements(
-      harness().render(() => FactoryLineFlow({ groups, onOpenSpec, onActions })),
+      harness().render(() => FactoryLineFlow({ groups, openLink: noLink, onOpenSpec, onActions })),
     );
     expect(
       flow.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
     ).toEqual(groups);
+    expect(
+      flow
+        .filter((node) => node.type === FactoryLineStage)
+        .every((node) => node.props.openLink === noLink),
+    ).toBe(true);
     expect(
       flow
         .filter((node) => node.props.className === "factory-line-place")
@@ -1042,7 +1059,9 @@ describe("Factory line", () => {
     );
     harness().unmount();
     const stage = elements(
-      harness().render(() => FactoryLineStage({ group: building, onOpenSpec, onActions })),
+      harness().render(() =>
+        FactoryLineStage({ group: building, openLink: noLink, onOpenSpec, onActions }),
+      ),
     );
     // Each stage card carries its number on the line, the one its tab has on an open spec.
     expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["7 Building (2)"]);
@@ -1068,13 +1087,14 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
     );
     expect(plain.some((node) => node.props.className === "factory-line-omitted")).toBe(false);
     const plainStage = elements(
-      harness().render(() => FactoryLineStage({ group: building, onOpenSpec })),
+      harness().render(() => FactoryLineStage({ group: building, openLink: noLink, onOpenSpec })),
     );
     expect(plainStage.some((node) => text(node) === "Actions")).toBe(false);
     expect(plainStage.some((node) => node.props["aria-label"] === "Add spec")).toBe(false);
@@ -1090,6 +1110,7 @@ describe("Factory line", () => {
             ...building,
             rows: [{ ...building0, provider: { name: "Codex", from: "spec" } }],
           },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
@@ -1112,6 +1133,7 @@ describe("Factory line", () => {
               },
             ],
           },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
@@ -1126,6 +1148,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { ...building, rows: [{ ...building0, run }] },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
@@ -1149,6 +1172,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { ...building, rows: [{ ...building0, run: asking }] },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
@@ -1164,6 +1188,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { stage: "intent", name: "Intent", rows: [] },
+          openLink: noLink,
           onOpenSpec,
           onNew,
         }),
@@ -1179,6 +1204,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { stage: "intent", name: "Intent", rows: [] },
+          openLink: noLink,
           onOpenSpec,
           onNew,
           newDisabled: true,
@@ -1193,6 +1219,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups: [] },
+          openLink: noLink,
           onOpenSpec,
           omitted: 1,
         }),
@@ -1206,6 +1233,7 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLineStage({
           group: { ...building, rows: [{ ...building0, title: long }] },
+          openLink: noLink,
           onOpenSpec,
         }),
       ),
@@ -1224,7 +1252,11 @@ describe("Factory line", () => {
     const listClass = (count: number) => {
       const tree = elements(
         harness().render(() =>
-          FactoryLineStage({ group: { ...building, rows: rowsOf(count) }, onOpenSpec }),
+          FactoryLineStage({
+            group: { ...building, rows: rowsOf(count) },
+            openLink: noLink,
+            onOpenSpec,
+          }),
         ),
       );
       const list = tree.find((node) => node.type === "ul");
@@ -1244,6 +1276,7 @@ describe("Factory line", () => {
         harness().render(() =>
           FactoryLineStage({
             group: { ...building, rows: rowsOf(count) },
+            openLink: noLink,
             onOpenSpec,
             open,
             onToggle,
@@ -1279,9 +1312,9 @@ describe("Factory line", () => {
       setItem: (key: string, value: string) => void stored.set(key, value),
     });
     const stages = () =>
-      elements(harness().render(() => FactoryLineFlow({ groups, onOpenSpec }))).filter(
-        (node) => node.type === FactoryLineStage,
-      );
+      elements(
+        harness().render(() => FactoryLineFlow({ groups, openLink: noLink, onOpenSpec })),
+      ).filter((node) => node.type === FactoryLineStage);
     const stageOfNode = (node: Node) => (node.props.group as LineGroup).stage;
     const openStages = () =>
       stages()
@@ -1301,7 +1334,12 @@ describe("Factory line", () => {
     const onList = vi.fn();
     const titled = elements(
       harness().render(() =>
-        FactoryLineStage({ group: { ...building, rows: rowsOf(4) }, onOpenSpec, onList }),
+        FactoryLineStage({
+          group: { ...building, rows: rowsOf(4) },
+          openLink: noLink,
+          onOpenSpec,
+          onList,
+        }),
       ),
     );
     harness().unmount();
@@ -1315,7 +1353,9 @@ describe("Factory line", () => {
     expect(onList).toHaveBeenCalledTimes(1);
     // The flowchart shows the dialog for the stage whose name was selected, until it is closed.
     const listedIn = () => {
-      const tree = elements(harness().render(() => FactoryLineFlow({ groups, onOpenSpec })));
+      const tree = elements(
+        harness().render(() => FactoryLineFlow({ groups, openLink: noLink, onOpenSpec })),
+      );
       return {
         tree,
         dialog: tree.find((node) => node.type === FactoryStageSpecs),
@@ -1387,7 +1427,11 @@ describe("Factory line", () => {
     // An empty stage shows only its heading.
     const none = elements(
       harness().render(() =>
-        FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
+        FactoryLineStage({
+          group: { stage: "done", name: "Done", rows: [] },
+          openLink: noLink,
+          onOpenSpec,
+        }),
       ),
     );
     expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["10 Done (0)"]);
@@ -1450,6 +1494,7 @@ describe("Actions and New spec on the line", () => {
       tree = elements(
         harness().render(() =>
           FactoryLineWork({
+            openLink: noLink,
             api: api as unknown as ProjectTasksApi,
             specs,
             projects,
@@ -1501,6 +1546,7 @@ describe("Actions and New spec on the line", () => {
       elements(
         harness().render(() =>
           FactoryLineWork({
+            openLink: noLink,
             api: line.api as unknown as ProjectTasksApi,
             specs: line.specs,
             projects,
@@ -1513,8 +1559,10 @@ describe("Actions and New spec on the line", () => {
       );
     const play = (row: LineRow) => {
       const props = tree().find((node) => node.type === FactoryLine)?.props as {
+        openLink: unknown;
         onPlay(row: LineRow): void;
       };
+      expect(props.openLink).toBe(noLink);
       props.onPlay(row);
     };
     // Writing a step opens the spec, where its assistant writes it.

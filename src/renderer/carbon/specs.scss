@@ -592,6 +592,32 @@ $liquid-glass-shadow:
       margin: 0;
       color: var(--cds-text-secondary);
       font-variant-numeric: tabular-nums;
+
+      // With a GitHub address, the icon and number are one link: the badge's look, a pointer
+      // and an underline on hover, and Carbon's focus ring from the keyboard.
+      a {
+        display: inline-flex;
+        align-items: center;
+        gap: space.$spacing-02;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        text-decoration: none;
+
+        &:hover {
+          color: inherit;
+          text-decoration: underline;
+        }
+
+        &:focus {
+          outline: none;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--cds-focus);
+          outline-offset: 1px;
+        }
+      }
     }
 
     // A spec whose workflow waits for a person: a warning edge on its card, so it stands out

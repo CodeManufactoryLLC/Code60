@@ -15,11 +15,15 @@ import {
   CardNodeTitle,
   ErrorNotice,
   Icon,
+  type OpenWebLink,
   PullRequestStatusIcon,
   pullRequestStateLabel,
+  pullRequestUrl,
   type Rectangle,
+  webLink,
 } from "../../kit.js";
 import { type TrajectoryStage, trajectoryNumber } from "../spec-trajectory.js";
+import type { SpecPull } from "../specs/spec-overview-model.js";
 import { FactoryGateDialog } from "./factory-gate-dialog.js";
 import {
   LINE_STACK_AFTER,
@@ -54,6 +58,30 @@ import { tokenButton } from "./factory-tokens.js";
 
 /** What every row's conditions read besides the row, except the time. */
 export type LineProgressContext = Omit<RowProgressContext, "now">;
+
+/**
+ * A spec's pull request on its card: GitHub's state icon, then its number. With a valid GitHub
+ * address both are one link that opens the pull request in the browser once main confirms it;
+ * its click reaches nothing else on the card. Without one they are plain text.
+ */
+function linePullRequest(pull: SpecPull, openLink: OpenWebLink) {
+  const url = pullRequestUrl(pull);
+  const badge = (
+    <>
+      <PullRequestStatusIcon state={pull.state} />#{pull.number}
+    </>
+  );
+  return (
+    <p className="factory-line-pull" title={`${pullRequestStateLabel(pull.state)} #${pull.number}`}>
+      {url
+        ? webLink(url, openLink, badge, {
+            label: `Pull request #${pull.number}, ${pull.state}, opens GitHub in your browser`,
+            isolated: true,
+          })
+        : badge}
+    </p>
+  );
+}
 
 /**
  * A row's conditions now, drawn again each second only while they count time (a timed condition,
@@ -143,6 +171,7 @@ export type LineRead =
  */
 export function FactoryLineStage({
   group,
+  openLink,
   onOpenSpec,
   onActions,
   onWatch,
@@ -176,6 +205,8 @@ export function FactoryLineStage({
   onPlay?: LinePlay | undefined;
   /** True while an earlier play is still at work. */
   playDisabled?: boolean;
+  /** Opens a spec's pull request on GitHub, once main confirms the address. */
+  openLink: OpenWebLink;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Watch on each spec that has a stream; absent, the line offers none. */
@@ -335,14 +366,7 @@ export function FactoryLineStage({
                         {gateAskWords(row.asked).text}
                       </p>
                     )}
-                    {row.pull && (
-                      <p
-                        className="factory-line-pull"
-                        title={`${pullRequestStateLabel(row.pull.state)} #${row.pull.number}`}
-                      >
-                        <PullRequestStatusIcon state={row.pull.state} />#{row.pull.number}
-                      </p>
-                    )}
+                    {row.pull && linePullRequest(row.pull, openLink)}
                     {row.provider && (
                       <p className="factory-line-provider" title={buildsWith(row.provider)}>
                         <span className="sr-only">Builds with </span>
@@ -425,6 +449,7 @@ function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
  */
 export function FactoryLineFlow({
   groups,
+  openLink,
   onOpenSpec,
   onActions,
   onWatch,
@@ -445,6 +470,8 @@ export function FactoryLineFlow({
   gates?: LineGates | undefined;
   /** Saves one stage's gate; absent, the gates show but do not open. */
   onSaveGate?: ((stage: TrajectoryStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
+  /** Opens a spec's pull request on GitHub, once main confirms the address. */
+  openLink: OpenWebLink;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onWatch?: LineWatch | undefined;
@@ -490,6 +517,7 @@ export function FactoryLineFlow({
             >
               <FactoryLineStage
                 group={group}
+                openLink={openLink}
                 onOpenSpec={onOpenSpec}
                 onActions={onActions}
                 onWatch={onWatch}
@@ -538,6 +566,7 @@ export function FactoryLineFlow({
  */
 export function FactoryLine({
   read,
+  openLink,
   onOpenSpec,
   onActions,
   onWatch,
@@ -564,6 +593,8 @@ export function FactoryLine({
   read: LineRead;
   /** What each stage shows at its card's upper right. */
   asides?: LineAsides | undefined;
+  /** Opens a spec's pull request on GitHub, once main confirms the address. */
+  openLink: OpenWebLink;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Opens a spec's stream in a dialog. */
@@ -588,6 +619,7 @@ export function FactoryLine({
       {read.state === "ready" && (
         <FactoryLineFlow
           groups={read.groups}
+          openLink={openLink}
           onOpenSpec={onOpenSpec}
           onActions={onActions}
           onWatch={onWatch}
