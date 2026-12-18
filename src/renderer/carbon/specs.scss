@@ -3,6 +3,80 @@
 @use 'sass:meta';
 @use 'workflow-stages' as stages;
 
+// Liquid glass for the Factory's stage headers and spec cards, after Apple's Liquid Glass. A thin
+// tint of the given layer lets the page or wallpaper through, blurred a little and made more
+// vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
+// surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
+// light in short arcs at the upper left and lower right corners, and light gathers along the
+// lower edge inside. Nothing follows the pointer. Where the browser cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
+// forced colors draw Canvas.
+$liquid-glass-shadow:
+  inset 0 0 0 1px color-mix(in srgb, white 6%, transparent),
+  inset 0 0 0 0.5px color-mix(in srgb, var(--cds-text-primary) 10%, transparent),
+  inset 0 -0.75rem 1.25rem -1rem color-mix(in srgb, white 30%, transparent),
+  0 1px 2px color-mix(in srgb, black 10%, transparent),
+  0 0.75rem 2rem -0.75rem color-mix(in srgb, black 35%, transparent);
+
+@mixin liquid-glass($layer) {
+  position: relative;
+  border: 0;
+  // A faint light inside the upper left corner, where the rim catches the light, over the tint.
+  background:
+    radial-gradient(
+      ellipse 3rem 2rem at 0 0,
+      color-mix(in srgb, white 10%, transparent),
+      transparent
+    ),
+    color-mix(in srgb, #{$layer} 42%, transparent);
+  box-shadow: $liquid-glass-shadow;
+  // The blur is the person's, from Settings → Appearance (--factory-glass-blur on the page).
+  -webkit-backdrop-filter: blur(var(--factory-glass-blur, 3px)) saturate(190%) brightness(1.08);
+  backdrop-filter: var(--glass-lens,) blur(var(--factory-glass-blur, 3px)) saturate(190%)
+    brightness(1.08);
+
+  // The rim's bevel: where the light falls, at the upper left corner and more softly at the lower
+  // right, the edge turns to a band of light a few pixels deep, bright at the very edge and
+  // fading inward, so the bent backdrop shows through it. Each fades out along its edges; the
+  // rest of the rim is a faint hairline.
+  &::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      inset 2px 2px 1px -1px color-mix(in srgb, white 70%, transparent),
+      inset 5px 5px 6px -3px color-mix(in srgb, white 30%, transparent),
+      inset -2px -2px 1px -1px color-mix(in srgb, white 45%, transparent),
+      inset -4px -4px 6px -3px color-mix(in srgb, white 20%, transparent);
+    content: '';
+    mask:
+      radial-gradient(ellipse 3.5rem 2.25rem at 0 0, #000 25%, transparent),
+      radial-gradient(ellipse 3rem 1.75rem at 100% 100%, #000 20%, transparent);
+    pointer-events: none;
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: $layer;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: $layer;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (forced-colors: active) {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+
+    &::before {
+      display: none;
+    }
+  }
+}
+
 @layer carbon-app {
   // Carbon's diagram parts: the Factory line's card nodes, and edges and arrow markers. The package
   // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
@@ -49,21 +123,22 @@
   }
 
   // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
-  // cards have no background, so it shows through them; each spec keeps its solid card, so it
-  // stays readable on any image.
+  // cards have no background, so it shows through them; each stage's header and each spec sit on
+  // liquid glass, so they read on any image. The page's grid never shows behind it, even through
+  // a translucent image. Its transparency, from Settings → Appearance, lays the theme's own
+  // background over it at that strength (--factory-wallpaper-transparency), so it fades into the
+  // background rather than into the grid.
   .factory-page[data-wallpaper] {
+    $fade: color-mix(
+      in srgb,
+      var(--cds-background) var(--factory-wallpaper-transparency, 0%),
+      transparent
+    );
+    background-image: linear-gradient($fade, $fade), var(--factory-wallpaper);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     background-attachment: scroll;
-
-    // Each stage's title row (number, name, count and buttons) sits on a solid rounded bar of
-    // the card layer, like the spec cards below it, so it reads on any image in either theme.
-    .factory-line-card .cds--cc--card-node__title {
-      padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.5rem;
-      background-color: var(--cds-layer-01);
-    }
   }
 
   // The list of every spec when none is chosen: a title opens its spec.
@@ -97,16 +172,20 @@
 
   // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
   // the spec, then building it. The cards have no borders or background; the page (or its
-  // wallpaper) shows through them. No stage card is narrower than $line-card-min.
+  // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
+  // $line-card-max, in five columns or stacked in one; past that the board sits centred, with the
+  // page (or its wallpaper) either side.
   $line-card-min: 11rem;
+  $line-card-max: 24rem;
 
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
+    grid-template-columns: repeat(5, minmax($line-card-min, $line-card-max));
+    justify-content: center;
     gap: space.$spacing-02;
     align-items: stretch;
-    // A board of ten stages takes the page's width.
+    // A board of ten stages takes the page's width, up to five columns at their widest.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -195,8 +274,9 @@
     margin-block-start: space.$spacing-02;
   }
 
-  // Play at the card's upper right: a pie of the spec's conditions for leaving its stage, one
-  // wedge per condition, which becomes play (the same circle) once every one is met.
+  // Play at the card's upper right: a donut of the spec's conditions for leaving its stage, one
+  // segment per condition around the stage's icon, which becomes play (the same circle) once
+  // every one is met.
   .factory-line-play {
     position: relative;
     display: inline-grid;
@@ -209,11 +289,11 @@
     border-radius: 50%;
     background: none;
     color: var(--cds-icon-disabled);
-    // The pie sits on the card's layer: a condition not met yet must still show on it.
+    // The donut sits on the card's layer: a condition not met yet must still show on it.
     --workflow-stage-pending: var(--cds-layer-accent-02, #e0e0e0);
 
     > svg {
-      // Play is the same circle as the pie: the icon's size is set by its variable.
+      // Play is the same circle as the donut: the icon's size is set by its variable.
       --icon-size: 2rem;
       display: block;
       grid-area: 1 / 1;
@@ -243,20 +323,36 @@
     }
   }
 
-  // A step to write, or a stopped spec to continue, in the middle of the pie.
-  .factory-line-play-work {
+  // The stage's own icon, in the donut's hole.
+  .factory-line-stage-icon {
     display: grid;
     grid-area: 1 / 1;
     place-items: center;
-    inline-size: 1rem;
-    block-size: 1rem;
+    color: var(--cds-icon-secondary);
+
+    > svg {
+      --icon-size: 0.875rem;
+      vertical-align: middle;
+    }
+  }
+
+  // A step to write, or a stopped spec to continue: a badge at the donut's lower right, so the
+  // stage's icon keeps the middle.
+  .factory-line-play-work {
+    position: absolute;
+    inset-block-end: -0.125rem;
+    inset-inline-end: -0.125rem;
+    display: grid;
+    place-items: center;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
     border-radius: 50%;
     background: var(--cds-layer-02);
     box-shadow: 0 0 0 1px var(--cds-border-subtle-02);
     color: var(--cds-button-primary);
 
     > svg {
-      --icon-size: 0.625rem;
+      --icon-size: 0.5625rem;
       vertical-align: middle;
     }
   }
@@ -325,7 +421,7 @@
   // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still as
   // a ring around a small center, so it still reads as machine work rather than a plain dot.
   @media (prefers-reduced-motion: reduce) {
-    // A pie wedge at work holds still at full colour.
+    // A donut segment at work holds still at full colour.
     .factory-line-wedge[data-state='working'] {
       animation: none;
     }
@@ -364,11 +460,15 @@
     border: 0;
     background-color: transparent;
 
-    // The stage's icon sits on the line of its name.
+    // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
+    // glass, like the spec cards below it. The icon sits on the line of its name.
     .cds--cc--card-node__title {
+      @include liquid-glass(var(--cds-layer-01));
       display: flex;
       align-items: center;
       gap: space.$spacing-02;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 0.75rem;
 
       .carbon-icon {
         flex: none;
@@ -440,10 +540,12 @@
       padding-inline: 0;
     }
 
+    // The stage's name in regular weight: the glass bar already sets the header apart.
     h2 {
       @include type.type-style('heading-compact-02');
       margin: 0;
       color: var(--cds-text-primary);
+      font-weight: 400;
     }
   }
 
@@ -468,10 +570,10 @@
     flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
-    // The same strong edge whether a card lies open, tops a stack or sits beneath one.
-    border: 1px solid var(--cds-border-strong-01);
-    border-radius: 0.5rem;
-    background: var(--cds-layer-02);
+    // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
+    // beneath one.
+    @include liquid-glass(var(--cds-layer-02));
+    border-radius: 0.75rem;
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
     // Steps not started yet must show against the card's own layer.
@@ -512,17 +614,45 @@
       margin: 0;
       color: var(--cds-text-secondary);
       font-variant-numeric: tabular-nums;
+
+      // With a GitHub address, the icon and number are one link: the badge's look, a pointer
+      // and an underline on hover, and Carbon's focus ring from the keyboard.
+      a {
+        display: inline-flex;
+        align-items: center;
+        gap: space.$spacing-02;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        text-decoration: none;
+
+        &:hover {
+          color: inherit;
+          text-decoration: underline;
+        }
+
+        &:focus {
+          outline: none;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--cds-focus);
+          outline-offset: 1px;
+        }
+      }
     }
 
     // A spec whose workflow waits for a person: a warning edge on its card, so it stands out
     // among the specs still working.
     &[data-waiting] {
-      border-color: var(--cds-support-warning);
-      box-shadow: inset 3px 0 0 var(--cds-support-warning);
+      box-shadow:
+        inset 3px 0 0 var(--cds-support-warning),
+        inset 0 0 0 1px var(--cds-support-warning),
+        $liquid-glass-shadow;
     }
   }
 
-  // More than three specs sit as a stack: the most recent on top, the next two peeking out below
+  // More than one spec sits as a stack: the most recent on top, the next two peeking out below
   // it as narrower slivers, the rest tucked away. The stack opens in place from the button at
   // its card's upper right (`data-open`), and while the keyboard's focus is inside it, so Tab
   // walks every spec. The pointer never opens it. Hidden cards stay readable to screen readers:
@@ -578,6 +708,13 @@
       border-block-width: 0;
     }
 
+    // Tucked away entirely while the stack is closed: no glass shadow peeks out beneath it.
+    @media (hover: hover) {
+      &:not([data-open], :has(:focus-visible)) > .factory-line-spec:nth-child(n + 4) {
+        box-shadow: none;
+      }
+    }
+
     &:has(:focus-visible),
     &[data-open] {
       > .factory-line-spec:not(:first-child) {
@@ -585,7 +722,7 @@
         max-block-size: 20rem;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -600,7 +737,7 @@
         max-block-size: none;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -615,10 +752,6 @@
       }
     }
 
-    // A waiting spec keeps its warning edge in the stack, closed or open.
-    > .factory-line-spec[data-waiting]:not(:first-child) {
-      border-color: var(--cds-support-warning);
-    }
   }
 
   .factory-line-spec-head {
@@ -638,10 +771,11 @@
     }
   }
 
-  // Too narrow for five columns at their least, the cards stack in line order.
+  // Too narrow for five columns at their least, the cards stack in line order, in one column no
+  // wider than a column of five.
   @container (max-width: 66rem) {
     .factory-line-flow {
-      grid-template-columns: minmax($line-card-min, 1fr);
+      grid-template-columns: minmax($line-card-min, $line-card-max);
       grid-auto-rows: auto;
     }
 
@@ -1188,6 +1322,8 @@
 
   .specs-details {
     min-width: 0;
+    // The open spec lays out by the width it has, which the Ask drawer narrows, not the window's.
+    container: spec-details / inline-size;
   }
 
   // The spec's context, on its own tab: a plain list of rows, with Add at its end.
@@ -1579,14 +1715,48 @@
     color: var(--cds-text-secondary);
   }
 
-  // Too narrow for a column of tabs: they sit above the panel instead.
-  @media (max-width: 48rem) {
+  // Too narrow for a column of tabs beside a readable panel: they wrap in rows above the panel
+  // instead, so the panel starts near the top rather than below a long list.
+  @container spec-details (max-width: 46rem) {
     .spec-trajectory {
       grid-template-columns: minmax(0, 1fr);
+      gap: space.$spacing-06;
     }
 
     .spec-trajectory-tabs {
       position: static;
+      flex-flow: row wrap;
+      align-items: stretch;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    // The shown tab is marked along its bottom edge, as a row of tabs is.
+    .spec-trajectory-tab {
+      min-block-size: space.$spacing-07;
+      padding: 0 space.$spacing-04;
+      border-inline-start: 0;
+      border-block-end: 3px solid transparent;
+
+      &[aria-selected='true'] {
+        border-block-end-color: var(--cds-border-interactive);
+      }
+
+      svg {
+        margin-inline-start: 0;
+      }
+    }
+
+    .spec-trajectory-number {
+      min-inline-size: 0;
+    }
+
+    // Between the stages and the spec's own tabs: a short upright rule.
+    .spec-trajectory-rule {
+      align-self: center;
+      block-size: space.$spacing-05;
+      margin: 0 space.$spacing-02;
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--cds-border-subtle-01);
     }
   }
 

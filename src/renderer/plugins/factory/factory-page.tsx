@@ -1,4 +1,10 @@
+<<<<<<< HEAD
 import { type ReactNode, useEffect, useRef, useState } from "react";
+||||||| eafb7e21
+import { type ReactNode, useEffect, useState } from "react";
+=======
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+>>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
 import type {
   AllProjectTasks,
   FactoryLine,
@@ -7,12 +13,14 @@ import type {
   Snapshot,
 } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage } from "../../kit.js";
+import { Button as AppButton, errorMessage, type OpenWebLink } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
+import { useFactoryAppearance } from "./factory-appearance.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
+import { useFactoryGlass } from "./factory-glass.js";
 import type { LineRow } from "./factory-line.js";
 import { factoryLine, withProgress, withProviders } from "./factory-line.js";
 import { LineAnswerContext } from "./factory-line-answer.js";
@@ -68,6 +76,7 @@ type TasksOverview =
  */
 export function FactoryPage({
   api,
+  openLink,
   tasks,
   specs = {},
   snapshot,
@@ -78,6 +87,8 @@ export function FactoryPage({
   focus,
 }: {
   api: FactoryApi;
+  /** The app client's web-link opener: a card's pull request opens on GitHub through it. */
+  openLink: OpenWebLink;
   /** The Projects plugin, which the line's Actions and New spec change. */
   tasks: ProjectTasksApi;
   /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
@@ -236,17 +247,29 @@ export function FactoryPage({
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   // The person's wallpaper, chosen in Settings → Appearance, in place of the page's grid.
   const wallpaper = useFactoryWallpaper();
+  // How far the wallpaper fades into the theme's background, and how much the glass blurs.
+  const { transparency, blur } = useFactoryAppearance();
+  const look = {
+    "--factory-wallpaper-transparency": `${transparency}%`,
+    "--factory-glass-blur": `${blur}px`,
+    ...(wallpaper ? { "--factory-wallpaper": `url("${wallpaper}")` } : {}),
+  } as CSSProperties;
+  // Stage headers and spec cards are liquid glass: each bends what lies behind its edge.
+  const page = useRef<HTMLElement>(null);
+  useFactoryGlass(page);
   return (
     <main
+      ref={page}
       className="specs-page specs-page--scroll factory-page"
       aria-label="Factory"
       data-wallpaper={wallpaper ? "" : undefined}
-      style={wallpaper ? { backgroundImage: `url("${wallpaper}")` } : undefined}
+      style={look}
     >
       <div className="specs-main">
         {needs ? (
           needs
         ) : (
+<<<<<<< HEAD
           <LineAnswerContext.Provider value={answering}>
             <FactoryLineWork
               api={tasks}
@@ -265,6 +288,42 @@ export function FactoryPage({
               pulls={pulls}
             />
           </LineAnswerContext.Provider>
+||||||| eafb7e21
+          <FactoryLineWork
+            api={tasks}
+            specs={specs}
+            projects={projects}
+            databaseEpoch={epoch}
+            all={allTasks.state === "ready" ? allTasks.value : undefined}
+            read={line}
+            asides={asides}
+            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+            onPull={pullNow}
+            tokens={spent && { spent, onOpen: setCounted }}
+            gates={gates}
+            onSaveGate={epoch === undefined ? undefined : saveGate}
+            onAdvance={api.advance}
+            pulls={pulls}
+          />
+=======
+          <FactoryLineWork
+            api={tasks}
+            openLink={openLink}
+            specs={specs}
+            projects={projects}
+            databaseEpoch={epoch}
+            all={allTasks.state === "ready" ? allTasks.value : undefined}
+            read={line}
+            asides={asides}
+            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+            onPull={pullNow}
+            tokens={spent && { spent, onOpen: setCounted }}
+            gates={gates}
+            onSaveGate={epoch === undefined ? undefined : saveGate}
+            onAdvance={api.advance}
+            pulls={pulls}
+          />
+>>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
         )}
         {watched && workflow && epoch !== undefined && (
           <FactoryStream

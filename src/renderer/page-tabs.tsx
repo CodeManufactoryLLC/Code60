@@ -8,7 +8,14 @@ import {
   SideNavItems,
   SkipToContent,
 } from "@carbon/react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
@@ -25,6 +32,7 @@ import {
   startPage,
 } from "./navigation.js";
 import type { NavigationActions } from "./navigation-actions.js";
+import { NAVIGATION_DOCK_BUTTON_ID } from "./navigation-dock.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import { primaryItems, topLevelIcons } from "./page-icons.js";
@@ -221,6 +229,7 @@ export function PageTabBar({
   onForward = () => {},
   navigationOpen: controlledNavigationOpen,
   onNavigationOpenChange,
+  docked,
 }: {
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
@@ -247,6 +256,11 @@ export function PageTabBar({
   /** Lets the app open and close the product navigation, for its keyboard shortcut. */
   navigationOpen?: boolean | undefined;
   onNavigationOpenChange?: ((open: boolean) => void) | undefined;
+  /**
+   * In a desktop-sized window the navigation is docked beside the page instead of opening over
+   * it: the header shows a button that hides and shows it, and no menu button.
+   */
+  docked?: { hidden: boolean; onToggle(): void } | undefined;
 }) {
   const [ownNavigationOpen, setOwnNavigationOpen] = useState(false);
   const navigationOpen = controlledNavigationOpen ?? ownNavigationOpen;
@@ -281,17 +295,19 @@ export function PageTabBar({
             document.getElementById(`panel-${tabs.active}`)?.focus();
           }}
         />
-        {/* The navigation is an overlay at every width, so the menu button is always shown. */}
-        <HeaderMenuButton
-          aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
-          isActive={navigationOpen}
-          isCollapsible
-          aria-expanded={navigationOpen}
-          aria-controls="navigation-sidebar"
-          aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
-          id={navigationMenuButtonId}
-          onClick={() => setNavigationOpen(!navigationOpen)}
-        />
+        {/* A narrow window opens the navigation over the page from the menu button. */}
+        {!docked && (
+          <HeaderMenuButton
+            aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
+            isActive={navigationOpen}
+            isCollapsible
+            aria-expanded={navigationOpen}
+            aria-controls="navigation-sidebar"
+            aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
+            id={navigationMenuButtonId}
+            onClick={() => setNavigationOpen(!navigationOpen)}
+          />
+        )}
         {/* In the desktop app the header is the title bar, which carries no product name. */}
         {!titleBar && (
           <HeaderName
@@ -313,7 +329,27 @@ export function PageTabBar({
           canGoForward={canGoForward}
           onBack={onBack}
           onForward={onForward}
-        />
+        >
+          {docked && (
+            <AppButton
+              id={NAVIGATION_DOCK_BUTTON_ID}
+              type="button"
+              className="icon-button"
+              aria-label={docked.hidden ? "Show sidebar" : "Hide sidebar"}
+              title={shortcutTitle(
+                keymap,
+                docked.hidden ? "Show sidebar" : "Hide sidebar",
+                "navigation.toggle",
+              )}
+              aria-expanded={!docked.hidden}
+              aria-controls="navigation-sidebar"
+              aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
+              onClick={docked.onToggle}
+            >
+              <Icon name={docked.hidden ? "left-panel--open" : "left-panel--close"} />
+            </AppButton>
+          )}
+        </HistoryControls>
         {connected !== undefined && (
           <div className="product-header-center">
             <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
@@ -380,16 +416,22 @@ export function PageTabBar({
         aria-busy={navigation.busy || undefined}
         className="product-navigation"
         aria-label="Product navigation"
-        expanded={navigationOpen}
         isPersistent={false}
-        onOverlayClick={closeNavigation}
-        onSideNavBlur={closeNavigation}
-        onToggle={(event: unknown, open?: boolean) => {
-          if (escapeClosesNavigation(event, open)) dismissNavigation();
-        }}
-        onClick={(event) => {
-          if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
-        }}
+        // Docked, it stays beside the page while the person works: no scrim, and choosing a
+        // page, clicking away or Escape leaves it open. Only its header button hides it.
+        {...(docked
+          ? { expanded: !docked.hidden, isFixedNav: true }
+          : {
+              expanded: navigationOpen,
+              onOverlayClick: closeNavigation,
+              onSideNavBlur: closeNavigation,
+              onToggle: (event: unknown, open?: boolean) => {
+                if (escapeClosesNavigation(event, open)) dismissNavigation();
+              },
+              onClick: (event: MouseEvent<HTMLElement>) => {
+                if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
+              },
+            })}
       >
         <div id="navigation-sidebar-content">
           <PageTabList
@@ -441,11 +483,14 @@ function HistoryControls({
   canGoForward,
   onBack,
   onForward,
+  children,
 }: {
   canGoBack: boolean;
   canGoForward: boolean;
   onBack(): void;
   onForward(): void;
+  /** Header buttons that sit right after Back and Forward. */
+  children?: ReactNode;
 }) {
   const keymap = useKeymap();
   const back = useRef<HTMLButtonElement>(null);
@@ -494,6 +539,7 @@ function HistoryControls({
       >
         <Icon name="arrow--right" />
       </AppButton>
+      {children}
     </div>
   );
 }

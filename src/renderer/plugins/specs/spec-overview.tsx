@@ -1,7 +1,6 @@
-import { Link } from "@carbon/react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
-import { formatDateTime, Icon, PullRequestStatusIcon } from "../../kit.js";
+import { formatDateTime, Icon, PullRequestStatusIcon, webLink } from "../../kit.js";
 import {
   isTrajectoryStage,
   type StageStanding,
@@ -24,22 +23,6 @@ import {
   specTabLabel,
 } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
-
-/** Opens `url` in the person's browser, as every link on the Specs page does. */
-function webLink(url: string, openLink: SpecsApi["openWebLink"], text: ReactNode) {
-  return (
-    <Link
-      inline
-      href={url}
-      onClick={(event: MouseEvent) => {
-        event.preventDefault();
-        void openLink({ url });
-      }}
-    >
-      {text}
-    </Link>
-  );
-}
 
 /**
  * Building's tab: the Factory's facts about the build, over the full view of the workflow

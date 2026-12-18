@@ -17,7 +17,7 @@ export { errorMessage } from "./error-message.js";
 export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
-export { Icon } from "./icons.js";
+export { Icon, type IconName } from "./icons.js";
 export {
   isWorkflowInProgress,
   type WorkflowStageStatus,
@@ -34,5 +34,10 @@ export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";
 export { defaultTextStyles, type TextStyles } from "./typography.js";
+<<<<<<< HEAD
 export { handedBackText, workflowHandedBack } from "./workflow-activity.js";
 export { choiceAnswer, type WorkflowChoice, WorkflowChoices } from "./workflow-choices.js";
+||||||| eafb7e21
+=======
+export { type OpenWebLink, pullRequestUrl, webLink } from "./web-link.js";
+>>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b

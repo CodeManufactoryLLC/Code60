@@ -46,6 +46,9 @@ import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-task
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 const harness = () => {
   if (!runtime.current) throw new Error("Hook runtime missing");
   return runtime.current;
@@ -123,7 +126,9 @@ describe("Factory stage streams", () => {
     const onWatch = vi.fn();
     const review: LineGroup = { stage: "factory-review", name: "In review", rows: [row] };
     const stage = elements(
-      harness().render(() => FactoryLineStage({ group: review, onOpenSpec: vi.fn(), onWatch })),
+      harness().render(() =>
+        FactoryLineStage({ group: review, openLink: noLink, onOpenSpec: vi.fn(), onWatch }),
+      ),
     );
     const button = watch(stage);
     expect(button?.props).toMatchObject({ title: "Watch", "aria-haspopup": "dialog" });
@@ -139,6 +144,7 @@ describe("Factory stage streams", () => {
             name: "Queued",
             rows: [{ ...row, task: { ...task, status: "factory-queued" } }],
           },
+          openLink: noLink,
           onOpenSpec: vi.fn(),
           onWatch,
         }),
@@ -147,7 +153,9 @@ describe("Factory stage streams", () => {
     expect(watch(queued)).toBeUndefined();
     harness().unmount();
     const plain = elements(
-      harness().render(() => FactoryLineStage({ group: review, onOpenSpec: vi.fn() })),
+      harness().render(() =>
+        FactoryLineStage({ group: review, openLink: noLink, onOpenSpec: vi.fn() }),
+      ),
     );
     expect(watch(plain)).toBeUndefined();
   });
@@ -291,6 +299,7 @@ describe("Factory stage streams", () => {
       elements(
         harness().render(() =>
           FactoryPage({
+            openLink: noLink,
             api,
             tasks: {} as ProjectTasksApi,
             snapshot,

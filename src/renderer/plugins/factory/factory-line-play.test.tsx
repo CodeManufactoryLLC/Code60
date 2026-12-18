@@ -2,13 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AdvanceOffer } from "../spec-trajectory.js";
 import {
+  donutSegments,
   FactoryLineCaption,
   FactoryLinePlay,
-  pieWedges,
   playAllowed,
   playTitle,
+  ringPath,
+  STAGE_ICONS,
   segmentTitle,
-  wedgePath,
 } from "./factory-line-play.js";
 import type { LineProgress, LineSegment, SegmentState } from "./factory-line-progress.js";
 
@@ -31,32 +32,54 @@ const write: AdvanceOffer = {
 const resume: AdvanceOffer = { action: { kind: "continue" }, label: "Continue" };
 const off: AdvanceOffer = { label: "The Factory is building it" };
 
-describe("pieWedges", () => {
-  it("draws one wedge per condition clockwise from the top, with gaps while few", () => {
-    const wedges = pieWedges(progress("done", "working", "empty").segments);
-    expect(wedges.map((wedge) => wedge.state)).toEqual(["done", "working", "empty"]);
-    // The first wedge starts just past the top, after half a gap.
-    expect(wedges[0]?.d).toBe(wedgePath(3, 117));
+describe("donutSegments", () => {
+  it("draws one segment per condition clockwise from the top, with gaps while few", () => {
+    const drawn = donutSegments(progress("done", "working", "empty").segments);
+    expect(drawn.map((segment) => segment.state)).toEqual(["done", "working", "empty"]);
+    expect(drawn[0]?.d).toBe(ringPath(0, 120, { start: true, end: true }));
   });
 
-  it("draws many conditions without gaps, as one even fill", () => {
+  it("cuts gaps of even width, not wedges: a gap takes a wider angle nearer the middle", () => {
+    const d = ringPath(0, 120, { start: true, end: true });
+    const [outer, inner] = [...d.matchAll(/A ([\d.]+) [\d.]+ 0 \d [01] ([\d.]+) ([\d.]+)/g)];
+    // The outer arc starts its end later than the inner arc ends (clockwise), by the extra angle
+    // the same gap width takes at the smaller radius.
+    const angle = (x: string | undefined, y: string | undefined) =>
+      (Math.atan2(Number(y) - 16, Number(x) - 16) * 180) / Math.PI + 90;
+    expect(angle(outer?.[2], outer?.[3])).toBeGreaterThan(angle(inner?.[2], inner?.[3]) + 2);
+    expect(outer?.[1]).toBe("15");
+    expect(inner?.[1]).toBe("10.5");
+  });
+
+  it("draws many conditions without gaps, as one even ring", () => {
     const many = progress(...Array.from({ length: 13 }, () => "done" as const));
     const share = 360 / 13;
-    expect(pieWedges(many.segments)[1]?.d).toBe(wedgePath(share, share * 2));
+    expect(donutSegments(many.segments)[1]?.d).toBe(ringPath(share, share * 2));
   });
 
   it("draws a timed condition whole as not met, then the part that has run", () => {
-    const wedges = pieWedges([segment("quiet", "working", { fill: 0.5 })]);
-    expect(wedges.map((wedge) => [wedge.state, wedge.timed])).toEqual([
+    const drawn = donutSegments([segment("quiet", "working", { fill: 0.5 })]);
+    expect(drawn.map((segment) => [segment.state, segment.timed])).toEqual([
       ["empty", undefined],
       ["working", true],
     ]);
-    expect(pieWedges([segment("quiet", "working", { fill: 0 })])).toHaveLength(1);
-    expect(pieWedges([])).toEqual([]);
+    expect(donutSegments([segment("quiet", "working", { fill: 0 })])).toHaveLength(1);
+    expect(donutSegments([])).toEqual([]);
   });
 
-  it("draws a whole circle for one condition without losing the arc", () => {
-    expect(wedgePath(0, 360)).toMatch(/A 14 14 0 1 1/);
+  it("skips a run too short to show past its gap", () => {
+    const drawn = donutSegments([
+      segment("quiet", "working", { fill: 0.001 }),
+      segment("other", "empty"),
+    ]);
+    expect(drawn.map((segment) => segment.key)).toEqual(["quiet-rest", "other"]);
+  });
+
+  it("draws a whole ring with its hole open for one condition", () => {
+    const d = ringPath(0, 360);
+    expect(d.match(/M /g)).toHaveLength(2);
+    expect(d).toMatch(/A 15 15 0 1 1/);
+    expect(d).toMatch(/A 10.5 10.5 0 1 0/);
   });
 });
 
@@ -90,7 +113,7 @@ describe("FactoryLinePlay", () => {
     renderToStaticMarkup(<FactoryLinePlay {...props} />);
   const onPlay = () => undefined;
 
-  it("is a pie, not a button, while conditions remain and nothing is for a person to do", () => {
+  it("is a donut, not a button, while conditions remain and nothing is for a person to do", () => {
     const html = draw({ progress: progress("done", "working"), advance: off, title: "T", onPlay });
     expect(html).toMatch(/^<span class="factory-line-play" role="progressbar"/);
     expect(html).toContain('aria-valuenow="1"');
@@ -99,7 +122,7 @@ describe("FactoryLinePlay", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("keeps play off behind the pie until it is full", () => {
+  it("keeps play off behind the donut until it is full", () => {
     const html = draw({
       progress: progress("done", "empty"),
       advance: approve,
@@ -131,7 +154,7 @@ describe("FactoryLinePlay", () => {
     );
   });
 
-  it("puts a step to write or a stopped spec to continue in the pie's middle, pressable", () => {
+  it("puts a step to write or a stopped spec to continue on the donut, pressable", () => {
     const writing = draw({
       progress: progress("done", "empty"),
       advance: write,
@@ -146,6 +169,22 @@ describe("FactoryLinePlay", () => {
     const stopped = draw({ progress: progress("failed"), advance: resume, title: "T", onPlay });
     expect(stopped).toContain("factory-line-play-work");
     expect(stopped).not.toContain("disabled");
+  });
+
+  it("puts the stage's own icon in the donut's middle, a different one for every stage", () => {
+    const html = draw({
+      progress: progress("done", "empty"),
+      advance: off,
+      stage: "factory-building",
+      title: "T",
+      onPlay,
+    });
+    expect(html).toContain('class="factory-line-stage-icon"');
+    expect(html).toContain('class="factory-line-donut"');
+    expect(new Set(Object.values(STAGE_ICONS)).size).toBe(Object.keys(STAGE_ICONS).length);
+    expect(
+      draw({ progress: progress("done", "empty"), advance: off, title: "T", onPlay }),
+    ).not.toContain("factory-line-stage-icon");
   });
 
   it("hatches a held wedge with its own pattern", () => {

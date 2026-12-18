@@ -27,11 +27,14 @@ async function chooseRootDirectory(chooser: Locator, directory: string) {
 }
 
 /**
- * The product navigation is a hamburger overlay at every width: it starts closed and closes again
- * after a destination is chosen, so open it before each sidebar interaction.
+ * Shows the product navigation. In a narrow window it is a hamburger overlay that starts closed
+ * and closes again after a destination is chosen, so open it before each sidebar interaction; in
+ * a desktop-sized window it is docked and stays open unless the person hid it.
  */
 export async function openNavigation(page: Page) {
-  const toggle = page.locator("#navigation-menu-button");
+  // A desktop-sized window docks the navigation and shows Hide sidebar; a narrow one opens it
+  // over the page from the menu button. Either button says whether the navigation shows.
+  const toggle = page.locator("#navigation-dock-button, #navigation-menu-button").first();
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   const nav = page.getByRole("navigation", { name: "Product navigation" });
   await expect(nav).toBeVisible();
@@ -46,11 +49,21 @@ export async function openHome(page: Page) {
   await page.getByRole("link", { name: "Code60", exact: true }).click();
 }
 
+/**
+ * Closes the navigation where it covers the page: the overlay of a narrow window. A docked
+ * navigation sits beside the page and stays.
+ */
+export async function closeNavigationOverlay(page: Page) {
+  const toggle = page.locator("#navigation-dock-button, #navigation-menu-button").first();
+  if ((await toggle.getAttribute("id")) !== "navigation-menu-button") return;
+  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
+}
+
 /** Opens a page from Commands, which lists every page, including those without a sidebar row. */
 export async function openPageFromCommands(page: Page, label: string) {
   // An open overlay navigation would cover the page that opens.
-  const toggle = page.locator("#navigation-menu-button");
-  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await closeNavigationOverlay(page);
   await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
 }
 

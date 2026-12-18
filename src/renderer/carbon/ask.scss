@@ -6,11 +6,17 @@
 @layer carbon-app {
   .app[data-product-screen] .app-workspace[data-ask-open] {
     display: flex;
+    // The page meets the drawer's edge: no strip of the workspace between them, which showed as
+    // a dark band beside the Factory's wallpaper.
+    column-gap: 0;
 
     > .product-page-grid {
       flex: 1 1 0;
       min-inline-size: 0;
       margin: 0;
+      // The drawer's edge ends the page: the workspace inset on that side would only take room
+      // from a page the drawer already narrowed.
+      padding-inline-end: 0;
     }
   }
 

@@ -549,6 +549,7 @@ export function AppPages(props: AppPagesProps) {
       <FactoryPage
         key={databaseKey}
         api={factoryApi(api)}
+        openLink={(request) => api.openWebLink(request)}
         tasks={projectTasksApi(api)}
         specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
         runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}

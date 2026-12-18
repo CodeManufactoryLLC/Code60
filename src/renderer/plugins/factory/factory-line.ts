@@ -91,7 +91,7 @@ export function lineTitle(title: string): string {
 }
 
 /** A stage with more specs than this shows them as a stack that opens on hover or focus. */
-export const LINE_STACK_AFTER = 3;
+export const LINE_STACK_AFTER = 1;
 
 /** One stage of the line and its specs. */
 export interface LineGroup {

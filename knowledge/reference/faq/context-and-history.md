@@ -4,11 +4,13 @@ title: "FAQ: Context, History, and Compaction"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.
-updated: 2026-12-15
+summary: Frequently asked questions on context sent to agents, triggers, long conversation history, Relay working state and fresh sessions, and automatic context handoff.
+updated: 2026-12-17
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
+  - src/application/relay-fresh-session.ts
+  - src/automation/schedules.ts
 related:
   - KB-REF-014
   - KB-OPS-004
@@ -21,7 +23,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -36,6 +38,7 @@ Code60 sends the user's request, role instructions, relevant session continuity,
 - **Continuity, history, and recall:** **Relay** sends up to 64,000 characters of recent history once after a restart. Context handoffs send a continuity checkpoint, and active **Memory** adds relevant long-term recall.
 - **Memory tools:** **Relay**, **Custom Assistants**, and project chats can search, record, correct, promote, and forget memories. Workers get no memory tools, and **Relay** recalls memories from its earlier connections.
 - **Updates, plans, and helpers:** Orchestrators receive automatic worker-update summaries and plans the user accepts. **Search** overviews send matching project excerpts, memories, and Code60 help text.
+- **Sent by:** A chat shows each prompt's sender and exact text.
 - **Exclusions:** Code60 never sends provider passwords, MCP secrets, diagnostic logs, or composer drafts automatically. Once active in a repository, an agent can still read files under its operating-system permissions.
 
 ### When does Code60 send context to an agent?
@@ -45,7 +48,8 @@ Code60 sends context only during explicit user actions, active orchestration upd
 - **User actions:** Sending a chat message, accepting or resuming a plan, or running **Search**.
 - **Active orchestration and handoffs:** When a worker finishes or fails, Code60 delivers an automatic worker update to its orchestrator. Between turns at 70% capacity, Code60 runs a no-tool helper to build a continuity checkpoint before opening a fresh ACP session.
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Only jobs from an earlier release still have a schedule.
-- **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier.
+- **Schedules:** A due schedule sends its brief at the chat's next free turn, unless it skips a quiet run.
+- **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier, and each build decision to the spec's chat. A **System** gate on a writing stage has an idle **Relay** write the next step.
 - **Debugger briefs:** When Code60 cannot repair a problem, it can send **Relay** a short brief about it. This happens at most 12 times a day, only while **Relay** is idle, and only while **Hand unrepaired problems to Relay** stays on.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.
 
@@ -66,6 +70,14 @@ Yes. **Relay** saves every message to its private journal, so the conversation i
 - **Scroll back:** Messages saved before the current connection appear above the live ones. Scrolling to the top loads older saved messages, 50 at a time.
 - **Display limit:** The conversation shows up to the latest 500 saved messages. Older messages stay on disk.
 - **Read only:** Saved messages have no Copy or Undo controls. Reading them sends nothing to the provider and resumes no work.
+
+### How does Relay keep its place in a long conversation?
+
+**Relay** keeps a working state, and starts a fresh session when its context grows large. Project chats and **Custom Assistants** keep a working state too.
+
+- **Working state:** A chat records its goal, phase, next step, approaches it rejected, and what it produced, such as a pull request. Code60 shows a snapshot of the record, at most 2,400 characters, at the start of every turn.
+- **Fresh session:** **Relay** starts a fresh session on the same provider and model when a turn ends with 200,000 tokens of context or more. A smaller model window lowers that limit to half the window.
+- **What carries over:** Code60 summarizes nothing. The working state carries over, the next request carries the recent conversation, and a note in the chat says why. Workers keep running.
 
 ### How does Code60 interact with an Agent Provider's context compaction?
 

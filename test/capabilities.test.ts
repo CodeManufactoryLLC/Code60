@@ -108,7 +108,7 @@ describe("browser capability catalog", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Header menu button → navigation sidebar"),
+      access: expect.stringContaining("Navigation sidebar, docked in a desktop-sized window"),
       limitations: expect.stringMatching(
         /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
       ),
@@ -118,7 +118,10 @@ describe("browser capability catalog", () => {
     ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace");
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("overlay at every window width");
+    ).toContain("In a narrower window it opens from the header menu button as an overlay");
+    expect(
+      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
+    ).toContain("Hide sidebar, beside Back and Forward, hides and shows it");
   });
   it("describes content-title commands while keeping navigation and availability human-only", () => {
     const navigation = APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation");

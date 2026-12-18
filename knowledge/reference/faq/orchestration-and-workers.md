@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-15
+updated: 2026-12-17
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -14,6 +14,7 @@ code_refs:
   - src/application/mcp-gateway.ts
   - src/application/github.ts
   - src/application/relay-reviews.ts
+  - src/application/workflows.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -28,7 +29,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -88,7 +89,7 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 Yes. Code60 has a built-in GitHub connection for the `github.com` repositories of open projects.
 
 - **Connecting:** Open **Settings → GitHub**. Select **Sign In with GitHub** and enter the code it shows on GitHub. Sign-in reaches only repositories where the Code60 app is installed.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts. Spec cards and spec pages show the state of each spec's pull request with GitHub's own icons.
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once.
 - **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat before each change, unless you turn on **Settings → Auto-Approve → Auto-approve GitHub changes by agents**. **Relay** and workers cannot.
 - **No personal access tokens:** Code60 accepts only the GitHub sign-in.
@@ -102,6 +103,6 @@ Yes. Code60 applies per-feature concurrency limits alongside the host machine's 
 - **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). Idle workers still hold a slot while their process stays alive. Finishing or stopping an idle worker frees its slot.
 - **Adjusting worker slots:** A user can raise `maxParallel` to any positive integer in `config.json`. Manual multi-copy runs cap at **32** copies per batch.
 - **Scheduled Jobs:** Concurrency lanes allow at most **1** single-prompt job globally and at most **2** workflow jobs globally at a time. Each active job holds its lane slot and repository lock until it finishes or stops.
-- **Workflows:** **Code60 Gateway** allows at most **1** active **Workflow** per source repository checkout, across Factory builds, **Workflows** from a chat, and **Scheduled Jobs** runs. A workflow whose start or stop still awaits confirmation also holds that slot until a user resolves it.
+- **Workflows:** **Code60 Gateway** allows at most **1** active **Workflow** per source repository checkout, across **Workflows** from a chat and **Scheduled Jobs** runs. Factory builds of one project run side by side, up to **Builds at once** (**1** by default, at most **5**). A workflow whose start or stop still waits for confirmation also holds its slot until a user resolves it.
 - **Custom Assistants:** Code60 supports up to **64** **Custom Assistants** application-wide.
 - **Hardware and provider limits:** Running many agents at once still depends on local CPU, memory, and each **Agent Provider's** own rate limits.

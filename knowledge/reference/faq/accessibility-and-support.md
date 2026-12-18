@@ -4,11 +4,13 @@ title: "FAQ: Accessibility, Architecture, and Support"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.
-updated: 2026-12-14
+summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, quiet or waiting workers, bug reports, security disclosures, and feature requests.
+updated: 2026-12-17
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
+  - src/contracts/debugger.ts
+  - src/application/worker-stall.ts
   - package.json
 related:
   - KB-ARCH-001
@@ -21,7 +23,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-14`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -54,13 +56,21 @@ Open **System → Debugger** first. Its **Problems** table lists every case, inc
 
 - **Escalation order:** Code60 repairs the problems its catalog covers. It hands other problems to **Relay**, and only problems that neither can fix reach a person.
 - **Repairs by Code60:** Each repair runs one Maintenance action. Code60 tries at most three times per case per hour and waits 2 minutes, then 10 minutes, between tries.
-- **Briefs to Relay:** **Relay** gets at most two short briefs per case and 12 a day, and only while it is idle. Sign-ins and installs always go to a person.
-- **Automatic repairs:** The **Hand unrepaired problems to Relay** switch turns Relay briefs on or off. Other switches on the Debugger and **Maintenance** pages turn each kind of repair on or off.
+- **Briefs to Relay:** **Relay** gets at most two short briefs per case and 12 a day, and only while it is idle. A case waits 2 hours for a busy **Relay**. Sign-ins always go to a person.
+- **Automatic repairs:** **Hand unrepaired problems to Relay** turns Relay briefs on or off. With **Retry failed work** on, **Relay** may rerun a job that failed, queue a spec again, or install a missing provider. Other Debugger and **Maintenance** switches turn each kind of repair on or off.
 - **Sources of cases:** Health Check and Maintenance findings open cases. Scheduled Jobs, Workflows, and agent runs that fail also open cases.
 - **Case details and actions:** Filters show **Waiting on you**, **In progress**, or **Resolved**. A case shows its fix, runbook, and timeline, and its menu offers **Check again**, **Ask Relay**, **Repair now**, and **Close case**.
 - **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.
 
 If the problem continues, report a bug as the next answer describes.
+
+### What happens when a worker goes quiet or waits for me?
+
+Code60 watches every worker in the middle of a turn, in project chats and in **Relay**. It tells the worker's orchestrator once per turn for each kind of stall.
+
+- **Silent worker:** After 10 minutes with no event, the orchestrator hears that the worker may be making no progress or running one long command. It can read the worker, message it, or cancel the turn.
+- **Waiting on a person:** After a permission request waits 5 minutes, the orchestrator hears that only a person can answer it.
+- **Sessions page:** The **Attention** column shows **Needs you, N min** or **Quiet for N min**. By default the table lists those workers first.
 
 ### How do I report a bug?
 
