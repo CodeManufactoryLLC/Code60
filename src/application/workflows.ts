@@ -185,7 +185,7 @@ export type WorkflowControlRequest =
   | { action: "resume" }
   | { action: "stop" }
   | { action: "steer"; message: string; task?: number }
-  | { action: "answer"; questionId: string; answer: string };
+  | { action: "answer"; questionId: string; answer: string; choice?: string };
 
 /** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
 export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
@@ -1835,7 +1835,7 @@ export class DesktopWorkflows {
           next = engine.message(runId, request.message, request.task, actor);
           break;
         case "answer":
-          next = engine.answer(runId, request.questionId, request.answer, actor);
+          next = engine.answer(runId, request.questionId, request.answer, actor, request.choice);
           break;
       }
       this.snapshot(record, next);
@@ -2167,7 +2167,13 @@ export class DesktopWorkflows {
         nextSnapshot = await engine.cancel(runId);
         break;
       case "answer":
-        nextSnapshot = engine.answer(runId, request.questionId, request.answer);
+        nextSnapshot = engine.answer(
+          runId,
+          request.questionId,
+          request.answer,
+          undefined,
+          request.choice,
+        );
         break;
       case "message":
         nextSnapshot = engine.message(runId, request.message, request.task);

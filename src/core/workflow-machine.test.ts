@@ -540,7 +540,14 @@ describe("workflow state machine", () => {
       it("records the choice and the note the person gave", () => {
         const run = held();
         send(run, { type: "released", answer: "Keep it small.", choice: "merge", note: "Small." });
-        const answer = { id: "stop", answer: "Keep it small.", choice: "merge", note: "Small." };
+        // The chosen choice's label is kept with it, for the Handed back status (REQ-3.1).
+        const answer = {
+          id: "stop",
+          answer: "Keep it small.",
+          choice: "merge",
+          label: "Merge as it is",
+          note: "Small.",
+        };
         expect(run.lastAnswer).toEqual(answer);
         expect(run.deliveryAnswer).toEqual(answer);
         expect(run.status).toBe("completed");
@@ -549,7 +556,12 @@ describe("workflow state machine", () => {
       it("takes the first choice when the answer names none (REQ-1.6)", () => {
         const run = held();
         send(run, { type: "released", answer: "Resumed." });
-        expect(run.lastAnswer).toEqual({ id: "stop", answer: "Resumed.", choice: "repair" });
+        expect(run.lastAnswer).toEqual({
+          id: "stop",
+          answer: "Resumed.",
+          choice: "repair",
+          label: "Repair and review again",
+        });
         expect(run.deliveryAnswer).toEqual(run.lastAnswer);
       });
 

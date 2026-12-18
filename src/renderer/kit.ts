@@ -34,3 +34,5 @@ export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";
 export { defaultTextStyles, type TextStyles } from "./typography.js";
+export { handedBackText, workflowHandedBack } from "./workflow-activity.js";
+export { choiceAnswer, type WorkflowChoice, WorkflowChoices } from "./workflow-choices.js";

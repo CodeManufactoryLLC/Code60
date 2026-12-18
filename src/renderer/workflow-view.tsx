@@ -4,6 +4,7 @@ import type {
   WorkflowEvent,
   WorkflowList,
   WorkflowRead,
+  WorkflowRecord,
   WorkflowRequest,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
@@ -17,6 +18,29 @@ import {
 import { WorkflowPlayer } from "./workflow-player.js";
 import { workflowRoleSummary } from "./workflow-roles.js";
 
+/** A Factory build's item in its project's Factory, as far as its workflow's status needs it. */
+export type WorkflowFactoryItem = { asked?: boolean | undefined };
+
+/**
+ * Reads the Factory item of the spec a Factory build's workflow builds; undefined when there is
+ * none or it cannot be read.
+ */
+export type ReadWorkflowFactoryItem = (
+  record: WorkflowRecord,
+) => Promise<WorkflowFactoryItem | undefined>;
+
+/**
+ * Whether a workflow's status depends on its Factory item: a Factory build that completed with
+ * the step chosen in answer to its stop question (REQ-3.1).
+ */
+export function needsFactoryItem(record: WorkflowRecord): boolean {
+  return (
+    record.origin?.kind === "factory" &&
+    record.snapshot?.status === "completed" &&
+    !!record.snapshot.handedBack
+  );
+}
+
 /**
  * The full view of one workflow: its tasks, activity, questions, and its controls such as pause,
  * resume and stop. It reads the workflow while shown, and again on each poll unless polling is
@@ -27,13 +51,22 @@ export function WorkflowView({
   workflowId,
   active,
   paused,
+  factoryItem,
+  onOpenFactorySpec,
 }: {
   api: ApplicationClient;
   workflowId: string;
   active: boolean;
   paused: boolean;
+  /** Reads a Factory build's item, so an answered stop question shows as handed back. */
+  factoryItem?: ReadWorkflowFactoryItem | undefined;
+  /** Opens a spec's row on the Factory line. */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const [list, setList] = useState<WorkflowList | null>(null);
+  const [item, setItem] = useState<WorkflowFactoryItem>();
+  const readItem = useRef(factoryItem);
+  readItem.current = factoryItem;
   const [detail, setDetail] = useState<WorkflowRead | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -54,6 +87,7 @@ export function WorkflowView({
     retained.current = { events: [], trimmed: false, clock: emptyWorkflowClock };
     setActivity(retained.current);
     setDetail(null);
+    setItem(undefined);
     setActionError("");
   }, [workflowId]);
 
@@ -71,6 +105,12 @@ export function WorkflowView({
         const next = (await api.workflow({ action: "read", id: workflowId })) as WorkflowRead;
         if (!owns()) return;
         setDetail(next);
+        // Without its Factory item, an answered Factory build shows Completed.
+        let shown: WorkflowFactoryItem | undefined;
+        if (needsFactoryItem(next.record) && readItem.current)
+          shown = await readItem.current(next.record).catch(() => undefined);
+        if (!owns()) return;
+        setItem(shown);
         const snapshot = next.record.snapshot;
         if (snapshot) {
           for (
@@ -186,6 +226,8 @@ export function WorkflowView({
           activity={activity}
           busy={busy}
           act={act}
+          factoryItem={item}
+          onOpenFactorySpec={onOpenFactorySpec}
         />
       )}
     </div>
