@@ -5,11 +5,12 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.
-updated: 2026-12-15
+updated: 2026-12-17
 code_refs:
   - src/core/config.ts
   - src/core/orchestrator.ts
   - src/gateway/server.ts
+  - src/core/workflow-engine.ts
 related:
   - KB-REF-012
   - KB-REF-014
@@ -22,7 +23,7 @@ tags:
 
 # FAQ: Permissions and Sandboxing
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security and Permissions
@@ -48,6 +49,7 @@ The rule ends when the agent session or run ends, when the backend restarts, or 
 No. Code60 does not provide an operating-system, filesystem, or network sandbox for coding agents or MCP servers. Every agent runs with the backend user's operating-system permissions.
 
 - **Code60 safeguards:** Browser and gateway checks protect the web interface and local application programming interface (API). Git worktrees separate Git working files, and the Operating Contract and ACP permissions guide behavior and approval prompts.
+- **Private temporary folder:** Each **Workflow**, including each Factory build, gives its agents a private temporary folder (`TMPDIR`, `TMP` and `TEMP`) outside the project. Code60 removes it when the **Workflow** ends. Chat workers still use the machine's temporary folder.
 - **Security limits:** None of those controls creates an operating-system security boundary or blocks actions an agent takes without requesting ACP approval. See the [Security Policy](../../../SECURITY.md) for full details.
 - **Roadmap:** Optional Docker workers with filesystem, network, and resource boundaries appear in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 

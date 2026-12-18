@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   AllProjectTasks,
   FactoryLine,
@@ -13,6 +13,7 @@ import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
+import { useFactoryGlass } from "./factory-glass.js";
 import type { LineRow } from "./factory-line.js";
 import { factoryLine, withProgress, withProviders } from "./factory-line.js";
 import { useLineFactories, useLineSpecSteps } from "./factory-line-factories.js";
@@ -188,8 +189,12 @@ export function FactoryPage({
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   // The person's wallpaper, chosen in Settings → Appearance, in place of the page's grid.
   const wallpaper = useFactoryWallpaper();
+  // Stage headers and spec cards are liquid glass: each bends what lies behind its edge.
+  const page = useRef<HTMLElement>(null);
+  useFactoryGlass(page);
   return (
     <main
+      ref={page}
       className="specs-page specs-page--scroll factory-page"
       aria-label="Factory"
       data-wallpaper={wallpaper ? "" : undefined}
