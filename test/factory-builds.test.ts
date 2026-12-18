@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatSession } from "../src/application/conversation-coordinator.js";
+import { dispatchOrigin } from "../src/application/host-chat-tools.js";
 import {
   DesktopWorkflows,
   type FactoryBuilds,
@@ -13,12 +15,22 @@ import {
   HostPlugins,
   migratePlugins,
   PLUGIN_MIGRATIONS,
+  projectTaskStore,
   sqliteStore,
 } from "../src/application/plugins/index.js";
 import type { FactoryReview, Spec, SpecToolResult, WorkflowRecord } from "../src/bridge/index.js";
-import { factoryStageTokens, type UsageTurnObservation } from "../src/contracts/index.js";
+import {
+  factoryStageTokens,
+  projectTaskStatusName,
+  type UsageTurnObservation,
+} from "../src/contracts/index.js";
 import { type CoreDeps, defaultDeps } from "../src/core/index.js";
-import { factoryBuilds, startFactoryLoop } from "../src/gateway/factory-builds.js";
+import {
+  type FactorySpecChats,
+  type FactoryUsage,
+  factoryBuilds,
+  startFactoryLoop,
+} from "../src/gateway/factory-builds.js";
 import { createGit } from "../src/git/index.js";
 import { UsageStore } from "../src/usage/index.js";
 import { FakeAgents, type FakeSession } from "./fakes.js";
@@ -31,7 +43,13 @@ afterEach(async () => {
 /** A Factory build makes a worktree and runs two agent turns before it settles. */
 const BUILD_WAIT_MS = 10_000;
 
-async function setup(defaultProvider: string | null = "claude") {
+/** Where builds read what specs spent: usage records and each spec's chats. */
+interface SpecSpending {
+  usage: FactoryUsage;
+  specChats: FactorySpecChats;
+}
+
+async function setup(defaultProvider: string | null = "claude", spending?: SpecSpending) {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-factory-")));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   const repo = join(root, "repo");
@@ -111,7 +129,14 @@ async function setup(defaultProvider: string | null = "claude") {
     factoryMerge: vi.fn(),
     factoryStageLabel: vi.fn(),
   };
-  const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
+  const builds = factoryBuilds(
+    workflows,
+    () => defaultProvider,
+    delivery,
+    () => [],
+    spending?.usage,
+    spending?.specChats,
+  );
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({
     workflowId,
     taskId: randomUUID(),
@@ -152,6 +177,53 @@ async function setup(defaultProvider: string | null = "claude") {
   };
 }
 
+/** Records one turn of the given size, as an agent session would. */
+function recordTurn(
+  usage: UsageStore,
+  at: string,
+  totalTokens: number,
+  attribution: UsageTurnObservation["attribution"],
+): void {
+  const recorded = usage.record({
+    at,
+    provider: "claude",
+    model: "claude-sonnet-4",
+    sessionId: randomUUID(),
+    turn: 1,
+    stopReason: "end_turn",
+    durationMs: 0,
+    attribution,
+    reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
+    reportedScope: "turn",
+    context: {
+      usedBefore: 0,
+      usedAfter: 0,
+      peakUsed: 0,
+      windowSize: 200_000,
+      snapshots: [],
+      updatesCount: 0,
+      compacted: false,
+    },
+    observed: {
+      promptChars: 0,
+      promptBytes: 0,
+      promptCodeRatio: 0,
+      messageChars: 0,
+      messageBytes: 0,
+      messageCodeRatio: 0,
+      thoughtChars: 0,
+      thoughtBytes: 0,
+      toolCallCount: 0,
+      toolWaves: 0,
+      toolPayloadChars: 0,
+      toolPayloadBytes: 0,
+      rawAcpBytes: 0,
+    },
+  });
+  // A turn the store refuses would make a total silently short.
+  expect(recorded).toBeDefined();
+}
+
 /** A staged build, its review and its repair run several agent turns and Git merges. */
 const STAGED_LINE_TEST_MS = 60_000;
 
@@ -159,8 +231,8 @@ const STAGED_LINE_TEST_MS = 60_000;
  * A project's Factory over an in-memory database, building with the real workflow service: only
  * GitHub and the reviewer are fakes.
  */
-async function factoryLine() {
-  const base = await setup();
+async function factoryLine(spending?: SpecSpending) {
+  const base = await setup("claude", spending);
   const { workflows, builds, delivery, repo, git } = base;
   const db = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(":memory:");
   cleanups.push(async () => db.close());
@@ -243,7 +315,7 @@ async function factoryLine() {
       taskId: task.id,
       revision: (await taskOf(task.id)).revision,
     });
-    return { id: task.id, branch: `code60/factory-${task.id}` };
+    return { id: task.id, specId: task.specId, branch: `code60/factory-${task.id}` };
   };
   const item = async (taskId: string) => {
     const found = (await factory()).items.find((entry) => entry.taskId === taskId);
@@ -279,6 +351,9 @@ async function factoryLine() {
     ).entries;
   return {
     ...base,
+    plugins,
+    store,
+    identity,
     queue,
     open,
     tick,
@@ -848,43 +923,7 @@ describe("Factory builds as workflows", () => {
       at: string,
       totalTokens: number,
       attribution: UsageTurnObservation["attribution"],
-    ) =>
-      usage.record({
-        at,
-        provider: "claude",
-        model: "claude-sonnet-4",
-        sessionId: randomUUID(),
-        turn: 1,
-        stopReason: "end_turn",
-        durationMs: 0,
-        attribution,
-        reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
-        reportedScope: "turn",
-        context: {
-          usedBefore: 0,
-          usedAfter: 0,
-          peakUsed: 0,
-          windowSize: 200_000,
-          snapshots: [],
-          updatesCount: 0,
-          compacted: false,
-        },
-        observed: {
-          promptChars: 0,
-          promptBytes: 0,
-          promptCodeRatio: 0,
-          messageChars: 0,
-          messageBytes: 0,
-          messageCodeRatio: 0,
-          thoughtChars: 0,
-          thoughtBytes: 0,
-          toolCallCount: 0,
-          toolWaves: 0,
-          toolPayloadChars: 0,
-          toolPayloadBytes: 0,
-          rawAcpBytes: 0,
-        },
-      });
+    ) => recordTurn(usage, at, totalTokens, attribution);
     // Spent while writing the spec: by its chat, and by a worker its chat dispatched.
     turn("2026-12-15T00:00:00.000Z", 100, {
       surface: "project-chat",
@@ -1189,6 +1228,99 @@ describe("Factory repair of a staged build, end to end", () => {
       line.release();
       await line.completed(secondBuild);
       await workflows.request({ action: "cancel", id: firstBuild });
+    },
+    STAGED_LINE_TEST_MS,
+  );
+});
+
+describe("a spec's tokens from its chat to its review, end to end", () => {
+  it(
+    "counts the spec chat, the chat's worker, the build and the review once on the card, and by stage in the dialog",
+    async () => {
+      const dir = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-spec-usage-")));
+      cleanups.push(() => fs.rm(dir, { recursive: true, force: true }));
+      // A fixed clock, so retention never ages these turns out.
+      const usage = new UsageStore(join(dir, "usage"), {
+        now: () => Date.parse("2026-12-18T00:00:00.000Z"),
+      });
+      cleanups.push(async () => usage.close());
+      const chats = new Map<string, string[]>();
+      const line = await factoryLine({ usage, specChats: () => chats });
+      const { plugins, identity } = line;
+      const card = async (specId: string) =>
+        (
+          await plugins.invoke("factory", "tokens", { databaseEpoch: identity.databaseEpoch })
+        ).specs.find((entry) => entry.specId === specId)?.totalTokens;
+      const task = await line.queue("Inbox alerts");
+      // Spent nothing yet: no total, so the card shows as it does today (REQ-1.5).
+      expect(await card(task.specId)).toBeUndefined();
+
+      // The spec's chat writes it, before the spec's first recorded move, and dispatches a worker
+      // that records its turns under the chat's id, as a chat-dispatched worker does (REQ-2.1).
+      const chatDirectory = join(dir, "chats", "chat-spec");
+      chats.set(task.specId, [basename(chatDirectory)]);
+      const firstMove = projectTaskStore(line.store).stageMoves(line.repo, task.id)[0]?.at ?? "";
+      expect(Date.parse(firstMove)).toBeGreaterThan(Date.parse("2026-12-14T23:30:00.000Z"));
+      recordTurn(usage, "2026-12-14T23:00:00.000Z", 100, {
+        surface: "project-chat",
+        conversationId: basename(chatDirectory),
+      });
+      const dispatched = dispatchOrigin({ chatDirectory } as ChatSession).usageAttribution;
+      expect(dispatched).toEqual({ surface: "worker", conversationId: basename(chatDirectory) });
+      // The run adds its own run and project ids, as Run.usageSpec does (REQ-2.2).
+      recordTurn(usage, "2026-12-14T23:30:00.000Z", 20, {
+        surface: "worker",
+        ...dispatched,
+        runId: "run-worker",
+        projectId: createHash("sha256").update(line.repo).digest("hex").slice(0, 16),
+      });
+      // A total before any build (REQ-1.4).
+      expect(await card(task.specId)).toBe(120);
+
+      // The Factory builds it and opens its pull request; the build and its review spend tokens.
+      const build = await line.open(task.id);
+      expect(await line.statusOf(task.id)).toBe("factory-review");
+      const moves = projectTaskStore(line.store).stageMoves(line.repo, task.id);
+      const at = (status: string) => moves.find((move) => move.status === status)?.at ?? "";
+      expect(at("factory-building")).not.toBe("");
+      expect(at("factory-review")).not.toBe("");
+      recordTurn(usage, at("factory-building"), 1_000, { surface: "workflow", workflowId: build });
+      // The spec chat answers a question while it builds: counted where the spec was, in Building.
+      recordTurn(usage, at("factory-building"), 5, {
+        surface: "project-chat",
+        conversationId: basename(chatDirectory),
+      });
+      recordTurn(usage, at("factory-review"), 40, {
+        surface: "helper",
+        helperKind: "factory-review",
+        workflowId: build,
+        // A turn that names both the build and the spec's chat counts once (REQ-1.3).
+        conversationId: basename(chatDirectory),
+      });
+
+      // The card counts all three phases, each turn once.
+      expect(await card(task.specId)).toBe(100 + 20 + 1_000 + 5 + 40);
+      // The dialog shows them by the stage each turn started in, with the card's total (REQ-3.4).
+      const dialog = await plugins.invoke("factory", "specTokens", {
+        ...identity,
+        taskId: task.id,
+      });
+      expect(dialog).toEqual({
+        totalTokens: 1_165,
+        stages: [
+          { status: "spec", totalTokens: 120 },
+          { status: "factory-building", totalTokens: 1_005 },
+          { status: "factory-review", totalTokens: 40 },
+        ],
+      });
+      expect(dialog.stages.map((stage) => projectTaskStatusName(stage.status))).toEqual([
+        "Draft",
+        "Building",
+        "In review",
+      ]);
+      expect(dialog.stages.reduce((sum, stage) => sum + stage.totalTokens, 0)).toBe(
+        await card(task.specId),
+      );
     },
     STAGED_LINE_TEST_MS,
   );
