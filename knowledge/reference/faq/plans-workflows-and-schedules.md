@@ -75,38 +75,7 @@ Code60 runs only the check command in a Factory's settings. It never runs a chec
 - **A check that fails:** The task goes back to its worker with the end of the command's output.
 - **Plan checks:** The verifier must report each check in a plan as a pass. Code60 does not run them, because an agent can write a plan.
 
-<<<<<<< HEAD
-### Can Relay run the Factory?
-
-Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
-
-- **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**.
-- **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
-- **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
-
-### How do I answer a Factory step that stopped?
-
-Press a button on the question in the build's workflow or on the spec's Factory card.
-
-- **Choices:** Repair or take the step again, leave it for you, or move back to Ready.
-- **Note:** An optional note goes to the repair as guidance.
-- **Text answers:** A chat's text answer alone takes the first choice, and the text becomes its note. A question saved before choices existed still takes text, and the step is taken again.
-- **Status:** Until the Factory takes the step, the workflow shows **Handed back to the Factory** with your choice.
-
-## Scheduled Jobs
-||||||| eafb7e21
-### Can Relay run the Factory?
-
-Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
-
-- **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**.
-- **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
-- **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
-
-## Scheduled Jobs
-=======
 ## Schedules and Scheduled Jobs
->>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
 
 ### Can I still create or run Scheduled Jobs?
 

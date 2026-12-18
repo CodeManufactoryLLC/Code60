@@ -34,10 +34,6 @@ export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";
 export { defaultTextStyles, type TextStyles } from "./typography.js";
-<<<<<<< HEAD
+export { type OpenWebLink, pullRequestUrl, webLink } from "./web-link.js";
 export { handedBackText, workflowHandedBack } from "./workflow-activity.js";
 export { choiceAnswer, type WorkflowChoice, WorkflowChoices } from "./workflow-choices.js";
-||||||| eafb7e21
-=======
-export { type OpenWebLink, pullRequestUrl, webLink } from "./web-link.js";
->>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b

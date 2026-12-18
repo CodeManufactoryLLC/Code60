@@ -1,10 +1,4 @@
-<<<<<<< HEAD
-import { type ReactNode, useEffect, useRef, useState } from "react";
-||||||| eafb7e21
-import { type ReactNode, useEffect, useState } from "react";
-=======
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
->>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
 import type {
   AllProjectTasks,
   FactoryLine,
@@ -269,10 +263,10 @@ export function FactoryPage({
         {needs ? (
           needs
         ) : (
-<<<<<<< HEAD
           <LineAnswerContext.Provider value={answering}>
             <FactoryLineWork
               api={tasks}
+              openLink={openLink}
               specs={specs}
               projects={projects}
               databaseEpoch={epoch}
@@ -288,42 +282,6 @@ export function FactoryPage({
               pulls={pulls}
             />
           </LineAnswerContext.Provider>
-||||||| eafb7e21
-          <FactoryLineWork
-            api={tasks}
-            specs={specs}
-            projects={projects}
-            databaseEpoch={epoch}
-            all={allTasks.state === "ready" ? allTasks.value : undefined}
-            read={line}
-            asides={asides}
-            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
-            onPull={pullNow}
-            tokens={spent && { spent, onOpen: setCounted }}
-            gates={gates}
-            onSaveGate={epoch === undefined ? undefined : saveGate}
-            onAdvance={api.advance}
-            pulls={pulls}
-          />
-=======
-          <FactoryLineWork
-            api={tasks}
-            openLink={openLink}
-            specs={specs}
-            projects={projects}
-            databaseEpoch={epoch}
-            all={allTasks.state === "ready" ? allTasks.value : undefined}
-            read={line}
-            asides={asides}
-            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
-            onPull={pullNow}
-            tokens={spent && { spent, onOpen: setCounted }}
-            gates={gates}
-            onSaveGate={epoch === undefined ? undefined : saveGate}
-            onAdvance={api.advance}
-            pulls={pulls}
-          />
->>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
         )}
         {watched && workflow && epoch !== undefined && (
           <FactoryStream
