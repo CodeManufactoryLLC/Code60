@@ -71,6 +71,7 @@ import {
   type CoreDeps,
   catalogPart,
   type DescribedText,
+  defaultableSelections,
   goalCheckInSender,
   measuredPart,
   type Orchestrator,
@@ -135,6 +136,7 @@ import {
 import type { ModelDefaults } from "./model-defaults.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
+import { freshSessionNote, needsFreshSession } from "./relay-fresh-session.js";
 import { relayHistoryWindow } from "./relay-history.js";
 import { RelayPlans } from "./relay-plans.js";
 import { RelayReviewStore } from "./relay-review-store.js";
@@ -276,6 +278,8 @@ export class RelayService {
   private historyReads = 0;
   private initialHistory = "";
   private historyPending = false;
+  /** The connection whose fresh session failed to start; Relay does not try again on it. */
+  private freshSessionFailed: number | undefined;
   private error: string | null = null;
   private readonly events = new EventWindow({ characters: LIVE_EVENT_CHARACTER_LIMIT });
   private readonly workerEvents = new WorkerEventWindows();
@@ -2331,7 +2335,74 @@ export class RelayService {
     if (event.type !== "acp") {
       this.events.append({ revision: ++this.revision, event });
     }
-    if (event.type === "status" && event.status === "idle") this.scheduleDelivery();
+    if (event.type === "status" && event.status === "idle") {
+      // Ahead of any delivery, so the next turn already runs in the fresh session.
+      if (event.runId === this.chat?.runs()[0]?.id) this.freshSessionWhenFull();
+      this.scheduleDelivery();
+    }
+    this.changed();
+  }
+
+  /** Queues a fresh session when Relay's last turn left its context past the limit. */
+  private freshSessionWhenFull(): void {
+    if (this.freshSessionFailed === this.connectionEpoch) return;
+    if (!needsFreshSession(this.chat?.runs()[0]?.sessionState?.usage ?? undefined)) return;
+    const epoch = this.connectionEpoch;
+    const operation = this.turns.then(() => this.startFreshSession());
+    this.turns = operation.catch(() => {
+      // The current session keeps working; the person sees why it was not replaced.
+      this.freshSessionFailed = epoch;
+      if (epoch !== this.connectionEpoch) return;
+      this.error =
+        "Relay could not start a fresh session and continues in the current one. Reconnect to try again.";
+      this.changed();
+    });
+  }
+
+  /**
+   * Replaces Relay's session with a fresh one on the same provider and model. Nothing is
+   * summarized into it: the working state is shown on every turn, and the next human request
+   * carries the recent conversation, as after a reconnect. Workers keep running.
+   */
+  private async startFreshSession(): Promise<void> {
+    const chat = this.chat;
+    const store = this.store;
+    const run = chat?.runs()[0];
+    const usage = run?.sessionState?.usage ?? undefined;
+    if (
+      !chat ||
+      !store ||
+      !run ||
+      this.closing ||
+      this.storageFailed ||
+      run.status !== "idle" ||
+      run.stopping ||
+      run.modeChanging ||
+      !usage ||
+      !needsFreshSession(usage)
+    )
+      return;
+    const agent = this.config?.agents[run.agent];
+    if (!agent) return;
+    const current = defaultableSelections(run.sessionState).map(({ configId, value, name }) => ({
+      configId,
+      value,
+      name,
+    }));
+    await chat.switchProvider(run.id, {
+      provider: run.agent,
+      command: agent.command,
+      initialSettings: current.length
+        ? current
+        : (this.modelDefaults?.selections(run.agent, "orchestrator") ?? []),
+      noteText: freshSessionNote(usage.used),
+    });
+    // Read after the switch, so the carried conversation ends with the note that explains it.
+    await this.writer?.flush();
+    const history = await store.history(undefined, this.checkpoints?.excluded(store.id));
+    if (this.chat !== chat) return;
+    this.initialHistory = history.serialized;
+    this.historyPending = Boolean(history.serialized);
     this.changed();
   }
 
