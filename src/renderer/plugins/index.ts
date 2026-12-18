@@ -1,13 +1,7 @@
 /** First-party plugin views; the rest of the renderer imports them only here. */
 export { factoryApi } from "./factory/factory-api.js";
-<<<<<<< HEAD
-export { type FactoryFocus, FactoryPage } from "./factory/factory-page.js";
-||||||| eafb7e21
-export { FactoryPage } from "./factory/factory-page.js";
-=======
 export { FactoryAppearanceSetting } from "./factory/factory-appearance-setting.js";
-export { FactoryPage } from "./factory/factory-page.js";
->>>>>>> 5be18c6e8cacf0c80a122d5f9244144b1a9a6e2b
+export { type FactoryFocus, FactoryPage } from "./factory/factory-page.js";
 export { FactoryWallpaperSetting } from "./factory/factory-wallpaper-setting.js";
 // The project filter and picker, which pages outside the plugins also list projects with.
 export {
