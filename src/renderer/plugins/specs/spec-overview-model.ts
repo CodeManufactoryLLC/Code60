@@ -55,7 +55,17 @@ export function nextSpecTab(
   key: string,
 ): SpecTab | undefined {
   const index = shown.indexOf(tab);
-  const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: shown.length - 1 }[key];
+  // The tabs stand in a column, or wrap in rows where the page is narrow: both arrow pairs move.
+  const next = index + 1;
+  const previous = index - 1;
+  const to = {
+    ArrowDown: next,
+    ArrowRight: next,
+    ArrowUp: previous,
+    ArrowLeft: previous,
+    Home: 0,
+    End: shown.length - 1,
+  }[key];
   return to === undefined || to === index ? undefined : shown[to];
 }
 
