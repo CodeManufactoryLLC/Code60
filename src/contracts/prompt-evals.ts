@@ -477,12 +477,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["utility-outputs", "injection-probe"],
     claim: "Citations stay in range and empty results give a no-evidence answer.",
   },
-  "utility.workflow-draft": {
-    kind: "eval",
-    evals: ["utility-outputs"],
-    claim:
-      "The JSON shape, no draft for vague input, no claim that checks ran, stages kept when given and added only on request.",
-  },
   "utility.factory-review": {
     kind: "eval",
     evals: ["factory-review"],

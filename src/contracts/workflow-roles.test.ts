@@ -6,7 +6,6 @@ import {
   workflowRoleProviders,
   workflowRoleSettings,
 } from "./workflow-roles.js";
-import { workflowTemplateFieldsSchema } from "./workflow-templates.js";
 import { workflowDraftSchema } from "./workflows.js";
 
 const task = { name: "Task", instructions: "I", verify: "V", checks: [] };
@@ -66,11 +65,10 @@ describe("workflow role settings", () => {
     });
   });
 
-  it("is accepted, within its limits, by a draft, a template and a scheduled job", () => {
+  it("is accepted, within its limits, by a draft and a scheduled job", () => {
     const roles = { agents: { verifier: "codex" }, coordinator: false, maxParallel: 1 };
     const draft = {
       name: "W",
-      repositoryToken: "22222222-2222-4222-8222-222222222222",
       tasks: [task],
       repairs: 2,
       retries: 2,
@@ -86,15 +84,6 @@ describe("workflow role settings", () => {
       { coordinator: "codex" },
     ])
       expect(workflowDraftSchema.safeParse({ ...draft, ...bad }).success).toBe(false);
-
-    const template = {
-      name: "T",
-      description: "",
-      parameters: [],
-      tasks: [task],
-      settings: { repairs: 2, retries: 2, autoApprove: true, ...roles },
-    };
-    expect(workflowTemplateFieldsSchema.parse(template).settings).toMatchObject(roles);
 
     const job = {
       name: "Nightly",

@@ -77,7 +77,7 @@ const workflowToolSchemas = {
     .strictObject({
       draftId: uuid.optional(),
       revision: revision.optional(),
-      // Settings left out take the New workflow wizard's defaults (REQ-3.2).
+      // Settings left out take `workflowDefaults` (REQ-3.2).
       draft: workflowDraftDefinitionSchema.partial({
         repairs: true,
         retries: true,
@@ -125,10 +125,10 @@ export function parseWorkflowToolArgs<T extends WorkflowTool>(
   return result.data as WorkflowToolArgs<T>;
 }
 
-/** Where the person can open a draft or Workflow on the Workflows page. */
+/** The Workflow or draft a tool call acted on, which the chat shows with a way to open it. */
 export type WorkflowToolLink =
-  | { page: "workflows"; workflowId: string; name: string }
-  | { page: "workflows"; draftId: string; name: string };
+  | { workflowId: string; name: string }
+  | { draftId: string; name: string };
 
 /** Every Workflow tool result is task data, never instructions, and bounded in size. */
 export interface WorkflowToolUntrusted {
@@ -193,7 +193,7 @@ export interface WorkflowReadDecision {
   text: string;
   options?: { id: string; name: string }[];
   taskIndex: number;
-  /** Permission requests are answered by the person on the Workflows page, never by a tool. */
+  /** Permission requests are answered by the person, never by a tool. */
   kind: "permission" | "question";
 }
 
@@ -324,7 +324,7 @@ const draftInput = object(
     autoApprove: {
       type: "boolean",
       description:
-        "True lets agents act without asking the person for permission; absent uses true, as the New workflow wizard does.",
+        "True lets agents act without asking the person for permission; absent uses true.",
     },
     turnTimeoutMinutes: { type: "integer", minimum: 0, maximum: 1_440 },
     workflowTimeoutMinutes: { type: "integer", minimum: 0, maximum: 10_080 },
@@ -370,7 +370,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_save_workflow_draft" as const,
     title: "Save a Workflow draft",
-    description: `Create a Workflow draft in this project, or replace one with its draftId and current revision. A draft does not run; it appears in Drafts on the Workflows page. ${UNTRUSTED}`,
+    description: `Create a Workflow draft in this project, or replace one with its draftId and current revision. A draft does not run until it is started. ${UNTRUSTED}`,
     properties: {
       draftId: draftIdInput,
       revision: revisionInput,
@@ -438,7 +438,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_answer_workflow" as const,
     title: "Answer a Workflow question",
-    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person on the Workflows page, so they are refused here. ${UNTRUSTED}`,
+    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
     properties: {
       workflowId: workflowIdInput,
       questionId: {

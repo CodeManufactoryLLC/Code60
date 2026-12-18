@@ -1228,31 +1228,6 @@ export class ApplicationHost {
     );
   }
 
-  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
-  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
-    const provider = this.agentSetup.record?.primary;
-    this.requireEnabled(provider ?? "");
-    const agent = provider ? this.config?.agents[provider] : undefined;
-    if (!provider || !agent) throw new Error("Connect a verified primary provider first");
-    const identity = JSON.stringify(agent.command);
-    const cwd = await this.helpers.use();
-    const { draftWorkflow } = await import("../core/index.js");
-    const result = await draftWorkflow(
-      this.deps.agents,
-      { name: provider, command: agent.command, cwd },
-      input,
-      signal,
-      repository ? this.codebaseSessionResources(repository) : undefined,
-    );
-    this.requireEnabled(provider);
-    if (
-      this.agentSetup.record?.primary !== provider ||
-      JSON.stringify(this.config?.agents[provider]?.command) !== identity
-    )
-      throw new Error("Drafting provider changed. Generate the draft again.");
-    return result;
-  }
-
   get hasActiveWork(): boolean {
     return (
       this.relay.active ||

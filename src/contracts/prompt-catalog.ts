@@ -93,7 +93,6 @@ import {
   renderWorkflowToolText,
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
-import { WORKFLOW_DRAFT_TEMPLATE } from "./workflow-draft-prompt.js";
 
 export const PROMPT_DOMAINS = [
   { id: "command", label: "Command" },
@@ -149,7 +148,6 @@ export const READONLY_PROMPT_IDS = [
   "review.conflict-revision.relay",
   "memory.recall-wrapper",
   "memory.checkpoint-extract",
-  "utility.workflow-draft",
   "utility.factory-review",
   "workflow.factory-repair",
   "workflow.factory-base-update",
@@ -813,17 +811,6 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Instructions for generating a cited plain-text AI overview from Search page evidence excerpts.",
     "Search (background)",
   ),
-  readOnlyEntry(
-    "utility.workflow-draft",
-    "utility",
-    "Workflow drafting",
-    "JSON prompt drafting an ordered coding workflow from form fields and repository context; it may read the chosen repository with the read-only codebase search tools.",
-    "Factory → Templates (background)",
-    SCHEMA_REASON,
-    WORKFLOW_DRAFT_TEMPLATE,
-    ["input"],
-  ),
-
   readOnlyEntry(
     "utility.factory-review",
     "utility",

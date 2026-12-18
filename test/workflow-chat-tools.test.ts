@@ -96,8 +96,6 @@ async function project() {
   const service = new DesktopWorkflows(
     { XDG_STATE_HOME: join(root, "state") },
     { ...defaultDeps(), agents: { start: startAgent } },
-    async () => repo,
-    async () => ({ message: "unused" }),
     {
       list: () => ({
         providers: [{ id: "claude", name: "Claude", ready: true }],

@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `workflows`
 - Status: shipped
-- Purpose: Run ordered coding tasks, each checked by an independent verifier, in dedicated saved-file worktrees, with repairs, decisions and accepted diffs tracked. The Factory starts one to build each spec, and a chat starts one with its Workflow tools; a person no longer creates, templates, schedules or runs workflows by hand. A spec's Building tab shows the workflow building it in full: its tasks, activity and questions, with Pause, Resume and Stop.
+- Purpose: Run ordered coding tasks, each checked by an independent verifier, in dedicated worktrees of committed files, with repairs, decisions and accepted diffs tracked. The Factory starts one to build each spec, and a chat starts one with its Workflow tools; a person no longer creates, templates, schedules or runs workflows by hand. A spec's Building tab shows the workflow building it in full: its tasks, activity and questions, with Pause, Resume and Stop.
 - Access: Specs → a spec → Building tab (an Inbox workflow alert, Open Workflow on a project's Factory and a chat's Open workflow open it there); project chat agents → code60_list_workflows, code60_read_workflow, code60_read_workflow_events, code60_save_workflow_draft, code60_delete_workflow_draft, code60_start_workflow, code60_control_workflow, code60_steer_workflow and code60_answer_workflow
 - Prerequisite: runtime
 - Agent access: existing-tools

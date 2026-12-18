@@ -12,7 +12,6 @@ import {
   type WorkflowDraft,
   type WorkflowDraftDefinition,
   type WorkflowDraftRecord,
-  type WorkflowDraftReply,
   type WorkflowList,
   type WorkflowOrigin,
   type WorkflowProviderOption,
@@ -23,7 +22,6 @@ import {
   type WorkflowSnapshot,
   workflowActions,
   workflowDiffSchema,
-  workflowDraftReplySchema,
   workflowDraftSchema,
   workflowEventsSchema,
   workflowOriginSchema,
@@ -51,16 +49,11 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
-import { workflowContext, workflowDirectoryIdentity } from "./workflow-context.js";
+import { workflowDirectoryIdentity } from "./workflow-context.js";
 import { WorkflowDraftRevisionError, WorkflowDraftStore } from "./workflow-drafts.js";
-import { WorkflowTemplateStore } from "./workflow-templates.js";
 
 const maximum = 16 * 1024 * 1024;
 const WORKFLOW_HISTORY_LIMIT = 1000;
-/** Forms tracked at once; past this the least recently used idle form is evicted. */
-const WORKFLOW_FORM_LIMIT = 32;
-/** Evicted form ids remembered so their late requests are refused; the oldest are forgotten first. */
-const EVICTED_FORM_MEMORY = 1024;
 /** Hands one decision of a Factory build to the chat of the spec it builds. */
 export type SpecCoordinator = (
   target: { repository: string; specId: string; workflowId: string },
@@ -80,7 +73,7 @@ const recordSchema = z.strictObject({
   repositoryIdentity: z.string().max(40_000),
   repositoryGitIdentity: z.string().max(40_000),
   worktreeIdentity: z.string().max(40_000),
-  definition: workflowDraftSchema.omit({ repositoryToken: true }),
+  definition: workflowDraftSchema,
   origin: workflowOriginSchema.optional(),
   key: z.uuid(),
   createdAt: z.string().max(100),
@@ -141,28 +134,6 @@ export interface WorkflowProviderPorts {
   list(): { providers: WorkflowProviderOption[]; defaultProvider: string | null };
   resolve: WorkflowProviderResolver;
 }
-
-type Choice = {
-  path: string;
-  identity: string;
-  gitIdentity: string;
-  formId: string;
-  expires: number;
-};
-type Approval = {
-  draft: WorkflowDraft;
-  choice: Choice;
-  formId: string;
-  revision: number;
-  expires: number;
-  recordId?: string;
-};
-
-/** The project a `projectRepository` request names: a known project's stored ID. */
-export type WorkflowProjectRequest = Omit<
-  Extract<WorkflowRequest, { action: "projectRepository" }>,
-  "action" | "formId"
->;
 
 export class WorkflowCheckoutBusyError extends Error {
   constructor() {
@@ -264,18 +235,6 @@ export class DesktopWorkflows {
   private readonly globalObservers = new Set<
     (recordId: string, snapshot: WorkflowSnapshot) => void
   >();
-  private choices = new Map<string, Choice>();
-  private approvals = new Map<string, Approval>();
-  /** Open forms and their revisions, least recently used first. */
-  private forms = new Map<string, number>();
-  /** Forms evicted to make room, oldest first, so a late request is refused rather than reopened. */
-  private evictedForms = new Set<string>();
-  /** Forms whose repository is a project's, fixed for the life of the form (a spec's plan). */
-  private pinnedForms = new Set<string>();
-  private drafts = new Map<
-    string,
-    { requestId: string; abort: AbortController; done: Promise<unknown> }
-  >();
   private entries: WorkflowRecord[] = [];
   /** The last written copy of each record, by workflow id. */
   private saved = new Map<string, WorkflowRecord>();
@@ -300,12 +259,9 @@ export class DesktopWorkflows {
   private queue: Promise<unknown> = Promise.resolve();
   private saveChain: Promise<unknown> = Promise.resolve();
   private queuedActions = 0;
-  private pendingDrafts = 0;
   private generation = 0;
   private closed = false;
   private startup = new AbortController();
-  private provider = "";
-  private readonly templates: WorkflowTemplateStore;
   private readonly draftStore: WorkflowDraftStore;
   /** Hands a Factory build's decision to its spec's chat; absent until the host attaches it. */
   private specCoordinator: SpecCoordinator | undefined;
@@ -313,28 +269,15 @@ export class DesktopWorkflows {
   constructor(
     private readonly env: Readonly<NodeJS.ProcessEnv>,
     private readonly deps: CoreDeps,
-    private readonly pick: () => Promise<string | null>,
-    private readonly generate: (
-      input: string,
-      signal: AbortSignal,
-      repository?: string,
-    ) => Promise<WorkflowDraftReply>,
     private readonly providers: WorkflowProviderPorts,
     private readonly codebaseTools?: {
       sessionResources(repository: string): SessionResourceFactory | undefined;
       trackRepository?(repository: string): void;
     },
-    /** Asks the person to confirm deleting the named template. */
-    private readonly confirmTemplateDelete?: (name: string) => Promise<boolean>,
-    /** The canonical folder of the project a request names, checked by the application host. */
-    private readonly projectFolder?: (project: WorkflowProjectRequest) => string,
-    /** Asks the person to confirm deleting the named draft. */
-    private readonly confirmDraftDelete?: (name: string) => Promise<boolean>,
     /** Free bytes on the disk that holds a folder; undefined when unknown. */
     private readonly freeBytes: (path: string) => Promise<bigint | undefined> = freeDiskBytes,
   ) {
     this.root = code60Paths(env).workflows;
-    this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
     this.draftStore = new WorkflowDraftStore(join(this.root, "drafts.json"));
   }
 
@@ -668,7 +611,7 @@ export class DesktopWorkflows {
       // Every role's provider must be ready before any state is created.
       for (const role of workflowRoleProviders(workflowRolePlan(staged, input.provider, roles)))
         this.providers.resolve(role, path);
-      const definition: Omit<WorkflowDraft, "repositoryToken"> = {
+      const definition: WorkflowDraft = {
         name: input.name,
         provider: input.provider,
         tasks: structuredClone(input.tasks),
@@ -1082,31 +1025,15 @@ export class DesktopWorkflows {
     };
   }
 
-  observeProvider(identity: string) {
-    if (this.provider !== identity) {
-      this.provider = identity;
-      this.cancelDrafts();
-    }
-  }
-
-  private cancelDrafts() {
-    for (const draft of this.drafts.values()) draft.abort.abort();
-  }
-
-  async reset() {
+  /** The page went away: actions it queued and has not seen start are refused. */
+  reset() {
     this.generation++;
-    this.choices.clear();
-    this.approvals.clear();
-    this.forms.clear();
-    this.evictedForms.clear();
-    this.cancelDrafts();
-    await Promise.all([...this.drafts.values()].map((draft) => draft.done.catch(() => {})));
   }
 
   async close() {
     this.closed = true;
     this.startup.abort();
-    await this.reset();
+    this.reset();
     await this.queue.catch(() => {});
     await this.loading?.catch(() => {});
     this.unwatchEngine?.();
@@ -1266,136 +1193,6 @@ export class DesktopWorkflows {
     await write;
   }
 
-  private form(formId: string, revision: number) {
-    this.refuseEvicted(formId);
-    const current = this.forms.get(formId);
-    if (current === undefined && this.forms.size >= WORKFLOW_FORM_LIMIT) this.evictForm();
-    if ((current ?? -1) > revision) throw new Error("Workflow form changed");
-    // Re-inserting keeps the map in least recently used order.
-    this.forms.delete(formId);
-    this.forms.set(formId, revision);
-  }
-
-  /** A form that was evicted lost its choices and approvals; its page must reload it. */
-  private refuseEvicted(formId: string) {
-    if (this.evictedForms.has(formId)) throw new Error("Workflow form changed");
-  }
-
-  /** Make room by dropping the least recently used form that is not pinned and has no draft running. */
-  private evictForm() {
-    for (const formId of this.forms.keys()) {
-      if (this.pinnedForms.has(formId) || this.drafts.has(formId)) continue;
-      this.releaseForm(formId);
-      this.evictedForms.add(formId);
-      for (const oldest of this.evictedForms) {
-        if (this.evictedForms.size <= EVICTED_FORM_MEMORY) break;
-        this.evictedForms.delete(oldest);
-      }
-      return;
-    }
-    throw new Error("Too many open workflow forms");
-  }
-
-  /** Forget a form with its pin, choices and approvals, and abort its draft. */
-  private releaseForm(formId: string) {
-    const draft = this.drafts.get(formId);
-    draft?.abort.abort();
-    this.forms.delete(formId);
-    this.pinnedForms.delete(formId);
-    for (const [key, choice] of this.choices)
-      if (choice.formId === formId) this.choices.delete(key);
-    for (const [key, approval] of this.approvals)
-      if (approval.formId === formId) this.approvals.delete(key);
-    return draft;
-  }
-
-  private choice(token: string, formId: string) {
-    const choice = this.choices.get(token);
-    if (!choice || choice.formId !== formId || choice.expires < Date.now())
-      throw new Error("Choose the workflow repository again");
-    return choice;
-  }
-
-  private async identity(choice: Choice) {
-    const repo = await this.deps.git.repoInfo(choice.path);
-    if ((await workflowDirectoryIdentity(repo.commonDir)) !== choice.gitIdentity)
-      throw new Error("Workflow Git repository identity changed");
-    if ((await workflowDirectoryIdentity(choice.path)) !== choice.identity)
-      throw new Error("Workflow repository changed");
-  }
-
-  /** Verify that a folder is a Git repository root with a commit, then offer it to the form. */
-  private async offerFolder(formId: string, folder: string, notRoot: string) {
-    const path = await realpath(folder);
-    const repo = await this.deps.git.repoInfo(path);
-    if (repo.topLevel !== path) throw new Error(notRoot);
-    await this.deps.git.resolveCommit(path, "HEAD");
-    const identity = await workflowDirectoryIdentity(path);
-    const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
-    return this.offer(formId, path, identity, gitIdentity);
-  }
-
-  /** Offer a verified repository to one form as an opaque, expiring choice. */
-  private offer(formId: string, path: string, identity: string, gitIdentity: string) {
-    this.refuseEvicted(formId);
-    this.drafts.get(formId)?.abort.abort();
-    for (const [key, choice] of this.choices)
-      if (choice.formId === formId || choice.expires < Date.now()) this.choices.delete(key);
-    if (this.choices.size >= 32) throw new Error("Too many repository choices");
-    const token = randomUUID();
-    this.choices.set(token, {
-      path,
-      identity,
-      gitIdentity,
-      formId,
-      expires: Date.now() + 60 * 60_000,
-    });
-    const busy = this.entries.some(
-      (record) => record.repositoryIdentity === identity && !ended(record),
-    );
-    return { token, label: path, ...(busy ? { busy } : {}) };
-  }
-
-  private async templateAction(
-    request: Extract<
-      WorkflowRequest,
-      { action: "templates" | "saveTemplate" | "deleteTemplate" | "templateRepository" }
-    >,
-    generation: number,
-  ): Promise<unknown> {
-    await this.templates.load();
-    if (request.action === "templates") return { templates: this.templates.list() };
-    if (request.action === "saveTemplate")
-      return this.templates.save(request.id, request.revision, request.template);
-    if (request.action === "deleteTemplate") {
-      const target = this.templates.named(request.id, request.revision);
-      if (!this.confirmTemplateDelete) throw new Error("Confirmation is unavailable");
-      const confirmed = await this.confirmTemplateDelete(target.name);
-      if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
-      if (!confirmed) return false;
-      await this.templates.remove(request.id, request.revision);
-      return true;
-    }
-    // Reuse the last repository only while it is still the same directory and Git repository.
-    const remembered = this.templates.repository(request.templateId);
-    if (!remembered) return null;
-    try {
-      const path = await realpath(remembered.path);
-      const repo = await this.deps.git.repoInfo(path);
-      if (
-        path !== remembered.path ||
-        repo.topLevel !== path ||
-        (await workflowDirectoryIdentity(path)) !== remembered.identity ||
-        (await workflowDirectoryIdentity(repo.commonDir)) !== remembered.gitIdentity
-      )
-        return null;
-      await this.deps.git.resolveCommit(path, "HEAD");
-    } catch {
-      return null;
-    }
-    return this.offer(request.formId, remembered.path, remembered.identity, remembered.gitIdentity);
-  }
-
   private record(id: string) {
     const record = this.entries.find((entry) => entry.id === id);
     if (!record) {
@@ -1524,9 +1321,8 @@ export class DesktopWorkflows {
   }
 
   /**
-   * The checks the New workflow wizard's review runs (size, providers and the roles a plan has),
-   * returning the definition with its provider and roles settled. Chat drafts use it too, so the
-   * rules and limits stay identical (REQ-3.1).
+   * The checks a chat's draft gets when it is saved and again when it starts (size, providers and
+   * the roles a plan has), returning the definition with its provider and roles settled (REQ-3.1).
    */
   private prepareDefinition<T extends WorkflowDraftDefinition>(draft: T, path: string): T {
     if (JSON.stringify(draft).length > 1_000_000)
@@ -1541,18 +1337,6 @@ export class DesktopWorkflows {
     for (const role of workflowRoleProviders(workflowRolePlan(staged, providerId, roles)))
       this.providers.resolve(role, path);
     return { ...rest, provider: providerId, ...roles } as T;
-  }
-
-  /** Drops a draft once a Workflow started from it exists; its loss never fails the start. */
-  private async removeStartedDraft(draftId: string, identity: string): Promise<void> {
-    try {
-      await this.draftStore.load();
-      const draft = this.draftStore.get(draftId);
-      if (draft && draft.repositoryIdentity === identity)
-        await this.draftStore.remove(draftId, draft.revision);
-    } catch {
-      /* The Workflow started; a draft left behind can be deleted on the page. */
-    }
   }
 
   /** The canonical folder and identity of a project folder, as Workflow records name it. */
@@ -1645,7 +1429,7 @@ export class DesktopWorkflows {
 
   /**
    * A chat creates a draft in its project, or replaces one at its current revision, after the
-   * wizard's own checks (REQ-3.1 to REQ-3.5). The base branch is the project folder's branch
+   * definition's checks (REQ-3.1 to REQ-3.5). The base branch is the project folder's branch
    * unless the chat names one.
    */
   async saveDraft(
@@ -1709,7 +1493,7 @@ export class DesktopWorkflows {
   }
 
   /**
-   * A chat starts a draft at its current revision: the wizard's checks run again, then the
+   * A chat starts a draft at its current revision: the definition's checks run again, then the
    * Workflow starts through the same path Scheduled Jobs use, so one active Workflow per checkout
    * still holds (REQ-4.1, REQ-4.3). The draft is removed only once the Workflow started.
    */
@@ -1763,7 +1547,7 @@ export class DesktopWorkflows {
       const current = this.draftStore.get(draftId);
       if (current) await this.draftStore.remove(draftId, current.revision);
     }).catch(() => {
-      /* The Workflow started; a draft left behind can be deleted on the page. */
+      /* The Workflow started; a draft left behind can still be deleted by the chat. */
     });
     return record;
   }
@@ -1801,7 +1585,7 @@ export class DesktopWorkflows {
         const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
         // An older record does not say which kind a question is; treat it as a permission.
         if (decision && decision.kind !== "question")
-          throw new Error("Permission requests are answered by the person on the Workflows page.");
+          throw new Error("Permission requests are answered by the person, never by a tool.");
         if (!decision && !ended(record)) throw new Error("This question is no longer open.");
       }
       const allowed = workflowActions(record);
@@ -1852,48 +1636,12 @@ export class DesktopWorkflows {
   async request(value: unknown): Promise<unknown> {
     const request = parseWorkflowRequest(value);
     if (this.closed) throw new Error("Workflows is closing");
-    if (request.action === "disposeForm") {
-      const draft = this.releaseForm(request.formId);
-      this.evictedForms.delete(request.formId);
-      await draft?.done.catch(() => {});
-      return null;
-    }
-    if (request.action === "cancelDraft") {
-      const draft = this.drafts.get(request.formId);
-      if (draft && (!request.requestId || draft.requestId === request.requestId)) {
-        draft.abort.abort();
-        await draft.done.catch(() => {});
-      }
-      return null;
-    }
-    if (request.action === "invalidate") {
-      this.form(request.formId, request.revision);
-      this.drafts.get(request.formId)?.abort.abort();
-      for (const [key, approval] of this.approvals)
-        if (approval.formId === request.formId && approval.revision !== request.revision)
-          this.approvals.delete(key);
-      return null;
-    }
-    if (request.action === "draft") {
-      this.pendingDrafts++;
-      try {
-        return await this.draft(request);
-      } finally {
-        this.pendingDrafts--;
-      }
-    }
     if (request.action === "list") {
       await this.load();
       await this.syncActiveFromEngine();
       const { providers, defaultProvider } = this.providers.list();
-      // A damaged drafts file must not hide the Workflows that ran.
-      const drafts = await this.draftStore
-        .load()
-        .then(() => this.draftStore.list())
-        .catch(() => []);
       const response: WorkflowList = {
         entries: structuredClone(this.entries),
-        drafts,
         providers,
         defaultProvider,
       };
@@ -1903,202 +1651,12 @@ export class DesktopWorkflows {
     const run = this.queueAction(async () => {
       if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
       await this.load();
-      return this.handle(request, generation);
+      return this.handle(request);
     });
     return run;
   }
 
-  private async handle(
-    request: Exclude<
-      WorkflowRequest,
-      { action: "draft" | "invalidate" | "cancelDraft" | "disposeForm" | "list" }
-    >,
-    generation: number,
-  ): Promise<unknown> {
-    if (
-      request.action === "templates" ||
-      request.action === "saveTemplate" ||
-      request.action === "deleteTemplate" ||
-      request.action === "templateRepository"
-    )
-      return this.templateAction(request, generation);
-    if (
-      request.action === "pickRepository" ||
-      request.action === "projectRepository" ||
-      request.action === "draftRepository" ||
-      request.action === "start"
-    )
-      this.refuseEvicted(request.formId);
-    if (request.action === "pickRepository") {
-      if (this.pinnedForms.has(request.formId))
-        throw new Error("This workflow runs in its spec's project");
-      const selected = await this.pick();
-      if (generation !== this.generation) throw new Error("Workflow view changed");
-      if (!selected) return null;
-      return this.offerFolder(request.formId, selected, "Choose the repository root");
-    }
-    if (request.action === "projectRepository") {
-      const { action: _action, formId, ...project } = request;
-      if (!this.projectFolder) throw new Error("Projects are unavailable");
-      const folder = this.projectFolder(project);
-      // Pin before the checks so a failed offer still refuses the chooser for this form.
-      this.pinnedForms.add(formId);
-      const choice = await this.offerFolder(
-        formId,
-        folder,
-        "The project folder is not the root of a Git repository",
-      );
-      if (generation !== this.generation) throw new Error("Workflow view changed");
-      return choice;
-    }
-    if (request.action === "review") {
-      this.form(request.formId, request.revision);
-      if (JSON.stringify(request.draft).length > 1_000_000)
-        throw new Error("Workflow definition exceeds its limit");
-      const choice = this.choice(request.draft.repositoryToken, request.formId);
-      await this.identity(choice);
-      const normalizedDraft: WorkflowDraft = this.prepareDefinition(request.draft, choice.path);
-      if (normalizedDraft.template) {
-        // Provenance is evidence: an unreadable template store only marks it unverified.
-        const claimed = normalizedDraft.template;
-        normalizedDraft.template = await this.templates
-          .load()
-          .then(() => this.templates.verify(claimed, normalizedDraft.tasks))
-          .catch(() => ({ ...claimed, modified: true }));
-      }
-      // The form may have been evicted while its repository was checked.
-      this.refuseEvicted(request.formId);
-      for (const [key, approval] of this.approvals)
-        if (approval.formId === request.formId || approval.expires < Date.now())
-          this.approvals.delete(key);
-      const approvalId = randomUUID();
-      this.approvals.set(approvalId, {
-        draft: structuredClone(normalizedDraft),
-        choice,
-        formId: request.formId,
-        revision: request.revision,
-        expires: Date.now() + 10 * 60_000,
-      });
-      return { approvalId, repository: choice.path, draft: normalizedDraft };
-    }
-    if (request.action === "start") {
-      const approval = this.approvals.get(request.approvalId);
-      if (
-        !approval ||
-        approval.expires < Date.now() ||
-        approval.formId !== request.formId ||
-        approval.revision !== request.revision ||
-        this.forms.get(request.formId) !== request.revision
-      )
-        throw new Error("Workflow changed. Review it again before starting.");
-      if (approval.recordId) return structuredClone(this.record(approval.recordId));
-      await this.syncActiveFromEngine();
-      await this.identity(approval.choice);
-      if (this.entries.length + this.unreadable.length >= WORKFLOW_HISTORY_LIMIT)
-        throw new Error("Workflow history limit reached");
-      if (
-        this.entries.some(
-          (record) => record.repositoryIdentity === approval.choice.identity && !ended(record),
-        )
-      )
-        throw new Error("A workflow is already active or uncertain for this checkout");
-      await this.preflight(approval.choice.path);
-      const id = randomUUID();
-      const { repositoryToken: _token, ...definition } = approval.draft;
-      const record: WorkflowRecord = {
-        id,
-        name: definition.name,
-        repository: approval.choice.path,
-        repositoryIdentity: approval.choice.identity,
-        repositoryGitIdentity: approval.choice.gitIdentity,
-        definition,
-        worktree: join(`${approval.choice.path}.worktrees`, `workflow-${id}`),
-        worktreeIdentity: "",
-        branch: `code60/workflow-${id}`,
-        baseline: "0".repeat(40),
-        key: randomUUID(),
-        createdAt: new Date().toISOString(),
-        state: "preparing",
-      };
-      this.entries.push(record);
-      approval.recordId = id;
-      try {
-        await this.save(record.id);
-      } catch (error) {
-        // A record that was refused is gone; the approval can be used again.
-        if (!this.entries.includes(record)) delete approval.recordId;
-        throw error;
-      }
-      try {
-        const tasks = this.deps.git.tasks;
-        if (!tasks) throw new Error("Current-file snapshots are unavailable");
-        record.baseline = await tasks.snapshot(record.repository, {}, this.startup.signal);
-        await this.identity(approval.choice);
-        await mkdir(dirname(record.worktree), { recursive: true });
-        await this.deps.git.addWorktree(
-          {
-            repoDir: record.repository,
-            path: record.worktree,
-            branch: record.branch,
-            base: record.baseline,
-          },
-          this.startup.signal,
-        );
-        record.worktreeIdentity = await workflowDirectoryIdentity(record.worktree);
-        record.state = "starting";
-        await this.save(record.id);
-      } catch {
-        record.state = "preparation_failed";
-        await this.save(record.id);
-        throw new Error(
-          "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
-        );
-      }
-      if (request.draftId) await this.removeStartedDraft(request.draftId, approval.choice.identity);
-      const submitted = await this.submit(record);
-      if (definition.template) {
-        // Remembering where the template ran is a convenience; it never fails a started run.
-        const { path, identity, gitIdentity } = approval.choice;
-        await this.templates
-          .load()
-          .then(() =>
-            this.templates.remember(definition.template?.templateId ?? "", {
-              path,
-              identity,
-              gitIdentity,
-            }),
-          )
-          .catch(() => {});
-      }
-      return submitted;
-    }
-    if (request.action === "draftRepository") {
-      await this.draftStore.load();
-      const draft = this.draftStore.get(request.draftId);
-      if (!draft) throw new Error("This draft was started or deleted");
-      this.pinnedForms.add(request.formId);
-      const offered = await this.offerFolder(
-        request.formId,
-        draft.repository,
-        "The draft's project folder is no longer the root of a Git repository",
-      );
-      if (generation !== this.generation) throw new Error("Workflow view changed");
-      if (this.choices.get(offered.token)?.identity !== draft.repositoryIdentity)
-        throw new Error("The draft's project folder changed");
-      return offered;
-    }
-    if (request.action === "deleteDraft") {
-      await this.draftStore.load();
-      const draft = this.draftStore.get(request.draftId);
-      if (!draft) throw new Error("This draft was started or deleted");
-      if (!this.confirmDraftDelete) throw new Error("Confirmation is unavailable");
-      const confirmed = await this.confirmDraftDelete(draft.definition.name);
-      if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
-      if (!confirmed) return false;
-      await this.draftStore.remove(request.draftId, request.revision);
-      return true;
-    }
-
+  private async handle(request: Exclude<WorkflowRequest, { action: "list" }>): Promise<unknown> {
     const record = this.record(request.id);
     if (request.action === "recover") {
       if (record.snapshot || !["starting", "uncertain"].includes(record.state))
@@ -2181,51 +1739,5 @@ export class DesktopWorkflows {
     await this.save(record.id);
     if (record.snapshot) this.notifyWorkflowObservers(record.id, record.snapshot);
     return structuredClone(record);
-  }
-
-  private async draft(request: Extract<WorkflowRequest, { action: "draft" }>) {
-    this.form(request.formId, request.revision);
-    const previous = this.drafts.get(request.formId);
-    previous?.abort.abort();
-    await previous?.done.catch(() => {});
-    this.form(request.formId, request.revision);
-    const abort = new AbortController();
-    const generation = this.generation;
-    const provider = this.provider;
-    const choice = request.repositoryToken
-      ? this.choice(request.repositoryToken, request.formId)
-      : undefined;
-    const operation = async () => {
-      if (choice) await this.identity(choice);
-      const context = choice ? await workflowContext(choice.path) : null;
-      const result = await this.generate(
-        JSON.stringify({
-          fields: request.fields,
-          conversation: request.messages,
-          repository: context,
-        }),
-        abort.signal,
-        choice?.path,
-      );
-      abort.signal.throwIfAborted();
-      if (choice) {
-        await this.identity(choice);
-        if (this.choices.get(request.repositoryToken ?? "") !== choice)
-          throw new Error("Repository changed");
-      }
-      if (
-        generation !== this.generation ||
-        provider !== this.provider ||
-        this.forms.get(request.formId) !== request.revision
-      )
-        throw new Error("Workflow draft is stale");
-      return workflowDraftReplySchema.parse(result);
-    };
-    const task = { requestId: request.requestId, abort, done: Promise.resolve<unknown>(null) };
-    task.done = operation().finally(() => {
-      if (this.drafts.get(request.formId) === task) this.drafts.delete(request.formId);
-    });
-    this.drafts.set(request.formId, task);
-    return task.done;
   }
 }

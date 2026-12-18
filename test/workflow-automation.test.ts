@@ -80,19 +80,13 @@ describe("scheduled workflows integration", () => {
       command: ["fake-claude"] as const,
       cwd,
     });
-    const workflows = new DesktopWorkflows(
-      env,
-      deps,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [{ id: "claude", name: "Claude", ready: true }],
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows = new DesktopWorkflows(env, deps, {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime = await startSchedulerRuntime(env, deps, {
       handlers: [
         createWorkflowActionHandler({
@@ -204,19 +198,13 @@ describe("scheduled workflows integration", () => {
       if (!command) throw new WorkflowProviderError(`Provider '${providerId}' is unavailable.`);
       return { name: providerId, command, cwd };
     };
-    const workflows = new DesktopWorkflows(
-      env,
-      deps,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [...commands.keys()].map((id) => ({ id, name: id, ready: true })),
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows = new DesktopWorkflows(env, deps, {
+      list: () => ({
+        providers: [...commands.keys()].map((id) => ({ id, name: id, ready: true })),
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime = await startSchedulerRuntime(env, deps, {
       handlers: [createWorkflowActionHandler({ deps, workflows, resolveProvider })],
     });
@@ -338,19 +326,13 @@ describe("scheduled workflows integration", () => {
       command: ["fake-claude"] as const,
       cwd,
     });
-    const workflows = new DesktopWorkflows(
-      env,
-      deps,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [{ id: "claude", name: "Claude", ready: true }],
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows = new DesktopWorkflows(env, deps, {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime = await startSchedulerRuntime(env, deps, {
       handlers: [createWorkflowActionHandler({ deps, workflows, resolveProvider })],
     });
@@ -534,19 +516,13 @@ describe("scheduled workflows integration", () => {
       command: ["fake-claude"] as const,
       cwd,
     });
-    const workflows = new DesktopWorkflows(
-      env,
-      deps,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [{ id: "claude", name: "Claude", ready: true }],
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows = new DesktopWorkflows(env, deps, {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime = await startSchedulerRuntime(env, deps, {
       handlers: [createWorkflowActionHandler({ deps, workflows, resolveProvider })],
     });
@@ -663,19 +639,13 @@ describe("scheduled workflows integration", () => {
         },
       },
     };
-    const workflows1 = new DesktopWorkflows(
-      env,
-      deps1,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [{ id: "claude", name: "Claude", ready: true }],
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows1 = new DesktopWorkflows(env, deps1, {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime1 = await startSchedulerRuntime(env, deps1, {
       handlers: [
         createWorkflowActionHandler({ deps: deps1, workflows: workflows1, resolveProvider }),
@@ -721,19 +691,13 @@ describe("scheduled workflows integration", () => {
 
     // Restart service: workflows auto-resumes and scheduler reattaches to completion.
     const deps2: CoreDeps = { ...baseDeps, agents: makeAgents(false) };
-    const workflows2 = new DesktopWorkflows(
-      env,
-      deps2,
-      async () => null,
-      async () => ({ message: "ok" }),
-      {
-        list: () => ({
-          providers: [{ id: "claude", name: "Claude", ready: true }],
-          defaultProvider: "claude",
-        }),
-        resolve: resolveProvider,
-      },
-    );
+    const workflows2 = new DesktopWorkflows(env, deps2, {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: resolveProvider,
+    });
     const runtime2 = await startSchedulerRuntime(env, deps2, {
       handlers: [
         createWorkflowActionHandler({ deps: deps2, workflows: workflows2, resolveProvider }),

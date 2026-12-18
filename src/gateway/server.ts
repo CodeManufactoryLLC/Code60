@@ -490,8 +490,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       agents: workflowAgents,
       globalRules,
     },
-    () => interactions.pick("repository"),
-    (input, signal, repository) => application.draftWorkflow(input, signal, repository),
     {
       list: () => application.workflowProviders(),
       resolve: (providerId, cwd) => application.resolveWorkflowProvider(providerId, cwd),
@@ -500,9 +498,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       sessionResources: (repository) => application.codebaseSessionResources(repository),
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
-    (name) => interactions.confirm("delete-workflow-template", name),
-    (project) => application.plugins.projectFolder(project),
-    (name) => interactions.confirm("delete-workflow-draft", name),
   );
   application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
   // One chat per spec coordinates its build and hears where the Factory moves it (SEC-2.3.3).
@@ -590,12 +585,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   };
   const automations = new DesktopAutomations(
     env,
-    {
-      pick: () => interactions.pick("repository"),
-      confirm: (title, detail) => interactions.confirm(title, detail),
-    },
+    { confirm: (title, detail) => interactions.confirm(title, detail) },
     () => emit("automation-changed"),
-    () => application.snapshot(false, true).agents,
     {
       request: automationRequest,
       subscribe: (listener) => scheduler?.subscribe(listener) ?? (() => {}),
@@ -1000,13 +991,6 @@ export async function startGateway(options: GatewayOptions = {}) {
   await syncSchedulerAlerts();
   const disposers = [
     application.subscribe((snapshot) => {
-      workflows.observeProvider(
-        JSON.stringify([
-          snapshot.agentSetup?.primary,
-          snapshot.agentSetup?.complete,
-          snapshot.agentSetup?.enabled.includes(snapshot.agentSetup.primary ?? ""),
-        ]),
-      );
       syncApplicationAlerts(snapshot);
       debuggerService.relayChanged();
       emit("update", snapshot);
@@ -1094,8 +1078,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     application.polling.setVisibility({ visible: false, worktrees: false });
     automations.reset();
     healthCheck.cancel();
+    workflows.reset();
     await Promise.allSettled([
-      workflows.reset(),
       application.runs.cancelDiffReads(),
       application.git.cancelGitSetup(),
       application.providers.cancelAgentSetup(),

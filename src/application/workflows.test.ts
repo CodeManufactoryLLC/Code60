@@ -9,7 +9,6 @@ import {
   realpath,
   rename,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,18 +16,12 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type {
   WorkflowDraft,
-  WorkflowDraftReply,
   WorkflowList,
   WorkflowRead,
   WorkflowRecord,
-  WorkflowRepository,
-  WorkflowReview,
   WorkflowSnapshot,
-  WorkflowTemplate,
-  WorkflowTemplateFields,
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
-import { workflowContext } from "./workflow-context.js";
 import {
   DesktopWorkflows,
   WORKFLOW_FREE_BYTES,
@@ -61,6 +54,9 @@ const task = {
 type AgentSessionLike = Awaited<ReturnType<CoreDeps["agents"]["start"]>>;
 type UpdateListener = Parameters<AgentSessionLike["onUpdate"]>[0];
 type PermissionHandler = Parameters<AgentSessionLike["onPermission"]>[0];
+
+const fixtureChat = { kind: "chat" as const, chatId: "chat-1" };
+const fixtureProject = randomUUID();
 
 async function fixture(options?: { failStart?: boolean }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "c60-workflow-unit-")));
@@ -190,14 +186,7 @@ async function fixture(options?: { failStart?: boolean }) {
 
   const base = defaultDeps();
   const deps: CoreDeps = { ...base, agents: { start: startAgent } };
-  const generate = vi.fn(
-    async (_input: string, _signal: AbortSignal): Promise<WorkflowDraftReply> => ({
-      message: "Prepared",
-      draft: { name: "Generated", tasks: [task] },
-    }),
-  );
   const env = { XDG_STATE_HOME: join(root, "state") };
-  const pick = vi.fn(async () => repo);
   let providerReady = true;
   const providers: WorkflowProviderPorts = {
     list: () => ({
@@ -214,57 +203,31 @@ async function fixture(options?: { failStart?: boolean }) {
       return { name: target, command: [target], cwd };
     },
   };
-  const open = (
-    confirm?: (name: string) => Promise<boolean>,
-    projectFolder?: ConstructorParameters<typeof DesktopWorkflows>[7],
-    confirmDraftDelete?: (name: string) => Promise<boolean>,
-    freeBytes?: ConstructorParameters<typeof DesktopWorkflows>[9],
-  ) => {
-    const service = new DesktopWorkflows(
-      env,
-      deps,
-      pick,
-      generate,
-      providers,
-      undefined,
-      confirm,
-      projectFolder,
-      confirmDraftDelete,
-      freeBytes,
-    );
+  const open = (freeBytes?: ConstructorParameters<typeof DesktopWorkflows>[4]) => {
+    const service = new DesktopWorkflows(env, deps, providers, undefined, freeBytes);
     services.push(service);
     return service;
   };
   const service = open();
-  const formId = randomUUID();
-  const choice = (await service.request({
-    action: "pickRepository",
-    formId,
-  })) as WorkflowRepository;
+  // The page's first list loads the registry, which takes its lock.
+  await service.request({ action: "list" });
   const draft: WorkflowDraft = {
     name: "Repair workflow",
-    repositoryToken: choice.token,
     provider: "claude",
     tasks: [task],
     repairs: 2,
     retries: 2,
     autoApprove: true,
   };
-  const approve = async (revision = 0, override?: Partial<WorkflowDraft>) =>
-    service.request({
-      action: "review",
-      formId,
-      revision,
-      draft: { ...draft, ...override },
-    }) as Promise<WorkflowReview>;
-  const start = async (override?: Partial<WorkflowDraft>) => {
-    const review = await approve(0, override);
-    return service.request({
-      action: "start",
-      formId,
-      revision: 0,
-      approvalId: review.approvalId,
-    }) as Promise<WorkflowRecord>;
+  // A chat saves a draft in its project and starts it: the way a person's Workflow starts now.
+  const save = (override?: Partial<WorkflowDraft>, on = service) =>
+    on.saveDraft(repo, { definition: { ...draft, ...override } }, fixtureChat);
+  const start = async (override?: Partial<WorkflowDraft>, on = service) => {
+    const saved = await save(override, on);
+    return on.startDraft(repo, saved.id, saved.revision, {
+      ...fixtureChat,
+      projectId: fixtureProject,
+    });
   };
   return {
     service,
@@ -274,12 +237,8 @@ async function fixture(options?: { failStart?: boolean }) {
     startedSpecs,
     coordinatorPoints,
     draft,
-    formId,
-    choice,
-    approve,
+    save,
     start,
-    generate,
-    pick,
     open,
     workerPrompts: () => workerPrompts,
     release: () => releaseWorker?.(),
@@ -292,55 +251,6 @@ async function fixture(options?: { failStart?: boolean }) {
     },
   };
 }
-
-it("reviews without execution and starts an isolated saved-files checkout idempotently with chosen provider", async () => {
-  const f = await fixture();
-  const head = git(f.repo, "rev-parse", "HEAD");
-  const index = await readFile(join(f.repo, ".git/index"));
-  const review = await f.approve();
-  expect(f.startAgent).not.toHaveBeenCalled();
-  expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain("code60/workflow-");
-  const request = { action: "start", formId: f.formId, revision: 0, approvalId: review.approvalId };
-  const record = (await f.service.request(request)) as WorkflowRecord;
-  expect(((await f.service.request(request)) as WorkflowRecord).id).toBe(record.id);
-  expect(record.snapshot?.provider).toBe("claude");
-  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
-  expect(f.startedSpecs[0]?.name).toBe("claude");
-  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("saved\n");
-  expect(await readFile(join(record.worktree, "new.txt"), "utf8")).toBe("untracked\n");
-  expect(await readFile(join(f.repo, "file.txt"), "utf8")).toBe("saved\n");
-  expect(git(f.repo, "rev-parse", "HEAD")).toBe(head);
-  expect(await readFile(join(f.repo, ".git/index"))).toEqual(index);
-  const next = await f.approve(1);
-  await expect(
-    f.service.request({
-      action: "start",
-      formId: f.formId,
-      revision: 1,
-      approvalId: next.approvalId,
-    }),
-  ).rejects.toThrow("already active");
-  await f.service.request({ action: "cancel", id: record.id });
-});
-
-it("rejects stale approvals and malformed requests without authority", async () => {
-  const f = await fixture();
-  const approval = await f.approve();
-  await f.service.request({ action: "invalidate", formId: f.formId, revision: 1 });
-  await expect(
-    f.service.request({
-      action: "start",
-      formId: f.formId,
-      revision: 0,
-      approvalId: approval.approvalId,
-    }),
-  ).rejects.toThrow("changed");
-  await expect(f.service.request({ action: "start", cwd: f.repo })).rejects.toThrow();
-  expect(f.startAgent).not.toHaveBeenCalled();
-  await expect(
-    f.service.request({ action: "review", formId: randomUUID(), revision: 0, draft: f.draft }),
-  ).rejects.toThrow("Choose");
-});
 
 it("streams events, completes with accepted diff, supports pause/resume, and cancels without deleting worktrees", async () => {
   const f = await fixture();
@@ -391,7 +301,8 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   expect(f.startedSpecs[0]?.cwd).toBe(record.worktree);
   const lane = f.startedSpecs[1]?.cwd ?? "";
   expect(lane).not.toBe(record.worktree);
-  expect(await readFile(join(lane, "new.txt"), "utf8")).toBe("untracked\n");
+  // Agents work from committed files only.
+  expect(await readFile(join(lane, "file.txt"), "utf8")).toBe("original\n");
   f.release();
   await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
@@ -407,20 +318,20 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
 
 it("runs the verifier on its own provider and refuses a role's provider that is not ready", async () => {
   const f = await fixture();
-  await expect(f.approve(0, { agents: { verifier: "missing" } })).rejects.toThrow(
+  await expect(f.save({ agents: { verifier: "missing" } })).rejects.toThrow(
     "Provider 'missing' is not verified.",
   );
   expect(f.startAgent).not.toHaveBeenCalled();
-  // Review keeps only what applies: a plan without stages has no coordinator and no limit,
-  // and a role on the workflow's own provider is the default.
-  const review = await f.approve(0, {
+  // A saved draft keeps only what applies: a plan without stages has no coordinator and no
+  // limit, and a role on the workflow's own provider is the default.
+  const saved = await f.save({
     agents: { verifier: "claude", coordinator: "codex" },
     coordinator: false,
     maxParallel: 2,
   });
-  expect(review.draft).not.toHaveProperty("agents");
-  expect(review.draft).not.toHaveProperty("coordinator");
-  expect(review.draft).not.toHaveProperty("maxParallel");
+  expect(saved.definition).not.toHaveProperty("agents");
+  expect(saved.definition).not.toHaveProperty("coordinator");
+  expect(saved.definition).not.toHaveProperty("maxParallel");
 
   const record = await f.start({ agents: { verifier: "codex" } });
   expect(record.definition.agents).toEqual({ verifier: "codex" });
@@ -551,7 +462,7 @@ it("lists available providers and cancels running workflows cleanly", async () =
     id: record.id,
   })) as WorkflowRecord;
   expect(cancelled.snapshot?.status).toBe("cancelled");
-  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("saved\n");
+  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("original\n");
 });
 
 it("retains accepted records across close and refuses redirected worktree identities", async () => {
@@ -573,297 +484,14 @@ it("retains accepted records across close and refuses redirected worktree identi
   await expect(reopened.request({ action: "cancel", id: record.id })).rejects.toThrow("identity");
 });
 
-it("drafts only name/tasks with bounded root context and rejects unsafe context files", async () => {
-  const f = await fixture();
-  await writeFile(join(f.repo, "README.md"), "Project overview");
-  await writeFile(
-    join(f.repo, "package.json"),
-    JSON.stringify({ scripts: { test: "vitest" }, secret: "not included" }),
-  );
-  const result = await f.service.request({
-    action: "draft",
-    formId: f.formId,
-    revision: 0,
-    requestId: randomUUID(),
-    repositoryToken: f.choice.token,
-    fields: { name: "", tasks: [] },
-    messages: [{ role: "user", text: "Fix duration parsing" }],
-  });
-  expect(result).toMatchObject({ draft: { name: "Generated" } });
-  expect(f.startAgent).not.toHaveBeenCalled();
-  expect(f.generate.mock.calls[0]?.[0]).toContain("vitest");
-  expect(f.generate.mock.calls[0]?.[0]).not.toContain("not included");
-  await rm(join(f.repo, "README.md"));
-  await symlink(join(f.repo, "file.txt"), join(f.repo, "README.md"));
-  await expect(workflowContext(f.repo)).rejects.toThrow("Unsafe");
-});
-
-it("shows the drafting assistant where each task sits, and returns the stages it keeps", async () => {
-  const f = await fixture();
-  const placed = (id: string, stage: number, lane: string, needs: string[] = []) => ({
-    name: id,
-    instructions: `Do ${id}`,
-    verify: `${id} is done`,
-    checks: [],
-    id,
-    stage,
-    lane,
-    needs,
-  });
-  const tasks = [
-    placed("T1", 1, "Lane A"),
-    placed("T2", 1, "Lane B"),
-    placed("T3", 2, "Lane A", ["T1"]),
-  ];
-  f.generate.mockImplementationOnce(async () => ({
-    message: "Kept the stages.",
-    draft: { name: "Staged", tasks },
-  }));
-  const result = await f.service.request({
-    action: "draft",
-    formId: f.formId,
-    revision: 0,
-    requestId: randomUUID(),
-    repositoryToken: f.choice.token,
-    fields: { name: "Staged", tasks },
-    messages: [{ role: "user", text: "Rename the workflow" }],
-  });
-  const sent = JSON.parse(String(f.generate.mock.calls[0]?.[0])) as {
-    fields: { tasks: unknown[] };
-  };
-  expect(sent.fields.tasks).toEqual(tasks);
-  expect(result).toMatchObject({ draft: { tasks } });
-  // A reply whose stages break a rule is refused whole, so the form keeps what it had.
-  f.generate.mockImplementationOnce(async () => ({
-    message: "Moved.",
-    draft: { name: "Staged", tasks: [placed("T1", 1, "Lane A"), placed("T2", 1, "Lane A")] },
-  }));
-  await expect(
-    f.service.request({
-      action: "draft",
-      formId: f.formId,
-      revision: 0,
-      requestId: randomUUID(),
-      repositoryToken: f.choice.token,
-      fields: { name: "Staged", tasks },
-      messages: [{ role: "user", text: "Put both in one lane" }],
-    }),
-  ).rejects.toThrow();
-});
-
-it.each(["invalidate", "cancelDraft", "reset", "provider"])(
-  "cancels draft generation on %s and never applies stale fields",
-  async (mode) => {
-    const f = await fixture();
-    let resolve: (value: { message: string }) => void = () => {};
-    f.generate.mockImplementationOnce(
-      () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    );
-    const requestId = randomUUID();
-    const pending = f.service.request({
-      action: "draft",
-      formId: f.formId,
-      revision: 0,
-      requestId,
-      fields: { name: "", tasks: [] },
-      messages: [{ role: "user", text: "Fix it" }],
-    });
-    const rejection = expect(pending).rejects.toThrow();
-    await waitFor(() => expect(f.generate).toHaveBeenCalled());
-    let done: Promise<unknown> = Promise.resolve();
-    if (mode === "reset") done = f.service.reset();
-    else if (mode === "provider") f.service.observeProvider("new-provider");
-    else
-      done = f.service.request(
-        mode === "invalidate"
-          ? { action: mode, formId: f.formId, revision: 1 }
-          : { action: mode, formId: f.formId, requestId },
-      );
-    resolve({ message: "Late result" });
-    await done;
-    await rejection;
-    expect(f.startAgent).not.toHaveBeenCalled();
-  },
-);
-
-it("rejects unknown workflow reads", async () => {
+it("rejects unknown workflow reads and the removed wizard's requests", async () => {
   const f = await fixture();
   await expect(f.service.request({ action: "read", id: randomUUID() })).rejects.toThrow("Unknown");
-});
-
-it("revokes a disposed form's picker and approval capabilities", async () => {
-  const f = await fixture();
-  const review = await f.approve();
-  await f.service.request({ action: "disposeForm", formId: f.formId });
+  await expect(f.service.request({ action: "start", cwd: f.repo })).rejects.toThrow();
   await expect(
-    f.service.request({
-      action: "start",
-      formId: f.formId,
-      revision: 0,
-      approvalId: review.approvalId,
-    }),
-  ).rejects.toThrow("changed");
-  await expect(f.approve()).rejects.toThrow("Choose");
+    f.service.request({ action: "pickRepository", formId: randomUUID() }),
+  ).rejects.toThrow();
   expect(f.startAgent).not.toHaveBeenCalled();
-});
-
-it("evicts the least recently used idle form past 32 open forms, never a pinned or drafting one", async () => {
-  const f = await fixture();
-  await f.service.close();
-  services.splice(services.indexOf(f.service), 1);
-  const service = f.open(undefined, () => f.repo);
-  const touch = (formId: string, revision = 0) =>
-    service.request({ action: "invalidate", formId, revision });
-
-  // The three oldest forms: one pinned to a project, one with a draft running, one idle.
-  const pinned = randomUUID();
-  const pinnedChoice = (await service.request({
-    action: "projectRepository",
-    formId: pinned,
-    projectId: randomUUID(),
-    databaseEpoch: 1,
-  })) as WorkflowRepository;
-  await touch(pinned);
-  let finishDraft: (value: WorkflowDraftReply) => void = () => {};
-  f.generate.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        finishDraft = done;
-      }),
-  );
-  const drafting = randomUUID();
-  const runningDraft = service.request({
-    action: "draft",
-    formId: drafting,
-    revision: 0,
-    requestId: randomUUID(),
-    fields: { name: "", tasks: [] },
-    messages: [{ role: "user", text: "Fix it" }],
-  });
-  await waitFor(() => expect(f.generate).toHaveBeenCalled());
-  const idle = randomUUID();
-  const idleChoice = (await service.request({
-    action: "pickRepository",
-    formId: idle,
-  })) as WorkflowRepository;
-  const idleDraft = { ...f.draft, repositoryToken: idleChoice.token };
-  const idleReview = (await service.request({
-    action: "review",
-    formId: idle,
-    revision: 0,
-    draft: idleDraft,
-  })) as WorkflowReview;
-
-  // Thirty more forms that are never disposed make 33: past the old cap, each is accepted.
-  const later = Array.from({ length: 30 }, () => randomUUID());
-  for (const formId of later) await expect(touch(formId)).resolves.toBeNull();
-
-  // The idle form made room, and every request naming it is refused without applying anything.
-  for (const request of [
-    { action: "start", formId: idle, revision: 0, approvalId: idleReview.approvalId },
-    { action: "review", formId: idle, revision: 0, draft: idleDraft },
-    { action: "invalidate", formId: idle, revision: 1 },
-    { action: "pickRepository", formId: idle },
-    {
-      action: "draft",
-      formId: idle,
-      revision: 1,
-      requestId: randomUUID(),
-      fields: { name: "", tasks: [] },
-      messages: [{ role: "user", text: "Fix it" }],
-    },
-  ])
-    await expect(service.request(request)).rejects.toThrow("Workflow form changed");
-  expect(f.startAgent).not.toHaveBeenCalled();
-  expect(f.generate).toHaveBeenCalledTimes(1);
-
-  // The pinned form kept its pin and its repository choice.
-  await expect(service.request({ action: "pickRepository", formId: pinned })).rejects.toThrow(
-    "spec's project",
-  );
-  await expect(
-    service.request({
-      action: "review",
-      formId: pinned,
-      revision: 0,
-      draft: { ...f.draft, repositoryToken: pinnedChoice.token },
-    }),
-  ).resolves.toMatchObject({ repository: f.repo });
-  // The running draft was not aborted and still lands on its form.
-  finishDraft({ message: "Late result" });
-  await expect(runningDraft).resolves.toMatchObject({ message: "Late result" });
-  // Disposing the evicted form lets its page open it again.
-  await service.request({ action: "disposeForm", formId: idle });
-  await expect(touch(idle)).resolves.toBeNull();
-});
-
-it("keeps a recently used form and evicts the one left longest", async () => {
-  const f = await fixture();
-  const touch = (formId: string) =>
-    f.service.request({ action: "invalidate", formId, revision: 0 });
-  // The fixture's own form is the first of 32.
-  const forms = [f.formId, ...Array.from({ length: 31 }, () => randomUUID())];
-  await f.approve();
-  for (const formId of forms.slice(1)) await touch(formId);
-  await touch(f.formId);
-  await touch(randomUUID());
-  await expect(touch(forms[1] ?? "")).rejects.toThrow("Workflow form changed");
-  await expect(f.approve()).resolves.toMatchObject({ repository: f.repo });
-  for (const formId of forms.slice(3)) await expect(touch(formId)).resolves.toBeNull();
-});
-
-it("refuses a new form only when every open form is pinned or drafting", async () => {
-  const f = await fixture();
-  await f.service.close();
-  services.splice(services.indexOf(f.service), 1);
-  const service = f.open(undefined, () => f.repo);
-  const pending: Promise<unknown>[] = [];
-  const finish: ((value: WorkflowDraftReply) => void)[] = [];
-  f.generate.mockImplementation(
-    () =>
-      new Promise((done) => {
-        finish.push(done);
-      }),
-  );
-  for (let index = 0; index < 32; index++) {
-    const formId = randomUUID();
-    if (index % 2 === 0) {
-      await service.request({
-        action: "projectRepository",
-        formId,
-        projectId: randomUUID(),
-        databaseEpoch: 1,
-      });
-      await service.request({ action: "invalidate", formId, revision: 0 });
-      continue;
-    }
-    pending.push(
-      service.request({
-        action: "draft",
-        formId,
-        revision: 0,
-        requestId: randomUUID(),
-        fields: { name: "", tasks: [] },
-        messages: [{ role: "user", text: "Fix it" }],
-      }),
-    );
-  }
-  await waitFor(() => expect(finish).toHaveLength(16));
-  const extra = randomUUID();
-  await expect(
-    service.request({ action: "invalidate", formId: extra, revision: 0 }),
-  ).rejects.toThrow("Too many open workflow forms");
-  // Once a draft ends, its form is idle and makes room.
-  finish[0]?.({ message: "Done" });
-  await pending[0];
-  await expect(
-    service.request({ action: "invalidate", formId: extra, revision: 0 }),
-  ).resolves.toBeNull();
-  for (const done of finish.slice(1)) done({ message: "Done" });
-  await Promise.all(pending);
 });
 
 it("refuses a second registry writer without displacing the current owner", async () => {
@@ -888,15 +516,13 @@ it("preserves damaged registry evidence on reopen without launching agents", asy
 
 it("refuses an outside registry replacement before worktree preparation or dispatch", async () => {
   const f = await fixture();
-  const approval = await f.approve();
+  const draft = await f.save();
   const path = join(f.service.root, "registry.json");
   await writeFile(path, "outside replacement", { mode: 0o600 });
   await expect(
-    f.service.request({
-      action: "start",
-      formId: f.formId,
-      revision: 0,
-      approvalId: approval.approvalId,
+    f.service.startDraft(f.repo, draft.id, draft.revision, {
+      ...fixtureChat,
+      projectId: fixtureProject,
     }),
   ).rejects.toThrow("already exists");
   expect(f.startAgent).not.toHaveBeenCalled();
@@ -906,27 +532,21 @@ it("refuses an outside registry replacement before worktree preparation or dispa
   expect(await readFile(path, "utf8")).toBe("outside replacement");
 });
 
-it("auto-resumes unfinished manual workflows on reconcileOnStartup without creating workflows/ on fresh installs (#367)", async () => {
+it("auto-resumes unfinished workflows on reconcileOnStartup without creating workflows/ on fresh installs (#367)", async () => {
   const freshRoot = await realpath(await mkdtemp(join(tmpdir(), "c60-workflow-fresh-")));
   roots.push(freshRoot);
   const freshEnv = { XDG_STATE_HOME: join(freshRoot, "state") };
-  const freshService = new DesktopWorkflows(
-    freshEnv,
-    defaultDeps(),
-    async () => null,
-    async () => ({ message: "ok" }),
-    {
-      list: () => ({ providers: [], defaultProvider: null }),
-      resolve: () => ({ name: "x", command: ["x"], cwd: freshRoot }),
-    },
-  );
+  const freshService = new DesktopWorkflows(freshEnv, defaultDeps(), {
+    list: () => ({ providers: [], defaultProvider: null }),
+    resolve: () => ({ name: "x", command: ["x"], cwd: freshRoot }),
+  });
   services.push(freshService);
   await freshService.reconcileOnStartup();
   await expect(readdir(join(freshRoot, "state/code60/workflows"))).rejects.toMatchObject({
     code: "ENOENT",
   });
 
-  // Now persist an active manual workflow, restart DesktopWorkflows, and verify startup auto-resume.
+  // Now persist an active workflow, restart DesktopWorkflows, and verify startup auto-resume.
   const f = await fixture();
   const started = await f.start();
   await waitFor(() => expect(f.workerPrompts()).toBe(1));
@@ -980,26 +600,8 @@ it("refuses a start on a disk that is nearly full, before any record or worktree
   const f = await fixture();
   await f.service.close();
   let free: bigint | undefined = WORKFLOW_FREE_BYTES - 1n;
-  const service = f.open(undefined, undefined, undefined, async () => free);
-  const formId = randomUUID();
-  const ask = async () => {
-    const choice = (await service.request({
-      action: "pickRepository",
-      formId,
-    })) as WorkflowRepository;
-    const review = (await service.request({
-      action: "review",
-      formId,
-      revision: 0,
-      draft: { ...f.draft, repositoryToken: choice.token },
-    })) as WorkflowReview;
-    return service.request({
-      action: "start",
-      formId,
-      revision: 0,
-      approvalId: review.approvalId,
-    }) as Promise<WorkflowRecord>;
-  };
+  const service = f.open(async () => free);
+  const ask = () => f.start(undefined, service);
   await expect(ask()).rejects.toThrow(
     "Less than 2 GB of disk space is free where this workflow would work.",
   );
@@ -1010,220 +612,6 @@ it("refuses a start on a disk that is nearly full, before any record or worktree
   expect((await ask()).state).toBe("submitted");
 });
 
-const templateFields: WorkflowTemplateFields = {
-  name: "Fix {{ticket}}",
-  description: "",
-  parameters: [{ key: "ticket", label: "Ticket", type: "text", required: true }],
-  tasks: [
-    { name: "Repair {{ticket}}", instructions: "Fix the code", verify: "Exercise", checks: [] },
-  ],
-};
-const filledTask = {
-  name: "Repair A-1",
-  instructions: "Fix the code",
-  verify: "Exercise",
-  checks: [],
-};
-
-it("saves templates, verifies their provenance at review and remembers the repository", async () => {
-  const f = await fixture();
-  const saved = (await f.service.request({
-    action: "saveTemplate",
-    revision: 0,
-    template: templateFields,
-  })) as WorkflowTemplate;
-  expect(saved.revision).toBe(1);
-  expect(await f.service.request({ action: "templates" })).toEqual({ templates: [saved] });
-  expect(
-    await f.service.request({
-      action: "templateRepository",
-      formId: f.formId,
-      templateId: saved.id,
-    }),
-  ).toBeNull();
-
-  const use = {
-    templateId: saved.id,
-    templateName: "anything",
-    templateRevision: 1,
-    values: { ticket: "A-1" },
-    modified: false,
-  };
-  const edited = await f.approve(0, { tasks: [task], template: use });
-  expect(edited.draft.template).toEqual({ ...use, templateName: "Fix {{ticket}}", modified: true });
-  const record = await f.start({ tasks: [filledTask], template: use });
-  expect(record.definition.template).toEqual({ ...use, templateName: "Fix {{ticket}}" });
-
-  const { templates } = (await f.service.request({ action: "templates" })) as {
-    templates: WorkflowTemplate[];
-  };
-  expect(templates[0]?.lastRepositoryLabel).toBe(f.repo);
-  const nextForm = randomUUID();
-  const offered = (await f.service.request({
-    action: "templateRepository",
-    formId: nextForm,
-    templateId: saved.id,
-  })) as WorkflowRepository;
-  expect(offered).toMatchObject({ label: f.repo, busy: true });
-  // The remembered choice is a real, form-bound repository choice.
-  const review = (await f.service.request({
-    action: "review",
-    formId: nextForm,
-    revision: 0,
-    draft: { ...f.draft, repositoryToken: offered.token },
-  })) as WorkflowReview;
-  expect(review.repository).toBe(f.repo);
-  await f.service.request({ action: "cancel", id: record.id });
-});
-
-it("stops offering a remembered repository once it is replaced", async () => {
-  const f = await fixture();
-  const saved = (await f.service.request({
-    action: "saveTemplate",
-    revision: 0,
-    template: templateFields,
-  })) as WorkflowTemplate;
-  const record = await f.start({
-    tasks: [filledTask],
-    template: {
-      templateId: saved.id,
-      templateName: saved.name,
-      templateRevision: 1,
-      values: { ticket: "A-1" },
-      modified: false,
-    },
-  });
-  await f.service.request({ action: "cancel", id: record.id });
-  await rename(f.repo, `${f.repo}-moved`);
-  await mkdir(f.repo);
-  git(f.repo, "init", "-q");
-  expect(
-    await f.service.request({
-      action: "templateRepository",
-      formId: randomUUID(),
-      templateId: saved.id,
-    }),
-  ).toBeNull();
-});
-
-it("fixes a spec's project as the workflow repository and refuses the chooser for that form (#613)", async () => {
-  const f = await fixture();
-  await f.service.close();
-  services.splice(services.indexOf(f.service), 1);
-  const named: unknown[] = [];
-  const service = f.open(undefined, (project) => {
-    named.push(project);
-    return f.repo;
-  });
-  const projectId = randomUUID();
-  const formId = randomUUID();
-  const offered = (await service.request({
-    action: "projectRepository",
-    formId,
-    projectId,
-    databaseEpoch: 3,
-  })) as WorkflowRepository;
-  expect(named).toEqual([{ projectId, databaseEpoch: 3 }]);
-  expect(offered.label).toBe(f.repo);
-
-  const picks = f.pick.mock.calls.length;
-  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
-    "spec's project",
-  );
-  expect(f.pick.mock.calls.length).toBe(picks);
-  const review = (await service.request({
-    action: "review",
-    formId,
-    revision: 0,
-    draft: { ...f.draft, repositoryToken: offered.token },
-  })) as WorkflowReview;
-  expect(review.repository).toBe(f.repo);
-
-  // Other forms still choose their repository.
-  expect(await service.request({ action: "pickRepository", formId: randomUUID() })).toMatchObject({
-    label: f.repo,
-  });
-});
-
-it("refuses a project repository that is unnamed, named twice or not a repository root", async () => {
-  const f = await fixture();
-  await expect(
-    f.service.request({
-      action: "projectRepository",
-      formId: randomUUID(),
-      projectId: randomUUID(),
-      databaseEpoch: 1,
-    }),
-  ).rejects.toThrow("Projects are unavailable");
-  await f.service.close();
-  services.splice(services.indexOf(f.service), 1);
-  const nested = join(f.repo, "nested");
-  await mkdir(nested);
-  const service = f.open(undefined, () => nested);
-  const formId = randomUUID();
-  await expect(
-    service.request({
-      action: "projectRepository",
-      formId,
-      projectId: randomUUID(),
-      databaseEpoch: 1,
-    }),
-  ).rejects.toThrow("not the root of a Git repository");
-  // A failed offer still keeps the chooser closed for that form.
-  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
-    "spec's project",
-  );
-});
-
-it("deletes a template only after confirmation of its current revision", async () => {
-  const f = await fixture();
-  const saved = (await f.service.request({
-    action: "saveTemplate",
-    revision: 0,
-    template: templateFields,
-  })) as WorkflowTemplate;
-  const remove = { action: "deleteTemplate", id: saved.id, revision: 1 };
-  await expect(f.service.request(remove)).rejects.toThrow("Confirmation is unavailable");
-  await f.service.close();
-  const answers = [false, true];
-  const confirm = vi.fn(async (_name: string) => answers.shift() ?? false);
-  const service = f.open(confirm);
-  await expect(service.request({ ...remove, revision: 5 })).rejects.toThrow("template changed");
-  expect(confirm).not.toHaveBeenCalled();
-  expect(await service.request(remove)).toBe(false);
-  expect(confirm).toHaveBeenLastCalledWith("Fix {{ticket}}");
-  expect(await service.request(remove)).toBe(true);
-  expect(await service.request({ action: "templates" })).toEqual({ templates: [] });
-});
-
-it("rejects template requests with unknown fields or oversized parameters", async () => {
-  const f = await fixture();
-  await expect(
-    f.service.request({
-      action: "saveTemplate",
-      revision: 0,
-      template: templateFields,
-      path: "/x",
-    }),
-  ).rejects.toThrow();
-  await expect(
-    f.service.request({
-      action: "saveTemplate",
-      revision: 0,
-      template: {
-        ...templateFields,
-        parameters: Array.from({ length: 21 }, (_, index) => ({
-          key: `p${index}`,
-          label: "P",
-          type: "text",
-          required: false,
-        })),
-      },
-    }),
-  ).rejects.toThrow();
-});
-
-/** A second repository with one commit, so a second workflow can start beside the fixture's. */
 async function secondRepository(root: string) {
   const repo = join(root, "second");
   await mkdir(repo);
@@ -1275,6 +663,17 @@ it("saves every other workflow when one record is invalid, restores it and repor
   const f = await fixture();
   const first = await f.start();
   await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  // The run has told the record all it will until its worker is released (its tool call is the
+  // last event), and a read has saved that, so no later save of this record clears the problem.
+  const live = () => liveRecords(f.service).find((entry) => entry.id === first.id);
+  await vi.waitFor(async () => {
+    const { events } = (await f.service.request({ action: "events", id: first.id, after: 0 })) as {
+      events: { kind: string }[];
+    };
+    expect(events.at(-1)?.kind).toBe("tool");
+    await f.service.request({ action: "read", id: first.id });
+    expect(live()?.snapshot?.eventCursor).toBe(events.length);
+  });
   const reports: [string, WorkflowRecordProblem | null][] = [];
   f.service.subscribeRecordProblems((workflowId, problem) => reports.push([workflowId, problem]));
   const held = liveRecords(f.service).find((entry) => entry.id === first.id);
@@ -1315,7 +714,9 @@ it("saves every other workflow when one record is invalid, restores it and repor
   expect(reports).toHaveLength(1);
   invalidOnSnapshot.mockRestore();
 
-  // The next good save of the record clears the report.
+  // The next good save of the record clears the report. The run has nothing more to tell it, so a
+  // valid change of its own gives it a new version to save.
+  held.name = `${savedName} again`;
   const read = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
   expect(read.error).toBeUndefined();
   // The read that saves the record still says what happened; the next one no longer does.
@@ -1524,7 +925,7 @@ const definition = {
   autoApprove: true,
 };
 
-it("keeps chat drafts per project, refuses stale revisions and lists them on the page", async () => {
+it("keeps chat drafts per project, refuses stale revisions and lists them for the project", async () => {
   const f = await fixture();
   const branch = git(f.repo, "branch", "--show-current");
   const created = await f.service.saveDraft(f.repo, { definition }, chat);
@@ -1550,9 +951,10 @@ it("keeps chat drafts per project, refuses stale revisions and lists them on the
     f.service.saveDraft(f.repo, { definition: { ...definition, provider: "missing" } }, chat),
   ).rejects.toThrow("not verified");
 
-  const list = (await f.service.request({ action: "list" })) as WorkflowList;
-  expect(list.drafts?.map((draft) => draft.definition.name)).toEqual(["Renamed"]);
   const { identity } = await f.service.projectIdentity(f.repo);
+  expect(
+    (await f.service.projectWorkflows(identity)).drafts.map((draft) => draft.definition.name),
+  ).toEqual(["Renamed"]);
   expect((await f.service.projectDraft(identity, created.id)).revision).toBe(2);
   await expect(f.service.projectDraft("elsewhere", created.id)).rejects.toThrow(
     "This Workflow belongs to another project.",
@@ -1651,7 +1053,7 @@ it("controls a project Workflow from a chat only as its state allows", async () 
       { action: "answer", questionId, answer: "opt-allow" },
       chat,
     ),
-  ).rejects.toThrow("Permission requests are answered by the person on the Workflows page.");
+  ).rejects.toThrow("Permission requests are answered by the person, never by a tool.");
 
   const stopped = await f.service.control(identity, record.id, { action: "stop" }, chat);
   expect(stopped.snapshot?.status).toBe("cancelled");
@@ -1663,48 +1065,4 @@ it("controls a project Workflow from a chat only as its state allows", async () 
     .filter((event) => ["message", "pause_requested", "resumed", "cancelled"].includes(event.kind))
     .map((event) => event.detail.actor);
   expect(actors).toEqual([chat, chat, chat, chat, chat]);
-});
-
-it("opens and deletes a chat draft from the Workflows page", async () => {
-  const f = await fixture();
-  const confirm = vi.fn(async () => true);
-  await f.service.close();
-  const service = f.open(undefined, undefined, confirm);
-  const draft = await service.saveDraft(f.repo, { definition }, chat);
-  const formId = randomUUID();
-  const offered = (await service.request({
-    action: "draftRepository",
-    formId,
-    draftId: draft.id,
-  })) as WorkflowRepository;
-  expect(offered.label).toContain("repo");
-  const review = (await service.request({
-    action: "review",
-    formId,
-    revision: 0,
-    draft: { ...draft.definition, repositoryToken: offered.token },
-  })) as WorkflowReview;
-  const record = (await service.request({
-    action: "start",
-    formId,
-    revision: 0,
-    approvalId: review.approvalId,
-    draftId: draft.id,
-  })) as WorkflowRecord;
-  expect(record.name).toBe("Chat workflow");
-  const { identity } = await service.projectIdentity(f.repo);
-  expect((await service.projectWorkflows(identity)).drafts).toEqual([]);
-  await service.request({ action: "cancel", id: record.id });
-
-  const other = await service.saveDraft(f.repo, { definition }, chat);
-  await expect(
-    service.request({ action: "deleteDraft", draftId: other.id, revision: 2 }),
-  ).rejects.toThrow("Draft changed; current revision is 1.");
-  expect(await service.request({ action: "deleteDraft", draftId: other.id, revision: 1 })).toBe(
-    true,
-  );
-  expect(confirm).toHaveBeenCalledWith("Chat workflow");
-  await expect(
-    service.request({ action: "draftRepository", formId, draftId: other.id }),
-  ).rejects.toThrow("This draft was started or deleted");
 });

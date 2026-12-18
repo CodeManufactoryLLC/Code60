@@ -102,7 +102,7 @@ export function collectSchedulerIncidents(
       title: `Scheduled job: ${entry.automationName}`,
       summary: `${JOB_SUMMARIES[code]}${reason}`,
       observedAt: entry.endedAt ?? entry.claimedAt,
-      link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
+      link: { kind: "page", id: "schedules", label: "Schedules" },
     });
   }
   return { events, settled: { resolved, ...(automations ? { subjects: automations } : {}) } };

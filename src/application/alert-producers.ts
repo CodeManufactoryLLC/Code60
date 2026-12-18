@@ -424,7 +424,7 @@ export function collectSchedulerExecutionAlerts(
       severity: "error",
       title,
       ...(execution.reason && !isLowDisk ? { detail: execution.reason } : {}),
-      target: { kind: "page", id: "automations" },
+      target: { kind: "page", id: "schedules" },
     });
   }
   return alerts;

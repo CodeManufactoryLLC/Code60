@@ -1445,8 +1445,8 @@ export class WorkflowEngine {
   // ----- Public operations -----
 
   /**
-   * Starts a workflow. `origin` is where it came from when that was not the Workflows page; the
-   * first event records it, so the activity says a chat started it (REQ-6.3).
+   * Starts a workflow. `origin` is where it came from (the Factory, a chat or a schedule); the
+   * first event records it, so the activity says what started it (REQ-6.3).
    *
    * `trustedChecks` are check commands a person saved, which only the backend may pass (the
    * Factory's saved check command). The engine runs them itself after each accepting verdict. A

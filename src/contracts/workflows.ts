@@ -6,7 +6,7 @@ import {
   workflowStageIssues,
   workflowTaskPlacementShape,
 } from "./workflow-stages.js";
-import { workflowTemplateFieldsSchema, workflowTemplateUseSchema } from "./workflow-templates.js";
+import { workflowTemplateUseSchema } from "./workflow-templates.js";
 
 z.config({ jitless: true });
 
@@ -48,23 +48,23 @@ export const workflowOriginSchema = z.discriminatedUnion("kind", [
 ]);
 export type WorkflowOrigin = z.infer<typeof workflowOriginSchema>;
 /**
- * Who asked for a change to a Workflow, when it was not the person on the Workflows page: the
- * assistant of a project chat, named by the chat's run ID (REQ-6.3).
+ * Who asked for a change to a Workflow, when it was not the person: the assistant of a project
+ * chat, named by the chat's run ID (REQ-6.3).
  */
 export const workflowActorSchema = z.strictObject({
   kind: z.literal("chat"),
   chatId: runIdSchema,
 });
 export type WorkflowActor = z.infer<typeof workflowActorSchema>;
+/** A Workflow definition: its tasks and how they run, as saved in its record. */
 export const workflowDraftSchema = workflowFieldsSchema.extend({
-  repositoryToken: id,
   provider: providerIdSchema.optional(),
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
   /**
    * When true, a reached limit (a task's retries, the running time) always asks the person.
-   * Absent, the run decides by its own judgement. Only the person sets this, in the wizard.
+   * Absent, the run decides by its own judgement. Only the person sets this.
    */
   askAtLimits: z.boolean().optional(),
   /** Minutes one agent turn may run before a fresh-session retry; 0 or absent means no limit. */
@@ -73,25 +73,14 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
   /** Who verifies and coordinates, and how many tasks run at once. */
   ...workflowRoleSettingsShape(providerIdSchema),
-  /** The template and values the tasks came from; the backend decides `modified` at review. */
+  /** The template and values the tasks came from, in records saved by older versions. */
   template: workflowTemplateUseSchema.optional(),
 });
 /**
  * A Workflow definition saved as a draft in a project: the project gives the repository, and a
  * draft is not tied to a template.
  */
-export const workflowDraftDefinitionSchema = workflowDraftSchema.omit({
-  repositoryToken: true,
-  template: true,
-});
-export const workflowDraftReplySchema = z.strictObject({
-  message: z.string().trim().min(1).max(16_000),
-  // A model that asks a question sometimes writes "draft": null for the draft it omits.
-  draft: workflowFieldsSchema
-    .nullish()
-    .transform((draft) => draft ?? undefined)
-    .optional(),
-});
+export const workflowDraftDefinitionSchema = workflowDraftSchema.omit({ template: true });
 export const workflowVerdictSchema = z.object({
   decision: z.enum(["accept", "reject"]),
   reason: z.string().max(65_536),
@@ -259,18 +248,8 @@ export const workflowDiffSchema = z.object({
   nextOffset: z.number().int().nonnegative().nullable(),
   revision: text.optional(),
 });
-const form = { formId: id, revision: z.number().int().nonnegative() };
 export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
-  z.strictObject({ action: z.literal("pickRepository"), formId: id }),
-  z.strictObject({ action: z.literal("review"), ...form, draft: workflowDraftSchema }),
-  z.strictObject({
-    action: z.literal("start"),
-    ...form,
-    approvalId: id,
-    /** The saved draft the wizard was opened from; it is deleted once the Workflow exists. */
-    draftId: id.optional(),
-  }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("events"), id, after: z.number().int().nonnegative() }),
   z.strictObject({ action: z.literal("diff"), id, offset: z.number().int().nonnegative() }),
@@ -291,94 +270,12 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("resume"), id }),
   z.strictObject({ action: z.literal("cancel"), id }),
   z.strictObject({ action: z.literal("recover"), id }),
-  z.strictObject({ action: z.literal("invalidate"), ...form }),
-  z.strictObject({ action: z.literal("disposeForm"), formId: id }),
-  z.strictObject({
-    action: z.literal("draft"),
-    ...form,
-    requestId: id,
-    repositoryToken: id.optional(),
-    fields: z.strictObject({
-      name: z.string().max(160),
-      tasks: z
-        .array(
-          z.strictObject({
-            name: z.string().max(65_536),
-            instructions: z.string().max(65_536),
-            verify: z.string().max(65_536),
-            checks: z.array(z.string().max(65_536)).max(30).optional(),
-            // Where the task sits, so the assistant sees the stages and can keep them. A draft
-            // may be unfinished, so the stage rules are checked on the reply and at review.
-            id: z.string().max(WORKFLOW_STAGE_LIMITS.id).optional(),
-            stage: z.number().int().min(1).max(WORKFLOW_STAGE_LIMITS.stages).optional(),
-            lane: z.string().max(WORKFLOW_STAGE_LIMITS.lane).optional(),
-            needs: z
-              .array(z.string().max(WORKFLOW_STAGE_LIMITS.id))
-              .max(WORKFLOW_STAGE_LIMITS.needs)
-              .optional(),
-          }),
-        )
-        .max(100),
-    }),
-    messages: z
-      .array(
-        z.strictObject({
-          role: z.enum(["user", "assistant"]),
-          text: z.string().min(1).max(16_000),
-        }),
-      )
-      .min(1)
-      .max(20),
-  }),
-  z.strictObject({ action: z.literal("cancelDraft"), formId: id, requestId: id.optional() }),
-  z.strictObject({ action: z.literal("templates") }),
-  z.strictObject({
-    action: z.literal("saveTemplate"),
-    /** Absent for a new template. */
-    id: id.optional(),
-    /** The revision being replaced; 0 for a new template. */
-    revision: z.number().int().nonnegative(),
-    template: workflowTemplateFieldsSchema,
-  }),
-  z.strictObject({
-    action: z.literal("deleteTemplate"),
-    id,
-    revision: z.number().int().nonnegative(),
-  }),
-  /** Reuse the repository a template last started in; the backend holds and rechecks it. */
-  z.strictObject({ action: z.literal("templateRepository"), formId: id, templateId: id }),
-  /**
-   * Use a project's repository and keep it for the life of the form (a spec's plan runs in the
-   * spec's project). The project is named as plugin requests name it, by its stored ID with the
-   * database epoch; the backend resolves and checks it.
-   */
-  z.strictObject({
-    action: z.literal("projectRepository"),
-    formId: id,
-    projectId: id,
-    databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  }),
-  /** Use the repository a saved draft belongs to, fixed for the life of the form. */
-  z.strictObject({ action: z.literal("draftRepository"), formId: id, draftId: id }),
-  /** The person deletes a saved draft on the Workflows page, after confirming. */
-  z.strictObject({
-    action: z.literal("deleteDraft"),
-    draftId: id,
-    revision: z.number().int().min(1),
-  }),
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;
 export type WorkflowDraft = z.infer<typeof workflowDraftSchema>;
 export type WorkflowDraftDefinition = z.infer<typeof workflowDraftDefinitionSchema>;
-export type WorkflowDraftReply = z.infer<typeof workflowDraftReplySchema>;
 export type WorkflowSnapshot = z.infer<typeof workflowSnapshotSchema>;
 export type WorkflowEvent = z.infer<typeof workflowEventsSchema>["events"][number];
-export interface WorkflowRepository {
-  token: string;
-  label: string;
-  /** True when another workflow is active or uncertain in this repository right now. */
-  busy?: boolean;
-}
 export interface WorkflowProviderOption {
   id: string;
   name: string;
@@ -396,7 +293,7 @@ export interface WorkflowRecord {
   repositoryIdentity: string;
   repositoryGitIdentity: string;
   worktreeIdentity: string;
-  definition: Omit<WorkflowDraft, "repositoryToken">;
+  definition: WorkflowDraft;
   origin?: WorkflowOrigin;
   key: string;
   createdAt: string;
@@ -408,7 +305,7 @@ export interface WorkflowRecord {
 export interface WorkflowDraftHistoryEntry {
   at: string;
   action: "create" | "save" | "start" | "delete";
-  /** The chat that made the change; absent when the person made it on the Workflows page. */
+  /** The chat that made the change; absent when the person made it. */
   chatId?: string;
 }
 /**
@@ -431,15 +328,8 @@ export interface WorkflowDraftRecord {
 }
 export interface WorkflowList {
   entries: WorkflowRecord[];
-  /** Unstarted drafts of the listed projects, newest first; absent from older backends. */
-  drafts?: WorkflowDraftRecord[];
   providers: WorkflowProviderOption[];
   defaultProvider: string | null;
-}
-export interface WorkflowReview {
-  approvalId: string;
-  repository: string;
-  draft: WorkflowDraft;
 }
 export interface WorkflowRead {
   record: WorkflowRecord;

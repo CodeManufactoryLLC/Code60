@@ -66,12 +66,10 @@ const cut = (text: string, limit: number, flag: { truncated: boolean }) => {
 const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 const workflowLink = (record: Pick<WorkflowRecord, "id" | "name">): WorkflowToolLink => ({
-  page: "workflows",
   workflowId: record.id,
   name: record.name,
 });
 const draftLink = (draft: WorkflowDraftRecord): WorkflowToolLink => ({
-  page: "workflows",
   draftId: draft.id,
   name: draft.definition.name,
 });
@@ -290,7 +288,7 @@ export class WorkflowChatTools {
           ...untrusted,
           link: draftLink(draft),
           revision: draft.revision,
-          next: `Saved draft revision ${draft.revision}, based on ${draft.baseBranch ?? "the project folder's branch"}. It is listed under Drafts on the Workflows page and does not run until it is started.`,
+          next: `Saved draft revision ${draft.revision}, based on ${draft.baseBranch ?? "the project folder's branch"}. It does not run until it is started.`,
         } satisfies WorkflowChangeResult;
       }
       case "code60_delete_workflow_draft": {
@@ -298,7 +296,7 @@ export class WorkflowChatTools {
         await this.service.deleteDraft(scope.projectDir, input.draftId, input.revision);
         return {
           ...untrusted,
-          next: "Deleted the draft. It is no longer on the Workflows page.",
+          next: "Deleted the draft.",
         } satisfies WorkflowChangeResult;
       }
       case "code60_start_workflow": {
@@ -314,7 +312,7 @@ export class WorkflowChatTools {
           link: workflowLink(record),
           status: record.snapshot?.status ?? record.state,
           actions: workflowActions(record),
-          next: `Started on its own branch ${record.branch} from ${record.baseBranch ?? "the base branch"}. Agents work from committed files: uncommitted edits in the project folder are not included. Nothing is applied to the project folder; the person reviews the result on the Workflows page.`,
+          next: `Started on its own branch ${record.branch} from ${record.baseBranch ?? "the base branch"}. Agents work from committed files: uncommitted edits in the project folder are not included. Nothing is applied to the project folder; the person reviews the result in the Workflow, which this chat links to.`,
         } satisfies WorkflowChangeResult;
       }
       case "code60_control_workflow": {

@@ -1177,15 +1177,20 @@ it("surfaces failed scheduled executions in health checks and alerts without bri
     const runResp = await operation("automation", { action: "runNow", id: automationId });
     expect(runResp.status).toBe(200);
 
+    // The failed run raises its alert; the page's history and status routes went with it.
     await vi.waitFor(async () => {
-      const historyResp = await operation("automation", { action: "history" });
-      expect(historyResp.status).toBe(200);
-      const history = await historyResp.json();
-      expect(history[0]).toMatchObject({ status: "failed", reason: "repository_missing" });
+      const alertsResp = await (await operation("alerts", { action: "list" })).json();
+      expect(
+        (alertsResp.alerts as Array<{ source: string; title: string }>).some(
+          (item) => item.source === "automation" && item.title.includes("Deleted Repo Check"),
+        ),
+      ).toBe(true);
     });
 
-    const schedStatus = await (await operation("automation", { action: "status" })).json();
-    expect(schedStatus.block).toBeNull();
+    const schedStatus = await (
+      await operation("automation", { action: "scheduler", control: "status" })
+    ).json();
+    expect(schedStatus.service.block).toBeNull();
 
     const healthResp = await (
       await operation("health-check", {
