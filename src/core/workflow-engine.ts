@@ -303,10 +303,9 @@ function stopOffer(offer: DeliveryOffer): {
 }
 
 /**
- * The choice and note an answer to a delivery question records. A text answer that is one of the
- * offered choices' id or label takes that choice; any other text answer takes the first choice,
- * if the question offers any, with the text as its note (REQ-1.6). A choice sent with only its
- * own id or label as the text has no note.
+ * The choice and note an answer to a delivery question records. A text answer with no choice
+ * takes the first choice, if the question offers any, with the text as its note (REQ-1.6). A
+ * choice sent with only its own id or label as the text has no note.
  */
 function pickOf(
   choices: readonly DeliveryChoice[],
@@ -314,12 +313,10 @@ function pickOf(
   choice: string | undefined,
 ): { choice?: string; note?: string } {
   const text = answer.trim();
-  const named = (offered: DeliveryChoice) => text === offered.id || text === offered.label;
   const picked =
-    choice === undefined
-      ? (choices.find(named) ?? choices[0])
-      : choices.find((offered) => offered.id === choice);
-  const bare = picked !== undefined && named(picked);
+    choice === undefined ? choices[0] : choices.find((offered) => offered.id === choice);
+  const bare =
+    choice !== undefined && picked !== undefined && (text === picked.id || text === picked.label);
   return {
     ...(picked ? { choice: picked.id } : {}),
     ...(text && !bare ? { note: text } : {}),
