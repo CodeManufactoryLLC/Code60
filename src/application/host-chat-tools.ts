@@ -15,6 +15,7 @@ import type {
 import {
   type IncidentTool,
   isActivityTool,
+  isChatStateTool,
   isCodebaseSearchTool,
   isFactoryTool,
   isGithubTool,
@@ -418,6 +419,11 @@ export class HostChatTools {
       const result = session.timers.call(name, args, session.taskId);
       this.ports.changed();
       return result;
+    }
+    if (isChatStateTool(name)) {
+      if (!session.workingState) throw new Error("Working state is unavailable in this chat");
+      // Undo of a request drops what was recorded since it, so each change names that request.
+      return session.workingState.record(args, session.checkpoints?.undoTarget?.id);
     }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];

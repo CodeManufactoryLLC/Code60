@@ -146,6 +146,7 @@ export {
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_FILE_CHARACTERS,
 } from "./chat-context.js";
+export * from "./chat-state.js";
 export * from "./code-mode-settings.js";
 export * from "./custom-agents.js";
 export * from "./database.js";

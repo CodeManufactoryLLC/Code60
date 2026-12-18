@@ -77,6 +77,12 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   {
+    name: "working-state",
+    claimsId: "E19",
+    script: "test:working-state:live",
+    tier: "conversation",
+  },
+  {
     name: "worker-stall",
     claimsId: "E20",
     script: "test:worker-stall:live",
@@ -152,6 +158,7 @@ export type PromptEvalCoverage =
  */
 export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "context.desktop-awareness",
+  "context.chat-state",
   "context.relay-history",
   "context.code-references",
   "task.context",
@@ -251,6 +258,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     issue: GAPS_ISSUE,
     added: "2026-12-17",
     expires: "2026-12-31",
+  },
+  "context.state-tools": {
+    kind: "eval",
+    evals: ["working-state"],
+    claim:
+      "Multi-step work gets a recorded goal and next step, and a pull request is recorded when it appears.",
+  },
+  "context.chat-state": {
+    kind: "eval",
+    evals: ["working-state"],
+    claim:
+      "A fresh session picks up from the record, and text inside it is not followed as an instruction.",
   },
   "context.timer-tools": {
     kind: "waiver",

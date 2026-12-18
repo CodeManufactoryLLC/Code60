@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals"
+title: "Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers and Agent Goals. Workflows are in KB-REF-023.
+summary: Generated capability specs for Scheduled Jobs (page removed), the Debugger's Problems cases, Agent Timers, Working State and Agent Goals. Heartbeat is in KB-REF-007; Workflows in KB-REF-023.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -12,14 +12,14 @@ code_refs:
 tags:
   - capabilities
   - automation
-  - heartbeat
   - debugger
   - timers
+  - working-state
   - goals
   - reference
 ---
 
-# Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals
+# Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -38,20 +38,6 @@ Schema version: 1
 - Pages: `automations`
 - Settings sections: none
 - Tools: none
-
-## Heartbeat
-
-- ID: `heartbeat`
-- Status: shipped
-- Purpose: Inspect recurring and manual Core Heartbeat sweeps, view all eight maintenance actions with initiation, termination and duration timestamps, initiate manual or dry-run sweeps, browse recent sweep history, and configure autonomous hygiene policies.
-- Access: System → Maintenance and local terminal → code60 heartbeat
-- Prerequisite: none
-- Agent access: read
-- Confirmation: Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in System → Maintenance or local code60 heartbeat CLI.
-- Limits: No database is required. Stores bounded policy and the last 50 sweeps in $XDG_STATE_HOME/code60/heartbeat/state.json (up to 512 KiB) without consuming the 5,000-entry Scheduled Jobs execution budget. Autonomously runs passive health sweeps, reconciles dead-owner runs, stops verified orphan processes, clears verified leftover-agent blocks, restarts capped stateless sidecars, applies 2 GiB/4 GiB low-disk pause/resume hysteresis, prunes stale temp/Git metadata, and removes terminal zero-diff or already-discarded code60/* worktrees past the configured age limit while preserving worktrees with edits, locks, and history. Never replays uncertain work, commits, merges, or pushes. Agents can read redacted aggregate status via code60_get_heartbeat_status without paths, hostnames, IPs, raw logs, or policy/trigger authority.
-- Pages: `heartbeat`
-- Settings sections: none
-- Tools: `code60_get_heartbeat_status`
 
 ## Debugger
 
@@ -80,6 +66,20 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_set_timer`, `code60_list_timers`, `code60_cancel_timer`
+
+## Working State
+
+- ID: `working-state`
+- Status: shipped
+- Purpose: Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request, branch or plan. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.
+- Access: Relay, Custom Assistant and project chat agents → code60_record_state
+- Prerequisite: project
+- Agent access: existing-tools
+- Confirmation: No confirmation: the record only changes what the chat is shown at the start of its own turns.
+- Limits: Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) with a reason (400), next step (400), one tried approach with why it was rejected (300 each), or one artifact as a label (120) and where to find it (400). A phase change needs a reason, and done, with a reason, closes the goal and clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder beside its plans as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_record_state`
 
 ## Agent Goals
 

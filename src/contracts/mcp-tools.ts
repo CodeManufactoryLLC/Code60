@@ -1,5 +1,6 @@
 import type { ActivityTool } from "./activity.js";
 import { BROWSER_TOOL } from "./browser.js";
+import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import {
   CODEBASE_SEARCH_TOOL_DEFINITIONS,
   codebaseSearchToolsForRole,
@@ -256,6 +257,7 @@ export type McpToolDefinition =
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
   | (typeof MCP_FACTORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_TIMER_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_GOAL_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
@@ -839,6 +841,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_SPEC_TOOL_DEFINITIONS,
   ...MCP_FACTORY_TOOL_DEFINITIONS,
   ...MCP_TIMER_TOOL_DEFINITIONS,
+  ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
   ...MCP_GOAL_TOOL_DEFINITIONS,
   ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,

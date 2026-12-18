@@ -489,6 +489,19 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "A page reading another key finds no credential and asks for a pairing code; a credential the backend no longer knows is removed.",
   },
   {
+    id: "chat-state",
+    label: "Chat working state (.code60/state.jsonl)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/application/chat-state-store.ts", "CHAT_STATE_FORMAT"),
+      source("src/application/chat-state-store.ts", "entry.format > CHAT_STATE_FORMAT"),
+    ],
+    mismatch:
+      "A line written by a newer Code60 leaves the record unreadable and unchanged, and the chat is told its working state is unavailable; line types a reader does not know are skipped.",
+  },
+  {
     id: "relay-queue",
     label: "Queued Relay messages (queue.json)",
     kind: "store",

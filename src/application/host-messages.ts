@@ -33,24 +33,38 @@ export function automaticSender(
     : workerUpdatesSender("worker.updates.project", template, taskId);
 }
 
-/** A chat's prompt context with its parts: the contract, the chat's rules, then project knowledge. */
+/**
+ * A chat's prompt context with its parts: the contract, the chat's rules, its working-state
+ * snapshot (`context.chat-state`, what it recorded with `code60_record_state`, as data), then
+ * project knowledge, which stays last so live observations sit next to the request.
+ */
 export function describedChatContext(
   contract: string,
   rules: string,
   awareness: string,
+  state?: string,
 ): DescribedText {
-  return {
-    text: `${contract}${rules}\n\n${awareness}`,
-    parts: [
-      measuredPart(
-        catalogPart(
-          "contract.operating",
-          { kind: "contract", author: SYSTEM, authority: "may-instruct" },
+  const head = withWorkingState(
+    {
+      text: `${contract}${rules}`,
+      parts: [
+        measuredPart(
+          catalogPart(
+            "contract.operating",
+            { kind: "contract", author: SYSTEM, authority: "may-instruct" },
+            contract,
+          ),
           contract,
         ),
-        contract,
-      ),
-      ...(rules === "" ? [] : [measuredPart(authoredPart(SYSTEM, "contract"), rules)]),
+        ...(rules === "" ? [] : [measuredPart(authoredPart(SYSTEM, "contract"), rules)]),
+      ],
+    },
+    state,
+  );
+  return {
+    text: `${head.text}\n\n${awareness}`,
+    parts: [
+      ...head.parts,
       measuredPart(
         catalogPart("context.desktop-awareness", {
           kind: "memory",
@@ -58,6 +72,28 @@ export function describedChatContext(
           authority: "data-only",
         }),
         awareness.length + 2,
+      ),
+    ],
+  };
+}
+
+/** A prompt context followed by a chat's working-state snapshot, when it has one. */
+export function withWorkingState(
+  context: DescribedText,
+  snapshot: string | undefined,
+): DescribedText {
+  if (snapshot === undefined) return context;
+  return {
+    text: `${context.text}\n\n${snapshot}`,
+    parts: [
+      ...context.parts,
+      measuredPart(
+        catalogPart("context.chat-state", {
+          kind: "memory",
+          author: SYSTEM,
+          authority: "data-only",
+        }),
+        snapshot.length + 2,
       ),
     ],
   };

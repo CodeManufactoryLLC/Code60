@@ -6,6 +6,13 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import {
+  CHAT_STATE_EMPTY,
+  CHAT_STATE_FOOTER,
+  CHAT_STATE_HEADER,
+  CHAT_STATE_LINE_TEMPLATES,
+  CHAT_STATE_UNAVAILABLE,
+} from "./chat-state-prompts.js";
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import {
@@ -77,6 +84,7 @@ import {
   renderGoalToolText,
   renderMemoryToolText,
   renderSpecToolText,
+  renderStateToolText,
   renderTimerToolText,
   renderWorkflowToolText,
 } from "./tool-text.js";
@@ -106,6 +114,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.spec-assistant",
   "contract.workflow-assistant",
   "context.desktop-awareness",
+  "context.chat-state",
   "context.turn-delimiter",
   "context.relay-history",
   "context.incident-brief",
@@ -120,6 +129,7 @@ export const READONLY_PROMPT_IDS = [
   "context.memory-tools",
   "context.spec-tools",
   "context.timer-tools",
+  "context.state-tools",
   "context.goal-tools",
   "context.workflow-tools",
   "task.context",
@@ -330,6 +340,40 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ["envelopeJson"],
   ),
   readOnlyEntry(
+    "context.chat-state",
+    "context",
+    "Working state",
+    "Quotes the working state the chat recorded with code60_record_state (goal, phase, next step, tried approaches, artifacts) at the start of every turn, or says how to start one.",
+    "Relay, Custom Assistants and project chats",
+    "Code60 renders the chat's own record as data; long lists keep their newest entries.",
+    [
+      CHAT_STATE_HEADER,
+      ...CHAT_STATE_LINE_TEMPLATES,
+      CHAT_STATE_FOOTER,
+      "",
+      "When nothing is recorded:",
+      CHAT_STATE_EMPTY,
+      "",
+      "When the saved record cannot be read:",
+      CHAT_STATE_UNAVAILABLE,
+    ].join("\n"),
+    [
+      "goal",
+      "phase",
+      "phaseAt",
+      "phaseReason",
+      "next",
+      "approach",
+      "rejectedBecause",
+      "label",
+      "ref",
+      "omitted",
+      "closedAt",
+      "closedGoal",
+      "closedReason",
+    ],
+  ),
+  readOnlyEntry(
     "context.turn-delimiter",
     "context",
     "Turn delimiter headers",
@@ -484,6 +528,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay, Custom Assistants and project chats",
     "Tool descriptions state the limits Code60 enforces on timers and what a wake-up does.",
     renderTimerToolText(),
+  ),
+  readOnlyEntry(
+    "context.state-tools",
+    "context",
+    "Working state tool description",
+    "Describes the tool that records a chat's goal, phase, next step, tried approaches and artifacts.",
+    "Relay, Custom Assistants and project chats",
+    "The tool description states the limits and rules Code60 enforces on the record: a phase change needs a reason, and done stands alone.",
+    renderStateToolText(),
   ),
   readOnlyEntry(
     "context.goal-tools",

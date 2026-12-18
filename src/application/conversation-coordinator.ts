@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ChatIntegration,
+  type ChatOpenedResult,
   MCP_CONTROL_LIMITS,
   type QueuedMessage,
   renderTimerWake,
@@ -14,6 +15,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatStateLog } from "./chat-state-store.js";
 import { ChatTimers, systemTimerClock, type TimerClock } from "./chat-timers.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
@@ -78,6 +80,11 @@ export class ChatSession {
   selectedAt = 0;
   deliveryPending = false;
   updatesDelivering = false;
+  /** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
+  opened(projectId: string): ChatOpenedResult | undefined {
+    const id = this.run?.id;
+    return id ? { type: "chat-opened", projectId, id } : undefined;
+  }
   get run(): RunView | undefined {
     return this.chat?.runs()[0] ?? this.historyRun;
   }
@@ -88,6 +95,13 @@ export class ChatSession {
   titleSource: "person" | "agent" | "fallback" | undefined = undefined;
   titleTask: { abort: AbortController; done: Promise<void> } | undefined;
   plans: PlanStore | undefined;
+  /** What the chat recorded with `code60_record_state`, once its folder is known. */
+  workingState: ChatStateLog | undefined;
+  /** Opens the working state saved in the chat's folder, beside its plans. */
+  async openWorkingState(directory: string, clock: { now(): Date }): Promise<void> {
+    const log = await ChatStateLog.open(directory, { now: () => clock.now() });
+    if (this.chatDirectory === directory) this.workingState = log;
+  }
   planScope: string | undefined;
   reviewTask: { title: string; turn: number; reviewId?: string } | undefined;
   revoked = false;

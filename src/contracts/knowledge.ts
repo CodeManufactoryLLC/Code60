@@ -559,6 +559,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation: a timer only sends the chat a message, and each turn it starts runs under the chat's usual permissions.",
   ),
   feature(
+    "working-state",
+    "Working State",
+    "Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request, branch or plan. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.",
+    "Relay, Custom Assistant and project chat agents → code60_record_state",
+    "project",
+    "existing-tools",
+    "Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) with a reason (400), next step (400), one tried approach with why it was rejected (300 each), or one artifact as a label (120) and where to find it (400). A phase change needs a reason, and done, with a reason, closes the goal and clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder beside its plans as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable.",
+    "No confirmation: the record only changes what the chat is shown at the start of its own turns.",
+  ),
+  feature(
     "agent-goals",
     "Agent Goals",
     "Relay or a Custom Assistant can own a goal that takes days or weeks, such as getting specs through a project's Factory: Code60 checks in with the conversation on the goal's schedule until it is ended, and only when something the goal watches changed.",
@@ -825,6 +835,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_set_timer: "agent-timers",
   code60_list_timers: "agent-timers",
   code60_cancel_timer: "agent-timers",
+  code60_record_state: "working-state",
   code60_set_goal: "agent-goals",
   code60_list_goals: "agent-goals",
   code60_end_goal: "agent-goals",
@@ -941,11 +952,19 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Agent Goals",
+    title: "Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals",
     summary:
-      "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers and Agent Goals. Workflows are in KB-REF-023.",
-    tags: ["capabilities", "automation", "heartbeat", "debugger", "timers", "goals", "reference"],
-    capabilities: ["automations", "heartbeat", "debugger", "agent-timers", "agent-goals"],
+      "Generated capability specs for Scheduled Jobs (page removed), the Debugger's Problems cases, Agent Timers, Working State and Agent Goals. Heartbeat is in KB-REF-007; Workflows in KB-REF-023.",
+    tags: [
+      "capabilities",
+      "automation",
+      "debugger",
+      "timers",
+      "working-state",
+      "goals",
+      "reference",
+    ],
+    capabilities: ["automations", "debugger", "agent-timers", "working-state", "agent-goals"],
   },
   {
     id: "connectors",
@@ -970,8 +989,8 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-007",
     title: "Capabilities: Runtime Lifecycle and Monitoring",
     summary:
-      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts. The Debugger is in KB-REF-004.",
-    tags: ["capabilities", "runtime", "operations", "alerts", "reference"],
+      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts and Core Heartbeat. The Debugger is in KB-REF-004.",
+    tags: ["capabilities", "runtime", "operations", "alerts", "heartbeat", "reference"],
     capabilities: [
       "browser-runtime",
       "updates",
@@ -979,6 +998,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "health-check",
       "usage",
       "alerts",
+      "heartbeat",
     ],
   },
   {

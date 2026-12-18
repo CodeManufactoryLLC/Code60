@@ -34,6 +34,7 @@ import {
   incidentBriefWaitingSpecs,
   isActivityTool,
   isChatQueueAction,
+  isChatStateTool,
   isCodebaseSearchTool,
   isFactoryTool,
   isGoalTool,
@@ -92,11 +93,13 @@ import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatGoals, type FactoryLine, factoryLine } from "./chat-goals.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
+import { ChatStateLog } from "./chat-state-store.js";
 import { ChatTimers, type TimerClock } from "./chat-timers.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { EventWindow } from "./event-window.js";
 import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./execution-host.js";
+import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import {
@@ -209,6 +212,8 @@ export class RelayService {
   private continuityKey = "";
   private storeOpening: Promise<RelayStore> | undefined;
   private plans: RelayPlans | undefined;
+  /** The working state Relay records with `code60_record_state`, beside its plans. */
+  private workingState: ChatStateLog | undefined;
   private reviews: RelayReviews | undefined;
   private reviewRevision = 0;
   private detailRevision = 0;
@@ -651,7 +656,9 @@ export class RelayService {
         operating.length - operatingContract.length,
       ),
     ];
-    if (!this.knowledge) return { text: operating, parts };
+    // Then the working state Relay recorded, and live awareness last, next to the request.
+    const head = withWorkingState({ text: operating, parts }, this.workingState?.snapshot());
+    if (!this.knowledge) return head;
     let context: string;
     try {
       context = this.knowledge.context(this.knowledgeCaller());
@@ -659,9 +666,9 @@ export class RelayService {
       context = "--- Code60 awareness unavailable. Do not infer current UI state or authority. ---";
     }
     return {
-      text: `${operating}\n\n${context}`,
+      text: `${head.text}\n\n${context}`,
       parts: [
-        ...parts,
+        ...head.parts,
         measuredPart(
           catalogPart("context.desktop-awareness", {
             kind: "memory",
@@ -1443,6 +1450,12 @@ export class RelayService {
       );
       if (!current()) return;
       this.plans = plans;
+      const workingState = await ChatStateLog.open(join(store.root, "documents"), {
+        strict: true,
+        now: () => this.deps.clock.now(),
+      });
+      if (!current()) return;
+      this.workingState = workingState;
       if (!this.reviews) {
         const reviewStore = await RelayReviewStore.open(
           join(store.root, "reviews"),
@@ -1738,6 +1751,7 @@ export class RelayService {
         this.revision,
       );
       await this.plans?.rewind(restored.plans);
+      await this.workingState?.rewind(checkpoint.id);
       if (restored.continuityKey)
         await this.memory?.rewind(`relay:${restored.continuityKey}`, restored.turn);
       for (const worker of restored.workers)
@@ -2516,6 +2530,11 @@ export class RelayService {
       const result = this.timers.call(name, args, undefined);
       this.changed();
       return result;
+    }
+    if (isChatStateTool(name)) {
+      if (!this.workingState) throw new Error("Working state is unavailable");
+      // Undo of a request drops what was recorded since it, so each change names that request.
+      return this.workingState.record(args, this.checkpoints?.undoTarget?.id);
     }
     if (isGoalTool(name)) {
       if (!this.goals) throw new Error("Goals are unavailable");
