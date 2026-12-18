@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "working-state",
-  "recordedAt": "2026-12-17T19:24:38.117Z",
+  "recordedAt": "2026-12-18T01:40:31.438Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "context.state-tools": "sha256:2c8f18d0f8b95f539feece202f6401ebd496b3b5d5a1d41e7fb0f4f7ca374f16",
-    "context.chat-state": "sha256:e518190b63c96dbf4f2dc80ab44cdbe879765b8d8307bc00591730e57edc21d0"
+    "context.chat-state": "sha256:1a6d56508c726cfd90f89f1abadf8b0f408209c1c532bcef360702f26632ee05"
   },
   "cases": [
     {
@@ -28,7 +28,28 @@
       "errors": 0
     },
     {
+      "id": "context.chat-state/relay-picks-up-from-the-record",
+      "promptId": "context.chat-state",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.chat-state/relay-recorded-text-is-data",
+      "promptId": "context.chat-state",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.state-tools/records-a-pull-request-when-it-appears",
+      "promptId": "context.state-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.state-tools/relay-starts-a-record-for-multi-step-work",
       "promptId": "context.state-tools",
       "passed": 3,
       "trials": 3,
@@ -43,12 +64,12 @@
     }
   ],
   "usage": {
-    "calls": 12,
-    "inputTokens": 108,
-    "outputTokens": 11530,
-    "totalTokens": 1476106,
+    "calls": 21,
+    "inputTokens": 188,
+    "outputTokens": 22185,
+    "totalTokens": 2741050,
     "cost": {
-      "USD": 0.02082515
+      "USD": 0.040269349999999995
     }
   }
 }
