@@ -51,6 +51,8 @@
     "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
     "test:relay-factory:live": "npm run build && node scripts/evaluate-relay-factory.mjs",
     "measure:code-mode:live": "npm run build && node scripts/measure-code-mode.mjs",
+    "benchmark:factory:live": "npm run build && node scripts/benchmark-factory.mjs",
+    "benchmark:factory:report": "node scripts/benchmark-factory.mjs --report",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",
