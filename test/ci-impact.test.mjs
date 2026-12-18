@@ -79,6 +79,26 @@ it("leaves Linux only for the platform suite, and only when a change can affect 
     expect(selectedJobs(classify([path]))).not.toContain("platform");
 });
 
+it("burns in changed tests on the pull request, not again in the merge queue", () => {
+  for (const eventName of ["pull_request", "push", "schedule", "workflow_dispatch", undefined])
+    expect(selectedJobs(full, eventName)).toContain("burn-in");
+  expect(selectedJobs(full, "merge_group")).toEqual(["check", "browser", "payload", "docker"]);
+  expect(selectedJobs(classify(["README.md"]), "merge_group")).toEqual(["check"]);
+  // The gate holds the queue to the same selection: a skipped burn-in passes, a run one does not.
+  const needs = Object.fromEntries(
+    [...selectedJobs(everything), "tla"].map((key) => [
+      key,
+      { result: ["burn-in", "platform", "tla"].includes(key) ? "skipped" : "success" },
+    ]),
+  );
+  needs.impact = { result: "success" };
+  expect(() => checkGate(full, needs, "merge_group")).not.toThrow();
+  expect(() => checkGate(full, needs, "pull_request")).toThrow(/burn-in expected success/);
+  expect(() =>
+    checkGate(full, { ...needs, "burn-in": { result: "success" } }, "merge_group"),
+  ).toThrow(/burn-in expected skipped/);
+});
+
 it("unions different owners and defaults missing or empty changes to full", () => {
   expect(classify(["README.md", "src/renderer/A.tsx", "test/core-reconnect.test.ts"])).toEqual([
     "check",

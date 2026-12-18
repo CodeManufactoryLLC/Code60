@@ -78,11 +78,14 @@ export function classify(paths) {
   return order.filter((suite) => selected.has(suite));
 }
 
-export function selectedJobs(plan) {
+export function selectedJobs(plan, eventName) {
   return jobs.filter((job) => {
     if (job === "check") return plan.includes("instructions") || plan.includes("check");
-    // Burn-in of changed unit tests; a fast no-op when no test file changed.
-    if (job === "burn-in") return plan.includes("check");
+    // Burn-in of changed unit tests; a fast no-op when no test file changed. A queue entry burned
+    // in the same test files on its pull request, whose CI passed it before the queue took it, so
+    // the queue skips it: there it was often the slowest job, and a flake there ejects the entry
+    // and rebuilds every entry behind it. The queue still runs every test once in the check job.
+    if (job === "burn-in") return plan.includes("check") && eventName !== "merge_group";
     // The image is built from the payload, so the two jobs are selected together.
     if (job === "payload") return plan.includes("docker");
     return plan.includes(job);
@@ -123,9 +126,9 @@ export function changedPaths(event, cwd) {
   }
 }
 
-export function checkGate(plan, needs) {
+export function checkGate(plan, needs, eventName) {
   if (needs.impact?.result !== "success") throw Error("Impact classification did not succeed");
-  const required = selectedJobs(plan);
+  const required = selectedJobs(plan, eventName);
   for (const job of jobs) {
     const expected = required.includes(job) ? "success" : "skipped";
     if (needs[job]?.result !== expected)
@@ -158,15 +161,16 @@ function summary(paths, plan) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const paths = changedPaths(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")));
   const plan = classify(paths);
+  const eventName = process.env.GITHUB_EVENT_NAME;
   if (process.argv[2] === "gate") {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(paths, plan));
     const needs = JSON.parse(process.env.CI_NEEDS);
     if (JSON.stringify(plan) !== needs.impact.outputs.plan) throw Error("CI plan mismatch");
-    checkGate(plan, needs);
+    checkGate(plan, needs, eventName);
   } else {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `plan=${JSON.stringify(plan)}\njobs=${JSON.stringify(selectedJobs(plan))}\n`,
+      `plan=${JSON.stringify(plan)}\njobs=${JSON.stringify(selectedJobs(plan, eventName))}\n`,
     );
   }
 }
