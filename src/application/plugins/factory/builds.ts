@@ -9,9 +9,10 @@ import type {
 } from "../../../bridge/index.js";
 
 /**
- * Where a Factory build stands. `waiting` means the workflow is stopped at a question for a
- * person, who answers it on the Workflows page; the Factory keeps the build and gives no answer
- * itself (SEC-2.3.3). `missing` means no record of the workflow was found.
+ * Where a Factory build stands. `waiting` means the workflow is stopped at a question, which the
+ * person answers on the spec's Building stage or Relay answers; the Factory keeps the build and
+ * gives no answer itself (SEC-2.3.3, SEC-2.3.9). `missing` means no record of the workflow was
+ * found.
  */
 export type FactoryBuildState =
   | "running"

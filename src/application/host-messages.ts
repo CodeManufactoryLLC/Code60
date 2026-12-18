@@ -26,9 +26,16 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
 
 /**
  * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
- * spec chat's build decision, Factory note or message from Relay.
+ * Work Owner's build decision, Factory note or message from Relay, or a question a workflow the
+ * chat owns waits on.
  */
-export type AutomaticKind = "updates" | "schedules" | "decision" | "factory-note" | "relay-message";
+export type AutomaticKind =
+  | "updates"
+  | "schedules"
+  | "decision"
+  | "factory-note"
+  | "relay-message"
+  | "build-question";
 
 /** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
@@ -36,7 +43,12 @@ export function automaticSender(
   template: string | undefined,
   taskId: string | undefined,
 ): PromptSender {
-  if (kind === "decision" || kind === "factory-note" || kind === "relay-message")
+  if (
+    kind === "decision" ||
+    kind === "factory-note" ||
+    kind === "relay-message" ||
+    kind === "build-question"
+  )
     return specChatSender(kind);
   return kind === "schedules"
     ? scheduleRunSender()

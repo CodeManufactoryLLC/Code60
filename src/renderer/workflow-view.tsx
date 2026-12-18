@@ -21,9 +21,9 @@ import { WorkflowPlayer } from "./workflow-player.js";
 import { workflowRoleSummary } from "./workflow-roles.js";
 
 /**
- * The full view of one workflow: its tasks, activity, questions, and its controls such as pause,
- * resume and stop. It reads the workflow while shown, and again on each poll unless polling is
- * paused.
+ * The full view of one workflow: its tasks, activity, what it waits on, and its controls such as
+ * pause, resume and stop. It reads the workflow while shown, and again on each poll unless
+ * polling is paused.
  */
 export function WorkflowView({
   api,

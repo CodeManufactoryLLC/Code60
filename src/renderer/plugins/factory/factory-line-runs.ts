@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WorkflowRecord, WorkflowRequest, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
 import type { TrajectoryStage } from "../spec-trajectory.js";
-import { type LineGroup, lineWaitsForInput } from "./factory-line.js";
+import type { LineGroup } from "./factory-line.js";
 
 /** How the line reads the workflows building its specs. */
 export interface LineRuns {
@@ -43,7 +43,7 @@ export function runsBySpec(
 
 /**
  * The line's groups with each building or running spec's workflow attached to its row. Within a
- * stage, the specs whose workflow waits for a person come first, so a stack never hides one.
+ * stage, the specs that need attention come first, so a stack never hides one.
  */
 export function withRuns(
   groups: readonly LineGroup[],
@@ -55,12 +55,10 @@ export function withRuns(
       const run = runs.get(row.specId);
       return run ? { ...row, run } : row;
     });
-    // A spec that needs attention or waits for a person comes first.
-    const first = (row: (typeof rows)[number]) => !!row.stalled || lineWaitsForInput(row);
-    const waiting = rows.filter(first);
+    const stalled = rows.filter((row) => row.stalled);
     return {
       ...group,
-      rows: waiting.length ? [...waiting, ...rows.filter((row) => !first(row))] : rows,
+      rows: stalled.length ? [...stalled, ...rows.filter((row) => !row.stalled)] : rows,
     };
   });
 }

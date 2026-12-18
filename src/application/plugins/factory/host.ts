@@ -151,19 +151,29 @@ type Sent = NonNullable<FactoryItem["sent"]>[number];
 
 /** Why a build that ended puts its task in Needs attention. */
 const STOPPED: Partial<Record<FactoryBuildState, string>> = {
-  failed: "The build failed. Open Workflows to see why.",
+  failed: "The build failed. Open the spec to see why.",
   cancelled: "The build was cancelled.",
   missing: "The record of the build's workflow is missing.",
 };
 
 /**
  * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
- * the workflow is kept; it goes on when a person answers on the Workflows page (SEC-2.3.3).
+ * the workflow is kept; the question goes to the spec's Work Owner, which answers it or
+ * asks the person, and Relay may answer it too (SEC-2.3.3, SEC-2.3.9).
  */
 const WAITING = {
-  build: "The build is waiting for your answer. Open Workflows to answer it.",
-  repair: "The repair is waiting for your answer. Open Workflows to answer it.",
+  build: "The build is waiting on a question. Its Work Owner has it.",
+  repair: "The repair is waiting on a question. Its Work Owner has it.",
 } as const;
+/** The waiting notes as earlier versions saved them, still read as waiting until rewritten. */
+const SAVED_WAITING = new Set<string>([
+  WAITING.build,
+  WAITING.repair,
+  "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.",
+  "The repair is waiting on a question. Open the spec to answer it, or let Relay answer it.",
+  "The build is waiting for your answer. Open Workflows to answer it.",
+  "The repair is waiting for your answer. Open Workflows to answer it.",
+]);
 
 /** Why a build cannot run with `provider` now; undefined when it can. */
 const providerProblem = (
@@ -197,7 +207,7 @@ const STOP_CHOICES = {
 const MERGE_SETTLE_MS = 120_000;
 
 const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
-  failed: "The repair failed. Open Workflows to see why.",
+  failed: "The repair failed. Open the spec to see why.",
   cancelled: "The repair was cancelled.",
   missing: "The record of the repair's workflow is missing.",
 };
@@ -354,7 +364,7 @@ export class HostFactory {
         if (!projectId || !enabled.has(project)) return [];
         if (this.opened && !this.loaded.includes(project)) return [];
         const item = factory.itemOfTask(project, task.id);
-        const waits = item?.asked || item?.note === WAITING.build || item?.note === WAITING.repair;
+        const waits = item?.asked || (item?.note !== undefined && SAVED_WAITING.has(item.note));
         return waits ? [{ projectId, specId: task.specId, title: task.name }] : [];
       },
     );
@@ -890,7 +900,8 @@ export class HostFactory {
   ): Promise<boolean> {
     if (state !== "waiting" && state !== "running") return false;
     if (state === "running" && (await this.stalled(project, item))) return true;
-    const note = state === "waiting" ? waiting : item.note === waiting ? undefined : item.note;
+    const saved = item.note !== undefined && SAVED_WAITING.has(item.note);
+    const note = state === "waiting" ? waiting : saved ? undefined : item.note;
     // The task keeps its column and the item its build: only the note changes.
     if (note !== item.note)
       await this.change(project, item.taskId, null, { building: item.building, note });

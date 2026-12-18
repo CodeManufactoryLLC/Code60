@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-17
+updated: 2026-12-18
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -29,7 +29,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-18`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -89,12 +89,12 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 Yes. Code60 has a built-in GitHub connection for the `github.com` repositories of open projects.
 
 - **Connecting:** Open **Settings → GitHub**. Select **Sign In with GitHub** and enter the code it shows on GitHub. Sign-in reaches only repositories where the Code60 app is installed.
-- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts. Spec cards and spec pages show the state of each spec's pull request with GitHub's own icons.
+- **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts. Spec cards and pages show each spec's pull request state with GitHub's icons. A card's pull request icon opens it after a confirmation.
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once.
 - **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat before each change, unless you turn on **Settings → Auto-Approve → Auto-approve GitHub changes by agents**. **Relay** and workers cannot.
 - **No personal access tokens:** Code60 accepts only the GitHub sign-in.
 - **Sign-in storage:** The sign-in stays in macOS Keychain or Linux Secret Service, or with consent in backend memory until restart. In a Code60 container it can instead stay in a private file in the container's home, so it survives restarts. Code60 sends its token only to `api.github.com` and to a Factory's fetch and push on `github.com`, never to an agent.
-- **Current limits:** Only a Factory pushes, opens pull requests and merges unasked. Code60 cannot review or label. Code60 does not support GitHub Enterprise Server or more than one GitHub account.
+- **Current limits:** Only a Factory pushes, opens pull requests and merges unasked. Code60 cannot review or label. Code60 supports neither GitHub Enterprise Server nor a second GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 

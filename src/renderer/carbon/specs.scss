@@ -642,8 +642,8 @@ $liquid-glass-shadow:
       }
     }
 
-    // A spec whose workflow waits for a person: a warning edge on its card, so it stands out
-    // among the specs still working.
+    // A spec that needs attention: a warning edge on its card, so it stands out among the specs
+    // still working.
     &[data-waiting] {
       box-shadow:
         inset 3px 0 0 var(--cds-support-warning),

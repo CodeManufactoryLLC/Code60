@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
+  renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   renderSpecChatRelayMessage,
   type SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
+  type SpecChatBuildQuestion,
   type SpecChatDecisionResult,
   type SpecChatListResult,
   type SpecChatMessageResult,
@@ -21,12 +23,12 @@ import type {
 } from "./conversation-coordinator.js";
 
 /**
- * What the spec chats of one project need from the application host. Every call runs in that
+ * What the Work Owners of one project need from the application host. Every call runs in that
  * project's scope.
  */
 export interface SpecChatsPorts {
   conversations(): ConversationCoordinator;
-  /** Starts a new chat for the spec without making it the project's current chat. */
+  /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
   /** Takes up a saved chat that has no live session, with `text` as its next turn. */
   resume(session: ChatSession, text: string, kind: SpecChatItemKind): Promise<void>;
@@ -38,7 +40,7 @@ export interface SpecChatsPorts {
   clearTimeout?(handle: unknown): void;
 }
 
-/** The statuses that tell a spec's chat what became of its build, in the Factory's ids. */
+/** The statuses that tell a spec's Work Owner what became of its build, in the Factory's ids. */
 const DONE = "done";
 const ATTENTION = "factory-attention";
 
@@ -47,16 +49,16 @@ const tail = (text: string, limit: number): string =>
   text.length > limit ? `…${text.slice(text.length - limit + 1)}` : text;
 
 /**
- * One chat per spec, from its first written step to its merge (SEC-2.3.3, SEC-2.3.9). The chat is
- * a project chat bound to its spec: the Factory sends it each decision of the spec's build in
- * place of a workflow coordinator, and tells it when the spec moves on the line; Relay messages
- * it. Items wait for the chat's next free turn, decisions first; a saved chat without a live
- * session is taken up again for them.
+ * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.3.3,
+ * SEC-2.3.9). The Work Owner is a project chat bound to its spec: the Factory sends it each
+ * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
+ * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a
+ * saved chat without a live session is taken up again for them.
  */
 export class SpecChats {
   constructor(private readonly ports: SpecChatsPorts) {}
 
-  /** The spec's chat: its open one, else its closed one, else none. */
+  /** The spec's Work Owner: its open one, else its closed one, else none. */
   find(specId: string): ChatSession | undefined {
     const chats = this.ports
       .conversations()
@@ -65,7 +67,7 @@ export class SpecChats {
     return chats.find((session) => !session.archived) ?? chats[0];
   }
 
-  /** The spec's chat, reopened when it was closed and started when the spec has none. */
+  /** The spec's Work Owner, reopened when it was closed and started when the spec has none. */
   async open(specId: string): Promise<ChatSession> {
     const found = this.find(specId);
     if (!found) return this.ports.create(specId);
@@ -78,8 +80,8 @@ export class SpecChats {
   }
 
   /**
-   * New chat for a spec that has a chat shows the one it has, open again if it was closed; with
-   * none, undefined, so a new one starts.
+   * New chat for a spec that has a Work Owner shows the one it has, open again if it was closed;
+   * with none, undefined, so a new one starts.
    */
   async reopen(specId: string): Promise<ChatSession | undefined> {
     const found = this.find(specId);
@@ -94,7 +96,7 @@ export class SpecChats {
   }
 
   /**
-   * Hands one decision of the spec's build to its chat and waits for the chat's answer. Resolves
+   * Hands one decision of the spec's build to its Work Owner and waits for its answer. Resolves
    * undefined, so the point's default applies, when the chat cannot take it, does not answer in
    * the turn it arrived, or the time runs out, and at once when the workflow stops.
    */
@@ -180,8 +182,8 @@ export class SpecChats {
   }
 
   /**
-   * The Factory moved the spec on its line. Its chat hears of it; Done closes the chat as
-   * read-only history and Needs attention reopens a closed one. A spec without a chat gets none.
+   * The Factory moved the spec on its line. Its Work Owner hears of it; Done closes the Work Owner
+   * as read-only history and Needs attention reopens a closed one. A spec without one gets none.
    */
   async moved(specId: string, status: string, stage: string, note: string): Promise<void> {
     const session = this.find(specId);
@@ -204,7 +206,28 @@ export class SpecChats {
     });
   }
 
-  /** `code60_message_spec_chat`: Relay's message to a spec's chat, started if it has none. */
+  /**
+   * A question a workflow waits on, for the chat that owns the workflow (SEC-2.3.3): a spec's
+   * build goes to its spec's Work Owner, started or reopened as need be; a workflow a
+   * project chat started goes to that chat. False when that chat no longer exists.
+   */
+  async question(
+    owner: { specId: string } | { chatId: string },
+    question: SpecChatBuildQuestion,
+  ): Promise<boolean> {
+    const session =
+      "specId" in owner
+        ? await this.open(owner.specId)
+        : this.ports.conversations().sessions.find((entry) => entry.run?.id === owner.chatId);
+    if (!session) return false;
+    await this.push(session, {
+      kind: "build-question",
+      text: renderSpecChatBuildQuestion("specId" in owner ? "spec" : "chat", question),
+    });
+    return true;
+  }
+
+  /** `code60_message_spec_chat`: Relay's message to a spec's Work Owner, started if it has none. */
   async message(
     args: SpecChatToolArgs<"code60_message_spec_chat">,
   ): Promise<SpecChatMessageResult> {
@@ -221,11 +244,11 @@ export class SpecChats {
       notice: SPEC_CHAT_UNTRUSTED_NOTICE,
       chatId: session.run?.id ?? "",
       delivered: now ? "now" : "queued",
-      next: "Read the chat's reply later with code60_list_spec_chats.",
+      next: "Read the Work Owner's reply later with code60_list_spec_chats.",
     };
   }
 
-  /** `code60_list_spec_chats`: the project's spec chats, newest first. */
+  /** `code60_list_spec_chats`: the project's Work Owners, newest first. */
   list(): SpecChatListResult {
     const chats = this.ports
       .conversations()
@@ -237,7 +260,7 @@ export class SpecChats {
       notice: SPEC_CHAT_UNTRUSTED_NOTICE,
       chats: shown.map((session) => summary(session)),
       more: chats.length - shown.length,
-      next: "Message a chat with code60_message_spec_chat; read the spec's build with code60_factory_status.",
+      next: "Message a Work Owner with code60_message_spec_chat; read the spec's build with code60_factory_status.",
     };
   }
 
@@ -262,7 +285,7 @@ export class SpecChats {
   }
 }
 
-/** One chat as `code60_list_spec_chats` shows it. */
+/** One Work Owner as `code60_list_spec_chats` shows it. */
 function summary(session: ChatSession): SpecChatSummary {
   const run = session.run;
   const working = !!run && ACTIVE_STATUSES.has(run.status) && run.status !== "idle";

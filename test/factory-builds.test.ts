@@ -81,19 +81,13 @@ async function setup(defaultProvider: string | null = "claude") {
       return { exitCode: 0, durationMs: 3, timedOut: false, cancelled: false, output: "" };
     },
   };
-  const workflows = new DesktopWorkflows(
-    env,
-    deps,
-    async () => null,
-    async () => ({ message: "ok" }),
-    {
-      list: () => ({
-        providers: [{ id: "claude", name: "Claude", ready: true }],
-        defaultProvider: "claude",
-      }),
-      resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
-    },
-  );
+  const workflows = new DesktopWorkflows(env, deps, {
+    list: () => ({
+      providers: [{ id: "claude", name: "Claude", ready: true }],
+      defaultProvider: "claude",
+    }),
+    resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
+  });
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),

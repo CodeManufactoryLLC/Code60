@@ -83,7 +83,7 @@ const first = (turn) => turn.turn === 1;
 
 /**
  * Runs the line once with `scenario.script` for its agents. `answer`, when given, answers every question the build stops at, as a
- * person would on the Workflows page, at most `answers` times. Gives the run's result, the
+ * person would on the spec's Building stage, at most `answers` times. Gives the run's result, the
  * scripted agents, and each question with the note the spec's card showed at the time.
  */
 async function line(scenario = {}) {
@@ -112,7 +112,7 @@ async function line(scenario = {}) {
       // The Factory says so on the spec's card at its next look at the build: a note for a
       // question the build asked, a mark for one the Factory put to it after the build.
       const note = item?.note ?? "";
-      if (!item?.asked && !note.includes("waiting for your answer")) return true;
+      if (!item?.asked && !note.includes("is waiting on a question")) return true;
       questions.push({ question, note, afterBuild: item.asked === true, told: told.length });
       if (answer === undefined || questions.length > answers || !decision) return false;
       await workflows.request({
@@ -132,7 +132,7 @@ async function line(scenario = {}) {
 }
 
 /** What the spec's card says while its build waits on a question the build asked. */
-const WAITING_NOTE = "The build is waiting for your answer. Open Workflows to answer it.";
+const WAITING_NOTE = "The build is waiting on a question. Its Work Owner has it.";
 const DONE = { reached: "done", quality: { passed: 3, total: 3 }, reviews: 1, repairs: 0 };
 
 describe("Factory line: what it gets past on its own", () => {

@@ -10,9 +10,8 @@ import { workflowStageProblems } from "./workflow-stages.js";
 import type { WorkflowDraft } from "./workflows.js";
 
 /**
- * Running a spec's plan: an approved spec's plan becomes the tasks of a
- * workflow with stages and lanes. Pure: the Specs page builds the draft and the workflow wizard
- * reviews and starts it like any other.
+ * Running a spec's plan: an approved spec's plan becomes the tasks of a workflow with stages and
+ * lanes. Pure: the Factory builds the tasks from it and starts the spec's build.
  */
 type WorkflowTask = WorkflowDraft["tasks"][number];
 

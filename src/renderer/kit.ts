@@ -35,5 +35,14 @@ export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";
 export { defaultTextStyles, type TextStyles } from "./typography.js";
 export { type OpenWebLink, pullRequestUrl, webLink } from "./web-link.js";
+<<<<<<< HEAD
 export { handedBackText, workflowHandedBack } from "./workflow-activity.js";
 export { choiceAnswer, type WorkflowChoice, WorkflowChoices } from "./workflow-choices.js";
+||||||| 5be18c6e
+=======
+export {
+  WAITING_ON_WORK_OWNER,
+  workflowWaitingText,
+  workflowWaitsForAnswer,
+} from "./workflow-task-list.js";
+>>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a

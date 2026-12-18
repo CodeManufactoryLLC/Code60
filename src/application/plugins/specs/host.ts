@@ -290,8 +290,8 @@ export class HostSpecs {
   }
 
   /**
-   * Saves the workflow a person started from the approved plan, and shows its task as Running. The workflow itself was reviewed
-   * and started on the Workflows page; this only lets the Plan tab follow it.
+   * Saves the workflow a person started from the approved plan, and shows its task as Running.
+   * The workflow was started elsewhere; this only lets the Plan tab follow it.
    */
   linkRun(request: LinkSpecRun): Promise<Spec> {
     return this.ports.write(request.databaseEpoch, async () => {

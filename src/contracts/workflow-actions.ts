@@ -1,7 +1,7 @@
 import type { WorkflowToolAction } from "./workflow-tools.js";
 import type { WorkflowDraft, WorkflowRecord } from "./workflows.js";
 
-/** The settings a new Workflow takes when nobody chose them: the New workflow wizard's own. */
+/** The settings a new Workflow takes when nobody chose them. */
 export const workflowDefaults = () =>
   ({
     repairs: 2,

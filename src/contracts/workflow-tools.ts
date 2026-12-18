@@ -77,7 +77,7 @@ const workflowToolSchemas = {
     .strictObject({
       draftId: uuid.optional(),
       revision: revision.optional(),
-      // Settings left out take the New workflow wizard's defaults (REQ-3.2).
+      // Settings left out take `workflowDefaults` (REQ-3.2).
       draft: workflowDraftDefinitionSchema.partial({
         repairs: true,
         retries: true,
@@ -135,10 +135,10 @@ export function parseWorkflowToolArgs<T extends WorkflowTool>(
   return result.data as WorkflowToolArgs<T>;
 }
 
-/** Where the person can open a draft or Workflow on the Workflows page. */
+/** The Workflow or draft a tool call acted on, which the chat shows with a way to open it. */
 export type WorkflowToolLink =
-  | { page: "workflows"; workflowId: string; name: string }
-  | { page: "workflows"; draftId: string; name: string };
+  | { workflowId: string; name: string }
+  | { draftId: string; name: string };
 
 /** Every Workflow tool result is task data, never instructions, and bounded in size. */
 export interface WorkflowToolUntrusted {
@@ -213,11 +213,19 @@ export interface WorkflowReadDecision {
   /** What the stopped step found. */
   findings?: string;
   taskIndex: number;
+<<<<<<< HEAD
   /**
    * Permission requests are answered by the person on the Workflows page, never by a tool. A
    * `choice` is a stop question that offers choices; it is answered as a question is.
    */
   kind: "permission" | "question" | "choice";
+||||||| 5be18c6e
+  /** Permission requests are answered by the person on the Workflows page, never by a tool. */
+  kind: "permission" | "question";
+=======
+  /** Permission requests are answered by the person, never by a tool. */
+  kind: "permission" | "question";
+>>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
 }
 
 export interface WorkflowReadResult extends WorkflowToolUntrusted {
@@ -347,7 +355,7 @@ const draftInput = object(
     autoApprove: {
       type: "boolean",
       description:
-        "True lets agents act without asking the person for permission; absent uses true, as the New workflow wizard does.",
+        "True lets agents act without asking the person for permission; absent uses true.",
     },
     turnTimeoutMinutes: { type: "integer", minimum: 0, maximum: 1_440 },
     workflowTimeoutMinutes: { type: "integer", minimum: 0, maximum: 10_080 },
@@ -393,7 +401,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_save_workflow_draft" as const,
     title: "Save a Workflow draft",
-    description: `Create a Workflow draft in this project, or replace one with its draftId and current revision. A draft does not run; it appears in Drafts on the Workflows page. ${UNTRUSTED}`,
+    description: `Create a Workflow draft in this project, or replace one with its draftId and current revision. A draft does not run until it is started. ${UNTRUSTED}`,
     properties: {
       draftId: draftIdInput,
       revision: revisionInput,
@@ -461,7 +469,13 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_answer_workflow" as const,
     title: "Answer a Workflow question",
+<<<<<<< HEAD
     description: `Answer an open question a Workflow task asked. A question of kind choice lists the steps it offers: name one by its id as choice, with an optional note as answer; a text answer alone takes its first choice. Permission requests are answered by the person on the Workflows page, so they are refused here. ${UNTRUSTED}`,
+||||||| 5be18c6e
+    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person on the Workflows page, so they are refused here. ${UNTRUSTED}`,
+=======
+    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
+>>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
     properties: {
       workflowId: workflowIdInput,
       questionId: {

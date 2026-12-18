@@ -87,7 +87,7 @@ describe("spec tools in a project chat", () => {
     expect(specTool).not.toHaveBeenCalled();
   });
 
-  it("ties a New spec chat to the spec it creates", async () => {
+  it("ties a Work Owner started from New spec to the spec it creates", async () => {
     const { call, session, persistChatSoon, changed } = harness("/repo", {});
     await call("code60_create_spec", { title: "Add", intent: "Add notes." });
     expect(session.spec).toEqual({ id: CREATED });
@@ -102,7 +102,7 @@ describe("spec tools in a project chat", () => {
     expect(persistChatSoon).not.toHaveBeenCalled();
   });
 
-  it("lets a spec chat create or change another spec, as the person asks", async () => {
+  it("lets a Work Owner create or change another spec, as the person asks", async () => {
     const { call, specTool } = harness("/repo", { id: CREATED });
     await call("code60_create_spec", { title: "Add", intent: "Add notes." });
     await call("code60_update_spec", update(OTHER));

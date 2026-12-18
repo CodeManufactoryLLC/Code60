@@ -101,12 +101,12 @@ const snapshot: InboxSnapshot = {
 };
 
 describe("inbox buckets", () => {
-  it("puts decisions and sign-ins under Needs you and outcomes under For your info", () => {
+  it("puts decisions and sign-ins under Needs you, and outcomes and workflows under For your info", () => {
     expect(inboxBucket(alert({ source: "approval" }))).toBe("needs-you");
     expect(inboxBucket(alert({ source: "provider" }))).toBe("needs-you");
     expect(
       inboxBucket(alert({ source: "workflow", dedupeKey: "live:workflow:abc:needs-input:d1" })),
-    ).toBe("needs-you");
+    ).toBe("for-info");
     expect(
       inboxBucket(alert({ source: "workflow", dedupeKey: "event:workflow-failed:abc:run" })),
     ).toBe("for-info");
