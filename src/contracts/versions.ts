@@ -124,7 +124,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: true,
     sources: [
       source("src/contracts/automation.ts", "AUTOMATION_PROTOCOL_VERSION"),
-      source("src/automation/protocol.ts", '"version"'),
+      source("src/automation/protocol.ts", "AUTOMATION_PROTOCOL_VERSION"),
     ],
     mismatch:
       'A client that receives another `v` fails with a `version` error, "Scheduler protocol mismatch."; a request with another `v` fails envelope validation.',
@@ -310,12 +310,13 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   },
   {
     id: "automation-state",
-    label: "Automations state",
+    label: "Scheduler state (background jobs and conversation schedules)",
     kind: "store",
     scheme: "format",
     public: false,
     sources: [source("src/contracts/automation.ts", "AUTOMATION_STATE_FORMAT")],
-    mismatch: "Format 1 is migrated; other formats fail validation.",
+    mismatch:
+      "Formats 1 and 2 are migrated to 3, which adds conversation schedules, holds and notices; other formats fail validation.",
   },
   {
     id: "alerts",
@@ -513,13 +514,13 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   },
   {
     id: "chat-goals",
-    label: "Goals of Relay and Custom Assistants (goals.json)",
+    label: "Goals Relay and Custom Assistants saved before schedules (goals.json, read once)",
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/chat-goals.ts", "GOALS_FILE_FORMAT")],
+    sources: [source("src/application/goal-migration.ts", "GOALS_FILE_FORMAT")],
     mismatch:
-      "A file in another format fails validation; it is preserved and reported, and the conversation owns no goals until it is fixed.",
+      "Read once to move its goals into schedules, then renamed to goals.json.migrated; a file in another format is preserved and reported.",
   },
   {
     id: "worker-queues",

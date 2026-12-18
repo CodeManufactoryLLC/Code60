@@ -5,6 +5,7 @@ import { createPromptActionHandler } from "./executor.js";
 import { ActionRegistry, type AnyActionHandler } from "./handlers.js";
 import { listenService, serviceRequest } from "./protocol.js";
 import { Scheduler } from "./scheduler.js";
+import type { ScheduleSignals } from "./schedules.js";
 import { AutomationStore } from "./store.js";
 
 export const automationRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).automations;
@@ -17,6 +18,8 @@ interface SchedulerRuntimeOptions {
   codeTools?: (repositoryPath: string) => SessionResourceFactory | undefined;
   /** Optional hook notified when a scheduled prompt targets a repository. */
   onRepositoryActive?: (repositoryPath: string) => void;
+  /** How conversation schedules reach their owners and read what they watch. */
+  signals?: ScheduleSignals;
 }
 
 export async function startSchedulerRuntime(
@@ -30,6 +33,7 @@ export async function startSchedulerRuntime(
     handlers = [],
     codeTools,
     onRepositoryActive,
+    signals,
   } = typeof options === "boolean" ? { listen: options } : options;
   const root = automationRoot(env);
   const store = await AutomationStore.open(root);
@@ -40,7 +44,7 @@ export async function startSchedulerRuntime(
     }),
     ...handlers,
   ]);
-  const scheduler = new Scheduler(store, registry);
+  const scheduler = new Scheduler(store, registry, undefined, signals);
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
     await scheduler.initialize();

@@ -190,9 +190,10 @@ export class ChatMessages {
     }
   }
 
-  /** Holds the queue for Stop. */
+  /** Holds the queue for Stop; schedule runs wait too, across restarts, until the person writes. */
   hold(session: ChatSession): void {
     holdQueue(session);
+    session.schedules?.hold(true);
     this.ports.persistChatSoon(session);
   }
 

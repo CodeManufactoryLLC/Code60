@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  AUTOMATION_PROTOCOL_VERSION,
   AUTOMATION_STATE_FORMAT,
   automationDraftSchema,
   automationEnvelopeSchema,
@@ -206,13 +207,17 @@ describe("automation contracts", () => {
 
   it("requires protocol version, token and strict fixed actions", () => {
     const envelope = {
-      v: 1,
+      v: AUTOMATION_PROTOCOL_VERSION,
       id: "00000000-0000-4000-8000-000000000001",
       token: "a".repeat(64),
       request: { action: "status" },
     };
     expect(automationEnvelopeSchema.safeParse(envelope).success).toBe(true);
-    for (const change of [{ v: 2 }, { token: "" }, { request: { action: "exec", command: "bad" } }])
+    for (const change of [
+      { v: AUTOMATION_PROTOCOL_VERSION - 1 },
+      { token: "" },
+      { request: { action: "exec", command: "bad" } },
+    ])
       expect(automationEnvelopeSchema.safeParse({ ...envelope, ...change }).success).toBe(false);
   });
 });

@@ -177,6 +177,16 @@ export class DesktopAutomations {
       await this.watch();
       return result ? { ok: true, id: (result as Automation).id } : null;
     }
+    if (request.action === "scheduleEnd") {
+      if (
+        !(await this.dialogs.confirm(
+          "end-schedule",
+          "It runs no more. The conversation that set it is told before its next message.",
+        ))
+      )
+        return null;
+      check();
+    }
     if (request.action === "delete") {
       if (
         !(await this.dialogs.confirm(

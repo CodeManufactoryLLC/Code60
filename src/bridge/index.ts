@@ -8,8 +8,7 @@ import {
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
 import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
-import { GOAL_ID_PATTERN, type GoalSummary } from "./goals.js";
-import { TIMER_ID_PATTERN, type TimerSummary } from "./timers.js";
+import { SCHEDULE_ID_PATTERN, type ScheduleSummary } from "./schedules.js";
 
 export {
   type Actor,
@@ -154,7 +153,6 @@ export * from "./debugger.js";
 export * from "./details.js";
 export * from "./dev-telemetry.js";
 export * from "./github.js";
-export * from "./goals.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
@@ -168,9 +166,9 @@ export * from "./relay.js";
 export * from "./relay-files.js";
 export * from "./relay-reviews.js";
 export * from "./run-delta.js";
+export * from "./schedules.js";
 export * from "./task-context.js";
 export * from "./terminal.js";
-export * from "./timers.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 export * from "./worker-stall.js";
@@ -1006,10 +1004,8 @@ export interface OrchestrationChat {
   queued?: QueuedMessage[];
   /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
   queueHeld?: boolean;
-  /** Timers the chat set for itself, soonest first; absent when it has none. */
-  timers?: TimerSummary[];
-  /** Goals Relay or a Custom Assistant owns, next check-in first; absent when it has none. */
-  goals?: GoalSummary[];
+  /** Schedules the conversation owns, next run first; absent when it has none. */
+  schedules?: ScheduleSummary[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1128,17 +1124,11 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     itemId: z.string().uuid(),
   }),
   z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
-  /** Ends a goal Relay or a Custom Assistant owns; its check-ins stop. */
+  /** The person ends, pauses or resumes a schedule the conversation owns; it is told once. */
   z.strictObject({
-    type: z.literal("end-goal"),
+    type: z.enum(["end-schedule", "pause-schedule", "resume-schedule"]),
     id: runIdSchema,
-    goalId: z.string().regex(GOAL_ID_PATTERN),
-  }),
-  /** Cancels a timer a project chat set for itself with `code60_set_timer`. */
-  z.strictObject({
-    type: z.literal("cancel-timer"),
-    id: runIdSchema,
-    timerId: z.string().regex(TIMER_ID_PATTERN),
+    scheduleId: z.string().regex(SCHEDULE_ID_PATTERN),
   }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),

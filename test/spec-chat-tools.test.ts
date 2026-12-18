@@ -120,8 +120,8 @@ describe("project tools Relay calls in a project", () => {
       { specId: CREATED },
       { project: "/repo", epoch: 7 },
     );
-    await expect(tools.callProjectTool("code60_set_timer", {}, undefined)).rejects.toThrow(
-      "code60_set_timer is not a project tool",
+    await expect(tools.callProjectTool("code60_set_schedule", {}, undefined)).rejects.toThrow(
+      "code60_set_schedule is not a project tool",
     );
   });
 

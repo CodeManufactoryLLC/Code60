@@ -9,7 +9,9 @@ import {
   type Execution,
   type ExecutionArtifact,
   type ExecutionReason,
+  type ScheduleOwner,
   type ServiceStatus,
+  sameOwner,
 } from "../contracts/index.js";
 import { CODE60_VERSION, dueDecision, nextOccurrence } from "../core/index.js";
 import { AutomationError } from "./errors.js";
@@ -23,6 +25,7 @@ import {
   ExecutionRefused,
   PrelaunchPreparationError,
 } from "./handlers.js";
+import * as book from "./schedules.js";
 import type { StateWriter } from "./store.js";
 
 type Active = {
@@ -106,6 +109,8 @@ export class Scheduler {
     private readonly store: StateWriter,
     private readonly registry: ActionRegistry,
     private readonly now: () => Date = () => new Date(),
+    /** How conversation schedules reach their owners; absent, their runs still wait saved. */
+    private readonly signals?: book.ScheduleSignals,
   ) {
     this.startedAt = now().toISOString();
     this.lastTick = now().getTime();
@@ -143,6 +148,20 @@ export class Scheduler {
         listener(this.store.state.revision);
       } catch {
         /* Client failures cannot affect dispatch. */
+      }
+    }
+  }
+
+  /** Tells each owner its schedules changed. A signal never affects the scheduler. */
+  private signal(owners: readonly ScheduleOwner[], due: boolean) {
+    const told: ScheduleOwner[] = [];
+    for (const owner of owners) {
+      if (told.some((entry) => sameOwner(entry, owner))) continue;
+      told.push(owner);
+      try {
+        this.signals?.changed(owner, due);
+      } catch {
+        /* An owner's failure cannot affect the scheduler. */
       }
     }
   }
@@ -274,6 +293,7 @@ export class Scheduler {
                 this.claimedThrough(automation),
               ).nextRunAt.toISOString()
             : null;
+      for (const schedule of state.schedules) book.reconcileOnStart(schedule, this.now());
       await this.save(state);
       for (const item of reattachments) {
         if (this.stopped) break;
@@ -572,8 +592,10 @@ export class Scheduler {
     await this.serial(async () => {
       const gap = this.now().getTime() - this.lastTick;
       this.lastTick = this.now().getTime();
-      if (this.stopped || this.failed || this.store.state.pausedAll || this.store.state.block)
-        return;
+      if (this.stopped || this.failed || this.store.state.pausedAll) return;
+      await this.tickSchedules();
+      // A leftover agent blocks job launches only; a schedule's run starts no agent.
+      if (this.store.state.block) return;
       for (const saved of [...this.store.state.automations]) {
         if (!saved.enabled || saved.trigger.type !== "schedule") continue;
         const decision = dueDecision(
@@ -595,6 +617,34 @@ export class Scheduler {
         }
       }
     });
+  }
+
+  /** Saves a pending run for each due conversation schedule, then tells its owner. */
+  private async tickSchedules(): Promise<void> {
+    const now = this.now();
+    const due = this.store.state.schedules.filter(
+      (schedule) =>
+        schedule.enabled &&
+        schedule.nextRunAt !== null &&
+        Date.parse(schedule.nextRunAt) <= now.getTime(),
+    );
+    if (!due.length) return;
+    const state = structuredClone(this.store.state);
+    const waiting: ScheduleOwner[] = [];
+    const quiet: ScheduleOwner[] = [];
+    for (const saved of due) {
+      const schedule = state.schedules.find((entry) => entry.id === saved.id);
+      if (!schedule) continue;
+      const lines = await book.readLinesBounded(
+        this.signals,
+        schedule.owner,
+        schedule.watch?.projects ?? [],
+      );
+      (book.runDue(schedule, now, lines) ? waiting : quiet).push(schedule.owner);
+    }
+    await this.save(state); // A run is saved as pending before its owner is told.
+    this.signal(quiet, false);
+    this.signal(waiting, true);
   }
 
   async request(request: AutomationRequest): Promise<unknown> {
@@ -709,6 +759,10 @@ export class Scheduler {
               automation.enabled && automation.trigger.type === "schedule"
                 ? nextOccurrence(automation.trigger.schedule, this.now()).toISOString()
                 : null;
+          // Runs that fell due while everything was paused are not caught up.
+          for (const schedule of state.schedules)
+            if (schedule.when.type !== "once")
+              schedule.nextRunAt = book.nextScheduleRun(schedule, this.now());
           await this.save(state);
           return null;
         case "resolveBlock":
@@ -732,6 +786,82 @@ export class Scheduler {
           return null;
         case "subscribe":
           return { revision: state.revision };
+        case "schedules":
+          return book.list(state, request.owner);
+        case "scheduleCreate": {
+          const valid = book.checkScheduleDraft(state, request.owner, request.draft, this.now());
+          const lines = await book.readLinesBounded(
+            this.signals,
+            request.owner,
+            valid.onlyIfChanged ? (valid.projects ?? []) : [],
+          );
+          const unread = Object.entries(lines)
+            .filter(([, line]) => line === null)
+            .map(([project]) => project);
+          if (unread.length)
+            throw new AutomationError(
+              "refused",
+              `Code60 could not read the Factory in ${unread.join(", ")}. Name a known project's folder, or leave projects out.`,
+            );
+          const schedule = book.newSchedule(
+            state,
+            request.owner,
+            valid,
+            request.setBy,
+            request.setByTask,
+            lines,
+            this.now(),
+          );
+          state.schedules.push(schedule);
+          await this.save(state);
+          this.signal([schedule.owner], false);
+          return book.list(state, request.owner).find((entry) => entry.scheduleId === schedule.id);
+        }
+        case "scheduleEnd": {
+          const schedule = book.end(state, request.id, request.owner, this.now());
+          await this.save(state);
+          this.signal([schedule.owner], false);
+          return { ended: schedule.id, name: schedule.name };
+        }
+        case "scheduleSetEnabled": {
+          const schedule = book.setEnabled(state, request.id, request.enabled, this.now());
+          await this.save(state);
+          this.signal([schedule.owner], false);
+          return book.list(state).find((entry) => entry.scheduleId === schedule.id);
+        }
+        case "scheduleInbox":
+          return book.inbox(state, request.owner);
+        case "scheduleDelivered":
+          book.delivered(state, request.owner, request.runs, request.notices, this.now());
+          await this.save(state);
+          this.signal([request.owner], false);
+          return null;
+        case "scheduleReport": {
+          const summary = book.report(
+            state,
+            request.owner,
+            request.id,
+            request.outcome,
+            request.note,
+          );
+          await this.save(state);
+          this.signal([request.owner], false);
+          return summary;
+        }
+        case "scheduleWorkerTurn":
+          if (book.noteWorkerTurn(state, request.owner)) await this.save(state);
+          return null;
+        case "scheduleHold":
+          if (book.setHeld(state, request.owner, request.held)) await this.save(state);
+          return null;
+        case "scheduleRetain": {
+          const ended = book.retain(state, request.owner, request.tasks);
+          if (ended || request.tasks === undefined) {
+            await this.save(state);
+            this.signal([request.owner], false);
+          }
+          return { ended };
+        }
         default:
           throw new AutomationError("invalid", "This action needs an execution evidence reader.");
       }

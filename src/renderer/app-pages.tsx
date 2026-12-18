@@ -62,6 +62,7 @@ import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { projectChatsApi } from "./project-chats.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
+import { SchedulesPage } from "./schedules.js";
 import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
 import { historyView, sessionsView } from "./session-presentation.js";
@@ -329,6 +330,9 @@ export function AppPages(props: AppPagesProps) {
           }
         }}
       />
+    ),
+    schedules: (
+      <SchedulesPage api={api} active={!splash && tabs.active === "schedules"} onNotify={notify} />
     ),
     heartbeat: (
       <HeartbeatPage

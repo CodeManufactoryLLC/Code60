@@ -194,7 +194,7 @@ describe("browser capability catalog", () => {
     expect(settings?.agentAccess).toBe("human-only");
     expect(SETTINGS_CAPABILITIES.text).toBe("settings");
   });
-  it("keeps Scheduled Jobs' stable identity, and says no person reaches it now", () => {
+  it("keeps the background jobs' stable identity, listed on Schedules with no editor", () => {
     expect(pages.find((page) => page.id === "automations")).toMatchObject({
       label: "Scheduled Jobs",
       database: false,
@@ -202,13 +202,20 @@ describe("browser capability catalog", () => {
     });
     const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
     expect(jobs).toMatchObject({
-      label: "Scheduled Jobs",
-      access: expect.stringContaining("the Scheduled Jobs page was removed"),
+      label: "Background Jobs",
+      access: expect.stringContaining("System → Schedules → Background Jobs"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
-    expect(jobs?.purpose).toContain("workflows start only from the Factory");
+    expect(jobs?.purpose).toContain("can no longer create or edit one");
     expect(jobs?.limitations).toContain("keep their schedule and run in the backend");
+  });
+  it("describes one schedule system for every conversation's timed work (SEC-1.3.11)", () => {
+    const schedules = APPLICATION_CAPABILITIES.find((capability) => capability.id === "schedules");
+    expect(schedules?.access).toContain("code60_set_schedule");
+    expect(schedules?.limitations).toContain("only Relay watches a project's Factory");
+    for (const retired of ["agent-timers", "agent-goals"])
+      expect(APPLICATION_CAPABILITIES.some((capability) => capability.id === retired)).toBe(false);
   });
   it("uses the Custom Assistants name with the existing stable capability ID", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).not.toContain(

@@ -7,7 +7,7 @@ describe("System page", () => {
     const html = renderToStaticMarkup(<SystemPage database="/db" onOpen={() => {}} />);
     expect(html).toContain('id="system-title" class="content-page-title"');
     expect(html).toContain('<span class="page-title-text">System</span>');
-    expect(html.match(/class="navigation-list-row"/g)).toHaveLength(9);
+    expect(html.match(/class="navigation-list-row"/g)).toHaveLength(10);
     expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
       "Codebase Index",
       "Data Viewer",
@@ -15,6 +15,7 @@ describe("System page", () => {
       "Health Check",
       "Maintenance",
       "Memory",
+      "Schedules",
       "Services",
       "Specs",
       "Usage",

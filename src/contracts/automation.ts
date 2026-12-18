@@ -3,15 +3,27 @@ import { z } from "zod";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
+import { automationScheduleSchema, isoInstant } from "./schedule-times.js";
+import {
+  conversationScheduleSchema,
+  SCHEDULE_LIMITS,
+  scheduleDraftSchema,
+  scheduleIdSchema,
+  scheduleNoticeSchema,
+  scheduleOwnerSchema,
+} from "./schedules.js";
 import { durationSchema, isAbsoluteLocalPath, TOOL_KINDS } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import { workflowTemplateUseSchema } from "./workflow-templates.js";
 import { workflowTaskSchema } from "./workflows.js";
 
+export { type AutomationSchedule, automationScheduleSchema } from "./schedule-times.js";
+
 /** Version of the local scheduler service protocol and its private state file. */
-const AUTOMATION_PROTOCOL_VERSION = 1;
+export const AUTOMATION_PROTOCOL_VERSION = 2;
 const LEGACY_AUTOMATION_STATE_FORMAT = 1;
-export const AUTOMATION_STATE_FORMAT = 2;
+/** Format 3 adds conversation schedules, held conversations and the person's change notices. */
+export const AUTOMATION_STATE_FORMAT = 3;
 /** Largest single protocol frame, in UTF-16 code units, accepted by either side. */
 export const AUTOMATION_FRAME_LIMIT = 512 * 1024;
 /** Largest serialized workflow task definition inside a scheduled job. */
@@ -20,62 +32,11 @@ export const AUTOMATION_LIMIT = 100;
 export const DEFAULT_PROMPT_LANE_LIMIT = 1;
 export const DEFAULT_WORKFLOW_LANE_LIMIT = 2;
 const AUTOMATION_HISTORY_PAGE = 50;
-const AUTOMATION_MIN_INTERVAL_MINUTES = 1;
-const AUTOMATION_MAX_INTERVAL_MINUTES = 7 * 24 * 60;
 
 const bounded = (label: string, min: number, max: number) =>
   z
     .string({ error: `Invalid ${label}` })
     .refine((value) => value.trim().length >= min && value.length <= max, `Invalid ${label}`);
-
-function validTimeZone(value: string): boolean {
-  if (value.length === 0 || value.length > 64) return false;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const timeZoneSchema = z
-  .string({ error: "Invalid time zone" })
-  .refine(validTimeZone, "Invalid time zone");
-const localTimeSchema = z
-  .string({ error: "Invalid time" })
-  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Time must use 24-hour HH:MM");
-/** Sunday is 0, matching `Date.getUTCDay`. */
-const weekdaySchema = z.number().int().min(0).max(6);
-const isoInstant = z.iso.datetime();
-
-export const automationScheduleSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("interval"),
-    everyMinutes: z
-      .number()
-      .int()
-      .min(AUTOMATION_MIN_INTERVAL_MINUTES, "Intervals must be at least one minute")
-      .max(AUTOMATION_MAX_INTERVAL_MINUTES, "Intervals must be at most seven days"),
-    /** Occurrences fall at anchor + k × interval, so runs never drift by their duration. */
-    anchor: isoInstant,
-  }),
-  z.strictObject({
-    type: z.literal("daily"),
-    time: localTimeSchema,
-    timeZone: timeZoneSchema,
-  }),
-  z.strictObject({
-    type: z.literal("weekly"),
-    days: z
-      .array(weekdaySchema)
-      .min(1, "Choose at least one day")
-      .max(7)
-      .refine((days) => new Set(days).size === days.length, "Days must be unique"),
-    time: localTimeSchema,
-    timeZone: timeZoneSchema,
-  }),
-]);
-export type AutomationSchedule = z.infer<typeof automationScheduleSchema>;
 
 /** Extensible trigger definition. Future non-time event triggers add new variants here. */
 const automationTriggerSchema = z.discriminatedUnion("type", [
@@ -366,8 +327,25 @@ export const automationStateSchema = z.strictObject({
   block: serviceBlockSchema.nullable(),
   automations: z.array(automationSchema).max(AUTOMATION_LIMIT),
   executions: z.array(executionSchema).max(5000),
+  /** Schedules conversations own; their runs start no agent and write no execution rows. */
+  schedules: z.array(conversationScheduleSchema).max(SCHEDULE_LIMITS.total),
+  /** Conversations the person stopped and has not written to since; their runs wait. */
+  held: z.array(scheduleOwnerSchema).max(SCHEDULE_LIMITS.total),
+  /** Changes the person made to conversations' schedules, until each conversation is told. */
+  notices: z.array(scheduleNoticeSchema).max(SCHEDULE_LIMITS.total),
 });
 export type AutomationState = z.infer<typeof automationStateSchema>;
+
+/** Format 2 state, retained for lossless read-time upgrade to format 3. */
+const format2StateSchema = z.strictObject({
+  format: z.literal(2),
+  revision: z.number().int().min(0),
+  sequence: z.number().int().min(0),
+  pausedAll: z.boolean(),
+  block: serviceBlockSchema.nullable(),
+  automations: z.array(automationSchema).max(AUTOMATION_LIMIT),
+  executions: z.array(executionSchema).max(5000),
+});
 
 /** Legacy format 1 schemas retained for lossless read-time upgrade to format 2. */
 const legacyAutomationSchema = z.strictObject({
@@ -421,9 +399,22 @@ const legacyAutomationStateSchema = z.strictObject({
   executions: z.array(legacyExecutionSchema).max(5000),
 });
 
-/** Parse format 2 state directly, or upgrade legacy format 1 prompt state losslessly. */
+/** Parse format 3 state directly, or upgrade format 1 or 2 state losslessly. */
 export function parseAutomationState(raw: unknown): AutomationState {
-  if (raw && typeof raw === "object" && (raw as { format?: unknown }).format === 1) {
+  const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
+  if (typeof format === "number" && format > AUTOMATION_STATE_FORMAT)
+    throw new Error(
+      "A newer version of Code60 wrote the scheduler state. Update Code60 to read it; the file was left unchanged.",
+    );
+  if (format === 2)
+    return automationStateSchema.parse({
+      ...format2StateSchema.parse(raw),
+      format: AUTOMATION_STATE_FORMAT,
+      schedules: [],
+      held: [],
+      notices: [],
+    });
+  if (format === 1) {
     const legacy = legacyAutomationStateSchema.parse(raw);
     return automationStateSchema.parse({
       format: AUTOMATION_STATE_FORMAT,
@@ -474,6 +465,9 @@ export function parseAutomationState(raw: unknown): AutomationState {
           changedFiles: exec.changedFiles,
         },
       })),
+      schedules: [],
+      held: [],
+      notices: [],
     });
   }
   return automationStateSchema.parse(raw);
@@ -527,6 +521,60 @@ const automationRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("transcript"), executionId: z.uuid() }),
   z.strictObject({ action: z.literal("diff"), executionId: z.uuid() }),
   z.strictObject({ action: z.literal("subscribe") }),
+  /** Conversation schedules: every request names the owner it acts for, except the person's. */
+  z.strictObject({ action: z.literal("schedules"), owner: scheduleOwnerSchema.optional() }),
+  z.strictObject({
+    action: z.literal("scheduleCreate"),
+    owner: scheduleOwnerSchema,
+    draft: scheduleDraftSchema,
+    setBy: z.enum(["agent", "person"]),
+    setByTask: z.string().min(1).max(100).optional(),
+  }),
+  z.strictObject({
+    action: z.literal("scheduleEnd"),
+    id: scheduleIdSchema,
+    /** The owner ending its own schedule; absent when the person ends it. */
+    owner: scheduleOwnerSchema.optional(),
+  }),
+  z.strictObject({
+    action: z.literal("scheduleSetEnabled"),
+    id: scheduleIdSchema,
+    enabled: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal("scheduleInbox"), owner: scheduleOwnerSchema }),
+  z.strictObject({
+    action: z.literal("scheduleDelivered"),
+    owner: scheduleOwnerSchema,
+    runs: z
+      .array(
+        z.strictObject({
+          id: scheduleIdSchema,
+          dueAt: z.iso.datetime(),
+          merged: z.number().int().min(0),
+        }),
+      )
+      .max(SCHEDULE_LIMITS.perOwner),
+    notices: z.array(scheduleNoticeSchema).max(SCHEDULE_LIMITS.total),
+  }),
+  z.strictObject({
+    action: z.literal("scheduleReport"),
+    owner: scheduleOwnerSchema,
+    id: scheduleIdSchema,
+    outcome: z.enum(["done", "not_done"]),
+    note: z.string().trim().min(1).max(SCHEDULE_LIMITS.note),
+  }),
+  z.strictObject({ action: z.literal("scheduleWorkerTurn"), owner: scheduleOwnerSchema }),
+  z.strictObject({
+    action: z.literal("scheduleHold"),
+    owner: scheduleOwnerSchema,
+    held: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal("scheduleRetain"),
+    owner: scheduleOwnerSchema,
+    /** Requests that still exist: schedules set by any other request end. Absent ends them all. */
+    tasks: z.array(z.string().min(1).max(100)).max(10_000).optional(),
+  }),
 ]);
 export type AutomationRequest = z.input<typeof automationRequestSchema>;
 

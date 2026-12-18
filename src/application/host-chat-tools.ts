@@ -24,8 +24,8 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isProjectTool,
+  isScheduleTool,
   isSpecTool,
-  isTimerTool,
   isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
@@ -415,8 +415,12 @@ export class HostChatTools {
         session.chat,
         session.chat?.runs()[0]?.id ?? session.saved?.runId,
       );
-    if (isTimerTool(name)) {
-      const result = session.timers.call(name, args, session.taskId);
+    if (isScheduleTool(name)) {
+      if (!session.schedules) throw new Error("Schedules are unavailable in this chat");
+      const result = await session.schedules.call(name, args, {
+        taskId: session.taskId,
+        now: this.ports.deps.clock.now(),
+      });
       this.ports.changed();
       return result;
     }

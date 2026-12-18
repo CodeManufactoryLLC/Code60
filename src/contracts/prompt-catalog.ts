@@ -24,16 +24,6 @@ import {
 } from "./factory-prompts.js";
 import { renderFactoryToolText } from "./factory-tools.js";
 import {
-  GOAL_CHECK_IN_FIELDS,
-  GOAL_CHECK_IN_FOOTER,
-  GOAL_CHECK_IN_HEADER,
-  GOAL_CHECK_IN_ITEM_TEMPLATE,
-  GOAL_ENDED_FIELDS,
-  GOAL_ENDED_FOOTER,
-  GOAL_ENDED_HEADER,
-  GOAL_ENDED_ITEM_TEMPLATE,
-} from "./goal-prompts.js";
-import {
   AUTHORED_TEMPLATE,
   assembleOperatingContract,
   CHAT_TITLE_GUARDRAIL,
@@ -65,6 +55,16 @@ import {
   WORKFLOW_WORKER_INSTRUCTIONS,
 } from "./prompts.js";
 import {
+  SCHEDULE_CHANGED_FIELDS,
+  SCHEDULE_CHANGED_FOOTER,
+  SCHEDULE_CHANGED_HEADER,
+  SCHEDULE_CHANGED_ITEM_TEMPLATE,
+  SCHEDULE_RUN_FIELDS,
+  SCHEDULE_RUN_FOOTER,
+  SCHEDULE_RUN_HEADER,
+  SCHEDULE_RUN_ITEM_TEMPLATE,
+} from "./schedule-prompts.js";
+import {
   PAGE_CONTEXT_TEMPLATE,
   PAGE_SUBJECTS,
   SPEC_ASSISTANT_BOUND,
@@ -79,13 +79,11 @@ import {
   SPEC_WRITE_STEP_TEMPLATE,
   WORKFLOW_ASSISTANT_TEMPLATE,
 } from "./spec-prompts.js";
-import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
 import {
-  renderGoalToolText,
   renderMemoryToolText,
+  renderScheduleToolText,
   renderSpecToolText,
   renderStateToolText,
-  renderTimerToolText,
   renderWorkflowToolText,
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
@@ -128,14 +126,12 @@ export const READONLY_PROMPT_IDS = [
   "context.factory-tools",
   "context.memory-tools",
   "context.spec-tools",
-  "context.timer-tools",
+  "context.schedule-tools",
   "context.state-tools",
-  "context.goal-tools",
   "context.workflow-tools",
   "task.context",
-  "task.timer-wake",
-  "task.goal-check-in",
-  "task.goal-ended",
+  "task.schedule-run",
+  "task.schedule-changed",
   "worker.updates.relay",
   "worker.update-item",
   "worker.stall-state",
@@ -521,13 +517,13 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     renderSpecToolText(),
   ),
   readOnlyEntry(
-    "context.timer-tools",
+    "context.schedule-tools",
     "context",
-    "Timer tool descriptions",
-    "Describes the tools that set, list and cancel timers that wake a chat later.",
+    "Schedule tool descriptions",
+    "Describes the tools that set, list, report on and end the schedules a conversation owns: one-time reminders, recurring duties and goals.",
     "Relay, Custom Assistants and project chats",
-    "Tool descriptions state the limits Code60 enforces on timers and what a wake-up does.",
-    renderTimerToolText(),
+    "Tool descriptions state the limits Code60 enforces on schedules and what a run does.",
+    renderScheduleToolText(),
   ),
   readOnlyEntry(
     "context.state-tools",
@@ -537,15 +533,6 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay, Custom Assistants and project chats",
     "The tool description states the limits and rules Code60 enforces on the record: a phase change needs a reason, and done stands alone.",
     renderStateToolText(),
-  ),
-  readOnlyEntry(
-    "context.goal-tools",
-    "context",
-    "Goal tool descriptions",
-    "Describes the tools that set, list and end goals Relay or a Custom Assistant owns over days or weeks.",
-    "Relay & Custom Assistants",
-    "Tool descriptions state the limits Code60 enforces on goals and what a check-in does.",
-    renderGoalToolText(),
   ),
   readOnlyEntry(
     "context.workflow-tools",
@@ -595,34 +582,24 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   ),
 
   readOnlyEntry(
-    "task.timer-wake",
+    "task.schedule-run",
     "task",
-    "Timer wake-up",
-    "Sent automatically to a project chat, between its turns, when timers it set with code60_set_timer come due. One line per timer, ending with the chat's own note.",
-    "Project chats",
-    "The message reports recorded facts about the chat's own timers; it carries no instructions to edit.",
-    `${TIMER_WAKE_HEADER}\n${TIMER_WAKE_ITEM_TEMPLATE}\n\n{{schedule}} is "one-time", or "repeats every <interval>" followed by " until cancelled", "; <n> more wake-ups" or "; this was its last wake-up".\n{{merged}} is empty, or says how many more times the timer came due while the chat was busy or paused.`,
-    TIMER_WAKE_FIELDS,
+    "Schedule run",
+    "Sent automatically to Relay, a Custom Assistant or a project chat, between its turns, when runs of schedules it owns come due. Runs of a schedule that only runs if something changed are skipped in code, sending nothing, when nothing changed.",
+    "Relay, Custom Assistants and project chats",
+    SAFETY_REASON,
+    `${SCHEDULE_RUN_HEADER}\n${SCHEDULE_RUN_ITEM_TEMPLATE}\n${SCHEDULE_RUN_FOOTER}\n\n{{merged}} is empty, or says how many more times the schedule came due while the conversation was busy.\n{{eachRunDoneWhen}}, {{goal}} and {{changes}} are lines shown only when the schedule has them: "This run is done when: <text>", "Goal, set <time>: <statement>" with "Goal is achieved when: <text>", and "Changed since <time>:" with one line per change, such as a spec moving to another stage, a build waiting on a question, a pull request opened, or worker turns that ended.`,
+    SCHEDULE_RUN_FIELDS,
   ),
   readOnlyEntry(
-    "task.goal-check-in",
+    "task.schedule-changed",
     "task",
-    "Goal check-in",
-    "Sent automatically to Relay or a Custom Assistant, between its turns, when a goal it owns comes up for a check-in and something it watches changed. Quiet check-ins are skipped in code and send nothing.",
-    "Relay & Custom Assistants",
+    "Schedules changed by the user",
+    "Put before the next message a conversation receives, a person's request or a schedule run, after the person paused, resumed or ended some of its schedules in the chat or on the Schedules page. It is sent once.",
+    "Relay, Custom Assistants and project chats",
     SAFETY_REASON,
-    `${GOAL_CHECK_IN_HEADER}\n${GOAL_CHECK_IN_ITEM_TEMPLATE}\n${GOAL_CHECK_IN_FOOTER}\n\n{{changes}} is one line per change, such as a spec moving to another stage, a build waiting on a question, a pull request opened, or worker turns that ended.`,
-    GOAL_CHECK_IN_FIELDS,
-  ),
-  readOnlyEntry(
-    "task.goal-ended",
-    "task",
-    "Goal ended by the user",
-    "Put before the next message Relay or a Custom Assistant receives, a person's request or a goal check-in, after the person ended some of its goals with End in the chat. It is sent once.",
-    "Relay & Custom Assistants",
-    SAFETY_REASON,
-    `${GOAL_ENDED_HEADER}\n${GOAL_ENDED_ITEM_TEMPLATE}\n${GOAL_ENDED_FOOTER}`,
-    GOAL_ENDED_FIELDS,
+    `${SCHEDULE_CHANGED_HEADER}\n${SCHEDULE_CHANGED_ITEM_TEMPLATE}\n${SCHEDULE_CHANGED_FOOTER}\n\n{{change}} is ended, paused or resumed.`,
+    SCHEDULE_CHANGED_FIELDS,
   ),
 
   // Worker

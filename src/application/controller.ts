@@ -67,6 +67,7 @@ import {
 import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import { ScheduleHub } from "./conversation-schedules.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
@@ -233,6 +234,8 @@ export class ApplicationHost {
     return this.projectState.conversations;
   }
   private readonly relay: ApplicationAgents;
+  /** Every timed thing a conversation asked for, routed to and from the scheduler. */
+  readonly schedules = new ScheduleHub();
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
@@ -660,6 +663,7 @@ export class ApplicationHost {
       },
       this.codebase,
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
+      this.schedules,
     );
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
@@ -1061,6 +1065,7 @@ export class ApplicationHost {
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
+      schedules: this.schedules,
       changes: this.changes,
       closing: () => this.closing,
       forceClosing: () => this.forceClosing,
