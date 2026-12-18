@@ -1,5 +1,5 @@
 import type { DesktopRun, KnownProject, OpenProject } from "../bridge/index.js";
-import { loadedProjects, storedProjects } from "../bridge/index.js";
+import { loadedProjects, storedProjects, WORKER_STALL_MINUTES } from "../bridge/index.js";
 import type { RunEvent, RunStatus } from "../core/index.js";
 import type { IconName } from "./icons.js";
 import { ALL_PROJECTS, type PluginProject, pluginProjects, projectLabel } from "./plugins/index.js";
@@ -152,6 +152,60 @@ export function sessionRows(
  * `limited` is a turn outcome, not a run status: the turn stopped at a limit and the session is
  * still open, so it reads as neutral information, never as a failure.
  */
+const MINUTE = 60_000;
+
+/**
+ * What a run needs from the person, from its status and saved events: `needs-you` while a
+ * permission request waits, and `quiet` once a run in the middle of a turn has sent nothing for
+ * as long as the stuck worker notice waits (`WORKER_STALL_MINUTES.silent`). A run whose events
+ * are not loaded is never called quiet.
+ */
+export function sessionAttention(
+  status: RunStatus,
+  events: readonly RunEvent[] | undefined,
+  now: number,
+): { kind: "needs-you" | "quiet"; minutes?: number } | undefined {
+  if (status !== "waiting" && status !== "running") return undefined;
+  let last: number | undefined;
+  let waitingSince: number | undefined;
+  for (const event of events ?? []) {
+    const at = Date.parse(event.at);
+    if (!Number.isFinite(at)) continue;
+    last = last === undefined ? at : Math.max(last, at);
+    if (event.type === "status")
+      waitingSince = event.status === "waiting" ? (waitingSince ?? at) : undefined;
+  }
+  if (status === "waiting") {
+    const since = waitingSince ?? last;
+    return since === undefined
+      ? { kind: "needs-you" }
+      : { kind: "needs-you", minutes: Math.max(0, Math.floor((now - since) / MINUTE)) };
+  }
+  if (last === undefined) return undefined;
+  const minutes = Math.floor((now - last) / MINUTE);
+  return minutes >= WORKER_STALL_MINUTES.silent ? { kind: "quiet", minutes } : undefined;
+}
+
+/** The Attention column's text for a run. */
+export function describeAttention(attention: ReturnType<typeof sessionAttention>): string {
+  if (!attention) return "";
+  if (attention.kind === "quiet") return `Quiet for ${attention.minutes} min`;
+  return attention.minutes === undefined ? "Needs you" : `Needs you, ${attention.minutes} min`;
+}
+
+/**
+ * Sorts runs that need the person first, then quiet ones, then the rest, each group newest
+ * first, when the table sorts this value from high to low.
+ */
+export function attentionOrder(
+  attention: ReturnType<typeof sessionAttention>,
+  startedAt: string,
+): number {
+  const rank = attention?.kind === "needs-you" ? 2 : attention?.kind === "quiet" ? 1 : 0;
+  const started = Date.parse(startedAt);
+  return rank * 1e13 + (Number.isFinite(started) ? started : 0);
+}
+
 export const statusSpec: Record<
   RunStatus | "limited",
   {
