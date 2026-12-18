@@ -15,7 +15,8 @@ export interface TimerClock {
   schedule(run: () => void, delay: number): () => void;
 }
 
-const systemClock: TimerClock = {
+/** The real clock; its timers never keep the process alive. */
+export const systemTimerClock: TimerClock = {
   now: () => Date.now(),
   schedule(run, delay) {
     const handle = setTimeout(run, delay);
@@ -56,7 +57,7 @@ export class ChatTimers {
   /** Called when a wake-up is waiting; the coordinator delivers it at the chat's next free turn. */
   onDue: () => void = () => {};
 
-  constructor(private readonly clock: TimerClock = systemClock) {}
+  constructor(private readonly clock: TimerClock = systemTimerClock) {}
 
   get size(): number {
     return this.timers.size;
