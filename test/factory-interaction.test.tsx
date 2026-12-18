@@ -886,6 +886,7 @@ describe("Factory line", () => {
     const work = () =>
       page.render().find((node) => node.type === FactoryLineWork)?.props as {
         api: unknown;
+        openLink: unknown;
         specs: unknown;
         projects: { id: string }[];
         databaseEpoch: number;
@@ -899,6 +900,8 @@ describe("Factory line", () => {
       databaseEpoch: 3,
       all: boards,
     });
+    // A card's pull request opens through the page's web-link opener.
+    expect(work().openLink).toBe(noLink);
     expect(work().projects.map((entry) => entry.id)).toEqual([projectId, secondId]);
     expect(work().read.groups?.map((group) => group.name)).toEqual(STAGES);
     // Any change reads the line again.
@@ -1016,6 +1019,7 @@ describe("Factory line", () => {
       ),
     );
     expect(shown.find((node) => node.type === FactoryLineFlow)?.props.groups).toEqual(groups);
+    expect(shown.find((node) => node.type === FactoryLineFlow)?.props.openLink).toBe(noLink);
     harness().unmount();
     // The flowchart places a card per stage on its grid, in line order.
     const flow = elements(
@@ -1024,6 +1028,11 @@ describe("Factory line", () => {
     expect(
       flow.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
     ).toEqual(groups);
+    expect(
+      flow
+        .filter((node) => node.type === FactoryLineStage)
+        .every((node) => node.props.openLink === noLink),
+    ).toBe(true);
     expect(
       flow
         .filter((node) => node.props.className === "factory-line-place")
@@ -1550,8 +1559,10 @@ describe("Actions and New spec on the line", () => {
       );
     const play = (row: LineRow) => {
       const props = tree().find((node) => node.type === FactoryLine)?.props as {
+        openLink: unknown;
         onPlay(row: LineRow): void;
       };
+      expect(props.openLink).toBe(noLink);
       props.onPlay(row);
     };
     // Writing a step opens the spec, where its assistant writes it.

@@ -7,8 +7,7 @@ import type {
   Snapshot,
 } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage } from "../../kit.js";
-import type { OpenWebLink } from "../../web-link.js";
+import { Button as AppButton, errorMessage, type OpenWebLink } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";

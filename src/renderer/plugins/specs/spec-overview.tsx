@@ -1,7 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
-import { formatDateTime, Icon, PullRequestStatusIcon } from "../../kit.js";
-import { webLink } from "../../web-link.js";
+import { formatDateTime, Icon, PullRequestStatusIcon, webLink } from "../../kit.js";
 import {
   isTrajectoryStage,
   type StageStanding,

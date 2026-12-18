@@ -5,8 +5,7 @@ import type {
   FactoryLineStage,
   PluginProjectRequest,
 } from "../../../bridge/index.js";
-import { AnchoredMenu, ErrorNotice, type Rectangle } from "../../kit.js";
-import type { OpenWebLink } from "../../web-link.js";
+import { AnchoredMenu, ErrorNotice, type OpenWebLink, type Rectangle } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
