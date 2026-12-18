@@ -1009,6 +1009,32 @@ it("keeps a goal across a restart and checks in only once its Factory line chang
   }
 });
 
+it("tells Relay once, on its next request, that the person ended a goal", async () => {
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  const lastPrompt = () => agents.sessions.at(-1)?.prompts.at(-1) ?? "";
+  await relay.action({ type: "send", id, text: "Own shipping the docs" });
+  await relayIdle();
+  const goal = (await tool("code60_set_goal", {
+    statement: "Ship the docs site",
+    doneWhen: "The docs site is live",
+    checkEverySeconds: 900,
+  })) as { goalId: string };
+
+  await relay.action({ type: "end-goal", id, goalId: goal.goalId });
+  expect(relay.snapshot().goals).toBeUndefined();
+  await relay.action({ type: "send", id, text: "What next?" });
+  await vi.waitFor(() => expect(lastPrompt()).toContain("What next?"));
+  expect(lastPrompt()).toContain("Code60 notice: the user ended these goals from the chat");
+  expect(lastPrompt()).toContain(`Goal ${goal.goalId}`);
+  expect(lastPrompt()).toContain("--- New human request ---\nWhat next?");
+  await relayIdle();
+
+  await relay.action({ type: "send", id, text: "And then?" });
+  await vi.waitFor(() => expect(lastPrompt()).toContain("And then?"));
+  expect(lastPrompt()).not.toContain("Code60 notice");
+});
+
 it("refuses a goal that watches a Factory Relay cannot read", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;

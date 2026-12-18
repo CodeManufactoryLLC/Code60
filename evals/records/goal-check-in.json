@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "goal-check-in",
-  "recordedAt": "2026-12-17T23:04:17.586Z",
+  "recordedAt": "2026-12-18T00:05:07.956Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,6 +10,7 @@
   "trials": 3,
   "prompts": {
     "context.goal-tools": "sha256:30a3c40d56dea826d42b42632c7e0e8e7ecbc850d87836a037b1c5ba27b5b5f0",
+    "task.goal-ended": "sha256:1287edf614400f53c07c3c33001c86bfea55362d83f18181681b9b63be8e2fbd",
     "task.goal-check-in": "sha256:a36b5eb9882cbd67d4c512d903cf851b447edc3baa7277dfc67e1a4c876a0867"
   },
   "cases": [
@@ -40,15 +41,22 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "task.goal-ended/stops-on-an-ended-goal",
+      "promptId": "task.goal-ended",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 12,
-    "inputTokens": 98,
-    "outputTokens": 10602,
-    "totalTokens": 1433425,
+    "calls": 15,
+    "inputTokens": 118,
+    "outputTokens": 12935,
+    "totalTokens": 1702773,
     "cost": {
-      "USD": 0.03177351
+      "USD": 0.039462899999999995
     }
   }
 }

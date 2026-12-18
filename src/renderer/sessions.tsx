@@ -3,7 +3,13 @@ import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
 import { Icon } from "./icons.js";
-import { type SessionRow, statusSpec } from "./session-presentation.js";
+import {
+  attentionOrder,
+  describeAttention,
+  type SessionRow,
+  sessionAttention,
+  statusSpec,
+} from "./session-presentation.js";
 import type { Rectangle } from "./table-types.js";
 import { useTableView } from "./table-view.js";
 import {
@@ -20,6 +26,11 @@ import {
 import { useTicker } from "./ticker.js";
 
 type ChartRow = SessionRow & {
+  /** What the run needs from the person, shown in the Attention column. */
+  attentionKind?: "needs-you" | "quiet";
+  attentionLabel: string;
+  /** Sort key: runs that need the person, then quiet ones, then the rest; newest first. */
+  attention: number;
   telemetry: Telemetry;
   /** Sort keys for the chart columns; unavailable telemetry sorts first. */
   turnTime: number;
@@ -27,6 +38,7 @@ type ChartRow = SessionRow & {
   history: string;
 };
 type Key =
+  | "attention"
   | "project"
   | "agent"
   | "statusLabel"
@@ -53,6 +65,7 @@ const columns: {
   { key: "project", title: "Project", width: 140, filter: "category" },
   { key: "agent", title: "Agent", width: 95, filter: "category" },
   { key: "statusLabel", title: "Status", width: 148, filter: "category" },
+  { key: "attention", title: "Attention", width: 150 },
   { key: "turns", title: "Turns", width: 70, filter: "number" },
   { key: "approvals", title: "Approvals", width: 95, filter: "number" },
   { key: "shortId", title: "ID", width: 80 },
@@ -62,6 +75,8 @@ const columns: {
 ];
 function display(row: ChartRow, key: Key): string {
   switch (key) {
+    case "attention":
+      return row.attentionLabel;
     case "turnTime":
       return describeTurns(row.telemetry);
     case "activity":
@@ -178,16 +193,21 @@ export function SessionsTable(
   const { rows, events } = props;
   const viewState = useTableView(props.tableId, props);
   const charts = viewState[0].charts;
-  // The event and history charts cover a moving window, so they redraw as time passes.
-  const now = useTicker(charts && props.visible, props.chartTickMs);
+  // The event and history charts cover a moving window, so they redraw as time passes; without
+  // them, a slower tick still moves the Attention column's minutes.
+  const now = useTicker(props.visible, charts ? props.chartTickMs : 30_000);
   const chartRows = useMemo(
     () =>
       rows.map((row): ChartRow => {
         const data = charts
           ? telemetry(events[row.id], now)
           : { turns: null, buckets: null, history: null };
+        const attention = sessionAttention(row.status, events[row.id], now);
         return {
           ...row,
+          ...(attention ? { attentionKind: attention.kind } : {}),
+          attentionLabel: describeAttention(attention),
+          attention: attentionOrder(attention, row.startedAt),
           telemetry: data,
           turnTime: data.turns?.at(-1) ?? -1,
           activity: data.buckets ? data.buckets.reduce((sum, value) => sum + value, 0) : -1,
@@ -213,6 +233,18 @@ export function SessionsTable(
             {row.statusLabel}
           </span>
         );
+      if (key === "attention")
+        return row.attentionKind ? (
+          <span
+            className="carbon-status"
+            data-emphasis={row.attentionKind === "quiet" ? "abnormal" : "decision"}
+          >
+            <Icon name={row.attentionKind === "quiet" ? "time" : "pause"} />
+            {row.attentionLabel}
+          </span>
+        ) : (
+          ""
+        );
       if (key === "turnTime" || key === "activity" || key === "history")
         return <SessionChart row={row} kind={key} scales={scales} />;
       return undefined;
@@ -228,7 +260,7 @@ export function SessionsTable(
       addLabel="New agent session"
       rows={chartRows}
       columns={charts ? [...columns, ...chartColumns] : columns}
-      initialSort="startedAt"
+      initialSort="attention"
       initialDescending
       display={display}
       align={sessionAlign}
