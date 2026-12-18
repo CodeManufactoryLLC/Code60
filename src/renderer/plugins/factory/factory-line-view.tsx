@@ -15,11 +15,13 @@ import {
   CardNodeTitle,
   ErrorNotice,
   Icon,
+  type OpenWebLink,
   PullRequestStatusIcon,
   pullRequestStateLabel,
+  pullRequestUrl,
   type Rectangle,
+  webLink,
 } from "../../kit.js";
-import { type OpenWebLink, pullRequestUrl, webLink } from "../../web-link.js";
 import { type TrajectoryStage, trajectoryNumber } from "../spec-trajectory.js";
 import type { SpecPull } from "../specs/spec-overview-model.js";
 import { FactoryGateDialog } from "./factory-gate-dialog.js";
