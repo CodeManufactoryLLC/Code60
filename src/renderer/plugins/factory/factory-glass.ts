@@ -3,8 +3,7 @@ import { type RefObject, useEffect } from "react";
 /**
  * The Factory page's liquid glass, after Apple's Liquid Glass. The look itself is CSS (the
  * `liquid-glass` mixin in specs.scss); this module adds what CSS cannot: a lens that bends what
- * lies behind each glass surface near its rounded edge, as thick glass would, and the point under
- * the pointer that a soft glow follows.
+ * lies behind each glass surface near its rounded edge, as thick glass would.
  *
  * The lens is an SVG displacement filter per surface size, used through `backdrop-filter`. Only
  * Chromium draws an SVG filter there, so other browsers keep the plain frosted glass. Each filter's
@@ -107,8 +106,8 @@ interface Lens {
 let lensCount = 0;
 
 /**
- * Makes every glass surface under `root` bend what lies behind it and lets its glow follow the
- * pointer, for as long as the page shows. Surfaces that come, go or change size are followed.
+ * Makes every glass surface under `root` bend what lies behind it, for as long as the page shows.
+ * Surfaces that come, go or change size are followed.
  * Returns the function that takes it all away again.
  */
 export function attachFactoryGlass(root: HTMLElement, environment: GlassEnvironment): () => void {
@@ -252,29 +251,13 @@ export function attachFactoryGlass(root: HTMLElement, environment: GlassEnvironm
   surfaces.observe(root, { childList: true, subtree: true });
   follow();
 
-  // The glow under the pointer, at the pointer's place on the surface it is over.
-  const pointer = (event: PointerEvent) => {
-    const target = event.target as Element | null;
-    const surface = target?.closest?.<HTMLElement>(glassSelector);
-    if (!surface) return;
-    const box = surface.getBoundingClientRect();
-    surface.style.setProperty("--glass-x", `${Math.round(event.clientX - box.left)}px`);
-    surface.style.setProperty("--glass-y", `${Math.round(event.clientY - box.top)}px`);
-  };
-  root.addEventListener("pointermove", pointer);
-
   return () => {
     live = false;
-    root.removeEventListener("pointermove", pointer);
     surfaces.disconnect();
     sizes.disconnect();
     for (const timer of waiting.values()) environment.clearTimeout(timer);
     waiting.clear();
-    for (const element of tracked) {
-      release(element);
-      element.style.removeProperty("--glass-x");
-      element.style.removeProperty("--glass-y");
-    }
+    for (const element of tracked) release(element);
     tracked.clear();
     svg.remove();
   };

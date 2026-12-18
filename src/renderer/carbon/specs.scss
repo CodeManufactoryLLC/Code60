@@ -7,9 +7,8 @@
 // tint of the given layer lets the page or wallpaper through, blurred a little and made more
 // vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
 // surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
-// light in short arcs at the upper left and lower right corners, light gathers along the lower
-// edge inside, and a soft glow follows the pointer (--glass-x and --glass-y). Where the browser
-// cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
+// light in short arcs at the upper left and lower right corners, and light gathers along the
+// lower edge inside. Nothing follows the pointer. Where the browser cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
 // forced colors draw Canvas.
 $liquid-glass-shadow:
   inset 0 0 0 1px color-mix(in srgb, white 6%, transparent),
@@ -55,27 +54,6 @@ $liquid-glass-shadow:
     pointer-events: none;
   }
 
-  // The glow under the pointer: a faint, small light, there to say the surface is glass rather
-  // than to catch the eye.
-  &::after {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(
-      circle 4rem at var(--glass-x, 30%) var(--glass-y, 0%),
-      color-mix(in srgb, white 7%, transparent),
-      transparent 70%
-    );
-    content: '';
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 240ms ease;
-  }
-
-  &:hover::after {
-    opacity: 1;
-  }
-
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: $layer;
   }
@@ -93,8 +71,7 @@ $liquid-glass-shadow:
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 
-    &::before,
-    &::after {
+    &::before {
       display: none;
     }
   }
