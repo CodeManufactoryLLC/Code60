@@ -1006,24 +1006,28 @@ export class HostChats {
       activeWorkers.length > 0;
     let handoffSummary: string | undefined;
     if (hasPriorTurns) {
-      const baseSummary = buildHandoffPrompt(
-        {
-          id: run.id,
-          agent: previousProvider,
-          status: run.status,
-          firstPrompt: "",
-          turns: run.turns,
-          base: run.branch === null ? null : "",
-          branch: run.branch,
-          worktree: run.worktree,
-          ownerPid: process.pid,
-          startedAt: this.ports.deps.clock.now().toISOString(),
-          ...(run.reason ? { reason: run.reason } : {}),
-        },
-        visibleEvents,
-        this.ports.activePrompts()["handoff.summary"],
+      handoffSummary = formatProviderHandoffSummary(
+        (room) =>
+          buildHandoffPrompt(
+            {
+              id: run.id,
+              agent: previousProvider,
+              status: run.status,
+              firstPrompt: "",
+              turns: run.turns,
+              base: run.branch === null ? null : "",
+              branch: run.branch,
+              worktree: run.worktree,
+              ownerPid: process.pid,
+              startedAt: this.ports.deps.clock.now().toISOString(),
+              ...(run.reason ? { reason: run.reason } : {}),
+            },
+            visibleEvents,
+            this.ports.activePrompts()["handoff.summary"],
+            room,
+          ),
+        activeWorkers,
       );
-      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
     }
     const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
     const initialSettings = this.ports.modelDefaults.selections(targetProvider, "orchestrator");
