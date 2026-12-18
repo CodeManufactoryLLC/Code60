@@ -230,6 +230,7 @@ export function factoryBuilds(
           autoApprove: input.autoApprove,
           workflowTimeoutMinutes: input.maxMinutes,
           concurrent: input.concurrent,
+          holding: input.holding,
           // Only the command the person saved is run by the engine; the plan's checks never are.
           ...(input.checkCommand ? { trustedChecks: [input.checkCommand] } : {}),
           origin: {
@@ -259,9 +260,9 @@ export function factoryBuilds(
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
     },
-    repair: async ({ workflowId, tasks, concurrent }) => {
+    repair: async ({ workflowId, tasks, concurrent, holding }) => {
       try {
-        await workflows.extendScheduled(workflowId, tasks, concurrent);
+        await workflows.extendScheduled(workflowId, tasks, concurrent, holding);
       } catch (error) {
         if (error instanceof WorkflowCheckoutBusyError) return "busy";
         throw error;

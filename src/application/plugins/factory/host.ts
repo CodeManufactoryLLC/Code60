@@ -595,12 +595,24 @@ export class HostFactory {
       );
   }
 
-  /** How many of the project's specs build, wait for review or are repaired: each a worktree. */
-  private liveBuilds(project: string): number {
+  /**
+   * The project's specs that take one of its Builds at once: those it builds, reviews or repairs,
+   * each with a worktree in use. A spec past them, at its merge or deploy, takes none, also while
+   * its workflow waits on a question. The workflow service counts the same ones.
+   */
+  private holding(project: string): FactoryItem[] {
     return this.factory()
       .items(project)
-      .filter((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
-      .length;
+      .filter((entry) => entry.building || entry.stage === "review" || entry.stage === "repair");
+  }
+
+  private liveBuilds(project: string): number {
+    return this.holding(project).length;
+  }
+
+  /** The workflows of the project's specs that take a place, for the workflow service. */
+  private holdingWorkflows(project: string): string[] {
+    return this.holding(project).flatMap((entry) => (entry.workflowId ? [entry.workflowId] : []));
   }
 
   /**
@@ -1251,6 +1263,7 @@ export class HostFactory {
           },
         ],
         concurrent: settings.buildsAtOnce,
+        holding: this.holdingWorkflows(project),
       });
       if (outcome === "busy")
         await this.change(project, taskId, "factory-review", {
@@ -1887,6 +1900,8 @@ export class HostFactory {
           branch,
           tasks,
           concurrent: settings.buildsAtOnce,
+          // Read after the claim above: this build's own workflow is not live yet, so it is left out.
+          holding: this.holdingWorkflows(project).filter((id) => id !== workflowId),
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
