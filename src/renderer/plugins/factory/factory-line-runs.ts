@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
+import type { WorkflowRecord, WorkflowRequest, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
 import type { TrajectoryStage } from "../spec-trajectory.js";
 import { type LineGroup, lineWaitsForInput } from "./factory-line.js";
@@ -10,6 +10,8 @@ export interface LineRuns {
   list(): Promise<readonly WorkflowRecord[]>;
   /** The spec a workflow builds; null when it builds none. */
   specOf(workflowId: string): Promise<WorkflowSpec>;
+  /** Answers a question a build's workflow waits on; absent, the line offers no answers. */
+  answer?(request: Extract<WorkflowRequest, { action: "answer" }>): Promise<void>;
 }
 
 /** The stage whose specs show their workflow's progress: a Factory build or a run by hand. */

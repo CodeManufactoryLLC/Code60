@@ -145,6 +145,8 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
           id: decision.id,
           text: cut(decision.text, limit, flag),
           ...(decision.options ? { options: decision.options } : {}),
+          ...(decision.choices ? { choices: decision.choices } : {}),
+          ...(decision.findings ? { findings: cut(decision.findings, limit, flag) } : {}),
           taskIndex: decision.taskIndex,
           kind: decision.kind ?? "permission",
         })),
@@ -358,7 +360,13 @@ export class WorkflowChatTools {
           await this.service.control(
             identity,
             input.workflowId,
-            { action: "answer", questionId: input.questionId, answer: input.answer },
+            {
+              action: "answer",
+              questionId: input.questionId,
+              // A choice without a note answers with its own id, which records no note.
+              answer: input.answer ?? input.choice ?? "",
+              ...(input.choice === undefined ? {} : { choice: input.choice }),
+            },
             actor,
           ),
           "Answer passed to the task.",

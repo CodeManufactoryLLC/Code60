@@ -128,6 +128,8 @@ const answerSchema = z.object({
   id: z.string(),
   answer: z.string(),
   choice: z.string().optional(),
+  /** The chosen choice's label as the question offered it; absent in older saves. */
+  label: z.string().optional(),
   note: z.string().optional(),
 });
 type RecordedAnswer = z.output<typeof answerSchema>;

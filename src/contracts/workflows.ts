@@ -237,6 +237,13 @@ export const workflowSnapshotSchema = z.object({
     .array(z.object({ stage: text, note: text, at: text }))
     .max(50)
     .optional(),
+  /**
+   * The step chosen in answer to the run's last delivery question, while the run is completed
+   * and the caller (the Factory) has the step to take: the choice's id, its label and the note.
+   */
+  handedBack: z
+    .object({ choice: text.max(256), label: text.max(256), note: text.optional() })
+    .optional(),
   accepted: z
     .array(
       z.object({
@@ -289,7 +296,15 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("events"), id, after: z.number().int().nonnegative() }),
   z.strictObject({ action: z.literal("diff"), id, offset: z.number().int().nonnegative() }),
-  z.strictObject({ action: z.literal("answer"), id, questionId: z.uuid(), answer: text }),
+  z.strictObject({
+    action: z.literal("answer"),
+    id,
+    questionId: z.uuid(),
+    /** The answer; with `choice`, the note that goes with it (the choice's label when none). */
+    answer: text,
+    /** One of the choices a stop question offers, by id. */
+    choice: text.max(256).optional(),
+  }),
   z.strictObject({
     action: z.literal("message"),
     id,

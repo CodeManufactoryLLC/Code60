@@ -1,8 +1,39 @@
 import {
   type WorkflowEvent,
+  type WorkflowRecord,
   type WorkflowSnapshot,
   workflowVerdictSchema,
 } from "../bridge/index.js";
+
+/** What a Factory build's workflow shows once its stop question was answered. */
+export interface WorkflowHandedBack {
+  /** The status in words, with the chosen step. */
+  text: string;
+  /** The spec whose row on the Factory line the status links to. */
+  specId: string;
+}
+
+/** The status of a Factory build handed back with the step `label` names. */
+export function handedBackText(label: string): string {
+  return `Handed back to the Factory: ${label}`;
+}
+
+/**
+ * A Factory build's workflow whose stop question was answered while the Factory has not yet taken
+ * the chosen step: its run is completed with the choice recorded, and the spec's Factory item still
+ * marks the question asked (REQ-3.1). Undefined otherwise, and while the item is unknown, so the
+ * workflow then shows Completed.
+ */
+export function workflowHandedBack(
+  record: Pick<WorkflowRecord, "origin" | "snapshot" | "stopPending">,
+  item: { asked?: boolean | undefined } | undefined,
+): WorkflowHandedBack | undefined {
+  const origin = record.origin;
+  const chosen = record.snapshot?.handedBack;
+  if (origin?.kind !== "factory" || record.stopPending || !chosen) return undefined;
+  if (record.snapshot?.status !== "completed" || item?.asked !== true) return undefined;
+  return { text: handedBackText(chosen.label), specId: origin.specId };
+}
 
 /** Keep an inspectable window; complete activity remains in the external engine. */
 export function retainWorkflowActivity(current: WorkflowEvent[], incoming: WorkflowEvent[]) {

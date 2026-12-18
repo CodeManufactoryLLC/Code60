@@ -1826,6 +1826,16 @@ export class WorkflowEngine {
       attempts: [...r.attempts],
       ...(limits.length > 0 ? { limits } : {}),
       ...(r.delivery?.length ? { delivery: r.delivery } : {}),
+      // The step a person or assistant chose for the caller to take, while nothing else waits.
+      ...(r.status === "completed" && !r.hold && r.deliveryAnswer?.choice !== undefined
+        ? {
+            handedBack: {
+              choice: r.deliveryAnswer.choice,
+              label: r.deliveryAnswer.label ?? r.deliveryAnswer.choice,
+              ...(r.deliveryAnswer.note === undefined ? {} : { note: r.deliveryAnswer.note }),
+            },
+          }
+        : {}),
       ...(r.status === "completed" && lastAccepted
         ? { result: lastAccepted.result, verdict: lastAccepted.verdict }
         : {}),

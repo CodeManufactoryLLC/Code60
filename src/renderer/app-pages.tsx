@@ -46,6 +46,7 @@ import { PAGE_VERSION } from "./page-version.js";
 import { hasPageHeader, pageWidth } from "./page-width.js";
 import {
   ALL_PROJECTS,
+  type FactoryFocus,
   FactoryPage,
   factoryApi,
   lineRuns,
@@ -57,6 +58,7 @@ import {
   specsApi,
   specWork,
   taskSpecs,
+  workflowFactoryItem,
 } from "./plugins/index.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { projectChatsApi } from "./project-chats.js";
@@ -178,6 +180,12 @@ export function AppPages(props: AppPagesProps) {
   useEffect(() => {
     if (requestedSpec) setSpecFocus(requestedSpec);
   }, [requestedSpec]);
+  // The spec row on the Factory line a workflow's Handed back link opens (REQ-3.2).
+  const [factoryFocus, setFactoryFocus] = useState<FactoryFocus>();
+  const openFactorySpec = (specId: string) => {
+    setFactoryFocus({ specId, at: Date.now() });
+    setTabs((current) => updateTabs(current, { type: "open", id: "factory" }));
+  };
   // The project the Projects page opens on, from a spec's breadcrumb.
   const [projectFocus, setProjectFocus] = useState<{ project: string }>();
   const onOpenProjectsPage = (projectId?: string) => {
@@ -527,6 +535,8 @@ export function AppPages(props: AppPagesProps) {
               workflowId={workflowId}
               active={shown}
               paused={snapshot.polling.paused}
+              factoryItem={workflowFactoryItem(api, snapshot.databaseEpoch)}
+              onOpenFactorySpec={openFactorySpec}
             />
           )}
           work={specWork(api, connectedProviders(snapshot.agentSetup))}
@@ -548,8 +558,11 @@ export function AppPages(props: AppPagesProps) {
             workflowId={workflowId}
             active={shown && !splash && tabs.active === "factory"}
             paused={snapshot.polling.paused}
+            factoryItem={workflowFactoryItem(api, database ? snapshot.databaseEpoch : undefined)}
+            onOpenFactorySpec={openFactorySpec}
           />
         )}
+        focus={factoryFocus}
         snapshot={snapshot}
         onOpenProject={() => void openProjectFolder()}
         connect={database ? undefined : noDatabase}

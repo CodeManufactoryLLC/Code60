@@ -491,6 +491,18 @@
       white-space: nowrap;
     }
 
+    // A build's stop question on its card: a note, then a button per step the Factory can take.
+    .factory-line-choices {
+      display: grid;
+      gap: space.$spacing-02;
+    }
+
+    .factory-line-handed-back {
+      @include type.type-style('label-01');
+      margin: 0;
+      color: var(--cds-text-secondary);
+    }
+
     // The spec's pull request: GitHub's state icon, then its number.
     .factory-line-pull {
       @include type.type-style('label-01');
