@@ -90,3 +90,53 @@ it("reads only the most recently opened projects and drops reads a database swit
   await index.refresh(path, ["/p0"]);
   expect(index.chats("/p0")?.chats.map((chat) => chat.id)).toEqual(["late"]);
 });
+
+it("keeps the spec chats, open or closed, of every indexed project's saved chats", async () => {
+  const path = await database();
+  const spec = randomUUID();
+  const other = randomUUID();
+  const open = randomUUID();
+  const closed = randomUUID();
+  const elsewhere = randomUUID();
+  await saveChat(path, "/a", { directoryId: open, spec: { id: spec } });
+  await saveChat(path, "/a", { directoryId: closed, spec: { id: spec }, archived: true });
+  // A spec chat that has not created its spec yet, and a plain chat: neither counts for a spec.
+  await saveChat(path, "/a", { spec: {} });
+  await saveChat(path, "/a", {});
+  await saveChat(path, "/b", { directoryId: elsewhere, spec: { id: other } });
+  const index = new ChatIndex(() => {});
+  await index.indexRecent(path, [
+    { path: "/a", openedAt: at(1) },
+    { path: "/b", openedAt: at(2) },
+  ]);
+  expect(index.specChats().sort((x, y) => x.chatId.localeCompare(y.chatId))).toEqual(
+    [
+      { specId: spec, chatId: open },
+      { specId: spec, chatId: closed },
+      { specId: other, chatId: elsewhere },
+    ].sort((x, y) => x.chatId.localeCompare(y.chatId)),
+  );
+  // The listing the page shows is unchanged.
+  expect(Object.keys(index.chats("/a") ?? {})).toEqual(["chats", "unreadable"]);
+  index.clear();
+  expect(index.specChats()).toEqual([]);
+});
+
+it("reads spec chats of projects past the recent ones once, without listing their chats", async () => {
+  const path = await database();
+  const spec = randomUUID();
+  const chat = randomUUID();
+  await saveChat(path, "/old", { directoryId: chat, spec: { id: spec } });
+  const changed = vi.fn();
+  const index = new ChatIndex(changed);
+  const read = index.indexSpecChats(path, ["/old"]);
+  // Asked again while the read is under way, the project is not read twice.
+  await index.indexSpecChats(path, ["/old"]);
+  await read;
+  expect(index.specChats()).toEqual([{ specId: spec, chatId: chat }]);
+  expect(index.chats("/old")).toBeUndefined();
+  expect(changed).not.toHaveBeenCalled();
+  await saveChat(path, "/old", { spec: { id: randomUUID() } });
+  await index.indexSpecChats(path, ["/old"]);
+  expect(index.specChats()).toHaveLength(1);
+});

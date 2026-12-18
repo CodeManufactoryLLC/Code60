@@ -534,6 +534,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       },
       () => application.workflowProviders().providers,
       usage,
+      // Spec chats of every project, open or closed, so their turns count for their spec.
+      () => application.specChatIds(),
     ),
   );
   // The line's system gates have Relay write a spec's next step in its system lane: only while
