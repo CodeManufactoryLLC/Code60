@@ -166,6 +166,12 @@ export interface WorkflowSummary {
   origin: "manual" | "scheduled" | "factory" | "chat";
   createdAt: string;
   endedAt?: string;
+  /**
+   * A completed Factory build's step chosen in answer to its stop question, as recorded: the build
+   * was handed back to the Factory to take it (REQ-3.1). It stays after the Factory took the step;
+   * whether the step is still waiting shows in the Factory's own status.
+   */
+  handedBack?: { choice: string; label: string };
   link: WorkflowToolLink;
 }
 

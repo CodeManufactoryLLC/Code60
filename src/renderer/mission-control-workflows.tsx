@@ -1,6 +1,13 @@
 import { Tag } from "@carbon/react";
+import { useEffect, useRef, useState } from "react";
 import type { WorkflowRecord } from "../bridge/index.js";
 import { ErrorNotice } from "./error-notice.js";
+import {
+  needsFactoryItem,
+  type ReadWorkflowFactoryItem,
+  type WorkflowFactoryItem,
+  workflowHandedBack,
+} from "./workflow-activity.js";
 
 export type WorkflowStageStatus =
   | "accepted"
@@ -156,7 +163,102 @@ export function WorkflowStagesBar({ record, name }: { record: WorkflowRecord; na
   );
 }
 
-function WorkflowRow({ record }: { record: WorkflowRecord }) {
+/** The listed Factory builds' items, by workflow id, and the builds whose status has settled. */
+export interface FactoryItems {
+  items: ReadonlyMap<string, WorkflowFactoryItem>;
+  /**
+   * Builds whose item no longer marks the question asked, or that no item builds any more: the
+   * Factory took the chosen step, so they show as completed and are not read again.
+   */
+  settled: ReadonlySet<string>;
+}
+
+const NO_FACTORY_ITEMS: FactoryItems = { items: new Map(), settled: new Set() };
+
+/**
+ * Reads the Factory items of the listed Factory builds whose status depends on them (REQ-3.1)
+ * and have not settled. A read that fails keeps the item read before, so one failure does not
+ * hide the status; builds no longer listed are dropped.
+ */
+export async function readFactoryItems(
+  entries: readonly WorkflowRecord[],
+  read: ReadWorkflowFactoryItem,
+  previous: FactoryItems = NO_FACTORY_ITEMS,
+): Promise<FactoryItems> {
+  const wanted = entries.filter(needsFactoryItem);
+  const found = await Promise.all(
+    wanted
+      .filter((record) => !previous.settled.has(record.id))
+      .map(async (record) => {
+        try {
+          return { id: record.id, read: true, item: await read(record) };
+        } catch {
+          return { id: record.id, read: false, item: previous.items.get(record.id) };
+        }
+      }),
+  );
+  const items = new Map<string, WorkflowFactoryItem>();
+  const listed = new Set(wanted.map((record) => record.id));
+  const settled = new Set([...previous.settled].filter((id) => listed.has(id)));
+  for (const { id, read: ok, item } of found) {
+    if (ok && item?.asked !== true) settled.add(id);
+    else if (item) items.set(id, item);
+  }
+  return { items, settled };
+}
+
+/**
+ * The listed Factory builds' items, read again each time the list is. A new read starts only
+ * once the last one finished, so a slow read is never thrown away by the next poll.
+ */
+function useFactoryItems(
+  entries: readonly WorkflowRecord[],
+  read: ReadWorkflowFactoryItem | undefined,
+): ReadonlyMap<string, WorkflowFactoryItem> {
+  const [known, setKnown] = useState<FactoryItems>(NO_FACTORY_ITEMS);
+  const reader = useRef(read);
+  reader.current = read;
+  const latest = useRef(known);
+  latest.current = known;
+  const reading = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const readable = !!read;
+  useEffect(() => {
+    if (!readable || !reader.current || !entries.some(needsFactoryItem)) {
+      setKnown((current) =>
+        current.items.size || current.settled.size ? NO_FACTORY_ITEMS : current,
+      );
+      return;
+    }
+    if (reading.current) return;
+    reading.current = true;
+    void readFactoryItems(entries, reader.current, latest.current)
+      .then((next) => {
+        if (mounted.current && reader.current) setKnown(next);
+      })
+      .finally(() => {
+        reading.current = false;
+      });
+  }, [entries, readable]);
+  return known.items;
+}
+
+/** One workflow in the list: its name, origin, start time, status and progress. */
+export function WorkflowRow({
+  record,
+  factoryItem,
+}: {
+  record: WorkflowRecord;
+  /** The Factory item of the spec this Factory build builds, once read. */
+  factoryItem?: WorkflowFactoryItem | undefined;
+}) {
+  const handedBack = workflowHandedBack(record, factoryItem);
   const timestamp = record.createdAt;
   const fullTimestamp = Number.isFinite(Date.parse(timestamp))
     ? new Date(timestamp).toLocaleString()
@@ -177,6 +279,7 @@ function WorkflowRow({ record }: { record: WorkflowRecord }) {
           {formatWorkflowTime(timestamp)}
         </time>
       </div>
+      {handedBack && <span className="mission-control-workflow-status">{handedBack.text}</span>}
       <WorkflowStagesBar record={record} name={record.name} />
     </li>
   );
@@ -186,13 +289,17 @@ export function MissionControlWorkflows({
   entries,
   loading,
   error = "",
+  factoryItem,
 }: {
   entries: readonly WorkflowRecord[];
   loading: boolean;
   /** Set only when the first read failed, so there is no list to show. */
   error?: string;
+  /** Reads a Factory build's item, so an answered stop question shows as handed back. */
+  factoryItem?: ReadWorkflowFactoryItem | undefined;
 }) {
   const { inProgress, history } = partitionMissionControlWorkflows(entries);
+  const items = useFactoryItems(entries, factoryItem);
 
   return (
     <section className="mission-control-workflows-pane" aria-label="Workflows">
@@ -210,7 +317,11 @@ export function MissionControlWorkflows({
                 <div className="mission-control-workflow-group-header">In progress</div>
                 <ul className="mission-control-workflow-list">
                   {inProgress.map((record) => (
-                    <WorkflowRow key={record.id} record={record} />
+                    <WorkflowRow
+                      key={record.id}
+                      record={record}
+                      factoryItem={items.get(record.id)}
+                    />
                   ))}
                 </ul>
               </div>
@@ -220,7 +331,11 @@ export function MissionControlWorkflows({
               <div className="mission-control-workflow-group" data-workflow-group="history">
                 <ul className="mission-control-workflow-list">
                   {history.map((record) => (
-                    <WorkflowRow key={record.id} record={record} />
+                    <WorkflowRow
+                      key={record.id}
+                      record={record}
+                      factoryItem={items.get(record.id)}
+                    />
                   ))}
                 </ul>
               </div>

@@ -88,6 +88,9 @@ function summary(record: WorkflowRecord): WorkflowSummary {
     origin: record.origin?.kind ?? "manual",
     createdAt: record.createdAt,
     ...(ended && record.updatedAt ? { endedAt: record.updatedAt } : {}),
+    ...(record.origin?.kind === "factory" && snapshot?.status === "completed" && snapshot.handedBack
+      ? { handedBack: { choice: snapshot.handedBack.choice, label: snapshot.handedBack.label } }
+      : {}),
     link: workflowLink(record),
   };
 }

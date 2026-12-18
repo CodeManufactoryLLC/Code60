@@ -4,7 +4,6 @@ import type {
   WorkflowEvent,
   WorkflowList,
   WorkflowRead,
-  WorkflowRecord,
   WorkflowRequest,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
@@ -13,33 +12,13 @@ import { observeServiceStatusPolling } from "./service-status-polling.js";
 import {
   advanceWorkflowClock,
   emptyWorkflowClock,
+  needsFactoryItem,
+  type ReadWorkflowFactoryItem,
   retainWorkflowActivity,
+  type WorkflowFactoryItem,
 } from "./workflow-activity.js";
 import { WorkflowPlayer } from "./workflow-player.js";
 import { workflowRoleSummary } from "./workflow-roles.js";
-
-/** A Factory build's item in its project's Factory, as far as its workflow's status needs it. */
-export type WorkflowFactoryItem = { asked?: boolean | undefined };
-
-/**
- * Reads the Factory item of the spec a Factory build's workflow builds; undefined when there is
- * none or it cannot be read.
- */
-export type ReadWorkflowFactoryItem = (
-  record: WorkflowRecord,
-) => Promise<WorkflowFactoryItem | undefined>;
-
-/**
- * Whether a workflow's status depends on its Factory item: a Factory build that completed with
- * the step chosen in answer to its stop question (REQ-3.1).
- */
-export function needsFactoryItem(record: WorkflowRecord): boolean {
-  return (
-    record.origin?.kind === "factory" &&
-    record.snapshot?.status === "completed" &&
-    !!record.snapshot.handedBack
-  );
-}
 
 /**
  * The full view of one workflow: its tasks, activity, questions, and its controls such as pause,
