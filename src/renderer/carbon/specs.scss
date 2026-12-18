@@ -3,30 +3,68 @@
 @use 'sass:meta';
 @use 'workflow-stages' as stages;
 
-// Liquid glass for the Factory's stage headers and spec cards: a frosted, translucent tint of the
-// given layer that blurs and brightens what lies behind it (the grid paper or the wallpaper), a
-// soft sheen from the top, a bright rim and a light shadow beneath. The tint stays opaque enough
-// for the text to read on any image in either theme. Where the browser cannot blur, or the person
-// asks for less transparency, the surface is the solid layer instead; forced colors draw Canvas.
+// Liquid glass for the Factory's stage headers and spec cards, after Apple's Liquid Glass. A thin
+// tint of the given layer lets the page or wallpaper through, blurred a little and made more
+// vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
+// surface) bends what lies behind its rounded edge, as thick glass would. A rim catches the light
+// on the upper left and lower right, light gathers along the lower edge inside, and a soft glow
+// follows the pointer (--glass-x and --glass-y). Where the browser cannot blur, or the person asks
+// for less transparency, the surface is the solid layer instead; forced colors draw Canvas.
 $liquid-glass-shadow:
-  inset 0 1px 0 color-mix(in srgb, white 45%, transparent),
-  inset 0 -1px 0 color-mix(in srgb, black 6%, transparent),
-  0 0.5rem 1.5rem -0.5rem color-mix(in srgb, black 28%, transparent);
+  inset 0 0 0 0.5px color-mix(in srgb, var(--cds-text-primary) 10%, transparent),
+  inset 0 -0.75rem 1.25rem -1rem color-mix(in srgb, white 30%, transparent),
+  0 1px 2px color-mix(in srgb, black 10%, transparent),
+  0 0.75rem 2rem -0.75rem color-mix(in srgb, black 35%, transparent);
 
 @mixin liquid-glass($layer) {
-  $rim: color-mix(in srgb, white 38%, transparent);
-  border: 1px solid $rim;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, white 16%, transparent) 0%,
-      color-mix(in srgb, white 4%, transparent) 45%,
-      transparent 100%
-    ),
-    color-mix(in srgb, #{$layer} 62%, transparent);
+  position: relative;
+  border: 0;
+  background: color-mix(in srgb, #{$layer} 42%, transparent);
   box-shadow: $liquid-glass-shadow;
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(3px) saturate(190%) brightness(1.08);
+  backdrop-filter: var(--glass-lens,) blur(3px) saturate(190%) brightness(1.08);
+
+  // The rim: a hairline brightest where the light falls, on the upper left and lower right.
+  &::before {
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(
+      to bottom right,
+      color-mix(in srgb, white 85%, transparent) 0%,
+      color-mix(in srgb, white 20%, transparent) 25%,
+      transparent 45%,
+      transparent 60%,
+      color-mix(in srgb, white 18%, transparent) 80%,
+      color-mix(in srgb, white 60%, transparent) 100%
+    );
+    content: '';
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+
+  // The glow under the pointer.
+  &::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      circle 6rem at var(--glass-x, 30%) var(--glass-y, 0%),
+      color-mix(in srgb, white 16%, transparent),
+      transparent 70%
+    );
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease;
+  }
+
+  &:hover::after {
+    opacity: 1;
+  }
 
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: $layer;
@@ -39,11 +77,16 @@ $liquid-glass-shadow:
   }
 
   @media (forced-colors: active) {
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
     background: Canvas;
     box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+
+    &::before,
+    &::after {
+      display: none;
+    }
   }
 }
 
@@ -545,9 +588,9 @@ $liquid-glass-shadow:
     // A spec whose workflow waits for a person: a warning edge on its card, so it stands out
     // among the specs still working.
     &[data-waiting] {
-      border-color: var(--cds-support-warning);
       box-shadow:
         inset 3px 0 0 var(--cds-support-warning),
+        inset 0 0 0 1px var(--cds-support-warning),
         $liquid-glass-shadow;
     }
   }
@@ -652,10 +695,6 @@ $liquid-glass-shadow:
       }
     }
 
-    // A waiting spec keeps its warning edge in the stack, closed or open.
-    > .factory-line-spec[data-waiting]:not(:first-child) {
-      border-color: var(--cds-support-warning);
-    }
   }
 
   .factory-line-spec-head {
