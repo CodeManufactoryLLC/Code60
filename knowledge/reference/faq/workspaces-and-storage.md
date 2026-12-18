@@ -4,8 +4,8 @@ title: "FAQ: Workspaces, Worktrees, Data, and Storage"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-16
+summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, chat export, and disk usage.
+updated: 2026-12-17
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -13,8 +13,10 @@ code_refs:
   - src/contracts/usage.ts
   - src/application/chat-checkpoints.ts
   - src/application/plugins/tasks/host.ts
+  - src/contracts/plugins/spec-file.ts
 related:
   - KB-REF-009
+  - KB-REF-025
   - KB-OPS-002
 tags:
   - faq
@@ -25,7 +27,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -37,6 +39,7 @@ No. Code60 requires no special configuration files, scripts, or dependencies ins
 - **Workspace chooser roots:** Manage file-selector roots locally with `code60 roots list`, `add`, and `remove --yes`. Changes write private `0600` settings and reload a running gateway without stopping active agents. Workspace roots scope the file selector only and do not sandbox agents.
 - **Git repository:** Separate Git worktrees for project workers, **Scheduled Jobs**, and **Workflows** require a Git repository with at least one commit. Without Git, **Relay** can target a folder directly or you can run **Set up Git**. Common secret files such as `.env` stay unchecked by default during Git setup.
 - **Optional project config:** A user can optionally create `.code60/mcp.json` inside a repository for project-scope MCP servers. Git run records stay inside `<git-common-dir>/code60/runs/` without touching repository source files.
+- **Specs in the repository:** The Factory setting **Add each spec to its pull request** commits the spec as `.code60/specs/<id>.md` in the build's pull request. The setting starts off, and Code60 never reads the file back.
 
 ### Does Code60 automatically delete worktrees?
 
@@ -59,14 +62,6 @@ Each task belongs to one project folder. Code60 saves tasks in the connected dat
 - **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
 
-### Where does a Factory build start, and how can I watch it?
-
-Each build fetches the tip of the project's base branch from GitHub and starts from that commit. It works on its own `code60/factory-<workflow id>` branch, so a spec can build again.
-
-- **GitHub out of reach:** The spec waits in Queued with a note, and Code60 tries again every 30 seconds. The wait uses none of the spec's builds.
-- **A pull request that conflicts:** The Factory merges the base branch into the build's branch, and a repair task resolves the conflicts. The reviewer then reads the result, at most three times for each build.
-- **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
-
 ## Data and Storage
 
 ### How does Code60 store data?
@@ -79,6 +74,12 @@ Code60 keeps all application data locally on the host machine. New run directori
 - **Usage ledger:** Token metrics live in `$XDG_STATE_HOME/code60/usage/usage.sqlite` with a 90-day, 500,000-turn cap. That file holds numeric counts, provider IDs, model IDs, and opaque IDs without prompts, replies, file paths, or secrets.
 - **Codebase search index:** Vector Codebase Search saves repository embeddings and full-text chunks in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite` with private permissions (`0600`).
 - **Credentials:** Provider logins stay in each provider's own backend-user storage. MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary backend memory.
+
+### Can I save a chat as a file?
+
+Yes. **Export transcript** beside **Attach** saves the chat's requests and replies as a Markdown file, with the chat's title and the date in its name.
+
+The file leaves out thinking, tool steps and notices. It covers only the events that the open chat holds, so older **Relay** messages that load on scroll stay out.
 
 ### How much disk space does a Code60 installation use?
 
