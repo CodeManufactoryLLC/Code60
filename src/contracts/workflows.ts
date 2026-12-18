@@ -167,6 +167,13 @@ export const workflowSnapshotSchema = z.object({
         .array(z.object({ id: text, name: text }))
         .max(32)
         .optional(),
+      /** The choices a stop question offers; a choice is never a permission. */
+      choices: z
+        .array(z.object({ id: text, label: text, detail: text.optional() }))
+        .max(32)
+        .optional(),
+      /** What the stopped step found, listed under the question. */
+      findings: text.optional(),
     })
     .optional(),
   /** Every question that waits for an answer, with the task that asked it. */
@@ -179,9 +186,17 @@ export const workflowSnapshotSchema = z.object({
           .array(z.object({ id: text, name: text }))
           .max(32)
           .optional(),
+        choices: z
+          .array(z.object({ id: text, label: text, detail: text.optional() }))
+          .max(32)
+          .optional(),
+        findings: text.optional(),
         taskIndex: z.number().int().nonnegative(),
-        /** Whether the task asks for permission or asks a question; absent in older records. */
-        kind: z.enum(["permission", "question"]).optional(),
+        /**
+         * Whether the task asks for permission, asks a question, or offers choices (a stop
+         * question); absent in older records.
+         */
+        kind: z.enum(["permission", "question", "choice"]).optional(),
       }),
     )
     .max(100)

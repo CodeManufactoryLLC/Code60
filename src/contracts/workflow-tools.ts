@@ -193,8 +193,11 @@ export interface WorkflowReadDecision {
   text: string;
   options?: { id: string; name: string }[];
   taskIndex: number;
-  /** Permission requests are answered by the person on the Workflows page, never by a tool. */
-  kind: "permission" | "question";
+  /**
+   * Permission requests are answered by the person on the Workflows page, never by a tool. A
+   * `choice` is a stop question that offers choices; it is answered as a question is.
+   */
+  kind: "permission" | "question" | "choice";
 }
 
 export interface WorkflowReadResult extends WorkflowToolUntrusted {

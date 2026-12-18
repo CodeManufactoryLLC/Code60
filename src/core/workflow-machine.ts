@@ -128,8 +128,11 @@ type ControlEvent =
   | { type: "cancelled" }
   /** The engine pauses the workflow for a question of its own. */
   | { type: "held"; kind: "time" | "provider"; question: Question }
-  /** The person answered the engine's question, or resumed past it. */
-  | { type: "released"; answer: string }
+  /**
+   * The person answered the engine's question, or resumed past it. A question with choices
+   * records a choice, the first one when none is named, and the note given with it.
+   */
+  | { type: "released"; answer: string; choice?: string; note?: string }
   /** A step taken with a completed workflow's work stopped, and the person is asked. */
   | { type: "delivery_held"; question: Question }
   /** A completed workflow is given more tasks. */
@@ -513,6 +516,9 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     case "released": {
       const hold = run.hold;
       if (!hold) return undefined;
+      const choices = hold.question.choices ?? [];
+      if (event.choice !== undefined && !choices.some((choice) => choice.id === event.choice))
+        refuse(event, "the question offers no such choice");
       // At its time limit the workflow is allowed as much time again as the plan set.
       if (hold.kind === "time")
         draft.extraMinutes = (run.extraMinutes ?? 0) + run.plan.workflowTimeoutMinutes;
@@ -522,12 +528,22 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
         delete draft.pause;
         setStatus(run, "completed", ctx);
       }
-      draft.lastAnswer = { id: hold.question.id, answer: event.answer };
+      const choice = choices.length > 0 ? (event.choice ?? choices[0]?.id) : undefined;
+      const answer = {
+        id: hold.question.id,
+        answer: event.answer,
+        ...(choice === undefined ? {} : { choice }),
+        ...(event.note === undefined ? {} : { note: event.note }),
+      };
+      draft.lastAnswer = answer;
+      if (hold.kind === "delivery") draft.deliveryAnswer = answer;
       return undefined;
     }
     case "delivery_held": {
       if (run.status !== "completed") refuse(event, `the workflow is ${run.status}`);
       draft.hold = { kind: "delivery", question: event.question };
+      // The new question's answer is the one the caller reads next.
+      delete draft.deliveryAnswer;
       delete draft.endedAt;
       draft.pause = { at: ctx.now, turnCutShort: false };
       setStatus(run, "paused", ctx);

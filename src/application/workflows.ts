@@ -1800,7 +1800,8 @@ export class DesktopWorkflows {
       if (request.action === "answer") {
         const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
         // An older record does not say which kind a question is; treat it as a permission.
-        if (decision && decision.kind !== "question")
+        // A stop question's choices are not a permission: assistants answer it (REQ-1.7).
+        if (decision && decision.kind !== "question" && decision.kind !== "choice")
           throw new Error("Permission requests are answered by the person on the Workflows page.");
         if (!decision && !ended(record)) throw new Error("This question is no longer open.");
       }

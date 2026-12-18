@@ -9,6 +9,7 @@ import {
   type Accepted,
   newSlot,
   type PlanTask,
+  parseStored,
   planSchema,
   type Question,
   readySlots,
@@ -518,6 +519,99 @@ describe("workflow state machine", () => {
       send(run, { type: "released", answer: "try again" });
       expect(run).toMatchObject({ status: "completed", endedAt: NOW });
       expect(run.pause ?? run.hold).toBeUndefined();
+    });
+
+    describe("a stop question with choices", () => {
+      const offered = (): Question => ({
+        id: "stop",
+        text: "Your decision: the review found problems.",
+        choices: [
+          { id: "repair", label: "Repair and review again" },
+          { id: "merge", label: "Merge as it is", detail: "Skips the repair." },
+        ],
+        findings: "- A test is missing.",
+      });
+      const held = () => {
+        const run = workflow([task("one")], {}, { status: "completed", endedAt: "earlier" });
+        send(run, { type: "delivery_held", question: offered() });
+        return run;
+      };
+
+      it("records the choice and the note the person gave", () => {
+        const run = held();
+        send(run, { type: "released", answer: "Keep it small.", choice: "merge", note: "Small." });
+        const answer = { id: "stop", answer: "Keep it small.", choice: "merge", note: "Small." };
+        expect(run.lastAnswer).toEqual(answer);
+        expect(run.deliveryAnswer).toEqual(answer);
+        expect(run.status).toBe("completed");
+      });
+
+      it("takes the first choice when the answer names none (REQ-1.6)", () => {
+        const run = held();
+        send(run, { type: "released", answer: "Resumed." });
+        expect(run.lastAnswer).toEqual({ id: "stop", answer: "Resumed.", choice: "repair" });
+        expect(run.deliveryAnswer).toEqual(run.lastAnswer);
+      });
+
+      it("refuses a choice the question does not offer, and changes nothing", () => {
+        const run = held();
+        const before = structuredClone(run);
+        expect(() => send(run, { type: "released", answer: "x", choice: "push" })).toThrow(
+          TypeError,
+        );
+        expect(run).toEqual(before);
+      });
+
+      it("forgets the last delivery answer when a step asks again", () => {
+        const run = held();
+        send(run, { type: "released", answer: "go", choice: "repair" });
+        send(run, { type: "delivery_held", question: question("again") });
+        expect(run.deliveryAnswer).toBeUndefined();
+        // A question without choices records only its text, as before.
+        send(run, { type: "released", answer: "try again" });
+        expect(run.deliveryAnswer).toEqual({ id: "again", answer: "try again" });
+      });
+
+      it("keeps the delivery answer apart from other questions' answers", () => {
+        const run = workflow([task("one")], {}, { status: "paused" });
+        send(run, { type: "held", kind: "time", question: question("time") });
+        send(run, { type: "released", answer: "Resumed." });
+        expect(run.lastAnswer).toEqual({ id: "time", answer: "Resumed." });
+        expect(run.deliveryAnswer).toBeUndefined();
+      });
+    });
+
+    it("reads workflows saved before stop questions had choices (REQ-4.1)", () => {
+      const run = workflow([task("one")], {}, { status: "paused" });
+      const saved = {
+        plan: run.plan,
+        baseline: run.baseline,
+        status: "paused",
+        accepted: [],
+        attempts: [],
+        slots: run.slots,
+        lastAnswer: { id: "old", answer: "fine" },
+        hold: { kind: "delivery", question: { id: "q", text: "After the build, it stopped." } },
+      };
+      const parsed = parseStored(JSON.parse(JSON.stringify(saved)));
+      expect(parsed?.lastAnswer).toEqual({ id: "old", answer: "fine" });
+      expect(parsed?.hold?.question).toEqual({ id: "q", text: "After the build, it stopped." });
+      expect(parsed?.deliveryAnswer).toBeUndefined();
+      const offered = parseStored({
+        ...saved,
+        hold: {
+          kind: "delivery",
+          question: {
+            id: "q",
+            text: "Your decision: it stopped.",
+            choices: [{ id: "a", label: "Do A", detail: "More" }],
+            findings: "- one",
+          },
+        },
+        deliveryAnswer: { id: "p", answer: "x", choice: "a", note: "n" },
+      });
+      expect(offered?.hold?.question.choices).toEqual([{ id: "a", label: "Do A", detail: "More" }]);
+      expect(offered?.deliveryAnswer).toEqual({ id: "p", answer: "x", choice: "a", note: "n" });
     });
 
     it("gives a completed workflow more tasks, and only a completed one", () => {

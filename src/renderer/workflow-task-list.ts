@@ -15,7 +15,7 @@ type Decision = NonNullable<WorkflowSnapshot["decision"]>;
 export type WorkflowOpenDecision = Decision & {
   task: string;
   /** Whether the task asks for permission, which only the person answers; absent when unknown. */
-  kind?: "permission" | "question" | undefined;
+  kind?: "permission" | "question" | "choice" | undefined;
 };
 
 /**
