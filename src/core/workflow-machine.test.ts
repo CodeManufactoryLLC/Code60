@@ -609,6 +609,15 @@ describe("workflow state machine", () => {
       expect(parsed?.lastAnswer).toEqual({ id: "old", answer: "fine" });
       expect(parsed?.hold?.question).toEqual({ id: "q", text: "After the build, it stopped." });
       expect(parsed?.deliveryAnswer).toBeUndefined();
+      // The saved question without choices is still answered with text alone; the engine passes
+      // the text as the note, with no choice. Loaded as the engine loads it, over a run of its own.
+      const loaded = Object.assign(run, parsed);
+      send(loaded, { type: "released", answer: "Take it again.", note: "Take it again." });
+      expect(loaded.status).toBe("completed");
+      expect(loaded.hold).toBeUndefined();
+      const recorded = { id: "q", answer: "Take it again.", note: "Take it again." };
+      expect(loaded.lastAnswer).toEqual(recorded);
+      expect(loaded.deliveryAnswer).toEqual(recorded);
       const offered = parseStored({
         ...saved,
         hold: {
