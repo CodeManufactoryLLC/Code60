@@ -14,7 +14,7 @@ export interface WorkflowHandedBack {
 }
 
 /** The status of a Factory build handed back with the step `label` names. */
-export function handedBackText(label: string): string {
+function handedBackText(label: string): string {
   return `Handed back to the Factory: ${label}`;
 }
 

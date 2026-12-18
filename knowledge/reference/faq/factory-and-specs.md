@@ -58,22 +58,16 @@ Yes. **Relay** answers for each spec from its approval to its merge, and needs n
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off and changes its settings, limits and gates. Custom Assistants and project chats get none of these tools.
 
-<<<<<<< HEAD
-### How do I answer a Factory step that stopped?
+### How is a Factory step that stopped answered?
 
-Press a button on the question in the build's workflow or on the spec's Factory card.
+The question goes to the spec's Work Owner, or to **Relay**, which answers it with a choice or asks you in its chat.
 
 - **Choices:** Repair or take the step again, leave it for you, or move back to Ready.
 - **Note:** An optional note goes to the repair as guidance.
-- **Text answers:** A chat's text answer alone takes the first choice, and the text becomes its note. A question saved before choices existed still takes text, and the step is taken again.
-- **Status:** Until the Factory takes the step, the workflow shows **Handed back to the Factory** with your choice.
+- **Text answers:** A text answer alone takes the first choice, and the text becomes its note. A question saved before choices existed still takes text, and the step is taken again.
+- **Status:** Until the Factory takes the step, the workflow shows **Handed back to the Factory** with the choice.
 
-## Spec Chats
-||||||| 5be18c6e
-## Spec Chats
-=======
 ## Work Owners
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
 
 ### What is a spec's Work Owner?
 

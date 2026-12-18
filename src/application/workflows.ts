@@ -428,8 +428,10 @@ export class DesktopWorkflows {
     const handed = this.handedOver.get(record.id) ?? new Set<string>();
     this.handedOver.set(record.id, handed);
     for (const decision of snapshot.decisions ?? []) {
-      // An older record does not say which kind a question is; treat it as a permission.
-      if (decision.kind !== "question" || handed.has(decision.id)) continue;
+      // An older record does not say which kind a question is; treat it as a permission. A stop
+      // question's choices go to the owner too, which answers with one of them.
+      const owned = decision.kind === "question" || decision.kind === "choice";
+      if (!owned || handed.has(decision.id)) continue;
       // Marked while it is being handed over, and kept only once the chat has it.
       handed.add(decision.id);
       const id = decision.id;
@@ -1687,17 +1689,9 @@ export class DesktopWorkflows {
       if (request.action === "answer") {
         const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
         // An older record does not say which kind a question is; treat it as a permission.
-<<<<<<< HEAD
         // A stop question's choices are not a permission: assistants answer it (REQ-1.7).
         if (decision && decision.kind !== "question" && decision.kind !== "choice")
-          throw new Error("Permission requests are answered by the person on the Workflows page.");
-||||||| 5be18c6e
-        if (decision && decision.kind !== "question")
-          throw new Error("Permission requests are answered by the person on the Workflows page.");
-=======
-        if (decision && decision.kind !== "question")
           throw new Error("Permission requests are answered by the person, never by a tool.");
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
         if (!decision && !ended(record)) throw new Error("This question is no longer open.");
       }
       const allowed = workflowActions(record);

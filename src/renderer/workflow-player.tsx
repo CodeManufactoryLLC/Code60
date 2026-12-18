@@ -24,7 +24,6 @@ import {
   workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
-import { choiceAnswer, WorkflowChoices } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -586,134 +585,6 @@ export function WorkflowPlayer({
           ))}
         </ol>
       </section>
-<<<<<<< HEAD
-      {decisions.map((decision) => {
-        const answer = replies[decision.id] ?? "";
-        const reply = (text: string) => setReplies({ ...replies, [decision.id]: text });
-        // A stop question offers its choices as buttons; its note has a label of its own.
-        const choices =
-          decision.kind === "choice" && decision.choices?.length ? decision.choices : undefined;
-        const question = workflowQuestionLines(decision).map((line, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
-          <Fragment key={index}>
-            {index > 0 && <br />}
-            {line}
-          </Fragment>
-        ));
-        return (
-          <form
-            key={decision.id}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              await act({ action: "answer", id: record.id, questionId: decision.id, answer });
-            }}
-          >
-            {choices ? (
-              <p className="workflow-question">{question}</p>
-            ) : (
-              <label htmlFor={decision.id}>{question}</label>
-            )}
-            {choices ? (
-              <WorkflowChoices
-                questionId={decision.id}
-                choices={choices}
-                note={answer}
-                disabled={!controllable}
-                onNote={reply}
-                onChoose={(choice) =>
-                  void act(choiceAnswer(record.id, decision.id, choice, answer))
-                }
-              />
-            ) : decision.options ? (
-              <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
-                <option value="">Choose an answer</option>
-                {decision.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </CarbonSelect>
-            ) : (
-              <CarbonTextArea
-                id={decision.id}
-                maxLength={65536}
-                value={answer}
-                onChange={(e) => reply(e.target.value)}
-              />
-            )}
-            {!choices && (
-              <AppButton type="submit" disabled={!controllable || !answer.trim()}>
-                Send answer
-              </AppButton>
-            )}
-            {isSignInRequired(decision.text) && openPage && (
-              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
-                Open Providers
-              </AppButton>
-            )}
-            {ask && (
-              <AppButton variant="quiet" type="button" onClick={() => ask.setOpen(true)}>
-                Ask about this
-              </AppButton>
-            )}
-          </form>
-        );
-      })}
-||||||| 5be18c6e
-      {decisions.map((decision) => {
-        const answer = replies[decision.id] ?? "";
-        const reply = (text: string) => setReplies({ ...replies, [decision.id]: text });
-        return (
-          <form
-            key={decision.id}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              await act({ action: "answer", id: record.id, questionId: decision.id, answer });
-            }}
-          >
-            <label htmlFor={decision.id}>
-              {workflowQuestionLines(decision).map((line, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
-                <Fragment key={index}>
-                  {index > 0 && <br />}
-                  {line}
-                </Fragment>
-              ))}
-            </label>
-            {decision.options ? (
-              <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
-                <option value="">Choose an answer</option>
-                {decision.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </CarbonSelect>
-            ) : (
-              <CarbonTextArea
-                id={decision.id}
-                maxLength={65536}
-                value={answer}
-                onChange={(e) => reply(e.target.value)}
-              />
-            )}
-            <AppButton type="submit" disabled={!controllable || !answer.trim()}>
-              Send answer
-            </AppButton>
-            {isSignInRequired(decision.text) && openPage && (
-              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
-                Open Providers
-              </AppButton>
-            )}
-            {ask && (
-              <AppButton variant="quiet" type="button" onClick={() => ask.setOpen(true)}>
-                Ask about this
-              </AppButton>
-            )}
-          </form>
-        );
-      })}
-=======
       {waiting && (
         <p role="status" className="workflow-waiting">
           {workflowWaitingText(record.origin)}
@@ -732,7 +603,6 @@ export function WorkflowPlayer({
           )}
         </p>
       )}
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice

@@ -17,7 +17,6 @@ import { BackpressureDialog } from "./factory-gate-dialog.js";
 import { useFactoryGlass } from "./factory-glass.js";
 import type { LineRow } from "./factory-line.js";
 import { factoryLine, withProgress, withProviders } from "./factory-line.js";
-import { LineAnswerContext } from "./factory-line-answer.js";
 import { useLineFactories, useLineSpecSteps } from "./factory-line-factories.js";
 import { backpressureWarning, lineAtLimit } from "./factory-line-gates.js";
 import { linePulls } from "./factory-line-pull.js";
@@ -173,12 +172,7 @@ export function FactoryPage({
   // Each spec's running total of tokens, shown once first read.
   const spent = useLineTokens(api, epoch, listKey);
   // Building and running specs show their workflow's progress, read while the Line is shown.
-  // A build's stop question is answered on its card, so the line also reads the workflows then.
-  const asking = [...factories.values()].some((factory) =>
-    factory.items.some((item) => item.asked),
-  );
-  const running = useLineRuns(runs, lineHasRuns(groups) || asking, epoch);
-  const answering = runs?.answer ? { answer: runs.answer.bind(runs), runs: running } : undefined;
+  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
   const line: LineRead = groups
     ? {
         state: "ready",
@@ -263,25 +257,23 @@ export function FactoryPage({
         {needs ? (
           needs
         ) : (
-          <LineAnswerContext.Provider value={answering}>
-            <FactoryLineWork
-              api={tasks}
-              openLink={openLink}
-              specs={specs}
-              projects={projects}
-              databaseEpoch={epoch}
-              all={allTasks.state === "ready" ? allTasks.value : undefined}
-              read={line}
-              asides={asides}
-              onWatch={workflow && epoch !== undefined ? setWatched : undefined}
-              onPull={pullNow}
-              tokens={spent && { spent, onOpen: setCounted }}
-              gates={gates}
-              onSaveGate={epoch === undefined ? undefined : saveGate}
-              onAdvance={api.advance}
-              pulls={pulls}
-            />
-          </LineAnswerContext.Provider>
+          <FactoryLineWork
+            api={tasks}
+            openLink={openLink}
+            specs={specs}
+            projects={projects}
+            databaseEpoch={epoch}
+            all={allTasks.state === "ready" ? allTasks.value : undefined}
+            read={line}
+            asides={asides}
+            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+            onPull={pullNow}
+            tokens={spent && { spent, onOpen: setCounted }}
+            gates={gates}
+            onSaveGate={epoch === undefined ? undefined : saveGate}
+            onAdvance={api.advance}
+            pulls={pulls}
+          />
         )}
         {watched && workflow && epoch !== undefined && (
           <FactoryStream

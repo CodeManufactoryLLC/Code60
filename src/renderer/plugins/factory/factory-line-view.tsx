@@ -1,26 +1,5 @@
 import { Tag } from "@carbon/react";
-<<<<<<< HEAD
-import {
-  type CSSProperties,
-  type ReactNode,
-  useContext,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-||||||| 5be18c6e
-import {
-  type CSSProperties,
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-=======
 import { type CSSProperties, type ReactNode, useId, useState } from "react";
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
 import type { FactoryLineGate } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -41,13 +20,6 @@ import type { SpecPull } from "../specs/spec-overview-model.js";
 import { FactoryGateDialog } from "./factory-gate-dialog.js";
 import { LINE_STACK_AFTER, type LineGroup, type LineRow, lineTitle } from "./factory-line.js";
 import { stageActive } from "./factory-line-active.js";
-import {
-  LineAnswerContext,
-  LineRowChoices,
-  lineHandedBack,
-  lineItemRun,
-  withoutBadge,
-} from "./factory-line-answer.js";
 import { useSecondClock } from "./factory-line-clock.js";
 import { linePlace } from "./factory-line-flow.js";
 import {
@@ -60,7 +32,6 @@ import {
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { FactoryLineCaption, FactoryLinePlay } from "./factory-line-play.js";
 import { draftCount, progressTicks } from "./factory-line-progress-early.js";
-import { QUESTION_WAITING } from "./factory-line-progress-review.js";
 import type { LinePull } from "./factory-line-pull.js";
 import {
   lineProgressContext,
@@ -140,11 +111,7 @@ function LineRowPlay({
 
 /** The words under a spec's title that go with its conditions: time, attempts, rounds, pulls. */
 function LineRowCaption({ row, context }: { row: LineRow; context: LineProgressContext }) {
-  const read = useRowProgress(row, context);
-  // Once the question was answered, the card says so in place of the Question waiting badge.
-  const line = useContext(LineAnswerContext);
-  const handed = line && lineHandedBack(lineItemRun(row, line.runs), row.item);
-  const progress = handed && read?.badge === QUESTION_WAITING ? withoutBadge(read) : read;
+  const progress = useRowProgress(row, context);
   return progress && (progress.caption || progress.badge) ? (
     <div className="factory-line-row-progress" data-stage={row.stage}>
       <FactoryLineCaption progress={progress} />
@@ -339,86 +306,11 @@ export function FactoryLineStage({
               data-open={stacked && open ? "" : undefined}
               aria-labelledby={heading}
             >
-<<<<<<< HEAD
-              {group.rows.map((row) => {
-                // While its workflow waits for a person, the card is marked for attention; screen
-                // readers hear Needs input after its title.
-                const waiting = lineWaitsForInput(row);
-                return (
-                  <li
-                    key={`${row.projectId}:${row.specId}`}
-                    className="factory-line-spec"
-                    data-spec-id={row.specId}
-                    data-waiting={waiting || row.stalled ? "" : undefined}
-                  >
-                    <div className="factory-line-spec-head">
-                      {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
-                      <button
-                        type="button"
-                        className="factory-line-open"
-                        aria-label={row.title}
-                        title={`${row.title}\nProject: ${row.project}`}
-                        onClick={() => onOpenSpec(row.projectId, row.specId)}
-                      >
-                        {lineTitle(row.title)}
-                      </button>
-                      {waiting && <span className="sr-only">Needs input</span>}
-                      {/* The spec its project's Factory builds next; a mark, not an action. */}
-                      {row.next && (
-                        <Tag size="sm" type="blue" aria-label="Next to build">
-                          Next
-                        </Tag>
-                      )}
-                      {onPlay && row.advance && (
-                        <LineRowPlay
-                          row={row}
-                          context={progress}
-                          disabled={playDisabled}
-                          onPlay={onPlay}
-                        />
-                      )}
-||||||| 5be18c6e
-              {group.rows.map((row) => {
-                // While its workflow waits for a person, the card is marked for attention; screen
-                // readers hear Needs input after its title.
-                const waiting = lineWaitsForInput(row);
-                return (
-                  <li
-                    key={`${row.projectId}:${row.specId}`}
-                    className="factory-line-spec"
-                    data-waiting={waiting || row.stalled ? "" : undefined}
-                  >
-                    <div className="factory-line-spec-head">
-                      {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
-                      <button
-                        type="button"
-                        className="factory-line-open"
-                        aria-label={row.title}
-                        title={`${row.title}\nProject: ${row.project}`}
-                        onClick={() => onOpenSpec(row.projectId, row.specId)}
-                      >
-                        {lineTitle(row.title)}
-                      </button>
-                      {waiting && <span className="sr-only">Needs input</span>}
-                      {/* The spec its project's Factory builds next; a mark, not an action. */}
-                      {row.next && (
-                        <Tag size="sm" type="blue" aria-label="Next to build">
-                          Next
-                        </Tag>
-                      )}
-                      {onPlay && row.advance && (
-                        <LineRowPlay
-                          row={row}
-                          context={progress}
-                          disabled={playDisabled}
-                          onPlay={onPlay}
-                        />
-                      )}
-=======
               {group.rows.map((row) => (
                 <li
                   key={`${row.projectId}:${row.specId}`}
                   className="factory-line-spec"
+                  data-spec-id={row.specId}
                   data-waiting={row.stalled ? "" : undefined}
                 >
                   <div className="factory-line-spec-head">
@@ -498,129 +390,10 @@ export function FactoryLineStage({
                           </AppButton>
                         )}
                       </span>
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
                     </div>
-<<<<<<< HEAD
-                    {row.stalled && (
-                      <p className="factory-line-stalled">
-                        <Icon name="warning--alt--filled" />
-                        Needs attention
-                      </p>
-                    )}
-                    {row.byHand && <p className="factory-line-provider">Run by hand</p>}
-                    {row.asked && (
-                      <p className="factory-line-provider" title={gateAskWords(row.asked).title}>
-                        {gateAskWords(row.asked).text}
-                      </p>
-                    )}
-                    {row.pull && linePullRequest(row.pull, openLink)}
-                    {row.provider && (
-                      <p className="factory-line-provider" title={buildsWith(row.provider)}>
-                        <span className="sr-only">Builds with </span>
-                        {row.provider.name}
-                      </p>
-                    )}
-                    {/* The words that go with the donut: time, attempts, rounds, the next pull. */}
-                    {progress && <LineRowCaption row={row} context={progress} />}
-                    {/* A build's stop question: its choices, or the step chosen once answered. */}
-                    <LineRowChoices row={row} />
-                    {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
-                    {(tokens || onWatch || onActions) && (
-                      <div className="factory-line-spec-foot">
-                        {tokens && tokenButtonOf(row, tokens)}
-                        <span className="factory-line-spec-controls">
-                          {onWatch && hasStream(row.task.status, row) && (
-                            <AppButton
-                              variant="quiet"
-                              className="small"
-                              aria-label={`Watch ${row.title}`}
-                              title="Watch"
-                              aria-haspopup="dialog"
-                              onClick={() => onWatch(row)}
-                            >
-                              <Icon name="maximize" />
-                            </AppButton>
-                          )}
-                          {onActions && (
-                            <AppButton
-                              variant="quiet"
-                              className="small"
-                              aria-label={`Actions for ${row.title}`}
-                              onClick={(event) =>
-                                onActions(row, event.currentTarget.getBoundingClientRect())
-                              }
-                            >
-                              <Icon name="overflow-menu--horizontal" />
-                            </AppButton>
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-||||||| 5be18c6e
-                    {row.stalled && (
-                      <p className="factory-line-stalled">
-                        <Icon name="warning--alt--filled" />
-                        Needs attention
-                      </p>
-                    )}
-                    {row.byHand && <p className="factory-line-provider">Run by hand</p>}
-                    {row.asked && (
-                      <p className="factory-line-provider" title={gateAskWords(row.asked).title}>
-                        {gateAskWords(row.asked).text}
-                      </p>
-                    )}
-                    {row.pull && linePullRequest(row.pull, openLink)}
-                    {row.provider && (
-                      <p className="factory-line-provider" title={buildsWith(row.provider)}>
-                        <span className="sr-only">Builds with </span>
-                        {row.provider.name}
-                      </p>
-                    )}
-                    {/* The words that go with the donut: time, attempts, rounds, the next pull. */}
-                    {progress && <LineRowCaption row={row} context={progress} />}
-                    {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
-                    {(tokens || onWatch || onActions) && (
-                      <div className="factory-line-spec-foot">
-                        {tokens && tokenButtonOf(row, tokens)}
-                        <span className="factory-line-spec-controls">
-                          {onWatch && hasStream(row.task.status, row) && (
-                            <AppButton
-                              variant="quiet"
-                              className="small"
-                              aria-label={`Watch ${row.title}`}
-                              title="Watch"
-                              aria-haspopup="dialog"
-                              onClick={() => onWatch(row)}
-                            >
-                              <Icon name="maximize" />
-                            </AppButton>
-                          )}
-                          {onActions && (
-                            <AppButton
-                              variant="quiet"
-                              className="small"
-                              aria-label={`Actions for ${row.title}`}
-                              onClick={(event) =>
-                                onActions(row, event.currentTarget.getBoundingClientRect())
-                              }
-                            >
-                              <Icon name="overflow-menu--horizontal" />
-                            </AppButton>
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-=======
                   )}
                 </li>
               ))}
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
             </ul>
           )}
         </CardNodeColumn>

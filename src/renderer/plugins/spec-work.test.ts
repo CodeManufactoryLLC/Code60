@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { lineRuns, specWork, taskSpecs, workflowFactoryItem, workflowSpec } from "./spec-work.js";
+import { specWork, taskSpecs, workflowFactoryItem, workflowSpec } from "./spec-work.js";
 
 const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
 const id = "01900000-0000-4000-8000-000000000002";
@@ -113,21 +113,5 @@ describe("workflowFactoryItem", () => {
         id: workflowId,
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("lineRuns", () => {
-  it("answers a build's question through the workflow service", async () => {
-    const fake = client();
-    const request = {
-      action: "answer" as const,
-      id,
-      questionId: id,
-      answer: "Back to Ready",
-      choice: "ready",
-    };
-    await lineRuns(fake as never, 1)?.answer?.(request);
-    expect(fake.workflow).toHaveBeenCalledExactlyOnceWith(request);
-    expect(lineRuns(fake as never, undefined)).toBeUndefined();
   });
 });
