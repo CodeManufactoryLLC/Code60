@@ -21,6 +21,10 @@ import {
   GOAL_CHECK_IN_FOOTER,
   GOAL_CHECK_IN_HEADER,
   GOAL_CHECK_IN_ITEM_TEMPLATE,
+  GOAL_ENDED_FIELDS,
+  GOAL_ENDED_FOOTER,
+  GOAL_ENDED_HEADER,
+  GOAL_ENDED_ITEM_TEMPLATE,
 } from "./goal-prompts.js";
 import {
   AUTHORED_TEMPLATE,
@@ -120,6 +124,7 @@ export const READONLY_PROMPT_IDS = [
   "task.context",
   "task.timer-wake",
   "task.goal-check-in",
+  "task.goal-ended",
   "worker.updates.relay",
   "worker.update-item",
   "plan.accepted.relay",
@@ -553,6 +558,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SAFETY_REASON,
     `${GOAL_CHECK_IN_HEADER}\n${GOAL_CHECK_IN_ITEM_TEMPLATE}\n${GOAL_CHECK_IN_FOOTER}\n\n{{changes}} is one line per change, such as a spec moving to another stage, a build waiting on a question, a pull request opened, or worker turns that ended.`,
     GOAL_CHECK_IN_FIELDS,
+  ),
+  readOnlyEntry(
+    "task.goal-ended",
+    "task",
+    "Goal ended by the user",
+    "Put before the next message Relay or a Custom Assistant receives, a person's request or a goal check-in, after the person ended some of its goals with End in the chat. It is sent once.",
+    "Relay & Custom Assistants",
+    SAFETY_REASON,
+    `${GOAL_ENDED_HEADER}\n${GOAL_ENDED_ITEM_TEMPLATE}\n${GOAL_ENDED_FOOTER}`,
+    GOAL_ENDED_FIELDS,
   ),
 
   // Worker

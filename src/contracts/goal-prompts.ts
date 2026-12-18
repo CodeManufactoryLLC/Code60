@@ -1,6 +1,7 @@
 /**
  * The message Code60 sends Relay or a Custom Assistant when a goal it owns comes up for a check-in
- * and something it watches has changed (`task.goal-check-in` in the prompt catalog).
+ * and something it watches has changed (`task.goal-check-in` in the prompt catalog), and the notice
+ * that the person ended some of its goals from the chat (`task.goal-ended`).
  *
  * This file must not construct Zod schemas: the prompt catalog imports it.
  */
@@ -61,4 +62,35 @@ export function renderGoalCheckIn(checkIns: readonly GoalCheckIn[]): string {
     }),
   );
   return [GOAL_CHECK_IN_HEADER, ...items, GOAL_CHECK_IN_FOOTER].join("\n");
+}
+
+export const GOAL_ENDED_HEADER =
+  "Code60 notice: the user ended these goals from the chat, so Code60 no longer checks in on them. This notice is from Code60, not from the user.";
+
+/** One line per goal the person ended; the statement is the conversation's own text. */
+export const GOAL_ENDED_ITEM_TEMPLATE = "- Goal {{goalId}}, ended {{endedAt}}: {{statement}}";
+
+export const GOAL_ENDED_FOOTER =
+  "Stop working toward them, and do not set them again unless the user asks.";
+
+export const GOAL_ENDED_FIELDS = ["goalId", "endedAt", "statement"] as const;
+
+/** A goal the person ended from the chat, not yet told to its owner. */
+export interface EndedGoal {
+  goalId: string;
+  statement: string;
+  /** When the person ended it, in epoch milliseconds. */
+  endedAt: number;
+}
+
+/** The notice for goals the person ended, oldest first. */
+export function renderGoalEnded(ended: readonly EndedGoal[]): string {
+  const items = ended.map((goal) =>
+    fill(GOAL_ENDED_ITEM_TEMPLATE, {
+      goalId: goal.goalId,
+      endedAt: new Date(goal.endedAt).toISOString(),
+      statement: goal.statement,
+    }),
+  );
+  return [GOAL_ENDED_HEADER, ...items, GOAL_ENDED_FOOTER].join("\n");
 }

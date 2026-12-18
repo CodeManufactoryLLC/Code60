@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
+  type EndedGoal,
   GOAL_ID_PATTERN,
   GOAL_LIMITS,
   type GoalCheckIn,
@@ -108,6 +109,8 @@ export class ChatGoals {
   private readonly cancels = new Map<string, () => void>();
   private readonly checking = new Set<string>();
   private checkIns: GoalCheckIn[] = [];
+  /** Goals the person ended from the chat, until the conversation is told. Not saved. */
+  private endedByPerson: EndedGoal[] = [];
   private stopped = false;
   /** Serializes saves so the file always holds the latest goals. */
   private saving: Promise<void> = Promise.resolve();
@@ -163,6 +166,24 @@ export class ChatGoals {
   /** Drops check-ins once the conversation accepted them. */
   acknowledge(delivered: readonly GoalCheckIn[]): void {
     this.checkIns = this.checkIns.filter((checkIn) => !delivered.includes(checkIn));
+  }
+
+  /** Goals the person ended that the conversation has not been told about, oldest first. */
+  untold(): readonly EndedGoal[] {
+    return this.endedByPerson;
+  }
+
+  /** Drops notices once the conversation accepted the message that carried them. */
+  told(notices: readonly EndedGoal[]): void {
+    this.endedByPerson = this.endedByPerson.filter((goal) => !notices.includes(goal));
+  }
+
+  /** Keeps notices whose message was refused, for the conversation's next message. */
+  retell(notices: readonly EndedGoal[]): void {
+    this.endedByPerson = [
+      ...notices.filter((goal) => !this.endedByPerson.includes(goal)),
+      ...this.endedByPerson,
+    ];
   }
 
   /** Notes a worker turn that ended in the conversation, for every goal's next check-in. */
@@ -228,11 +249,21 @@ export class ChatGoals {
     return this.list().find((summary) => summary.goalId === id) as GoalSummary;
   }
 
-  /** Ends a goal, by its owner's tool or by the person; its check-ins stop. */
-  async end(goalId: string): Promise<boolean> {
+  /**
+   * Ends a goal, by its owner's tool or by the person; its check-ins stop. A goal the person ended
+   * waits in `untold` until the conversation is told, since it did not end it itself.
+   */
+  async end(goalId: string, byPerson = false): Promise<boolean> {
     const index = this.goals.findIndex((goal) => goal.id === goalId);
-    if (index < 0) return false;
+    const goal = this.goals[index];
+    if (!goal) return false;
     this.goals.splice(index, 1);
+    if (byPerson)
+      this.endedByPerson.push({
+        goalId,
+        statement: goal.statement,
+        endedAt: this.clock.now(),
+      });
     this.cancels.get(goalId)?.();
     this.cancels.delete(goalId);
     this.workerTurns.delete(goalId);

@@ -90,7 +90,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: existing-tools
 - Confirmation: No confirmation: a check-in only sends the conversation a message, and its turn runs under the conversation's usual permissions (SEC-1.3.13).
-- Limits: Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End.
+- Limits: Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End; a goal ended there is named in a notice before the conversation's next message.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_set_goal`, `code60_list_goals`, `code60_end_goal`

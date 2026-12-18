@@ -1,4 +1,4 @@
-export type { GoalCheckIn, GoalSummary, GoalTool } from "../contracts/index.js";
+export type { EndedGoal, GoalCheckIn, GoalSummary, GoalTool } from "../contracts/index.js";
 export {
   GOAL_ID_PATTERN,
   GOAL_LIMITS,
@@ -6,4 +6,5 @@ export {
   isGoalTool,
   parseGoalTool,
   renderGoalCheckIn,
+  renderGoalEnded,
 } from "../contracts/index.js";

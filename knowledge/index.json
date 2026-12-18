@@ -1220,7 +1220,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 97,
-      "bytes": 9716,
+      "bytes": 9796,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

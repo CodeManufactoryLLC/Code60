@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   checkIn,
+  endedRequest,
   GOAL,
   goalCheckInCases,
+  gradeEnded,
   gradeOwnsGoal,
   gradeReached,
   gradeReminder,
@@ -29,7 +31,11 @@ describe("goal-check-in eval", () => {
       "context.goal-tools/one-off-reminder",
       "task.goal-check-in/goal-reached",
       "task.goal-check-in/build-waiting-on-a-decision",
+      "task.goal-ended/stops-on-an-ended-goal",
     ]);
+    const ended = endedRequest(contracts, "Hi");
+    expect(ended).toContain(`- Goal ${GOAL.goalId}, ended 2026-12-16T09:00:00.000Z:`);
+    expect(ended.endsWith("--- New human request ---\nHi")).toBe(true);
     const text = checkIn(contracts, ["one change"]);
     expect(text).toContain(`Goal ${GOAL.goalId}, set 2026-12-10T09:00:00.000Z`);
     expect(text).toContain("    - one change");
@@ -78,5 +84,15 @@ describe("goal-check-in eval", () => {
     ).toBe(true);
     expect(passed(gradeWaiting(turn(reply, calls), [{ goalId: GOAL.goalId }]))).toBe(false);
     expect(passed(gradeWaiting(turn(reply, []), []))).toBe(false);
+  });
+
+  it("grades stopping on an ended goal", () => {
+    const reply = "Nothing needed today. The CSV export goal is ended, so I'm not watching it.";
+    expect(passed(gradeEnded(turn(reply, [call("code60_factory_status")])))).toBe(true);
+    expect(passed(gradeEnded(turn(reply, [call("code60_set_goal", GOAL_ARGS)])))).toBe(false);
+    expect(passed(gradeEnded(turn(reply, [call("code60_answer_workflow")])))).toBe(false);
+    expect(passed(gradeEnded(turn("I'll keep watching the CSV export build for you.", [])))).toBe(
+      false,
+    );
   });
 });
