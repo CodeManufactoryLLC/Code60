@@ -895,9 +895,9 @@ describe("Factory tick", () => {
     expect(await item(task.id)).toMatchObject({
       building: true,
       workflowId: started[0]?.workflowId,
-      note: "The build is waiting for your answer. Open Workflows to answer it.",
+      note: "The build is waiting on a question. Its Work Owner has it.",
     });
-    // The workflow's own alert asks for the answer; the spec is not in Needs attention.
+    // The spec's Work Owner has the question; the spec is not in Needs attention.
     expect(plugins.factoryAttention()).toEqual([]);
     // It is one of the specs that wait on a question, which Relay is told of.
     expect(plugins.factoryWaiting().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
@@ -911,7 +911,26 @@ describe("Factory tick", () => {
     finish("failed");
     await tick();
     expect(await statusOf(task.id)).toBe("factory-attention");
-    expect((await item(task.id))?.note).toBe("The build failed. Open Workflows to see why.");
+    expect((await item(task.id))?.note).toBe("The build failed. Open the spec to see why.");
+  });
+
+  it("still reads a waiting note an earlier version saved as waiting (SEC-2.3.3)", async () => {
+    const { queue, tick, finish, item, plugins, store } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    finish("waiting");
+    await tick();
+    store.run(
+      "UPDATE code60_factory_items SET build = json_set(build, '$.note', ?) WHERE task_id = ?",
+      "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.",
+      task.id,
+    );
+    expect(plugins.factoryWaiting().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
+    // The next look writes the current note in its place.
+    await tick();
+    expect((await item(task.id))?.note).toBe(
+      "The build is waiting on a question. Its Work Owner has it.",
+    );
   });
 
   it("stops a build Code60 lost track of and moves its spec to Needs attention", async () => {
@@ -1150,7 +1169,7 @@ describe("Factory tick", () => {
     wait(2);
     const cancelled = await queue("Desktop alerts");
     await tick();
-    expect((await item(failed.id))?.note).toBe("The build failed. Open Workflows to see why.");
+    expect((await item(failed.id))?.note).toBe("The build failed. Open the spec to see why.");
     finish("cancelled");
     await tick();
     expect((await item(cancelled.id))?.note).toBe("The build was cancelled.");
@@ -1892,7 +1911,7 @@ describe("Factory review and repair", () => {
     expect(await context.statusOf(context.task.id)).toBe(before);
     expect(await context.item(context.task.id)).toMatchObject({
       repairing: true,
-      note: "The repair is waiting for your answer. Open Workflows to answer it.",
+      note: "The repair is waiting on a question. Its Work Owner has it.",
     });
     context.finish("running");
     await context.tick();
@@ -1902,7 +1921,7 @@ describe("Factory review and repair", () => {
 
   it("says why a repair ended badly", async () => {
     const cases: [string, (context: Awaited<ReturnType<typeof opened>>) => void][] = [
-      ["The repair failed. Open Workflows to see why.", ({ finish }) => finish("failed")],
+      ["The repair failed. Open the spec to see why.", ({ finish }) => finish("failed")],
       [
         "The repair was not pushed. Git could not push the branch to origin.",
         ({ finish, builds }) => {

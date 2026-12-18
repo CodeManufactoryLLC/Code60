@@ -126,16 +126,16 @@ describe("AskDrawer", () => {
     expect(html).toContain('aria-label="Remove Spec: new"');
     // The page's own steps, such as Approve, stay on the page beside the drawer.
     expect(html).not.toContain("Approve");
-    // With no spec chat open there is nothing to switch to.
+    // With no Work Owner open there is nothing to switch to.
     expect(html).not.toContain('id="ask-drawer-chat"');
   });
 
-  it("shows a spec's own chat on its page, with a menu back to Relay", () => {
+  it("shows a spec's Work Owner on its page, with a menu back to Relay", () => {
     const html = drawer([project, relay, specChat], { page: specPage });
     expect(html).toContain('id="ask-drawer-chat"');
     expect(html).toContain("JSON output");
     expect(html).not.toContain("SHARED_QUEUED_TEXT");
-    // The spec's chat knows its spec: no page tag goes with its messages.
+    // The spec's Work Owner knows its spec: no page tag goes with its messages.
     expect(html).not.toContain('aria-label="Remove Spec: JSON output"');
   });
 
@@ -147,24 +147,24 @@ describe("AskDrawer", () => {
     expect(spec).toContain('id="ask-drawer-chat"');
   });
 
-  it("takes messages in a spec's chat: a project chat writes through the database", () => {
+  it("takes messages in a spec's Work Owner: a project chat writes through the database", () => {
     const html = drawer([project, relay, specChat], { page: specPage });
     const box = html.slice(html.indexOf("<textarea"), html.indexOf("</textarea>"));
     expect(box).toContain('aria-label="Message"');
     expect(box).not.toContain("disabled");
   });
 
-  it("offers to start a spec's chat when it has none, whether or not its project is open", () => {
+  it("offers to start a spec's Work Owner when it has none, whether or not its project is open", () => {
     const html = drawer([project, relay], { page: specPage });
-    expect(html).toContain("This spec has no chat yet.");
-    expect(html).toContain("Start chat");
+    expect(html).toContain("This spec has no Work Owner yet.");
+    expect(html).toContain("Start Work Owner");
     expect(html).not.toContain("Open in Chats");
-    // Not Relay: the drawer is about the spec, and Start chat is not held back.
-    expect(html).toContain('<span class="ask-drawer-heading">Spec chat</span>');
-    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Start chat/);
+    // Not Relay: the drawer is about the spec, and Start Work Owner is not held back.
+    expect(html).toContain('<span class="ask-drawer-heading">Work Owner</span>');
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Start Work Owner/);
   });
 
-  it("shows a Factory build's spec chat on the build's page", () => {
+  it("shows a Factory build's Work Owner on the build's page", () => {
     const html = drawer([project, relay, specChat], {
       page: {
         label: "Workflow: build",
@@ -263,7 +263,7 @@ describe("openInChats", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it("opens a spec's chat by its ID", async () => {
+  it("opens a spec's Work Owner by its ID", async () => {
     const open = vi.fn(async () => {});
     openInChats(() => {}, open, vi.fn())("spec-run");
     expect(open).toHaveBeenCalledWith("spec-run");

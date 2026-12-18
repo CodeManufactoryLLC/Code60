@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPEC_LANES } from "./plugins/specs.js";
 import { isStagedWorkflow, WORKFLOW_LANES, workflowStageProblems } from "./workflow-stages.js";
-import { workflowDraftReplySchema, workflowRequestSchema } from "./workflows.js";
+import { workflowDraftSchema, workflowRequestSchema } from "./workflows.js";
 
 const task = (id: string, stage: number, lane: string, needs: string[] = []) => ({
   id,
@@ -13,25 +13,6 @@ const task = (id: string, stage: number, lane: string, needs: string[] = []) => 
 describe("workflow stages", () => {
   it("offers a person the lanes of a spec's plan", () => {
     expect(WORKFLOW_LANES).toEqual(SPEC_LANES);
-  });
-
-  it("carries where each task sits in a draft request, and nothing else new", () => {
-    const request = (extra: Record<string, unknown>) => ({
-      action: "draft",
-      formId: "22222222-2222-4222-8222-222222222222",
-      revision: 0,
-      requestId: "33333333-3333-4333-8333-333333333333",
-      fields: { name: "", tasks: [{ name: "A", instructions: "", verify: "", ...extra }] },
-      messages: [{ role: "user", text: "Shorten the name" }],
-    });
-    const placed = { id: "T1", stage: 2, lane: "Lane B", needs: ["T0"] };
-    expect(workflowRequestSchema.parse(request(placed))).toMatchObject({
-      fields: { tasks: [placed] },
-    });
-    // An unfinished draft may hold half a placement: the reply and the review check the rules.
-    expect(workflowRequestSchema.safeParse(request({ lane: "Lane A" })).success).toBe(true);
-    expect(workflowRequestSchema.safeParse(request({ stage: 13 })).success).toBe(false);
-    expect(workflowRequestSchema.safeParse(request({ worktree: "/tmp" })).success).toBe(false);
   });
 
   it("accepts a plan without stages and a plan whose needs point to earlier stages", () => {
@@ -73,21 +54,51 @@ describe("workflow stages", () => {
     ]);
   });
 
-  it("checks the stages of a drafted workflow", () => {
+  it("checks the stages of a workflow definition", () => {
     const fields = { name: "Task", instructions: "I", verify: "V", checks: [] };
-    const draft = (tasks: object[]) =>
-      workflowDraftReplySchema.safeParse({ message: "m", draft: { name: "W", tasks } });
-    expect(draft([fields]).success).toBe(true);
-    expect(draft([{ ...fields, ...task("T1", 1, "Lane A") }]).success).toBe(true);
-    expect(draft([{ ...fields, lane: "Lane A" }]).success).toBe(false);
+    const definition = (tasks: object[]) =>
+      workflowDraftSchema.safeParse({
+        name: "W",
+        tasks,
+        repairs: 1,
+        retries: 1,
+        autoApprove: true,
+      });
+    expect(definition([fields]).success).toBe(true);
+    expect(definition([{ ...fields, ...task("T1", 1, "Lane A") }]).success).toBe(true);
+    expect(definition([{ ...fields, lane: "Lane A" }]).success).toBe(false);
   });
 });
 
-describe("workflow draft reply", () => {
-  it("reads a null draft as a question with no draft", () => {
-    const reply = workflowDraftReplySchema.parse({ message: "Which files?", draft: null });
-    expect(reply).toEqual({ message: "Which files?" });
-    expect("draft" in reply && reply.draft !== undefined).toBe(false);
-    expect(workflowDraftReplySchema.safeParse({ message: "m", draft: "none" }).success).toBe(false);
+describe("workflow requests", () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+
+  it("accepts what the workflow player asks", () => {
+    for (const request of [
+      { action: "list" },
+      { action: "read", id },
+      { action: "events", id, after: 0 },
+      { action: "diff", id, offset: 0 },
+      { action: "pause", id, at: "turnEnd" },
+      { action: "resume", id },
+      { action: "cancel", id },
+      { action: "recover", id },
+      { action: "message", id, message: "Keep it small.", task: 1 },
+      { action: "answer", id, questionId: id, answer: "yes" },
+    ])
+      expect(workflowRequestSchema.safeParse(request).success).toBe(true);
+  });
+
+  it("refuses the requests of the removed New workflow wizard", () => {
+    for (const action of [
+      "pickRepository",
+      "review",
+      "start",
+      "draft",
+      "templates",
+      "saveTemplate",
+      "deleteDraft",
+    ])
+      expect(workflowRequestSchema.safeParse({ action, formId: id }).success).toBe(false);
   });
 });

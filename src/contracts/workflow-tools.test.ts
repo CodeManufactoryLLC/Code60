@@ -145,7 +145,7 @@ describe("Workflow tools", () => {
 
   it("describe untrusted, linked results", () => {
     const untrusted: WorkflowToolUntrusted = { untrusted: true, notice: WORKFLOW_UNTRUSTED_NOTICE };
-    const link: WorkflowToolLink = { page: "workflows", workflowId: id, name: "Build" };
+    const link: WorkflowToolLink = { workflowId: id, name: "Build" };
     const status: WorkflowToolStatus = "paused";
     const actions: WorkflowToolAction[] = ["resume", "stop"];
     const summary: WorkflowSummary = {
@@ -165,7 +165,7 @@ describe("Workflow tools", () => {
       taskCount: 1,
       createdAt: summary.createdAt,
       updatedAt: summary.createdAt,
-      link: { page: "workflows", draftId: id, name: "Build" },
+      link: { draftId: id, name: "Build" },
     };
     const list: WorkflowListResult = {
       ...untrusted,

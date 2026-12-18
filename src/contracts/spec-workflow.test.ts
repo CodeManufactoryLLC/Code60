@@ -67,10 +67,9 @@ describe("running a spec's plan", () => {
       { id: "T2", stage: 1, lane: "Lane B", needs: [], name: "T2: Do T2" },
       { id: "T3", stage: 2, lane: "Lane A", needs: ["T1", "T2"], name: "T3: Do T3" },
     ]);
-    // The workflow wizard accepts it as it is.
+    // A workflow definition accepts it as it is.
     parseValue(workflowDraftSchema, {
       ...workflow,
-      repositoryToken: "22222222-2222-4222-8222-222222222222",
       repairs: 2,
       retries: 2,
       autoApprove: true,

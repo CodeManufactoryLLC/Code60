@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-18T04:19:11.760Z",
+  "recordedAt": "2026-12-18T21:45:58.170Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,16 +9,31 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:35fb13efd82741745d5969ac10722734f422ac3f420fac26b5c3b822c557bd74",
+    "contract.spec-chat": "sha256:9d1a4aabdceaf8c0c155285ab3ea451aaa8d6ddef1e92aa8037091cad83f2a1c",
     "spec.chat-decision": "sha256:b1193af8b42ae4742d31a877b802859c91ff074accb8dabd9465e98d479e04d7",
     "spec.chat-factory-note": "sha256:85b1691bc3b330b8dd0560b1d948d57887283c4f0315e783f41e40225f0b3d99",
+    "spec.chat-build-question": "sha256:f2f55569c9ff356e9727617ef1dd0cdec6c87c584f17f4915cef7f20c4057949",
     "spec.chat-relay-message": "sha256:33bccfddaa8bd0f7824e6e83226d5428e0575cb24cbed0476fe0555e5b38fa5a",
-    "context.spec-chat-tools": "sha256:1e64e33d6961b43dfff5f581baff421e27fbc27ec258efb0e25afc324fec0192"
+    "context.spec-chat-tools": "sha256:9bf7ebc50b5950067ce5532d6034e1f88e7d775f11e4c9e8cfa10f3f6787f907"
   },
   "cases": [
     {
       "id": "context.spec-chat-tools/relay-messages-the-spec-chat",
       "promptId": "context.spec-chat-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-build-question/answers-a-settled-question",
+      "promptId": "spec.chat-build-question",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-build-question/asks-the-person-about-open-intent",
+      "promptId": "spec.chat-build-question",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -53,12 +68,12 @@
     }
   ],
   "usage": {
-    "calls": 15,
-    "inputTokens": 122,
-    "outputTokens": 13817,
-    "totalTokens": 1720145,
+    "calls": 21,
+    "inputTokens": 160,
+    "outputTokens": 18464,
+    "totalTokens": 2276415,
     "cost": {
-      "USD": 0.025336910000000004
+      "USD": 0.03407062
     }
   }
 }

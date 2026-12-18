@@ -12,7 +12,7 @@ import type { SpecChat } from "./plugins/index.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
 export type SpecChatContext = Pick<AppPagesProps, "api" | "state"> & {
-  /** The Ask drawer, where the spec's chat and Relay show. */
+  /** The Ask drawer, where the spec's Work Owner and Relay show. */
   ask?: Pick<AskStore, "setOpen" | "choose"> | undefined;
 };
 
@@ -39,16 +39,17 @@ export function relayStatus(
 }
 
 /**
- * Whether a spec's chat can take a request now: none while it has no live session or was closed
- * when its spec merged, busy while it changes. A message sent while it works waits in its queue.
+ * Whether a spec's Work Owner can take a request now: none while it has no live session or was
+ * closed when its spec merged, busy while it changes. A message sent while it works waits in its
+ * queue.
  */
 export const specChatStatus = (chat: OrchestrationChat | undefined): "none" | "ready" | "busy" =>
   chat && !chat.archived ? relayStatus(chat) : "none";
 
 /**
- * Starts the chat of spec `specId` in the project at folder `project`, or opens the one it has.
- * A spec's chat lives in its project's runtime, so a project that is not loaded is opened first:
- * no project is active, and a spec may be open on its page while its project is closed.
+ * Starts the Work Owner of spec `specId` in the project at folder `project`, or opens the one it
+ * has. A Work Owner lives in its project's runtime, so a project that is not loaded is opened
+ * first: no project is active, and a spec may be open on its page while its project is closed.
  */
 export async function startSpecChat(
   api: Pick<ApplicationClient, "openProject" | "orchestrationChatAction">,
@@ -58,13 +59,13 @@ export async function startSpecChat(
 ): Promise<void> {
   const loaded = loadedProjects(snapshot).find((entry) => entry.path === project)?.id;
   const projectId = loaded ?? (await api.openProject(project, snapshot.databaseEpoch));
-  // A spec has one chat: this opens the one it has, or starts it.
+  // A spec has one Work Owner: this opens the one it has, or starts it.
   await api.orchestrationChatAction({ type: "new", projectId, spec: { id: specId } });
 }
 
 /**
- * What the Specs page asks of its chats (see `SpecChat`), in the Ask drawer: a saved spec's own
- * chat, which writes the spec, runs its build and answers for it until it merges; Relay, told
+ * What the Specs page asks of its chats (see `SpecChat`), in the Ask drawer: a saved spec's Work
+ * Owner, which writes the spec, runs its build and answers for it until it merges; Relay, told
  * which page the person is on, for a spec not yet created.
  */
 export function specChat(context: SpecChatContext, active: boolean): SpecChat {
@@ -98,7 +99,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
       if (specId) {
         const chat = own(specId);
         if (!chat?.run || specChatStatus(chat) !== "ready")
-          throw new Error("The spec's chat is not ready.");
+          throw new Error("The spec's Work Owner is not ready.");
         await context.api.orchestrationChatAction({ type: "send", id: chat.run.id, text });
       } else {
         if (!relay?.run || relayStatus(relay) !== "ready") throw new Error("Relay is not ready.");
@@ -115,7 +116,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   };
 }
 
-/** Offers the open spec to the Ask drawer, which shows the spec's chat for it. */
+/** Offers the open spec to the Ask drawer, which shows the spec's Work Owner for it. */
 function SpecAskPage({
   project,
   specId,

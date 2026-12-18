@@ -88,24 +88,31 @@ export function briefSender(from: Actor = systemActor("supervisor")): PromptSend
   };
 }
 
+/** The catalogued text each kind of Work Owner item is sent as. */
+const SPEC_CHAT_PROMPTS = {
+  decision: "spec.chat-decision",
+  "factory-note": "spec.chat-factory-note",
+  "relay-message": "spec.chat-relay-message",
+  "build-question": "spec.chat-build-question",
+} as const satisfies Record<string, InternalPromptId>;
+
 /**
- * What a spec chat is sent between its turns: a decision of its spec's build or a Factory note,
- * both from the Factory line, or a message the built-in Relay sent it. The decision and Relay's
- * request may be acted on; a note's record is data inside its catalogued wrapper.
+ * What a Work Owner is sent between its turns: a decision of its spec's build, a Factory note or a
+ * question its build waits on, all from the Factory line, or a message the built-in Relay sent
+ * it. A project chat that started a workflow gets that workflow's questions the same way. The
+ * decision, the question and Relay's request may be acted on; the data inside each is framed as
+ * data by its catalogued wrapper.
  */
-export function specChatSender(kind: "decision" | "factory-note" | "relay-message"): PromptSender {
+export function specChatSender(kind: keyof typeof SPEC_CHAT_PROMPTS): PromptSender {
   const from = kind === "relay-message" ? agentActor("relay") : systemActor("line");
   return {
     channel: "update",
     from,
     automatic: true,
-    part: catalogPart(
-      kind === "decision"
-        ? "spec.chat-decision"
-        : kind === "factory-note"
-          ? "spec.chat-factory-note"
-          : "spec.chat-relay-message",
-      { kind: "instruction", author: from, authority: "may-instruct" },
-    ),
+    part: catalogPart(SPEC_CHAT_PROMPTS[kind], {
+      kind: "instruction",
+      author: from,
+      authority: "may-instruct",
+    }),
   };
 }

@@ -17,18 +17,18 @@ export function askSpecChat(
   return own.find((chat) => !chat.archived) ?? own[0];
 }
 
-/** The open spec chats, as the drawer's menu lists them beside Relay. */
+/** The open Work Owners, as the drawer's menu lists them beside Relay. */
 const openSpecChats = (chats: readonly OrchestrationChat[]): OrchestrationChat[] =>
   chats.filter((chat) => chat.kind === "project" && !!chat.spec?.id && !chat.archived);
 
 /**
- * The saved spec whose chat the offered page shows: the spec on a spec page, or the one a Factory
- * build builds; undefined elsewhere and on a spec not yet created.
+ * The saved spec whose Work Owner the offered page shows: the spec on a spec page, or the one a
+ * Factory build builds; undefined elsewhere and on a spec not yet created.
  */
 export const askPageSpec = (page: AskPage | undefined): string | undefined =>
   page?.specId ?? (page?.page.kind === "spec" ? page.page.specId : undefined);
 
-/** What the drawer shows: Relay, a spec's chat, or the offer to start the shown spec's chat. */
+/** What the drawer shows: Relay, a spec's Work Owner, or the offer to start the shown spec's. */
 export type AskShown =
   | { kind: "relay"; chat: OrchestrationChat | undefined }
   | { kind: "spec"; chat: OrchestrationChat }
@@ -36,7 +36,7 @@ export type AskShown =
 
 /**
  * The chat the drawer shows: the one the person picked from its menu while it is still listed,
- * else the shown spec's chat (or the offer to start it), else Relay.
+ * else the shown spec's Work Owner (or the offer to start it), else Relay.
  */
 export function askShown(
   chats: readonly OrchestrationChat[],
@@ -62,7 +62,7 @@ export function askShown(
 }
 
 /**
- * The request that loads the shown spec chat's saved history, as opening it on the Chats page
+ * The request that loads the shown Work Owner's saved history, as opening it on the Chats page
  * does; undefined for Relay, which loads its own, and for a chat closed when its spec merged.
  */
 export function askHistoryRequest(
@@ -74,7 +74,7 @@ export function askHistoryRequest(
   return projectId && id ? { type: "open", projectId, id } : undefined;
 }
 
-/** The drawer menu's choices: Relay, the shown spec's chat, then the other open spec chats. */
+/** The drawer menu's choices: Relay, the shown spec's Work Owner, then the other open ones. */
 export function askChoices(
   chats: readonly OrchestrationChat[],
   shown: AskShown,

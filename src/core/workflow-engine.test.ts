@@ -506,7 +506,7 @@ describe("WorkflowEngine", () => {
     ).toBe(true);
   });
 
-  it("offers and selects only once-only permission options, and cancels without allow_once (SEC-2.2)", async () => {
+  it("selects only once-only permission options, cancels without allow_once, and never asks a person (SEC-2.2, SEC-2.1.7)", async () => {
     const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
     const always = { optionId: "always-1", name: "Allow always", kind: "allow_always" } as const;
     const deny = { optionId: "deny-1", name: "Deny", kind: "reject_once" } as const;
@@ -567,12 +567,15 @@ describe("WorkflowEngine", () => {
     await completed(autoNone.runId);
     expect(selected.get("case-autonone")).toBe("allow");
 
-    // No allow_once on offer: nobody is asked (the K3 gate decides by policy). Auto-approve
-    // answers the plain "allow" that the ACP client turns into cancelled when no allow_once
-    // option exists (SEC-2.2.2); without auto-approve the gate denies.
+    // Nobody is asked (the K3 gate decides by policy). Auto-approve answers the plain "allow"
+    // that the ACP client turns into cancelled when no allow_once option exists (SEC-2.2.2);
+    // without auto-approve the gate denies a request no policy allows (SEC-2.1.7), with
+    // reject_once when it is offered and a plain deny when it is not.
     for (const [key, autoApprove, answer, chosen] of [
       ["case-autoalways", true, "allow", "cancelled"],
       ["case-manualalways", false, "deny", "deny-1"],
+      ["case-manual", false, "deny", "deny-1"],
+      ["case-manualnoreject", false, "deny", "cancelled"],
     ] as const) {
       const run = await start(key, autoApprove);
       await completed(run.runId);
@@ -586,28 +589,7 @@ describe("WorkflowEngine", () => {
       ).toBe(true);
     }
 
-    // A person is offered only allow_once and reject_once, never allow_always (SEC-2.2.1).
-    const manual = await start("case-manual", false);
-    await until(() => expect(engine?.status(manual.runId).status).toBe("needs_input"));
-    const decision = engine.status(manual.runId).decision!;
-    expect(decision.options?.map((o) => o.id)).toEqual(["once-1", "deny-1"]);
-    expect(() => engine?.answer(manual.runId, decision.id, "always-1")).toThrow(
-      "Select one of the offered option IDs.",
-    );
-    engine.answer(manual.runId, decision.id, "deny-1");
-    await completed(manual.runId);
-    expect(selected.get("case-manual")).toBe("deny");
-
-    // Without reject_once, Deny is still offered and answers a plain "deny".
-    const noReject = await start("case-manualnoreject", false);
-    await until(() => expect(engine?.status(noReject.runId).status).toBe("needs_input"));
-    const noRejectDecision = engine.status(noReject.runId).decision!;
-    expect(noRejectDecision.options?.map((o) => o.id)).toEqual(["once-1", "deny"]);
-    engine.answer(noReject.runId, noRejectDecision.id, "deny");
-    await completed(noReject.runId);
-    expect(selected.get("case-manualnoreject")).toBe("deny");
-
-    for (const run of [autoOnce, autoNone, manual, noReject]) {
+    for (const run of [autoOnce, autoNone]) {
       expect(await mentionsAlways(run.runId)).toBe(false);
     }
   });
@@ -733,32 +715,15 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId).result).toBe("resumed");
   });
 
-  it("withdraws stale permission prompts on restart and resumes the task to completion (#367)", async () => {
-    let requirePermission = true;
-    const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
-      if (prompt.startsWith("Implement")) {
-        if (requirePermission) {
-          await askPermission({
-            toolCallId: "p-restart",
-            title: "Run deploy check",
-            kind: "execute",
-            options: [
-              { optionId: "allow-1", name: "Allow", kind: "allow_once" },
-              { optionId: "deny-1", name: "Deny", kind: "reject_once" },
-            ],
-          });
-          return "cancelled" as const;
-        }
-        emit({
-          type: "message",
-          text: JSON.stringify({ kind: "result", summary: "recovered-after-restart" }),
-        });
-      } else {
-        emit({
-          type: "message",
-          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "verified" }),
-        });
-      }
+  it("withdraws a permission question saved by an earlier version on restart and resumes the task (#367)", async () => {
+    let ask = true;
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      const text = !prompt.startsWith("Implement")
+        ? { kind: "verdict", decision: "accept", reason: "verified" }
+        : ask
+          ? { kind: "question", question: "Run deploy check?" }
+          : { kind: "result", summary: "recovered-after-restart" };
+      emit({ type: "message", text: JSON.stringify(text) });
       return "end_turn" as const;
     });
 
@@ -772,61 +737,31 @@ describe("WorkflowEngine", () => {
       tasks: [{ name: "Restart task", instructions: "I", verify: "V" }],
     });
     await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
-    expect(engine.status(run.runId).decision?.options).toHaveLength(2);
     await engine.close();
 
+    // No workflow asks a permission any more (SEC-2.1.7), but a record saved while one waited
+    // still holds it: turn the saved question into such a permission ask.
+    const path = join(stateDir, "runs", run.runId, "run.json");
+    const record = JSON.parse(readFileSync(path, "utf8"));
+    const slot = record.workflow.slots[0];
+    slot.questionKind = "permission";
+    slot.question = {
+      ...slot.question,
+      text: "Run deploy check",
+      options: [
+        { id: "allow-1", name: "Allow" },
+        { id: "deny-1", name: "Deny" },
+      ],
+    };
+    writeFileSync(path, JSON.stringify(record));
+
     // After restart, the old session-scoped permission cannot be answered; engine must withdraw and resume.
-    requirePermission = false;
+    ask = false;
     engine = new WorkflowEngine(stateDir, agents, resolveProvider);
     await engine.ready;
     await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
     expect(engine.status(run.runId).result).toBe("recovered-after-restart");
     expect(engine.status(run.runId).decision).toBeUndefined();
-  });
-
-  it("restores running status when an ACP permission signal aborts mid-turn (#367)", async () => {
-    const permAbort = new AbortController();
-    const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
-      if (prompt.startsWith("Implement")) {
-        const answer = await askPermission(
-          {
-            toolCallId: "p-abort",
-            title: "Run linter",
-            kind: "execute",
-            options: [{ optionId: "allow-1", name: "Allow", kind: "allow_once" }],
-          },
-          permAbort.signal,
-        );
-        expect(answer).toBe("deny");
-        emit({
-          type: "message",
-          text: JSON.stringify({ kind: "result", summary: "continued-after-abort" }),
-        });
-      } else {
-        emit({
-          type: "message",
-          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
-        });
-      }
-      return "end_turn" as const;
-    });
-
-    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
-    const run = await engine.start({
-      repository: repo,
-      provider: "claude",
-      confirmed: true,
-      idempotencyKey: "perm-abort",
-      autoApprove: false,
-      tasks: [{ name: "Abort task", instructions: "I", verify: "V" }],
-    });
-    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
-    permAbort.abort();
-    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
-    expect(engine.status(run.runId).result).toBe("continued-after-abort");
-    expect((await engine.events(run.runId, 0)).some((e) => e.kind === "permission_aborted")).toBe(
-      true,
-    );
   });
 
   it("denies instead of asking when nobody attends the workflow (SEC-2.3.3)", async () => {
@@ -2192,7 +2127,10 @@ describe("WorkflowEngine", () => {
                 expect(decision.check({ kind: "nonsense" })).toMatch(/does not fit/);
                 const answer =
                   decision.point === "stage_start"
-                    ? { kind: "briefing", briefings: [{ task: "T1", text: "From the spec chat." }] }
+                    ? {
+                        kind: "briefing",
+                        briefings: [{ task: "T1", text: "From the Work Owner." }],
+                      }
                     : quiet[decision.point];
                 expect(decision.check(answer)).toBeUndefined();
                 return answer;
@@ -2440,8 +2378,9 @@ describe("WorkflowEngine", () => {
           await engine.close();
         });
 
-        it("leaves a permission to the person and never asks the coordinator about it", async () => {
+        it("denies a permission request without asking the person or the coordinator (SEC-2.1.7)", async () => {
           const points: string[] = [];
+          const answers: string[] = [];
           const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
           const { agents } = team(
             {
@@ -2460,12 +2399,14 @@ describe("WorkflowEngine", () => {
             },
             async ({ prompt, askPermission }) => {
               if (worker(prompt))
-                await askPermission({
-                  toolCallId: "p1",
-                  title: "Run tests",
-                  kind: "execute",
-                  options: [once],
-                });
+                answers.push(
+                  await askPermission({
+                    toolCallId: "p1",
+                    title: "Run tests",
+                    kind: "execute",
+                    options: [once],
+                  }),
+                );
             },
             points,
           );
@@ -2473,21 +2414,14 @@ describe("WorkflowEngine", () => {
           const run = await engine.start(
             staged("permission", [task("T1", 1, "Lane A")], { autoApprove: false }),
           );
-          await until(() =>
-            expect(engine?.status(run.runId)).toMatchObject({
-              status: "needs_input",
-              decision: { text: "Run tests" },
-            }),
-          );
-          expect(points).toEqual(["stage_start"]);
-          engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "once-1");
           await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
           await engine.close();
+          expect(answers).toEqual(["deny"]);
           expect(points).toEqual(["stage_start", "stage_barrier"]);
           const asked = readLedger(run.runId).filter(
             (event: { kind: string }) => event.kind === "needs_input",
           );
-          expect(asked).toHaveLength(1);
+          expect(asked).toHaveLength(0);
         });
 
         it("resolves a merge conflict in the integration checkout and has the verifier check it", async () => {
@@ -3145,20 +3079,8 @@ describe("WorkflowEngine", () => {
     const detailOf = async (id: string, kind: string) =>
       (await engine?.events(id, 0))?.find((event) => event.kind === kind)?.detail;
 
-    it("marks an agent question as a question and a held permission ask as a permission", async () => {
-      const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
-        if (prompt.includes("perm-task")) {
-          await askPermission({
-            toolCallId: "p-kind",
-            title: "Run deploy",
-            kind: "execute",
-            options: [
-              { optionId: "allow-1", name: "Allow", kind: "allow_once" },
-              { optionId: "deny-1", name: "Deny", kind: "reject_once" },
-            ],
-          });
-          return "cancelled" as const;
-        }
+    it("marks an agent question as a question", async () => {
+      const { agents } = createStubAgents(async ({ emit }) => {
         emit({ type: "message", text: JSON.stringify({ kind: "question", question: "Which?" }) });
         return "end_turn" as const;
       });
@@ -3166,14 +3088,6 @@ describe("WorkflowEngine", () => {
       const asking = await engine.start(plan("kind-question"));
       await until(() => expect(engine?.status(asking.runId).status).toBe("needs_input"));
       expect(engine.status(asking.runId).decisions?.map((d) => d.kind)).toEqual(["question"]);
-      await engine.cancel(asking.runId);
-
-      const holding = await engine.start({
-        ...plan("kind-permission", { autoApprove: false }),
-        tasks: [{ name: "Perm", instructions: "perm-task", verify: "V" }],
-      });
-      await until(() => expect(engine?.status(holding.runId).status).toBe("needs_input"));
-      expect(engine.status(holding.runId).decisions?.map((d) => d.kind)).toEqual(["permission"]);
     });
 
     it("records the chat as origin and actor, and nothing for a change made on the page", async () => {
@@ -3574,16 +3488,15 @@ describe("WorkflowEngine", () => {
       await until(() => expect(started.every((session) => session.stopped)).toBe(true));
     });
 
-    it("does not count time spent waiting for a permission decision", async () => {
-      const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+    it("does not count time spent waiting for an answer", async () => {
+      let asked = false;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
         if (!prompt.startsWith("Implement")) return accept(emit);
-        await askPermission({
-          toolCallId: "p1",
-          title: "Run tests",
-          kind: "execute",
-          options: [{ optionId: "once", name: "Allow once", kind: "allow_once" }],
-        });
-        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "allowed" }) });
+        const text = asked
+          ? { kind: "result", summary: "answered" }
+          : { kind: "question", question: "Which test runner?" };
+        asked = true;
+        emit({ type: "message", text: JSON.stringify(text) });
       });
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -3602,7 +3515,7 @@ describe("WorkflowEngine", () => {
       await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(5 * minuteMs));
       const pending = engine.status(run.runId);
       expect(pending.status).toBe("needs_input");
-      engine.answer(run.runId, pending.decision!.id, "once");
+      engine.answer(run.runId, pending.decision!.id, "Vitest");
       await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
       expect(engine.status(run.runId).attempts).toEqual([]);
     });

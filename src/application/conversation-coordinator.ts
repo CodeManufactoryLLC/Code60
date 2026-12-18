@@ -60,10 +60,13 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 /** Automatic updates sent to the chat in one prompt, at most. */
 const UPDATE_BATCH = 20;
 
-/** What a spec chat is sent between its turns: its build's decisions, Factory notes, Relay. */
-export type SpecChatItemKind = "decision" | "factory-note" | "relay-message";
+/**
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, and
+ * the questions a workflow it owns waits on (which a project chat that started one gets too).
+ */
+export type SpecChatItemKind = "decision" | "factory-note" | "relay-message" | "build-question";
 
-/** One message waiting for a spec chat's next free turn. */
+/** One message waiting for a Work Owner's next free turn. */
 export interface SpecChatItem {
   kind: SpecChatItemKind;
   text: string;
@@ -95,7 +98,7 @@ export class ChatSession {
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
-  /** Set on a spec chat; `id` is its spec once the chat created it or was started for it. */
+  /** Set on a Work Owner; `id` is its spec once the chat created it or was started for it. */
   spec: { id?: string | undefined } | undefined;
   /** Set on a workflow's assistant chat: the workflow it is for. */
   workflow: { id: string } | undefined;
@@ -151,7 +154,7 @@ export class ChatSession {
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
   inbox: WorkerUpdate[] = [];
-  /** A spec chat's decisions, Factory notes and Relay messages, decisions first. */
+  /** A Work Owner's decisions, Factory notes and Relay messages, decisions first. */
   specInbox: SpecChatItem[] = [];
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
@@ -195,10 +198,12 @@ interface CoordinationDeps {
     session: ChatSession,
     text: string,
     taskId: string | undefined,
-    /** What the text carries: worker results, runs of the chat's own schedules, or spec chat items. */
+    /**
+     * What the text carries: worker results, runs of the chat's own schedules, or Work Owner items.
+     */
     kind: "updates" | "schedules" | SpecChatItemKind,
   ): Promise<{ dispatched: Promise<boolean> }>;
-  /** Called between turns: a spec chat settles the decisions a finished turn left unanswered. */
+  /** Called between turns: a Work Owner settles the decisions a finished turn left unanswered. */
   idle?(session: ChatSession): void;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
@@ -759,7 +764,7 @@ export class ConversationCoordinator {
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // A spec chat's build waits on its decisions, so they go first; then worker updates, then
+    // A Work Owner's build waits on its decisions, so they go first; then worker updates, then
     // schedule runs at the next free turn.
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
     if (session.inbox.length === 0) return this.deliverSchedules(session);
@@ -790,7 +795,7 @@ export class ConversationCoordinator {
   }
 
   /**
-   * Sends a spec chat's next item as one automatic message. A decision remembers the turn it
+   * Sends a Work Owner's next item as one automatic message. A decision remembers the turn it
    * starts, so a turn that ends without answering it lets its default apply at once.
    */
   private async deliverSpecItem(session: ChatSession, turns: number): Promise<void> {

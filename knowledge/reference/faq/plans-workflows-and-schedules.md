@@ -62,7 +62,7 @@ Yes, in its own project. Ask the chat to draft a Workflow, and the chat saves a 
 
 - **Drafts:** No page opens a draft. Only an agent's Workflow tools read, start or delete one.
 - **Workflow view:** A Workflow that builds a spec shows on that spec's **Building** tab, and the chat's **Open workflow** link opens it there. A Workflow outside any spec has no view.
-- **Factory builds:** A project chat can read a Factory build, but it cannot pause, stop, steer or answer one. The spec's own chat makes the build's decisions. See [Which chat follows a spec?](factory-and-specs.md#which-chat-follows-a-spec)
+- **Factory builds:** A project chat can read a Factory build, but it cannot pause, stop, steer or answer one. The spec's Work Owner makes the build's decisions and gets every question the build waits on: it answers it or asks you in its chat. See [What is a spec's Work Owner?](factory-and-specs.md#what-is-a-specs-work-owner)
 - **Files:** A Workflow that a chat starts reads only files in Git commits and never changes the project folder.
 - **Permission requests:** Only a person answers a permission request, in the workflow view.
 - **Limits:** No tool edits or deletes a Workflow after its start. See `MCP.md` for the tools and limits.

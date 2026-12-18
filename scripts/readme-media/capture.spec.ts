@@ -521,7 +521,7 @@ test("README capture", async ({ browser }) => {
     await app.mark("search", { query, hits });
     await still(page, "search", index, 0);
 
-    // These scenes record last: they leave the app in states (the Factory on, a spec chat open)
+    // These scenes record last: they leave the app in states (the Factory on, a Work Owner open)
     // that the Relay scenes above do not expect. The video orders scenes by mark, not by time.
     // A. Bring your own: the built-in agent with its key, Code Mode, and the ACP catalog.
     if (!SKIP.has("providers")) {
@@ -543,12 +543,12 @@ test("README capture", async ({ browser }) => {
       await expect(catalog).toHaveCount(0);
     }
 
-    // B. Spec-driven development: the spec assistant writes each step; a person approves it.
+    // B. Spec-driven development: the spec's Work Owner writes each step; a person approves it.
     if (!SKIP.has("specs")) {
       log("specs");
       await openApp(page, "specs");
       const specs = page.locator(".specs-page").first();
-      await page.getByRole("button", { name: "Start spec chat", exact: true }).click();
+      await page.getByRole("button", { name: "Start Work Owner", exact: true }).click();
       const idea = specs.getByRole("textbox", { name: "What do you want to build?" });
       await idea.pressSequentially(SPEC_IDEA, { delay: 8 });
       await app.mark("spec-idea", { idea });

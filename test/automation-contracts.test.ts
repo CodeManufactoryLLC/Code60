@@ -8,7 +8,6 @@ import {
   automationScheduleSchema,
   branchNameSchema,
   parseAutomationState,
-  rendererAutomationDraftSchema,
 } from "../src/contracts/index.js";
 
 const schedule = { type: "interval" as const, everyMinutes: 1, anchor: "2026-01-01T00:00:00Z" };
@@ -88,20 +87,8 @@ describe("automation contracts", () => {
     }
   });
 
-  it("rejects unknown fields and renderer filesystem capabilities", () => {
+  it("rejects unknown fields", () => {
     expect(automationDraftSchema.safeParse({ ...promptDraft, shell: "bad" }).success).toBe(false);
-    expect(rendererAutomationDraftSchema.safeParse(promptDraft).success).toBe(false);
-    expect(rendererAutomationDraftSchema.safeParse(workflowDraft).success).toBe(false);
-    const { repository: _promptRepo, ...rendererPromptAction } = promptDraft.action;
-    expect(
-      rendererAutomationDraftSchema.safeParse({ ...promptDraft, action: rendererPromptAction })
-        .success,
-    ).toBe(true);
-    const { repository: _wfRepo, ...rendererWorkflowAction } = workflowDraft.action;
-    expect(
-      rendererAutomationDraftSchema.safeParse({ ...workflowDraft, action: rendererWorkflowAction })
-        .success,
-    ).toBe(true);
   });
 
   it("rejects unsafe branch names, permissions, oversized workflows and invalid schedules", () => {

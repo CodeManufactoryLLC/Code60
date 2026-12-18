@@ -5,7 +5,7 @@ import { type AutomaticKind, automaticSender } from "./host-messages.js";
 import { SpecChats } from "./spec-chats.js";
 import { captureTask } from "./task-context.js";
 
-/** What the spec chats take from the project chats that own them. */
+/** What the Work Owners take from the project chats that own them. */
 export interface SpecChatHost {
   startChat(session: ChatSession): Promise<void>;
   sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind): unknown;
@@ -26,7 +26,7 @@ type Ports = Pick<
   "projects" | "exclusive" | "database" | "activePrompts" | "changed"
 >;
 
-/** The project's spec chats, created and taken up through the project chats that own them. */
+/** The project's Work Owners, created and taken up through the project chats that own them. */
 export function hostSpecChats(chats: SpecChatHost, portsOf: () => Ports): SpecChats {
   // The host's ports are read once they exist, not while it is constructed.
   const ports: Ports = {
@@ -54,8 +54,8 @@ export function hostSpecChats(chats: SpecChatHost, portsOf: () => Ports): SpecCh
 }
 
 /**
- * Starts a chat for a spec that has none, as New chat does, but leaves the project's current
- * chat as it was: the person did not ask to look at it.
+ * Starts the Work Owner for a spec that has none, as New chat does, but leaves the project's
+ * current chat as it was: the person did not ask to look at it.
  */
 async function createSpecChat(
   specChats: SpecChats,
@@ -74,13 +74,13 @@ async function createSpecChat(
   await chats.startChat(session);
   if (!session.run) {
     conversations.sessions = conversations.sessions.filter((entry) => entry !== session);
-    throw new Error(session.chatError ?? "The spec's chat could not start.");
+    throw new Error(session.chatError ?? "The spec's Work Owner could not start.");
   }
   return session;
 }
 
 /**
- * Takes up a saved spec chat that has no live session, with an automatic message as its next
+ * Takes up a saved Work Owner that has no live session, with an automatic message as its next
  * turn, as a person's message would. Its updates go on afterwards: the Factory needs it.
  */
 async function resumeSpecChat(
@@ -91,7 +91,7 @@ async function resumeSpecChat(
   kind: AutomaticKind,
 ): Promise<void> {
   const run = session.run;
-  if (!run) throw new Error("This spec chat has no session to take up.");
+  if (!run) throw new Error("This Work Owner has no session to take up.");
   if (session.chat && !session.restored) {
     await chats.sendAutomatic(session, text, undefined, kind);
     return;

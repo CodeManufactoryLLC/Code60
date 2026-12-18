@@ -60,9 +60,9 @@ Relay turns one request into a plan and gives each task to its own worker in its
 
 ### Spec-driven development, built in
 
-Relay, the one assistant, writes each spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, and the Factory builds only approved specs.
+Each spec has a Work Owner, the one chat that follows it from its first step to its merge. The Work Owner writes the spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, the Factory builds only approved specs, and the Work Owner answers for the build until it merges.
 
-<img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec chat beside a four-step tracker and a plan of tasks in two stages">
+<img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec's Work Owner beside a four-step tracker and a plan of tasks in two stages">
 
 ### Code Mode across harnesses
 
@@ -131,16 +131,14 @@ In a project chat, type `/` or `$` to browse commands. Select a suggestion and a
 <details>
 <summary><b>Workflows</b></summary>
 
-**Factory → Templates** creates ordered coding workflows manually or with **Create with prompt**, which uses the same composer to draft editable fields. Workflows run natively inside Code60 Gateway with any verified ACP provider in dedicated saved-file worktrees, and show implementation, verification, repair and decision status. See [Scheduled Jobs and Workflows](knowledge/reference/capabilities/automation.md) for prerequisites, approval defaults, pause and resume behavior and recovery.
+A workflow is an ordered plan of coding tasks, each implemented, verified and repaired by agents in its own saved-file worktree. The Factory starts one for each spec it builds, and an agent in a chat, Relay or an MCP client can draft and start one with the workflow tools. Workflows run natively inside Code60 Gateway with any verified ACP provider. A spec's build shows its tasks, verification, repairs and decisions on the spec's Building stage. See [Scheduled Jobs and Workflows](knowledge/reference/capabilities/automation.md) for prerequisites, approval defaults, pause and resume behavior and recovery.
 
 </details>
 
 <details>
-<summary><b>Scheduled Jobs</b></summary>
+<summary><b>Schedules</b></summary>
 
-On **Factory → Schedules**, scan schedule status, next run and live run status. Expand a row to read the saved prompt and settings. Use Run or Stop directly, or open the row menu to edit, pause, enable, inspect history or delete the job. New scheduled job opens a dedicated form.
-
-Execution history shows all schedules by default; View history on a job applies an explicit filter. Search the loaded page, sort its columns, or select an execution for Transcript and Changes. Older and Latest page through retained records. Scheduled jobs run only while Code60 is running on an awake computer.
+**System → Schedules** lists every timed thing in one place: the schedules Relay, assistants and chats set for their conversations, and the background jobs that run a prompt or a workflow alone. Pause, resume or end a schedule; run, pause or end a background job. Schedules run only while Code60 is running on an awake computer.
 
 </details>
 

@@ -337,15 +337,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "A registry in another format fails validation.",
   },
   {
-    id: "workflow-templates",
-    label: "Saved workflow templates (templates.json)",
-    kind: "store",
-    scheme: "format",
-    public: false,
-    sources: [source("src/application/workflow-templates.ts", "format: z.literal(1)")],
-    mismatch: "A file in another format fails validation.",
-  },
-  {
     id: "custom-agents",
     label: "Custom assistants (agents.json)",
     kind: "store",

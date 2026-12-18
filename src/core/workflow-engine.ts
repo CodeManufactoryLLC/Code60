@@ -316,7 +316,7 @@ export interface WorkflowEngineOptions {
    */
   env?: Readonly<NodeJS.ProcessEnv>;
   /**
-   * The chat that coordinates a run, when it has one: a Factory build's spec chat. It decides
+   * The chat that coordinates a run, when it has one: a Factory build's Work Owner. It decides
    * every point but a merge conflict in place of the engine's own coordinator session, which
    * still resolves conflicts in the checkout and coordinates runs that have no chat.
    */
@@ -1445,8 +1445,8 @@ export class WorkflowEngine {
   // ----- Public operations -----
 
   /**
-   * Starts a workflow. `origin` is where it came from when that was not the Workflows page; the
-   * first event records it, so the activity says a chat started it (REQ-6.3).
+   * Starts a workflow. `origin` is where it came from (the Factory, a chat or a schedule); the
+   * first event records it, so the activity says what started it (REQ-6.3).
    *
    * `trustedChecks` are check commands a person saved, which only the backend may pass (the
    * Factory's saved check command). The engine runs them itself after each accepting verdict. A
@@ -2426,8 +2426,9 @@ export class WorkflowEngine {
         (request) => {
           if (!mayDecide()) return "deny";
           if (r.plan.autoApprove || this.allowPermission(request)) return "allow";
-          // The coordinator never puts a permission before the person (section 2.6).
-          return coordinator || r.plan.unattended ? "deny" : "ask";
+          // No workflow puts a permission request before a person (SEC-2.1.7): a request the
+          // policies do not allow is denied. Records saved with a permission question still load.
+          return "deny";
         },
       ],
       headless: false,

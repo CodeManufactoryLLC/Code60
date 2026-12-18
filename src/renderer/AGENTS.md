@@ -17,7 +17,7 @@ No comparison destination, preference or feature flag is introduced.
 - `carbon/application.scss` owns upstream styles and White/G100 tokens in the
   `carbon-app` layer after existing feature styles and before accessibility.
   Disable upstream reset/body/default type/font loading and use bundled Plex.
-  The product header, navigation, responsive 2x Grid and White/G100 themes serve all destinations. Keep global commands in the header and local actions with their objects. Scheduled Jobs owns its line tabs and operator workflows. Expanding a job reads details. Only View history applies a schedule filter. Evidence actions belong to their execution row.
+  The product header, navigation, responsive 2x Grid and White/G100 themes serve all destinations. Keep global commands in the header and local actions with their objects.
 - Each retained destination is a full-span Carbon Column in the product Grid. Let that column own the outer margins and gutters. Align page titles, tabs, lists, form groups and table edges to its start. Bound reading widths from that edge. Keep component padding inside toolbars, rows and fields. Use the shared responsive heading inset and gap, with Carbon spacing tokens between related controls and larger tokens between sections.
 - MCP Servers uses controlled Carbon line tabs. Keep guided server edits, exact JSON drafts, and confirmation before leaving a dirty editor under their existing owners. Keep configuration recovery separate from per-server connection and authentication actions. Update Manager displays the installed release and terminal-owned recovery instructions.
 - Keep the start screen a full-page landmark. Provider setup owns its modal focus and backdrop. Place a skip link before shell controls and target the active retained page. Anchor settings to the page heading. Use Carbon field validation after interaction, with one primary action per form.
@@ -27,7 +27,7 @@ No comparison destination, preference or feature flag is introduced.
   must never dispatch a prompt, start a job or accept pending work.
 - Keep exactly seven top-level sidebar rows, in this order: Inbox, Factory, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
   projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
-  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the Factory's tab pages (Workflows, Scheduled Jobs) keep resolving through `navigation.ts`; `page-redirects.test.ts` proves every id opens a rendered page.
+  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the retired Workflows and Scheduled Jobs pages keep resolving through `navigation.ts`; `page-redirects.test.ts` proves every id opens a rendered page.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
   appearance values and honor the shared interface text size and system color theme.
@@ -257,7 +257,6 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Feature pages add no extra top padding. Align header contents to the top so
   small title sizes and taller actions do not shift titles. Put project-readiness
   notices below chat headers, not above them.
-- Scheduled Jobs uses the operator workflow described in the Carbon implementation boundaries above. Preserve independent schedule and run state, backend confirmations, page visibility and stale-result guards. Keep cursor paging and clearable history scope, and leave saved legacy grid preferences intact.
 
 - Navigation cards use a fixed 224px width, 36px artwork, 18px default titles and
   32px gaps as columns wrap. Scale the independent Card Titles role by 9/11,
@@ -968,8 +967,8 @@ styles; wrap long/large names and grow the row in normal flow. Preserve the shar
 24px content gap and theme surfaces. The shared content header is transparent so
 its Card's stationary grid continues behind the title and actions. Pages without
 commands show only the title.
-Detail pages use their actual project/provider/chat name; Scheduled Jobs uses its
-page name. Do not duplicate the title or its command buttons in the body.
+Detail pages use their actual project/provider/chat name. Do not duplicate the title
+or its command buttons in the body.
 
 PageTitle publishes renderer-only PageAction descriptors and its content title
 into the nearest own Card header slot. Ordinary page Cards and conversation Cards
@@ -1186,9 +1185,11 @@ work. This adds no preference, agent-write field, IPC endpoint or dependency.
 
 ## Native workflows
 
-New workflow is a four-step wizard (Setup, Describe, Tasks, Start) with a Carbon ProgressIndicator and no per-page headings or explanatory blurbs (the progress steps name the page; the Describe page may leave Next disabled without a hint); step rules live in `workflow-wizard.ts`. A page change focuses the Describe prompt, else the wizard section itself. Setup requires a repository and verified provider; the title is optional. Describe drafts tasks inline with the native chat, or Write tasks myself skips it; leaving the step cancels drafting. Tasks must be complete before Next requests review. Start shows the reviewed facts, Advanced settings (repairs, retries, agent turn timeout, workflow time limit, automatic approvals) in a modal, and Start workflow, which re-reviews after any setting change. Drafting fills editable fields but never starts work. Preserve form revisions, transient chat, last-known state on errors, provider selection and explicit cancel semantics. Pause polling affects observation only.
+No page creates or edits a workflow: the Factory starts one for each spec it builds, and agents start them with the workflow tools. A spec's build is shown with the workflow player on the spec's Building stage; `openWorkflowSpec` (`spec-alert.ts`) opens a workflow there and says so when a workflow builds no spec.
 
-The task list shared by the Tasks step and Scheduled Jobs (`workflow-task-editor.tsx`, actions in `workflow-task-list.ts`) shows each task as a read-only numbered row that shows only its title until expanded, then its full text (tasks stay in the order they were added; there is no reordering); tasks missing a required field start expanded and say what they need. Task text is never editable in the row. Each part has its own Edit icon and its own dialog: the name in a small dialog, and instructions, verification criteria and check commands each in a full-height dialog holding one text area. A dialog works on a copy, applied only by Save (Command or Control with Enter; Enter for a name); Cancel or closing discards it. Add task names a new task in a dialog and appends it, expanded, on save. Keep edit, remove and show details as labelled `icon-button` actions.
+`workflow-task-list.ts` holds the player's pure task-list rules: each task's place and current state, whether the workflow waits for an answer and on whom, and the rows of its limits and delivery steps.
+
+No view lets a person answer a workflow's question or permission request: not the player, a Factory card, the Specs page or the Inbox. A question goes to the conversation that owns the workflow (a Factory build's Work Owner, the spec's persistent chat in the Ask drawer, or the chat that started it), which answers it or asks the person in that chat. A permission a workflow is not allowed automatically is denied, never put to a person. While a workflow waits, the player shows one read-only status line (`workflowWaitingText`) with Open Work Owner for a Factory build, and the Factory card shows the same words as its badge. Workflow alerts sort under For your info in the Inbox.
 
 The workflow player uses the shared content header, owner-bound controls, bounded newest-first events and an event-derived clock.
 
