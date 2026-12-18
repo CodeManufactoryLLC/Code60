@@ -80,6 +80,15 @@ Yes. **Relay** answers for each spec from its approval to its merge, and needs n
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
 
+### How do I answer a Factory step that stopped?
+
+Press a button on the question in the build's workflow or on the spec's Factory card.
+
+- **Choices:** Repair or take the step again, leave it for you, or move back to Ready.
+- **Note:** An optional note goes to the repair as guidance.
+- **Text answers:** A chat's text answer takes the choice it names, else the first. A question saved before choices existed still takes text, and the step is taken again.
+- **Status:** Until the Factory takes the step, the workflow shows **Handed back to the Factory** with your choice.
+
 ## Scheduled Jobs
 
 ### Can I still create or run Scheduled Jobs?
