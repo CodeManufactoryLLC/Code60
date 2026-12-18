@@ -387,3 +387,59 @@ describe("Factory line: a worker that never answers", () => {
     LINE_TEST_MS,
   );
 });
+
+describe("Factory line: a coordinator that always says go on", () => {
+  const allow = { kind: "limit", decision: "allow" };
+
+  it(
+    "gives a task that cannot pass more tries twice, then asks a person",
+    async () => {
+      const { result, questions, took } = await line({
+        script: { worker: on("Write a.txt", crash), coordinator: at("limit", allow) },
+      });
+      expect(result.reached).toBe("question");
+      expect(questions).toHaveLength(1);
+      expect(questions[0].question).toMatch(/T1: Write a\.txt did not finish after 7 tries\./);
+      // Three tries of its own and two more for each of the coordinator's two raises.
+      expect(took("worker", "Write a.txt")).toBe(7);
+      expect(took("coordinator", "limit")).toBe(2);
+    },
+    LINE_TEST_MS,
+  );
+
+  it(
+    "allows a worker that never answers its time twice more, then asks a person",
+    async () => {
+      vi.useFakeTimers({
+        shouldAdvanceTime: true,
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+      });
+      let minutes = 0;
+      const { result, questions, took } = await line({
+        script: { worker: on("Write c.txt", "hang"), coordinator: at("limit", allow) },
+        settings: { maxMinutes: 1 },
+        runMs: CLOCK_RUN_MS,
+        during: async (agents) => {
+          const limits = () => agents.turns.filter((turn) => turn.point === "limit").length;
+          await vi.waitFor(
+            () => expect(agents.turns.some((turn) => turn.task === "Write c.txt")).toBe(true),
+            { timeout: TURN_WAIT_MS },
+          );
+          // One minute at a time, each raise decided before the next minute passes.
+          for (const raised of [1, 2]) {
+            await vi.advanceTimersByTimeAsync(61_000);
+            minutes += 1;
+            await vi.waitFor(() => expect(limits()).toBe(raised), { timeout: TURN_WAIT_MS });
+          }
+          await vi.advanceTimersByTimeAsync(61_000);
+          minutes += 1;
+        },
+      });
+      expect(minutes).toBe(3);
+      expect(result.reached).toBe("question");
+      expect(questions[0].question).toContain("Workflow time limit of 3 minutes reached.");
+      expect(took("coordinator", "limit")).toBe(2);
+    },
+    LINE_TEST_MS,
+  );
+});
