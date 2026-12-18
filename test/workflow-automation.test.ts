@@ -472,7 +472,7 @@ describe("scheduled workflows integration", () => {
       const savedDisk = JSON.parse(await fs.readFile(join(autoDir, "state.json"), "utf8")) as {
         format: number;
       };
-      expect(savedDisk.format).toBe(2);
+      expect(savedDisk.format).toBe(3);
     } finally {
       await runtime.stop();
     }

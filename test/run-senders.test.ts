@@ -6,7 +6,7 @@ import {
   briefSender,
   personActionSender,
   reviewSender,
-  timerWakeSender,
+  scheduleRunSender,
   workerUpdatesSender,
 } from "../src/core/senders.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, MemoryStore } from "./fakes.js";
@@ -151,10 +151,10 @@ describe("who a prompt comes from", () => {
 
 describe("named senders", () => {
   it("describes each automatic prompt by channel, author and authority", () => {
-    expect(timerWakeSender()).toMatchObject({
+    expect(scheduleRunSender()).toMatchObject({
       channel: "timer",
       automatic: true,
-      part: { promptId: "task.timer-wake", authority: "may-instruct" },
+      part: { promptId: "task.schedule-run", authority: "may-instruct" },
     });
     expect(briefSender()).toMatchObject({
       channel: "brief",

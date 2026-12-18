@@ -4,6 +4,7 @@ import {
   automationScheduleSchema,
   parseValue,
   rendererAutomationDraftSchema,
+  SCHEDULE_ID_PATTERN,
   type ScheduledWorkflowStatus,
 } from "../contracts/index.js";
 
@@ -45,6 +46,15 @@ const schema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("scheduler"),
     control: z.literal("status"),
+  }),
+  /** Every conversation's schedules, for the Schedules page. */
+  z.strictObject({ action: z.literal("schedules") }),
+  /** The person ends or pauses a conversation's schedule; its owner is told once. */
+  z.strictObject({ action: z.literal("scheduleEnd"), id: z.string().regex(SCHEDULE_ID_PATTERN) }),
+  z.strictObject({
+    action: z.literal("scheduleSetEnabled"),
+    id: z.string().regex(SCHEDULE_ID_PATTERN),
+    enabled: z.boolean(),
   }),
 ]);
 export type AutomationUiRequest = z.infer<typeof schema>;

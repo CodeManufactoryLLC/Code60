@@ -175,6 +175,15 @@ export const pages = [
     icon: "app-health-check",
   },
   {
+    id: "schedules",
+    initialOrder: 42,
+    label: "Schedules",
+    group: "apps",
+    order: 2,
+    database: false,
+    icon: "app-robotic-arm",
+  },
+  {
     id: "heartbeat",
     initialOrder: 31,
     label: "Maintenance",

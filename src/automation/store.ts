@@ -21,6 +21,9 @@ export const emptyState = (): AutomationState => ({
   block: null,
   automations: [],
   executions: [],
+  schedules: [],
+  held: [],
+  notices: [],
 });
 
 export interface StateWriter {
@@ -46,6 +49,17 @@ export class AutomationStore implements StateWriter {
         const raw = await readPrivateJson(path, STATE_LIMIT);
         state = parseAutomationState(raw);
         diskState = raw;
+        const format = (raw as { format?: unknown }).format;
+        // An older Code60 cannot read the migrated file; keep the file as it was (VER-4.2.3).
+        if (typeof format === "number" && format < AUTOMATION_STATE_FORMAT)
+          await writePrivateJson(
+            join(root, `state.format-${format}.json`),
+            raw,
+            undefined,
+            STATE_LIMIT,
+          ).catch(() => {
+            /* A copy kept from an earlier start stays; a failed copy never blocks the scheduler. */
+          });
       } catch (error) {
         if (fileCode(error) !== "ENOENT") throw error;
         state = emptyState();

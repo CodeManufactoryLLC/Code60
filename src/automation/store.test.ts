@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AutomationStore } from "./store.js";
+import { AutomationStore, emptyState } from "./store.js";
 
 /** A tool that ships with Windows, by its full path so the search path cannot replace it. */
 const windowsTool = (name: string) =>
@@ -47,5 +47,24 @@ describe("automation store", () => {
     await expect(AutomationStore.open(root)).rejects.toThrow();
     await shareFile(join(root, "state.json"));
     await expect(AutomationStore.open(root)).rejects.toThrow("permissions");
+  });
+  it("keeps a copy of an older format before migrating it, and refuses a newer one", async () => {
+    const root = await temporary();
+    const store = await AutomationStore.open(root);
+    await store.close();
+    const format2 = { ...emptyState(), format: 2 } as Record<string, unknown>;
+    delete format2.schedules;
+    delete format2.held;
+    delete format2.notices;
+    await writeFile(join(root, "state.json"), JSON.stringify(format2), { mode: 0o600 });
+    const migrated = await AutomationStore.open(root);
+    expect(migrated.state.format).toBe(3);
+    expect(migrated.state.schedules).toEqual([]);
+    await migrated.close();
+    expect(JSON.parse(await readFile(join(root, "state.format-2.json"), "utf8"))).toEqual(format2);
+    await writeFile(join(root, "state.json"), JSON.stringify({ ...emptyState(), format: 4 }), {
+      mode: 0o600,
+    });
+    await expect(AutomationStore.open(root)).rejects.toThrow("A newer version of Code60");
   });
 });

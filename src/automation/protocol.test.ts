@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTOMATION_FRAME_LIMIT } from "../contracts/index.js";
+import { AUTOMATION_FRAME_LIMIT, AUTOMATION_PROTOCOL_VERSION } from "../contracts/index.js";
 import { createPrivateDirectory, readPrivateJson } from "../platform/index.js";
 import { AutomationError } from "./errors.js";
 import {
@@ -68,7 +68,7 @@ describe("private scheduler protocol", () => {
     expect(await serviceRequest(s.root, { action: "status" })).toEqual({ result: true });
     expect(s.handle).toHaveBeenCalledWith({ action: "status" });
     const unauthorized = await s.raw(
-      `${JSON.stringify({ v: 1, id: randomUUID(), token: "b".repeat(64), request: { action: "list" } })}\n`,
+      `${JSON.stringify({ v: AUTOMATION_PROTOCOL_VERSION, id: randomUUID(), token: "b".repeat(64), request: { action: "list" } })}\n`,
     );
     expect(unauthorized).toMatchObject({ ok: false, error: { code: "unauthorized" } });
     s.handle.mockRejectedValueOnce(new AutomationError("conflict", "Reload."));
@@ -82,7 +82,7 @@ describe("private scheduler protocol", () => {
     expect(await s.raw(`${"x".repeat(AUTOMATION_FRAME_LIMIT + 1)}\n`)).toBe(null);
     expect(
       await s.raw(
-        `${JSON.stringify({ v: 2, id: randomUUID(), token: s.token, request: { action: "status" } })}\n`,
+        `${JSON.stringify({ v: AUTOMATION_PROTOCOL_VERSION + 1, id: randomUUID(), token: s.token, request: { action: "status" } })}\n`,
       ),
     ).toMatchObject({ ok: false, error: { code: "invalid" } });
     expect(s.handle).not.toHaveBeenCalled();

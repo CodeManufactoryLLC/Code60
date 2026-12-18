@@ -32,6 +32,7 @@ export const hubPages = {
     "health-check",
     "heartbeat",
     "memory",
+    "schedules",
     "system-manager",
     "specs",
     "usage",

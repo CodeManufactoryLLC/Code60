@@ -41,16 +41,19 @@ import type { ApplicationAgents as RelayRuntime } from "./application-agents.js"
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatMessages, restoreQueue } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
+import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
 import { releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
+import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
+import type { AutomaticKind } from "./host-messages.js";
 import { automaticSender, deliveredTextOf, describedChatContext } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
@@ -81,6 +84,8 @@ export interface HostChatsPorts {
   helpers: HelperDirectory;
   projects: Projects;
   relay: RelayRuntime;
+  /** The schedules each chat owns, by the chat's id. */
+  schedules?: ScheduleHub;
   memory: MemoryService;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
@@ -302,8 +307,8 @@ export class HostChats {
     return deliveredTextOf(this.ports.deps.fs, sha256);
   }
 
-  /** Sends a timer wake or the workers' updates to the chat, recorded as Code60's, not typed. */
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: "updates" | "wakes") {
+  /** Sends schedule runs or the workers' updates to the chat, recorded as Code60's, not typed. */
+  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind) {
     const template = this.ports.activePrompts()["worker.updates.project"];
     return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
   }
@@ -521,6 +526,7 @@ export class HostChats {
             session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
               saved.directoryId,
             );
+            this.bindSchedules(session);
             const { record } = await this.chatHistory(saved, false);
             session.historyRun = {
               id: record.id,
@@ -654,6 +660,7 @@ export class HostChats {
       randomUUID(),
     );
     session.chatDirectory = directory;
+    this.bindSchedules(session);
     try {
       await session.openWorkingState(directory, this.ports.deps.clock);
       const mcpServers = await this.mcpAgentServer(session);
@@ -1197,10 +1204,8 @@ export class HostChats {
       ];
       session.tasks = session.tasks.slice(0, restored.taskCount);
       session.taskId = session.tasks.at(-1)?.id;
-      // Timers set by the rewound tasks go with them.
-      session.timers.retain(
-        (taskId) => taskId === undefined || session.tasks.some((task) => task.id === taskId),
-      );
+      // Schedules set by the rewound tasks go with them.
+      void session.schedules?.retain(session.tasks.map((task) => task.id));
       session.reviewTask = undefined;
       this.ports.projects.current.state.conversations.forgetWorkers(session);
       // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.
@@ -1247,6 +1252,13 @@ export class HostChats {
     const response = await this.ports.relay.manage(value);
     this.ports.changed();
     return response;
+  }
+
+  /** Gives a chat the schedules it owns, by its folder's id (`SEC-1.3.11`). */
+  private bindSchedules(session: ChatSession): void {
+    const schedules = chatSchedules(this.ports.schedules, session.chatDirectory);
+    if (schedules)
+      this.ports.projects.current.state.conversations.bindSchedules(session, schedules);
   }
 
   private chatSession(id: string | null): ChatSession {
@@ -1342,20 +1354,10 @@ export class HostChats {
       return this.ports.changeHarnessMode(request.id, request.change, true).then(() => undefined);
     if (request.type === "save-model-default")
       return this.ports.saveModelDefault(request.id, true).then(() => undefined);
-    if (request.type === "end-goal")
-      return Promise.reject(
-        new Error("Project chats own no goals; Relay and Custom Assistants do."),
-      );
-    if (request.type === "cancel-timer") {
-      try {
-        if (!this.chatSession(request.id).timers.cancel(request.timerId))
-          throw new Error("This timer has already ended.");
-      } catch (cause) {
-        return Promise.reject(cause);
-      }
-      this.ports.changed();
-      return Promise.resolve(undefined);
-    }
+    if (isScheduleAction(request))
+      return Promise.resolve()
+        .then(() => runScheduleAction(this.chatSession(request.id).schedules, request))
+        .then(() => void this.ports.changed());
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
     if (isChatQueueAction(request)) return this.messages.queueAction(request);

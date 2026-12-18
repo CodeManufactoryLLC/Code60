@@ -101,12 +101,12 @@ export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT, keepEnd } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
+export * from "./schedule-watch.js";
 export {
   briefSender,
-  goalCheckInSender,
   personActionSender,
   reviewSender,
-  timerWakeSender,
+  scheduleRunSender,
   workerUpdatesSender,
 } from "./senders.js";
 export type {

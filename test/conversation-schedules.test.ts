@@ -1,0 +1,232 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScheduleHub } from "../src/application/conversation-schedules.js";
+import {
+  GOALS_FILE_FORMAT,
+  goalDraft,
+  migrateSavedGoals,
+} from "../src/application/goal-migration.js";
+import { attachMemoryScheduler } from "./support/memory-scheduler.js";
+
+const START = Date.parse("2026-12-17T09:00:00.000Z");
+const RELAY = { kind: "relay" } as const;
+const CHAT = { kind: "chat", id: "chat-1" } as const;
+
+let now = START;
+const clock = () => new Date(now);
+const reminder = (name: string, inSeconds = 60) => ({ name, brief: `Do ${name}`, inSeconds });
+
+describe("conversation schedules", () => {
+  beforeEach(() => {
+    now = START;
+  });
+
+  it("refuses schedule tools until the scheduler is attached, and says why it failed", async () => {
+    const hub = new ScheduleHub();
+    const chat = hub.for(CHAT);
+    await expect(chat.call("code60_list_schedules", {}, { now: clock() })).rejects.toThrow(
+      "Schedules are unavailable until the Scheduling Service starts.",
+    );
+    hub.fail("Schedules are unavailable. Check the Scheduling Service in System → Services.");
+    await expect(chat.call("code60_list_schedules", {}, { now: clock() })).rejects.toThrow(
+      "Check the Scheduling Service",
+    );
+  });
+
+  it("sets, lists and ends a conversation's own schedules, and never another's", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const chat = hub.for(CHAT);
+    const relay = hub.for(RELAY);
+    expect(hub.for(CHAT)).toBe(chat);
+    const set = (await chat.call("code60_set_schedule", reminder("Check the deploy"), {
+      taskId: "task-1",
+      now: clock(),
+    })) as { schedule: { scheduleId: string } };
+    expect(set.schedule.scheduleId).toMatch(/^sched-[0-9a-f]{8}$/);
+    expect(chat.list.map((entry) => entry.name)).toEqual(["Check the deploy"]);
+    await expect(
+      relay.call(
+        "code60_end_schedule",
+        { scheduleId: set.schedule.scheduleId, reason: "Not mine" },
+        { now: clock() },
+      ),
+    ).rejects.toThrow();
+    // A project chat has no Factory to watch, so it cannot own a goal.
+    await expect(
+      chat.call(
+        "code60_set_schedule",
+        { ...reminder("Goal"), goal: { statement: "Ship", doneWhen: "Merged" } },
+        { now: clock() },
+      ),
+    ).rejects.toThrow();
+    const ended = await chat.call(
+      "code60_end_schedule",
+      { scheduleId: set.schedule.scheduleId, reason: "Done" },
+      { now: clock() },
+    );
+    expect(ended).toMatchObject({ ended: set.schedule.scheduleId, reason: "Done" });
+    expect(chat.list).toEqual([]);
+    expect(scheduler).toBeDefined();
+  });
+
+  it("wakes the owner when a run comes due, delivers it once, and waits while it is held", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const chat = hub.for(CHAT);
+    const onDue = vi.fn();
+    chat.onDue = onDue;
+    await chat.call("code60_set_schedule", reminder("Check the deploy"), { now: clock() });
+
+    chat.hold(true);
+    now += 61_000;
+    await scheduler.tick();
+    expect(chat.due).toBe(true);
+    const delivery = await chat.take();
+    expect(delivery?.text).toContain('"Check the deploy"');
+    expect(chat.held).toBe(true);
+
+    onDue.mockClear();
+    chat.hold(false);
+    expect(onDue).toHaveBeenCalledTimes(1);
+    if (!delivery) throw new Error("Missing the delivery");
+    await chat.delivered(delivery);
+    expect(await chat.take()).toBeUndefined();
+    expect(chat.list).toEqual([]);
+  });
+
+  it("tells the owner what the person changed before its next message", async () => {
+    const hub = new ScheduleHub();
+    attachMemoryScheduler(hub, clock);
+    const chat = hub.for(CHAT);
+    const set = (await chat.call(
+      "code60_set_schedule",
+      { name: "Triage", brief: "Label issues", everyMinutes: 60 },
+      { now: clock() },
+    )) as { schedule: { scheduleId: string } };
+    await chat.setEnabled(set.schedule.scheduleId, false);
+    await chat.refresh();
+    const notices = chat.pendingNotices();
+    expect(notices?.text).toContain(`Schedule ${set.schedule.scheduleId} "Triage": paused at`);
+    if (!notices) throw new Error("Missing the notice");
+    await chat.delivered(notices);
+    expect(chat.pendingNotices()).toBeUndefined();
+    await expect(chat.end("sched-00000000")).rejects.toThrow("already ended");
+  });
+
+  it("wakes an owner that is not open when a run waits for it, and ends an archived owner's", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const assistant = { kind: "assistant", id: "a1" } as const;
+    await hub.request({
+      action: "scheduleCreate",
+      owner: assistant,
+      draft: {
+        name: "Docs",
+        brief: "Check the docs",
+        when: { type: "once", at: new Date(START + 60_000).toISOString() },
+      },
+      setBy: "agent",
+    });
+    const onWake = vi.fn();
+    hub.onWake = onWake;
+    now += 61_000;
+    await scheduler.tick();
+    expect(onWake).toHaveBeenCalledWith(assistant);
+    await hub.endAll(assistant);
+    expect(await hub.list()).toEqual([]);
+  });
+
+  it("reads a Factory line only for Relay", async () => {
+    const hub = new ScheduleHub();
+    const reader = vi.fn(async (projects: readonly string[]) =>
+      Object.fromEntries(projects.map((project) => [project, null])),
+    );
+    hub.attachLineReader(reader);
+    expect(await hub.readLines(CHAT, ["/work/shop"])).toEqual({ "/work/shop": null });
+    expect(reader).not.toHaveBeenCalled();
+    await hub.readLines(RELAY, ["/work/shop"]);
+    expect(reader).toHaveBeenCalledWith(["/work/shop"]);
+  });
+});
+
+describe("saved goals migration", () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "c60-goals-"));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const saved = {
+    statement: "See CSV export through the Factory",
+    doneWhen: "Its pull request is merged",
+    checkEverySeconds: 21_600,
+    projects: ["/work/shop"],
+    nextCheckAt: START + 3_600_000,
+  };
+
+  it("keeps a goal's pace, watched projects and next check as a schedule", () => {
+    const draft = goalDraft(saved, RELAY, clock());
+    expect(draft).toMatchObject({
+      name: saved.statement,
+      goal: { statement: saved.statement, doneWhen: saved.doneWhen },
+      when: { type: "interval", everyMinutes: 360, anchor: "2026-12-17T10:00:00.000Z" },
+      onlyIfChanged: true,
+      projects: ["/work/shop"],
+    });
+    // Only Relay watches a Factory; an assistant's goal keeps no projects.
+    expect(goalDraft(saved, { kind: "assistant", id: "a1" }, clock())).not.toHaveProperty(
+      "projects",
+    );
+  });
+
+  it("moves saved goals into the scheduler once, and renames the file", async () => {
+    const hub = new ScheduleHub();
+    attachMemoryScheduler(hub, clock);
+    await writeFile(
+      join(root, "goals.json"),
+      `${JSON.stringify({ format: GOALS_FILE_FORMAT, goals: [saved] })}\n`,
+      { mode: 0o600 },
+    );
+    hub.attachLineReader(async (projects) =>
+      Object.fromEntries(projects.map((project) => [project, {}])),
+    );
+    expect(await migrateSavedGoals(root, RELAY, hub, clock)).toBeUndefined();
+    expect(await hub.list()).toMatchObject([
+      { goal: { statement: saved.statement }, projects: ["/work/shop"], onlyIfChanged: true },
+    ]);
+    expect(await readdir(root)).toEqual(["goals.json.migrated"]);
+    expect(await migrateSavedGoals(root, RELAY, hub, clock)).toBeUndefined();
+    expect(await hub.list()).toHaveLength(1);
+  });
+
+  it("keeps a goal whose project Code60 can no longer read, without watching it", async () => {
+    const hub = new ScheduleHub();
+    attachMemoryScheduler(hub, clock);
+    await writeFile(
+      join(root, "goals.json"),
+      `${JSON.stringify({ format: GOALS_FILE_FORMAT, goals: [saved] })}\n`,
+      { mode: 0o600 },
+    );
+    expect(await migrateSavedGoals(root, RELAY, hub, clock)).toContain(
+      "It was kept without watching a project.",
+    );
+    expect(await hub.list()).toMatchObject([
+      { goal: { statement: saved.statement }, projects: [] },
+    ]);
+  });
+
+  it("leaves a goals file it cannot read where it is", async () => {
+    const hub = new ScheduleHub();
+    attachMemoryScheduler(hub, clock);
+    await writeFile(join(root, "goals.json"), '{"format":9}\n', { mode: 0o600 });
+    expect(await migrateSavedGoals(root, RELAY, hub, clock)).toBe(
+      "Saved goals could not be read. The file was preserved.",
+    );
+    expect(await readdir(root)).toEqual(["goals.json"]);
+  });
+});

@@ -10,6 +10,7 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
+import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
@@ -55,7 +56,13 @@ export class ApplicationAgents {
     ) => SessionResourceFactory,
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
+    private readonly scheduleHub?: ScheduleHub,
   ) {
+    // A run of an assistant's schedule that comes due while it is closed opens it.
+    if (scheduleHub)
+      scheduleHub.onWake = (owner) => {
+        if (owner.kind === "assistant") void this.wake(owner.id);
+      };
     this.relay = new RelayService(
       deps,
       env,
@@ -69,9 +76,53 @@ export class ApplicationAgents {
       connectorResources,
       codebase,
       codebaseSessionResources,
+      scheduleHub,
     );
     this.selected = this.relay;
   }
+  private assistantRuntime(definition: CustomAgent, root: string): RelayService {
+    const runtime = new RelayService(
+      this.deps,
+      this.env,
+      this.notify,
+      this.dialogs,
+      this.memory,
+      { ...definition, root: join(root, definition.id) },
+      this.modelDefaults,
+      this.orchestrationAutoApproval,
+      this.onPlanTimingError,
+      this.connectorResources,
+      this.codebase,
+      this.codebaseSessionResources,
+      this.scheduleHub,
+    );
+    if (this.knowledge) runtime.attachKnowledge(this.knowledge);
+    if (this.incidents) runtime.attachIncidents(this.incidents);
+    if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+    return runtime;
+  }
+
+  /**
+   * Opens an assistant in the background, without selecting it, so a run of its schedules can
+   * reach it. A failure leaves the run waiting until the assistant is opened.
+   */
+  private async wake(id: string): Promise<void> {
+    try {
+      if (this.closing || this.agents.has(id)) return;
+      await this.load();
+      const store = this.store;
+      if (this.closing || !store || this.agents.has(id)) return;
+      const definition = await store.get(id);
+      if (definition.archived || this.agents.has(id)) return;
+      const runtime = this.assistantRuntime(definition, store.root);
+      this.agents.set(id, runtime);
+      await runtime.sync(this.provider, this.config);
+      this.notify();
+    } catch {
+      /* The run stays waiting until the person opens the assistant. */
+    }
+  }
+
   owner(id: string | null): RelayService | undefined {
     return this.all().find((agent) => agent.owns(id));
   }
@@ -239,6 +290,9 @@ export class ApplicationAgents {
           if (request.type === "edit")
             agent = await store.save(request, request.id, request.revision);
           else await store.archive(request.id, request.revision, request.type === "archive");
+          // An archived assistant runs no schedules; restoring it does not bring them back.
+          if (request.type === "archive")
+            await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
         } finally {
           if (runtime) this.suspended.delete(runtime);
         }
@@ -250,26 +304,7 @@ export class ApplicationAgents {
         if (definition.archived) throw new Error("Restore this agent before opening it.");
         let runtime = this.agents.get(request.id);
         if (!runtime) {
-          runtime = new RelayService(
-            this.deps,
-            this.env,
-            this.notify,
-            this.dialogs,
-            this.memory,
-            {
-              ...definition,
-              root: join(store.root, definition.id),
-            },
-            this.modelDefaults,
-            this.orchestrationAutoApproval,
-            this.onPlanTimingError,
-            this.connectorResources,
-            this.codebase,
-            this.codebaseSessionResources,
-          );
-          if (this.knowledge) runtime.attachKnowledge(this.knowledge);
-          if (this.incidents) runtime.attachIncidents(this.incidents);
-          if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+          runtime = this.assistantRuntime(definition, store.root);
           this.agents.set(request.id, runtime);
         }
         await runtime.sync(this.provider, this.config);

@@ -39,9 +39,9 @@ describe("page redirects", () => {
       expect(openedPage(id, "/db")).toBe(id);
   });
 
-  it("opens Workflows and Scheduled Jobs on the Factory, and Files on Chats", () => {
+  it("opens Workflows on the Factory, Scheduled Jobs on Schedules, and Files on Chats", () => {
     expect(resolvePage("workflows")).toBe("factory");
-    expect(resolvePage("automations")).toBe("factory");
+    expect(resolvePage("automations")).toBe("schedules");
     expect(resolvePage("files")).toBe("chat");
   });
 

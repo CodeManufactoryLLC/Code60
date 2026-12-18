@@ -9,7 +9,7 @@ import {
   readDeliveredText,
   recordHelperTurns,
   SYSTEM,
-  timerWakeSender,
+  scheduleRunSender,
   workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
@@ -22,14 +22,17 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
  * prompt, the parts of a chat's prompt context, the helper ledger, and the delivered text.
  */
 
-/** The sender of an automatic prompt to a project chat: a timer wake or its workers' updates. */
+/** The sender of an automatic prompt to a project chat: a schedule run or its workers' updates. */
+/** What an automatic message carries: the workers' updates or the runs of the chat's schedules. */
+export type AutomaticKind = "updates" | "schedules";
+
 export function automaticSender(
-  kind: "wakes" | "updates" | undefined,
+  kind: AutomaticKind | undefined,
   template: string | undefined,
   taskId: string | undefined,
 ): PromptSender {
-  return kind === "wakes"
-    ? timerWakeSender()
+  return kind === "schedules"
+    ? scheduleRunSender()
     : workerUpdatesSender("worker.updates.project", template, taskId);
 }
 

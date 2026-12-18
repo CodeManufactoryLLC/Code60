@@ -16,6 +16,7 @@ export type {
   ActionHandler,
 } from "./handlers.js";
 export { subscribeService } from "./protocol.js";
+export type { ScheduleSignals } from "./schedules.js";
 export {
   automationClient,
   automationRoot,

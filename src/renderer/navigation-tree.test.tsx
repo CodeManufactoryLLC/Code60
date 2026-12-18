@@ -105,6 +105,7 @@ describe("navigation tree", () => {
       "Health Check",
       "Maintenance",
       "Memory",
+      "Schedules",
       "Services",
       "Specs",
       "Usage",

@@ -18,6 +18,7 @@ it("keeps full width for dense tables, boards and workbenches only", () => {
       "mission-control",
       "polling",
       "projects",
+      "schedules",
       "sessions",
       "usage",
       "worktrees",

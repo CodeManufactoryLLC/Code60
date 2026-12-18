@@ -27,7 +27,6 @@ import {
   useChatDraft,
 } from "./chat-draft.js";
 import { readChatFiles } from "./chat-files.js";
-import { ChatGoalList } from "./chat-goal-list.js";
 import {
   chatFailureReason,
   continueAfterLimitText,
@@ -37,8 +36,8 @@ import {
   limitStop,
   liveStatus,
 } from "./chat-presentation.js";
+import { ChatScheduleList } from "./chat-schedule-list.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
-import { ChatTimerList } from "./chat-timer-list.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
@@ -192,8 +191,7 @@ export function ChatPage({
   // A turn is running: a new message waits in the backend queue or interrupts the turn.
   const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
   const queued = chat?.queued ?? [];
-  const timers = chat?.timers ?? [];
-  const goals = chat?.goals ?? [];
+  const schedules = chat?.schedules ?? [];
   const target = request?.id === run?.id ? request : undefined;
   const blocks = useMemo(() => transcript(events), [events]);
   const blockCount = blocks.length;
@@ -484,7 +482,7 @@ export function ChatPage({
   const tray =
     (relay && page) ||
     queued.length ||
-    timers.length ||
+    schedules.length ||
     queuedSend ||
     draftState.attachments.length > 0 ||
     fileNotices.length > 0 ? (
@@ -514,18 +512,18 @@ export function ChatPage({
           />
         )}
         {run && (
-          <ChatGoalList
-            goals={goals}
+          <ChatScheduleList
+            schedules={schedules}
             disabled={busy || !available}
-            onEnd={(goal) => void action({ type: "end-goal", id: run.id, goalId: goal.goalId })}
-          />
-        )}
-        {run && (
-          <ChatTimerList
-            timers={timers}
-            disabled={busy || !available}
-            onCancel={(timer) =>
-              void action({ type: "cancel-timer", id: run.id, timerId: timer.timerId })
+            onPause={(schedule, paused) =>
+              void action({
+                type: paused ? "pause-schedule" : "resume-schedule",
+                id: run.id,
+                scheduleId: schedule.scheduleId,
+              })
+            }
+            onEnd={(schedule) =>
+              void action({ type: "end-schedule", id: run.id, scheduleId: schedule.scheduleId })
             }
           />
         )}

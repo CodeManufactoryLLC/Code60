@@ -34,27 +34,13 @@ export function workerUpdatesSender(
   };
 }
 
-/** A goal Relay or a Custom Assistant owns came up for a check-in, and something it watches changed. */
-export function goalCheckInSender(): PromptSender {
+/** Runs of schedules the conversation owns came due. */
+export function scheduleRunSender(): PromptSender {
   return {
     channel: "timer",
     from: SYSTEM,
     automatic: true,
-    part: catalogPart("task.goal-check-in", {
-      kind: "notice",
-      author: SYSTEM,
-      authority: "may-instruct",
-    }),
-  };
-}
-
-/** A timer the agent set for itself has come due. */
-export function timerWakeSender(): PromptSender {
-  return {
-    channel: "timer",
-    from: SYSTEM,
-    automatic: true,
-    part: catalogPart("task.timer-wake", {
+    part: catalogPart("task.schedule-run", {
       kind: "notice",
       author: SYSTEM,
       authority: "may-instruct",

@@ -62,7 +62,7 @@ describe("navigation registry", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     // Workflows and Scheduled Jobs are gone: the Factory and agents start workflows now.
     expect(resolvePage("workflows")).toBe("factory");
-    expect(resolvePage("automations")).toBe("factory");
+    expect(resolvePage("automations")).toBe("schedules");
     expect(resolvePage("specs")).toBe("specs");
     // The retired hubs open Settings, and Assistants opens Chats, at its assistants.
     expect(retired.map(resolvePage)).toEqual([
