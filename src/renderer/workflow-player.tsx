@@ -30,8 +30,10 @@ import { useOpenChat, useOpenPage } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
+  workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
+import { choiceAnswer, WorkflowChoices } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -395,6 +397,8 @@ export function WorkflowPlayer({
   activity,
   busy,
   act,
+  factoryItem,
+  onOpenFactorySpec,
 }: {
   api: ApplicationClient;
   record: WorkflowRecord;
@@ -410,6 +414,10 @@ export function WorkflowPlayer({
   activity: Activity;
   busy: string;
   act(request: WorkflowRequest): Promise<boolean>;
+  /** A Factory build's item in its project's Factory, once read; absent, it shows Completed. */
+  factoryItem?: { asked?: boolean | undefined } | undefined;
+  /** Opens the spec's row on the Factory line; absent, the handed-back status has no link. */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const openPage = useOpenPage();
   // The Ask drawer shows a Factory build's spec chat, else Relay told which workflow this is.
@@ -429,6 +437,7 @@ export function WorkflowPlayer({
   );
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
+  const handedBack = workflowHandedBack(record, factoryItem);
   // The chat tools allow the same actions (workflowActions), so both always agree.
   const allowed = connected && !busy ? workflowActions(record) : [];
   const controllable = connected && !terminal && !!snapshot && !busy && !record.stopPending;
@@ -540,8 +549,17 @@ export function WorkflowPlayer({
                 ? "Stopping…"
                 : busy === "pause"
                   ? "Pausing…"
-                  : statusLabel(status ?? record.state)}
+                  : (handedBack?.text ?? statusLabel(status ?? record.state))}
           </p>
+        )}
+        {handedBack && onOpenFactorySpec && !busy && !record.stopPending && (
+          <AppButton
+            variant="quiet"
+            type="button"
+            onClick={() => onOpenFactorySpec(handedBack.specId)}
+          >
+            Open in the Factory
+          </AppButton>
         )}
         <ol className="workflow-task-list">
           {record.definition.tasks.map((item, i) => (
@@ -580,6 +598,16 @@ export function WorkflowPlayer({
       {decisions.map((decision) => {
         const answer = replies[decision.id] ?? "";
         const reply = (text: string) => setReplies({ ...replies, [decision.id]: text });
+        // A stop question offers its choices as buttons; its note has a label of its own.
+        const choices =
+          decision.kind === "choice" && decision.choices?.length ? decision.choices : undefined;
+        const question = workflowQuestionLines(decision).map((line, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
+          <Fragment key={index}>
+            {index > 0 && <br />}
+            {line}
+          </Fragment>
+        ));
         return (
           <form
             key={decision.id}
@@ -588,16 +616,23 @@ export function WorkflowPlayer({
               await act({ action: "answer", id: record.id, questionId: decision.id, answer });
             }}
           >
-            <label htmlFor={decision.id}>
-              {workflowQuestionLines(decision).map((line, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
-                <Fragment key={index}>
-                  {index > 0 && <br />}
-                  {line}
-                </Fragment>
-              ))}
-            </label>
-            {decision.options ? (
+            {choices ? (
+              <p className="workflow-question">{question}</p>
+            ) : (
+              <label htmlFor={decision.id}>{question}</label>
+            )}
+            {choices ? (
+              <WorkflowChoices
+                questionId={decision.id}
+                choices={choices}
+                note={answer}
+                disabled={!controllable}
+                onNote={reply}
+                onChoose={(choice) =>
+                  void act(choiceAnswer(record.id, decision.id, choice, answer))
+                }
+              />
+            ) : decision.options ? (
               <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
                 <option value="">Choose an answer</option>
                 {decision.options.map((o) => (
@@ -614,9 +649,11 @@ export function WorkflowPlayer({
                 onChange={(e) => reply(e.target.value)}
               />
             )}
-            <AppButton type="submit" disabled={!controllable || !answer.trim()}>
-              Send answer
-            </AppButton>
+            {!choices && (
+              <AppButton type="submit" disabled={!controllable || !answer.trim()}>
+                Send answer
+              </AppButton>
+            )}
             {isSignInRequired(decision.text) && openPage && (
               <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
                 Open Providers

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   AllProjectTasks,
   FactoryLine,
@@ -15,6 +15,7 @@ import type { FactoryApi } from "./factory-api.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
 import type { LineRow } from "./factory-line.js";
 import { factoryLine, withProgress, withProviders } from "./factory-line.js";
+import { LineAnswerContext } from "./factory-line-answer.js";
 import { useLineFactories, useLineSpecSteps } from "./factory-line-factories.js";
 import { backpressureWarning, lineAtLimit } from "./factory-line-gates.js";
 import { linePulls } from "./factory-line-pull.js";
@@ -25,6 +26,36 @@ import { FactoryLineWork } from "./factory-line-work.js";
 import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
+
+/** A spec whose row on the line the page brings into view, each time `at` changes. */
+export type FactoryFocus = { specId: string; at: number };
+
+/**
+ * Brings the spec's row on the line into view and focuses its title, once the line shows it.
+ * Answers whether the row was there.
+ */
+export function focusLineRow(root: ParentNode, specId: string): boolean {
+  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-spec-id]")).find(
+    (element) => element.dataset.specId === specId,
+  );
+  if (!row) return false;
+  row.scrollIntoView({ block: "center" });
+  row.querySelector<HTMLElement>(".factory-line-open")?.focus();
+  return true;
+}
+
+/**
+ * What the page does for a focus request: close the stream dialog only the first time it sees
+ * the request, and look for the row until it was found, so a row the line does not show never
+ * keeps closing the dialog a person opens later.
+ */
+export function lineFocusStep(
+  focus: FactoryFocus | undefined,
+  handled: { closed?: FactoryFocus | undefined; found?: FactoryFocus | undefined },
+): { close: boolean; look: boolean } {
+  if (!focus || handled.found === focus) return { close: false, look: false };
+  return { close: handled.closed !== focus, look: true };
+}
 
 type TasksOverview =
   | { state: "loading" }
@@ -44,6 +75,7 @@ export function FactoryPage({
   connect,
   runs,
   workflow,
+  focus,
 }: {
   api: FactoryApi;
   /** The Projects plugin, which the line's Actions and New spec change. */
@@ -59,6 +91,8 @@ export function FactoryPage({
   runs?: LineRuns | undefined;
   /** The full view of a workflow, which a spec's Watch opens in a dialog; absent, no Watch. */
   workflow?: FactoryWorkflowView | undefined;
+  /** The spec whose row the page shows and focuses, as a workflow's link asks; `at` repeats it. */
+  focus?: FactoryFocus | undefined;
 }) {
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const [watched, setWatched] = useState<LineRow>();
@@ -134,7 +168,12 @@ export function FactoryPage({
   // Each spec's running total of tokens, shown once first read.
   const spent = useLineTokens(api, epoch, listKey);
   // Building and running specs show their workflow's progress, read while the Line is shown.
-  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
+  // A build's stop question is answered on its card, so the line also reads the workflows then.
+  const asking = [...factories.values()].some((factory) =>
+    factory.items.some((item) => item.asked),
+  );
+  const running = useLineRuns(runs, lineHasRuns(groups) || asking, epoch);
+  const answering = runs?.answer ? { answer: runs.answer.bind(runs), runs: running } : undefined;
   const line: LineRead = groups
     ? {
         state: "ready",
@@ -143,6 +182,18 @@ export function FactoryPage({
     : allTasks.state === "failed"
       ? allTasks
       : { state: "loading" };
+  // A workflow's link opens the spec's row: the stream dialog closes and the row is shown.
+  const handled = useRef<{ closed?: FactoryFocus; found?: FactoryFocus }>({});
+  useEffect(() => {
+    const step = lineFocusStep(focus, handled.current);
+    if (!focus || !step.look) return;
+    if (step.close) {
+      handled.current.closed = focus;
+      setWatched(undefined);
+    }
+    if (line.state === "ready" && focusLineRow(document, focus.specId))
+      handled.current.found = focus;
+  }, [focus, line]);
   const pullNow = async (projectId: string) => {
     if (epoch === undefined) throw new Error("Connect to a database.");
     const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
@@ -196,22 +247,24 @@ export function FactoryPage({
         {needs ? (
           needs
         ) : (
-          <FactoryLineWork
-            api={tasks}
-            specs={specs}
-            projects={projects}
-            databaseEpoch={epoch}
-            all={allTasks.state === "ready" ? allTasks.value : undefined}
-            read={line}
-            asides={asides}
-            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
-            onPull={pullNow}
-            tokens={spent && { spent, onOpen: setCounted }}
-            gates={gates}
-            onSaveGate={epoch === undefined ? undefined : saveGate}
-            onAdvance={api.advance}
-            pulls={pulls}
-          />
+          <LineAnswerContext.Provider value={answering}>
+            <FactoryLineWork
+              api={tasks}
+              specs={specs}
+              projects={projects}
+              databaseEpoch={epoch}
+              all={allTasks.state === "ready" ? allTasks.value : undefined}
+              read={line}
+              asides={asides}
+              onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+              onPull={pullNow}
+              tokens={spent && { spent, onOpen: setCounted }}
+              gates={gates}
+              onSaveGate={epoch === undefined ? undefined : saveGate}
+              onAdvance={api.advance}
+              pulls={pulls}
+            />
+          </LineAnswerContext.Provider>
         )}
         {watched && workflow && epoch !== undefined && (
           <FactoryStream

@@ -356,4 +356,39 @@ describe("Factory builds through the Workflow tools", () => {
       expect(own.control).toHaveBeenCalledTimes(1);
     },
   );
+  it("passes Relay's choice and note on to a Factory build's stop question (REQ-1.7)", async () => {
+    const factory = service({
+      kind: "factory",
+      taskId: randomUUID(),
+      specId: randomUUID(),
+      specRevision: 1,
+    });
+    const relay = { ...scope, factoryBuilds: "control" as const };
+    const questionId = randomUUID();
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, choice: "repair", answer: "Fix the test first." },
+      relay,
+    );
+    // A choice alone answers with its own id, which the workflow records as no note.
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, choice: "leave" },
+      relay,
+    );
+    // A text answer alone still works.
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, answer: "Go on." },
+      relay,
+    );
+    expect(factory.control.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
+      { action: "answer", questionId, answer: "Fix the test first.", choice: "repair" },
+      { action: "answer", questionId, answer: "leave", choice: "leave" },
+      { action: "answer", questionId, answer: "Go on." },
+    ]);
+    await expect(
+      factory.tools.call("code60_answer_workflow", { workflowId, questionId }, relay),
+    ).rejects.toThrow("Supply answer, choice, or both");
+  });
 });

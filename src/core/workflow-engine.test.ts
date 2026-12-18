@@ -3579,6 +3579,8 @@ describe("WorkflowEngine", () => {
       // The snapshot the app shows and the tools read accepts the choice decision.
       expect(workflowSnapshotSchema.parse(held).decisions).toMatchObject([{ kind: "choice" }]);
       expect(engine.deliveryAnswer(run.runId)).toBeUndefined();
+      // Nothing is handed back while the question waits.
+      expect(held.handedBack).toBeUndefined();
       const questionId = held.decision?.id ?? "";
       expect(() => engine?.answer(run.runId, questionId, "go", undefined, "push")).toThrow(
         "Select one of the offered choices.",
@@ -3588,6 +3590,10 @@ describe("WorkflowEngine", () => {
         engine.answer(run.runId, questionId, "Merge as it is", undefined, "merge").status,
       ).toBe("completed");
       expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "merge" });
+      // The snapshot names the step chosen in words, for the Handed back status (REQ-3.1).
+      const handed = engine.status(run.runId);
+      expect(handed.handedBack).toEqual({ choice: "merge", label: "Merge as it is" });
+      expect(workflowSnapshotSchema.parse(handed).handedBack).toEqual(handed.handedBack);
       // The same answer sent again is not an error.
       expect(
         engine.answer(run.runId, questionId, "Merge as it is", undefined, "merge").status,
@@ -3619,6 +3625,11 @@ describe("WorkflowEngine", () => {
         choice: "merge",
         note: "The test can wait.",
       });
+      expect(engine.status(run.runId).handedBack).toEqual({
+        choice: "merge",
+        label: "Merge as it is",
+        note: "The test can wait.",
+      });
 
       // A resume takes the first choice, with no note.
       await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
@@ -3634,6 +3645,8 @@ describe("WorkflowEngine", () => {
       ).toThrow("This question offers no choices.");
       engine.answer(run.runId, plain.decision?.id ?? "", "Try again.");
       expect(engine.deliveryAnswer(run.runId)).toEqual({ note: "Try again." });
+      // An answer without a choice hands no step back.
+      expect(engine.status(run.runId).handedBack).toBeUndefined();
 
       const events = await engine.events(run.runId, 0);
       expect(

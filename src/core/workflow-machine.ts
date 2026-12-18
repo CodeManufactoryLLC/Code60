@@ -529,10 +529,12 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
         setStatus(run, "completed", ctx);
       }
       const choice = choices.length > 0 ? (event.choice ?? choices[0]?.id) : undefined;
+      const label = choices.find((offered) => offered.id === choice)?.label;
       const answer = {
         id: hold.question.id,
         answer: event.answer,
         ...(choice === undefined ? {} : { choice }),
+        ...(label === undefined ? {} : { label }),
         ...(event.note === undefined ? {} : { note: event.note }),
       };
       draft.lastAnswer = answer;

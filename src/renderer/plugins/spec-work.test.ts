@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { specWork, taskSpecs, workflowSpec } from "./spec-work.js";
+import { lineRuns, specWork, taskSpecs, workflowFactoryItem, workflowSpec } from "./spec-work.js";
 
 const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
 const id = "01900000-0000-4000-8000-000000000002";
@@ -75,5 +75,59 @@ describe("workflowSpec", () => {
       databaseEpoch: 4,
       workflowId,
     });
+  });
+});
+
+describe("workflowFactoryItem", () => {
+  const workflowId = "01900000-0000-4000-8000-000000000003";
+  const specId = "01900000-0000-4000-8000-000000000004";
+  const reader = (
+    items: object[],
+    spec: object | null = { projectId: identity.projectId, specId },
+  ) =>
+    client((plugin, method) => (plugin === "specs" && method === "ofWorkflow" ? spec : { items }));
+
+  it("reads the Factory item of the build a workflow is", async () => {
+    const fake = reader([
+      { specId, workflowId: id, asked: false },
+      { specId, workflowId, asked: true },
+    ]);
+    const read = workflowFactoryItem(fake as never, 1);
+    expect(await read?.({ id: workflowId })).toEqual({ asked: true });
+    expect(fake.pluginCall.mock.calls).toEqual([
+      ["specs", "ofWorkflow", { databaseEpoch: 1, workflowId }],
+      ["factory", "get", { databaseEpoch: 1, projectId: identity.projectId }],
+    ]);
+  });
+
+  it("answers nothing without a database, a spec or the build's item", async () => {
+    expect(workflowFactoryItem(client() as never, undefined)).toBeUndefined();
+    expect(await workflowFactoryItem(reader([], null) as never, 1)?.({ id: workflowId })).toBe(
+      undefined,
+    );
+    expect(
+      await workflowFactoryItem(
+        reader([{ specId, workflowId: id, asked: true }]) as never,
+        1,
+      )?.({
+        id: workflowId,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("lineRuns", () => {
+  it("answers a build's question through the workflow service", async () => {
+    const fake = client();
+    const request = {
+      action: "answer" as const,
+      id,
+      questionId: id,
+      answer: "Back to Ready",
+      choice: "ready",
+    };
+    await lineRuns(fake as never, 1)?.answer?.(request);
+    expect(fake.workflow).toHaveBeenCalledExactlyOnceWith(request);
+    expect(lineRuns(fake as never, undefined)).toBeUndefined();
   });
 });

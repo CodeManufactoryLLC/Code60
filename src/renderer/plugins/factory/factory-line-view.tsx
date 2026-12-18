@@ -2,6 +2,7 @@ import { Tag } from "@carbon/react";
 import {
   type CSSProperties,
   type ReactNode,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -29,6 +30,13 @@ import {
   lineWaitsForInput,
 } from "./factory-line.js";
 import { stageActive } from "./factory-line-active.js";
+import {
+  LineAnswerContext,
+  LineRowChoices,
+  lineHandedBack,
+  lineItemRun,
+  withoutBadge,
+} from "./factory-line-answer.js";
 import { useSecondClock } from "./factory-line-clock.js";
 import { linePlace } from "./factory-line-flow.js";
 import {
@@ -41,6 +49,7 @@ import {
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { FactoryLineCaption, FactoryLinePlay } from "./factory-line-play.js";
 import { draftCount, progressTicks } from "./factory-line-progress-early.js";
+import { QUESTION_WAITING } from "./factory-line-progress-review.js";
 import type { LinePull } from "./factory-line-pull.js";
 import {
   lineProgressContext,
@@ -95,7 +104,11 @@ function LineRowPlay({
 
 /** The words under a spec's title that go with its conditions: time, attempts, rounds, pulls. */
 function LineRowCaption({ row, context }: { row: LineRow; context: LineProgressContext }) {
-  const progress = useRowProgress(row, context);
+  const read = useRowProgress(row, context);
+  // Once the question was answered, the card says so in place of the Question waiting badge.
+  const line = useContext(LineAnswerContext);
+  const handed = line && lineHandedBack(lineItemRun(row, line.runs), row.item);
+  const progress = handed && read?.badge === QUESTION_WAITING ? withoutBadge(read) : read;
   return progress && (progress.caption || progress.badge) ? (
     <div className="factory-line-row-progress" data-stage={row.stage}>
       <FactoryLineCaption progress={progress} />
@@ -294,6 +307,7 @@ export function FactoryLineStage({
                   <li
                     key={`${row.projectId}:${row.specId}`}
                     className="factory-line-spec"
+                    data-spec-id={row.specId}
                     data-waiting={waiting || row.stalled ? "" : undefined}
                   >
                     <div className="factory-line-spec-head">
@@ -351,6 +365,8 @@ export function FactoryLineStage({
                     )}
                     {/* The words that go with the pie: time, attempts, rounds, the next pull. */}
                     {progress && <LineRowCaption row={row} context={progress} />}
+                    {/* A build's stop question: its choices, or the step chosen once answered. */}
+                    <LineRowChoices row={row} />
                     {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                     {(tokens || onWatch || onActions) && (
                       <div className="factory-line-spec-foot">
