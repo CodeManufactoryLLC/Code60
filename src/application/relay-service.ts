@@ -70,7 +70,6 @@ import {
   catalogPart,
   type DescribedText,
   goalCheckInSender,
-  HANDOFF_PROMPT_LIMIT,
   measuredPart,
   type Orchestrator,
   PERSON,
@@ -130,11 +129,7 @@ import {
   turnSettled,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import {
-  activeWorkersBlock,
-  formatProviderHandoffNote,
-  formatProviderHandoffSummary,
-} from "./provider-handoff.js";
+import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { relayHistoryWindow } from "./relay-history.js";
 import { RelayPlans } from "./relay-plans.js";
@@ -2014,37 +2009,37 @@ export class RelayService {
     );
     let handoffSummary: string | undefined;
     if (hasPriorTurns) {
-      // The summary leaves room for the workers handed over. Relay's history keeps its newest
-      // whole messages within that room, as a reconnect does within its larger budget.
-      const room = Math.max(256, HANDOFF_PROMPT_LIMIT - activeWorkersBlock(activeWorkers).length);
-      const recent = history?.messages.length
-        ? relayHistoryWindow(
-            history.messages,
-            history.older,
-            history.incomplete,
+      // Built to fit beside the workers handed over. Relay's history keeps its newest whole
+      // messages within that room, as a reconnect does within its larger budget.
+      handoffSummary = formatProviderHandoffSummary(
+        (room) =>
+          (history?.messages.length
+            ? relayHistoryWindow(
+                history.messages,
+                history.older,
+                history.incomplete,
+                room,
+              ).serialized.trim()
+            : "") ||
+          buildHandoffPrompt(
+            {
+              id: run?.id ?? store.id,
+              agent: previousProvider ?? targetProvider,
+              status: run?.status ?? "idle",
+              firstPrompt: "",
+              turns: run?.turns ?? 0,
+              base: null,
+              branch: null,
+              worktree: store.workspace,
+              ownerPid: process.pid,
+              startedAt: this.deps.clock.now().toISOString(),
+            },
+            liveEvents,
+            DEFAULT_PROMPT_TEMPLATES["handoff.summary"],
             room,
-          ).serialized.trim()
-        : "";
-      const baseSummary =
-        recent ||
-        buildHandoffPrompt(
-          {
-            id: run?.id ?? store.id,
-            agent: previousProvider ?? targetProvider,
-            status: run?.status ?? "idle",
-            firstPrompt: "",
-            turns: run?.turns ?? 0,
-            base: null,
-            branch: null,
-            worktree: store.workspace,
-            ownerPid: process.pid,
-            startedAt: this.deps.clock.now().toISOString(),
-          },
-          liveEvents,
-          DEFAULT_PROMPT_TEMPLATES["handoff.summary"],
-          room,
-        );
-      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
+          ),
+        activeWorkers,
+      );
     }
     const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
     const initialSettings = this.modelDefaults?.selections(targetProvider, "orchestrator") ?? [];

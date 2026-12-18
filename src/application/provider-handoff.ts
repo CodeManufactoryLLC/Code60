@@ -28,17 +28,22 @@ export function activeWorkersBlock(activeWorkers: readonly ActiveWorkerSummary[]
 
 /**
  * Combines a conversation handoff summary with any active workers transferred to the new
- * provider, within `limit` characters. Callers size the summary to fit beside the workers; when
- * it still does not, its newest text is kept, since that says where the work stands.
+ * provider, within `limit` characters. A summary given as a function is built to fit beside the
+ * workers, from the room left; one that still does not fit keeps its newest text, since that says
+ * where the work stands.
  */
 export function formatProviderHandoffSummary(
-  baseSummary: string,
+  baseSummary: string | ((room: number) => string),
   activeWorkers: readonly ActiveWorkerSummary[] = [],
   limit = HANDOFF_PROMPT_LIMIT,
 ): string {
   const safeLimit = Math.max(256, Math.floor(limit));
   const workerBlock = activeWorkersBlock(activeWorkers);
-  const trimmedBase = baseSummary.trim();
+  const base =
+    typeof baseSummary === "string"
+      ? baseSummary
+      : baseSummary(Math.max(256, safeLimit - workerBlock.length));
+  const trimmedBase = base.trim();
   const combined = trimmedBase ? `${trimmedBase}${workerBlock}` : workerBlock.trimStart();
   if (combined.length <= safeLimit) return combined;
   const room = safeLimit - workerBlock.length - OMITTED.length;

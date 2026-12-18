@@ -28,7 +28,6 @@ import {
   type Config,
   type CoreDeps,
   type DescribedText,
-  HANDOFF_PROMPT_LIMIT,
   type Orchestrator,
   personActionSender,
   prepareOrchestrationChat,
@@ -68,11 +67,7 @@ import { PlanStore } from "./plans.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
-import {
-  activeWorkersBlock,
-  formatProviderHandoffNote,
-  formatProviderHandoffSummary,
-} from "./provider-handoff.js";
+import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
@@ -1011,26 +1006,28 @@ export class HostChats {
       activeWorkers.length > 0;
     let handoffSummary: string | undefined;
     if (hasPriorTurns) {
-      const baseSummary = buildHandoffPrompt(
-        {
-          id: run.id,
-          agent: previousProvider,
-          status: run.status,
-          firstPrompt: "",
-          turns: run.turns,
-          base: run.branch === null ? null : "",
-          branch: run.branch,
-          worktree: run.worktree,
-          ownerPid: process.pid,
-          startedAt: this.ports.deps.clock.now().toISOString(),
-          ...(run.reason ? { reason: run.reason } : {}),
-        },
-        visibleEvents,
-        this.ports.activePrompts()["handoff.summary"],
-        // Room for the workers handed over, so the summary keeps its newest entries.
-        HANDOFF_PROMPT_LIMIT - activeWorkersBlock(activeWorkers).length,
+      handoffSummary = formatProviderHandoffSummary(
+        (room) =>
+          buildHandoffPrompt(
+            {
+              id: run.id,
+              agent: previousProvider,
+              status: run.status,
+              firstPrompt: "",
+              turns: run.turns,
+              base: run.branch === null ? null : "",
+              branch: run.branch,
+              worktree: run.worktree,
+              ownerPid: process.pid,
+              startedAt: this.ports.deps.clock.now().toISOString(),
+              ...(run.reason ? { reason: run.reason } : {}),
+            },
+            visibleEvents,
+            this.ports.activePrompts()["handoff.summary"],
+            room,
+          ),
+        activeWorkers,
       );
-      handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
     }
     const noteText = formatProviderHandoffNote(previousProvider, targetProvider, hasPriorTurns);
     const initialSettings = this.ports.modelDefaults.selections(targetProvider, "orchestrator");
