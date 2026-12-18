@@ -7,9 +7,8 @@
 // tint of the given layer lets the page or wallpaper through, blurred a little and made more
 // vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
 // surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
-// light in short arcs at the upper left and lower right corners, light gathers along the lower
-// edge inside, and a soft glow follows the pointer (--glass-x and --glass-y). Where the browser
-// cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
+// light in short arcs at the upper left and lower right corners, and light gathers along the
+// lower edge inside. Nothing follows the pointer. Where the browser cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
 // forced colors draw Canvas.
 $liquid-glass-shadow:
   inset 0 0 0 1px color-mix(in srgb, white 6%, transparent),
@@ -30,8 +29,10 @@ $liquid-glass-shadow:
     ),
     color-mix(in srgb, #{$layer} 42%, transparent);
   box-shadow: $liquid-glass-shadow;
-  -webkit-backdrop-filter: blur(3px) saturate(190%) brightness(1.08);
-  backdrop-filter: var(--glass-lens,) blur(3px) saturate(190%) brightness(1.08);
+  // The blur is the person's, from Settings → Appearance (--factory-glass-blur on the page).
+  -webkit-backdrop-filter: blur(var(--factory-glass-blur, 3px)) saturate(190%) brightness(1.08);
+  backdrop-filter: var(--glass-lens,) blur(var(--factory-glass-blur, 3px)) saturate(190%)
+    brightness(1.08);
 
   // The rim's bevel: where the light falls, at the upper left corner and more softly at the lower
   // right, the edge turns to a band of light a few pixels deep, bright at the very edge and
@@ -53,26 +54,6 @@ $liquid-glass-shadow:
     pointer-events: none;
   }
 
-  // The glow under the pointer.
-  &::after {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(
-      circle 6rem at var(--glass-x, 30%) var(--glass-y, 0%),
-      color-mix(in srgb, white 16%, transparent),
-      transparent 70%
-    );
-    content: '';
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 240ms ease;
-  }
-
-  &:hover::after {
-    opacity: 1;
-  }
-
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: $layer;
   }
@@ -90,8 +71,7 @@ $liquid-glass-shadow:
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 
-    &::before,
-    &::after {
+    &::before {
       display: none;
     }
   }
@@ -144,8 +124,17 @@ $liquid-glass-shadow:
 
   // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
   // cards have no background, so it shows through them; each stage's header and each spec sit on
-  // liquid glass, so they read on any image.
+  // liquid glass, so they read on any image. The page's grid never shows behind it, even through
+  // a translucent image. Its transparency, from Settings → Appearance, lays the theme's own
+  // background over it at that strength (--factory-wallpaper-transparency), so it fades into the
+  // background rather than into the grid.
   .factory-page[data-wallpaper] {
+    $fade: color-mix(
+      in srgb,
+      var(--cds-background) var(--factory-wallpaper-transparency, 0%),
+      transparent
+    );
+    background-image: linear-gradient($fade, $fade), var(--factory-wallpaper);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -183,16 +172,20 @@ $liquid-glass-shadow:
 
   // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
   // the spec, then building it. The cards have no borders or background; the page (or its
-  // wallpaper) shows through them. No stage card is narrower than $line-card-min.
+  // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
+  // $line-card-max, in five columns or stacked in one; past that the board sits centred, with the
+  // page (or its wallpaper) either side.
   $line-card-min: 11rem;
+  $line-card-max: 24rem;
 
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
+    grid-template-columns: repeat(5, minmax($line-card-min, $line-card-max));
+    justify-content: center;
     gap: space.$spacing-02;
     align-items: stretch;
-    // A board of ten stages takes the page's width.
+    // A board of ten stages takes the page's width, up to five columns at their widest.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -647,7 +640,7 @@ $liquid-glass-shadow:
     }
   }
 
-  // More than three specs sit as a stack: the most recent on top, the next two peeking out below
+  // More than one spec sits as a stack: the most recent on top, the next two peeking out below
   // it as narrower slivers, the rest tucked away. The stack opens in place from the button at
   // its card's upper right (`data-open`), and while the keyboard's focus is inside it, so Tab
   // walks every spec. The pointer never opens it. Hidden cards stay readable to screen readers:
@@ -766,10 +759,11 @@ $liquid-glass-shadow:
     }
   }
 
-  // Too narrow for five columns at their least, the cards stack in line order.
+  // Too narrow for five columns at their least, the cards stack in line order, in one column no
+  // wider than a column of five.
   @container (max-width: 66rem) {
     .factory-line-flow {
-      grid-template-columns: minmax($line-card-min, 1fr);
+      grid-template-columns: minmax($line-card-min, $line-card-max);
       grid-auto-rows: auto;
     }
 

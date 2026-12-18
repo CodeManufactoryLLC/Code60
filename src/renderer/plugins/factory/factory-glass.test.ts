@@ -78,12 +78,6 @@ class FakeSurface {
     public offsetHeight: number,
     readonly radius = 12,
   ) {}
-  closest(selector: string) {
-    return selector === glassSelector ? this : null;
-  }
-  getBoundingClientRect() {
-    return { left: 100, top: 50 };
-  }
 }
 
 function setup(options: { lens?: boolean; image?: GlassEnvironment["image"] } = {}) {
@@ -305,18 +299,10 @@ describe("the Factory's glass", () => {
     expect(glass.filters()).toHaveLength(0);
   });
 
-  it("moves each surface's glow to the pointer", () => {
+  it("follows nothing the pointer does", () => {
     const glass = setup();
-    const card = new FakeSurface(175, 60);
-    glass.attach([card]);
-    const move = glass.listeners.get("pointermove");
-    move?.({ target: card, clientX: 130.4, clientY: 70.6 });
-    expect(card.properties.get("--glass-x")).toBe("30px");
-    expect(card.properties.get("--glass-y")).toBe("21px");
-    // Over the page between surfaces, nothing moves.
-    move?.({ target: { closest: () => null }, clientX: 0, clientY: 0 });
-    move?.({ target: null, clientX: 0, clientY: 0 });
-    expect(card.properties.get("--glass-x")).toBe("30px");
+    glass.attach([new FakeSurface(175, 60)]);
+    expect(glass.listeners.size).toBe(0);
   });
 
   it("takes everything away when the page goes", async () => {
@@ -324,11 +310,9 @@ describe("the Factory's glass", () => {
     const card = new FakeSurface(175, 60);
     const detach = glass.attach([card]);
     await glass.settle();
-    glass.listeners.get("pointermove")?.({ target: card, clientX: 110, clientY: 60 });
     glass.resize(card);
     detach();
     expect(glass.timers.size).toBe(0);
-    expect(glass.listeners.has("pointermove")).toBe(false);
     expect(glass.disconnected.sort()).toEqual(["sizes", "surfaces"]);
     expect(glass.body.children).toHaveLength(0);
     expect([...card.properties.keys()]).toEqual([]);

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   AllProjectTasks,
   FactoryLine,
@@ -12,6 +12,7 @@ import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
+import { useFactoryAppearance } from "./factory-appearance.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
 import { useFactoryGlass } from "./factory-glass.js";
 import type { LineRow } from "./factory-line.js";
@@ -189,6 +190,13 @@ export function FactoryPage({
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   // The person's wallpaper, chosen in Settings → Appearance, in place of the page's grid.
   const wallpaper = useFactoryWallpaper();
+  // How far the wallpaper fades into the theme's background, and how much the glass blurs.
+  const { transparency, blur } = useFactoryAppearance();
+  const look = {
+    "--factory-wallpaper-transparency": `${transparency}%`,
+    "--factory-glass-blur": `${blur}px`,
+    ...(wallpaper ? { "--factory-wallpaper": `url("${wallpaper}")` } : {}),
+  } as CSSProperties;
   // Stage headers and spec cards are liquid glass: each bends what lies behind its edge.
   const page = useRef<HTMLElement>(null);
   useFactoryGlass(page);
@@ -198,7 +206,7 @@ export function FactoryPage({
       className="specs-page specs-page--scroll factory-page"
       aria-label="Factory"
       data-wallpaper={wallpaper ? "" : undefined}
-      style={wallpaper ? { backgroundImage: `url("${wallpaper}")` } : undefined}
+      style={look}
     >
       <div className="specs-main">
         {needs ? (
