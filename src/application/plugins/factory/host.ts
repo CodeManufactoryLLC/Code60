@@ -36,6 +36,7 @@ import {
   type ProjectTask,
   type ProjectTaskBoard,
   type ProjectTaskStatus,
+  projectTaskStatusName,
   QUEUE_FROM_STATUS,
   QUEUE_STATUS,
   type QueueFactoryTask,
@@ -87,6 +88,11 @@ export interface FactoryNotices {
    * without a Factory revision, which would make the Factory page read and draw again unseen.
    */
   opened(): void;
+  /**
+   * The Factory moved a spec on its line: its chat hears of it (SEC-2.3.3). `stage` is the
+   * stage's name and `note` what the Factory recorded.
+   */
+  moved?(project: string, specId: string, status: string, stage: string, note: string): void;
 }
 
 /** The columns where a build may wait on a question, in queue order. */
@@ -2092,6 +2098,13 @@ export class HostFactory {
           at,
         );
         this.notices.tasks();
+        this.notices.moved?.(
+          project,
+          saved.specId,
+          status,
+          projectTaskStatusName(status),
+          saved.note ?? "",
+        );
       }
       this.ports.changed();
     });

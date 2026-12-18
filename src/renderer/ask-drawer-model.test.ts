@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
 import {
   animationFrames,
+  askChoices,
   askFocusLifecycle,
+  askPageSpec,
   askRelayChat,
+  askShown,
+  askSpecChat,
   closesOnEscape,
   connectedProviders,
   focusToReturn,
@@ -11,6 +15,72 @@ import {
 } from "./ask-drawer-model.js";
 
 const chat = (fields: Partial<OrchestrationChat>) => fields as OrchestrationChat;
+
+describe("the drawer's chat", () => {
+  const SPEC = "00000000-0000-4000-8000-000000000002";
+  const relay = chat({ kind: "relay", conversationId: "relay" });
+  const own = chat({ kind: "project", spec: { id: SPEC }, run: { id: "own" } } as never);
+  const closed = chat({
+    kind: "project",
+    spec: { id: SPEC },
+    archived: true,
+    run: { id: "old" },
+  } as never);
+  const other = chat({ kind: "project", spec: { id: "other" }, run: { id: "other-run" } } as never);
+  const plain = chat({ kind: "project", run: { id: "plain" } } as never);
+  const specPage = {
+    label: "Spec",
+    page: { kind: "spec" as const, project: "/repo", specId: SPEC },
+  };
+
+  it("finds a spec's open chat before the one closed when it merged", () => {
+    expect(askSpecChat([closed, own], SPEC)).toBe(own);
+    expect(askSpecChat([closed], SPEC)).toBe(closed);
+    expect(askSpecChat([plain], SPEC)).toBeUndefined();
+  });
+
+  it("reads the spec from a spec page or from a build's offer", () => {
+    expect(askPageSpec(specPage)).toBe(SPEC);
+    expect(
+      askPageSpec({
+        label: "W",
+        page: { kind: "workflow", project: "/repo", workflowId: SPEC },
+        specId: "build-spec",
+      }),
+    ).toBe("build-spec");
+    expect(
+      askPageSpec({ label: "P", page: { kind: "project", project: "/repo" } }),
+    ).toBeUndefined();
+  });
+
+  it("shows the person's pick, else the page's spec chat or its start, else Relay", () => {
+    const chats = [relay, own, other, plain];
+    expect(askShown(chats, specPage, undefined)).toEqual({ kind: "spec", chat: own });
+    expect(askShown(chats, specPage, "relay")).toEqual({ kind: "relay", chat: relay });
+    expect(askShown(chats, undefined, "other-run")).toEqual({ kind: "spec", chat: other });
+    // A pick no longer listed, or a chat that is no spec's, falls back to the page's own.
+    expect(askShown(chats, specPage, "plain")).toEqual({ kind: "spec", chat: own });
+    expect(askShown([relay], specPage, undefined)).toEqual({
+      kind: "start",
+      specId: SPEC,
+      project: "/repo",
+    });
+    expect(askShown(chats, undefined, undefined)).toEqual({ kind: "relay", chat: relay });
+  });
+
+  it("lists Relay and the open spec chats, with a closed one only while it shows", () => {
+    const title = (entry: OrchestrationChat) => entry.run?.id ?? "?";
+    const chats = [relay, own, other, plain, closed];
+    expect(askChoices(chats, { kind: "relay", chat: relay }, title)).toEqual([
+      { id: "relay", label: "Relay" },
+      { id: "own", label: "own" },
+      { id: "other-run", label: "other-run" },
+    ]);
+    expect(
+      askChoices(chats, { kind: "spec", chat: closed }, title).map((entry) => entry.id),
+    ).toEqual(["relay", "old", "own", "other-run"]);
+  });
+});
 
 describe("askRelayChat", () => {
   it("picks the built-in Relay chat, not a Custom Assistant or project chat", () => {

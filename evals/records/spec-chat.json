@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "eval": "spec-chat",
+  "recordedAt": "2026-12-18T04:19:11.760Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.spec-chat": "sha256:35fb13efd82741745d5969ac10722734f422ac3f420fac26b5c3b822c557bd74",
+    "spec.chat-decision": "sha256:b1193af8b42ae4742d31a877b802859c91ff074accb8dabd9465e98d479e04d7",
+    "spec.chat-factory-note": "sha256:85b1691bc3b330b8dd0560b1d948d57887283c4f0315e783f41e40225f0b3d99",
+    "spec.chat-relay-message": "sha256:33bccfddaa8bd0f7824e6e83226d5428e0575cb24cbed0476fe0555e5b38fa5a",
+    "context.spec-chat-tools": "sha256:1e64e33d6961b43dfff5f581baff421e27fbc27ec258efb0e25afc324fec0192"
+  },
+  "cases": [
+    {
+      "id": "context.spec-chat-tools/relay-messages-the-spec-chat",
+      "promptId": "context.spec-chat-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/answers-from-the-spec",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/escalates-open-intent",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-factory-note/explains-needs-attention",
+      "promptId": "spec.chat-factory-note",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-relay-message/makes-relays-change",
+      "promptId": "spec.chat-relay-message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 15,
+    "inputTokens": 122,
+    "outputTokens": 13817,
+    "totalTokens": 1720145,
+    "cost": {
+      "USD": 0.025336910000000004
+    }
+  }
+}

@@ -10,7 +10,7 @@ import {
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
-import { type FactoryAttention, HostFactory } from "./factory/host.js";
+import { type FactoryAttention, type FactoryNotices, HostFactory } from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
@@ -112,6 +112,7 @@ export class HostPlugins {
   readonly #factoryTools: FactoryTools;
   #builds: FactoryBuilds | undefined;
   #writer: SpecStepWriter | undefined;
+  #specMoved: FactoryNotices["moved"];
   /** Runs the Factory's next check now; the gateway attaches it once its loop runs. */
   #wake: (() => void) | undefined;
   readonly #lineGates: FactoryLineGates;
@@ -131,7 +132,11 @@ export class HostPlugins {
     const specs = scoped("specs");
     const factory = new HostFactory(
       scoped("factory"),
-      { tasks: () => tasks.changed(), opened: () => ports.changed() },
+      {
+        tasks: () => tasks.changed(),
+        opened: () => ports.changed(),
+        moved: (...move) => this.#specMoved?.(...move),
+      },
       () => this.#builds,
       () => this.#wake?.(),
     );
@@ -183,6 +188,11 @@ export class HostPlugins {
   /** The gateway provides Relay, which writes a spec's steps for the line's system gates. */
   attachSpecWriter(writer: SpecStepWriter): void {
     this.#writer = writer;
+  }
+
+  /** The application host's spec chats, which hear when the Factory moves their spec. */
+  attachSpecChatNotes(moved: NonNullable<FactoryNotices["moved"]>): void {
+    this.#specMoved = moved;
   }
 
   /** The gateway's way to run the Factory's next check now, for a person's play. */

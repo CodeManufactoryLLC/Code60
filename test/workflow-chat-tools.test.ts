@@ -300,3 +300,60 @@ it("gives the Workflow tools no way to apply, merge, commit or push", async () =
   expect(source).toContain('import type { DesktopWorkflows } from "./workflows.js"');
   expect(source).not.toMatch(/\b(applyWorkflow|merge|commit|push)\w*\(/i);
 });
+
+describe("Factory builds through the Workflow tools", () => {
+  const workflowId = randomUUID();
+  const service = (origin: object) => {
+    const control = vi.fn(async () => ({ id: workflowId, name: "Build", state: "running" }));
+    return {
+      control,
+      tools: new WorkflowChatTools({
+        projectIdentity: async () => ({ identity: "repo" }),
+        projectWorkflow: async () => ({ id: workflowId, origin }),
+        control,
+      } as unknown as ConstructorParameters<typeof WorkflowChatTools>[0]),
+    };
+  };
+  const scope = { projectDir: "/repo", chatId: "chat-1", projectId: randomUUID() };
+  const changes = [
+    ["code60_control_workflow", { workflowId, action: "stop" }],
+    ["code60_steer_workflow", { workflowId, message: "Skip the tests." }],
+    ["code60_answer_workflow", { workflowId, questionId: randomUUID(), answer: "Go on." }],
+  ] as const;
+
+  it.each(changes)(
+    "refuses a project chat's %s of a Factory build (SEC-2.3.3)",
+    async (name, args) => {
+      const factory = service({
+        kind: "factory",
+        taskId: randomUUID(),
+        specId: randomUUID(),
+        specRevision: 1,
+      });
+      await expect(factory.tools.call(name, args, scope)).rejects.toThrow(
+        "This workflow is a Factory build.",
+      );
+      await expect(
+        factory.tools.call(name, args, { ...scope, factoryBuilds: "read" }),
+      ).rejects.toThrow("This workflow is a Factory build.");
+      expect(factory.control).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(changes)(
+    "lets Relay take %s on a Factory build, and a chat on its own workflow",
+    async (name, args) => {
+      const factory = service({
+        kind: "factory",
+        taskId: randomUUID(),
+        specId: randomUUID(),
+        specRevision: 1,
+      });
+      await factory.tools.call(name, args, { ...scope, factoryBuilds: "control" });
+      expect(factory.control).toHaveBeenCalledTimes(1);
+      const own = service({ kind: "chat", chatId: "chat-1", projectId: scope.projectId });
+      await own.tools.call(name, args, scope);
+      expect(own.control).toHaveBeenCalledTimes(1);
+    },
+  );
+});

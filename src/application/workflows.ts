@@ -37,6 +37,8 @@ import {
   type OwnFile,
   type SessionResourceFactory,
   traced,
+  type WorkflowChatCoordinator,
+  type WorkflowChatDecision,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,
@@ -59,6 +61,12 @@ const WORKFLOW_HISTORY_LIMIT = 1000;
 const WORKFLOW_FORM_LIMIT = 32;
 /** Evicted form ids remembered so their late requests are refused; the oldest are forgotten first. */
 const EVICTED_FORM_MEMORY = 1024;
+/** Hands one decision of a Factory build to the chat of the spec it builds. */
+export type SpecCoordinator = (
+  target: { repository: string; specId: string; workflowId: string },
+  decision: WorkflowChatDecision,
+) => Promise<unknown>;
+
 const recordSchema = z.strictObject({
   stopPending: z.boolean().optional(),
   id: z.uuid(),
@@ -299,6 +307,8 @@ export class DesktopWorkflows {
   private provider = "";
   private readonly templates: WorkflowTemplateStore;
   private readonly draftStore: WorkflowDraftStore;
+  /** Hands a Factory build's decision to its spec's chat; absent until the host attaches it. */
+  private specCoordinator: SpecCoordinator | undefined;
 
   constructor(
     private readonly env: Readonly<NodeJS.ProcessEnv>,
@@ -399,6 +409,7 @@ export class DesktopWorkflows {
           env: this.env,
           git: this.deps.git,
           ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
+          coordinatorChat: (runId) => this.coordinatorChat(runId),
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
         },
@@ -408,6 +419,27 @@ export class DesktopWorkflows {
       });
     }
     return this.engine;
+  }
+
+  /**
+   * The host's spec chats, which coordinate Factory builds in place of the engine's own
+   * coordinator session (SEC-2.3.3).
+   */
+  attachSpecCoordinator(coordinator: SpecCoordinator): void {
+    this.specCoordinator = coordinator;
+  }
+
+  /** A Factory build's coordinator: its spec's chat, once the host has attached the spec chats. */
+  private coordinatorChat(runId: string): WorkflowChatCoordinator | undefined {
+    const coordinator = this.specCoordinator;
+    const record = this.entries.find((entry) => entry.snapshot?.runId === runId);
+    if (!coordinator || record?.origin?.kind !== "factory") return undefined;
+    const target = {
+      repository: record.repository,
+      specId: record.origin.specId,
+      workflowId: record.id,
+    };
+    return (decision) => coordinator(target, decision);
   }
 
   /** The engine once its saved workflows are loaded. */

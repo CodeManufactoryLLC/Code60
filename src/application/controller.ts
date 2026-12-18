@@ -44,6 +44,7 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
+  type WorkflowChatDecision,
   WorkflowProviderError,
   type Workspace,
 } from "../core/index.js";
@@ -117,6 +118,7 @@ import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
+import type { SpecChats } from "./spec-chats.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -429,6 +431,7 @@ export class ApplicationHost {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
+      idle: (session) => this.chats.specChats.idle(session),
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
@@ -970,6 +973,7 @@ export class ApplicationHost {
         this.chats.assertCapacity(session, ownReservation),
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
+      specChats: () => this.chats.specChats,
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
@@ -1173,6 +1177,45 @@ export class ApplicationHost {
         Object.entries(config.agents).filter(([id]) => this.agentSetup.enabled.includes(id)),
       ),
     };
+  }
+
+  /**
+   * Runs `operation` on the spec chats of the open project at `folder`, in that project's scope.
+   * Undefined when no open project is there: its spec chats cannot take anything now.
+   */
+  private async inSpecChats<T>(
+    folder: string,
+    operation: (chats: SpecChats) => Promise<T>,
+  ): Promise<T | undefined> {
+    let known: ProjectEntry | undefined;
+    for (const entry of this.knownProjects)
+      if (await samePath(entry.path, folder).catch(() => false)) known = entry;
+    const owner = known ? this.projectHost.find(known.path) : undefined;
+    if (!owner?.state.workspace) return undefined;
+    return this.projectHost.run(owner, () => operation(this.chats.specChats));
+  }
+
+  /**
+   * Hands one decision of a Factory build to the chat of the spec it builds (SEC-2.3.3); the
+   * engine applies the point's default when the chat gives no answer.
+   */
+  specChatDecision(
+    target: { repository: string; specId: string; workflowId: string },
+    decision: WorkflowChatDecision,
+  ): Promise<unknown> {
+    return this.inSpecChats(target.repository, (chats) =>
+      chats.decide(target.specId, decision, target.workflowId),
+    ).catch(() => undefined);
+  }
+
+  /** The Factory moved a spec on its line: its chat hears of it, or closes at Done. */
+  specChatMoved(project: string, specId: string, status: string, stage: string, note: string) {
+    void this.inSpecChats(project, (chats) => chats.moved(specId, status, stage, note)).catch(
+      (cause: unknown) =>
+        process.emitWarning(`Could not tell the spec's chat: ${diagnosticMessage(cause)}`, {
+          code: "CODE60_SPEC_CHAT",
+        }),
+    );
   }
 
   /** Drafts a workflow; with `repository`, the draft may search that repository's code. */

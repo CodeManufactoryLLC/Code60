@@ -64,12 +64,18 @@ import {
   WORKFLOW_VERIFIER_INSTRUCTIONS,
   WORKFLOW_WORKER_INSTRUCTIONS,
 } from "./prompts.js";
+import { renderSpecChatToolText } from "./spec-chat-tools.js";
 import {
   PAGE_CONTEXT_TEMPLATE,
   PAGE_SUBJECTS,
   SPEC_ASSISTANT_BOUND,
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
+  SPEC_CHAT_DECISION_REPLIES,
+  SPEC_CHAT_DECISION_TEMPLATE,
+  SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
+  SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
+  SPEC_CHAT_TEMPLATE,
   SPEC_CONTEXT_NOTE,
   SPEC_GATE_REQUEST_TEMPLATE,
   SPEC_NEW_TEMPLATE,
@@ -113,6 +119,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.custom-assistant",
   "contract.spec-assistant",
   "contract.workflow-assistant",
+  "contract.spec-chat",
   "context.desktop-awareness",
   "context.chat-state",
   "context.turn-delimiter",
@@ -126,6 +133,7 @@ export const READONLY_PROMPT_IDS = [
   "context.resume-notice",
   "context.code-mode-tools",
   "context.factory-tools",
+  "context.spec-chat-tools",
   "context.memory-tools",
   "context.spec-tools",
   "context.timer-tools",
@@ -168,6 +176,9 @@ export const READONLY_PROMPT_IDS = [
   "spec.resync",
   "spec.context-note",
   "spec.gate-request",
+  "spec.chat-decision",
+  "spec.chat-factory-note",
+  "spec.chat-relay-message",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -296,6 +307,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     `${SPEC_ASSISTANT_TEMPLATE}\n\n{{spec}} is, for a chat with a spec:\n${SPEC_ASSISTANT_BOUND}\n\nand for a chat without one yet:\n${SPEC_ASSISTANT_UNBOUND}`,
     ["spec", "specId"],
+  ),
+  readOnlyEntry(
+    "contract.spec-chat",
+    "contract",
+    "Spec chat rules",
+    "Added after the spec assistant rules on every turn of a spec's own chat, which follows its spec from writing to merge, decides its Factory build's decision points in place of a workflow coordinator, and is where Relay coordinates that spec.",
+    "Spec chats",
+    SPEC_REASON,
+    SPEC_CHAT_TEMPLATE,
   ),
   readOnlyEntry(
     "contract.workflow-assistant",
@@ -501,6 +521,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay",
     "Tool descriptions state what Relay answers for and the checks Code60 enforces on every step.",
     renderFactoryToolText(),
+  ),
+  readOnlyEntry(
+    "context.spec-chat-tools",
+    "context",
+    "Spec chat tool descriptions",
+    "Describes a spec chat's answer to one decision of its build, and the built-in Relay's tools that list a project's spec chats and message one (SEC-2.3.3, SEC-2.3.9).",
+    "Spec chats and Relay",
+    "Tool descriptions state who decides a build and how Relay works through spec chats, and Code60 enforces both.",
+    renderSpecChatToolText(),
   ),
   readOnlyEntry(
     "context.memory-tools",
@@ -950,6 +979,40 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     `${SPEC_GATE_REQUEST_TEMPLATE}\n\n{{request}} is the write step request. The spec assistant rules follow it.`,
     ["gate", "project", "request"],
+  ),
+  readOnlyEntry(
+    "spec.chat-decision",
+    "spec",
+    "Spec chat build decision",
+    "Sent to a spec's chat when its Factory build reaches a decision point (a stage start, a question, a stage check, a task out of tries, a limit), with the decision id, the reply that point accepts, and the build's state as data.",
+    "Spec chats",
+    SCHEMA_REASON,
+    `${SPEC_CHAT_DECISION_TEMPLATE}\n\n{{reply}} is one of:\n${Object.entries(
+      SPEC_CHAT_DECISION_REPLIES,
+    )
+      .map(([point, reply]) => `${point}: ${reply}`)
+      .join("\n")}`,
+    ["point", "decision", "reply", "data"],
+  ),
+  readOnlyEntry(
+    "spec.chat-factory-note",
+    "spec",
+    "Spec chat Factory note",
+    "Sent to a spec's chat between its turns when the Factory moves its spec on the line, with what the Factory recorded as data.",
+    "Spec chats",
+    SPEC_REASON,
+    SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
+    ["stage", "note"],
+  ),
+  readOnlyEntry(
+    "spec.chat-relay-message",
+    "spec",
+    "Relay message to a spec chat",
+    "Wraps a message the built-in Relay sends to a spec's chat with code60_message_spec_chat, so the chat knows who sent it.",
+    "Spec chats",
+    SPEC_REASON,
+    SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
+    ["message"],
   ),
   readOnlyEntry(
     "spec.write-rest",

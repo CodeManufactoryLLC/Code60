@@ -43,7 +43,16 @@ export interface WorkflowToolScope {
   chatId: string;
   /** The project's runtime ID, kept with a chat-started Workflow's origin. */
   projectId: string;
+  /**
+   * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
+   * Relay may (SEC-2.3.9); a project chat, a spec's own chat included, only reads one (SEC-2.3.3).
+   */
+  factoryBuilds?: "control" | "read";
 }
+
+/** Why a project chat may not change a Factory build. */
+export const FACTORY_BUILD_REFUSAL =
+  "This workflow is a Factory build. Its spec's chat decides its build's decision points with code60_decide_workflow when Code60 asks; pausing, stopping, steering it or answering the question it waits on is for the person or Relay. Tell the person what you recommend.";
 
 const untrusted = { untrusted: true as const, notice: WORKFLOW_UNTRUSTED_NOTICE };
 
@@ -232,6 +241,16 @@ export class WorkflowChatTools {
   async call(name: WorkflowTool, args: unknown, scope: WorkflowToolScope): Promise<unknown> {
     const actor: WorkflowActor = { kind: "chat", chatId: scope.chatId };
     const { identity } = await this.service.projectIdentity(scope.projectDir);
+    if (
+      scope.factoryBuilds !== "control" &&
+      (name === "code60_control_workflow" ||
+        name === "code60_steer_workflow" ||
+        name === "code60_answer_workflow")
+    ) {
+      const { workflowId } = parseWorkflowToolArgs(name, args);
+      const record = await this.service.projectWorkflow(identity, workflowId);
+      if (record.origin?.kind === "factory") throw new Error(FACTORY_BUILD_REFUSAL);
+    }
     switch (name) {
       case "code60_list_workflows": {
         parseWorkflowToolArgs(name, args);

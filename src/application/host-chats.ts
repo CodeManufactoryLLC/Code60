@@ -9,13 +9,11 @@ import type {
   PromptTemplates,
 } from "../bridge/index.js";
 import {
-  assembleOperatingContract,
   BUILTIN_COMMANDS,
   isChatQueueAction,
   isMemoryTool,
   type MemoryTool,
   parseOrchestrationChatAction,
-  renderAssistantRules,
   type SavedChat,
 } from "../bridge/index.js";
 import type { ModeChange, PromptSender } from "../core/index.js";
@@ -51,7 +49,7 @@ import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
-import { automaticSender, deliveredTextOf, describedChatContext } from "./host-messages.js";
+import { automaticSender, chatContextOf, deliveredTextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
@@ -67,6 +65,7 @@ import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
+import { type AutomaticKind, hostSpecChats } from "./spec-chat-host.js";
 import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
@@ -157,6 +156,8 @@ export class HostChats {
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
+  /** The project's spec chats: one per spec, from its writing to its merge. */
+  readonly specChats = hostSpecChats(this, () => this.ports);
 
   readonly titles = new ChatTitles({
     agents: () => this.ports.deps.agents,
@@ -189,10 +190,8 @@ export class HostChats {
 
   /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
   private chatPromptContext(session: ChatSession): DescribedText {
-    const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
-    const rules = renderAssistantRules(session);
-    const awareness = this.ports.knowledgeModel.knowledgeContext(session);
-    return describedChatContext(contract, rules, awareness, session.workingState?.snapshot());
+    const contract = this.ports.activePrompts()["contract.operating"];
+    return chatContextOf(session, contract, this.ports.knowledgeModel.knowledgeContext(session));
   }
 
   async saveChat(
@@ -303,7 +302,7 @@ export class HostChats {
   }
 
   /** Sends a timer wake or the workers' updates to the chat, recorded as Code60's, not typed. */
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: "updates" | "wakes") {
+  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind) {
     const template = this.ports.activePrompts()["worker.updates.project"];
     return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
   }
@@ -795,7 +794,7 @@ export class HostChats {
     ];
   }
 
-  private async continueChat(
+  async continueChat(
     session: ChatSession,
     text: string,
     origin: "automatic" | PromptSender | undefined,
@@ -1368,6 +1367,9 @@ export class HostChats {
         const provider = this.ports.orchestration.provider;
         if (!provider || !Object.hasOwn(this.ports.config?.agents ?? {}, provider))
           throw new Error("Select an available orchestration provider");
+        // A spec has one chat: asking for a new one opens the one it has.
+        const own = request.spec?.id && (await this.specChats.reopen(request.spec.id));
+        if (own) return own.opened(target.id);
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
         if (request.workflow) session.workflow = { ...request.workflow };

@@ -505,6 +505,11 @@ export async function startGateway(options: GatewayOptions = {}) {
     (name) => interactions.confirm("delete-workflow-draft", name),
   );
   application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
+  // One chat per spec coordinates its build and hears where the Factory moves it (SEC-2.3.3).
+  workflows.attachSpecCoordinator((target, decision) =>
+    application.specChatDecision(target, decision),
+  );
+  application.plugins.attachSpecChatNotes((...move) => application.specChatMoved(...move));
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),

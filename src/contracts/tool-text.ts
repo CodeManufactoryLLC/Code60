@@ -48,6 +48,7 @@ export const TOOL_KIND_PROMPTS = {
   goal: "context.goal-tools",
   workflow: "context.workflow-tools",
   factory: "context.factory-tools",
+  "spec-chat": "context.spec-chat-tools",
 } as const;
 
 /**
