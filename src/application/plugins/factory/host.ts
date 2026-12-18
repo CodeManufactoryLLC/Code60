@@ -186,6 +186,22 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   missing: "The record of the repair's workflow is missing.",
 };
 
+/**
+ * A build or repair that says it is running and cannot be: Code60 lost track of its run, or
+ * nothing about it changed for longer than the workflow's own time limit, which would have asked
+ * for more time by then. The Factory stops it and moves the spec to Needs attention, where a
+ * person or Relay takes it up, instead of showing it as running for ever.
+ */
+const STALLED = {
+  lost: "Code60 lost track of this build, so the Factory stopped it. Continue to build it again.",
+  quiet:
+    "The build reported nothing for longer than its time limit, so the Factory stopped it. Continue to build it again.",
+  /** How long a run Code60 cannot follow is given to come back, in minutes. */
+  lostMinutes: 5,
+  /** Minutes of silence beyond the Factory's time limit before a build counts as stalled. */
+  marginMinutes: 15,
+} as const;
+
 /** The pull request a spec still has open on GitHub, as far as the Factory last read it. */
 const openPull = (item: Pick<FactoryItem, "pull" | "pullState">): number | undefined =>
   item.pullState === "closed" || item.pullState === "merged" ? undefined : item.pull;
@@ -837,10 +853,31 @@ export class HostFactory {
     waiting: string,
   ): Promise<boolean> {
     if (state !== "waiting" && state !== "running") return false;
+    if (state === "running" && (await this.stalled(project, item))) return true;
     const note = state === "waiting" ? waiting : item.note === waiting ? undefined : item.note;
     // The task keeps its column and the item its build: only the note changes.
     if (note !== item.note)
       await this.change(project, item.taskId, null, { building: item.building, note });
+    return true;
+  }
+
+  /**
+   * Stops a build or repair that says it is running and cannot be (`STALLED`), and moves its spec
+   * to Needs attention. True when it did. A build that waits on a question is not one of these:
+   * its question is shown and Relay is told of it.
+   */
+  private async stalled(project: string, item: FactoryItem): Promise<boolean> {
+    const builds = this.builds();
+    if (!item.workflowId || !builds?.health) return false;
+    const health = await builds.health(item.workflowId).catch(() => undefined);
+    if (!health) return false;
+    const quietMinutes = (Date.parse(this.ports.now()) - Date.parse(health.quietSince)) / 60_000;
+    const limit = health.outOfSync
+      ? STALLED.lostMinutes
+      : this.factory().state(project).settings.maxMinutes + STALLED.marginMinutes;
+    if (!(quietMinutes >= limit)) return false;
+    await this.cancel(item);
+    await this.attention(project, item.taskId, health.outOfSync ? STALLED.lost : STALLED.quiet);
     return true;
   }
 

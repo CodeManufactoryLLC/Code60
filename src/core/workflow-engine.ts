@@ -1637,14 +1637,11 @@ export class WorkflowEngine {
         ...(needs === undefined ? {} : { needs }),
         state: taskState(r, status, index),
       })),
-      // A run that waits about a step after its tasks shows the question with its last task.
-      activeTaskIndex: over
-        ? null
-        : at < 0
-          ? r.hold?.kind === "delivery"
-            ? Math.max(0, r.slots.length - 1)
-            : r.slots.length
-          : at,
+      // A run that is past its tasks but not over (the last stage's check, a question about it,
+      // a step of delivery) shows with its last task. The index is always one of the tasks': a
+      // reader that checks it against the task list would refuse the whole snapshot otherwise,
+      // and with it the question the run waits on.
+      activeTaskIndex: over ? null : at < 0 ? Math.max(0, r.slots.length - 1) : at,
       eventCursor: r.cursor,
       ...(r.plan.tasks[at] ? { task: r.plan.tasks[at]?.name } : {}),
       ...(over || !current ? {} : { phase: current.phase }),

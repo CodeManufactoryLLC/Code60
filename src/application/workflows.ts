@@ -280,6 +280,8 @@ export class DesktopWorkflows {
   private previous: unknown;
   private loading: Promise<void> | undefined;
   private release: (() => Promise<void>) | undefined;
+  /** Records whose run's state was refused or unreadable, with why; see `lost`. */
+  private readonly outOfSync = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();
   private saveChain: Promise<unknown> = Promise.resolve();
   private queuedActions = 0;
@@ -424,6 +426,22 @@ export class DesktopWorkflows {
     }
   }
 
+  /**
+   * Remembers that the record of `record` no longer follows its run: the engine's state was
+   * refused or could not be read. The record keeps what it last held, which may say "running"
+   * for a run that waits on a person, so this is never silent: it is reported once, and
+   * `readScheduledHealth` tells the Factory, which stops a build it cannot follow.
+   */
+  private lost(record: WorkflowRecord, error: unknown) {
+    if (this.outOfSync.has(record.id)) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    this.outOfSync.set(record.id, reason);
+    process.emitWarning(
+      `Workflow ${record.id} no longer follows its run: ${reason.slice(0, 300)}`,
+      { code: "CODE60_WORKFLOWS" },
+    );
+  }
+
   private handleEngineSnapshot(snapshot: WorkflowSnapshot) {
     const record = this.entries.find((entry) => entry.snapshot?.runId === snapshot.runId);
     if (!record) return;
@@ -435,8 +453,9 @@ export class DesktopWorkflows {
       ) {
         delete record.stopPending;
       }
-    } catch {
-      /* Preserve existing record if snapshot validation rejects an inconsistent frame. */
+    } catch (error) {
+      // The record keeps what it held; the refusal is reported and remembered.
+      this.lost(record, error);
     }
     if (!this.closed && this.release) {
       void this.save().catch(() => {});
@@ -701,12 +720,28 @@ export class DesktopWorkflows {
           const latest = (await this.loadedEngine()).status(record.snapshot.runId);
           this.snapshot(record, latest);
           await this.save(record.id);
-        } catch {
-          /* Preserve last known persisted state when inspection cannot read live status. */
+        } catch (error) {
+          // The record keeps what it last saved; the failure is reported and remembered.
+          this.lost(record, error);
         }
       }
       return structuredClone(record);
     });
+  }
+
+  /**
+   * Factory: whether the record of `workflowId` still follows its run, and since when nothing
+   * about it changed. Reads the run first, as `readScheduledState` does. Null for no record.
+   */
+  async readScheduledHealth(
+    workflowId: string,
+  ): Promise<{ quietSince: string; outOfSync: boolean } | null> {
+    const record = await this.readScheduledState(workflowId);
+    if (!record) return null;
+    return {
+      quietSince: record.updatedAt ?? record.createdAt,
+      outOfSync: this.outOfSync.has(record.id),
+    };
   }
 
   /** Factory: each recorded workflow a Factory started, with the spec it builds. Never throws. */
@@ -1374,10 +1409,16 @@ export class DesktopWorkflows {
     )
       throw new Error("Workflow task snapshot does not match the approved definition");
     if (!record.snapshot || snapshot.eventCursor >= record.snapshot.eventCursor) {
+      // A read that finds nothing new leaves `updatedAt` alone: it is when the run last moved.
+      const moved =
+        !record.snapshot ||
+        snapshot.eventCursor > record.snapshot.eventCursor ||
+        snapshot.status !== record.snapshot.status;
       record.snapshot = snapshot;
-      record.updatedAt = new Date().toISOString();
+      if (moved) record.updatedAt = new Date().toISOString();
       record.state = "submitted";
     }
+    this.outOfSync.delete(record.id);
   }
 
   private async submit(record: WorkflowRecord) {
