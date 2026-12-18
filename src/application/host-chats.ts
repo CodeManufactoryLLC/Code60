@@ -28,6 +28,7 @@ import {
   type Config,
   type CoreDeps,
   type DescribedText,
+  HANDOFF_PROMPT_LIMIT,
   type Orchestrator,
   personActionSender,
   prepareOrchestrationChat,
@@ -67,7 +68,11 @@ import { PlanStore } from "./plans.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
-import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
+import {
+  activeWorkersBlock,
+  formatProviderHandoffNote,
+  formatProviderHandoffSummary,
+} from "./provider-handoff.js";
 import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
@@ -1022,6 +1027,8 @@ export class HostChats {
         },
         visibleEvents,
         this.ports.activePrompts()["handoff.summary"],
+        // Room for the workers handed over, so the summary keeps its newest entries.
+        HANDOFF_PROMPT_LIMIT - activeWorkersBlock(activeWorkers).length,
       );
       handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
     }

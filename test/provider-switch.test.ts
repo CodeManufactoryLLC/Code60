@@ -8,7 +8,12 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
 import { RelayService } from "../src/application/relay-service.js";
 import { loadedProjects, parseOrchestrationChatAction } from "../src/bridge/index.js";
-import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import {
+  type CoreDeps,
+  DEFAULT_CONFIG,
+  defaultDeps,
+  HANDOFF_PROMPT_LIMIT,
+} from "../src/core/index.js";
 import {
   FakeAgents,
   FakeClock,
@@ -331,6 +336,51 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
 });
 
 describe("Relay mid-chat provider switching with live workers and persistence", () => {
+  it("hands the newest part of a long conversation to the new provider", async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), "code60-relay-long-switch-"));
+    directories.push(dir);
+    const agents = new FakeAgents();
+    agents.script = (text, session) => {
+      session.update({ type: "message", text: `Handled ${text.slice(-12)} ${"a".repeat(2_000)}` });
+      return "end_turn";
+    };
+    const deps = { ...defaultDeps(), agents, processes: new FakeProcesses() };
+    const config = {
+      ...DEFAULT_CONFIG,
+      agents: {
+        claude: DEFAULT_CONFIG.agents.claude as { command: readonly [string, ...string[]] },
+        codex: DEFAULT_CONFIG.agents.codex as { command: readonly [string, ...string[]] },
+      },
+    };
+    const relay = new RelayService(deps, { XDG_STATE_HOME: join(dir, "state") }, vi.fn(), {
+      confirm: async () => true,
+    });
+    relays.push(relay);
+    await relay.sync("claude", config);
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    const relayId = relay.snapshot().run?.id;
+    if (!relayId) throw new Error("Missing relay run");
+    // About 24,000 characters of conversation, twice the handoff limit.
+    for (let turn = 1; turn <= 10; turn++) {
+      await relay.action({
+        type: "send",
+        id: relayId,
+        text: `Request ${String(turn).padStart(2, "0")} ${"r".repeat(400)}`,
+      });
+      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    }
+
+    await relay.action({ type: "switch-provider", id: relayId, provider: "codex" });
+    const note = relay
+      .snapshot()
+      .events.map((entry) => entry.event)
+      .find((event) => event.type === "note" && event.kind === "handoff");
+    const detail = note?.type === "note" ? (note.detail ?? "") : "";
+    expect(detail.length).toBeLessThanOrEqual(HANDOFF_PROMPT_LIMIT);
+    expect(detail).toContain("Request 10");
+    expect(detail).not.toContain("Request 01");
+  });
+
   it("transfers active background worker ownership to the new provider, wakes it on completion, and persists provider across restart", async () => {
     const dir = await fs.mkdtemp(join(tmpdir(), "code60-relay-switch-"));
     directories.push(dir);

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "../src/core/config.js";
 import type { ModeChange, RunMemory, SessionSelection, SessionState } from "../src/core/index.js";
 import { createOrchestrator } from "../src/core/orchestrator.js";
-import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "../src/core/recovery.js";
+import { buildHandoffPrompt, HANDOFF_OMITTED, HANDOFF_PROMPT_LIMIT } from "../src/core/recovery.js";
 import type { RunEvent, RunRecord } from "../src/core/types.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, flush, MemoryStore } from "./fakes.js";
 
@@ -399,7 +399,54 @@ describe("ended run recovery", () => {
     expect(prompt.length).toBeLessThanOrEqual(HANDOFF_PROMPT_LIMIT);
     expect(prompt).toContain("Inspect the worktree");
     expect(prompt.toLowerCase()).toContain("verify what completed");
-    expect(prompt).toContain("[Handoff context truncated");
+    expect(prompt).toContain(HANDOFF_OMITTED);
+    // A message too long on its own keeps its end, the newest part.
+    expect(prompt).toContain("a".repeat(8_000));
+  });
+
+  it("keeps the newest prompts and messages when the handoff is over its limit", () => {
+    const events: RunEvent[] = [];
+    for (let turn = 1; turn <= 30; turn++) {
+      events.push(
+        {
+          runId: "run-1",
+          at: "now",
+          type: "prompt",
+          turn,
+          text: `Request ${turn} ${"r".repeat(300)}`,
+        },
+        { runId: "run-1", at: "now", type: "message", text: `Answer ${turn} ${"m".repeat(600)}` },
+        {
+          runId: "run-1",
+          at: "now",
+          type: "toolCall",
+          toolCallId: `call-${turn}`,
+          title: `Tool ${turn}`,
+          kind: "read",
+          status: "completed",
+        },
+      );
+    }
+    const prompt = buildHandoffPrompt(makeRecord({ branch: "code60/work" }), events);
+    expect(prompt.length).toBeLessThanOrEqual(HANDOFF_PROMPT_LIMIT);
+    // The run state always stays.
+    expect(prompt).toContain("branch=code60/work");
+    for (const newest of ["Request 30 ", "Answer 30 "]) expect(prompt).toContain(newest);
+    for (const oldest of ["Request 1 ", "Answer 1 "]) expect(prompt).not.toContain(oldest);
+    // The tool calls fit their share, so all of them stay.
+    expect(prompt).toContain("- Tool 1 (read, completed)");
+    expect(prompt).toContain("- Tool 30 (read, completed)");
+    expect(prompt.split(HANDOFF_OMITTED)).toHaveLength(3);
+    const answers = [...prompt.matchAll(/Answer (\d+) /g)].map((match) => Number(match[1]));
+    expect(answers).toEqual([...answers].sort((left, right) => left - right));
+  });
+
+  it("leaves a handoff under its limit whole", () => {
+    const prompt = buildHandoffPrompt(makeRecord(), [
+      { runId: "run-1", at: "now", type: "prompt", turn: 1, text: "Only request" },
+    ]);
+    expect(prompt).toContain("- Only request");
+    expect(prompt).not.toContain(HANDOFF_OMITTED);
   });
 
   it("fills a custom summary template and still bounds the result", () => {

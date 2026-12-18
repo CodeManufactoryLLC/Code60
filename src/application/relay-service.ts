@@ -70,6 +70,7 @@ import {
   catalogPart,
   type DescribedText,
   goalCheckInSender,
+  HANDOFF_PROMPT_LIMIT,
   measuredPart,
   type Orchestrator,
   PERSON,
@@ -129,8 +130,13 @@ import {
   turnSettled,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
+import {
+  activeWorkersBlock,
+  formatProviderHandoffNote,
+  formatProviderHandoffSummary,
+} from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
+import { relayHistoryWindow } from "./relay-history.js";
 import { RelayPlans } from "./relay-plans.js";
 import { RelayReviewStore } from "./relay-review-store.js";
 import { RelayReviews } from "./relay-reviews.js";
@@ -2008,8 +2014,19 @@ export class RelayService {
     );
     let handoffSummary: string | undefined;
     if (hasPriorTurns) {
+      // The summary leaves room for the workers handed over. Relay's history keeps its newest
+      // whole messages within that room, as a reconnect does within its larger budget.
+      const room = Math.max(256, HANDOFF_PROMPT_LIMIT - activeWorkersBlock(activeWorkers).length);
+      const recent = history?.messages.length
+        ? relayHistoryWindow(
+            history.messages,
+            history.older,
+            history.incomplete,
+            room,
+          ).serialized.trim()
+        : "";
       const baseSummary =
-        history?.serialized?.trim() ||
+        recent ||
         buildHandoffPrompt(
           {
             id: run?.id ?? store.id,
@@ -2025,6 +2042,7 @@ export class RelayService {
           },
           liveEvents,
           DEFAULT_PROMPT_TEMPLATES["handoff.summary"],
+          room,
         );
       handoffSummary = formatProviderHandoffSummary(baseSummary, activeWorkers);
     }

@@ -1,4 +1,4 @@
-import { HANDOFF_PROMPT_LIMIT } from "../core/index.js";
+import { HANDOFF_PROMPT_LIMIT, keepEnd } from "../core/index.js";
 import { providerDisplayName } from "./provider-catalog.js";
 
 export interface ActiveWorkerSummary {
@@ -9,16 +9,12 @@ export interface ActiveWorkerSummary {
   target?: string;
 }
 
-const TRUNCATION_SUFFIX = "\n\n[Handoff context truncated to fit the recovery limit.]";
+/** Marks where a handoff summary left out its oldest text to fit its limit. */
+const OMITTED = "[Earlier conversation omitted to fit the handoff limit.]\n";
 
-/** Combines a bounded conversation handoff summary with any active workers transferred to the new provider. */
-export function formatProviderHandoffSummary(
-  baseSummary: string,
-  activeWorkers: readonly ActiveWorkerSummary[] = [],
-  limit = HANDOFF_PROMPT_LIMIT,
-): string {
-  const safeLimit = Math.max(256, Math.floor(limit));
-  const workerBlock = activeWorkers.length
+/** The lines that hand active workers to the new provider, or nothing when none run. */
+export function activeWorkersBlock(activeWorkers: readonly ActiveWorkerSummary[]): string {
+  return activeWorkers.length
     ? [
         "",
         "Active background workers still running (ownership has transferred to you; their completion updates will arrive automatically):",
@@ -28,18 +24,26 @@ export function formatProviderHandoffSummary(
         ),
       ].join("\n")
     : "";
+}
+
+/**
+ * Combines a conversation handoff summary with any active workers transferred to the new
+ * provider, within `limit` characters. Callers size the summary to fit beside the workers; when
+ * it still does not, its newest text is kept, since that says where the work stands.
+ */
+export function formatProviderHandoffSummary(
+  baseSummary: string,
+  activeWorkers: readonly ActiveWorkerSummary[] = [],
+  limit = HANDOFF_PROMPT_LIMIT,
+): string {
+  const safeLimit = Math.max(256, Math.floor(limit));
+  const workerBlock = activeWorkersBlock(activeWorkers);
   const trimmedBase = baseSummary.trim();
-  if (!workerBlock) {
-    if (trimmedBase.length <= safeLimit) return trimmedBase;
-    return `${trimmedBase.slice(0, safeLimit - TRUNCATION_SUFFIX.length)}${TRUNCATION_SUFFIX}`;
-  }
   const combined = trimmedBase ? `${trimmedBase}${workerBlock}` : workerBlock.trimStart();
   if (combined.length <= safeLimit) return combined;
-  const availableForBase = safeLimit - workerBlock.length - TRUNCATION_SUFFIX.length;
-  if (availableForBase > 64 && trimmedBase) {
-    return `${trimmedBase.slice(0, availableForBase)}${TRUNCATION_SUFFIX}${workerBlock}`;
-  }
-  return `${combined.slice(0, safeLimit - TRUNCATION_SUFFIX.length)}${TRUNCATION_SUFFIX}`;
+  const room = safeLimit - workerBlock.length - OMITTED.length;
+  if (room > 64 && trimmedBase) return `${OMITTED}${keepEnd(trimmedBase, room)}${workerBlock}`;
+  return `${OMITTED}${keepEnd(combined, safeLimit - OMITTED.length)}`;
 }
 
 export function formatProviderHandoffNote(
