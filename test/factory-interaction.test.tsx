@@ -1242,7 +1242,7 @@ describe("Factory line", () => {
     expect(longOpen?.props["aria-label"]).toBe(long);
     expect(longOpen?.props.title).toBe(`${long}\nProject: other`);
     harness().unmount();
-    // Up to three specs lie open; a fourth turns the stage into a stack, most recent on top.
+    // One spec lies open; a second turns the stage into a stack, most recent on top.
     const rowsOf = (count: number) =>
       Array.from({ length: count }, (_, index) => ({
         ...building0,
@@ -1264,7 +1264,11 @@ describe("Factory line", () => {
       harness().unmount();
       return { className: list?.props.className, order };
     };
-    expect(listClass(3).className).toBe("factory-line-specs");
+    expect(listClass(1).className).toBe("factory-line-specs");
+    expect(listClass(2)).toEqual({
+      className: "factory-line-specs factory-line-stacked",
+      order: ["Spec 0", "Spec 1"],
+    });
     expect(listClass(4)).toEqual({
       className: "factory-line-specs factory-line-stacked",
       order: ["Spec 0", "Spec 1", "Spec 2", "Spec 3"],
@@ -1301,9 +1305,10 @@ describe("Factory line", () => {
     const wide = stageOf(4, true, onToggle);
     expect(wide.toggle?.props).toMatchObject({ "aria-expanded": true, title: "Close" });
     expect(wide.list?.props["data-open"]).toBe("");
-    // Nothing to open: three specs or fewer have no button, and neither has a line without one.
-    expect(stageOf(3, true, onToggle).toggle).toBeUndefined();
-    expect(stageOf(3, true, onToggle).list?.props["data-open"]).toBeUndefined();
+    // Nothing to open: a single spec has no button, and neither has a line without one.
+    expect(stageOf(1, true, onToggle).toggle).toBeUndefined();
+    expect(stageOf(1, true, onToggle).list?.props["data-open"]).toBeUndefined();
+    expect(stageOf(2, false, onToggle).toggle?.props["aria-expanded"]).toBe(false);
     expect(stageOf(4, false).toggle).toBeUndefined();
     // The flowchart remembers which stages are open in the browser and tells each stage's card.
     const stored = new Map<string, string>([["code60.factoryLineOpen", '["done"]']]);

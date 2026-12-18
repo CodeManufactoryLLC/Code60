@@ -73,6 +73,8 @@ export function saveGlassBlur(value: number): void {
 export function useFactoryAppearance(): FactoryAppearance {
   const [appearance, setAppearance] = useState(readFactoryAppearance);
   useEffect(() => {
+    // Without a window (a test, a server render) there is nothing to follow.
+    if (typeof window === "undefined") return;
     // A value storage refused still reaches this window through the event itself.
     const local = (event: Event) => {
       const { key, value } = (event as CustomEvent<{ key: string; value: number }>).detail;
