@@ -9,6 +9,7 @@ export function ChatNotice({
   text,
   detail,
   detailLabel = "Details",
+  detailOpen,
   eventIndex,
   className = "",
   tabIndex,
@@ -19,6 +20,8 @@ export function ChatNotice({
   text: ReactNode;
   detail?: string | undefined;
   detailLabel?: string;
+  /** Opens the detail, such as when a search lands on the notice. */
+  detailOpen?: boolean | undefined;
   eventIndex?: number | undefined;
   className?: string;
   tabIndex?: number | undefined;
@@ -40,7 +43,7 @@ export function ChatNotice({
         {label && <span className="sr-only">{label}: </span>}
         <div className="chat-notice-text">{text}</div>
         {detail && (
-          <details className="chat-notice-detail">
+          <details className="chat-notice-detail" open={detailOpen || undefined}>
             <summary>{detailLabel}</summary>
             <pre>{detail}</pre>
           </details>

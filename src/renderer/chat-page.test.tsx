@@ -720,6 +720,33 @@ describe("orchestration chat contract", () => {
     expect(html).not.toContain("Internal activity note");
   });
 
+  it("shows agent stderr as Error or Diagnostics by its level or the run's next status", () => {
+    const shown = (...events: object[]) => {
+      const html = render(
+        "idle",
+        [],
+        [],
+        [event({ type: "prompt", turn: 1, text: "Go" }), ...events.map(event)],
+      );
+      const diagnostics = html.includes('<span class="sr-only">Diagnostics: </span>');
+      const error = html.includes('<span class="sr-only">Error: </span>');
+      expect(diagnostics !== error).toBe(true);
+      expect(html).toContain("<pre>[idle-compaction] skip</pre>");
+      return diagnostics ? "Diagnostics" : "Error";
+    };
+    const output = { type: "stderr", text: "[idle-compaction] skip" };
+    expect(shown({ ...output, level: "error" }, { type: "status", status: "finished" })).toBe(
+      "Error",
+    );
+    expect(shown({ ...output, level: "diagnostic" })).toBe("Diagnostics");
+    // Older events carry no level.
+    for (const status of ["finished", "paused"])
+      expect(shown(output, { type: "status", status })).toBe("Diagnostics");
+    for (const status of ["failed", "timed_out"])
+      expect(shown(output, { type: "status", status })).toBe("Error");
+    expect(shown(output)).toBe("Error");
+  });
+
   it("offers Undo only on the latest request", () => {
     const html = render(
       "idle",
