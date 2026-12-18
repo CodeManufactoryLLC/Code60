@@ -44,6 +44,12 @@ export interface FactoryBuildStart {
   /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
   concurrent: number;
   /**
+   * The workflows of the project's other builds that take one of those places: specs the Factory
+   * builds, reviews or repairs. A spec past them, at its merge or deploy, takes none, also while
+   * its workflow waits on a question.
+   */
+  holding: readonly string[];
+  /**
    * The check command a person saved in the Factory's settings, which the workflow engine runs
    * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
    */
@@ -61,6 +67,8 @@ export interface FactoryRepairStart {
   tasks: FactoryBuildStart["tasks"];
   /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
   concurrent: number;
+  /** As for a start: the workflows of the project's builds that take one of those places. */
+  holding: readonly string[];
 }
 
 /**

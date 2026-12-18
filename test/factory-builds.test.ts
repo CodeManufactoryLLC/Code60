@@ -125,6 +125,7 @@ async function setup(defaultProvider: string | null = "claude") {
     autoApprove: false,
     maxMinutes: 90,
     concurrent: 1,
+    holding: [],
   });
   return {
     workflows,
@@ -556,6 +557,7 @@ describe("Factory builds as workflows", () => {
       await builds.repair({
         workflowId: build.workflowId,
         concurrent: 1,
+        holding: [build.workflowId],
         tasks: [
           {
             name: "Resolve the merge with the base branch 1",
@@ -644,6 +646,7 @@ describe("Factory builds as workflows", () => {
     const repair = {
       workflowId: build.workflowId,
       concurrent: 1,
+      holding: [build.workflowId],
       tasks: [
         { name: "Fix what the review found 1", instructions: "Fix", verify: "Fixed", checks: [] },
       ],
@@ -710,7 +713,9 @@ describe("Factory builds as workflows", () => {
     hold();
     const other = input();
     await builds.start(other);
-    expect(await builds.repair(repair)).toBe("busy");
+    expect(await builds.repair({ ...repair, holding: [build.workflowId, other.workflowId] })).toBe(
+      "busy",
+    );
     await builds.cancel(other.workflowId);
   });
 
@@ -720,7 +725,7 @@ describe("Factory builds as workflows", () => {
     const first = input();
     expect(await builds.start(first)).toBe("started");
     expect(await builds.state(first.workflowId)).toBe("running");
-    expect(await builds.start(input())).toBe("busy");
+    expect(await builds.start({ ...input(), holding: [first.workflowId] })).toBe("busy");
     await builds.cancel(first.workflowId);
     await vi.waitFor(async () => expect(await builds.state(first.workflowId)).toBe("cancelled"), {
       timeout: BUILD_WAIT_MS,
@@ -731,10 +736,16 @@ describe("Factory builds as workflows", () => {
     const { workflows, builds, input, hold, repo, git } = await setup();
     hold();
     const first = { ...input(), concurrent: 2 };
-    const second = { ...input(), concurrent: 2 };
+    const second = { ...input(), concurrent: 2, holding: [first.workflowId] };
     expect(await builds.start(first)).toBe("started");
     expect(await builds.start(second)).toBe("started");
-    expect(await builds.start({ ...input(), concurrent: 2 })).toBe("busy");
+    expect(
+      await builds.start({
+        ...input(),
+        concurrent: 2,
+        holding: [first.workflowId, second.workflowId],
+      }),
+    ).toBe("busy");
     const records = await Promise.all(
       [first, second].map((build) => workflows.readScheduledState(build.workflowId)),
     );
@@ -1034,6 +1045,45 @@ describe("Factory repair of a staged build, end to end", () => {
       expect(reports).toHaveLength(1);
       expect(await item(first.id)).toMatchObject({ ...waiting, workflowId: firstBuild });
       problems();
+    },
+    STAGED_LINE_TEST_MS,
+  );
+  it(
+    "builds the next queued spec while one at its merge waits on a question, which takes no build's place",
+    async () => {
+      const line = await factoryLine();
+      const { workflows, builds, tick, item } = line;
+      const first = await line.queue("Inbox alerts");
+      const firstBuild = await line.open(first.id);
+      await tick();
+      await tick();
+      expect(await item(first.id)).toMatchObject({ stage: "merge" });
+      // Its merge stopped twice: the run took it again once, then asked a person. The workflow is
+      // live again, paused on the question, while the spec stays past Building.
+      expect(await builds.stopped(firstBuild, "merge", "A check failed.")).toBe("continue");
+      expect(await builds.stopped(firstBuild, "merge", "A check failed.")).toBe("asked");
+      expect(await builds.state(firstBuild)).toBe("waiting");
+
+      // Builds at once is 1, and nothing builds, reviews or repairs: the next spec is pulled.
+      const second = await line.queue("Dark mode");
+      line.wait(20);
+      await tick();
+      const started = await item(second.id);
+      expect(started).toMatchObject({ building: true });
+      expect(started).not.toHaveProperty("note");
+      expect(await line.statusOf(second.id)).toBe("factory-building");
+      const secondBuild = started.workflowId ?? "";
+      expect((await workflows.readScheduledState(secondBuild))?.state).toBe("submitted");
+
+      // That build takes the one place: a third spec waits for it, uncounted.
+      line.hold();
+      const third = await line.queue("Search");
+      line.wait(20);
+      await tick();
+      expect(await line.statusOf(third.id)).toBe("factory-queued");
+      line.release();
+      await line.completed(secondBuild);
+      await workflows.request({ action: "cancel", id: firstBuild });
     },
     STAGED_LINE_TEST_MS,
   );
