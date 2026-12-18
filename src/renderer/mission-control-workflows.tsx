@@ -1,6 +1,7 @@
 import { Tag } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowRecord } from "../bridge/index.js";
+import { Button as AppButton } from "./carbon/button.js";
 import { ErrorNotice } from "./error-notice.js";
 import {
   needsFactoryItem,
@@ -253,10 +254,13 @@ function useFactoryItems(
 export function WorkflowRow({
   record,
   factoryItem,
+  onOpenFactorySpec,
 }: {
   record: WorkflowRecord;
   /** The Factory item of the spec this Factory build builds, once read. */
   factoryItem?: WorkflowFactoryItem | undefined;
+  /** Opens the spec's row on the Factory line (REQ-3.2). */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const handedBack = workflowHandedBack(record, factoryItem);
   const timestamp = record.createdAt;
@@ -279,7 +283,16 @@ export function WorkflowRow({
           {formatWorkflowTime(timestamp)}
         </time>
       </div>
-      {handedBack && <span className="mission-control-workflow-status">{handedBack.text}</span>}
+      {handedBack && (
+        <div className="mission-control-workflow-handed-back">
+          <span className="mission-control-workflow-status">{handedBack.text}</span>
+          {onOpenFactorySpec && (
+            <AppButton onClick={() => onOpenFactorySpec(handedBack.specId)}>
+              Open in the Factory
+            </AppButton>
+          )}
+        </div>
+      )}
       <WorkflowStagesBar record={record} name={record.name} />
     </li>
   );
@@ -290,6 +303,7 @@ export function MissionControlWorkflows({
   loading,
   error = "",
   factoryItem,
+  onOpenFactorySpec,
 }: {
   entries: readonly WorkflowRecord[];
   loading: boolean;
@@ -297,6 +311,8 @@ export function MissionControlWorkflows({
   error?: string;
   /** Reads a Factory build's item, so an answered stop question shows as handed back. */
   factoryItem?: ReadWorkflowFactoryItem | undefined;
+  /** Opens a handed-back build's spec on the Factory line. */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const { inProgress, history } = partitionMissionControlWorkflows(entries);
   const items = useFactoryItems(entries, factoryItem);
@@ -321,6 +337,7 @@ export function MissionControlWorkflows({
                       key={record.id}
                       record={record}
                       factoryItem={items.get(record.id)}
+                      onOpenFactorySpec={onOpenFactorySpec}
                     />
                   ))}
                 </ul>
@@ -335,6 +352,7 @@ export function MissionControlWorkflows({
                       key={record.id}
                       record={record}
                       factoryItem={items.get(record.id)}
+                      onOpenFactorySpec={onOpenFactorySpec}
                     />
                   ))}
                 </ul>
