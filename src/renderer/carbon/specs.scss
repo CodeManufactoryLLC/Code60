@@ -3,6 +3,100 @@
 @use 'sass:meta';
 @use 'workflow-stages' as stages;
 
+// Liquid glass for the Factory's stage headers and spec cards, after Apple's Liquid Glass. A thin
+// tint of the given layer lets the page or wallpaper through, blurred a little and made more
+// vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
+// surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
+// light in short arcs at the upper left and lower right corners, light gathers along the lower
+// edge inside, and a soft glow follows the pointer (--glass-x and --glass-y). Where the browser
+// cannot blur, or the person asks for less transparency, the surface is the solid layer instead;
+// forced colors draw Canvas.
+$liquid-glass-shadow:
+  inset 0 0 0 1px color-mix(in srgb, white 6%, transparent),
+  inset 0 0 0 0.5px color-mix(in srgb, var(--cds-text-primary) 10%, transparent),
+  inset 0 -0.75rem 1.25rem -1rem color-mix(in srgb, white 30%, transparent),
+  0 1px 2px color-mix(in srgb, black 10%, transparent),
+  0 0.75rem 2rem -0.75rem color-mix(in srgb, black 35%, transparent);
+
+@mixin liquid-glass($layer) {
+  position: relative;
+  border: 0;
+  // A faint light inside the upper left corner, where the rim catches the light, over the tint.
+  background:
+    radial-gradient(
+      ellipse 3rem 2rem at 0 0,
+      color-mix(in srgb, white 10%, transparent),
+      transparent
+    ),
+    color-mix(in srgb, #{$layer} 42%, transparent);
+  box-shadow: $liquid-glass-shadow;
+  -webkit-backdrop-filter: blur(3px) saturate(190%) brightness(1.08);
+  backdrop-filter: var(--glass-lens,) blur(3px) saturate(190%) brightness(1.08);
+
+  // The rim's bevel: where the light falls, at the upper left corner and more softly at the lower
+  // right, the edge turns to a band of light a few pixels deep, bright at the very edge and
+  // fading inward, so the bent backdrop shows through it. Each fades out along its edges; the
+  // rest of the rim is a faint hairline.
+  &::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+      inset 2px 2px 1px -1px color-mix(in srgb, white 70%, transparent),
+      inset 5px 5px 6px -3px color-mix(in srgb, white 30%, transparent),
+      inset -2px -2px 1px -1px color-mix(in srgb, white 45%, transparent),
+      inset -4px -4px 6px -3px color-mix(in srgb, white 20%, transparent);
+    content: '';
+    mask:
+      radial-gradient(ellipse 3.5rem 2.25rem at 0 0, #000 25%, transparent),
+      radial-gradient(ellipse 3rem 1.75rem at 100% 100%, #000 20%, transparent);
+    pointer-events: none;
+  }
+
+  // The glow under the pointer.
+  &::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      circle 6rem at var(--glass-x, 30%) var(--glass-y, 0%),
+      color-mix(in srgb, white 16%, transparent),
+      transparent 70%
+    );
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease;
+  }
+
+  &:hover::after {
+    opacity: 1;
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: $layer;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: $layer;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (forced-colors: active) {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+
+    &::before,
+    &::after {
+      display: none;
+    }
+  }
+}
+
 @layer carbon-app {
   // Carbon's diagram parts: the Factory line's card nodes, and edges and arrow markers. The package
   // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
@@ -49,21 +143,13 @@
   }
 
   // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
-  // cards have no background, so it shows through them; each spec keeps its solid card, so it
-  // stays readable on any image.
+  // cards have no background, so it shows through them; each stage's header and each spec sit on
+  // liquid glass, so they read on any image.
   .factory-page[data-wallpaper] {
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     background-attachment: scroll;
-
-    // Each stage's title row (number, name, count and buttons) sits on a solid rounded bar of
-    // the card layer, like the spec cards below it, so it reads on any image in either theme.
-    .factory-line-card .cds--cc--card-node__title {
-      padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.5rem;
-      background-color: var(--cds-layer-01);
-    }
   }
 
   // The list of every spec when none is chosen: a title opens its spec.
@@ -364,11 +450,15 @@
     border: 0;
     background-color: transparent;
 
-    // The stage's icon sits on the line of its name.
+    // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
+    // glass, like the spec cards below it. The icon sits on the line of its name.
     .cds--cc--card-node__title {
+      @include liquid-glass(var(--cds-layer-01));
       display: flex;
       align-items: center;
       gap: space.$spacing-02;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 0.75rem;
 
       .carbon-icon {
         flex: none;
@@ -440,10 +530,12 @@
       padding-inline: 0;
     }
 
+    // The stage's name in regular weight: the glass bar already sets the header apart.
     h2 {
       @include type.type-style('heading-compact-02');
       margin: 0;
       color: var(--cds-text-primary);
+      font-weight: 400;
     }
   }
 
@@ -468,10 +560,10 @@
     flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
-    // The same strong edge whether a card lies open, tops a stack or sits beneath one.
-    border: 1px solid var(--cds-border-strong-01);
-    border-radius: 0.5rem;
-    background: var(--cds-layer-02);
+    // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
+    // beneath one.
+    @include liquid-glass(var(--cds-layer-02));
+    border-radius: 0.75rem;
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
     // Steps not started yet must show against the card's own layer.
@@ -505,8 +597,10 @@
     // A spec whose workflow waits for a person: a warning edge on its card, so it stands out
     // among the specs still working.
     &[data-waiting] {
-      border-color: var(--cds-support-warning);
-      box-shadow: inset 3px 0 0 var(--cds-support-warning);
+      box-shadow:
+        inset 3px 0 0 var(--cds-support-warning),
+        inset 0 0 0 1px var(--cds-support-warning),
+        $liquid-glass-shadow;
     }
   }
 
@@ -566,6 +660,13 @@
       border-block-width: 0;
     }
 
+    // Tucked away entirely while the stack is closed: no glass shadow peeks out beneath it.
+    @media (hover: hover) {
+      &:not([data-open], :has(:focus-visible)) > .factory-line-spec:nth-child(n + 4) {
+        box-shadow: none;
+      }
+    }
+
     &:has(:focus-visible),
     &[data-open] {
       > .factory-line-spec:not(:first-child) {
@@ -573,7 +674,7 @@
         max-block-size: 20rem;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -588,7 +689,7 @@
         max-block-size: none;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -603,10 +704,6 @@
       }
     }
 
-    // A waiting spec keeps its warning edge in the stack, closed or open.
-    > .factory-line-spec[data-waiting]:not(:first-child) {
-      border-color: var(--cds-support-warning);
-    }
   }
 
   .factory-line-spec-head {
