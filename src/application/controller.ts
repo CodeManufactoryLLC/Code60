@@ -1250,7 +1250,6 @@ export class ApplicationHost {
     );
   }
 
-<<<<<<< HEAD
   /**
    * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
    * chats, and the saved chats of every other known project. A chat's id is its directory's
@@ -1282,59 +1281,6 @@ export class ApplicationHost {
     return new Map([...ids].map(([specId, chats]) => [specId, [...chats]]));
   }
 
-  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
-  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
-    const provider = this.agentSetup.record?.primary;
-    this.requireEnabled(provider ?? "");
-    const agent = provider ? this.config?.agents[provider] : undefined;
-    if (!provider || !agent) throw new Error("Connect a verified primary provider first");
-    const identity = JSON.stringify(agent.command);
-    const cwd = await this.helpers.use();
-    const { draftWorkflow } = await import("../core/index.js");
-    const result = await draftWorkflow(
-      this.deps.agents,
-      { name: provider, command: agent.command, cwd },
-      input,
-      signal,
-      repository ? this.codebaseSessionResources(repository) : undefined,
-    );
-    this.requireEnabled(provider);
-    if (
-      this.agentSetup.record?.primary !== provider ||
-      JSON.stringify(this.config?.agents[provider]?.command) !== identity
-    )
-      throw new Error("Drafting provider changed. Generate the draft again.");
-    return result;
-  }
-
-||||||| 5be18c6e
-  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
-  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
-    const provider = this.agentSetup.record?.primary;
-    this.requireEnabled(provider ?? "");
-    const agent = provider ? this.config?.agents[provider] : undefined;
-    if (!provider || !agent) throw new Error("Connect a verified primary provider first");
-    const identity = JSON.stringify(agent.command);
-    const cwd = await this.helpers.use();
-    const { draftWorkflow } = await import("../core/index.js");
-    const result = await draftWorkflow(
-      this.deps.agents,
-      { name: provider, command: agent.command, cwd },
-      input,
-      signal,
-      repository ? this.codebaseSessionResources(repository) : undefined,
-    );
-    this.requireEnabled(provider);
-    if (
-      this.agentSetup.record?.primary !== provider ||
-      JSON.stringify(this.config?.agents[provider]?.command) !== identity
-    )
-      throw new Error("Drafting provider changed. Generate the draft again.");
-    return result;
-  }
-
-=======
->>>>>>> 7d10a41a39f5d03f67437e2e7a533433683ed44a
   get hasActiveWork(): boolean {
     return (
       this.relay.active ||
