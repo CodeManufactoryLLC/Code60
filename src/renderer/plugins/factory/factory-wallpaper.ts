@@ -53,7 +53,7 @@ async function withStore<T>(
 }
 
 /** The saved wallpaper, or undefined when there is none or this browser cannot keep one. */
-export async function readWallpaper(): Promise<Blob | undefined> {
+async function readWallpaper(): Promise<Blob | undefined> {
   if (!available()) return undefined;
   const value = await withStore<unknown>("readonly", (store) => store.get(imageKey));
   return value instanceof Blob ? value : undefined;
