@@ -647,7 +647,7 @@ $liquid-glass-shadow:
     }
   }
 
-  // More than three specs sit as a stack: the most recent on top, the next two peeking out below
+  // More than one spec sits as a stack: the most recent on top, the next two peeking out below
   // it as narrower slivers, the rest tucked away. The stack opens in place from the button at
   // its card's upper right (`data-open`), and while the keyboard's focus is inside it, so Tab
   // walks every spec. The pointer never opens it. Hidden cards stay readable to screen readers:
