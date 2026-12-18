@@ -55,14 +55,15 @@ $liquid-glass-shadow:
     pointer-events: none;
   }
 
-  // The glow under the pointer.
+  // The glow under the pointer: a faint, small light, there to say the surface is glass rather
+  // than to catch the eye.
   &::after {
     position: absolute;
     inset: 0;
     border-radius: inherit;
     background: radial-gradient(
-      circle 6rem at var(--glass-x, 30%) var(--glass-y, 0%),
-      color-mix(in srgb, white 16%, transparent),
+      circle 4rem at var(--glass-x, 30%) var(--glass-y, 0%),
+      color-mix(in srgb, white 7%, transparent),
       transparent 70%
     );
     content: '';
