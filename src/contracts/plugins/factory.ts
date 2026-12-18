@@ -2,6 +2,7 @@ import { z } from "zod";
 import { FACTORY_HELD_STAGES } from "./factory-line.js";
 import type { PluginManifest } from "./plugin.js";
 import {
+  NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   PROJECT_TASK_STATUS_LIST,
   PROJECT_TASK_STATUSES,
@@ -560,11 +561,14 @@ export interface FactoryTokenTurn {
   startedAt: string;
   tokens: number;
   review: boolean;
+  /** True for a spec chat turn or a turn of a worker the spec chat dispatched. */
+  chat?: boolean;
 }
 
 /**
  * Sums `turns` by the stage the spec was in when each started, given when it entered each stage,
- * oldest first. Reviews count in In review; a turn before the first known move counts in Building.
+ * oldest first. Reviews count in In review. A turn before the first known move counts in the
+ * spec-writing stage when it is a chat turn, and in Building otherwise.
  */
 export function factoryStageTokens(
   turns: readonly FactoryTokenTurn[],
@@ -573,7 +577,7 @@ export function factoryStageTokens(
   const sums = new Map<ProjectTaskStatus, number>();
   let totalTokens = 0;
   for (const turn of turns) {
-    let status: ProjectTaskStatus = "factory-building";
+    let status: ProjectTaskStatus = turn.chat ? NEW_PROJECT_TASK_STATUS : "factory-building";
     if (turn.review) status = "factory-review";
     else
       for (const move of moves) {
