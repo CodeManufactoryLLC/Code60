@@ -9,7 +9,7 @@ Follow [CONSTITUTION.md](../../../CONSTITUTION.md) first, then [knowledge/README
 
 ## 1. Progressive lookup (drill down, read least)
 
-1. Start at [knowledge/INDEX.md](../../../knowledge/INDEX.md) to pick the domain index (`governance/INDEX.md`, `architecture/INDEX.md`, `subsystems/INDEX.md`, `operations/INDEX.md`, or `reference/INDEX.md`), or query directly via `npm run kb:find -- <id-or-path-or-term>` / [knowledge/index.json](../../../knowledge/index.json).
+1. Start at [knowledge/INDEX.md](../../../knowledge/INDEX.md) to pick the domain index (`governance/INDEX.md`, `architecture/INDEX.md`, `subsystems/INDEX.md`, `operations/INDEX.md`, or `reference/INDEX.md`), or query directly via `npm run kb:find -- <id-or-path-or-term>`.
 2. Follow nested `INDEX.md` files (for example, `knowledge/reference/capabilities/INDEX.md`) down to the single small leaf file needed.
 3. Cite stable IDs (`KB-<DOMAIN>-<NNN>` or `<PREFIX>-<X.Y.Z>`) instead of copying prose across files.
 
@@ -27,7 +27,7 @@ Workflow:
 2. Start from `knowledge/templates/` (`normative.md`, `subsystem.md`, or `runbook.md`) and fill YAML frontmatter conforming to [knowledge/schema.json](../../../knowledge/schema.json).
 3. For normative docs (`rule_prefix` set), follow RFC 2119: one stipulation per line with sequential `<PREFIX>-<section>.<subsection>.<number>` IDs, uppercase RFC 2119 keywords, and zero lowercase RFC 2119 words in prose.
 4. Update canonical files in place; never prepend override banners or dump large monolithic files into `knowledge/`.
-5. Regenerate all nested `INDEX.md` files and `knowledge/index.json`, then verify:
+5. Regenerate all nested `INDEX.md` files, then verify (`knowledge/index.json` is also written, but Git ignores it):
 
 ```sh
 npm run kb:index
@@ -46,4 +46,4 @@ npm run generate:capabilities
 npm run kb:check
 ```
 
-3. Never hand-edit generated files under `knowledge/reference/capabilities/`, any `INDEX.md` file, or `knowledge/index.json`, and never recreate a monolithic `docs/capabilities.md` or `knowledge/reference/capabilities.md`.
+3. Never hand-edit generated files under `knowledge/reference/capabilities/`, any `INDEX.md` file, and never commit `knowledge/index.json` (a local output of `npm run kb:index`), and never recreate a monolithic `docs/capabilities.md` or `knowledge/reference/capabilities.md`.

@@ -560,6 +560,7 @@ export async function indexKnowledgeBase(directory = repository) {
     await writeFile(nestedPath, renderNestedIndexMarkdown(dir, directories, documents), "utf8");
   }
 
+  // Local only: Git ignores this file, so two branches never both change it.
   await writeFile(indexJsonPath, renderIndexJson(directories, documents), "utf8");
   return { count: documents.length, indexes: directories.length + 1, documents };
 }
@@ -570,7 +571,6 @@ export async function checkKnowledgeBase(directory = repository) {
   const { documents, directories, failures } = await scanKnowledgeBase(root);
 
   const indexMdPath = resolve(root, "knowledge/INDEX.md");
-  const indexJsonPath = resolve(root, "knowledge/index.json");
 
   if (!(await exists(indexMdPath))) {
     failures.push("knowledge/INDEX.md:1: Missing knowledge base index");
@@ -614,18 +614,6 @@ export async function checkKnowledgeBase(directory = repository) {
     }
   }
 
-  if (!(await exists(indexJsonPath))) {
-    failures.push("knowledge/index.json:1: Missing machine-readable knowledge index");
-  } else {
-    const actualJson = await readFile(indexJsonPath, "utf8");
-    const expectedJson = renderIndexJson(directories, documents);
-    if (actualJson !== expectedJson) {
-      failures.push(
-        "knowledge/index.json:1: Machine-readable knowledge index is out of date (run npm run kb:index)",
-      );
-    }
-  }
-
   if (!(await exists(resolve(root, "knowledge/schema.json")))) {
     failures.push("knowledge/schema.json:1: Missing knowledge base schema");
   }
@@ -639,10 +627,10 @@ export async function checkKnowledgeBase(directory = repository) {
   return failures;
 }
 
+/** Searches the documents on disk, so the answer never depends on a saved index. */
 export async function findKnowledge(query, directory = repository) {
-  const root = await realpath(directory);
-  const raw = await readFile(resolve(root, "knowledge/index.json"), "utf8");
-  const data = JSON.parse(raw);
+  const { documents, directories } = await scanKnowledgeBase(directory);
+  const data = JSON.parse(renderIndexJson(directories, documents));
   const needle = query.trim().toLowerCase();
   if (!needle) return data.documents ?? [];
   return (data.documents ?? []).filter((doc) => {

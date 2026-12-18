@@ -15,7 +15,7 @@ Canonical repository knowledge base organized for **progressive disclosure**, **
 
 ### 1.1 Disclosure tiers
 
-- `KB-1.1.1` Agents and contributors SHOULD start at [INDEX.md](INDEX.md) (or machine-readable [index.json](index.json) / `npm run kb:find`) and drill down through nested `INDEX.md` files before opening leaf documents.
+- `KB-1.1.1` Agents and contributors SHOULD start at [INDEX.md](INDEX.md) (or `npm run kb:find`) and drill down through nested `INDEX.md` files before opening leaf documents.
 - `KB-1.1.2` Each knowledge document MUST cover one cohesive semantic topic and MUST NOT duplicate full specifications owned by another document; documents SHOULD cross-reference canonical IDs or links instead.
 - `KB-1.1.3` Superseded or completed implementation plans MUST NOT be left alongside active specifications; authors MUST update canonical documents in place rather than prepending override banners or appending historical changelogs.
 
@@ -67,8 +67,8 @@ Enforced automatically by `npm run kb:check` (`KB_LIMITS` in `scripts/kb.mjs`):
 
 - `KB-4.1.1` Every knowledge document MUST begin with YAML frontmatter conforming to [schema.json](schema.json).
 - `KB-4.1.2` Every `code_refs` path declared in frontmatter MUST resolve to an existing file or directory in the repository.
-- `KB-4.1.3` [INDEX.md](INDEX.md), all nested `INDEX.md` files, and [index.json](index.json) MUST remain synchronized with document frontmatter via `npm run kb:index` and validated via `npm run kb:check`.
-- `KB-4.1.4` Generated `INDEX.md` sections, nested `INDEX.md` files, and `index.json` MUST NOT be edited by hand.
+- `KB-4.1.3` [INDEX.md](INDEX.md) and all nested `INDEX.md` files MUST remain synchronized with document frontmatter via `npm run kb:index` and validated via `npm run kb:check`.
+- `KB-4.1.4` Generated `INDEX.md` sections and nested `INDEX.md` files MUST NOT be edited by hand. `index.json` is a local output of `npm run kb:index` and MUST NOT be committed.
 - `KB-4.1.5` Generated capability references under [reference/capabilities/INDEX.md](reference/capabilities/INDEX.md) (`KB-REF-001`–`KB-REF-008`) MUST be regenerated from `src/contracts/knowledge.ts` via `npm run generate:capabilities` and MUST follow [.factory/skills/knowledge-base/SKILL.md](../.factory/skills/knowledge-base/SKILL.md).
 
 Use `npm run kb:find -- <query>` to search indexed documents by ID, stipulation ID, tag, keyword, or `code_refs` path.
