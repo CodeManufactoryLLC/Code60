@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ChatIntegration,
+  type ChatOpenedResult,
   MCP_CONTROL_LIMITS,
   type QueuedMessage,
   renderTimerWake,
@@ -79,6 +80,11 @@ export class ChatSession {
   selectedAt = 0;
   deliveryPending = false;
   updatesDelivering = false;
+  /** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
+  opened(projectId: string): ChatOpenedResult | undefined {
+    const id = this.run?.id;
+    return id ? { type: "chat-opened", projectId, id } : undefined;
+  }
   get run(): RunView | undefined {
     return this.chat?.runs()[0] ?? this.historyRun;
   }

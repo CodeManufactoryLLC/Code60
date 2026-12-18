@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
-  ChatOpenedResult,
   ChatUndoResult,
   OrchestrationChatAction,
   OrchestrationChatResult,
@@ -121,12 +120,6 @@ export interface HostChatsPorts {
 }
 
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
-/** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
-function openedChat(owner: ProjectOwner, session: ChatSession): ChatOpenedResult | undefined {
-  const id = session.run?.id;
-  return id ? { type: "chat-opened", projectId: owner.id, id } : undefined;
-}
-
 export class HostChats {
   constructor(private readonly ports: HostChatsPorts) {}
 
@@ -1381,7 +1374,7 @@ export class HostChats {
         await this.startChat(session);
         // A chat that could not start is reported here: it has no run, so no list shows it.
         if (!session.run && session.chatError) throw new Error(session.chatError);
-        return openedChat(target, session);
+        return session.opened(target.id);
       }
       const session = this.chatSession(request.id);
       const run = session.run;
@@ -1439,7 +1432,7 @@ export class HostChats {
         this.ports.projects.current.state.conversations.current = session;
         await this.syncOrchestrationChat(true);
         this.ports.changed();
-        return openedChat(target, this.ports.projects.current.state.conversations.current);
+        return this.ports.projects.current.state.conversations.current.opened(target.id);
       } else if (request.type === "continue-task") {
         const task = session.tasks.find((task) => task.id === request.taskId);
         if (!task || task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
