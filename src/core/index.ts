@@ -538,6 +538,7 @@ export {
 export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {
+  type DeliveryOffer,
   traced,
   type WorkflowChatCoordinator,
   type WorkflowChatDecision,

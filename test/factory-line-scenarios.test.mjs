@@ -245,7 +245,7 @@ describe("Factory line: where it stops for a person", () => {
         script: { worker: on("repair", { kind: "result", summary: "Nothing to change." }) },
         review: askForChanges,
       },
-      /the step "repair" stopped: The repair changed nothing\./,
+      /Your decision: The repair changed nothing\./,
       true,
     ],
   ])(
@@ -347,9 +347,7 @@ describe("Factory line: going on once a person answers", () => {
         answer: "Take the step again.",
       });
       expect(questions).toHaveLength(1);
-      expect(questions[0].question).toMatch(
-        /the step "review" stopped: The review did not finish\./,
-      );
+      expect(questions[0].question).toMatch(/Your decision: The review did not finish\./);
       expect(questions[0].afterBuild).toBe(true);
       expect(result).toMatchObject({ ...DONE, reviews: 2 });
     },

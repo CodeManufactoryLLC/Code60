@@ -69,6 +69,7 @@ export function factoryBuilds(
     | "extendScheduled"
     | "reportScheduled"
     | "stoppedScheduled"
+    | "deliveryAnswerScheduled"
     | "factorySpecWorkflows"
   >,
   defaultProvider: () => string | null,
@@ -272,8 +273,12 @@ export function factoryBuilds(
     report: async (workflowId, stage, note) => {
       await workflows.reportScheduled(workflowId, stage, note).catch(() => {});
     },
-    stopped: (workflowId, stage, reason) =>
-      workflows.stoppedScheduled(workflowId, stage, reason).catch(() => "unavailable" as const),
+    stopped: (workflowId, stage, reason, offer) =>
+      workflows
+        .stoppedScheduled(workflowId, stage, reason, offer)
+        .catch(() => "unavailable" as const),
+    answer: (workflowId) =>
+      workflows.deliveryAnswerScheduled(workflowId).catch(() => "unreadable" as const),
   };
 }
 
