@@ -447,7 +447,8 @@ function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
 /**
  * The line as a board: a numbered card per stage of a spec's trajectory, in two rows read left
  * to right: writing the spec, from Intent to Ready, then building it, from Queued to Done. The
- * cards meet edge to edge and fill the page; a narrow page stacks them in order.
+ * cards fill the page up to a widest column, centred past it; a narrow page stacks them in order
+ * in one column no wider.
  */
 export function FactoryLineFlow({
   groups,

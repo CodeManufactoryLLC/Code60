@@ -194,16 +194,20 @@ $liquid-glass-shadow:
 
   // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
   // the spec, then building it. The cards have no borders or background; the page (or its
-  // wallpaper) shows through them. No stage card is narrower than $line-card-min.
+  // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
+  // $line-card-max, in five columns or stacked in one; past that the board sits centred, with the
+  // page (or its wallpaper) either side.
   $line-card-min: 11rem;
+  $line-card-max: 24rem;
 
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
+    grid-template-columns: repeat(5, minmax($line-card-min, $line-card-max));
+    justify-content: center;
     gap: space.$spacing-02;
     align-items: stretch;
-    // A board of ten stages takes the page's width.
+    // A board of ten stages takes the page's width, up to five columns at their widest.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -777,10 +781,11 @@ $liquid-glass-shadow:
     }
   }
 
-  // Too narrow for five columns at their least, the cards stack in line order.
+  // Too narrow for five columns at their least, the cards stack in line order, in one column no
+  // wider than a column of five.
   @container (max-width: 66rem) {
     .factory-line-flow {
-      grid-template-columns: minmax($line-card-min, 1fr);
+      grid-template-columns: minmax($line-card-min, $line-card-max);
       grid-auto-rows: auto;
     }
 
