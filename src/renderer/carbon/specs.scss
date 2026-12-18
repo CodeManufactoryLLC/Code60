@@ -281,8 +281,9 @@ $liquid-glass-shadow:
     margin-block-start: space.$spacing-02;
   }
 
-  // Play at the card's upper right: a pie of the spec's conditions for leaving its stage, one
-  // wedge per condition, which becomes play (the same circle) once every one is met.
+  // Play at the card's upper right: a donut of the spec's conditions for leaving its stage, one
+  // segment per condition around the stage's icon, which becomes play (the same circle) once
+  // every one is met.
   .factory-line-play {
     position: relative;
     display: inline-grid;
@@ -295,11 +296,11 @@ $liquid-glass-shadow:
     border-radius: 50%;
     background: none;
     color: var(--cds-icon-disabled);
-    // The pie sits on the card's layer: a condition not met yet must still show on it.
+    // The donut sits on the card's layer: a condition not met yet must still show on it.
     --workflow-stage-pending: var(--cds-layer-accent-02, #e0e0e0);
 
     > svg {
-      // Play is the same circle as the pie: the icon's size is set by its variable.
+      // Play is the same circle as the donut: the icon's size is set by its variable.
       --icon-size: 2rem;
       display: block;
       grid-area: 1 / 1;
@@ -329,20 +330,36 @@ $liquid-glass-shadow:
     }
   }
 
-  // A step to write, or a stopped spec to continue, in the middle of the pie.
-  .factory-line-play-work {
+  // The stage's own icon, in the donut's hole.
+  .factory-line-stage-icon {
     display: grid;
     grid-area: 1 / 1;
     place-items: center;
-    inline-size: 1rem;
-    block-size: 1rem;
+    color: var(--cds-icon-secondary);
+
+    > svg {
+      --icon-size: 0.875rem;
+      vertical-align: middle;
+    }
+  }
+
+  // A step to write, or a stopped spec to continue: a badge at the donut's lower right, so the
+  // stage's icon keeps the middle.
+  .factory-line-play-work {
+    position: absolute;
+    inset-block-end: -0.125rem;
+    inset-inline-end: -0.125rem;
+    display: grid;
+    place-items: center;
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
     border-radius: 50%;
     background: var(--cds-layer-02);
     box-shadow: 0 0 0 1px var(--cds-border-subtle-02);
     color: var(--cds-button-primary);
 
     > svg {
-      --icon-size: 0.625rem;
+      --icon-size: 0.5625rem;
       vertical-align: middle;
     }
   }
@@ -411,7 +428,7 @@ $liquid-glass-shadow:
   // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still as
   // a ring around a small center, so it still reads as machine work rather than a plain dot.
   @media (prefers-reduced-motion: reduce) {
-    // A pie wedge at work holds still at full colour.
+    // A donut segment at work holds still at full colour.
     .factory-line-wedge[data-state='working'] {
       animation: none;
     }

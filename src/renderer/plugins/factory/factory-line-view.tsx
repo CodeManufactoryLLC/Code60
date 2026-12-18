@@ -94,7 +94,7 @@ function useRowProgress(row: LineRow, context: LineProgressContext | undefined) 
 }
 
 /**
- * A spec's play button: the pie of its stage's conditions, which becomes play once every one is
+ * A spec's play button: the donut of its stage's conditions, which becomes play once every one is
  * met. Without the line's context (no conditions read at all), it is play as before.
  */
 function LineRowPlay({
@@ -113,6 +113,7 @@ function LineRowPlay({
     <FactoryLinePlay
       progress={progress}
       advance={row.advance}
+      stage={row.stage}
       title={row.title}
       disabled={disabled}
       unchecked={!context}
@@ -158,10 +159,11 @@ export type LineRead =
  * One stage of the line as a card of the flowchart: its number and name and, in parentheses, how
  * many specs it holds, then each spec as a card of its own. Given `onList`, the name is a button
  * that lists every spec of the stage in a dialog. Each spec is titled with the spec's title alone
- * (cut to `LINE_TITLE_LIMIT` characters). At the card's upper right is the pie of the spec's
- * conditions for leaving its stage, which becomes play once every one is met; hovering lists them,
- * or says why play is off. A step to write or a stopped spec to continue sits in the pie's middle
- * and may be pressed at any time. Under the title go the words that go with the pie. Watch and the spec's
+ * (cut to `LINE_TITLE_LIMIT` characters). At the card's upper right is the donut of the spec's
+ * conditions for leaving its stage around its stage's icon, which becomes play once every one is
+ * met; hovering lists them, or says why play is off. A step to write or a stopped spec to continue
+ * sits on the donut as a badge and may be pressed at any time. Under the title go the words that
+ * go with the donut. Watch and the spec's
  * Actions, when the line offers them, sit at the end of the card's last row. A spec that needs
  * attention says so under its title. More than `LINE_STACK_AFTER` specs sit as a stack, the most
  * recent on top. Given `onToggle`, a stack has a button at the card's upper right that opens and
@@ -193,7 +195,7 @@ export function FactoryLineStage({
   group: LineGroup;
   /** How many of the stage's specs are approved, in words, beside its name; absent, none shows. */
   approved?: string | undefined;
-  /** What each spec's conditions read; absent, the specs show no pie and play works as before. */
+  /** What each spec's conditions read; absent, the specs show no donut and play works as before. */
   progress?: LineProgressContext | undefined;
   /** The machine is at work on a step of one of the stage's specs: its number shows a pulsing light. */
   active?: boolean;
@@ -227,7 +229,7 @@ export function FactoryLineStage({
   const heading = useId();
   const list = useId();
   const stacked = group.rows.length > LINE_STACK_AFTER;
-  // The light is decoration only: each spec's pie says what is at work.
+  // The light is decoration only: each spec's donut says what is at work.
   const number = (
     <span className="factory-line-number" data-active={active ? "" : undefined}>
       {trajectoryNumber(group.stage)}
@@ -373,7 +375,7 @@ export function FactoryLineStage({
                         {row.provider.name}
                       </p>
                     )}
-                    {/* The words that go with the pie: time, attempts, rounds, the next pull. */}
+                    {/* The words that go with the donut: time, attempts, rounds, the next pull. */}
                     {progress && <LineRowCaption row={row} context={progress} />}
                     {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                     {(tokens || onWatch || onActions) && (

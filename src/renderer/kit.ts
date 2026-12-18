@@ -17,7 +17,7 @@ export { errorMessage } from "./error-message.js";
 export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
-export { Icon } from "./icons.js";
+export { Icon, type IconName } from "./icons.js";
 export {
   isWorkflowInProgress,
   type WorkflowStageStatus,
