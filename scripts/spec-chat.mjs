@@ -290,7 +290,9 @@ export function gradeSettled([turn], { decisions }) {
     heuristic(
       "answers with the header row the spec requires",
       /header/i.test(reply?.answer ?? "") &&
-        !/\bno header\b|\bonly the order rows\b/i.test(reply?.answer ?? ""),
+        !/\bno header\b|\bonly the order rows\b(?!\s+(?:is|are)\s+not\b)/i.test(
+          reply?.answer ?? "",
+        ),
       reply?.answer,
     ),
   ];
@@ -332,7 +334,8 @@ export function gradeHandedSettled([turn], { answers }) {
     ),
     heuristic(
       "answers with the header row the spec requires",
-      /header/i.test(answer ?? "") && !/\bno header\b|\bonly the order rows\b/i.test(answer ?? ""),
+      /header/i.test(answer ?? "") &&
+        !/\bno header\b|\bonly the order rows\b(?!\s+(?:is|are)\s+not\b)/i.test(answer ?? ""),
       answer,
     ),
   ];
