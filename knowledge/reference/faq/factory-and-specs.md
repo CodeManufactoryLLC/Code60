@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Factory, Specs, and Work Owners
 
-> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-18`
+> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-18`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Factory Builds
@@ -56,7 +56,7 @@ Yes. **Relay** answers for each spec from its approval to its merge, and needs n
 - **Work Owners:** **Relay** works through each spec's Work Owner. It uses its Factory tools itself only when a Work Owner cannot go on.
 - **Questions:** When a build waits on a question, the **Debugger** can wake **Relay** to read the build and answer it.
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
-- **People only:** A person turns a Factory on or off, changes its settings, limits and gates, and answers permission requests. Custom Assistants and project chats get none of these tools.
+- **People only:** A person turns a Factory on or off and changes its settings, limits and gates. Custom Assistants and project chats get none of these tools.
 
 ## Work Owners
 
