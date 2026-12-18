@@ -709,6 +709,38 @@ describe("Factory builds as workflows", () => {
     await workflows.request({ action: "resume", id: build.workflowId });
     expect(await builds.state(build.workflowId)).toBe("completed");
 
+    // The Factory's choices reach the question (here on the merge, whose retry is spent), and
+    // what the person chose comes back.
+    const offer = {
+      choices: [
+        { id: "repair", label: "Repair the findings and allow 3 more reviews" },
+        { id: "leave", label: "Leave the pull request for me" },
+        { id: "ready", label: "Move back to Ready" },
+      ],
+      findings: "- inbox.ts: Counts read alerts.",
+    } as const;
+    const choose = async (answer: string) => {
+      expect(await builds.stopped(build.workflowId, "merge", "At the limit.", offer)).toBe("asked");
+      const question = (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision;
+      expect(question?.text).toContain("- inbox.ts: Counts read alerts.");
+      expect(await builds.answer?.(build.workflowId)).toBeUndefined();
+      await workflows.request({
+        action: "answer",
+        id: build.workflowId,
+        questionId: question?.id ?? "",
+        answer,
+      });
+      expect(await builds.state(build.workflowId)).toBe("completed");
+      return builds.answer?.(build.workflowId);
+    };
+    expect(await choose("Leave the pull request for me")).toEqual({ choice: "leave" });
+    // A text-only answer takes the first choice, with the text as its note.
+    expect(await choose("Keep the old counter.")).toEqual({
+      choice: "repair",
+      note: "Keep the old counter.",
+    });
+    expect(await builds.answer?.(randomUUID())).toBeUndefined();
+
     // A repair waits while another workflow uses the checkout.
     hold();
     const other = input();

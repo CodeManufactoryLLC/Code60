@@ -34,6 +34,7 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
+  type DeliveryOffer,
   type OwnFile,
   type SessionResourceFactory,
   traced,
@@ -910,6 +911,7 @@ export class DesktopWorkflows {
     workflowId: string,
     stage: string,
     reason: string,
+    offer?: DeliveryOffer,
   ): Promise<"continue" | "asked" | "unavailable"> {
     const runId = await this.queueAction(async () => {
       await this.load();
@@ -924,7 +926,7 @@ export class DesktopWorkflows {
     let decided: "continue" | "asked";
     try {
       // Outside the queue: the run may ask its coordinator, which takes a turn of a model.
-      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason);
+      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason, offer);
     } catch {
       return "unavailable";
     }
@@ -937,6 +939,20 @@ export class DesktopWorkflows {
       this.notifyWorkflowObservers(record.id, next);
     });
     return decided;
+  }
+
+  /**
+   * Factory: what a person answered to the build's last question about a stopped step, its
+   * choice and note; undefined while it waits, before any answer, or without a record. Rejects
+   * when the engine cannot read the run just now.
+   */
+  async deliveryAnswerScheduled(
+    workflowId: string,
+  ): Promise<{ choice?: string; note?: string } | undefined> {
+    await this.load();
+    const runId = this.entries.find((entry) => entry.id === workflowId)?.snapshot?.runId;
+    if (runId === undefined) return undefined;
+    return (await this.loadedEngine()).deliveryAnswer(runId);
   }
 
   /**

@@ -21,6 +21,24 @@ export type FactoryBuildState =
   | "cancelled"
   | "missing";
 
+/**
+ * What a stop question offers a person: the Factory's choices for the stopped step, by stable id
+ * (`repair`, `again`, `leave`, `ready`), and the findings it holds.
+ */
+export interface FactoryStopOffer {
+  readonly choices: readonly { readonly id: FactoryStopChoice; readonly label: string }[];
+  readonly findings?: string;
+}
+
+/** The choices the Factory offers on a stopped step. */
+type FactoryStopChoice = "repair" | "again" | "leave" | "ready";
+
+/** What a person answered to a stop question: the choice's id and their note, if any. */
+export interface FactoryStopAnswer {
+  readonly choice?: string;
+  readonly note?: string;
+}
+
 /** Everything a build is started with. The Factory takes each value from its own saved state. */
 export interface FactoryBuildStart {
   workflowId: string;
@@ -108,13 +126,21 @@ export interface FactoryBuilds {
   /**
    * A step taken with the completed build's work stopped. The workflow decides: `continue` to take
    * the step again now, `asked` when it waits with a question for a person, `unavailable` when
-   * the workflow cannot decide (it is gone or did not complete). Never throws.
+   * the workflow cannot decide (it is gone or did not complete). With an `offer` the question
+   * gives the person its choices and findings; `answer` reads what they chose. Never throws.
    */
   stopped(
     workflowId: string,
     stage: string,
     reason: string,
+    offer?: FactoryStopOffer,
   ): Promise<"continue" | "asked" | "unavailable">;
+  /**
+   * The choice and note of the answer to the workflow's last question about a stopped step, once
+   * a person answered it; undefined while it waits or when none was recorded, `unreadable` when
+   * the workflow could not be read just now. Never throws.
+   */
+  answer?(workflowId: string): Promise<FactoryStopAnswer | "unreadable" | undefined>;
   cancel(workflowId: string): Promise<void>;
   /**
    * Commits what the ended workflow left in its worktree, pushes the tip of `branch` to `target`

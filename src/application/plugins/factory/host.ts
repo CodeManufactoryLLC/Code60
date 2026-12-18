@@ -62,6 +62,7 @@ import type {
   FactoryCommitChecks,
   FactoryPullRead,
   FactorySpecFile,
+  FactoryStopOffer,
 } from "./builds.js";
 import {
   type FactoryLineStore,
@@ -182,6 +183,15 @@ const STEP_NAMES: Record<NonNullable<FactoryItem["stoppedAt"]>, string> = {
   merge: "merge",
   deploy: "checks after the merge",
 };
+
+/** The labels of the choices a stop question offers (REQ-1.2, REQ-1.3); their ids stay stable. */
+const STOP_CHOICES = {
+  repair: (reviews: number) => `Repair the findings and allow ${plural(reviews, "more review")}`,
+  leavePull: "Leave the pull request for me",
+  again: "Take the step again",
+  leave: "Leave it for me",
+  ready: "Move back to Ready",
+} as const;
 
 /** How long after a merge was accepted the pull request may still read as open and unqueued. */
 const MERGE_SETTLE_MS = 120_000;
@@ -389,6 +399,8 @@ export class HostFactory {
               ...rest,
               building: false,
               asked: false,
+              stoppedAt: undefined,
+              guidance: undefined,
               note: "Stopped: the Factory was turned off.",
             },
             at,
@@ -703,6 +715,8 @@ export class HostFactory {
     const ended: Partial<FactoryItem> = {
       stage: undefined,
       asked: false,
+      stoppedAt: undefined,
+      guidance: undefined,
       repairing: false,
       commenting: false,
       updating: false,
@@ -844,6 +858,8 @@ export class HostFactory {
       await this.cancel(item);
       await this.change(project, item.taskId, null, {
         asked: false,
+        stoppedAt: undefined,
+        guidance: undefined,
         note: "Stopped: the task was moved out of Building.",
       });
       return;
@@ -1009,6 +1025,8 @@ export class HostFactory {
       merging: false,
       // A spec that needs a person leaves the merge lane, and joins at its end once it goes on.
       laneAt: undefined,
+      // A person's guidance goes only with the repair they chose.
+      guidance: undefined,
       ...patch,
       note: note.slice(0, FACTORY_LIMITS.note),
     };
@@ -1019,23 +1037,65 @@ export class HostFactory {
     const next = held?.workflowId && builds ? await this.continuation(project, held) : undefined;
     const decided =
       next && held?.workflowId && builds
-        ? await builds.stopped(held.workflowId, STEP_NAMES[held.stoppedAt ?? "build"], note)
+        ? await builds.stopped(
+            held.workflowId,
+            STEP_NAMES[held.stoppedAt ?? "build"],
+            note,
+            this.offer(project, held),
+          )
         : "unavailable";
-    if (!next || decided === "unavailable") {
+    if (!next || !held || decided === "unavailable") {
       await this.change(project, taskId, "factory-attention", ended);
       return;
     }
-    // The step is set up to be taken again; while the workflow waits, nothing takes it.
+    if (decided === "asked") {
+      // The step is set up to be taken again, but nothing takes it while the workflow waits. It
+      // keeps where it stopped and its reviews allowed until the person's choice (`asking`).
+      const { extraReviews: _more, ...prepared } = next.patch;
+      await this.change(project, taskId, next.status, {
+        ...ended,
+        ...prepared,
+        stoppedAt: held.stoppedAt,
+        asked: true,
+        note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
+      });
+      return;
+    }
     await this.change(project, taskId, next.status, {
       ...ended,
       ...next.patch,
-      ...(decided === "asked"
-        ? {
-            asked: true,
-            note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
-          }
-        : { note: `${next.note} Before: ${note}`.slice(0, FACTORY_LIMITS.note) }),
+      note: `${next.note} Before: ${note}`.slice(0, FACTORY_LIMITS.note),
     });
+  }
+
+  /**
+   * What the question about a step `item` stopped at offers the person: at the review limit with
+   * findings held, repair them with as many reviews again, leave the pull request or go back to
+   * Ready (REQ-1.2); at any other step, take it again, leave it or go back to Ready (REQ-1.3).
+   */
+  private offer(project: string, item: FactoryItem): FactoryStopOffer {
+    const limit = this.factory().state(project).settings.maxReviews;
+    const { findings } = item;
+    if (
+      item.stoppedAt === "review" &&
+      findings !== undefined &&
+      (item.reviews ?? 0) >= limit + (item.extraReviews ?? 0)
+    )
+      return {
+        choices: [
+          { id: "repair", label: STOP_CHOICES.repair(limit) },
+          { id: "leave", label: STOP_CHOICES.leavePull },
+          { id: "ready", label: STOP_CHOICES.ready },
+        ],
+        findings,
+      };
+    return {
+      choices: [
+        { id: "again", label: STOP_CHOICES.again },
+        { id: "leave", label: STOP_CHOICES.leave },
+        { id: "ready", label: STOP_CHOICES.ready },
+      ],
+    };
   }
 
   /**
@@ -1051,12 +1111,7 @@ export class HostFactory {
     if (!item.asked) return false;
     const state = item.workflowId ? await builds.state(item.workflowId) : "missing";
     if (state === "waiting") return true;
-    if (state === "completed")
-      await this.change(project, item.taskId, null, {
-        building: item.building,
-        asked: false,
-        note: "You answered: the step is taken again.",
-      });
+    if (state === "completed") await this.answered(project, item, builds);
     else
       await this.change(project, item.taskId, "factory-attention", {
         asked: false,
@@ -1065,6 +1120,112 @@ export class HostFactory {
         note: "The workflow was stopped while it waited for your answer.",
       });
     return true;
+  }
+
+  /**
+   * Does what the person chose for the step their build's workflow asked about (REQ-1.4): take
+   * it again (the repair first where findings are held, with their note as its guidance), leave
+   * it in Needs attention with the pull request open, or move the spec back to Ready. An answer
+   * without a choice takes the step again. The note says which choice was taken (REQ-3.3).
+   */
+  private async answered(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
+    const read = item.workflowId ? await builds.answer?.(item.workflowId) : undefined;
+    // An answer that cannot be read now is read again at the next check, never guessed.
+    if (read === "unreadable") return;
+    const answer = read;
+    // A person may have moved the spec while the answer was read: only one still waiting moves.
+    const waiting = (fresh: FactoryItem) => fresh.asked === true;
+    const stopped = item.stoppedAt ?? stoppedAt(item) ?? "build";
+    const step = STEP_NAMES[stopped];
+    const atReview = stopped === "review";
+    if (answer?.choice === "ready") {
+      await this.ports.write(this.epoch, async () => {
+        // Only a spec the Factory still waits on for this answer moves; a person may have moved it.
+        const task = this.task(project, item.taskId);
+        const fresh = this.factory().itemOfTask(project, item.taskId);
+        if (!task || !isFactoryStatus(task.status) || !fresh?.asked) return;
+        await this.release(
+          project,
+          task.id,
+          "You chose: Move back to Ready. The Factory stopped its work on this spec.",
+        );
+        const spec = this.specOf(project, item.specId);
+        this.tasks().placeProjectTask(
+          project,
+          {
+            id: task.id,
+            revision: task.revision,
+            status: spec && approved(spec) ? "ready" : "spec",
+            index: 0,
+          },
+          this.ports.now(),
+        );
+        this.notices.tasks();
+      });
+      return;
+    }
+    if (answer?.choice === "leave") {
+      await this.change(
+        project,
+        item.taskId,
+        "factory-attention",
+        {
+          stage: undefined,
+          repairing: false,
+          commenting: false,
+          merging: false,
+          laneAt: undefined,
+          asked: false,
+          stoppedAt: stopped,
+          note: atReview
+            ? "You chose to handle the pull request yourself. It stays open; Continue lets the Factory go on."
+            : `You chose to handle the ${step} yourself. Continue lets the Factory take it again.`,
+        },
+        waiting,
+      );
+      return;
+    }
+    const next = await this.continuation(project, { ...item, stoppedAt: stopped });
+    if (!next) {
+      await this.change(
+        project,
+        item.taskId,
+        "factory-attention",
+        {
+          stage: undefined,
+          repairing: false,
+          asked: false,
+          stoppedAt: stopped,
+          note: "You answered, but there is nothing left to go on with. Move the spec back to Ready and queue it again.",
+        },
+        waiting,
+      );
+      return;
+    }
+    const repairs = next.patch.stage === "repair" && !item.updating;
+    const guidance = repairs ? answer?.note?.trim().slice(0, FACTORY_LIMITS.note) : undefined;
+    const more = (next.patch.extraReviews ?? 0) - (item.extraReviews ?? 0);
+    const note =
+      answer?.choice === "repair"
+        ? `You chose: repair the findings${more > 0 ? ` and allow ${plural(more, "more review")}` : ""}. The repair starts now.`
+        : answer?.choice === "again"
+          ? repairs
+            ? `You chose: take the ${step} again. The repair of the findings starts first.`
+            : `You chose: take the ${step} again. It is taken now.`
+          : "You answered: the step is taken again.";
+    await this.change(
+      project,
+      item.taskId,
+      next.status,
+      {
+        ...next.patch,
+        asked: false,
+        stoppedAt: undefined,
+        guidance: guidance || undefined,
+        note,
+      },
+      waiting,
+    );
   }
 
   /**
@@ -1082,6 +1243,8 @@ export class HostFactory {
       await this.change(project, item.taskId, null, {
         stage: undefined,
         asked: false,
+        stoppedAt: undefined,
+        guidance: undefined,
         repairing: false,
         updating: false,
         commenting: false,
@@ -1253,7 +1416,7 @@ export class HostFactory {
     }
     const repair = item.updating
       ? renderFactoryBaseUpdate(settings.baseBranch, item.findings.split("\n"))
-      : renderFactoryRepair(item.findings);
+      : renderFactoryRepair(item.findings, item.guidance);
     // Saved before the repair starts, so a restart in between finds the claim.
     await this.change(project, taskId, "factory-review", {
       repairing: true,
@@ -1273,11 +1436,13 @@ export class HostFactory {
         concurrent: settings.buildsAtOnce,
         holding: this.holdingWorkflows(project),
       });
+      // A person's guidance goes with this repair only, so it is kept until the repair started.
       if (outcome === "busy")
         await this.change(project, taskId, "factory-review", {
           repairing: false,
           note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
         });
+      else await this.change(project, taskId, null, { guidance: undefined });
     } catch (error) {
       // A repair that runs despite the error is followed, not flagged; an unreadable state
       // counts as not running.
@@ -1288,6 +1453,7 @@ export class HostFactory {
       if (running)
         await this.change(project, taskId, "factory-review", {
           repairing: true,
+          guidance: undefined,
           note: `Repair running; its record could not be saved: ${message(error)}`.slice(
             0,
             FACTORY_LIMITS.note,
@@ -2055,17 +2221,21 @@ export class HostFactory {
     );
   }
 
-  /** Saves what changed about a task's build and moves the task; `null` leaves it where it is. */
+  /**
+   * Saves what changed about a task's build and moves the task; `null` leaves it where it is.
+   * With `only`, nothing changes unless the item, read inside the write, still passes it.
+   */
   private change(
     project: string,
     taskId: string,
     status: ProjectTaskStatus | null,
     patch: Partial<FactoryItem>,
+    only?: (item: FactoryItem) => boolean,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {
       const factory = this.factory();
       const item = factory.itemOfTask(project, taskId);
-      if (!item) return;
+      if (!item || (only && !only(item))) return;
       const at = this.ports.now();
       const building = status === "factory-building";
       // A task that goes to Needs attention keeps where it stopped, for `resume`; a task that
@@ -2079,6 +2249,8 @@ export class HostFactory {
       const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
       // The words behind a note belong to that note alone.
       if ("note" in patch && !("detail" in patch)) delete saved.detail;
+      // A person's guidance belongs to the findings it was given for.
+      if ("findings" in patch && !("guidance" in patch)) delete saved.guidance;
       factory.saveItem(project, saved, at);
       // What is done with a finished build is recorded on its workflow, which is its one record.
       const delivering = saved.commit !== undefined || saved.stage !== undefined;
@@ -2485,6 +2657,7 @@ export class HostFactory {
       approvedRevision: _approved,
       stoppedAt: _stopped,
       detail: _detail,
+      guidance: _guidance,
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());
