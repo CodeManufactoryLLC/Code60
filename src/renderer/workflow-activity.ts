@@ -35,6 +35,29 @@ export function workflowHandedBack(
   return { text: handedBackText(chosen.label), specId: origin.specId };
 }
 
+/** A Factory build's item in its project's Factory, as far as its workflow's status needs it. */
+export type WorkflowFactoryItem = { asked?: boolean | undefined };
+
+/**
+ * Reads the Factory item of the spec a Factory build's workflow builds; undefined when there is
+ * none or it cannot be read.
+ */
+export type ReadWorkflowFactoryItem = (
+  record: WorkflowRecord,
+) => Promise<WorkflowFactoryItem | undefined>;
+
+/**
+ * Whether a workflow's status depends on its Factory item: a Factory build that completed with
+ * the step chosen in answer to its stop question (REQ-3.1).
+ */
+export function needsFactoryItem(record: WorkflowRecord): boolean {
+  return (
+    record.origin?.kind === "factory" &&
+    record.snapshot?.status === "completed" &&
+    !!record.snapshot.handedBack
+  );
+}
+
 /** Keep an inspectable window; complete activity remains in the external engine. */
 export function retainWorkflowActivity(current: WorkflowEvent[], incoming: WorkflowEvent[]) {
   const seen = new Set(current.map((event) => event.sequence));

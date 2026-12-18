@@ -686,6 +686,7 @@ export function AppPages(props: AppPagesProps) {
       <MissionControlPage
         api={api}
         active={tabs.active === "mission-control"}
+        factoryItem={workflowFactoryItem(api, database ? snapshot?.databaseEpoch : undefined)}
         chatContext={{
           api,
           state,
