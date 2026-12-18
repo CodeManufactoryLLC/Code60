@@ -24,6 +24,7 @@ import {
   workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
+import { WorkflowChoiceQuestion } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -603,6 +604,22 @@ export function WorkflowPlayer({
           )}
         </p>
       )}
+      {waiting &&
+        (snapshot?.decisions ?? []).map((decision) =>
+          // Only a stop question offers choices here; a permission is never answered on this page.
+          decision.kind === "choice" && decision.choices?.length ? (
+            <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
+              <p className="workflow-question">{decision.text}</p>
+              <WorkflowChoiceQuestion
+                workflowId={record.id}
+                questionId={decision.id}
+                choices={decision.choices}
+                disabled={!controllable || !allowed.includes("answer")}
+                act={act}
+              />
+            </section>
+          ) : null,
+        )}
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice
