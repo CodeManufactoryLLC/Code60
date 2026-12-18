@@ -1,8 +1,47 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import type { ApplicationClient, WorkflowRecord } from "../bridge/index.js";
+import { describe, expect, it, vi } from "vitest";
+import type { ApplicationClient, WorkflowRecord, WorkflowRequest } from "../bridge/index.js";
 import { emptyWorkflowClock } from "./workflow-activity.js";
+import { WorkflowChoiceQuestion } from "./workflow-choices.js";
 import { WorkflowPlayer } from "./workflow-player.js";
+
+// Calls a component as a function with its own useState slots, so a test can press its buttons
+// without a DOM. Outside a scope, useState is React's own and pages render as usual.
+const hooks = vi.hoisted(() => ({ slots: undefined as unknown[] | undefined, index: 0 }));
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  const reactState = react.useState;
+  return {
+    ...react,
+    useState: (initial: unknown) => {
+      const slots = hooks.slots;
+      if (!slots) return reactState(initial);
+      const index = hooks.index++;
+      if (!(index in slots)) slots[index] = initial;
+      return [
+        slots[index],
+        (value: unknown) => {
+          slots[index] = value;
+        },
+      ];
+    },
+  };
+});
+
+function hookScope() {
+  const slots: unknown[] = [];
+  return {
+    render<T>(component: () => T): T {
+      hooks.slots = slots;
+      hooks.index = 0;
+      try {
+        return component();
+      } finally {
+        hooks.slots = undefined;
+      }
+    },
+  };
+}
 
 const specId = "9d6c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
 const questionId = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b";
@@ -56,24 +95,73 @@ function render(
 }
 
 describe("a Factory build's stop question in the workflow player", () => {
-  it("waits on its Work Owner, with no choice buttons or answer form (#889)", () => {
-    const html = render(
-      record({
-        status: "paused",
-        decisions: [
-          {
-            id: questionId,
-            text: "Your decision: the review limit was reached.",
-            choices,
-            taskIndex: 0,
-            kind: "choice",
-          },
-        ],
-      }),
-    );
+  const stopped = (kind: string, extra: object = {}) =>
+    record({
+      status: "paused",
+      decisions: [
+        {
+          id: questionId,
+          text: "Your decision: the review limit was reached.",
+          taskIndex: 0,
+          kind,
+          ...extra,
+        },
+      ],
+    });
+
+  it("shows each choice as a button labelled with what it does (REQ-1.1)", () => {
+    const html = render(stopped("choice", { choices }));
+    expect(html).toContain("Your decision: the review limit was reached.");
+    expect(html).toContain(">Repair the findings</button>");
+    expect(html).toContain('title="Starts a repair and a review."');
+    expect(html).toContain(">Leave it in Needs attention</button>");
+    expect(html).toContain("Note (optional)");
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Repair the findings/);
+  });
+
+  it("still names its Work Owner and links to it (#889)", () => {
+    const html = render(stopped("choice", { choices }));
     expect(html).toContain("Waiting on its Work Owner");
-    expect(html).not.toContain(">Repair the findings</button>");
-    expect(html).not.toContain("Send answer");
+  });
+
+  it("shows no buttons for a permission", () => {
+    const html = render(stopped("permission", { choices }));
+    expect(html).toContain("Waiting on its Work Owner");
+    expect(html).not.toContain("Repair the findings");
+    expect(html).not.toContain("Note (optional)");
+  });
+
+  it("sends the pressed choice's id with the note, then turns the buttons off", async () => {
+    const act = vi.fn(async (_request: WorkflowRequest) => true);
+    const props = { workflowId: "workflow-1", questionId, choices, disabled: false, act };
+    const scope = hookScope();
+    const view = () => scope.render(() => WorkflowChoiceQuestion(props));
+    view().props.onNote("Keep the tests short.");
+    view().props.onChoose(choices[1]);
+    expect(act).toHaveBeenCalledWith({
+      action: "answer",
+      id: "workflow-1",
+      questionId,
+      answer: "Keep the tests short.",
+      choice: "leave",
+    });
+    expect(view().props.disabled).toBe(true);
+  });
+
+  it("sends the choice's label without a note, and allows another try if sending failed", async () => {
+    const act = vi.fn(async (_request: WorkflowRequest) => false);
+    const props = { workflowId: "workflow-1", questionId, choices, disabled: false, act };
+    const scope = hookScope();
+    const view = () => scope.render(() => WorkflowChoiceQuestion(props));
+    view().props.onChoose(choices[0]);
+    expect(act).toHaveBeenCalledWith({
+      action: "answer",
+      id: "workflow-1",
+      questionId,
+      answer: "Repair the findings",
+      choice: "repair",
+    });
+    await vi.waitFor(() => expect(view().props.disabled).toBe(false));
   });
 });
 
