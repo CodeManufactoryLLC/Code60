@@ -714,6 +714,9 @@ describe("Factory tick", () => {
     await tick();
     expect(started).toHaveLength(2);
     expect(new Set(started.map((build) => build.workflowId)).size).toBe(2);
+    // The workflow service is told which builds take a place, the new one left out.
+    expect(started[0]?.holding).toEqual([]);
+    expect(started[1]?.holding).toEqual([started[0]?.workflowId]);
     // At the limit nothing more starts, and a person's pull now is refused.
     wait(30);
     await tick();
@@ -1609,6 +1612,8 @@ describe("Factory review and repair", () => {
           },
         ],
         concurrent: 1,
+        // The spec being repaired is the one that takes the place.
+        holding: [build],
       },
     ]);
     expect(await item(task.id)).toMatchObject({ repairing: true, workflowId: build });
