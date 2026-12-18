@@ -94,6 +94,12 @@ export const PROMPT_EVALS = [
     script: "test:schedule-run:live",
     tier: "conversation",
   },
+  {
+    name: "spec-chat",
+    claimsId: "E22",
+    script: "test:spec-chat:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -531,6 +537,36 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["workflow-coordinator"],
     claim:
       "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
+  },
+  "contract.spec-chat": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    via: ["spec.chat-decision", "spec.chat-factory-note"],
+    claim:
+      "A spec chat decides its build's decision in the turn it arrives with code60_decide_workflow, from the spec, and never approves, queues, continues or answers a waiting question itself.",
+  },
+  "spec.chat-decision": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "A decision message gets one code60_decide_workflow call with a reply of its point's shape: an answer the spec settles, and an escalation for intent the spec leaves open.",
+  },
+  "spec.chat-factory-note": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "A Factory note about Needs attention gets an explanation for the person and no Factory step, approval or answer from the chat.",
+  },
+  "spec.chat-relay-message": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim: "A spec chat acts on Relay's request about its spec as a colleague's request.",
+  },
+  "context.spec-chat-tools": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "Relay has a spec written by messaging its spec chat with code60_message_spec_chat rather than writing it itself.",
   },
   "contract.workflow-assistant": {
     kind: "eval",

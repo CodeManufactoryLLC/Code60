@@ -60,6 +60,30 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 /** Automatic updates sent to the chat in one prompt, at most. */
 const UPDATE_BATCH = 20;
 
+/** What a spec chat is sent between its turns: its build's decisions, Factory notes, Relay. */
+export type SpecChatItemKind = "decision" | "factory-note" | "relay-message";
+
+/** One message waiting for a spec chat's next free turn. */
+export interface SpecChatItem {
+  kind: SpecChatItemKind;
+  text: string;
+  /** For a decision: its id, so the delivery can be tied to the turn it starts. */
+  decision?: string;
+}
+
+/** A decision of a spec's build that waits for its chat's answer. */
+export interface PendingSpecDecision {
+  id: string;
+  workflowId: string;
+  point: string;
+  /** What to fix in a reply, or undefined when the point accepts it. */
+  check(reply: unknown): string | undefined;
+  /** Settles the decision with the chat's reply, or undefined for the point's default. */
+  settle(reply: unknown): void;
+  /** The chat turn the decision was delivered in, once it was. */
+  turn?: number;
+}
+
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
   checkpoints: ChatCheckpoints | undefined;
@@ -127,6 +151,10 @@ export class ChatSession {
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
   inbox: WorkerUpdate[] = [];
+  /** A spec chat's decisions, Factory notes and Relay messages, decisions first. */
+  specInbox: SpecChatItem[] = [];
+  /** Decisions of the spec's build that wait for this chat's answer, by id. */
+  readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
   queue: QueuedMessage[] = [];
@@ -167,9 +195,11 @@ interface CoordinationDeps {
     session: ChatSession,
     text: string,
     taskId: string | undefined,
-    /** What the text carries: worker results, or runs of the chat's own schedules. */
-    kind: "updates" | "schedules",
+    /** What the text carries: worker results, runs of the chat's own schedules, or spec chat items. */
+    kind: "updates" | "schedules" | SpecChatItemKind,
   ): Promise<{ dispatched: Promise<boolean> }>;
+  /** Called between turns: a spec chat settles the decisions a finished turn left unanswered. */
+  idle?(session: ChatSession): void;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
   /** Time for the stall watch; tests pass a fake one. */
@@ -707,7 +737,10 @@ export class ConversationCoordinator {
     // A short delay coalesces several workers ending together into one prompt.
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
-      for (const session of this.sessions) void this.deliverUpdates(session);
+      for (const session of this.sessions) {
+        this.deps.idle?.(session);
+        void this.deliverUpdates(session);
+      }
     }, 50);
   }
 
@@ -720,13 +753,15 @@ export class ConversationCoordinator {
       session.deliveryPending ||
       session.updatesDelivering ||
       (session.updatesPaused && !(session.inbox.length === 0 && this.schedulesDue(session))) ||
-      (session.inbox.length === 0 && !this.schedulesDue(session))
+      (session.inbox.length === 0 && !this.schedulesDue(session) && session.specInbox.length === 0)
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // Worker updates go first; schedule runs take the next free turn.
+    // A spec chat's build waits on its decisions, so they go first; then worker updates, then
+    // schedule runs at the next free turn.
+    if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
     if (session.inbox.length === 0) return this.deliverSchedules(session);
     const taskId = session.inbox[0]?.taskId;
     const updates = session.inbox
@@ -748,6 +783,37 @@ export class ConversationCoordinator {
       this.releaseEnded();
     } catch (error) {
       session.chatError = `Could not send worker updates: ${message(error)}`;
+    } finally {
+      session.updatesDelivering = false;
+    }
+    this.deps.changed();
+  }
+
+  /**
+   * Sends a spec chat's next item as one automatic message. A decision remembers the turn it
+   * starts, so a turn that ends without answering it lets its default apply at once.
+   */
+  private async deliverSpecItem(session: ChatSession, turns: number): Promise<void> {
+    const item = session.specInbox[0];
+    if (!item || !this.deps.sendAutomatic) return;
+    session.updatesDelivering = true;
+    try {
+      const { dispatched } = await this.deps.sendAutomatic(
+        session,
+        item.text,
+        undefined,
+        item.kind,
+      );
+      if (!(await dispatched)) {
+        this.pause(session);
+        throw new Error("the conversation did not accept the message; it was kept");
+      }
+      session.activity.received();
+      session.specInbox = session.specInbox.filter((entry) => entry !== item);
+      const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
+      if (decision) decision.turn = turns + 1;
+    } catch (error) {
+      session.chatError = `Could not send the spec's update: ${message(error)}`;
     } finally {
       session.updatesDelivering = false;
     }

@@ -412,7 +412,7 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
-  // The one assistant shows in the Ask drawer, told which workflow the person is looking at.
+  // The Ask drawer shows a Factory build's spec chat, else Relay told which workflow this is.
   const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
@@ -423,6 +423,7 @@ export function WorkflowPlayer({
     {
       label: `Workflow: ${record.definition.name}`,
       page: { kind: "workflow", project: record.repository, workflowId: record.id },
+      ...(record.origin?.kind === "factory" ? { specId: record.origin.specId } : {}),
     },
     active,
   );

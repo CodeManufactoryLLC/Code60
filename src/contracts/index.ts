@@ -11,6 +11,7 @@ export * from "./memory-tools.js";
 export * from "./mission-control.js";
 export * from "./schedule-prompts.js";
 export * from "./schedule-tools.js";
+export * from "./spec-chat-tools.js";
 export * from "./spec-prompts.js";
 export * from "./spec-tools.js";
 export * from "./spec-workflow.js";

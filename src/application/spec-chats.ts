@@ -1,0 +1,292 @@
+import { randomUUID } from "node:crypto";
+import {
+  renderSpecChatDecision,
+  renderSpecChatFactoryNote,
+  renderSpecChatRelayMessage,
+  type SPEC_CHAT_DECISION_REPLIES,
+  SPEC_CHAT_LIMITS,
+  SPEC_CHAT_UNTRUSTED_NOTICE,
+  type SpecChatDecisionResult,
+  type SpecChatListResult,
+  type SpecChatMessageResult,
+  type SpecChatSummary,
+  type SpecChatToolArgs,
+} from "../bridge/index.js";
+import { ACTIVE_STATUSES, type WorkflowChatDecision } from "../core/index.js";
+import type {
+  ChatSession,
+  ConversationCoordinator,
+  SpecChatItem,
+  SpecChatItemKind,
+} from "./conversation-coordinator.js";
+
+/**
+ * What the spec chats of one project need from the application host. Every call runs in that
+ * project's scope.
+ */
+export interface SpecChatsPorts {
+  conversations(): ConversationCoordinator;
+  /** Starts a new chat for the spec without making it the project's current chat. */
+  create(specId: string): Promise<ChatSession>;
+  /** Takes up a saved chat that has no live session, with `text` as its next turn. */
+  resume(session: ChatSession, text: string, kind: SpecChatItemKind): Promise<void>;
+  /** Saves the chat, such as after it was closed or reopened. */
+  save(session: ChatSession): Promise<void>;
+  changed(): void;
+  /** Timers, so tests can drive the time a decision has. */
+  setTimeout?(callback: () => void, ms: number): unknown;
+  clearTimeout?(handle: unknown): void;
+}
+
+/** The statuses that tell a spec's chat what became of its build, in the Factory's ids. */
+const DONE = "done";
+const ATTENTION = "factory-attention";
+
+/** Text of a reply or state, cut to `limit` characters from its end. */
+const tail = (text: string, limit: number): string =>
+  text.length > limit ? `…${text.slice(text.length - limit + 1)}` : text;
+
+/**
+ * One chat per spec, from its first written step to its merge (SEC-2.3.3, SEC-2.3.9). The chat is
+ * a project chat bound to its spec: the Factory sends it each decision of the spec's build in
+ * place of a workflow coordinator, and tells it when the spec moves on the line; Relay messages
+ * it. Items wait for the chat's next free turn, decisions first; a saved chat without a live
+ * session is taken up again for them.
+ */
+export class SpecChats {
+  constructor(private readonly ports: SpecChatsPorts) {}
+
+  /** The spec's chat: its open one, else its closed one, else none. */
+  find(specId: string): ChatSession | undefined {
+    const chats = this.ports
+      .conversations()
+      .sessions.filter((session) => session.spec?.id === specId)
+      .sort((a, b) => b.selectedAt - a.selectedAt);
+    return chats.find((session) => !session.archived) ?? chats[0];
+  }
+
+  /** The spec's chat, reopened when it was closed and started when the spec has none. */
+  async open(specId: string): Promise<ChatSession> {
+    const found = this.find(specId);
+    if (!found) return this.ports.create(specId);
+    if (found.archived) {
+      found.archived = false;
+      await this.ports.save(found);
+      this.ports.changed();
+    }
+    return found;
+  }
+
+  /**
+   * New chat for a spec that has a chat shows the one it has, open again if it was closed; with
+   * none, undefined, so a new one starts.
+   */
+  async reopen(specId: string): Promise<ChatSession | undefined> {
+    const found = this.find(specId);
+    if (!found) return undefined;
+    if (found.archived) {
+      found.archived = false;
+      await this.ports.save(found);
+    }
+    this.ports.conversations().current = found;
+    this.ports.changed();
+    return found;
+  }
+
+  /**
+   * Hands one decision of the spec's build to its chat and waits for the chat's answer. Resolves
+   * undefined, so the point's default applies, when the chat cannot take it, does not answer in
+   * the turn it arrived, or the time runs out, and at once when the workflow stops.
+   */
+  async decide(specId: string, decision: WorkflowChatDecision, workflowId: string) {
+    if (decision.signal.aborted) return undefined;
+    const session = await this.open(specId);
+    if (session.specDecisions.size >= SPEC_CHAT_LIMITS.waiting) return undefined;
+    const id = randomUUID();
+    const setTimer = this.ports.setTimeout ?? ((callback, ms) => setTimeout(callback, ms));
+    const clearTimer =
+      this.ports.clearTimeout ??
+      ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    const point = decision.point as keyof typeof SPEC_CHAT_DECISION_REPLIES;
+    let timer: unknown;
+    let onAbort = () => {};
+    const answer = new Promise<unknown>((resolve) => {
+      session.specDecisions.set(id, {
+        id,
+        workflowId,
+        point,
+        check: decision.check,
+        settle: resolve,
+      });
+      timer = setTimer(() => resolve(undefined), decision.timeoutMs);
+      onAbort = () => resolve(undefined);
+      decision.signal.addEventListener("abort", onAbort, { once: true });
+      if (decision.signal.aborted) resolve(undefined);
+    });
+    try {
+      await this.push(session, {
+        kind: "decision",
+        decision: id,
+        text: renderSpecChatDecision(point, id, decision.data),
+      });
+      return await answer;
+    } catch {
+      // A chat that could not be reached leaves the point's default.
+      return undefined;
+    } finally {
+      clearTimer(timer);
+      decision.signal.removeEventListener("abort", onAbort);
+      session.specDecisions.delete(id);
+      session.specInbox = session.specInbox.filter((item) => item.decision !== id);
+      this.ports.changed();
+    }
+  }
+
+  /** `code60_decide_workflow`: the chat's answer to one of its build's waiting decisions. */
+  answer(
+    session: ChatSession,
+    args: SpecChatToolArgs<"code60_decide_workflow">,
+  ): SpecChatDecisionResult {
+    const pending = session.specDecisions.get(args.decision);
+    if (!pending)
+      throw new Error(
+        "No decision of this chat's build waits with that id: it was decided, timed out or withdrawn. Use the id from the latest decision message.",
+      );
+    const problem = pending.check(args.reply);
+    if (problem)
+      throw new Error(`${problem}. Call again with a reply of the shape the message gives.`);
+    session.specDecisions.delete(args.decision);
+    pending.settle(args.reply);
+    this.ports.changed();
+    return {
+      accepted: true,
+      next: "The build goes on with your decision. Say in your reply what you decided and why.",
+    };
+  }
+
+  /**
+   * Between turns: a decision delivered in a turn that has ended unanswered falls back to its
+   * default now, rather than when its time runs out.
+   */
+  idle(session: ChatSession): void {
+    if (session.specDecisions.size === 0) return;
+    const run = session.chat?.runs()[0];
+    if (!run || run.status !== "idle" || run.stopping) return;
+    for (const pending of [...session.specDecisions.values()])
+      if (pending.turn !== undefined && run.turns >= pending.turn) {
+        session.specDecisions.delete(pending.id);
+        pending.settle(undefined);
+      }
+  }
+
+  /**
+   * The Factory moved the spec on its line. Its chat hears of it; Done closes the chat as
+   * read-only history and Needs attention reopens a closed one. A spec without a chat gets none.
+   */
+  async moved(specId: string, status: string, stage: string, note: string): Promise<void> {
+    const session = this.find(specId);
+    if (!session) return;
+    if (status === DONE) {
+      if (session.archived) return;
+      session.archived = true;
+      await this.ports.save(session);
+      this.ports.changed();
+      return;
+    }
+    if (session.archived && status !== ATTENTION) return;
+    if (session.archived) {
+      session.archived = false;
+      await this.ports.save(session);
+    }
+    await this.push(session, {
+      kind: "factory-note",
+      text: renderSpecChatFactoryNote(stage, note.trim()),
+    });
+  }
+
+  /** `code60_message_spec_chat`: Relay's message to a spec's chat, started if it has none. */
+  async message(
+    args: SpecChatToolArgs<"code60_message_spec_chat">,
+  ): Promise<SpecChatMessageResult> {
+    const session = await this.open(args.specId);
+    const run = session.chat?.runs()[0];
+    const now =
+      session.specInbox.length === 0 && !!run && run.status === "idle" && !session.restored;
+    await this.push(session, {
+      kind: "relay-message",
+      text: renderSpecChatRelayMessage(args.text),
+    });
+    return {
+      untrusted: true,
+      notice: SPEC_CHAT_UNTRUSTED_NOTICE,
+      chatId: session.run?.id ?? "",
+      delivered: now ? "now" : "queued",
+      next: "Read the chat's reply later with code60_list_spec_chats.",
+    };
+  }
+
+  /** `code60_list_spec_chats`: the project's spec chats, newest first. */
+  list(): SpecChatListResult {
+    const chats = this.ports
+      .conversations()
+      .sessions.filter((session) => session.spec?.id && session.run)
+      .sort((a, b) => b.selectedAt - a.selectedAt);
+    const shown = chats.slice(0, SPEC_CHAT_LIMITS.chats);
+    return {
+      untrusted: true,
+      notice: SPEC_CHAT_UNTRUSTED_NOTICE,
+      chats: shown.map((session) => summary(session)),
+      more: chats.length - shown.length,
+      next: "Message a chat with code60_message_spec_chat; read the spec's build with code60_factory_status.",
+    };
+  }
+
+  /** Queues an item, decisions ahead of the rest, and has it delivered at the next free turn. */
+  private async push(session: ChatSession, item: SpecChatItem): Promise<void> {
+    if (!session.chat || session.restored) {
+      // A saved chat with no live session is taken up again with this item as its turn.
+      await this.ports.resume(session, item.text, item.kind);
+      const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
+      if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
+      session.updatesPaused = false;
+      this.ports.changed();
+      return;
+    }
+    if (item.kind === "decision") {
+      const after = session.specInbox.findIndex((entry) => entry.kind !== "decision");
+      if (after < 0) session.specInbox.push(item);
+      else session.specInbox.splice(after, 0, item);
+    } else session.specInbox.push(item);
+    this.ports.conversations().scheduleUpdates();
+    this.ports.changed();
+  }
+}
+
+/** One chat as `code60_list_spec_chats` shows it. */
+function summary(session: ChatSession): SpecChatSummary {
+  const run = session.run;
+  const working = !!run && ACTIVE_STATUSES.has(run.status) && run.status !== "idle";
+  const reply = lastReply(session);
+  const state = session.workingState?.snapshot();
+  return {
+    specId: session.spec?.id ?? "",
+    ...(session.title ? { title: session.title } : {}),
+    chatId: run?.id ?? "",
+    status: working ? "working" : session.specDecisions.size > 0 ? "waiting" : "idle",
+    ...(session.archived ? { closed: true as const } : {}),
+    ...(reply ? { lastReply: tail(reply, SPEC_CHAT_LIMITS.reply) } : {}),
+    ...(state ? { state: tail(state, SPEC_CHAT_LIMITS.state) } : {}),
+  };
+}
+
+/** The chat's reply since its last prompt, as loaded. */
+function lastReply(session: ChatSession): string {
+  const events = session.chatEvents;
+  let text = "";
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]?.event as { type?: string; text?: string } | undefined;
+    if (event?.type === "prompt") break;
+    if (event?.type === "message" && typeof event.text === "string") text = event.text + text;
+  }
+  return text.trim();
+}

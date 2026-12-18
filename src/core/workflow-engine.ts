@@ -220,6 +220,29 @@ const coordinatorReplies = {
 };
 type CoordinatorPoint = keyof typeof coordinatorReplies;
 type CoordinatorReply<P extends CoordinatorPoint> = z.infer<(typeof coordinatorReplies)[P]>;
+/** The decision points a workflow's chat decides; a merge conflict is resolved in the checkout. */
+export type WorkflowChatPoint = Exclude<CoordinatorPoint, "merge_conflict">;
+
+/** One decision point the engine hands to the chat that coordinates a workflow. */
+export interface WorkflowChatDecision {
+  /** The engine's id of the run. */
+  runId: string;
+  point: WorkflowChatPoint;
+  /** What the decision is made on, as JSON: the point, the plan, the accepted work, the point's data. */
+  data: string;
+  /** Checks a reply: what to fix, or undefined when the point accepts it. */
+  check(reply: unknown): string | undefined;
+  /** Milliseconds the chat has; after that the point's default applies. */
+  timeoutMs: number;
+  /** Aborts once the workflow may not work any more (it pauses, stops or ends). */
+  signal: AbortSignal;
+}
+
+/**
+ * Hands one decision to a workflow's chat. Resolves with the reply the chat gave, which the
+ * engine checks again, or undefined when the chat gave none and the point's default applies.
+ */
+export type WorkflowChatCoordinator = (decision: WorkflowChatDecision) => Promise<unknown>;
 /** Longest one coordinator turn may run, in the plan's minutes. */
 const COORDINATOR_TURN_MINUTES = 10;
 /**
@@ -292,6 +315,12 @@ export interface WorkflowEngineOptions {
    * absent. Its temporary folder is always replaced by the workflow's own.
    */
   env?: Readonly<NodeJS.ProcessEnv>;
+  /**
+   * The chat that coordinates a run, when it has one: a Factory build's spec chat. It decides
+   * every point but a merge conflict in place of the engine's own coordinator session, which
+   * still resolves conflicts in the checkout and coordinates runs that have no chat.
+   */
+  coordinatorChat?: (runId: string) => WorkflowChatCoordinator | undefined;
 }
 
 interface ManagedSession {
@@ -689,6 +718,7 @@ export class WorkflowEngine {
   private readonly env: Readonly<NodeJS.ProcessEnv>;
   private readonly warn: (message: string) => void;
   private readonly childPorts: ChildPorts;
+  private readonly coordinatorChat: WorkflowEngineOptions["coordinatorChat"];
   private closing = false;
 
   constructor(
@@ -709,6 +739,7 @@ export class WorkflowEngine {
     this.allowPermission = options.allowPermission ?? (() => false);
     this.runCheck = options.runCheck ?? runShellCommand;
     this.env = options.env ?? process.env;
+    this.coordinatorChat = options.coordinatorChat;
     const warn = options.warn;
     this.warn = (message) => {
       try {
@@ -3279,6 +3310,13 @@ export class WorkflowEngine {
       this.note(r, "coordinator_default", { point, reason });
       return undefined;
     };
+    if (point !== "merge_conflict") {
+      const chat = this.chatFor(r);
+      if (chat)
+        return this.consultChat(r, point as P & WorkflowChatPoint, data, chat, fallback) as Promise<
+          CoordinatorReply<P> | undefined
+        >;
+    }
     let slot = this.coordinators.get(r.id);
     if (!slot) {
       slot = newSlot();
@@ -3296,22 +3334,7 @@ export class WorkflowEngine {
       const limit = r.plan.turnTimeoutMinutes;
       // Each decision is its own attempt for the automatic continue budget.
       this.apply(r, { type: "decision_started", slot });
-      const decisionData = JSON.stringify({
-        point,
-        plan: r.plan.tasks.map(({ id, name, stage, lane, needs }, at) => ({
-          id,
-          name,
-          stage,
-          lane,
-          needs,
-          state: r.slots[at]?.state,
-        })),
-        accepted: r.accepted.slice(-12).map((a) => ({
-          name: a.name,
-          result: a.result.slice(0, 2048),
-        })),
-        ...data,
-      });
+      const decisionData = this.decisionData(r, point, data);
       const raw = await this.runTurn(
         r,
         slot,
@@ -3334,6 +3357,80 @@ export class WorkflowEngine {
     } finally {
       if (before !== undefined) await this.keepStrayChanges(r, point, before);
     }
+  }
+
+  /** What one decision is made on, as JSON: the point, the plan, the accepted work, its data. */
+  private decisionData(r: StoredRun, point: CoordinatorPoint, data: object): string {
+    return JSON.stringify({
+      point,
+      plan: r.plan.tasks.map(({ id, name, stage, lane, needs }, at) => ({
+        id,
+        name,
+        stage,
+        lane,
+        needs,
+        state: r.slots[at]?.state,
+      })),
+      accepted: r.accepted.slice(-12).map((a) => ({
+        name: a.name,
+        result: a.result.slice(0, 2048),
+      })),
+      ...data,
+    });
+  }
+
+  /** The chat that coordinates the run, if it has one; a failing lookup counts as none. */
+  private chatFor(r: StoredRun): WorkflowChatCoordinator | undefined {
+    try {
+      return this.coordinatorChat?.(r.id);
+    } catch (error) {
+      this.warn(`could not find the chat of workflow ${r.id}: ${diagnostic(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Asks the run's chat to decide one point. The chat reads the merged work itself, so it is
+   * told where the checkout is. Its reply is checked against the point, as the coordinator's is;
+   * no reply in time, a reply the point does not accept, or a stop leaves the point's default.
+   */
+  private async consultChat<P extends WorkflowChatPoint>(
+    r: StoredRun,
+    point: P,
+    data: object,
+    chat: WorkflowChatCoordinator,
+    fallback: (reason: string) => undefined,
+  ): Promise<CoordinatorReply<P> | undefined> {
+    const schema = coordinatorReplies[point] as unknown as z.ZodType<CoordinatorReply<P>>;
+    const limit = r.plan.turnTimeoutMinutes;
+    const minutesAllowed =
+      limit > 0 ? Math.min(limit, COORDINATOR_TURN_MINUTES) : COORDINATOR_TURN_MINUTES;
+    await this.save(r, "turn_started", { role: "coordinator", point, chat: true });
+    let raw: unknown;
+    try {
+      raw = await chat({
+        runId: r.id,
+        point,
+        data: this.decisionData(r, point, { ...data, checkout: r.checkout }),
+        check: (reply) => {
+          const parsed = schema.safeParse(reply, { jitless: true });
+          if (parsed.success) return undefined;
+          const issue = parsed.error.issues[0];
+          const where = issue?.path.length ? ` at ${issue.path.join(".")}` : "";
+          return `The reply does not fit ${point}${where}: ${issue?.message ?? "check its shape"}`;
+        },
+        timeoutMs: minutesAllowed * this.minuteMs,
+        signal: this.permit(r),
+      });
+    } catch (error) {
+      return this.halted(r) ? undefined : fallback(diagnostic(error));
+    }
+    if (this.halted(r)) return undefined;
+    if (raw === undefined) return fallback("The chat did not decide in time.");
+    const reply = schema.safeParse(raw, { jitless: true });
+    if (!reply.success) return fallback("The chat's answer could not be read.");
+    await this.save(r, "coordinator_decided", { point, kind: reply.data.kind, by: "chat" });
+    return reply.data;
   }
 
   private integrationTree(r: StoredRun): string | undefined {

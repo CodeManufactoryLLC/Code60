@@ -1,3 +1,4 @@
+import { assembleOperatingContract, renderChatRules } from "../bridge/index.js";
 import {
   authoredPart,
   catalogPart,
@@ -10,6 +11,7 @@ import {
   recordHelperTurns,
   SYSTEM,
   scheduleRunSender,
+  specChatSender,
   workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
@@ -22,15 +24,20 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
  * prompt, the parts of a chat's prompt context, the helper ledger, and the delivered text.
  */
 
-/** The sender of an automatic prompt to a project chat: a schedule run or its workers' updates. */
-/** What an automatic message carries: the workers' updates or the runs of the chat's schedules. */
-export type AutomaticKind = "updates" | "schedules";
+/**
+ * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
+ * spec chat's build decision, Factory note or message from Relay.
+ */
+export type AutomaticKind = "updates" | "schedules" | "decision" | "factory-note" | "relay-message";
 
+/** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
   kind: AutomaticKind | undefined,
   template: string | undefined,
   taskId: string | undefined,
 ): PromptSender {
+  if (kind === "decision" || kind === "factory-note" || kind === "relay-message")
+    return specChatSender(kind);
   return kind === "schedules"
     ? scheduleRunSender()
     : workerUpdatesSender("worker.updates.project", template, taskId);
@@ -41,7 +48,7 @@ export function automaticSender(
  * snapshot (`context.chat-state`, what it recorded with `code60_record_state`, as data), then
  * project knowledge, which stays last so live observations sit next to the request.
  */
-export function describedChatContext(
+function describedChatContext(
   contract: string,
   rules: string,
   awareness: string,
@@ -123,4 +130,17 @@ export async function deliveredTextOf(fs: RecordFs, sha256: string): Promise<str
     (await readDeliveredText(privateRecordFs(), sha256)) ??
     null
   );
+}
+
+/** The prompt context of `chat`: its Operating Contract, its own rules, state and knowledge. */
+export function chatContextOf(
+  chat: Parameters<typeof renderChatRules>[0] & {
+    workingState?: { snapshot(): string } | undefined;
+  },
+  contract: Parameters<typeof assembleOperatingContract>[0],
+  awareness: string,
+): DescribedText {
+  const rules = renderChatRules(chat);
+  const state = chat.workingState?.snapshot();
+  return describedChatContext(assembleOperatingContract(contract), rules, awareness, state);
 }

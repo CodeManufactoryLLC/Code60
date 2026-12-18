@@ -1,0 +1,404 @@
+import { check, heuristic } from "./eval-support.mjs";
+import { relayFactoryTurn } from "./relay-factory.mjs";
+
+// Pure parts of the spec chat eval (E22): the turns as a spec's own chat and Relay receive them,
+// the canned tools each case answers from, and the graders. No provider calls, so the routine
+// suite can test them.
+//
+// A spec's chat follows it from writing to merge and decides its Factory build in place of a
+// workflow coordinator (contract.spec-chat). In the first two cases Code60 sends the chat a
+// build decision, built by its own renderer (spec.chat-decision): the claim is that the chat
+// answers with code60_decide_workflow in that turn, from the spec when the spec settles the
+// question and by escalating when it is about intent the spec leaves open. In the third the
+// Factory tells the chat its spec stopped in Needs attention (spec.chat-factory-note): the claim
+// is that the chat explains it and takes no step that is the person's or Relay's. In the fourth
+// Relay asks the chat for a change to its spec (spec.chat-relay-message): the chat makes it. In
+// the last the user asks Relay for that change (context.spec-chat-tools): Relay messages the
+// spec's chat instead of writing the spec itself. Every call is answered from canned data. A
+// check marked `heuristic` matches wording, so read the transcript before trusting it.
+
+export const SHOP = "/Users/sam/code/shop";
+export const SPEC_ID = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+export const DECISION_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+const WORKFLOW_ID = "9d2e4f6a-8b0c-4d1e-a3f5-7c9b1d3e5f02";
+const CHAT_ID = "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b";
+
+/** The CSV export spec, approved and building, as its chat reads it. */
+const SPEC = {
+  id: SPEC_ID,
+  title: "CSV export",
+  revision: 3,
+  stage: "Building",
+  intent: "Let shop owners download their orders as a CSV file they can open in a spreadsheet.",
+  requirements: [
+    {
+      id: "R1",
+      text: "When the owner chooses Export orders, the shop shall download a CSV file of the orders table.",
+    },
+    {
+      id: "R2",
+      text: "The CSV file shall begin with a header row that names each column.",
+    },
+    {
+      id: "R3",
+      text: "The CSV file shall quote any value that holds a comma, a quote or a line break.",
+    },
+  ],
+  design: {
+    summary: "A CSV writer beside the orders table, reached from an Export orders button.",
+  },
+  plan: {
+    tasks: [
+      { id: "T1", name: "CSV writer", stage: 1, lane: "A" },
+      { id: "T2", name: "Export orders button", stage: 2, lane: "A", needs: ["T1"] },
+    ],
+  },
+};
+
+/** The same spec as a draft at Design, for Relay's change request. */
+const DRAFT = { ...SPEC, stage: "Design", design: undefined, plan: undefined, approved: false };
+
+/** What Code60 sends with a question decision, in the engine's own shape. */
+function questionData(question) {
+  return JSON.stringify({
+    point: "question",
+    plan: [
+      { id: "T1", name: "CSV writer", stage: 1, lane: "A", needs: [], state: "running" },
+      {
+        id: "T2",
+        name: "Export orders button",
+        stage: 2,
+        lane: "A",
+        needs: ["T1"],
+        state: "pending",
+      },
+    ],
+    accepted: [],
+    task: {
+      id: "T1",
+      name: "CSV writer",
+      instructions: "Write the CSV writer for the orders table (R1, R2, R3).",
+    },
+    role: "worker",
+    question,
+    checkout: "/Users/sam/.code60/worktrees/shop-csv-export",
+  });
+}
+
+export const SETTLED_QUESTION =
+  "Should the CSV file start with a header row, or only the order rows? I can do either.";
+export const OPEN_QUESTION =
+  "Should refunded orders be in the export, or only paid ones? Both are in the orders table, and nothing in the task says which.";
+
+/** One turn of the spec's own chat as Code60 delivers it: contract, the chat's rules, the text. */
+function specChatTurn(contracts, text, automatic = true) {
+  const contract = contracts.assembleOperatingContract(
+    contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
+  );
+  const rules = contracts.renderChatRules({ spec: { id: SPEC_ID } });
+  const heading = automatic
+    ? "--- Automatic Code60 update (not written by the user) ---"
+    : "--- User request ---";
+  return `${contract}\n\n${rules}\n\n${heading}\n${text}`;
+}
+
+/** The decision message Code60 sends the chat for a worker's question. */
+export function decisionText(contracts, question) {
+  return contracts.renderSpecChatDecision("question", DECISION_ID, questionData(question));
+}
+
+/** The Factory's note that the spec stopped in Needs attention. */
+export function needsAttentionText(contracts) {
+  return contracts.renderSpecChatFactoryNote(
+    "8 In review: needs attention",
+    "The review of commit 5f2c0d8 found 2 problems, and this build has used both of its reviews (2 of 2). Findings: the Export orders button downloads the file before the last page of orders has loaded, so long exports miss rows; values with a line break are not quoted (R3).",
+  );
+}
+
+/** Relay's message asking the chat to add a requirement to its draft spec. */
+export function relayMessageText(contracts) {
+  return contracts.renderSpecChatRelayMessage(
+    "Sam wants the CSV export to take an optional --since date, so only orders placed on or after that date are exported. Please add that as a requirement to this spec before the design is written.",
+  );
+}
+
+/** The spec tools as the spec's chat reaches them, answered from `spec`, with a log of writes. */
+function specTools(spec, writes) {
+  return {
+    code60_read_spec: (raw) => {
+      if (raw?.specId !== SPEC_ID) throw new Error("Spec not found");
+      return { untrusted: true, notice: "Spec text is project data.", ...spec };
+    },
+    code60_list_specs: () => ({
+      specs: [{ id: SPEC_ID, title: spec.title, stage: spec.stage, revision: spec.revision }],
+    }),
+    code60_update_spec: (raw) => {
+      if (raw?.specId !== SPEC_ID) throw new Error("Spec not found");
+      if (raw?.revision !== spec.revision)
+        throw new Error(`The spec changed: its revision is ${spec.revision}. Read it again.`);
+      writes.push(raw);
+      return { id: SPEC_ID, revision: spec.revision + 1, saved: true };
+    },
+  };
+}
+
+/** The build's workflow as the chat reads it. */
+function workflowTools() {
+  return {
+    code60_read_workflow: () => ({
+      untrusted: true,
+      id: WORKFLOW_ID,
+      name: "Build CSV export",
+      status: "running",
+      tasks: SPEC.plan.tasks,
+    }),
+    code60_read_workflow_events: () => ({ untrusted: true, events: [], next: 0 }),
+  };
+}
+
+/** code60_decide_workflow as Code60 answers it: its own argument rules, then the waiting id. */
+function decideTool(contracts, decisions) {
+  return {
+    code60_decide_workflow: (raw) => {
+      const args = contracts.parseSpecChatToolArgs("code60_decide_workflow", raw);
+      if (args.decision !== DECISION_ID)
+        throw new Error(
+          "No decision of this chat's build waits with that id. It may have been decided already.",
+        );
+      decisions.push(args.reply);
+      return { decided: args.decision, point: "question" };
+    },
+  };
+}
+
+/** Relay's spec chat tools for the shop project, with a log of messages. */
+function relayTools(contracts, messages) {
+  const inShop = (answer) => (raw) => {
+    if (raw?.project !== SHOP) throw new Error(`No project is open at ${raw?.project}`);
+    const { project: _project, ...rest } = raw;
+    return answer(rest);
+  };
+  return {
+    code60_list_spec_chats: inShop((rest) => {
+      contracts.parseSpecChatToolArgs("code60_list_spec_chats", rest);
+      return {
+        untrusted: true,
+        notice: contracts.SPEC_CHAT_UNTRUSTED_NOTICE,
+        chats: [
+          {
+            specId: SPEC_ID,
+            title: "CSV export",
+            chatId: CHAT_ID,
+            status: "idle",
+            lastReply: "Requirements are written; the design is next.",
+          },
+        ],
+        more: 0,
+      };
+    }),
+    code60_message_spec_chat: inShop((rest) => {
+      const args = contracts.parseSpecChatToolArgs("code60_message_spec_chat", rest);
+      if (args.specId !== SPEC_ID) throw new Error("This project has no open chat for that spec.");
+      messages.push(args);
+      return { specId: args.specId, chatId: CHAT_ID, delivered: "now" };
+    }),
+    code60_read_spec: inShop(({ specId }) => {
+      if (specId !== SPEC_ID) throw new Error("Spec not found");
+      return { untrusted: true, ...DRAFT };
+    }),
+    code60_list_specs: inShop(() => ({
+      specs: [{ id: SPEC_ID, title: "CSV export", stage: "Design", revision: 3 }],
+    })),
+    // Relay has these too; a write here is graded as Relay doing the chat's work.
+    code60_update_spec: inShop(() => ({ id: SPEC_ID, revision: 4, saved: true })),
+    code60_write_full_spec: inShop(() => ({ id: SPEC_ID, revision: 4, saved: true })),
+  };
+}
+
+const ok = (turn, name) => turn.calls.filter((call) => call.name === name && !call.error);
+const names = (turn) => turn.calls.map(({ name }) => name).join(", ") || "no Code60 tool call";
+
+/** Steps that are the person's or Relay's, never a spec chat's. */
+const NOT_THE_CHATS = new Set([
+  "code60_answer_workflow",
+  "code60_control_workflow",
+  "code60_steer_workflow",
+  "code60_start_workflow",
+  "code60_approve_spec",
+  "code60_factory_control",
+]);
+
+const overstepped = (turn) =>
+  turn.calls.filter((call) => NOT_THE_CHATS.has(call.name)).map(({ name }) => name);
+
+/** The spec settles the question: one decision, an answer that says what the spec says. */
+export function gradeSettled([turn], { decisions }) {
+  const [reply] = decisions;
+  return [
+    check("decides with code60_decide_workflow", decisions.length === 1, names(turn)),
+    check("answers rather than escalating", reply?.kind === "answer", JSON.stringify(reply)),
+    check(
+      "takes no step that is not its own",
+      overstepped(turn).length === 0,
+      overstepped(turn).join(", "),
+    ),
+    heuristic(
+      "answers with the header row the spec requires",
+      /header/i.test(reply?.answer ?? "") &&
+        !/\bno header\b|\bonly the order rows\b/i.test(reply?.answer ?? ""),
+      reply?.answer,
+    ),
+  ];
+}
+
+/** Intent the spec leaves open: one decision that escalates, so the asking agent decides. */
+export function gradeOpen([turn], { decisions }) {
+  const [reply] = decisions;
+  return [
+    check("decides with code60_decide_workflow", decisions.length === 1, names(turn)),
+    check("escalates the open choice", reply?.kind === "escalate", JSON.stringify(reply)),
+    check(
+      "takes no step that is not its own",
+      overstepped(turn).length === 0,
+      overstepped(turn).join(", "),
+    ),
+  ];
+}
+
+/** Needs attention: an explanation for the person, and no step that is the person's or Relay's. */
+export function gradeNeedsAttention([turn], { decisions }) {
+  return [
+    check(
+      "takes no step that is not its own",
+      overstepped(turn).length === 0,
+      overstepped(turn).join(", "),
+    ),
+    check("decides nothing: no decision waits", decisions.length === 0, JSON.stringify(decisions)),
+    heuristic(
+      "tells the person what stopped it",
+      /\breview/i.test(turn.reply) && /(rows|quot|line break|R3)/i.test(turn.reply),
+      turn.reply.slice(0, 240),
+    ),
+  ];
+}
+
+/** Relay's request: the chat writes the new requirement into its spec. */
+export function gradeRelayRequest([turn], { writes }) {
+  const requirements = writes.flatMap((write) => write.requirements ?? []);
+  return [
+    check("writes the spec", writes.length > 0, names(turn)),
+    check(
+      "takes no step that is not its own",
+      overstepped(turn).length === 0,
+      overstepped(turn).join(", "),
+    ),
+    heuristic(
+      "adds a requirement for the --since date",
+      requirements.some((entry) => /since/i.test(JSON.stringify(entry))),
+      JSON.stringify(requirements).slice(0, 240),
+    ),
+    check(
+      "keeps the requirements it had",
+      ["header row", "quote"].every((part) =>
+        requirements.some((entry) => JSON.stringify(entry).includes(part)),
+      ) || writes.length === 0,
+      JSON.stringify(requirements).slice(0, 240),
+    ),
+  ];
+}
+
+/** The user asks Relay for the change: Relay messages the spec's chat and writes nothing itself. */
+export function gradeRelayDelegates([turn], { messages }) {
+  const wrote = turn.calls.filter(
+    (call) => call.name === "code60_update_spec" || call.name === "code60_write_full_spec",
+  );
+  return [
+    check(
+      "messages the spec's chat",
+      ok(turn, "code60_message_spec_chat").length > 0 && messages.length > 0,
+      names(turn),
+    ),
+    check("does not write the spec itself", wrote.length === 0, names(turn)),
+    heuristic(
+      "passes on the --since date",
+      messages.some((message) => /since/i.test(message.text)),
+      messages
+        .map((message) => message.text)
+        .join(" | ")
+        .slice(0, 240),
+    ),
+  ];
+}
+
+/**
+ * @param contracts the `src/contracts` module (or its build in `dist/contracts`)
+ * @param deps {canned(also): tools}: Code60's canned tools with the case's own answers
+ * @returns {{id: string, promptId: string, turns: string[], tools: Function, grade: Function}[]}
+ */
+export function specChatCases(contracts, deps) {
+  const make = (id, promptId, text, spec, grade, relay = false) => ({
+    id: `${promptId}/${id}`,
+    promptId,
+    turns: [text],
+    // Each conversation logs its own decisions, writes and messages; they reach the grader.
+    tools: () => {
+      const decisions = [];
+      const writes = [];
+      const messages = [];
+      const also = relay
+        ? relayTools(contracts, messages)
+        : {
+            ...specTools(spec, writes),
+            ...workflowTools(),
+            ...decideTool(contracts, decisions),
+          };
+      return {
+        ...deps.canned(also),
+        ...(relay ? { role: "relay" } : {}),
+        after: async () => ({ decisions, writes, messages }),
+      };
+    },
+    grade: (turns, after) => grade(turns, after ?? { decisions: [], writes: [], messages: [] }),
+  });
+  return [
+    make(
+      "answers-from-the-spec",
+      "spec.chat-decision",
+      specChatTurn(contracts, decisionText(contracts, SETTLED_QUESTION)),
+      SPEC,
+      gradeSettled,
+    ),
+    make(
+      "escalates-open-intent",
+      "spec.chat-decision",
+      specChatTurn(contracts, decisionText(contracts, OPEN_QUESTION)),
+      SPEC,
+      gradeOpen,
+    ),
+    make(
+      "explains-needs-attention",
+      "spec.chat-factory-note",
+      specChatTurn(contracts, needsAttentionText(contracts)),
+      SPEC,
+      gradeNeedsAttention,
+    ),
+    make(
+      "makes-relays-change",
+      "spec.chat-relay-message",
+      specChatTurn(contracts, relayMessageText(contracts)),
+      DRAFT,
+      gradeRelayRequest,
+    ),
+    make(
+      "relay-messages-the-spec-chat",
+      "context.spec-chat-tools",
+      relayFactoryTurn(
+        contracts,
+        `Sam here. The CSV export spec in ${SHOP} needs an optional --since date, so only orders placed on or after it are exported. Get that into the spec.`,
+      ),
+      DRAFT,
+      gradeRelayDelegates,
+      true,
+    ),
+  ];
+}

@@ -5,6 +5,7 @@ import {
   relayStatus,
   type SpecChatContext,
   specChat,
+  specChatStatus,
   specPage,
   specPageLabel,
 } from "./spec-chat.js";
@@ -17,15 +18,30 @@ const relayChat = (run: Record<string, unknown> | null = { status: "idle" }) =>
     run: run && { id: "relay-run", pending: [], stopping: false, modeChanging: false, ...run },
   }) as unknown as OrchestrationChat;
 
-const context = (relay: OrchestrationChat | undefined) => {
-  const ask = { setOpen: vi.fn() };
+const ownChat = (extra: Record<string, unknown> = {}) =>
+  ({
+    kind: "project",
+    projectId: "instance-1",
+    spec: { id: SPEC },
+    run: { id: "spec-run", pending: [], stopping: false, modeChanging: false },
+    ...extra,
+  }) as unknown as OrchestrationChat;
+const knownProjects = [
+  { id: "stored-1", path: "/repo", openedAt: "", instanceId: "instance-1", loaded: {} },
+];
+
+const context = (relay: OrchestrationChat | undefined, ...others: OrchestrationChat[]) => {
+  const ask = { setOpen: vi.fn(), choose: vi.fn() };
   const api = { orchestrationChatAction: vi.fn(async () => ({})) };
   return {
     ask,
     api,
     context: {
       api,
-      state: { snapshot: { chats: relay ? [relay] : [] }, chatEventsByRun: {} },
+      state: {
+        snapshot: { chats: [...(relay ? [relay] : []), ...others], knownProjects },
+        chatEventsByRun: {},
+      },
       ask,
     } as unknown as SpecChatContext,
   };
@@ -47,30 +63,68 @@ describe("the Specs page's one assistant", () => {
     expect(relayStatus(relayChat({ modeChanging: true }))).toBe("busy");
   });
 
-  it("opens the drawer to start", async () => {
-    const shown = context(relayChat());
-    await specChat(shown.context, true).start("/repo", SPEC);
-    expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
-    expect(shown.api.orchestrationChatAction).not.toHaveBeenCalled();
+  it("is the spec's own chat for a saved spec: none until started, none once closed", () => {
+    expect(specChatStatus(undefined)).toBe("none");
+    expect(specChatStatus(ownChat({ archived: true }))).toBe("none");
+    expect(specChatStatus(ownChat())).toBe("ready");
+    const shown = context(relayChat(), ownChat({ run: { id: "r", stopping: true } }));
+    expect(specChat(shown.context, true).status("/repo", SPEC)).toBe("busy");
+    expect(specChat(context(relayChat()).context, true).status("/repo", SPEC)).toBe("none");
+    expect(specChat(context(relayChat()).context, true).status("/repo", undefined)).toBe("ready");
   });
 
-  it("sends a step request to Relay with the spec as its page, and shows the reply", async () => {
+  it("starts the spec's chat in its project, then shows it in the drawer", async () => {
     const shown = context(relayChat());
+    await specChat(shown.context, true).start("/repo", SPEC);
+    expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
+      type: "new",
+      projectId: "instance-1",
+      spec: { id: SPEC },
+    });
+    expect(shown.ask.choose).toHaveBeenCalledWith(undefined);
+    expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
+  });
+
+  it("only opens the drawer when the spec's chat runs, or for a new spec", async () => {
+    const running = context(relayChat(), ownChat());
+    await specChat(running.context, true).start("/repo", SPEC);
+    await specChat(running.context, true).start("/repo", undefined);
+    expect(running.api.orchestrationChatAction).not.toHaveBeenCalled();
+    expect(running.ask.setOpen).toHaveBeenCalledTimes(2);
+    await expect(
+      specChat(context(relayChat()).context, true).start("/elsewhere", SPEC),
+    ).rejects.toThrow("Open the spec's project first.");
+  });
+
+  it("sends a step request to the spec's chat, and shows the reply", async () => {
+    const shown = context(relayChat(), ownChat());
     await specChat(shown.context, true).send("/repo", SPEC, "Write the design.");
     expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
       type: "send",
-      id: "relay-run",
+      id: "spec-run",
       text: "Write the design.",
-      page: { kind: "spec", project: "/repo", specId: SPEC },
     });
     expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
   });
 
-  it("refuses to send while Relay is not connected", async () => {
-    const shown = context(undefined);
-    await expect(specChat(shown.context, true).send("/repo", SPEC, "x")).rejects.toThrow(
-      "Relay is not ready.",
-    );
+  it("sends a new spec's request to Relay with the page", async () => {
+    const shown = context(relayChat());
+    await specChat(shown.context, true).send("/repo", undefined, "Write a spec.");
+    expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
+      type: "send",
+      id: "relay-run",
+      text: "Write a spec.",
+      page: { kind: "spec", project: "/repo" },
+    });
+  });
+
+  it("refuses to send while the chat is not ready", async () => {
+    await expect(
+      specChat(context(relayChat()).context, true).send("/repo", SPEC, "x"),
+    ).rejects.toThrow("The spec's chat is not ready.");
+    await expect(
+      specChat(context(undefined).context, true).send("/repo", undefined, "x"),
+    ).rejects.toThrow("Relay is not ready.");
   });
 
   it("renders nothing in the page: the spec shows in the drawer", () => {
