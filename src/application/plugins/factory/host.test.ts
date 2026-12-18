@@ -896,14 +896,15 @@ describe("Factory tick", () => {
     });
     // The workflow's own alert asks for the answer; the spec is not in Needs attention.
     expect(plugins.factoryAttention()).toEqual([]);
-    // Nor is it waiting on a question the Factory asked: the workflow asked its own.
-    expect(plugins.factoryWaiting()).toEqual([]);
+    // It is one of the specs that wait on a question, which Relay is told of.
+    expect(plugins.factoryWaiting().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
 
     // Once a person has answered, the build runs again and the note goes.
     finish("running");
     await tick();
     expect(await item(task.id)).toMatchObject({ building: true });
     expect((await item(task.id))?.note).toBeUndefined();
+    expect(plugins.factoryWaiting()).toEqual([]);
     finish("failed");
     await tick();
     expect(await statusOf(task.id)).toBe("factory-attention");
