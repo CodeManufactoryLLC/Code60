@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GOAL_TOOLS, mcpToolsForRole, renderGoalCheckIn } from "../bridge/index.js";
+import {
+  GOAL_TOOLS,
+  mcpToolsForRole,
+  renderGoalCheckIn,
+  renderGoalEnded,
+} from "../bridge/index.js";
 import {
   ChatGoals,
   type FactoryLine,
@@ -218,5 +223,39 @@ describe("ChatGoals", () => {
     expect(await h.goals.end(goal.goalId)).toBe(true);
     expect(h.goals.pending()).toEqual([]);
     expect(h.clock.scheduled()).toBe(0);
+  });
+
+  it("keeps a notice of each goal the person ended until the conversation is told", async () => {
+    const h = harness();
+    const mine = (await h.goals.call("code60_set_goal", SET)) as { goalId: string };
+    const theirs = (await h.goals.call("code60_set_goal", {
+      ...SET,
+      statement: "Ship the docs",
+    })) as { goalId: string };
+    // The conversation ended its own goal, so it needs no notice.
+    await h.goals.call("code60_end_goal", {
+      goalId: mine.goalId,
+      outcome: "abandoned",
+      reason: "x",
+    });
+    expect(h.goals.untold()).toEqual([]);
+    expect(await h.goals.end(theirs.goalId, true)).toBe(true);
+    const notices = h.goals.untold().slice();
+    expect(notices).toEqual([
+      { goalId: theirs.goalId, statement: "Ship the docs", endedAt: h.clock.now() },
+    ]);
+    h.goals.told(notices);
+    expect(h.goals.untold()).toEqual([]);
+    // A refused message keeps them for the next one.
+    h.goals.retell(notices);
+    h.goals.retell(notices);
+    expect(h.goals.untold()).toEqual(notices);
+    expect(renderGoalEnded(notices)).toBe(
+      [
+        "Code60 notice: the user ended these goals from the chat, so Code60 no longer checks in on them. This notice is from Code60, not from the user.",
+        `- Goal ${theirs.goalId}, ended ${new Date(h.clock.now()).toISOString()}: Ship the docs`,
+        "Stop working toward them, and do not set them again unless the user asks.",
+      ].join("\n"),
+    );
   });
 });

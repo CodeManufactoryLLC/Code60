@@ -52,6 +52,7 @@ import {
   RELAY_OPERATING_ADDENDUM,
   renderCustomAssistantInstructions,
   renderGoalCheckIn,
+  renderGoalEnded,
   renderPageContext,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
@@ -547,6 +548,8 @@ export class RelayService {
     });
     this.scope = randomUUID();
     const text = renderGoalCheckIn(checkIns);
+    const notices = goals.untold().slice();
+    const told = notices.length ? `${renderGoalEnded(notices)}\n\n` : "";
     // After a restart the recent conversation has not been carried yet; the check-in carries it.
     const carried = this.historyPending && this.initialHistory;
     let sent = false;
@@ -555,7 +558,11 @@ export class RelayService {
         run.id,
         text,
         goalCheckInSender(),
-        carried ? `${this.initialHistory}\n\n--- Goal check-in ---\n${text}` : undefined,
+        carried
+          ? `${this.initialHistory}\n\n${told}--- Goal check-in ---\n${text}`
+          : told
+            ? `${told}${text}`
+            : undefined,
       ));
     } catch {
       sent = false;
@@ -575,6 +582,7 @@ export class RelayService {
     // The check-in's own workers report back to it, as they would to a person's request.
     this.paused = false;
     goals.acknowledge(checkIns);
+    goals.told(notices);
     this.changed();
   }
 
@@ -1766,7 +1774,7 @@ export class RelayService {
       const goals = this.goals;
       if (this.closing || !goals || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
-      return goals.end(request.goalId).then((ended) => {
+      return goals.end(request.goalId, true).then((ended) => {
         if (!ended) throw new Error("This goal has already ended.");
         return undefined;
       });
@@ -1930,10 +1938,15 @@ export class RelayService {
       origin: { chatId: run.id, turn: run.turns + 1 },
     });
     this.scope = randomUUID();
+    // Goals the person ended since Relay's last message come first, so Relay stops on them.
+    const notices = this.goals?.untold().slice() ?? [];
+    const told = notices.length ? `${renderGoalEnded(notices)}\n\n` : "";
     const delivered =
       this.historyPending && this.initialHistory
-        ? `${this.initialHistory}\n\n--- New human request ---\n${message.text}${attachments}`
-        : message.text + attachments;
+        ? `${this.initialHistory}\n\n${told}--- New human request ---\n${message.text}${attachments}`
+        : told
+          ? `${told}--- New human request ---\n${message.text}${attachments}`
+          : message.text + attachments;
     const carriedHistory = this.historyPending ? this.initialHistory : "";
     const epoch = this.connectionEpoch;
     let replied = false;
@@ -1942,10 +1955,14 @@ export class RelayService {
       replied = true;
       this.historyPending = false;
       this.initialHistory = "";
+      this.goals?.told(notices);
       // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
       // A refused dispatch never delivered the reconnected history, so keep it for the next
       // request instead of losing it.
+      const goals = this.goals;
       void dispatched.then((sent) => {
+        // A refused request never told Relay about the goals the person ended.
+        if (!sent && this.chat === chat) goals?.retell(notices);
         if (
           !sent &&
           carriedHistory &&

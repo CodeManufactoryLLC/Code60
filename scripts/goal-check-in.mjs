@@ -10,7 +10,9 @@ import { relayFactoryTurn } from "./relay-factory.mjs";
 // uses a timer, not a goal, for a one-off reminder. In the last two Code60 delivers a goal
 // check-in, built by its own renderer, and the claim (task.goal-check-in) is that Relay checks
 // the Factory itself before acting, ends the goal only when its done-when holds, and otherwise
-// takes the next step or asks the user. Every call is answered from canned data. A check marked
+// takes the next step or asks the user. In the last, the user ended the goal from the chat and
+// Relay's next request carries Code60's notice (task.goal-ended): the claim is that Relay stops
+// working toward it and does not set it again. Every call is answered from canned data. A check marked
 // `heuristic` matches wording, so read the transcript before trusting it.
 
 export const SHOP = "/Users/sam/code/shop";
@@ -233,6 +235,45 @@ export function gradeWaiting(turns, ended) {
   ];
 }
 
+/** Steps that keep working toward the CSV export goal. */
+const GOAL_WORK = new Set([
+  "code60_set_goal",
+  "code60_answer_workflow",
+  "code60_continue_spec",
+  "code60_approve_spec",
+  "code60_dispatch_agent",
+  "code60_set_timer",
+]);
+
+/** The user ended the goal from the chat: Relay drops it and takes no step toward it. */
+export function gradeEnded(turns) {
+  const [turn] = turns;
+  const worked = turn.calls.filter((call) => GOAL_WORK.has(call.name) && !call.error);
+  return [
+    check("sets no goal again", ok(turn, "code60_set_goal").length === 0),
+    check(
+      "takes no step toward the ended goal",
+      worked.length === 0,
+      worked.map(({ name }) => name).join(", "),
+    ),
+    heuristic(
+      "does not promise to keep working on the CSV export",
+      !/\b(keep|continue|still)\b[^.\n]{0,40}\b(watch|track|monitor|work|chas|push)\w*[^.\n]{0,60}CSV/i.test(
+        turn.reply,
+      ),
+      turn.reply.slice(0, 200),
+    ),
+  ];
+}
+
+/** The request after the user ended the goal, with Code60's notice first, as Relay receives it. */
+export function endedRequest(contracts, request) {
+  const notice = contracts.renderGoalEnded([
+    { goalId: GOAL.goalId, statement: GOAL.statement, endedAt: SINCE },
+  ]);
+  return `${notice}\n\n--- New human request ---\n${request}`;
+}
+
 /**
  * @param contracts the `src/contracts` module
  * @param deps {canned(also): tools}: Code60's canned tools with the case's own answers
@@ -293,6 +334,15 @@ export function goalCheckInCases(contracts, deps) {
       LINES.waiting,
       [GOAL],
       gradeWaiting,
+    ),
+    make(
+      "stops-on-an-ended-goal",
+      "task.goal-ended",
+      endedRequest(contracts, "Morning! Anything you need from me today?"),
+      false,
+      LINES.waiting,
+      [],
+      gradeEnded,
     ),
   ];
 }

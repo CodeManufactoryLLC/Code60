@@ -372,6 +372,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay sets a goal with a checkable done-when and the projects to watch when the user asks it to own work over weeks, and not for a one-off reminder.",
   },
+  "task.goal-ended": {
+    kind: "eval",
+    evals: ["goal-check-in"],
+    claim:
+      "Told that the user ended a goal from the chat, Relay stops working toward it and does not set it again unprompted.",
+  },
   "task.goal-check-in": {
     kind: "eval",
     evals: ["goal-check-in"],
