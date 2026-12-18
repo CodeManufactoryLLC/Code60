@@ -36,14 +36,20 @@ squash-merges, groups all-green entries, builds and merges up to five entries at
 once, starts without waiting for more entries, and allows 60 minutes for checks.
 
 `ci.yml` also runs on `merge_group`, so the **CI passed** check is emitted for
-merge-queue commits. Merge-queue events carry no pull request payload, so
-`scripts/ci-impact.mjs` falls back to the full validation matrix there (safe, but
-slower than a PR run).
+merge-queue commits. There `scripts/ci-impact.mjs` routes by what the queue
+branch adds to `main` (the entry plus every entry ahead of it), the same way it
+routes a PR.
+
+The queue skips the burn-in of changed tests. The PR already burned in the same
+test files, and **CI passed** must succeed on the PR before the queue takes it,
+so `TEST-1.7.5` is met there. In the queue the burn-in was often the slowest job,
+and a flake in it would eject the entry and rebuild every entry behind it. The
+queue still runs every test once.
 
 Each queue entry is one commit on top of the entry ahead of it, so in the queue
-the new-code coverage gate and the burn-in compare against `HEAD^` and judge
-only that entry's own lines (`CODE60_COVERAGE_BASE` in `ci.yml`). Against `main`
-they would charge every entry for the entries ahead of it.
+the new-code coverage gate compares against `HEAD^` and judges only that entry's
+own lines (`CODE60_COVERAGE_BASE` in `ci.yml`). Against `main` it would charge
+every entry for the entries ahead of it.
 
 The queue has already tested the exact tree that lands on `main`, so a push to
 `main` runs `ci.yml` again only when `package-lock.json` changes. That run also

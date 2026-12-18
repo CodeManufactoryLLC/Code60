@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   checkKnowledgeBase,
@@ -24,7 +26,6 @@ async function createFixture() {
     "# Index\n\n<!-- BEGIN:KB_INDEX -->\n<!-- END:KB_INDEX -->\n",
     "utf8",
   );
-  await writeFile(join(root, "knowledge/index.json"), "{}\n", "utf8");
   await writeFile(join(root, "knowledge/schema.json"), "{}\n", "utf8");
   await mkdir(join(root, "src/example"), { recursive: true });
   await writeFile(join(root, "src/example/mod.ts"), "export const ok = true;\n", "utf8");
@@ -39,6 +40,14 @@ afterEach(async () => {
 });
 
 describe("knowledge base indexing, nesting, and limits", () => {
+  it("keeps the JSON index out of the repository", async () => {
+    const git = promisify(execFile);
+    const tracked = await git("git", ["ls-files", "knowledge/index.json"]);
+    expect(tracked.stdout).toBe("");
+    const ignored = await git("git", ["check-ignore", "knowledge/index.json"]);
+    expect(ignored.stdout.trim()).toBe("knowledge/index.json");
+  });
+
   it("validates the live repository knowledge base and nested indexes cleanly", async () => {
     expect(await checkKnowledgeBase()).toEqual([]);
   });
@@ -103,6 +112,11 @@ describe("knowledge base indexing, nesting, and limits", () => {
     expect((await findKnowledge("src/example/mod.ts", root)).map((d) => d.id)).toEqual([
       "KB-GOV-001",
     ]);
+
+    // The JSON index is a local output: searching and checking work without it.
+    await rm(join(root, "knowledge/index.json"));
+    expect(await checkKnowledgeBase(root)).toEqual([]);
+    expect((await findKnowledge("GOV-1.1.2", root)).map((d) => d.id)).toEqual(["KB-GOV-001"]);
 
     await writeFile(join(root, "knowledge/governance/policies/INDEX.md"), "# stale\n", "utf8");
     const drift = await checkKnowledgeBase(root);

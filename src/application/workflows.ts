@@ -231,6 +231,13 @@ export interface ScheduledWorkflowStartInput {
    */
   concurrent?: number;
   /**
+   * Factory builds only: the Factory workflows of this repository that still take one of its
+   * `concurrent` places, as the Factory counts them: those of specs it builds, reviews or repairs.
+   * A spec past them, such as one at its merge or deploy waiting on a question, takes none, though
+   * its workflow is still live. Absent, every live Factory workflow of the repository counts.
+   */
+  holding?: readonly string[];
+  /**
    * Check commands a person saved (the Factory's check command), which the engine runs itself
    * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
    * engine keeps it in its run record.
@@ -342,22 +349,26 @@ export class DesktopWorkflows {
   /**
    * The live workflows of a repository a start or repair must count, or undefined when they
    * refuse it: a repository runs one workflow at a time, except Factory builds, which run side
-   * by side up to `concurrent` while no other kind of workflow is live there.
+   * by side up to `concurrent` while no other kind of workflow is live there. Of the live Factory
+   * workflows only those in `holding`, when given, take a place: the Factory decides which of its
+   * specs still build. Every live one is returned, since each still takes room on disk.
    */
   private repositoryRoom(
     identity: string,
     factory: boolean,
     concurrent: number | undefined,
     except?: WorkflowRecord,
+    holding?: readonly string[],
   ): WorkflowRecord[] | undefined {
     const live = this.entries.filter(
       (record) => record !== except && record.repositoryIdentity === identity && !ended(record),
     );
+    if (live.some((record) => record.origin?.kind !== "factory")) return undefined;
     const limit = factory
       ? Math.min(Math.max(Math.trunc(concurrent ?? 1), 1), WORKFLOW_REPOSITORY_LIMIT)
       : 1;
-    if (live.length >= limit) return undefined;
-    if (live.some((record) => record.origin?.kind !== "factory")) return undefined;
+    const taken = factory && holding ? live.filter((record) => holding.includes(record.id)) : live;
+    if (taken.length >= limit) return undefined;
     return live;
   }
 
@@ -613,6 +624,8 @@ export class DesktopWorkflows {
         repoIdentity,
         input.origin.kind === "factory",
         input.concurrent,
+        undefined,
+        input.holding,
       );
       if (!live) throw new WorkflowCheckoutBusyError();
       await this.preflight(path, live.length);
@@ -783,12 +796,13 @@ export class DesktopWorkflows {
   /**
    * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
    * repair of what a review found. Refused while another kind of workflow uses the repository, or
-   * `concurrent` Factory builds of it are already live.
+   * `concurrent` other Factory builds of it already take a place (`holding`, as for a start).
    */
   async extendScheduled(
     workflowId: string,
     tasks: WorkflowDraft["tasks"],
     concurrent?: number,
+    holding?: readonly string[],
   ): Promise<WorkflowRecord> {
     return this.queueAction(async () => {
       await this.load();
@@ -801,6 +815,7 @@ export class DesktopWorkflows {
           record.origin?.kind === "factory",
           concurrent,
           record,
+          holding,
         )
       )
         throw new WorkflowCheckoutBusyError();

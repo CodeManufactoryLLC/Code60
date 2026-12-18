@@ -19,8 +19,9 @@ env:
   # Required runs skip quarantined test files; the quarantine job below runs only those.
   CODE60_QUARANTINE: exclude
   # A merge queue entry is a single commit on top of the entry ahead of it, so its own changes are
-  # HEAD^..HEAD. The new-code coverage gate and the burn-in judge only those lines; against main
-  # they would charge each entry for every entry ahead of it. Elsewhere the scripts find the base.
+  # HEAD^..HEAD. The new-code coverage gate judges only those lines; against main it would charge
+  # each entry for every entry ahead of it. Elsewhere the scripts find the base. The burn-in runs
+  # on the pull request, not in the queue (scripts/ci-impact.mjs).
   CODE60_COVERAGE_BASE: ${{ github.event_name == 'merge_group' && 'HEAD^' || '' }}
   # One registry stall in any job's install fails the run, and in the queue it ejects the pull
   # request and rebuilds every entry behind it. npm retries timeouts and resets; give it room.

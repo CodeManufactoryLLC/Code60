@@ -15,9 +15,9 @@ This document is the highest source of authority for agents working in this repo
 
 ### 2.1 Canonical knowledge base
 
-- `CON-2.1.1` Canonical project knowledge MUST reside in the progressive-disclosure knowledge base under `knowledge/`, organized into small semantic files within nested directories navigated by auto-generated `INDEX.md` files and [knowledge/index.json](knowledge/index.json).
+- `CON-2.1.1` Canonical project knowledge MUST reside in the progressive-disclosure knowledge base under `knowledge/`, organized into small semantic files within nested directories navigated by auto-generated `INDEX.md` files and `npm run kb:find`.
 - `CON-2.1.2` Every knowledge base document MUST obey the structural size and nesting limits enforced by `npm run kb:check` (`maxLines: 150`, `maxBytes: 10240`, `maxIndexLines: 100`, `maxDirectDocsPerDir: 12`, `maxDepth: 4`) and MUST split into a nested semantic subfolder rather than growing into a monolith.
-- `CON-2.1.3` Authors MUST keep all nested `INDEX.md` files and [knowledge/index.json](knowledge/index.json) synchronized with document frontmatter by running `npm run kb:index` whenever knowledge documents change.
+- `CON-2.1.3` Authors MUST keep all nested `INDEX.md` files synchronized with document frontmatter by running `npm run kb:index` whenever knowledge documents change. The machine-readable `knowledge/index.json` is a local build output of the same command and MUST NOT be committed.
 - `CON-2.1.4` The generated capability reference MUST reside as bounded semantic files under [knowledge/reference/capabilities/INDEX.md](knowledge/reference/capabilities/INDEX.md) (`KB-REF-001`–`KB-REF-008`), MUST be generated from `src/contracts/knowledge.ts` via `npm run generate:capabilities`, and MUST NOT be edited by hand or consolidated back into a monolithic `capabilities.md` file.
 - `CON-2.1.5` Every capability-affecting change (pages, settings sections, MCP tools, prerequisites, confirmations, or limits) MUST update `src/contracts/knowledge.ts` and regenerate the semantic files and indexes via `npm run generate:capabilities` and `npm run kb:check`, or explicitly state in the PR why no capability update is required.
 

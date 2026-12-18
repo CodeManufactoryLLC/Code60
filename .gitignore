@@ -14,6 +14,8 @@ target/
 /release/
 /release-assets/
 /models/
+# Rebuilt from the knowledge documents by `npm run kb:index`; `npm run kb:find` needs no file.
+/knowledge/index.json
 
 # Test output and logs
 coverage/
