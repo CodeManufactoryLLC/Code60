@@ -1228,6 +1228,37 @@ export class ApplicationHost {
     );
   }
 
+  /**
+   * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
+   * chats, and the saved chats of every other known project. A chat's id is its directory's
+   * name, the conversation id its turns and its workers' turns are recorded under.
+   */
+  specChatIds(): Map<string, string[]> {
+    const ids = new Map<string, Set<string>>();
+    const add = (specId: string, chatId: string) => {
+      const chats = ids.get(specId) ?? new Set<string>();
+      chats.add(chatId);
+      ids.set(specId, chats);
+    };
+    // Known projects startup did not index are read once, in the background, for the next refresh.
+    if (this.database) {
+      const loaded = new Set(this.projectHost.all().map((owner) => owner.state.workspace?.dir));
+      void this.chatIndex.indexSpecChats(
+        this.database.path,
+        this.knownProjects.map((entry) => entry.path).filter((path) => !loaded.has(path)),
+      );
+    }
+    for (const { specId, chatId } of this.chatIndex.specChats()) add(specId, chatId);
+    for (const owner of this.projectHost.all())
+      for (const session of owner.state.conversations.sessions) {
+        const chatId = session.chatDirectory
+          ? basename(session.chatDirectory)
+          : session.saved?.directoryId;
+        if (session.spec?.id && chatId) add(session.spec.id, chatId);
+      }
+    return new Map([...ids].map(([specId, chats]) => [specId, [...chats]]));
+  }
+
   /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
   async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
     const provider = this.agentSetup.record?.primary;

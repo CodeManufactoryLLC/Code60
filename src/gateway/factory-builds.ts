@@ -20,7 +20,13 @@ import { userErrorMessage } from "../platform/index.js";
 import type { UsageStore } from "../usage/index.js";
 
 /** Where the Factory reads what its builds spent: Code60's usage records. */
-export type FactoryUsage = Pick<UsageStore, "workflowTokenTotals" | "workflowTokenTurns">;
+export type FactoryUsage = Pick<UsageStore, "specTokenTotals" | "specTokenTurns">;
+
+/**
+ * Each spec's chats, open or closed, by spec id, over every project: the ids its chat turns and its
+ * chat's workers' turns are recorded under.
+ */
+export type FactorySpecChats = () => ReadonlyMap<string, readonly string[]>;
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
@@ -77,33 +83,43 @@ export function factoryBuilds(
   providers: () => readonly WorkflowProviderOption[] = () => [],
   /** Absent, every spec reads as having spent nothing. */
   usage?: FactoryUsage,
+  /** Absent, a spec's total counts only the workflows that built it. */
+  specChats: FactorySpecChats = () => new Map(),
 ): FactoryBuilds {
   return {
     providers,
     defaultProvider,
     tokens: async () => {
-      const totals = new Map<string, number>();
-      if (!usage) return totals;
-      const built = await workflows.factorySpecWorkflows();
-      const spent = usage.workflowTokenTotals(built.map(({ workflowId }) => workflowId));
-      for (const { workflowId, specId } of built) {
-        const tokens = spent.get(workflowId);
-        if (tokens !== undefined) totals.set(specId, (totals.get(specId) ?? 0) + tokens);
-      }
-      return totals;
+      if (!usage) return new Map<string, number>();
+      const links = new Map<string, { workflowIds: string[]; conversationIds: string[] }>();
+      const link = (specId: string) => {
+        const found = links.get(specId) ?? { workflowIds: [], conversationIds: [] };
+        links.set(specId, found);
+        return found;
+      };
+      for (const { workflowId, specId } of await workflows.factorySpecWorkflows())
+        link(specId).workflowIds.push(workflowId);
+      // A spec with a chat and no build yet has a total too (one query per batch of ids).
+      for (const [specId, chatIds] of specChats()) link(specId).conversationIds.push(...chatIds);
+      const totals = usage.specTokenTotals([...links].map(([key, ids]) => ({ key, ...ids })));
+      // By spec id, so the line's limit drops specs without favoring built ones over chat-only ones.
+      return new Map([...totals].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
     },
+    // The card and its dialog agree because a stored turn names at most one spec: build turns carry
+    // no chat id, and each chat belongs to one spec. A turn naming two specs would count on one card
+    // but in both dialogs.
     tokenTurns: async (specId) => {
       if (!usage) return [];
       const built = await workflows.factorySpecWorkflows();
       return usage
-        .workflowTokenTurns(
+        .specTokenTurns(
           built.filter((entry) => entry.specId === specId).map((entry) => entry.workflowId),
+          specChats().get(specId) ?? [],
         )
-        .map(({ startedAt, tokens, helperKind }) => ({
-          startedAt,
-          tokens,
-          review: helperKind === "factory-review",
-        }));
+        .map(({ startedAt, tokens, helperKind, conversation }) => {
+          const review = helperKind === "factory-review";
+          return { startedAt, tokens, review, ...(conversation && !review ? { chat: true } : {}) };
+        });
     },
     push: async ({ repository, workflowId, branch, target, message, specFile }) => {
       await workflows.commitScheduled(workflowId, message, specFile);

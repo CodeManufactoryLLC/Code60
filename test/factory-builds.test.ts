@@ -16,9 +16,11 @@ import {
   sqliteStore,
 } from "../src/application/plugins/index.js";
 import type { FactoryReview, Spec, SpecToolResult, WorkflowRecord } from "../src/bridge/index.js";
+import { factoryStageTokens, type UsageTurnObservation } from "../src/contracts/index.js";
 import { type CoreDeps, defaultDeps } from "../src/core/index.js";
 import { factoryBuilds, startFactoryLoop } from "../src/gateway/factory-builds.js";
 import { createGit } from "../src/git/index.js";
+import { UsageStore } from "../src/usage/index.js";
 import { FakeAgents, type FakeSession } from "./fakes.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -128,6 +130,7 @@ async function setup(defaultProvider: string | null = "claude") {
     holding: [],
   });
   return {
+    root,
     workflows,
     builds,
     input,
@@ -812,32 +815,97 @@ describe("Factory builds as workflows", () => {
     expect(factoryBuilds(workflows, () => null, delivery).defaultProvider?.()).toBeNull();
   });
 
-  it("counts each spec's tokens from the usage of the workflows that built it", async () => {
-    const { workflows, delivery, input } = await setup();
-    const usage = {
-      workflowTokenTotals: vi.fn((ids: readonly string[]) => new Map(ids.map((id) => [id, 10]))),
-      workflowTokenTurns: vi.fn((ids: readonly string[]) =>
-        ids.map(() => ({
-          startedAt: "2026-12-15T00:00:00.000Z",
-          tokens: 10,
-          helperKind: "factory-review" as const,
-        })),
-      ),
-    };
+  it("counts each spec's tokens over the workflows that built it, its chats and their workers", async () => {
+    const { root, workflows, delivery, input } = await setup();
+    // A fixed clock, so retention never ages these turns out.
+    const usage = new UsageStore(join(root, "usage"), {
+      now: () => Date.parse("2026-12-18T00:00:00.000Z"),
+    });
+    cleanups.push(async () => usage.close());
+    const first = input();
+    // A second build of the same spec adds to its total.
+    const second = { ...input(), specId: first.specId };
+    const chatOnly = randomUUID();
+    const closed = randomUUID();
+    const idle = randomUUID();
+    const chats = new Map([
+      [first.specId, ["chat-built"]],
+      [chatOnly, ["chat-only"]],
+      // Its chat was closed when the spec merged: still the same saved chat id.
+      [closed, ["chat-closed", "chat-reopened"]],
+      // A spec with a chat that has spent nothing.
+      [idle, ["chat-idle"]],
+    ]);
     const builds = factoryBuilds(
       workflows,
       () => "claude",
       delivery,
       () => [],
       usage,
+      () => chats,
     );
-    const first = input();
+    const turn = (
+      at: string,
+      totalTokens: number,
+      attribution: UsageTurnObservation["attribution"],
+    ) =>
+      usage.record({
+        at,
+        provider: "claude",
+        model: "claude-sonnet-4",
+        sessionId: randomUUID(),
+        turn: 1,
+        stopReason: "end_turn",
+        durationMs: 0,
+        attribution,
+        reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
+        reportedScope: "turn",
+        context: {
+          usedBefore: 0,
+          usedAfter: 0,
+          peakUsed: 0,
+          windowSize: 200_000,
+          snapshots: [],
+          updatesCount: 0,
+          compacted: false,
+        },
+        observed: {
+          promptChars: 0,
+          promptBytes: 0,
+          promptCodeRatio: 0,
+          messageChars: 0,
+          messageBytes: 0,
+          messageCodeRatio: 0,
+          thoughtChars: 0,
+          thoughtBytes: 0,
+          toolCallCount: 0,
+          toolWaves: 0,
+          toolPayloadChars: 0,
+          toolPayloadBytes: 0,
+          rawAcpBytes: 0,
+        },
+      });
+    // Spent while writing the spec: by its chat, and by a worker its chat dispatched.
+    turn("2026-12-15T00:00:00.000Z", 100, {
+      surface: "project-chat",
+      conversationId: "chat-built",
+    });
+    turn("2026-12-15T00:01:00.000Z", 20, {
+      surface: "worker",
+      runId: "run-w",
+      conversationId: "chat-built",
+    });
+    turn("2026-12-15T00:00:00.000Z", 7, { surface: "project-chat", conversationId: "chat-only" });
+    turn("2026-12-15T00:00:00.000Z", 3, { surface: "project-chat", conversationId: "chat-closed" });
+    turn("2026-12-15T00:00:00.000Z", 4, {
+      surface: "project-chat",
+      conversationId: "chat-reopened",
+    });
+    turn("2026-12-15T00:00:00.000Z", 9, { surface: "project-chat", conversationId: "unrelated" });
     expect(await builds.start(first)).toBe("started");
     await vi.waitFor(async () => expect(await builds.state(first.workflowId)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
     });
-    // A second build of the same spec adds to its total.
-    const second = { ...input(), specId: first.specId };
     expect(await builds.start(second)).toBe("started");
     await vi.waitFor(async () => expect(await builds.state(second.workflowId)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
@@ -846,13 +914,50 @@ describe("Factory builds as workflows", () => {
       { workflowId: first.workflowId, specId: first.specId },
       { workflowId: second.workflowId, specId: first.specId },
     ]);
-    expect([...(await builds.tokens())]).toEqual([[first.specId, 20]]);
-    expect(await builds.tokenTurns(first.specId)).toEqual([
-      { startedAt: "2026-12-15T00:00:00.000Z", tokens: 10, review: true },
-      { startedAt: "2026-12-15T00:00:00.000Z", tokens: 10, review: true },
+    // The builds' own turns, and a review of the second build that also names the spec's chat.
+    turn("2026-12-16T00:00:00.000Z", 1_000, { surface: "workflow", workflowId: first.workflowId });
+    turn("2026-12-17T00:00:00.000Z", 40, {
+      surface: "helper",
+      helperKind: "factory-review",
+      workflowId: second.workflowId,
+      conversationId: "chat-built",
+    });
+    const totals = await builds.tokens();
+    expect(Object.fromEntries(totals)).toEqual({
+      [first.specId]: 1_160,
+      [chatOnly]: 7,
+      [closed]: 7,
+    });
+    // Ordered by spec id, so the line's limit favors neither built nor chat-only specs.
+    expect([...totals.keys()]).toEqual([first.specId, chatOnly, closed].sort());
+    expect(totals.has(idle)).toBe(false);
+    const turns = await builds.tokenTurns(first.specId);
+    expect(turns).toEqual([
+      { startedAt: "2026-12-15T00:00:00.000Z", tokens: 100, review: false, chat: true },
+      { startedAt: "2026-12-15T00:01:00.000Z", tokens: 20, review: false, chat: true },
+      { startedAt: "2026-12-16T00:00:00.000Z", tokens: 1_000, review: false },
+      { startedAt: "2026-12-17T00:00:00.000Z", tokens: 40, review: true },
     ]);
-    expect(usage.workflowTokenTurns).toHaveBeenCalledWith([first.workflowId, second.workflowId]);
+    // The dialog reads the same stored turns as the card, so their totals agree.
+    for (const specId of [first.specId, chatOnly, closed])
+      expect(factoryStageTokens(await builds.tokenTurns(specId), []).totalTokens).toBe(
+        totals.get(specId),
+      );
+    // With no recorded move, a chat-only spec's turns are in Spec.
+    expect(factoryStageTokens(await builds.tokenTurns(chatOnly), []).stages).toEqual([
+      { status: "spec", totalTokens: 7 },
+    ]);
+    expect(await builds.tokenTurns(idle)).toEqual([]);
     expect(await builds.tokenTurns(randomUUID())).toEqual([]);
+    // Without spec chats a spec counts only its builds.
+    const unchatted = factoryBuilds(
+      workflows,
+      () => "claude",
+      delivery,
+      () => [],
+      usage,
+    );
+    expect(Object.fromEntries(await unchatted.tokens())).toEqual({ [first.specId]: 1_040 });
     // Without usage records every spec reads as having spent nothing.
     const without = factoryBuilds(workflows, () => "claude", delivery);
     expect((await without.tokens()).size).toBe(0);

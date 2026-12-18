@@ -808,6 +808,26 @@ describe("retained project runtimes", {
     ).rejects.toThrow("no longer open");
   });
 
+  it("names each spec's chats, open, closed or in an unloaded project, by their chat directories", async () => {
+    await prepareRelay();
+    const a = await project("spec-chat-ids-a");
+    const spec = randomUUID();
+    await chatAction({ type: "new", projectId: a.id, spec: { id: spec } });
+    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+    const chat = shownChat();
+    const chatId = basename(chat.directory ?? "");
+    expect(chatId).not.toBe("");
+    expect(controller.specChatIds().get(spec)).toEqual([chatId]);
+    // A closed spec chat still counts for its spec.
+    await chatAction({ type: "archive", id: chat.run?.id as string });
+    expect(controller.specChatIds().get(spec)).toEqual([chatId]);
+    // So does one whose project is no longer loaded, read from its saved chats.
+    await project("spec-chat-ids-b");
+    await controller.unloadProject(a.id);
+    await vi.waitFor(() => expect(controller.specChatIds().get(spec)).toEqual([chatId]));
+    expect(controller.specChatIds().has(randomUUID())).toBe(false);
+  });
+
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {
     await prepareRelay();
     const a = await project("restart-a");
