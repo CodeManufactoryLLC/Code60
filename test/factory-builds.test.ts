@@ -719,7 +719,7 @@ describe("Factory builds as workflows", () => {
       ],
       findings: "- inbox.ts: Counts read alerts.",
     } as const;
-    const choose = async (answer: string) => {
+    const choose = async (answer: string, choice?: string) => {
       expect(await builds.stopped(build.workflowId, "merge", "At the limit.", offer)).toBe("asked");
       const question = (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision;
       expect(question?.text).toContain("- inbox.ts: Counts read alerts.");
@@ -729,11 +729,15 @@ describe("Factory builds as workflows", () => {
         id: build.workflowId,
         questionId: question?.id ?? "",
         answer,
+        ...(choice === undefined ? {} : { choice }),
       });
       expect(await builds.state(build.workflowId)).toBe("completed");
       return builds.answer?.(build.workflowId);
     };
-    expect(await choose("Leave the pull request for me")).toEqual({ choice: "leave" });
+    // A choice sent with its own label as the text has no note.
+    expect(await choose("Leave the pull request for me", "leave")).toEqual({ choice: "leave" });
+    // Text alone takes the first choice, even when it names another one (REQ-1.6).
+    expect(await choose("ready")).toEqual({ choice: "repair", note: "ready" });
     // A text-only answer takes the first choice, with the text as its note.
     expect(await choose("Keep the old counter.")).toEqual({
       choice: "repair",

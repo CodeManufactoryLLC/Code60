@@ -3612,10 +3612,16 @@ describe("WorkflowEngine", () => {
         note: "Keep the change small.",
       });
 
-      // A text answer that names a choice takes it.
+      // A text answer that names another choice still takes the first, with the text as its note.
       await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
       engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "merge");
-      expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "merge" });
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "repair", note: "merge" });
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Merge as it is");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({
+        choice: "repair",
+        note: "Merge as it is",
+      });
 
       // A choice with a note.
       await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
@@ -3656,7 +3662,8 @@ describe("WorkflowEngine", () => {
       ).toEqual([
         { choice: "merge", note: undefined },
         { choice: "repair", note: "Keep the change small." },
-        { choice: "merge", note: undefined },
+        { choice: "repair", note: "merge" },
+        { choice: "repair", note: "Merge as it is" },
         { choice: "merge", note: "The test can wait." },
         { choice: "repair", note: undefined },
         { choice: undefined, note: "Try again." },
