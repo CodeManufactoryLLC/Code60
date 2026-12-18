@@ -50,6 +50,12 @@ import {
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
+import {
+  DOCKED_NAVIGATION_QUERY,
+  toggleDockedNavigation,
+  useMediaQuery,
+  useNavigationHidden,
+} from "./navigation-dock.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
 import {
@@ -166,6 +172,14 @@ export function App({
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
+  // A desktop-sized window keeps the navigation docked beside the page, unless the person hid it.
+  const navigationDocked = useMediaQuery(DOCKED_NAVIGATION_QUERY);
+  const [navigationHidden, setNavigationHidden] = useNavigationHidden();
+  // The overlay belongs to a narrow window: it does not open again when the window narrows later.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it closes when the window crosses over.
+  useEffect(() => {
+    setNavigationOpen(false);
+  }, [navigationDocked]);
   const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
   const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
     loaded: false,
@@ -436,7 +450,9 @@ export function App({
     }
   };
   const toggleNavigationPanel = () =>
-    toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
+    navigationDocked
+      ? toggleDockedNavigation(navigationHidden, setNavigationHidden, document)
+      : toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
   const commands: Command[] = withShortcutLabels(
     [
       ...baseCommands,
@@ -657,6 +673,7 @@ export function App({
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
         data-ask-open={(!splash && askState.open) || undefined}
+        data-navigation-docked={(!splash && navigationDocked && !navigationHidden) || undefined}
       >
         {!splash && (
           <PageTabBar
@@ -677,6 +694,15 @@ export function App({
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
             navigationOpen={navigationOpen}
             onNavigationOpenChange={setNavigationOpen}
+            docked={
+              navigationDocked
+                ? {
+                    hidden: navigationHidden,
+                    onToggle: () =>
+                      toggleDockedNavigation(navigationHidden, setNavigationHidden, document),
+                  }
+                : undefined
+            }
             workspace={(close) => (
               <>
                 {footer(close)}

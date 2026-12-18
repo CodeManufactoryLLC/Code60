@@ -104,6 +104,10 @@ describe("shownSpecTabs", () => {
     const shown = shownSpecTabs({ context: true });
     expect(nextSpecTab(shown, "intent", "ArrowDown")).toBe("requirements");
     expect(nextSpecTab(shown, "requirements", "ArrowUp")).toBe("intent");
+    // Where the page is narrow the tabs wrap in rows, so Left and Right move too.
+    expect(nextSpecTab(shown, "intent", "ArrowRight")).toBe("requirements");
+    expect(nextSpecTab(shown, "requirements", "ArrowLeft")).toBe("intent");
+    expect(nextSpecTab(shown, "intent", "ArrowLeft")).toBeUndefined();
     expect(nextSpecTab(shown, "done", "ArrowDown")).toBe("activity");
     expect(nextSpecTab(shown, "design", "Home")).toBe("intent");
     expect(nextSpecTab(shown, "design", "End")).toBe("context");

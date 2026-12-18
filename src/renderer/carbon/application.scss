@@ -1606,12 +1606,17 @@
   // The polling status takes its own row so the workspace and database actions never overlap it.
   .product-workspace-actions .footer-sidebar > .footer-polling {flex:1 1 100%;}
   .product-workspace-actions .footer-sidebar > .cds--btn {flex:0 0 auto;}
-  // The product navigation is a hamburger overlay at every width: the header menu button opens it
-  // over a dimmed page and the page always keeps the full width. Carbon only shows the button and the
+  // In a narrow window the product navigation is a hamburger overlay: the header menu button opens
+  // it over a dimmed page and the page keeps the full width. Carbon only shows the button and the
   // scrim below its lg breakpoint, and does not make a closed navigation inert there, so hide it.
+  // In a desktop-sized window it is docked instead (`navigation-dock.ts`): the page starts after
+  // it, and the header's Hide sidebar button hides it.
   .app[data-product-screen] {
     .product-navigation:not(.cds--side-nav--expanded) {
       display: none;
+    }
+    .app-workspace[data-navigation-docked] {
+      padding-inline-start: 16rem;
     }
     .product-header .cds--header__menu-trigger {
       display: flex;

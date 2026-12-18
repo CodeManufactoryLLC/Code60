@@ -8,6 +8,7 @@ import {
   specChatStatus,
   specPage,
   specPageLabel,
+  startSpecChat,
 } from "./spec-chat.js";
 
 const SPEC = "00000000-0000-4000-8000-000000000002";
@@ -32,14 +33,21 @@ const knownProjects = [
 
 const context = (relay: OrchestrationChat | undefined, ...others: OrchestrationChat[]) => {
   const ask = { setOpen: vi.fn(), choose: vi.fn() };
-  const api = { orchestrationChatAction: vi.fn(async () => ({})) };
+  const api = {
+    orchestrationChatAction: vi.fn(async () => ({})),
+    openProject: vi.fn(async () => "instance-2"),
+  };
   return {
     ask,
     api,
     context: {
       api,
       state: {
-        snapshot: { chats: [...(relay ? [relay] : []), ...others], knownProjects },
+        snapshot: {
+          chats: [...(relay ? [relay] : []), ...others],
+          knownProjects,
+          databaseEpoch: 7,
+        },
         chatEventsByRun: {},
       },
       ask,
@@ -91,9 +99,38 @@ describe("the Specs page's one assistant", () => {
     await specChat(running.context, true).start("/repo", undefined);
     expect(running.api.orchestrationChatAction).not.toHaveBeenCalled();
     expect(running.ask.setOpen).toHaveBeenCalledTimes(2);
-    await expect(
-      specChat(context(relayChat()).context, true).start("/elsewhere", SPEC),
-    ).rejects.toThrow("Open the spec's project first.");
+  });
+
+  it("opens a spec's project that is not loaded, then starts its chat there", async () => {
+    const closed = context(relayChat());
+    await specChat(closed.context, true).start("/elsewhere", SPEC);
+    expect(closed.api.openProject).toHaveBeenCalledWith("/elsewhere", 7);
+    expect(closed.api.orchestrationChatAction).toHaveBeenCalledWith({
+      type: "new",
+      projectId: "instance-2",
+      spec: { id: SPEC },
+    });
+    expect(closed.ask.setOpen).toHaveBeenCalledWith(true);
+  });
+
+  it("starts a spec's chat in its loaded project without opening it again", async () => {
+    const api = {
+      openProject: vi.fn(async () => "unused"),
+      orchestrationChatAction: vi.fn(async () => ({})),
+    };
+    await startSpecChat(api as never, { knownProjects } as never, "/repo", SPEC);
+    expect(api.openProject).not.toHaveBeenCalled();
+    expect(api.orchestrationChatAction).toHaveBeenCalledWith({
+      type: "new",
+      projectId: "instance-1",
+      spec: { id: SPEC },
+    });
+    // A project that cannot be opened says so, and no chat starts.
+    api.openProject.mockRejectedValueOnce(
+      new Error("This project is not in the database's history"),
+    );
+    await expect(startSpecChat(api as never, {}, "/gone", SPEC)).rejects.toThrow("history");
+    expect(api.orchestrationChatAction).toHaveBeenCalledTimes(1);
   });
 
   it("sends a step request to the spec's chat, and shows the reply", async () => {
