@@ -25,7 +25,7 @@ Keep every `knowledge/architecture/**` Markdown file within `KB_LIMITS` (`<= 150
 ## 3. Validating and viewing
 
 ```sh
-npm run kb:index      # Refresh nested knowledge/**/INDEX.md and knowledge/index.json
+npm run kb:index      # Refresh nested knowledge/**/INDEX.md
 npm run kb:check      # Validate KB schema, size/nesting limits, and index sync
 npm run c4:check      # Zero-Docker static check (DSL includes, braces, view keys, src/ parity)
 npm run c4:validate   # Upstream Structurizr DSL parser validation (requires Docker)

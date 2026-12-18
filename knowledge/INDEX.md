@@ -1,6 +1,6 @@
 # Knowledge Base Index
 
-Start here to locate canonical Code60 documentation without reading full specifications up front. See [README.md](README.md) for KB conventions and [index.json](index.json) for machine-readable lookup by ID, domain, status, or `code_refs`.
+Start here to locate canonical Code60 documentation without reading full specifications up front. See [README.md](README.md) for KB conventions and `npm run kb:find <text>` for lookup by ID, domain, status, or `code_refs` (`npm run kb:index` also writes the same data to an uncommitted `index.json`).
 
 ## Authority & Entry Points
 
