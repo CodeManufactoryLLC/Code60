@@ -116,7 +116,21 @@ const questionSchema = z.object({
   id: z.string(),
   text: z.string(),
   options: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** What the caller can do next, offered to whoever answers; never a permission (REQ-1.7). */
+  choices: z
+    .array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional() }))
+    .optional(),
+  /** What the stopped step found, shown under the question. */
+  findings: z.string().optional(),
 });
+/** An answer the engine recorded: its text, and for a question with choices the choice and note. */
+const answerSchema = z.object({
+  id: z.string(),
+  answer: z.string(),
+  choice: z.string().optional(),
+  note: z.string().optional(),
+});
+type RecordedAnswer = z.output<typeof answerSchema>;
 /** The fields one task's worker and verifier loop works with. */
 const cursorShape = {
   phase: z.enum(["worker", "verifier"]),
@@ -159,7 +173,9 @@ const sharedShape = {
     "cancelled",
   ]),
   accepted: z.array(z.unknown()),
-  lastAnswer: z.object({ id: z.string(), answer: z.string() }).optional(),
+  lastAnswer: answerSchema.optional(),
+  /** The answer to the last delivery question, kept until a delivery step asks again. */
+  deliveryAnswer: answerSchema.optional(),
   failure: z.string().optional(),
   attempts: z.array(z.string()),
   pauseAt: z.enum(["turnEnd", "now"]).optional(),
@@ -316,7 +332,8 @@ export interface StoredRun {
   readonly slots: readonly TaskSlot[];
   readonly status: Status;
   readonly accepted: readonly Accepted[];
-  readonly lastAnswer?: { id: string; answer: string };
+  readonly lastAnswer?: RecordedAnswer;
+  readonly deliveryAnswer?: RecordedAnswer;
   readonly failure?: string;
   readonly attempts: readonly string[];
   /** A pause was requested and has not completed. */
