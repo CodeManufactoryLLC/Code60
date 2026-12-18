@@ -685,3 +685,105 @@ describe("agent stderr level", () => {
     expect(event?.text.endsWith("…")).toBe(true);
   });
 });
+
+/**
+ * Regression for REQ-2.1 and REQ-2.2. Root cause of the "Error" notice on restored Claude Code
+ * chats: the restore itself succeeds and keeps history. Claude Code writes its own timing log
+ * (`[session/create] ... phase=...`, `phase=resume-transcript`, `[session/query] ... resume=`,
+ * `[idle-compaction] skip: ...`) to stderr on every start and resume. A chat never pauses; Code60
+ * writes that stderr tail as a run event when the chat's session ends (`Run.end`, at quit,
+ * project switch, Stop or rewind), and every stderr event used to render as an error. This test
+ * pins the restore: same saved session id, idle then running, never failed, and the tail written
+ * when the restored session ends is `diagnostic`.
+ */
+describe("restored Claude Code chat", () => {
+  const RESUME_STDERR = [
+    "[session/create] sessionId=saved-claude-session phase=spawn elapsed_ms=3",
+    "[session/create] sessionId=saved-claude-session phase=resume-transcript elapsed_ms=140",
+    "[session/query] sessionId=saved-claude-session resume=saved-claude-session",
+    "[idle-compaction] skip: context below threshold",
+    "",
+  ].join("\n");
+
+  class ResumingClaudeAgents extends FakeAgents {
+    override async restore(
+      spec: AgentSpec,
+      sessionId: string,
+      signal?: AbortSignal,
+    ): Promise<AgentSession> {
+      const session = await super.restore(spec, sessionId, signal);
+      (session as FakeSession).stderrTail = () => RESUME_STDERR;
+      return session;
+    }
+  }
+
+  it("resumes with the same session id and ends with diagnostic stderr", async () => {
+    // A chat that ended in an earlier Code60 process (quit closes it as finished).
+    const saved: RunRecord = {
+      id: "r1",
+      agent: "claude",
+      status: "finished",
+      firstPrompt: "Do it",
+      turns: 1,
+      base: "c0ffee",
+      branch: "code60/r1",
+      worktree: "/worktrees/r1",
+      ownerPid: 999,
+      agentPid: 1000,
+      acpSessionId: "saved-claude-session",
+      startedAt: "2026-11-02T11:00:00.000Z",
+      endedAt: "2026-11-02T11:30:00.000Z",
+    };
+    const store = new MemoryStore();
+    await store.save(saved);
+    const agents = new ResumingClaudeAgents();
+    const orchestrator = await createOrchestrator(
+      {
+        agents,
+        git: new FakeGit(),
+        store,
+        clock: new FakeClock(),
+        processes: new FakeProcesses(),
+        ownerPid: 500,
+      },
+      {
+        mode: "interactive",
+        prompt: "Do it",
+        agents: [{ name: "claude", config: { command: ["claude", "acp"] } }],
+        base: "c0ffee",
+        repoDir: "/repo",
+        worktreeRoot: "/worktrees",
+        turnTimeoutMs: 30_000,
+        maxParallel: 1,
+        policy: { default: "allow" },
+        recovery: saved,
+      },
+    );
+    orchestrator.start();
+
+    expect(await orchestrator.restore("r1")).toEqual({ type: "restored" });
+    expect(agents.restores.map((restore) => restore.sessionId)).toEqual(["saved-claude-session"]);
+    expect(agents.sessions).toHaveLength(1);
+    expect((await store.read("r1")).acpSessionId).toBe("saved-claude-session");
+
+    await orchestrator.reply("r1", "Carry on");
+    await expect.poll(() => orchestrator.runs()[0]?.status).toBe("idle");
+    // The provider reloads the earlier conversation itself; Code60 sends only the new message.
+    expect(agents.sessions[0]?.prompts).toEqual(["Carry on"]);
+
+    await orchestrator.shutdown();
+    const record = await store.read("r1");
+    expect(record.status).toBe("finished");
+    expect(record.acpSessionId).toBe("saved-claude-session");
+
+    const statuses = store.events.flatMap((event) =>
+      event.type === "status" ? [event.status] : [],
+    );
+    expect(statuses.slice(0, 2)).toEqual(["idle", "running"]);
+    expect(statuses).not.toContain("failed");
+    const stderr = store.events.filter(
+      (event): event is Extract<RunEvent, { type: "stderr" }> => event.type === "stderr",
+    );
+    expect(stderr).toEqual([expect.objectContaining({ text: RESUME_STDERR, level: "diagnostic" })]);
+  });
+});
