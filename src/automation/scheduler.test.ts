@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  Automation,
-  AutomationDraft,
-  AutomationState,
-  Execution,
+import {
+  AUTOMATION_PROTOCOL_VERSION,
+  type Automation,
+  type AutomationDraft,
+  type AutomationState,
+  type Execution,
 } from "../contracts/index.js";
 import {
   type ActionExecutionContext,
@@ -202,6 +203,8 @@ describe("durable automation scheduler", () => {
     expect(changed).toHaveBeenCalledWith(persisted.revision);
     expect(s.store.state).toEqual(persisted);
     expect(s.scheduler.status()).toMatchObject({
+      // The health check shows this as the protocol it speaks.
+      version: AUTOMATION_PROTOCOL_VERSION,
       activeExecutionId: null,
       block: { reason: "persistence_failed" },
     });

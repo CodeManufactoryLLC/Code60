@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AUTOMATION_LIMIT,
+  AUTOMATION_PROTOCOL_VERSION,
   type Automation,
   type AutomationDraft,
   type AutomationRequest,
@@ -206,7 +207,7 @@ export class Scheduler {
   status(): ServiceStatus {
     const activeExecutionIds = [...this.active.keys()];
     return {
-      version: 1,
+      version: AUTOMATION_PROTOCOL_VERSION,
       appVersion: CODE60_VERSION,
       pid: process.pid,
       startedAt: this.startedAt,
