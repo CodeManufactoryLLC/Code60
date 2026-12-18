@@ -29,6 +29,26 @@ export interface Block {
   calls?: ScriptCall[];
   /** How an agent's notice or compaction reads; untrusted agent text is only shown as text. */
   tone?: "info" | "warning" | "error";
+  /** For agent stderr: shown as an Error or as collapsed Diagnostics. */
+  level?: StderrLevel;
+}
+
+type StderrLevel = NonNullable<Extract<RunEvent, { type: "stderr" }>["level"]>;
+
+/**
+ * The level of an agent's stderr output. Events written before the level was recorded take it
+ * from the run's next status: a failed or timed-out run makes it an error, any other status a
+ * diagnostic, and no status yet keeps it an error so a real failure is never hidden.
+ */
+function stderrLevel(events: readonly RunEvent[], index: number): StderrLevel {
+  const event = events[index];
+  if (event?.type === "stderr" && event.level) return event.level;
+  for (let next = index + 1; next < events.length; next++) {
+    const later = events[next];
+    if (later?.type !== "status") continue;
+    return later.status === "failed" || later.status === "timed_out" ? "error" : "diagnostic";
+  }
+  return "error";
 }
 
 type CompactionEvent = Extract<RunEvent, { type: "compaction" }>;
@@ -96,8 +116,13 @@ export function transcript(events: readonly RunEvent[]): Block[] {
         });
         continue;
       case "stderr":
-        text = event.text;
-        break;
+        blocks.push({
+          key: String(index),
+          type: event.type,
+          text: event.text,
+          level: stderrLevel(events, index),
+        });
+        continue;
       case "toolCall": {
         const existing = tools.get(event.toolCallId);
         text = `${event.title}\n${event.kind} / ${event.status}`;
@@ -209,7 +234,6 @@ export function transcript(events: readonly RunEvent[]): Block[] {
         });
         continue;
     }
-    blocks.push({ key: String(index), type: event.type, text });
   }
   return blocks;
 }
