@@ -48,6 +48,24 @@
     background-attachment: local;
   }
 
+  // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
+  // cards have no background, so it shows through them; each spec keeps its solid card, so it
+  // stays readable on any image.
+  .factory-page[data-wallpaper] {
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: scroll;
+
+    // Each stage's title row (number, name, count and buttons) sits on a solid rounded bar of
+    // the card layer, like the spec cards below it, so it reads on any image in either theme.
+    .factory-line-card .cds--cc--card-node__title {
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 0.5rem;
+      background-color: var(--cds-layer-01);
+    }
+  }
+
   // The list of every spec when none is chosen: a title opens its spec.
   .specs-list {
     padding-block-start: space.$spacing-05;
@@ -78,19 +96,16 @@
   }
 
   // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
-  // the spec, then building it. The cards meet with nothing between them but one shared 1px
-  // border: the board draws the top and left edges, each card its own right and bottom.
-  // No stage card is narrower than $line-card-min.
+  // the spec, then building it. The cards have no borders or background; the page (or its
+  // wallpaper) shows through them. No stage card is narrower than $line-card-min.
   $line-card-min: 11rem;
 
   .factory-line-flow {
     position: relative;
     display: grid;
     grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
-    gap: 0;
+    gap: space.$spacing-02;
     align-items: stretch;
-    border-block-start: 1px solid var(--cds-border-strong-01);
-    border-inline-start: 1px solid var(--cds-border-strong-01);
     // A board of ten stages takes the page's width.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
@@ -345,11 +360,9 @@
   .factory-line-card {
     min-inline-size: $line-card-min;
     padding: space.$spacing-05;
-    // Only the right and bottom edges: the board and the neighbouring cards draw the rest, so
-    // adjoining cards share a single line.
+    // Stage cards have no border and no background: the page, or its wallpaper, shows through.
     border: 0;
-    border-inline-end: 1px solid var(--cds-border-strong-01);
-    border-block-end: 1px solid var(--cds-border-strong-01);
+    background-color: transparent;
 
     // The stage's icon sits on the line of its name.
     .cds--cc--card-node__title {
