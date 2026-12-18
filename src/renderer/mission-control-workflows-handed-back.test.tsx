@@ -1,6 +1,9 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkflowRecord } from "../bridge/index.js";
+import type { PanelInstance } from "./mission-control-layout.js";
+import { type PanelRenderContext, renderMissionControlPanel } from "./mission-control-page.js";
 import {
   MissionControlWorkflows,
   readFactoryItems,
@@ -27,6 +30,21 @@ const record = (id: string, snapshot: object, extra: object = { origin: factory 
   }) as unknown as WorkflowRecord;
 
 const answered = record("w-1", { handedBack });
+
+// Finds the element in a rendered tree whose children read the given text.
+const findByText = (node: ReactNode, text: string): ReactElement | undefined => {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findByText(child, text);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
+  const { children } = node.props as { children?: ReactNode };
+  if (children === text) return node;
+  return findByText(children, text);
+};
 
 describe("Mission Control workflow list (REQ-3.1)", () => {
   it("shows an answered Factory build as handed back while its Factory item is still asked", () => {
@@ -87,5 +105,61 @@ describe("Mission Control workflow list (REQ-3.1)", () => {
       <WorkflowRow record={pending} factoryItem={{ asked: true }} />,
     );
     expect(html).not.toContain("Handed back");
+  });
+
+  it("offers a link to the spec's row on the Factory line (REQ-3.2)", () => {
+    const open = vi.fn();
+    const html = renderToStaticMarkup(
+      <WorkflowRow record={answered} factoryItem={{ asked: true }} onOpenFactorySpec={open} />,
+    );
+    expect(html).toContain("Open in the Factory");
+
+    const tree = WorkflowRow({
+      record: answered,
+      factoryItem: { asked: true },
+      onOpenFactorySpec: open,
+    });
+    const link = findByText(tree, "Open in the Factory");
+    expect(link).toBeDefined();
+    (link as ReactElement<{ onClick: (event: unknown) => void }>).props.onClick(undefined);
+    expect(open).toHaveBeenCalledWith(specId);
+
+    // Mission Control's Workflows panel hands the link to the list.
+    const panel = renderMissionControlPanel(
+      { id: "p-1", kind: "workflows" } as PanelInstance,
+      {
+        state: {
+          workflows: [answered],
+          workflowsLoading: false,
+          workflowsError: "",
+          snapshots: {},
+        },
+        pageWindow: "15m",
+        onOpenFactorySpec: open,
+      } as unknown as PanelRenderContext,
+    );
+    expect(isValidElement(panel) && panel.type).toBe(MissionControlWorkflows);
+    expect((panel as ReactElement<{ onOpenFactorySpec?: unknown }>).props.onOpenFactorySpec).toBe(
+      open,
+    );
+  });
+
+  it("offers no link without a way to open the Factory", () => {
+    const html = renderToStaticMarkup(
+      <WorkflowRow record={answered} factoryItem={{ asked: true }} />,
+    );
+    expect(html).toContain("Handed back to the Factory");
+    expect(html).not.toContain("Open in the Factory");
+  });
+
+  it("offers no link when the status falls back to Completed", () => {
+    const open = vi.fn();
+    for (const item of [undefined, { asked: false }]) {
+      const html = renderToStaticMarkup(
+        <WorkflowRow record={answered} factoryItem={item} onOpenFactorySpec={open} />,
+      );
+      expect(html).not.toContain("Open in the Factory");
+    }
+    expect(open).not.toHaveBeenCalled();
   });
 });

@@ -140,6 +140,7 @@ export function MissionControlPage({
   active,
   chatContext,
   factoryItem,
+  onOpenFactorySpec,
 }: {
   api: Pick<ApplicationClient, "missionControlSnapshot"> &
     Partial<
@@ -159,6 +160,8 @@ export function MissionControlPage({
   chatContext?: MissionControlChatContext;
   /** Reads a Factory build's item, so the Workflows list shows an answered stop question. */
   factoryItem?: ReadWorkflowFactoryItem | undefined;
+  /** Opens a handed-back build's spec on the Factory line (REQ-3.2). */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const visible = useDocumentVisible();
   const [pageWindow, setPageWindow] = useState<MissionControlWindow>("15m");
@@ -307,6 +310,7 @@ export function MissionControlPage({
       onConfigChange: configure(panel.id),
       onRunHeartbeat: () => void data.runHeartbeat(),
       factoryItem,
+      onOpenFactorySpec,
     });
 
   const errors = telemetryErrors(state);
@@ -489,6 +493,7 @@ export interface PanelRenderContext {
   onConfigChange: (patch: PanelConfig) => void;
   onRunHeartbeat: () => void;
   factoryItem?: ReadWorkflowFactoryItem | undefined;
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }
 
 export function renderMissionControlPanel(
@@ -516,6 +521,7 @@ export function renderMissionControlPanel(
           loading={state.workflowsLoading}
           error={state.workflowsError}
           factoryItem={context.factoryItem}
+          onOpenFactorySpec={context.onOpenFactorySpec}
         />
       );
     case "events":
