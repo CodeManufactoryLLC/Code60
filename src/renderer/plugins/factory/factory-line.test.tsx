@@ -9,6 +9,9 @@ import {
 import { factoryLine, type LineGroup } from "./factory-line.js";
 import { FactoryLineStage } from "./factory-line-view.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 const settings = FACTORY_DEFAULT_SETTINGS;
 const on: Factory = { enabled: true, revision: 1, settings, items: [] };
 const off: Factory = { enabled: false, revision: 1, settings, items: [] };
@@ -226,7 +229,7 @@ describe("Factory line Next marker", () => {
     const groups = factoryLine(boards, projects, { factories: new Map([["app", on]]) });
     const queued = groups.find((group) => group.stage === "factory-queued") as LineGroup;
     const html = renderToStaticMarkup(
-      <FactoryLineStage group={queued} onOpenSpec={() => undefined} />,
+      <FactoryLineStage group={queued} openLink={noLink} onOpenSpec={() => undefined} />,
     );
     expect(html.match(/aria-label="Next to build"/g)).toHaveLength(1);
     const tag = html.match(/<(\w+)([^>]*aria-label="Next to build"[^>]*)>(.*?)<\/\1>/);
@@ -245,7 +248,7 @@ describe("Factory line Next marker", () => {
     const groups = factoryLine(boards, projects, { factories: new Map([["app", off]]) });
     const queued = groups.find((group) => group.stage === "factory-queued") as LineGroup;
     const html = renderToStaticMarkup(
-      <FactoryLineStage group={queued} onOpenSpec={() => undefined} />,
+      <FactoryLineStage group={queued} openLink={noLink} onOpenSpec={() => undefined} />,
     );
     expect(html).toContain(">First<");
     expect(html).not.toContain("Next to build");

@@ -56,6 +56,9 @@ import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-task
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 const harness = () => {
   if (!runtime.current) throw new Error("Hook runtime missing");
   return runtime.current;
@@ -177,6 +180,7 @@ describe("Factory token counts", () => {
       harness().render(() =>
         FactoryLineStage({
           group,
+          openLink: noLink,
           onOpenSpec: vi.fn(),
           tokens: { spent: new Map([[specId, 12_430]]), onOpen },
         }),
@@ -193,7 +197,7 @@ describe("Factory token counts", () => {
     harness().unmount();
     // Before the first read, the line shows no totals.
     const plain = elements(
-      harness().render(() => FactoryLineStage({ group, onOpenSpec: vi.fn() })),
+      harness().render(() => FactoryLineStage({ group, openLink: noLink, onOpenSpec: vi.fn() })),
     );
     expect(tokenButtonOf(plain)).toBeUndefined();
   });
@@ -324,7 +328,13 @@ describe("Factory token counts", () => {
     const page = () =>
       elements(
         harness().render(() =>
-          FactoryPage({ api, tasks: {} as ProjectTasksApi, snapshot, onOpenProject: vi.fn() }),
+          FactoryPage({
+            openLink: noLink,
+            api,
+            tasks: {} as ProjectTasksApi,
+            snapshot,
+            onOpenProject: vi.fn(),
+          }),
         ),
       );
     page();

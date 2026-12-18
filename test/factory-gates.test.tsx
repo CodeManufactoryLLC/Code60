@@ -50,6 +50,9 @@ import { RELEASE_LABELS, specAdvance } from "../src/renderer/plugins/spec-trajec
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
 import { elements } from "./support/hook-harness.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 type Node = ReturnType<typeof elements>[number];
 const harness = () => {
   if (!runtime.current) throw new Error("Hook runtime missing");
@@ -197,6 +200,7 @@ describe("A stage's gate on the line", () => {
             name: "Building",
             rows: [row(), row({ specId: "b" })],
           },
+          openLink: noLink,
           onOpenSpec: vi.fn(),
           ...props,
         }),
@@ -245,7 +249,13 @@ describe("A stage's gate on the line", () => {
     const render = () =>
       elements(
         harness().render(() =>
-          FactoryLineFlow({ groups, onOpenSpec: vi.fn(), gates: gates(), onSaveGate }),
+          FactoryLineFlow({
+            groups,
+            openLink: noLink,
+            onOpenSpec: vi.fn(),
+            gates: gates(),
+            onSaveGate,
+          }),
         ),
       );
     const card = render().find((node) => node.type === FactoryLineStage);
@@ -264,7 +274,9 @@ describe("A stage's gate on the line", () => {
     harness().unmount();
     // A line that cannot save shows its gates without opening them.
     const plain = elements(
-      harness().render(() => FactoryLineFlow({ groups, onOpenSpec: vi.fn(), gates: gates() })),
+      harness().render(() =>
+        FactoryLineFlow({ groups, openLink: noLink, onOpenSpec: vi.fn(), gates: gates() }),
+      ),
     ).find((node) => node.type === FactoryLineStage);
     expect(plain?.props.onGate).toBeUndefined();
   });
@@ -383,6 +395,7 @@ describe("Pulling past backpressure", () => {
       elements(
         harness().render(() =>
           FactoryLineWork({
+            openLink: noLink,
             api,
             specs: { queue },
             projects: [{ id: projectId, path: "/code/app", active: true, loaded: true }],

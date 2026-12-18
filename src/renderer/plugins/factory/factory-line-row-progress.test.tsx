@@ -5,6 +5,9 @@ import { TRAJECTORY } from "../spec-trajectory.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import { FactoryLineFlow, FactoryLineStage } from "./factory-line-view.js";
 
+/** Opens no web link: these tests do not follow a pull request to GitHub. */
+const noLink = async () => true;
+
 const approved: SpecSteps = {
   intent: { status: "approved" },
   requirements: { status: "approved" },
@@ -30,7 +33,13 @@ const noop = () => undefined;
 describe("the pie on each spec's card", () => {
   const draw = (group: LineGroup, onPlay?: () => void) =>
     renderToStaticMarkup(
-      <FactoryLineStage group={group} onOpenSpec={noop} onPlay={onPlay} progress={{}} />,
+      <FactoryLineStage
+        group={group}
+        openLink={noLink}
+        onOpenSpec={noop}
+        onPlay={onPlay}
+        progress={{}}
+      />,
     );
 
   it("turns a Ready spec's full pie into play, which queues it", () => {
@@ -88,7 +97,7 @@ describe("the pie on each spec's card", () => {
       ],
     };
     const bare = renderToStaticMarkup(
-      <FactoryLineStage group={group} onOpenSpec={noop} onPlay={noop} />,
+      <FactoryLineStage group={group} openLink={noLink} onOpenSpec={noop} onPlay={noop} />,
     );
     expect(bare).not.toContain("factory-line-row-progress");
     expect(bare).not.toContain("disabled");
@@ -141,7 +150,7 @@ describe("the line's heading", () => {
               : [],
     }));
     const html = renderToStaticMarkup(
-      <FactoryLineFlow groups={groups} onOpenSpec={noop} onNew={noop} />,
+      <FactoryLineFlow groups={groups} openLink={noLink} onOpenSpec={noop} onNew={noop} />,
     );
     const count = '<span class="factory-line-draft-count">1 of 2 approved</span>';
     expect(html.split("factory-line-draft-count")).toHaveLength(2);
