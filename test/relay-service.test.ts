@@ -904,6 +904,40 @@ it("keeps older tasks live and delivers results with their originating authority
   await tool("code60_stop_agent", { scope: context.scope, runId: worker.runId });
 });
 
+it("tells Relay once when a worker goes quiet in the middle of its turn", async () => {
+  agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Long task" });
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  try {
+    const worker = await tool("code60_dispatch_agent", {
+      scope: context.scope,
+      requestId: "quiet",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "Keep working",
+    });
+    await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
+    const stalled = () =>
+      relayAgent().prompts.filter((text) => text.includes("with no activity for 10 minutes"));
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(stalled()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.waitFor(() => expect(stalled()).toHaveLength(1));
+    expect(stalled()[0]).toContain(`Worker ${worker.runId} (claude [`);
+    expect(stalled()[0]).toContain(`originating task ${worker.taskId}`);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(stalled()).toHaveLength(1);
+    const after = await tool("code60_get_context");
+    await tool("code60_stop_agent", { scope: after.scope, runId: worker.runId });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps a goal across a restart and checks in only once its Factory line changes", async () => {
   const specId = randomUUID();
   let stage = "Building";

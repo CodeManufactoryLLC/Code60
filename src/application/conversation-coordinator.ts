@@ -15,11 +15,12 @@ import { ActivityDisplay } from "./activity-display.js";
 import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
-import { ChatTimers, type TimerClock } from "./chat-timers.js";
+import { ChatTimers, systemTimerClock, type TimerClock } from "./chat-timers.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
+import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const message = diagnosticMessage;
 
@@ -185,8 +186,13 @@ export class ConversationCoordinator {
    */
   private readonly resuming = new Map<string, number>();
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Notices workers that stop making progress in the middle of a turn. */
+  private readonly stalls: WorkerStallWatch;
 
   constructor(private readonly deps: CoordinationDeps) {
+    this.stalls = new WorkerStallWatch(deps.timerClock ?? systemTimerClock, (stall) =>
+      this.stalled(stall),
+    );
     this.current = this.open(0);
     this.sessions = [this.current];
   }
@@ -377,6 +383,7 @@ export class ConversationCoordinator {
       const saved = this.saved(id);
       if (saved?.generation !== worker.generation || saved.directory !== worker.directory) continue;
       this.registry.delete(id);
+      this.stalls.forget(id);
     }
   }
 
@@ -554,6 +561,7 @@ export class ConversationCoordinator {
     for (const [id, worker] of this.registry)
       if (worker.generation === session.chatGeneration) {
         this.registry.delete(id);
+        this.stalls.forget(id);
         this.resuming.delete(id);
       }
     // Released workers lose their ownership too: no saved task entry grants it any more.
@@ -563,7 +571,33 @@ export class ConversationCoordinator {
     session.workerScope = randomUUID();
   }
 
+  /** Tells a worker's chat that the worker is still in its turn but has stopped making progress. */
+  private stalled(stall: WorkerStall): void {
+    const worker = this.registry.get(stall.runId);
+    const session = this.sessions.find((item) => item.chatGeneration === worker?.generation);
+    const view = this.deps.view(stall.runId);
+    if (
+      !worker ||
+      !session ||
+      view?.status !== (stall.kind === "permission" ? "waiting" : "running")
+    ) {
+      this.stalls.forget(stall.runId);
+      return;
+    }
+    session.inbox.push({
+      ...(worker.taskId ? { taskId: worker.taskId } : {}),
+      runId: stall.runId,
+      provider: worker.provider,
+      status: view.status,
+      turn: stall.turn,
+      excerpt: worker.reply,
+      stall: { kind: stall.kind, minutes: stall.minutes },
+    });
+    this.scheduleUpdates();
+  }
+
   stop(): void {
+    this.stalls.stop();
     if (this.updateTimer !== undefined) clearTimeout(this.updateTimer);
     this.updateTimer = undefined;
     for (const session of this.sessions) {
@@ -577,6 +611,7 @@ export class ConversationCoordinator {
   trackWorker(event: RunEvent): void {
     const worker = this.registry.get(event.runId);
     if (!worker) return;
+    this.stalls.observe(event);
     if (event.type === "prompt") {
       worker.reply = "";
       const session = this.sessions.find((session) => session.chatGeneration === worker.generation);

@@ -325,7 +325,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat, existing worker tools, and System → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
-    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Project orchestrators use it for work that must not change the project. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review.",
+    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner.",
   ),
   feature(
     "browser",

@@ -17,6 +17,7 @@ export * from "./spec-workflow.js";
 export * from "./timer-prompts.js";
 export * from "./timer-tools.js";
 export * from "./usage.js";
+export * from "./worker-stall-prompts.js";
 export * from "./workflow-draft-prompt.js";
 
 import { type OperatingContractClauses, type PromptId, validatePromptTemplate } from "./prompts.js";

@@ -173,6 +173,7 @@ export * from "./terminal.js";
 export * from "./timers.js";
 export * from "./usage.js";
 export * from "./web-links.js";
+export * from "./worker-stall.js";
 
 import {
   isAbsoluteLocalPath,
