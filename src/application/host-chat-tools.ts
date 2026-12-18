@@ -24,12 +24,15 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isProjectTool,
+  isRelaySpecChatTool,
   isScheduleTool,
+  isSpecChatDecisionTool,
   isSpecTool,
   isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
+  parseSpecChatToolArgs,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -187,6 +190,8 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
+  /** The project's spec chats, in the scoped project (SEC-2.3.3, SEC-2.3.9). */
+  specChats(): import("./spec-chats.js").SpecChats;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
     name: SpecTool,
@@ -243,6 +248,7 @@ export class HostChatTools {
     args: unknown,
     chat: Orchestrator | undefined,
     chatId: string | undefined,
+    factoryBuilds: "control" | "read" = "read",
   ) {
     if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
     const runtime = this.ports.projects.current;
@@ -257,6 +263,7 @@ export class HostChatTools {
       projectDir: project,
       chatId,
       projectId: runtime.id,
+      factoryBuilds,
     });
     // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
     const link = (result as { link?: WorkflowToolLink } | null)?.link;
@@ -332,7 +339,19 @@ export class HostChatTools {
         epoch: this.ports.projects.databaseEpoch,
       });
     }
-    if (isWorkflowTool(name)) return this.workflowTool(name, args, chat, chat?.runs()[0]?.id);
+    if (isRelaySpecChatTool(name)) {
+      if (!this.ports.projects.current.state.workspace)
+        throw new Error("Open a project before working on its spec chats");
+      const specChats = this.ports.specChats();
+      if (name === "code60_list_spec_chats") {
+        parseSpecChatToolArgs(name, args);
+        return specChats.list();
+      }
+      return specChats.message(parseSpecChatToolArgs(name, args));
+    }
+    // Relay answers for the Factory's builds (SEC-2.3.9).
+    if (isWorkflowTool(name))
+      return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, "control");
     if (isGithubTool(name) || isGithubWriteTool(name))
       return this.githubTool(name, args, chat, signal);
     return readMcpTool(name, args, (table) => this.readMcpTable(table));
@@ -346,8 +365,11 @@ export class HostChatTools {
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
     // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
-    if (isFactoryTool(name))
+    if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
+    // A spec chat answers the decisions its own build sent it (SEC-2.3.3).
+    if (isSpecChatDecisionTool(name))
+      return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
     if (name === "code60_browser") {
       const run = session.chat?.runs()[0];
       if (

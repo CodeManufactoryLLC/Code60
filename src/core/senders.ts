@@ -87,3 +87,25 @@ export function briefSender(from: Actor = systemActor("supervisor")): PromptSend
     part: { kind: "data", author: from, authority: "data-only" },
   };
 }
+
+/**
+ * What a spec chat is sent between its turns: a decision of its spec's build or a Factory note,
+ * both from the Factory line, or a message the built-in Relay sent it. The decision and Relay's
+ * request may be acted on; a note's record is data inside its catalogued wrapper.
+ */
+export function specChatSender(kind: "decision" | "factory-note" | "relay-message"): PromptSender {
+  const from = kind === "relay-message" ? agentActor("relay") : systemActor("line");
+  return {
+    channel: "update",
+    from,
+    automatic: true,
+    part: catalogPart(
+      kind === "decision"
+        ? "spec.chat-decision"
+        : kind === "factory-note"
+          ? "spec.chat-factory-note"
+          : "spec.chat-relay-message",
+      { kind: "instruction", author: from, authority: "may-instruct" },
+    ),
+  };
+}

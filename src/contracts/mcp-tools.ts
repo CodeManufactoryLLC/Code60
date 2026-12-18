@@ -12,6 +12,11 @@ import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
+import {
+  isRelaySpecChatTool,
+  isSpecChatDecisionTool,
+  MCP_SPEC_CHAT_TOOL_DEFINITIONS,
+} from "./spec-chat-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
 
@@ -26,6 +31,7 @@ const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set([
   "github",
   "table",
   "factory",
+  "spec-chat",
 ]);
 
 /** Whether a tool acts on one project, so Relay's call of it names the project. */
@@ -64,15 +70,20 @@ export function splitProjectArgument(args: unknown): {
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
  * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
- * `SEC-4.5.7`), except the Factory tools, which only the built-in Relay gets because it alone
- * answers for the Factory's result (`SEC-2.3.9`). They differ only in how a call names its
+ * `SEC-4.5.7`), except the Factory tools and the spec chat tools, which only the built-in Relay
+ * gets because it alone answers for the Factory's result (`SEC-2.3.9`), and a spec chat's answer
+ * to its build's decision, which only project chats get (`SEC-2.3.3`). They differ only in how a call names its
  * target: a project chat's project tools act on its own project, while Relay and Custom
  * Assistants name a project folder, dispatch workers to an explicit `cwd`, and keep plans that
  * name each task's target.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal (SEC-1.3.11).
-  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => !isFactoryTool(tool.name));
+  // A spec chat answers its own build's decisions; Relay works through spec chats (SEC-2.3.9).
+  if (role === "project")
+    return MCP_TOOL_DEFINITIONS.filter(
+      (tool) => !isFactoryTool(tool.name) && !isRelaySpecChatTool(tool.name),
+    );
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
@@ -87,7 +98,10 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
   ]);
   const allowed = new Set(
     MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
-      (name) => !projectChatControl.has(name) && (role === "relay" || !isFactoryTool(name)),
+      (name) =>
+        !projectChatControl.has(name) &&
+        !isSpecChatDecisionTool(name) &&
+        (role === "relay" || (!isFactoryTool(name) && !isRelaySpecChatTool(name))),
     ),
   );
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
@@ -253,6 +267,7 @@ export type McpToolDefinition =
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
   | (typeof MCP_FACTORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_SCHEDULE_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_SPEC_CHAT_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
@@ -836,6 +851,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_SPEC_TOOL_DEFINITIONS,
   ...MCP_FACTORY_TOOL_DEFINITIONS,
   ...MCP_SCHEDULE_TOOL_DEFINITIONS,
+  ...MCP_SPEC_CHAT_TOOL_DEFINITIONS,
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
   ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,

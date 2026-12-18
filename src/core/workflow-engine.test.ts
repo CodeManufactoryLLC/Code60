@@ -2173,6 +2173,82 @@ describe("WorkflowEngine", () => {
           expect(laneDirs(run.runId)).toEqual([]);
         });
 
+        it("hands every point but a merge conflict to the run's chat instead of a session", async () => {
+          const points: string[] = [];
+          const asked: { runId: string; data: string; timeoutMs: number }[] = [];
+          const { agents, started } = team({}, () => {}, points);
+          engine = coordinated(agents, {
+            coordinatorChat:
+              () =>
+              async (decision: {
+                runId: string;
+                point: string;
+                data: string;
+                timeoutMs: number;
+                check(reply: unknown): string | undefined;
+              }) => {
+                asked.push(decision);
+                // A reply the point does not take is named, so the chat can fix it.
+                expect(decision.check({ kind: "nonsense" })).toMatch(/does not fit/);
+                const answer =
+                  decision.point === "stage_start"
+                    ? { kind: "briefing", briefings: [{ task: "T1", text: "From the spec chat." }] }
+                    : quiet[decision.point];
+                expect(decision.check(answer)).toBeUndefined();
+                return answer;
+              },
+          });
+          const run = await engine.start(staged("chat-coordinated", twoLanes));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          // No coordinator session ran: the chat decided both points.
+          expect(points).toEqual([]);
+          const integration = readRecord(run.runId).worktree;
+          expect(started.filter((session) => session.spec.cwd === integration)).toEqual([]);
+          expect(asked.map(({ data }) => JSON.parse(data).point)).toEqual([
+            "stage_start",
+            "stage_barrier",
+          ]);
+          // The chat is told where the merged work is, and the run it decides for.
+          expect(asked.every(({ data }) => JSON.parse(data).checkout === integration)).toBe(true);
+          expect(asked.every(({ runId }) => runId === run.runId)).toBe(true);
+          expect(asked[0]?.timeoutMs).toBeGreaterThan(0);
+          expect(kindsOf(run.runId)).toContain("coordinator_decided");
+          expect(defaultsOf(run.runId)).toEqual([]);
+        });
+
+        it("applies a point's default when the chat gives no reply or one it cannot read", async () => {
+          const { agents } = team({});
+          let calls = 0;
+          engine = coordinated(agents, {
+            coordinatorChat: () => async () =>
+              // The first stage start gets no reply, every later point an unreadable one.
+              calls++ === 0 ? undefined : { kind: "stage", decision: "maybe" },
+          });
+          const run = await engine.start(staged("chat-silent", [task("T1", 1, "Lane A")]));
+          // Both stage checks went unanswered, so the person is asked.
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+          await engine.close();
+          expect(defaultsOf(run.runId)).toEqual(["stage_start", "stage_barrier", "stage_barrier"]);
+          expect(engine.status(run.runId).decision?.text).toBe(
+            "The coordinator could not check stage 1. Answer to go on, or cancel the workflow.",
+          );
+        });
+
+        it("keeps the engine's coordinator for a run whose chat lookup fails", async () => {
+          const points: string[] = [];
+          const { agents } = team({}, () => {}, points);
+          engine = coordinated(agents, {
+            coordinatorChat: () => {
+              throw new Error("projects are closing");
+            },
+          });
+          const run = await engine.start(staged("chat-lost", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(points).toEqual(["stage_start", "stage_barrier"]);
+        });
+
         it("refuses a coordinator for a plan without stages", async () => {
           const { agents } = createStubAgents(async () => {});
           engine = coordinated(agents);

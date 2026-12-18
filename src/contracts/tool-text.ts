@@ -45,6 +45,7 @@ export const TOOL_KIND_PROMPTS = {
   state: "context.state-tools",
   workflow: "context.workflow-tools",
   factory: "context.factory-tools",
+  "spec-chat": "context.spec-chat-tools",
 } as const;
 
 /**

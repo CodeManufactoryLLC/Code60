@@ -42,7 +42,30 @@ const state = (chats: OrchestrationChat[]) =>
     snapshot: { chat: project, chats, runs: [], reviews: [], liveIds: [], workers: [] },
     chatEventsByRun: {},
   }) as unknown as ShownState;
-const drawer = (chats: OrchestrationChat[], ask: Pick<AskState, "page"> = { page: undefined }) =>
+const SPEC = "00000000-0000-4000-8000-000000000002";
+const specChat = {
+  kind: "project",
+  projectId: "p",
+  spec: { id: SPEC },
+  title: "JSON output",
+  run: {
+    id: "spec-run",
+    agent: "fake",
+    status: "idle",
+    turns: 1,
+    pending: [],
+    stopping: false,
+    modeChanging: false,
+  },
+} as unknown as OrchestrationChat;
+const specPage = {
+  label: "Spec: JSON output",
+  page: { kind: "spec" as const, project: "/repo", specId: SPEC },
+};
+const drawer = (
+  chats: OrchestrationChat[],
+  ask: Pick<AskState, "page" | "chat"> = { page: undefined },
+) =>
   renderToStaticMarkup(
     <AskDrawer
       api={api}
@@ -50,6 +73,7 @@ const drawer = (chats: OrchestrationChat[], ask: Pick<AskState, "page"> = { page
       ask={ask}
       onClose={() => {}}
       onOpenInChats={() => {}}
+      onChoose={() => {}}
       onCopied={() => {}}
     />,
   );
@@ -85,20 +109,53 @@ describe("AskDrawer", () => {
     expect(html).toBe(chats);
   });
 
-  it("shows the page that goes with each message as a removable tag, and no page buttons", () => {
+  it("shows Relay the page that goes with each message as a removable tag, and no page buttons", () => {
     const html = drawer([project, relay], {
-      page: {
-        label: "Spec: JSON output",
-        page: { kind: "spec", project: "/repo", specId: "00000000-0000-4000-8000-000000000002" },
-      },
+      page: { label: "Spec: new", page: { kind: "spec", project: "/repo" } },
     });
     expect(html).toContain('aria-label="Page"');
-    expect(html).toContain("Spec: JSON output");
-    expect(html).toContain('aria-label="Remove Spec: JSON output"');
+    expect(html).toContain("Spec: new");
+    expect(html).toContain('aria-label="Remove Spec: new"');
     // The page's own steps, such as Approve, stay on the page beside the drawer.
     expect(html).not.toContain("Approve");
-    // No switcher: the drawer has one assistant.
-    expect(html).not.toContain('aria-label="Ask view"');
+    // With no spec chat open there is nothing to switch to.
+    expect(html).not.toContain('id="ask-drawer-chat"');
+  });
+
+  it("shows a spec's own chat on its page, with a menu back to Relay", () => {
+    const html = drawer([project, relay, specChat], { page: specPage });
+    expect(html).toContain('id="ask-drawer-chat"');
+    expect(html).toContain("JSON output");
+    expect(html).not.toContain("SHARED_QUEUED_TEXT");
+    // The spec's chat knows its spec: no page tag goes with its messages.
+    expect(html).not.toContain('aria-label="Remove Spec: JSON output"');
+  });
+
+  it("shows the chat the person picked, Relay included, over the page's own", () => {
+    const html = drawer([project, relay, specChat], { page: specPage, chat: "relay-conv-1" });
+    expect(html).toContain("SHARED_QUEUED_TEXT");
+    const spec = drawer([project, relay, specChat], { page: undefined, chat: "spec-run" });
+    expect(spec).not.toContain("SHARED_QUEUED_TEXT");
+    expect(spec).toContain('id="ask-drawer-chat"');
+  });
+
+  it("offers to start a spec's chat when it has none", () => {
+    const html = drawer([project, relay], { page: specPage });
+    expect(html).toContain("This spec has no chat yet.");
+    expect(html).toContain("Start chat");
+    expect(html).not.toContain("Open in Chats");
+  });
+
+  it("shows a Factory build's spec chat on the build's page", () => {
+    const html = drawer([project, relay, specChat], {
+      page: {
+        label: "Workflow: build",
+        page: { kind: "workflow", project: "/repo", workflowId: SPEC },
+        specId: SPEC,
+      },
+    });
+    expect(html).not.toContain("SHARED_QUEUED_TEXT");
+    expect(html).toContain('id="ask-drawer-chat"');
   });
 
   it("still opens before Relay is listed", () => {
@@ -186,6 +243,12 @@ describe("openInChats", () => {
     expect(openRelay).toHaveBeenCalledOnce();
     await Promise.resolve();
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("opens a spec's chat by its ID", async () => {
+    const open = vi.fn(async () => {});
+    openInChats(() => {}, open, vi.fn())("spec-run");
+    expect(open).toHaveBeenCalledWith("spec-run");
   });
 
   it("says when Relay could not open", async () => {

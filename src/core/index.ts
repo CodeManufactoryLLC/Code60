@@ -107,6 +107,7 @@ export {
   personActionSender,
   reviewSender,
   scheduleRunSender,
+  specChatSender,
   workerUpdatesSender,
 } from "./senders.js";
 export type {
@@ -538,6 +539,8 @@ export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {
   traced,
+  type WorkflowChatCoordinator,
+  type WorkflowChatDecision,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,

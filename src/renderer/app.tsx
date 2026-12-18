@@ -486,12 +486,17 @@ export function App({
     }),
   });
 
-  const openRelay = async () => {
+  /** Shows a chat on the Chats page: the one with ID `chatId`, else Relay. */
+  const openRelay = async (chatId?: string) => {
     setChatHistoryOpen(true);
-    const id = builtinRelayId(snapshot?.chats ?? []);
+    const id = chatId ?? builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
-      throw new Error("Could not open Relay. Try again shortly.");
+      throw new Error(
+        chatId
+          ? "Could not open the chat. Try again shortly."
+          : "Could not open Relay. Try again shortly.",
+      );
   };
   const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   // A workflow is shown on the Building tab of the spec it builds.
@@ -728,7 +733,7 @@ export function App({
           openChat={openChat}
           showProject={showProject}
           openReview={openReview}
-          openRelay={openRelay}
+          openRelay={() => openRelay()}
           requestedSpec={requestedSpec}
           onOpenWorkflow={openWorkflow}
           chatHistoryOpen={chatHistoryOpen}
@@ -746,6 +751,7 @@ export function App({
             ask={askState}
             onClose={() => ask.setOpen(false)}
             onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
+            onChoose={(chatId) => ask.choose(chatId)}
             onCopied={() => notify("Copied.")}
           />
         )}
