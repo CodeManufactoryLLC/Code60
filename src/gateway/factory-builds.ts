@@ -9,6 +9,7 @@ import {
 import {
   FACTORY_CHECK_MS,
   FACTORY_LIMITS,
+  FACTORY_REVIEW_CONTEXT_LINES,
   FACTORY_REVIEW_DIFF_LIMIT,
   type GithubCommitChecks,
   type GithubFactoryPullState,
@@ -114,6 +115,7 @@ export function factoryBuilds(
         FACTORY_REVIEW_DIFF_LIMIT,
         base,
         exclude,
+        FACTORY_REVIEW_CONTEXT_LINES,
       );
       return { text, truncated, head };
     },

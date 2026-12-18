@@ -429,6 +429,17 @@ describe("Factory builds as workflows", () => {
     );
     expect(whole).toMatchObject({ truncated: false, head: built, branch: build.branch });
     expect(whole.text).toContain("+export const unread = 1;");
+    // The reviewer's wider context shows the same change, and is given up when it passes the limit.
+    const wide = await workflows.readScheduledDiffFrom(
+      build.workflowId,
+      build.workflowId,
+      150_000,
+      undefined,
+      undefined,
+      200,
+    );
+    expect(wide).toMatchObject({ truncated: false, head: built });
+    expect(wide.text).toContain("+export const unread = 1;");
     expect(
       await workflows.readScheduledDiffFrom(build.workflowId, build.workflowId, 10),
     ).toMatchObject({

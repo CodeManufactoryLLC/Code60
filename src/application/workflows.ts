@@ -944,6 +944,8 @@ export class DesktopWorkflows {
     limit: number,
     base?: string,
     exclude?: readonly string[],
+    /** Unchanged lines to show around each change, given up when the diff passes `limit` with them. */
+    context?: number,
   ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
@@ -951,12 +953,10 @@ export class DesktopWorkflows {
     if (!record || !first) throw new Error("Unknown workflow");
     await this.target(record);
     // After a base update the branch holds the base branch too: compare against what was merged.
-    const text = await this.deps.git.diff(
-      record.worktree,
-      base ?? first.baseline,
-      undefined,
-      exclude,
-    );
+    const read = (lines?: number) =>
+      this.deps.git.diff(record.worktree, base ?? first.baseline, undefined, exclude, lines);
+    let text = await read(context);
+    if (context !== undefined && text.length > limit) text = await read();
     return {
       text: text.slice(0, limit),
       truncated: text.length > limit,
