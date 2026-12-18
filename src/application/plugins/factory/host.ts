@@ -326,7 +326,9 @@ export class HostFactory {
   }
 
   /**
-   * Every spec whose build waits on a question the Factory put to its workflow, in each open
+   * Every spec whose build waits on a question, whether its workflow asked it while it built or
+   * repaired (a task out of tries, a failed check, a limit) or the Factory put it to the workflow
+   * about a step after the build, in each open
    * known project by stored ID whose Factory is on, in queue order: Building, then In review,
    * then Deploying. A task moved out of those columns, a Factory turned off or a project closed
    * no longer waits, even before the next check clears its item. Throws when no database is open.
@@ -341,9 +343,9 @@ export class HostFactory {
         const projectId = known.get(project);
         if (!projectId || !enabled.has(project)) return [];
         if (this.opened && !this.loaded.includes(project)) return [];
-        return factory.itemOfTask(project, task.id)?.asked
-          ? [{ projectId, specId: task.specId, title: task.name }]
-          : [];
+        const item = factory.itemOfTask(project, task.id);
+        const waits = item?.asked || item?.note === WAITING.build || item?.note === WAITING.repair;
+        return waits ? [{ projectId, specId: task.specId, title: task.name }] : [];
       },
     );
   }

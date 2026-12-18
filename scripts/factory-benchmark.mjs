@@ -404,7 +404,8 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * - `review`, in place of Code60's own reviewer (tests only);
  * - `settings`, Factory settings to use in place of the run's own (tests only);
  * - `waiting(line)`, called when the build waits on a question, with the question and what a
- *   person would answer it through; true when it answered, so the run goes on (tests only).
+ *   person would answer it through, and `told`, the specs Relay is told are waiting; true when
+ *   it answered, so the run goes on (tests only).
  */
 export async function runFactoryArm(modules, context) {
   const { task, root, deps, provider, command, env, observations } = context;
@@ -520,7 +521,8 @@ export async function runFactoryArm(modules, context) {
       if (workflowId && (await builds.state(workflowId)) === "waiting") {
         const asked = (await workflows.readScheduledState(workflowId))?.snapshot;
         const question = asked?.decision?.text ?? asked?.reason ?? "";
-        const line = { question, decision: asked?.decision, workflowId, workflows, item };
+        const told = plugins.factoryWaiting();
+        const line = { question, decision: asked?.decision, workflowId, workflows, item, told };
         if (await context.waiting?.(line)) {
           await delay(tickMs);
           continue;
