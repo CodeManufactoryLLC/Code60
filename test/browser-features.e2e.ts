@@ -568,6 +568,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Health Check",
       "Maintenance",
       "Memory",
+      "Schedules",
       "Services",
       "Specs",
       "Usage",

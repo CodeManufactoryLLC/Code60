@@ -50,6 +50,7 @@ test("browser: System → Codebase Index lists indexed repos, sizes, expandable 
       "Health Check",
       "Maintenance",
       "Memory",
+      "Schedules",
       "Services",
       "Specs",
       "Usage",
