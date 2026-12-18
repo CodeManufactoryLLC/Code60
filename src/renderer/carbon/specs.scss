@@ -458,7 +458,7 @@ $liquid-glass-shadow:
       align-items: center;
       gap: space.$spacing-02;
       padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.375rem;
+      border-radius: 0.75rem;
 
       .carbon-icon {
         flex: none;
@@ -563,7 +563,7 @@ $liquid-glass-shadow:
     // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
     // beneath one.
     @include liquid-glass(var(--cds-layer-02));
-    border-radius: 0.375rem;
+    border-radius: 0.75rem;
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
     // Steps not started yet must show against the card's own layer.
@@ -674,7 +674,7 @@ $liquid-glass-shadow:
         max-block-size: 20rem;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.375rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
@@ -689,7 +689,7 @@ $liquid-glass-shadow:
         max-block-size: none;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-radius: 0.375rem;
+        border-radius: 0.75rem;
 
         > * {
           opacity: 1;
