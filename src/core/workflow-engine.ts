@@ -233,6 +233,12 @@ const RETRY_REASON_LENGTH = 4_096;
 const SAVE_ATTEMPTS = 3;
 /** Times the run itself may take one stopped delivery step again before the person is asked. */
 const DELIVERY_RETRIES = 3;
+/**
+ * How many times a run may raise one task's retries, or its own time limit, without a person:
+ * each raise adds as much again as the plan set. After that a person is asked, however sure the
+ * coordinator is, so a task that cannot pass does not run without end.
+ */
+const UNASKED_RAISES = 2;
 /** Longest one check command may run when the engine runs it itself, in the plan's minutes. */
 const CHECK_COMMAND_MINUTES = 30;
 /** Runs one trusted check command in a task's working folder; tests pass a fake. */
@@ -1251,7 +1257,9 @@ export class WorkflowEngine {
   /**
    * Decides a reached limit without the person. The coordinator decides when the plan has one
    * and it answers. Otherwise the engine's own rule does: the first time a limit is reached it
-   * is raised once, and after that the person is asked.
+   * is raised once, and after that the person is asked. Retries and time are raised only
+   * `UNASKED_RAISES` times this way (`added` counts what the person allowed too); a delivery
+   * step has its own count, `DELIVERY_RETRIES`.
    */
   private async grant(
     r: StoredRun,
@@ -1259,6 +1267,9 @@ export class WorkflowEngine {
     data: object,
     added: number,
   ): Promise<{ allow: boolean; by: "coordinator" | "supervisor"; text?: string }> {
+    const step = limit === "time" ? r.plan.workflowTimeoutMinutes : retryStep(r.plan);
+    if (limit !== "delivery" && added >= UNASKED_RAISES * step)
+      return { allow: false, by: "supervisor" };
     const reply = await this.consult(r, "limit", { limit, added, ...data });
     if (reply)
       return {
