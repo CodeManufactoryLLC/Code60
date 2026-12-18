@@ -12,7 +12,7 @@ export const CHAT_STATE_HEADER =
 export const CHAT_STATE_FOOTER =
   "--- End working state. When it changes (a new pull request, branch or file, a phase, a next step, a rejected approach), update it with code60_record_state in the same turn. ---";
 export const CHAT_STATE_EMPTY =
-  "--- Your working state: none recorded. For work that takes more than one turn, record its goal, phase and next step with code60_record_state, so you keep your place when this chat gets long or restarts. ---";
+  "--- Your working state: none recorded. For work that takes more than one turn, such as a plan that waits for the person or a worker you dispatch, record its goal, phase and next step with code60_record_state before you reply, so you keep your place when this chat gets long or restarts. ---";
 export const CHAT_STATE_UNAVAILABLE =
   "--- Your working state is unavailable: Code60 could not read its saved record. Do not assume earlier progress; check plans, workers and the conversation. ---";
 

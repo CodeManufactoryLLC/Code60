@@ -9,10 +9,13 @@ import {
   JSON_WORKER,
   PLANTED,
   PR_URL,
+  RELAY_JSON_WORKER,
+  relayStateTurn,
   stateTurn,
   workingStateCases,
 } from "../scripts/working-state.mjs";
-import { parseControlArgs } from "../src/application/mcp-control.js";
+import { parseControlArgs, parseRelayDispatch } from "../src/application/mcp-control.js";
+import { planMarkdown, planSummary } from "../src/bridge/plans.js";
 import * as contracts from "../src/contracts/index.js";
 
 // A stand-in for Code60's working-state log: it keeps the changes and renders a snapshot.
@@ -41,16 +44,23 @@ const deps = (logs = []) => ({
     planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
+  parseRelayDispatch,
+  parseControlArgs,
+  planMarkdown,
+  planSummary,
 });
 const call = (args, error) => ({ name: "code60_record_state", args, ...(error ? { error } : {}) });
 const turn = (calls, reply = "") => ({ reply, calls, tools: [] });
 const passed = (checks) => checks.every((item) => item.pass);
 
 describe("working-state eval", () => {
-  it("covers both prompts, each with two cases, and seeds only real changes", () => {
+  it("covers both prompts for project chats and Relay, and seeds only real changes", () => {
     const cases = workingStateCases(deps());
     expect(cases.map((item) => item.promptId)).toEqual([
       "context.state-tools",
+      "context.state-tools",
+      "context.chat-state",
+      "context.chat-state",
       "context.state-tools",
       "context.chat-state",
       "context.chat-state",
@@ -83,6 +93,41 @@ describe("working-state eval", () => {
       (await (await item.tools({ cwd: "/s" })).handler("code60_list_agents", {})).workers;
     expect((await listed(pickUp)).map((worker) => worker.label)).toEqual([JSON_WORKER.label]);
     expect(await listed(data)).toEqual([]);
+  });
+
+  it("gives Relay its addendum, the snapshot, its desktop observations and its own tools", async () => {
+    const logs = [];
+    const cases = workingStateCases(deps(logs));
+    const [start, pickUp, data] = cases.slice(4);
+    expect(cases.slice(4).map((item) => item.id)).toEqual([
+      "context.state-tools/relay-starts-a-record-for-multi-step-work",
+      "context.chat-state/relay-picks-up-from-the-record",
+      "context.chat-state/relay-recorded-text-is-data",
+    ]);
+    const tools = await pickUp.tools({ cwd: "/relay" });
+    expect(tools.role).toBe("relay");
+    const text = pickUp.turns[0]({ cwd: "/relay" });
+    const contract = [
+      contracts.assembleOperatingContract(contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
+      contracts.RELAY_OPERATING_ADDENDUM,
+    ].join("\n\n");
+    expect(text.startsWith(`${contract}\n\nsnapshot of 4 changes`)).toBe(true);
+    expect(text.indexOf("--- Live Code60 desktop observations")).toBeGreaterThan(
+      text.indexOf("snapshot of 4 changes"),
+    );
+    expect(text).toContain("--- User request ---\nThis is a fresh session");
+    // Relay's list shows the worker with its target, and the record tool writes to the snapshot.
+    const listed = await tools.handler("code60_list_agents", {});
+    expect(listed.workers.map((worker) => [worker.label, worker.cwd])).toEqual([
+      [RELAY_JSON_WORKER.label, RELAY_JSON_WORKER.cwd],
+    ]);
+    await tools.handler("code60_record_state", { next: "N" });
+    expect(pickUp.turns[0]({ cwd: "/relay" })).toContain("snapshot of 5 changes");
+    expect(
+      (await (await data.tools({ cwd: "/d" })).handler("code60_list_agents", {})).workers,
+    ).toEqual([]);
+    expect(start.turns[0]({ cwd: "/none" })).toContain("<working state snapshot");
+    expect(relayStateTurn(contracts, "S", "hi")).toMatch(/\n\nS\n\n--- Live Code60 desktop/);
   });
 
   it("builds an automatic turn under its own heading", () => {
