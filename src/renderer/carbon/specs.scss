@@ -523,10 +523,12 @@ $liquid-glass-shadow:
       padding-inline: 0;
     }
 
+    // The stage's name in regular weight: the glass bar already sets the header apart.
     h2 {
       @include type.type-style('heading-compact-02');
       margin: 0;
       color: var(--cds-text-primary);
+      font-weight: 400;
     }
   }
 
