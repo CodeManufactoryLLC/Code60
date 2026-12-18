@@ -401,7 +401,10 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * - `observations`, the list the usage observer of `deps` appends to;
  * - `timeoutMs`, `tickMs`, and `stop()`, asked at each tick, true to give up (the budget);
  * - `codebaseTools`, Code60's code search tools for the run's agents (the indexer); none without;
- * - `review`, in place of Code60's own reviewer (tests only).
+ * - `review`, in place of Code60's own reviewer (tests only);
+ * - `settings`, Factory settings to use in place of the run's own (tests only);
+ * - `waiting(line)`, called when the build waits on a question, with the question and what a
+ *   person would answer it through; true when it answered, so the run goes on (tests only).
  */
 export async function runFactoryArm(modules, context) {
   const { task, root, deps, provider, command, env, observations } = context;
@@ -471,6 +474,7 @@ export async function runFactoryArm(modules, context) {
         maxMinutes: Math.max(1, Math.ceil(timeoutMs / 60_000)),
         autoApprove: true,
         autoMerge: true,
+        ...context.settings,
       },
     });
     // Every gate from Building on is the system's, so no stage waits for a person's play.
@@ -514,9 +518,15 @@ export async function runFactoryArm(modules, context) {
         break;
       }
       if (workflowId && (await builds.state(workflowId)) === "waiting") {
-        reached = "question";
         const asked = (await workflows.readScheduledState(workflowId))?.snapshot;
-        note = asked?.decision?.text ?? asked?.reason ?? "";
+        const question = asked?.decision?.text ?? asked?.reason ?? "";
+        const line = { question, decision: asked?.decision, workflowId, workflows, item };
+        if (await context.waiting?.(line)) {
+          await delay(tickMs);
+          continue;
+        }
+        reached = "question";
+        note = question;
         break;
       }
       if (stop()) {
