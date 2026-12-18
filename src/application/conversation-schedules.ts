@@ -1,0 +1,318 @@
+import type { ScheduleSignals } from "../automation/index.js";
+import {
+  type AutomationRequest,
+  parseScheduleTool,
+  renderScheduleChanged,
+  renderScheduleRun,
+  type ScheduleInbox,
+  type ScheduleNotice,
+  type ScheduleOwner,
+  type ScheduleSummary,
+  type ScheduleTool,
+  sameOwner,
+  scheduleDraftFromTool,
+  type WatchedLine,
+} from "../bridge/index.js";
+
+/** The scheduler as the application reaches it; the gateway attaches it once it starts. */
+export interface ScheduleService {
+  request(request: AutomationRequest): Promise<unknown>;
+}
+
+const ownerKey = (owner: ScheduleOwner) =>
+  owner.kind === "relay" ? "relay" : `${owner.kind}:${owner.id}`;
+
+/**
+ * Routes the scheduler's signals to the conversations that own schedules, and gives each one its
+ * view of them. Every timed thing a conversation asked for lives in the scheduler (`SEC-1.3.11`);
+ * this is only the way to it.
+ */
+export class ScheduleHub implements ScheduleSignals {
+  private service: ScheduleService | undefined;
+  private unavailable = "Schedules are unavailable until the Scheduling Service starts.";
+  private readonly owners = new Map<string, ConversationSchedules>();
+  private readonly waiting: (() => void)[] = [];
+  /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
+  onWake: ((owner: ScheduleOwner) => void) | undefined;
+  private lineReader:
+    | ((projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>)
+    | undefined;
+
+  /** The scheduler is running; every open conversation reads what waits for it. */
+  attach(service: ScheduleService): void {
+    this.service = service;
+    for (const run of this.waiting.splice(0)) run();
+    for (const schedules of this.owners.values()) void schedules.refresh();
+    // Runs that waited across a restart wake owners that are not open yet.
+    void this.list().then(
+      (all) => {
+        for (const entry of all)
+          if (entry.pending && !this.owners.has(ownerKey(entry.owner))) this.onWake?.(entry.owner);
+      },
+      () => {},
+    );
+  }
+
+  /** Runs `work` once the scheduler is attached: now if it already is. */
+  whenAttached(work: () => void): void {
+    if (this.service) work();
+    else this.waiting.push(work);
+  }
+
+  /** The scheduler could not start: schedule tools say why. */
+  fail(reason: string): void {
+    this.unavailable = reason;
+  }
+
+  /** How Relay reads a project's Factory line; only Relay's schedules watch one (`SEC-2.3.9`). */
+  attachLineReader(
+    reader: (projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>,
+  ): void {
+    this.lineReader = reader;
+  }
+
+  async request<T>(request: AutomationRequest): Promise<T> {
+    if (!this.service) throw new Error(this.unavailable);
+    return (await this.service.request(request)) as T;
+  }
+
+  /** The one view of an owner's schedules; a conversation opened again gets the same one. */
+  for(owner: ScheduleOwner): ConversationSchedules {
+    const key = ownerKey(owner);
+    let schedules = this.owners.get(key);
+    if (!schedules) {
+      schedules = new ConversationSchedules(owner, this);
+      this.owners.set(key, schedules);
+      if (this.service) void schedules.refresh();
+    }
+    return schedules;
+  }
+
+  /** The scheduler says an owner's schedules changed; `due` when a run waits for it. */
+  changed(owner: ScheduleOwner, due: boolean): void {
+    const schedules = this.owners.get(ownerKey(owner));
+    if (schedules) schedules.signal(due);
+    else if (due) this.onWake?.(owner);
+  }
+
+  /** The owner is gone, such as an archived assistant: its schedules end. */
+  endAll(owner: ScheduleOwner): Promise<unknown> {
+    return this.request({ action: "scheduleRetain", owner }).catch(() => undefined);
+  }
+
+  async readLines(
+    owner: ScheduleOwner,
+    projects: readonly string[],
+  ): Promise<Record<string, WatchedLine | null>> {
+    if (!sameOwner(owner, { kind: "relay" }) || !this.lineReader)
+      return Object.fromEntries(projects.map((project) => [project, null]));
+    return this.lineReader(projects);
+  }
+
+  /** Every schedule, for the Schedules page. */
+  list(): Promise<ScheduleSummary[]> {
+    return this.request({ action: "schedules" });
+  }
+
+  /** The person ends a schedule; its owner is told before its next message. */
+  end(id: string): Promise<unknown> {
+    return this.request({ action: "scheduleEnd", id });
+  }
+
+  /** The person pauses or resumes a schedule; its owner is told before its next message. */
+  setEnabled(id: string, enabled: boolean): Promise<unknown> {
+    return this.request({ action: "scheduleSetEnabled", id, enabled });
+  }
+}
+
+/** What a delivery sends: the person's changes first, then the runs that came due. */
+export interface ScheduleDelivery {
+  text: string;
+  inbox: ScheduleInbox;
+}
+
+/** One conversation's schedules: its tools, what waits for it, and the hold a Stop leaves. */
+export class ConversationSchedules {
+  /** The owner's schedules as last read; the chat shows them. */
+  list: ScheduleSummary[] = [];
+  /** A run waits for the owner's next free turn. */
+  due = false;
+  /** The person stopped this conversation: runs wait until they write again. Saved. */
+  held = false;
+  /** The person's changes the owner has not been told yet, as last read. */
+  private notices: ScheduleNotice[] = [];
+  /** Called when a run comes due, so the owner tries to deliver it. */
+  onDue: (() => void) | undefined;
+  /** Called when the list changes, so the chat redraws. */
+  onChange: (() => void) | undefined;
+
+  constructor(
+    readonly owner: ScheduleOwner,
+    private readonly hub: ScheduleHub,
+  ) {}
+
+  signal(due: boolean): void {
+    if (due && !this.due) {
+      this.due = true;
+      this.onDue?.();
+    }
+    void this.refresh();
+  }
+
+  /** Reads the owner's list and what waits for it: runs from before a restart wake it. */
+  async refresh(): Promise<void> {
+    try {
+      const [list, inbox] = await Promise.all([
+        this.hub.request<ScheduleSummary[]>({ action: "schedules", owner: this.owner }),
+        this.inbox(),
+      ]);
+      this.list = list;
+      this.held = inbox.held;
+      this.notices = inbox.notices;
+      const due = inbox.runs.length > 0;
+      const woke = due && !this.due;
+      this.due = due;
+      if (woke) this.onDue?.();
+    } catch {
+      return;
+    }
+    this.onChange?.();
+  }
+
+  inbox(): Promise<ScheduleInbox> {
+    return this.hub.request<ScheduleInbox>({ action: "scheduleInbox", owner: this.owner });
+  }
+
+  /**
+   * What to send for the runs that wait, or undefined when none does (the scheduler may have
+   * ended or paused them since). The notices go with them.
+   */
+  async take(): Promise<ScheduleDelivery | undefined> {
+    const inbox = await this.inbox();
+    this.held = inbox.held;
+    if (!inbox.runs.length) {
+      this.due = false;
+      return undefined;
+    }
+    const told = inbox.notices.length ? `${renderScheduleChanged(inbox.notices)}\n\n` : "";
+    return { text: `${told}${renderScheduleRun(inbox.runs)}`, inbox };
+  }
+
+  /**
+   * The person's changes to tell the owner before their message, as last read, or undefined.
+   * Call `delivered` once the message went; a refused one tells them next time.
+   */
+  pendingNotices(): ScheduleDelivery | undefined {
+    if (!this.notices.length) return undefined;
+    return {
+      text: renderScheduleChanged(this.notices),
+      inbox: { runs: [], notices: this.notices, held: this.held },
+    };
+  }
+
+  /** The message went: its runs and notices are cleared, later merges still wait. */
+  async delivered(delivery: ScheduleDelivery): Promise<void> {
+    await this.hub.request({
+      action: "scheduleDelivered",
+      owner: this.owner,
+      runs: delivery.inbox.runs.map((run) => ({
+        id: run.scheduleId,
+        dueAt: run.dueAt,
+        merged: run.merged,
+      })),
+      notices: delivery.inbox.notices,
+    });
+    await this.refresh();
+  }
+
+  /** The person stopped the conversation (`true`) or wrote to it (`false`). Saved. */
+  hold(held: boolean): void {
+    if (this.held === held) return;
+    this.held = held;
+    void this.hub.request({ action: "scheduleHold", owner: this.owner, held }).catch(() => {});
+    if (!held && this.due) this.onDue?.();
+  }
+
+  /** Undo or rewind: ends the schedules set by requests no longer kept; none kept ends all. */
+  retain(tasks?: readonly string[]): Promise<unknown> {
+    return this.hub
+      .request({
+        action: "scheduleRetain",
+        owner: this.owner,
+        ...(tasks ? { tasks: [...tasks] } : {}),
+      })
+      .catch(() => undefined);
+  }
+
+  /** A worker turn of this conversation ended: something a goal watches changed. */
+  workerTurn(): void {
+    void this.hub.request({ action: "scheduleWorkerTurn", owner: this.owner }).catch(() => {});
+  }
+
+  /** The person ends one of this conversation's schedules from the chat. */
+  async end(id: string): Promise<void> {
+    if (!this.list.some((entry) => entry.scheduleId === id))
+      throw new Error("This schedule has already ended.");
+    await this.hub.end(id);
+  }
+
+  /** The person pauses or resumes one of this conversation's schedules from the chat. */
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    if (!this.list.some((entry) => entry.scheduleId === id))
+      throw new Error("This schedule has already ended.");
+    await this.hub.setEnabled(id, enabled);
+  }
+
+  /** Runs one of the schedule tools for this conversation. */
+  async call(
+    name: ScheduleTool,
+    args: unknown,
+    context: { taskId?: string | undefined; now: Date },
+  ): Promise<unknown> {
+    switch (name) {
+      case "code60_set_schedule": {
+        const draft = scheduleDraftFromTool(parseScheduleTool(name, args), context.now);
+        const created = await this.hub.request<ScheduleSummary>({
+          action: "scheduleCreate",
+          owner: this.owner,
+          draft,
+          setBy: "agent",
+          ...(context.taskId ? { setByTask: context.taskId } : {}),
+        });
+        await this.refresh();
+        return { now: context.now.toISOString(), schedule: created };
+      }
+      case "code60_list_schedules":
+        parseScheduleTool(name, args);
+        // Read directly, so an unavailable scheduler is an error rather than an empty list.
+        this.list = await this.hub.request<ScheduleSummary[]>({
+          action: "schedules",
+          owner: this.owner,
+        });
+        this.onChange?.();
+        return { now: context.now.toISOString(), schedules: this.list };
+      case "code60_report_run": {
+        const report = parseScheduleTool(name, args);
+        const schedule = await this.hub.request<ScheduleSummary>({
+          action: "scheduleReport",
+          owner: this.owner,
+          id: report.scheduleId,
+          outcome: report.outcome,
+          note: report.note,
+        });
+        await this.refresh();
+        return { schedule };
+      }
+      case "code60_end_schedule": {
+        const end = parseScheduleTool(name, args);
+        const ended = await this.hub.request<{ ended: string; name: string }>({
+          action: "scheduleEnd",
+          id: end.scheduleId,
+          owner: this.owner,
+        });
+        await this.refresh();
+        return { ...ended, reason: end.reason, ...(end.outcome ? { outcome: end.outcome } : {}) };
+      }
+    }
+  }
+}

@@ -1,12 +1,9 @@
 import type { PromptSender } from "../core/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
-import { automaticSender } from "./host-messages.js";
+import { type AutomaticKind, automaticSender } from "./host-messages.js";
 import { SpecChats } from "./spec-chats.js";
 import { captureTask } from "./task-context.js";
-
-/** Who sends an automatic message to a chat: worker updates, a wake, or a spec chat's lane. */
-export type AutomaticKind = Parameters<typeof automaticSender>[0];
 
 /** What the spec chats take from the project chats that own them. */
 export interface SpecChatHost {

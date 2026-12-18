@@ -78,6 +78,7 @@ export const confirmationPresentation = {
     danger: true,
   },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
+  "end-schedule": { title: "End schedule?", action: "End schedule", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },
 } as const;
 export type ConfirmationId = keyof typeof confirmationPresentation;

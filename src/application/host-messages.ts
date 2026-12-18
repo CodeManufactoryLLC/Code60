@@ -10,8 +10,8 @@ import {
   readDeliveredText,
   recordHelperTurns,
   SYSTEM,
+  scheduleRunSender,
   specChatSender,
-  timerWakeSender,
   workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
@@ -25,18 +25,21 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
  */
 
 /**
- * The sender of an automatic prompt to a project chat: a timer wake, its workers' updates, or a
+ * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
  * spec chat's build decision, Factory note or message from Relay.
  */
+export type AutomaticKind = "updates" | "schedules" | "decision" | "factory-note" | "relay-message";
+
+/** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
-  kind: "wakes" | "updates" | "decision" | "factory-note" | "relay-message" | undefined,
+  kind: AutomaticKind | undefined,
   template: string | undefined,
   taskId: string | undefined,
 ): PromptSender {
   if (kind === "decision" || kind === "factory-note" || kind === "relay-message")
     return specChatSender(kind);
-  return kind === "wakes"
-    ? timerWakeSender()
+  return kind === "schedules"
+    ? scheduleRunSender()
     : workerUpdatesSender("worker.updates.project", template, taskId);
 }
 

@@ -51,6 +51,7 @@ import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import * as hostView from "./support/host-view.js";
+import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
 /**
  * Budget for the journeys below that persist private records. On POSIX it is Vitest's own
@@ -4555,30 +4556,48 @@ describe("app-wide orchestration chat", {
     expect((await call("code60_get_activity_context")).body.result.scope).not.toBe(context.scope);
   });
 
-  it("shows the timers a chat set for itself and lets the person cancel one (SEC-1.3.11)", async () => {
+  it("shows the schedules a chat set for itself and lets the person end one (SEC-1.3.11)", async () => {
+    attachMemoryScheduler(controller.schedules);
     const id = await ready();
     const call = tableCaller();
-    const set = await call("code60_set_timer", {
-      note: "Check the deploy",
-      delaySeconds: 600,
-      repeatSeconds: 300,
+    expect(
+      (
+        await call("code60_set_schedule", {
+          name: "Goal",
+          brief: "Go",
+          goal: { statement: "Ship", doneWhen: "Merged" },
+          everyMinutes: 60,
+        })
+      ).status,
+    ).toBe(400);
+    const set = await call("code60_set_schedule", {
+      name: "Check the deploy",
+      brief: "Look at the deploy and tell the user",
+      everyMinutes: 5,
       times: 3,
     });
     expect(set.status).toBe(200);
-    const { timerId } = set.body.result;
-    expect(shownChat().timers).toMatchObject([
-      { timerId, note: "Check the deploy", repeatSeconds: 300, remaining: 3, fired: 0 },
-    ]);
-    expect((await call("code60_list_timers")).body.result.timers).toHaveLength(1);
-    await expect(
-      chatAction({ type: "cancel-timer", id, timerId: "timer-00000000" }),
-    ).rejects.toThrow("already ended");
-    await chatAction({ type: "cancel-timer", id, timerId });
-    expect(shownChat()).not.toHaveProperty("timers");
-    expect((await call("code60_list_timers")).body.result.timers).toEqual([]);
-    await expect(chatAction({ type: "cancel-timer", id, timerId })).rejects.toThrow(
+    const { scheduleId } = set.body.result.schedule;
+    await vi.waitFor(() =>
+      expect(shownChat().schedules).toMatchObject([
+        { scheduleId, name: "Check the deploy", runsLeft: 3, paused: false },
+      ]),
+    );
+    expect((await call("code60_list_schedules")).body.result.schedules).toHaveLength(1);
+    await chatAction({ type: "pause-schedule", id, scheduleId });
+    await vi.waitFor(() => expect(shownChat().schedules?.[0]?.paused).toBe(true));
+    await chatAction({ type: "end-schedule", id, scheduleId });
+    await vi.waitFor(() => expect(shownChat()).not.toHaveProperty("schedules"));
+    expect((await call("code60_list_schedules")).body.result.schedules).toEqual([]);
+    await expect(chatAction({ type: "end-schedule", id, scheduleId })).rejects.toThrow(
       "already ended",
     );
+    // The person's changes reach the chat once, before its next message.
+    await chatAction({ type: "send", id, text: "Carry on" });
+    await vi.waitFor(() => expect(chatAgents()[0]?.prompts.at(-1)).toContain("Carry on"));
+    // Ending it replaced the notice that it was paused.
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain('"Check the deploy": ended');
+    expect(chatAgents()[0]?.prompts.at(-1)).not.toContain('"Check the deploy": paused');
   });
 
   it("shows the working state a chat recorded at the start of its next turn (SEC-1.3.12)", async () => {

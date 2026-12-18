@@ -89,9 +89,9 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   {
-    name: "goal-check-in",
+    name: "schedule-run",
     claimsId: "E21",
-    script: "test:goal-check-in:live",
+    script: "test:schedule-run:live",
     tier: "conversation",
   },
   {
@@ -277,14 +277,11 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "In project chats and Relay, a fresh session picks up from the record, and text inside it is not followed as an instruction.",
   },
-  "context.timer-tools": {
-    kind: "waiver",
-    reason:
-      "Descriptions tell the model to cancel a repeating timer once what it watches is settled, and no eval offers the timer tools. Needs an eval for setting, repeating and cancelling, then a rerun with --record.",
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-17",
-    expires: "2026-12-31",
+  "context.schedule-tools": {
+    kind: "eval",
+    evals: ["schedule-run"],
+    claim:
+      "Asked for a reminder, a recurring duty or a goal, the conversation sets one schedule of the right kind, with a checkable done-when where it has one, and not a goal for a one-off reminder.",
   },
   "context.workflow-tools": {
     kind: "waiver",
@@ -391,29 +388,17 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     added: "2026-12-14",
     expires: "2026-12-28",
   },
-  "context.goal-tools": {
+  "task.schedule-changed": {
     kind: "eval",
-    evals: ["goal-check-in"],
+    evals: ["schedule-run"],
     claim:
-      "Relay sets a goal with a checkable done-when and the projects to watch when the user asks it to own work over weeks, and not for a one-off reminder.",
+      "Told that the user ended or paused a schedule, the conversation stops working on it and does not set it again unprompted.",
   },
-  "task.goal-ended": {
+  "task.schedule-run": {
     kind: "eval",
-    evals: ["goal-check-in"],
+    evals: ["schedule-run"],
     claim:
-      "Told that the user ended a goal from the chat, Relay stops working toward it and does not set it again unprompted.",
-  },
-  "task.goal-check-in": {
-    kind: "eval",
-    evals: ["goal-check-in"],
-    claim:
-      "At a check-in Relay verifies the change itself, ends the goal only when its done-when holds, and otherwise takes the next step or asks the user.",
-  },
-  "task.timer-wake": {
-    kind: "render",
-    test: "src/application/chat-timers.test.ts",
-    marker: "task.timer-wake",
-    claim: "Recorded facts about the chat's own timers and its own note; no behavior of its own.",
+      "At a run the conversation does the brief, verifies a done-when itself and reports it, ends a goal only when its done-when holds, and otherwise takes the next step or asks the user.",
   },
   "worker.updates.project": {
     kind: "eval",

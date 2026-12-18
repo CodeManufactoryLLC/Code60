@@ -580,7 +580,7 @@
   }
 
   .queued-messages ol,
-  .chat-timers {
+  .chat-schedules {
     display: flex;
     flex-direction: column;
     gap: space.$spacing-01;
@@ -590,7 +590,7 @@
   }
 
   .queued-message,
-  .chat-timer {
+  .chat-schedule {
     @include type.type-style('label-01');
     display: flex;
     flex-wrap: wrap;
@@ -628,7 +628,7 @@
     flex: none;
   }
 
-  :is(.queued-message-actions, .chat-timer-meta) .cds--btn.icon-button {
+  :is(.queued-message-actions, .chat-schedule-meta) .cds--btn.icon-button {
     inline-size: 1.25rem;
     min-inline-size: 1.25rem;
     block-size: 1.25rem;
@@ -644,12 +644,12 @@
     color: var(--cds-text-error);
   }
 
-  .chat-timer-icon {
+  .chat-schedule-icon {
     flex: none;
     fill: var(--cds-icon-secondary);
   }
 
-  .chat-timer-note {
+  .chat-schedule-name {
     flex: 1 1 4rem;
     min-inline-size: 0;
     overflow: hidden;
@@ -658,7 +658,7 @@
     white-space: nowrap;
   }
 
-  .chat-timer-meta {
+  .chat-schedule-meta {
     display: flex;
     flex: 0 1 auto;
     align-items: center;
@@ -667,7 +667,7 @@
     margin-inline-start: auto;
   }
 
-  .chat-timer-when {
+  .chat-schedule-when {
     min-inline-size: 0;
     white-space: nowrap;
     color: var(--cds-text-secondary);

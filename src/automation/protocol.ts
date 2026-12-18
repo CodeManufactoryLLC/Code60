@@ -4,6 +4,7 @@ import { createConnection, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import {
   AUTOMATION_FRAME_LIMIT,
+  AUTOMATION_PROTOCOL_VERSION,
   type AutomationRequest,
   type AutomationResponse,
   automationEnvelopeSchema,
@@ -124,7 +125,7 @@ export async function listenService(
       const parsed = automationEnvelopeSchema.safeParse(value);
       if (!parsed.success) {
         send(socket, {
-          v: 1,
+          v: AUTOMATION_PROTOCOL_VERSION,
           id: null,
           ok: false,
           error: { code: "invalid", message: "Invalid service request or protocol version." },
@@ -135,7 +136,7 @@ export async function listenService(
       const envelope = parsed.data;
       if (!timingSafeEqual(Buffer.from(envelope.token, "hex"), Buffer.from(token, "hex"))) {
         send(socket, {
-          v: 1,
+          v: AUTOMATION_PROTOCOL_VERSION,
           id: envelope.id,
           ok: false,
           error: { code: "unauthorized", message: "Unauthorized." },
@@ -155,11 +156,16 @@ export async function listenService(
               socket.setTimeout(0);
               unlisten();
               unlisten = subscribe((revision) =>
-                send(socket, { v: 1, notice: "changed", revision }),
+                send(socket, { v: AUTOMATION_PROTOCOL_VERSION, notice: "changed", revision }),
               );
             }
             const result = await handle(envelope.request);
-            const response: AutomationResponse = { v: 1, id: envelope.id, ok: true, result };
+            const response: AutomationResponse = {
+              v: AUTOMATION_PROTOCOL_VERSION,
+              id: envelope.id,
+              ok: true,
+              result,
+            };
             if (Buffer.byteLength(JSON.stringify(response)) > AUTOMATION_FRAME_LIMIT - 1)
               throw new AutomationError(
                 "refused",
@@ -168,7 +174,7 @@ export async function listenService(
             send(socket, response);
           } catch (error) {
             send(socket, {
-              v: 1,
+              v: AUTOMATION_PROTOCOL_VERSION,
               id: envelope.id,
               ok: false,
               error: {
@@ -228,7 +234,7 @@ export async function subscribeService(
   socket.on("connect", () =>
     socket.write(
       `${JSON.stringify({
-        v: 1,
+        v: AUTOMATION_PROTOCOL_VERSION,
         token: raw.token,
         id: randomUUID(),
         request: { action: "subscribe" },
@@ -242,7 +248,11 @@ export async function subscribeService(
   });
   receiveFrames(socket, (value) => {
     const checked = automationResponseSchema.safeParse(value);
-    if (!checked.success || checked.data.v !== 1 || ("ok" in checked.data && !checked.data.ok)) {
+    if (
+      !checked.success ||
+      checked.data.v !== AUTOMATION_PROTOCOL_VERSION ||
+      ("ok" in checked.data && !checked.data.ok)
+    ) {
       socket.destroy();
       return;
     }
@@ -259,7 +269,7 @@ export async function subscribeService(
 export async function serviceRequest(root: string, request: AutomationRequest): Promise<unknown> {
   const raw = await connectionMetadata(root);
   const id = randomUUID();
-  const frame = `${JSON.stringify({ v: 1, id, token: raw.token, request })}\n`;
+  const frame = `${JSON.stringify({ v: AUTOMATION_PROTOCOL_VERSION, id, token: raw.token, request })}\n`;
   if (Buffer.byteLength(frame) > AUTOMATION_FRAME_LIMIT)
     throw new AutomationError("invalid", "Request exceeds the service frame limit.");
   return new Promise((resolve, reject) => {
@@ -286,7 +296,7 @@ export async function serviceRequest(root: string, request: AutomationRequest): 
     );
     receiveFrames(socket, (value) => {
       const parsed = automationResponseSchema.safeParse(value);
-      if (!parsed.success || parsed.data.v !== 1) {
+      if (!parsed.success || parsed.data.v !== AUTOMATION_PROTOCOL_VERSION) {
         finish(new AutomationError("version", "Scheduler protocol mismatch."));
         return;
       }

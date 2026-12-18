@@ -37,7 +37,6 @@ import {
   isChatStateTool,
   isCodebaseSearchTool,
   isFactoryTool,
-  isGoalTool,
   isIncidentBriefPrompt,
   isIncidentTool,
   isKnowledgeTool,
@@ -45,21 +44,19 @@ import {
   isMemoryTool,
   isProjectTool,
   isRelaySpecChatTool,
+  isScheduleTool,
   isSignInRequired,
-  isTimerTool,
   logErrorCodeSchema,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
   RELAY_OPERATING_ADDENDUM,
   renderCustomAssistantInstructions,
-  renderGoalCheckIn,
-  renderGoalEnded,
   renderPageContext,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
-  renderTimerWake,
   splitProjectArgument,
+  type WatchedLine,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import {
@@ -73,7 +70,6 @@ import {
   catalogPart,
   type DescribedText,
   defaultableSelections,
-  goalCheckInSender,
   measuredPart,
   type Orchestrator,
   PERSON,
@@ -85,22 +81,23 @@ import {
   readOrchestrationChat,
   reviewSender,
   SYSTEM,
+  scheduleRunSender,
   systemActor,
-  timerWakeSender,
+  watchedLine,
   workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { ChatGoals, type FactoryLine, factoryLine } from "./chat-goals.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
 import { ChatStateLog } from "./chat-state-store.js";
-import { ChatTimers, type TimerClock } from "./chat-timers.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
+import type { ConversationSchedules, ScheduleHub } from "./conversation-schedules.js";
 import { EventWindow } from "./event-window.js";
 import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./execution-host.js";
+import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -150,8 +147,6 @@ import { WorkerEventWindows } from "./worker-event-windows.js";
 import { WorkerMessages } from "./worker-messages.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
-/** The saved goals of one conversation: three goals, each with up to five Factory lines. */
-const MAX_GOALS_FILE_BYTES = 1024 * 1024;
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
 /** The project tools Relay and Custom Assistants call, in the project folder each call names. */
@@ -178,8 +173,7 @@ const INCIDENT_TURN_CONTROL_READS: ReadonlySet<string> = new Set([
   "code60_list_agents",
   "code60_read_agent",
   "code60_read_plan",
-  "code60_list_timers",
-  "code60_list_goals",
+  "code60_list_schedules",
 ]);
 
 /** Memory changes an incident turn may not make: its brief and the builds it reads are data. */
@@ -333,8 +327,6 @@ export class RelayService {
   private incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
   /** Spec, Workflow, GitHub and table tools, run in the project a call names. */
   private projectTools: RelayProjectTools | undefined;
-  /** Timers this conversation set for itself; a wake-up waits for Relay's next free turn. */
-  private readonly timers = new ChatTimers();
   /** Notices workers that stop making progress in the middle of a turn. */
   private readonly stalls = new WorkerStallWatch(
     {
@@ -348,8 +340,8 @@ export class RelayService {
     (stall) => this.workerStalled(stall),
   );
 
-  /** Goals this conversation owns, saved beside its store; undefined until the store opens. */
-  private goals: ChatGoals | undefined;
+  /** Schedules this conversation owns; undefined until its store opens (`SEC-1.3.11`). */
+  private schedules: ConversationSchedules | undefined;
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -379,10 +371,9 @@ export class RelayService {
     ) => SessionResourceFactory,
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
+    private readonly scheduleHub?: ScheduleHub,
   ) {
     const changed = () => this.changed();
-    // A timer coming due waits for Relay's next free turn, like a worker update.
-    this.timers.onDue = () => this.scheduleDelivery();
     this.activity = new ActivityDisplay({ changed });
     this.memoryTools = memory
       ? new MemoryToolHost(memory, (presentation, detail) =>
@@ -517,36 +508,23 @@ export class RelayService {
     for (const brief of this.systemInbox.splice(0)) brief.settle(false);
   }
 
-  /** Sends due timer wake-ups as one automatic message; they stay waiting when it is refused. */
-  private async deliverWakes(run: { id: string }): Promise<void> {
-    const wakes = this.timers.pending().slice(0, 16);
-    let sent = false;
-    try {
-      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), timerWakeSender()));
-    } catch {
-      sent = false;
-    }
-    if (!sent) return;
-    this.timers.acknowledge(wakes);
-    this.changed();
-  }
-
-  /** Whether goal check-ins wait and may go: a person's Stop or Cancel holds them. */
-  private goalLaneOpen(): boolean {
-    return !this.systemHeld && (this.goals?.pending().length ?? 0) > 0;
+  /** Whether schedule runs wait and may go: a person's Stop or Cancel holds them. */
+  private scheduleLaneOpen(): boolean {
+    return !this.systemHeld && !!this.schedules?.due && !this.schedules.held;
   }
 
   /**
-   * Sends due goal check-ins as one automatic message, under a task of their own as a person's
-   * request would start (SEC-1.3.13). They stay waiting when it is refused.
+   * Sends the runs that came due as one automatic message, under a task of their own as a
+   * person's request would start (`SEC-1.3.11`). They stay waiting when it is refused.
    */
-  private async deliverCheckIns(run: { id: string; turns: number }): Promise<void> {
-    const goals = this.goals;
+  private async deliverSchedules(run: { id: string; turns: number }): Promise<void> {
+    const schedules = this.schedules;
     const chat = this.chat;
     const store = this.store;
     const config = this.config;
-    const checkIns = goals?.pending().slice() ?? [];
-    if (!goals || !chat || !store || !config || !checkIns.length) return;
+    if (!schedules || !chat || !store || !config) return;
+    const delivery = await schedules.take().catch(() => undefined);
+    if (!delivery || this.chat !== chat) return;
     const previous = this.task;
     const previousScope = this.scope;
     const task = { id: store.id, generation: this.generation, taskId: randomUUID() };
@@ -557,22 +535,15 @@ export class RelayService {
       origin: { chatId: run.id, turn: run.turns + 1 },
     });
     this.scope = randomUUID();
-    const text = renderGoalCheckIn(checkIns);
-    const notices = goals.untold().slice();
-    const told = notices.length ? `${renderGoalEnded(notices)}\n\n` : "";
-    // After a restart the recent conversation has not been carried yet; the check-in carries it.
+    // After a restart the recent conversation has not been carried yet; the run carries it.
     const carried = this.historyPending && this.initialHistory;
     let sent = false;
     try {
       sent = !!(await chat.reply(
         run.id,
-        text,
-        goalCheckInSender(),
-        carried
-          ? `${this.initialHistory}\n\n${told}--- Goal check-in ---\n${text}`
-          : told
-            ? `${told}${text}`
-            : undefined,
+        delivery.text,
+        scheduleRunSender(),
+        carried ? `${this.initialHistory}\n\n--- Schedule run ---\n${delivery.text}` : undefined,
       ));
     } catch {
       sent = false;
@@ -589,10 +560,9 @@ export class RelayService {
       this.historyPending = false;
       this.initialHistory = "";
     }
-    // The check-in's own workers report back to it, as they would to a person's request.
+    // The run's own workers report back to it, as they would to a person's request.
     this.paused = false;
-    goals.acknowledge(checkIns);
-    goals.told(notices);
+    await schedules.delivered(delivery).catch(() => {});
     this.changed();
   }
 
@@ -990,60 +960,43 @@ export class RelayService {
     await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
   }
 
-  /** Relay's clock as goal check-ins schedule on it; its timeouts never hold the process open. */
-  private goalClock(): TimerClock {
-    return {
-      now: () => this.deps.clock.now().getTime(),
-      schedule: (run, delay) => {
-        const handle = this.deps.clock.setTimeout(run, delay);
-        (handle as { unref?: () => void } | undefined)?.unref?.();
-        return () => this.deps.clock.clearTimeout(handle);
-      },
-    };
-  }
-
-  /** Opens the saved goals and resumes their check-ins (SEC-1.3.13). */
-  private async loadGoals(store: RelayStore): Promise<void> {
-    const path = join(store.root, "goals.json");
-    let previous: unknown;
-    const goals = new ChatGoals(
-      {
-        read: async () => {
-          try {
-            previous = await readRelayState(path, MAX_GOALS_FILE_BYTES);
-            return previous;
-          } catch (cause) {
-            if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-            throw cause;
+  /** Opens this conversation's schedules, and moves goals it saved before them, once. */
+  private openSchedules(store: RelayStore): void {
+    const hub = this.scheduleHub;
+    if (!hub || this.schedules) return;
+    const owner = this.identity
+      ? ({ kind: "assistant", id: this.identity.id } as const)
+      : ({ kind: "relay" } as const);
+    const schedules = hub.for(owner);
+    schedules.onDue = () => this.scheduleDelivery();
+    schedules.onChange = () => this.changed();
+    this.schedules = schedules;
+    // Only Relay reads a project's Factory (SEC-2.3.9).
+    if (!this.identity) hub.attachLineReader((projects) => this.readFactoryLines(projects));
+    hub.whenAttached(() => {
+      void migrateSavedGoals(store.root, owner, hub, () => this.deps.clock.now()).then(
+        (problem) => {
+          if (problem) {
+            this.error = problem;
+            this.changed();
           }
+          return schedules.refresh();
         },
-        write: async (value) => {
-          await writeRelayState(path, value, previous, MAX_GOALS_FILE_BYTES);
-          previous = value;
+        () => {
+          this.error = "Saved goals could not become schedules. The file was preserved.";
+          this.changed();
         },
-      },
-      (projects) => this.readFactoryLines(projects),
-      this.goalClock(),
-    );
-    goals.onDue = () => this.scheduleDelivery();
-    goals.onChange = () => this.changed();
-    this.goals = goals;
-    try {
-      await goals.load();
-    } catch {
-      this.goals = undefined;
-      goals.stop();
-      this.error = "Relay's goals could not be read. The file was preserved.";
-    }
+      );
+    });
   }
 
   /** Each project's Factory line as a goal compares it; a project it cannot read maps to null. */
   private async readFactoryLines(
     projects: readonly string[],
-  ): Promise<Record<string, FactoryLine>> {
+  ): Promise<Record<string, WatchedLine>> {
     const tools = this.projectTools;
     const entries = await Promise.all(
-      projects.map(async (project): Promise<[string, FactoryLine]> => {
+      projects.map(async (project): Promise<[string, WatchedLine]> => {
         if (!tools || this.identity) return [project, null];
         try {
           const status = (await tools.call(
@@ -1051,7 +1004,7 @@ export class RelayService {
             {},
             { project, chat: this.chat },
           )) as Partial<FactoryStatusResult> | undefined;
-          return [project, Array.isArray(status?.specs) ? factoryLine(status.specs) : null];
+          return [project, Array.isArray(status?.specs) ? watchedLine(status.specs) : null];
         } catch {
           return [project, null];
         }
@@ -1421,7 +1374,7 @@ export class RelayService {
         async (store) => {
           this.store = store;
           await this.loadQueue(store);
-          await this.loadGoals(store);
+          this.openSchedules(store);
           return store;
         },
         (cause: unknown) => {
@@ -1668,7 +1621,7 @@ export class RelayService {
       updates: { paused: this.paused, pending: this.inbox.length + this.feedback.length },
       ...queueView(this.messages, summary),
       plans: this.plans?.list() ?? [],
-      ...(this.goals?.size ? { goals: this.goals.list() } : {}),
+      ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
         this.error,
@@ -1789,14 +1742,19 @@ export class RelayService {
     if (request.type === "send" && request.delivery === "interrupt")
       return this.interrupt(undefined, request);
     if (isChatQueueAction(request)) return this.queueAction(request);
-    if (request.type === "end-goal") {
-      const goals = this.goals;
-      if (this.closing || !goals || request.id !== this.chat?.runs()[0]?.id)
+    if (
+      request.type === "end-schedule" ||
+      request.type === "pause-schedule" ||
+      request.type === "resume-schedule"
+    ) {
+      const schedules = this.schedules;
+      if (this.closing || !schedules || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
-      return goals.end(request.goalId, true).then((ended) => {
-        if (!ended) throw new Error("This goal has already ended.");
-        return undefined;
-      });
+      return (
+        request.type === "end-schedule"
+          ? schedules.end(request.scheduleId)
+          : schedules.setEnabled(request.scheduleId, request.type === "resume-schedule")
+      ).then(() => undefined);
     }
     if (request.type === "permission") {
       const chat = this.chat;
@@ -1846,6 +1804,8 @@ export class RelayService {
         this.browserTurn = undefined;
         this.paused = true;
         this.systemHeld = true;
+        // Schedule runs wait until the person writes again, across restarts too.
+        this.schedules?.hold(true);
         holdQueue(this.messages);
         this.saveQueue();
         this.dropSystemBriefs();
@@ -1857,6 +1817,7 @@ export class RelayService {
         if (!this.task) throw new Error("Send a human request before resuming worker updates");
         this.paused = false;
         this.systemHeld = false;
+        this.schedules?.hold(false);
         this.scheduleDelivery();
       } else if (request.type === "send") {
         if (this.storageFailed)
@@ -1957,9 +1918,11 @@ export class RelayService {
       origin: { chatId: run.id, turn: run.turns + 1 },
     });
     this.scope = randomUUID();
-    // Goals the person ended since Relay's last message come first, so Relay stops on them.
-    const notices = this.goals?.untold().slice() ?? [];
-    const told = notices.length ? `${renderGoalEnded(notices)}\n\n` : "";
+    // Schedules the person changed since Relay's last message come first, so Relay stops on them.
+    const schedules = this.schedules;
+    schedules?.hold(false);
+    const notices = schedules?.pendingNotices();
+    const told = notices ? `${notices.text}\n\n` : "";
     const delivered =
       this.historyPending && this.initialHistory
         ? `${this.initialHistory}\n\n${told}--- New human request ---\n${message.text}${attachments}`
@@ -1974,14 +1937,12 @@ export class RelayService {
       replied = true;
       this.historyPending = false;
       this.initialHistory = "";
-      this.goals?.told(notices);
       // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
       // A refused dispatch never delivered the reconnected history, so keep it for the next
       // request instead of losing it.
-      const goals = this.goals;
       void dispatched.then((sent) => {
-        // A refused request never told Relay about the goals the person ended.
-        if (!sent && this.chat === chat) goals?.retell(notices);
+        // A refused request never told Relay about the schedules the person changed.
+        if (sent && notices) void schedules?.delivered(notices).catch(() => {});
         if (
           !sent &&
           carriedHistory &&
@@ -2598,8 +2559,12 @@ export class RelayService {
         ...(signal ? { signal } : {}),
       });
     }
-    if (isTimerTool(name)) {
-      const result = this.timers.call(name, args, undefined);
+    if (isScheduleTool(name)) {
+      if (!this.schedules) throw new Error("Schedules are unavailable");
+      const result = await this.schedules.call(name, args, {
+        taskId: this.task?.taskId,
+        now: this.deps.clock.now(),
+      });
       this.changed();
       return result;
     }
@@ -2607,22 +2572,6 @@ export class RelayService {
       if (!this.workingState) throw new Error("Working state is unavailable");
       // Undo of a request drops what was recorded since it, so each change names that request.
       return this.workingState.record(args, this.checkpoints?.undoTarget?.id);
-    }
-    if (isGoalTool(name)) {
-      if (!this.goals) throw new Error("Goals are unavailable");
-      // Only Relay reads a project's Factory (SEC-2.3.9).
-      if (
-        this.identity &&
-        name === "code60_set_goal" &&
-        Array.isArray((args as { projects?: unknown } | undefined)?.projects) &&
-        ((args as { projects: unknown[] }).projects.length ?? 0) > 0
-      )
-        throw new Error(
-          "Only Relay watches a project's Factory. Leave projects out, or ask Relay to own this goal.",
-        );
-      const result = await this.goals.call(name, args);
-      this.changed();
-      return result;
     }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
@@ -2868,7 +2817,7 @@ export class RelayService {
       return;
     }
     this.reported.set(worker.id, view.turns);
-    this.goals?.noteWorkerTurn();
+    this.schedules?.workerTurn();
     this.inbox.push({
       taskId: worker.owner.taskId,
       runId: worker.id,
@@ -3014,14 +2963,13 @@ export class RelayService {
       !this.paused &&
       (this.inbox.length > 0 ||
         this.feedback.length > 0 ||
-        this.timers.pending().length > 0 ||
         this.plans?.active()?.state === "queued");
     const humanLane =
       this.messages.queue.length > 0 && !this.messages.queueHeld && !this.messages.interrupting;
     if (
       this.delivery ||
       this.closing ||
-      (!workerLanes && !humanLane && !this.goalLaneOpen() && !this.systemInbox.length)
+      (!workerLanes && !humanLane && !this.scheduleLaneOpen() && !this.systemInbox.length)
     )
       return;
     this.delivery = setTimeout(() => {
@@ -3061,17 +3009,13 @@ export class RelayService {
           return;
         }
         // Worker lanes wait for a human request; the system lane does not.
-        // A goal check-in does not wait for a person's first message after a restart, only for
-        // their Stop or Cancel to be answered by a message (SEC-1.3.13).
+        // A schedule run does not wait for a person's first message after a restart, only for
+        // their Stop or Cancel to be answered by a message (SEC-1.3.11).
         if (this.paused)
-          return this.goalLaneOpen() ? this.deliverCheckIns(run) : this.deliverSystem(run);
+          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
         const pending = this.plans?.pending();
         if (!pending && !this.feedback.length && !this.inbox.length)
-          return this.timers.pending().length
-            ? this.deliverWakes(run)
-            : this.goalLaneOpen()
-              ? this.deliverCheckIns(run)
-              : this.deliverSystem(run);
+          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
         // Human work goes first; the Supervisor offers its brief again on its next pass.
         this.dropSystemBriefs();
         if (pending) {
@@ -3217,8 +3161,10 @@ export class RelayService {
   async shutdown(force = false): Promise<void> {
     this.stalls.stop();
     this.closing = true;
-    this.timers.disarm();
-    this.goals?.stop();
+    if (this.schedules) {
+      this.schedules.onDue = undefined;
+      this.schedules.onChange = undefined;
+    }
     const results = await Promise.allSettled([
       this.stopChat(force),
       this.execution.shutdown(force),

@@ -68,6 +68,7 @@ import {
 import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import { ScheduleHub } from "./conversation-schedules.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
@@ -83,7 +84,7 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
-import { keepingHelperTurns } from "./host-messages.js";
+import { deliveredTextOf, keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
@@ -235,6 +236,8 @@ export class ApplicationHost {
     return this.projectState.conversations;
   }
   private readonly relay: ApplicationAgents;
+  /** Every timed thing a conversation asked for, routed to and from the scheduler. */
+  readonly schedules = new ScheduleHub();
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
@@ -663,6 +666,7 @@ export class ApplicationHost {
       },
       this.codebase,
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
+      this.schedules,
     );
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
@@ -1065,6 +1069,7 @@ export class ApplicationHost {
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
+      schedules: this.schedules,
       changes: this.changes,
       closing: () => this.closing,
       forceClosing: () => this.forceClosing,
@@ -1206,6 +1211,11 @@ export class ApplicationHost {
     return this.inSpecChats(target.repository, (chats) =>
       chats.decide(target.specId, decision, target.workflowId),
     ).catch(() => undefined);
+  }
+
+  /** The text one prompt delivered, by the hash its envelope names. */
+  deliveredText(sha256: string): Promise<string | null> {
+    return deliveredTextOf(this.deps.fs, sha256);
   }
 
   /** The Factory moved a spec on its line: its chat hears of it, or closes at Done. */

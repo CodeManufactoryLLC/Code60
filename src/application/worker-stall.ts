@@ -1,6 +1,22 @@
 import { WORKER_STALL_MINUTES, type WorkerStallKind } from "../bridge/index.js";
 import type { RunEvent, RunStatus } from "../core/index.js";
-import type { TimerClock } from "./chat-timers.js";
+
+/** Time and timeouts for watches like this one; tests pass a fake one. */
+export interface TimerClock {
+  now(): number;
+  /** Runs `run` after `delay` milliseconds and returns a function that cancels it. */
+  schedule(run: () => void, delay: number): () => void;
+}
+
+/** The real clock; its timeouts never keep the process alive. */
+export const systemTimerClock: TimerClock = {
+  now: () => Date.now(),
+  schedule(run, delay) {
+    const handle = setTimeout(run, delay);
+    handle.unref?.();
+    return () => clearTimeout(handle);
+  },
+};
 
 /** How often the watch looks for stalled workers. */
 const CHECK_EVERY_MS = 60_000;

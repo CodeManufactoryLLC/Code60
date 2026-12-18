@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { WORKER_STALL_MINUTES } from "../bridge/index.js";
 import type { Orchestrator, RunEvent, RunStatus, RunView } from "../core/index.js";
-import type { TimerClock } from "./chat-timers.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
+import type { TimerClock } from "./worker-stall.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const MINUTE = 60_000;

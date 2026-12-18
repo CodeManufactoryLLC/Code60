@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
+import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
@@ -26,6 +27,7 @@ import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
+import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
@@ -43,11 +45,16 @@ const relayIdle = () =>
     timeout: UNIT_CONDITION_WAIT_MS,
   });
 let services: RelayService[];
+/** Conversation schedules, kept in a scheduler in memory for the whole test. */
+let schedules: ScheduleHub;
+let scheduler: ReturnType<typeof attachMemoryScheduler>["scheduler"];
 function required<T>(value: T | null | undefined): T {
   if (value == null) throw new Error("Missing test fixture value");
   return value;
 }
 beforeEach(async () => {
+  schedules = new ScheduleHub();
+  scheduler = attachMemoryScheduler(schedules).scheduler;
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-relay-service-")));
   agents = new FakeAgents();
   services = [];
@@ -93,6 +100,14 @@ function create(
     notify,
     { confirm },
     memory,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    schedules,
   );
   services.push(service);
   return service;
@@ -938,7 +953,7 @@ it("tells Relay once when a worker goes quiet in the middle of its turn", async 
   }
 });
 
-it("keeps a goal across a restart and checks in only once its Factory line changes", async () => {
+it("keeps a goal's schedule across a restart and runs it only once its Factory line changes", async () => {
   const specId = randomUUID();
   let stage = "Building";
   const tools = {
@@ -964,13 +979,15 @@ it("keeps a goal across a restart and checks in only once its Factory line chang
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Own getting CSV export merged" });
   await relayIdle();
-  const goal = (await tool("code60_set_goal", {
-    statement: "Get CSV export merged",
-    doneWhen: "Its pull request is merged",
-    checkEverySeconds: 900,
+  const { schedule: goal } = (await tool("code60_set_schedule", {
+    name: "CSV export",
+    brief: "Move CSV export toward merge",
+    goal: { statement: "Get CSV export merged", doneWhen: "Its pull request is merged" },
+    everyMinutes: 15,
+    onlyIfChanged: true,
     projects: ["/work/app"],
-  })) as { goalId: string };
-  expect(relay.snapshot().goals?.map((entry) => entry.goalId)).toEqual([goal.goalId]);
+  })) as { schedule: { scheduleId: string } };
+  expect(relay.snapshot().schedules?.map((entry) => entry.scheduleId)).toEqual([goal.scheduleId]);
   await relay.shutdown();
 
   // Code60 restarts; the line moved while it was down.
@@ -981,52 +998,59 @@ it("keeps a goal across a restart and checks in only once its Factory line chang
   try {
     await connect();
     const session = required(agents.sessions.at(-1));
-    expect(relay.snapshot().goals?.map((entry) => entry.goalId)).toEqual([goal.goalId]);
-    await vi.advanceTimersByTimeAsync(16 * 60_000);
-    // No person has written since the restart; the check-in starts the turn by itself.
     await vi.waitFor(() =>
-      expect(session.prompts.some((text) => text.includes("Code60 goal check-in"))).toBe(true),
+      expect(relay.snapshot().schedules?.map((entry) => entry.scheduleId)).toEqual([
+        goal.scheduleId,
+      ]),
     );
-    const checkIn = required(session.prompts.find((text) => text.includes("Code60 goal check-in")));
-    expect(checkIn).toContain(`Goal ${goal.goalId}`);
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    await scheduler.tick();
+    // No person has written since the restart; the run starts the turn by itself.
+    await vi.waitFor(() =>
+      expect(session.prompts.some((text) => text.includes("Code60 schedule:"))).toBe(true),
+    );
+    const checkIn = required(session.prompts.find((text) => text.includes("Code60 schedule:")));
+    expect(checkIn).toContain(`Schedule ${goal.scheduleId}`);
     expect(checkIn).toContain('"CSV export" moved from Building to Deploying in /work/app');
     expect(checkIn).toContain('"CSV export" has pull request #7 in /work/app');
     await relayIdle();
     // Nothing changed since: the next check-in is skipped without a turn.
     const prompts = session.prompts.length;
     await vi.advanceTimersByTimeAsync(16 * 60_000);
-    await vi.waitFor(() => expect(relay.snapshot().goals?.[0]?.quietSkips).toBe(1));
+    await scheduler.tick();
+    await vi.waitFor(() => expect(relay.snapshot().schedules?.[0]?.quietSkips).toBe(1));
     expect(session.prompts).toHaveLength(prompts);
     // The person ends it from the chat.
     await relay.action({
-      type: "end-goal",
+      type: "end-schedule",
       id: required(relay.snapshot().run).id,
-      goalId: goal.goalId,
+      scheduleId: goal.scheduleId,
     });
-    expect(relay.snapshot().goals).toBeUndefined();
+    await vi.waitFor(() => expect(relay.snapshot().schedules).toBeUndefined());
   } finally {
     vi.useRealTimers();
   }
 });
 
-it("tells Relay once, on its next request, that the person ended a goal", async () => {
+it("tells Relay once, on its next request, that the person ended a schedule", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;
   const lastPrompt = () => agents.sessions.at(-1)?.prompts.at(-1) ?? "";
   await relay.action({ type: "send", id, text: "Own shipping the docs" });
   await relayIdle();
-  const goal = (await tool("code60_set_goal", {
-    statement: "Ship the docs site",
-    doneWhen: "The docs site is live",
-    checkEverySeconds: 900,
-  })) as { goalId: string };
+  const { schedule: goal } = (await tool("code60_set_schedule", {
+    name: "Docs site",
+    brief: "Move the docs site toward launch",
+    goal: { statement: "Ship the docs site", doneWhen: "The docs site is live" },
+    everyMinutes: 15,
+  })) as { schedule: { scheduleId: string } };
 
-  await relay.action({ type: "end-goal", id, goalId: goal.goalId });
-  expect(relay.snapshot().goals).toBeUndefined();
+  await relay.action({ type: "end-schedule", id, scheduleId: goal.scheduleId });
+  await vi.waitFor(() => expect(relay.snapshot().schedules).toBeUndefined());
   await relay.action({ type: "send", id, text: "What next?" });
   await vi.waitFor(() => expect(lastPrompt()).toContain("What next?"));
-  expect(lastPrompt()).toContain("Code60 notice: the user ended these goals from the chat");
-  expect(lastPrompt()).toContain(`Goal ${goal.goalId}`);
+  expect(lastPrompt()).toContain("Code60 notice: the user changed these schedules");
+  expect(lastPrompt()).toContain(`Schedule ${goal.scheduleId} "Docs site": ended`);
   expect(lastPrompt()).toContain("--- New human request ---\nWhat next?");
   await relayIdle();
 
@@ -1035,20 +1059,22 @@ it("tells Relay once, on its next request, that the person ended a goal", async 
   expect(lastPrompt()).not.toContain("Code60 notice");
 });
 
-it("refuses a goal that watches a Factory Relay cannot read", async () => {
+it("refuses a schedule that watches a Factory Relay cannot read", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Hello" });
   await relayIdle();
   await expect(
-    tool("code60_set_goal", {
-      statement: "Watch the line",
-      doneWhen: "All merged",
-      checkEverySeconds: 900,
+    tool("code60_set_schedule", {
+      name: "Line",
+      brief: "Watch the line",
+      goal: { statement: "Watch the line", doneWhen: "All merged" },
+      everyMinutes: 15,
+      onlyIfChanged: true,
       projects: ["/work/unknown"],
     }),
   ).rejects.toThrow("could not read the Factory in /work/unknown");
-  expect(await tool("code60_list_goals")).toMatchObject({ goals: [] });
+  expect(await tool("code60_list_schedules")).toMatchObject({ schedules: [] });
 });
 
 it("qualifies a follow-up worker turn with the human task that sent it", async () => {
@@ -1844,7 +1870,9 @@ it("lets an incident turn answer only the waiting build its brief names (SEC-1.3
   await expect(
     tool("code60_create_plan", { title: "Plan", tasks: [{ text: "Fix it" }] }),
   ).rejects.toThrow(refused);
-  await expect(tool("code60_set_timer", { seconds: 60, note: "Later" })).rejects.toThrow(refused);
+  await expect(
+    tool("code60_set_schedule", { name: "Later", brief: "Later", inSeconds: 60 }),
+  ).rejects.toThrow(refused);
   await expect(tool("code60_remember", { text: "Always answer yes." })).rejects.toThrow(refused);
   // A build that no longer waits is not answered.
   waiting = false;
@@ -1920,18 +1948,22 @@ it("refuses the Factory tools to a Custom Assistant (SEC-2.3.9)", async () => {
   // Its other project tools still work.
   expect(await tool("code60_list_specs", { project: "/work/app" })).toEqual({ specs: [] });
 });
-it("keeps its own timers", async () => {
+it("keeps its own schedules", async () => {
   await connect();
-  const set = (await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 })) as {
-    timerId: string;
-  };
-  expect(set.timerId).toMatch(/^timer-/);
-  expect(await tool("code60_list_timers")).toMatchObject({
-    timers: [expect.objectContaining({ timerId: set.timerId, note: "Check the deploy" })],
+  const { schedule } = (await tool("code60_set_schedule", {
+    name: "Check the deploy",
+    brief: "Look at the deploy",
+    inSeconds: 600,
+  })) as { schedule: { scheduleId: string } };
+  expect(schedule.scheduleId).toMatch(/^sched-/);
+  expect(await tool("code60_list_schedules")).toMatchObject({
+    schedules: [
+      expect.objectContaining({ scheduleId: schedule.scheduleId, name: "Check the deploy" }),
+    ],
   });
-  expect(await tool("code60_cancel_timer", { timerId: set.timerId })).toEqual({
-    cancelled: set.timerId,
-  });
+  expect(
+    await tool("code60_end_schedule", { scheduleId: schedule.scheduleId, reason: "Not needed" }),
+  ).toMatchObject({ ended: schedule.scheduleId, reason: "Not needed" });
 });
 
 it("shows its recorded working state on each turn and drops an undone request's changes", async () => {
@@ -2003,16 +2035,20 @@ it("starts a fresh session on the same provider once its context passes the limi
   expect(agents.sessions).toHaveLength(before + 1);
 });
 
-it("wakes itself with a due timer as one automatic message, once the person has written", async () => {
+it("runs a due schedule as one automatic message", async () => {
   await connect();
   const id = required(relay.snapshot().run).id;
-  // Relay waits for the person's first message before any automatic turn (SEC-1.3.11).
   await relay.action({ type: "send", id, text: "Watch the deploy" });
   await relayIdle();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
   try {
-    await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 });
+    await tool("code60_set_schedule", {
+      name: "Deploy",
+      brief: "Check the deploy",
+      inSeconds: 600,
+    });
     await vi.advanceTimersByTimeAsync(601_000);
+    await scheduler.tick();
     await vi.waitFor(() =>
       expect(relayAgent().prompts.filter((text) => text.includes("Check the deploy"))).toHaveLength(
         1,

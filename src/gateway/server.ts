@@ -561,6 +561,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       {
         codeTools: (repository) => application.codebaseSessionResources(repository),
         onRepositoryActive: (repository) => application.codebase.trackRepository(repository),
+        // Conversation schedules reach Relay, assistants and project chats through the hub.
+        signals: application.schedules,
         handlers: [
           createWorkflowActionHandler({
             deps: schedulerDeps,
@@ -572,8 +574,13 @@ export async function startGateway(options: GatewayOptions = {}) {
         ],
       },
     );
+    const running = scheduler;
+    application.schedules.attach({ request: (request) => running.scheduler.request(request) });
   } catch {
     schedulerError = "Scheduled jobs are unavailable. Check scheduler storage and ownership.";
+    application.schedules.fail(
+      "Schedules are unavailable. Check the Scheduling Service in System → Services.",
+    );
   }
   const automationRequest = async (
     value: Parameters<NonNullable<typeof scheduler>["request"]>[0],

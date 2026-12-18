@@ -27,7 +27,8 @@ export type PageId = (typeof pages)[number]["id"];
  * Custom Assistants and the Assistants page open Chats on its assistants. The Apps, Advanced,
  * Experiments and Contributor Tools pages listed destinations the Settings page lists now, so
  * they open Settings on that list. Workflows and Scheduled Jobs were where a person made and ran
- * workflows by hand; the Factory and agents start them now, so both open the Factory. Clone Code60
+ * workflows by hand; the Factory and agents start them now, so Workflows opens the Factory and
+ * Scheduled Jobs opens Schedules, where every timed thing is listed. Clone Code60
  * was removed, so its id opens Settings, where it was listed. Saved run configurations were
  * removed, so their table's id opens the Data Viewer it was listed in. The Memory Tester was
  * removed, so its id opens the Memories table, where application Memory keeps what it saved.
@@ -45,7 +46,7 @@ const retiredPages = {
   experiments: "settings",
   "contributor-tools": "settings",
   workflows: "factory",
-  automations: "factory",
+  automations: "schedules",
   "clone-code60": "settings",
   configurations: "tables",
   "episodic-memory": "memories",

@@ -37,6 +37,7 @@ describe("page tabs", () => {
         "specs",
         "factory",
         "system",
+        "schedules",
       ],
       active: "chat",
     });
@@ -52,13 +53,13 @@ describe("page tabs", () => {
     expect(updateTabs(settings, { type: "close", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "select", id: "chat" })).toEqual(initialTabs);
   });
-  it("opens the retired Workflows and Scheduled Jobs pages on the Factory", () => {
-    for (const [id, type] of [
-      ["workflows", "open"],
-      ["automations", "select"],
+  it("opens the retired Workflows page on the Factory, and Scheduled Jobs on Schedules", () => {
+    for (const [id, type, page] of [
+      ["workflows", "open", "factory"],
+      ["automations", "select", "schedules"],
     ] as const) {
       const result = updateTabs(initialTabs, { type, id });
-      expect(result).toEqual({ open: initialTabs.open, active: "factory", requested: id });
+      expect(result).toEqual({ open: initialTabs.open, active: page, requested: id });
     }
     const factory = updateTabs(initialTabs, { type: "open", id: "factory" });
     expect(factory).toEqual({ open: initialTabs.open, active: "factory" });

@@ -4,8 +4,8 @@ import { findPromptCatalogEntry } from "../src/contracts/prompt-catalog.js";
 import { PROMPT_EVAL_COVERAGE } from "../src/contracts/prompt-evals.js";
 import {
   renderMemoryToolText,
+  renderScheduleToolText,
   renderSpecToolText,
-  renderTimerToolText,
   renderToolText,
   renderWorkflowToolText,
   TOOL_KIND_PROMPTS,
@@ -45,7 +45,7 @@ describe("tool descriptions in the prompt catalog (EVAL-1.1.1)", () => {
       renderToolText(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === kind));
     expect(renderMemoryToolText()).toBe(text("memory"));
     expect(renderSpecToolText()).toBe(text("spec"));
-    expect(renderTimerToolText()).toBe(text("timer"));
+    expect(renderScheduleToolText()).toBe(text("schedule"));
     expect(renderWorkflowToolText()).toBe(text("workflow"));
   });
 
