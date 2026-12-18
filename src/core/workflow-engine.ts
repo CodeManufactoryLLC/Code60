@@ -316,7 +316,7 @@ export interface WorkflowEngineOptions {
    */
   env?: Readonly<NodeJS.ProcessEnv>;
   /**
-   * The chat that coordinates a run, when it has one: a Factory build's spec chat. It decides
+   * The chat that coordinates a run, when it has one: a Factory build's Work Owner. It decides
    * every point but a merge conflict in place of the engine's own coordinator session, which
    * still resolves conflicts in the checkout and coordinates runs that have no chat.
    */
@@ -2426,8 +2426,9 @@ export class WorkflowEngine {
         (request) => {
           if (!mayDecide()) return "deny";
           if (r.plan.autoApprove || this.allowPermission(request)) return "allow";
-          // The coordinator never puts a permission before the person (section 2.6).
-          return coordinator || r.plan.unattended ? "deny" : "ask";
+          // No workflow puts a permission request before a person (SEC-2.1.7): a request the
+          // policies do not allow is denied. Records saved with a permission question still load.
+          return "deny";
         },
       ],
       headless: false,

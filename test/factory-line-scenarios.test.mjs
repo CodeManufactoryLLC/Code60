@@ -132,8 +132,7 @@ async function line(scenario = {}) {
 }
 
 /** What the spec's card says while its build waits on a question the build asked. */
-const WAITING_NOTE =
-  "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.";
+const WAITING_NOTE = "The build is waiting on a question. Its Work Owner has it.";
 const DONE = { reached: "done", quality: { passed: 3, total: 3 }, reviews: 1, repairs: 0 };
 
 describe("Factory line: what it gets past on its own", () => {

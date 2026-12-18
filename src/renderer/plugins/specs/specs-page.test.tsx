@@ -768,7 +768,7 @@ describe("pagePlay", () => {
       label: "Project closed: open it to write this step",
     });
     expect(pagePlay(write, { ...can, assistant: "busy" })).toEqual({
-      label: "The assistant is writing",
+      label: "The Work Owner is writing",
     });
     // Approving needs no assistant.
     const approve: AdvanceOffer = { action: { kind: "approve" }, label: "Approve spec" };

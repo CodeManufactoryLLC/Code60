@@ -179,7 +179,7 @@ export class HostPlugins {
     this.#writer = writer;
   }
 
-  /** The application host's spec chats, which hear when the Factory moves their spec. */
+  /** The application host's Work Owners, which hear when the Factory moves their spec. */
   attachSpecChatNotes(moved: NonNullable<FactoryNotices["moved"]>): void {
     this.#specMoved = moved;
   }

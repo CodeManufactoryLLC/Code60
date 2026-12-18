@@ -1,13 +1,5 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
-import {
-  Fragment,
-  type ReactNode,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -19,7 +11,6 @@ import {
 } from "../bridge/index.js";
 import { useAskPage, useAskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
@@ -35,10 +26,10 @@ import {
 import {
   workflowDeliveryRows,
   workflowLimitRows,
-  workflowOpenDecisions,
-  workflowQuestionLines,
   workflowTaskIsCurrent,
   workflowTaskPlace,
+  workflowWaitingText,
+  workflowWaitsForAnswer,
 } from "./workflow-task-list.js";
 
 const statusLabel = (value: string) =>
@@ -49,7 +40,7 @@ const statusLabel = (value: string) =>
     preparing: "Preparing worktree",
     preparation_failed: "Preparation failed",
     uncertain: "Starting",
-    needs_input: "Needs input",
+    needs_input: "Waiting for an answer",
   })[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
 type Activity = { events: WorkflowEvent[]; trimmed: boolean; clock: typeof emptyWorkflowClock };
@@ -412,13 +403,13 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
-  // The Ask drawer shows a Factory build's spec chat, else Relay told which workflow this is.
+  // The Ask drawer shows a Factory build's Work Owner, else Relay told which workflow this is.
   const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
-  const [replies, setReplies] = useState<Record<string, string>>({});
   const snapshot = record.snapshot;
-  const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
+  // A question goes to the conversation that owns the workflow, never to the person here.
+  const waiting = workflowWaitsForAnswer(record);
   useAskPage(
     {
       label: `Workflow: ${record.definition.name}`,
@@ -577,59 +568,24 @@ export function WorkflowPlayer({
           ))}
         </ol>
       </section>
-      {decisions.map((decision) => {
-        const answer = replies[decision.id] ?? "";
-        const reply = (text: string) => setReplies({ ...replies, [decision.id]: text });
-        return (
-          <form
-            key={decision.id}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              await act({ action: "answer", id: record.id, questionId: decision.id, answer });
-            }}
-          >
-            <label htmlFor={decision.id}>
-              {workflowQuestionLines(decision).map((line, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
-                <Fragment key={index}>
-                  {index > 0 && <br />}
-                  {line}
-                </Fragment>
-              ))}
-            </label>
-            {decision.options ? (
-              <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
-                <option value="">Choose an answer</option>
-                {decision.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </CarbonSelect>
-            ) : (
-              <CarbonTextArea
-                id={decision.id}
-                maxLength={65536}
-                value={answer}
-                onChange={(e) => reply(e.target.value)}
-              />
-            )}
-            <AppButton type="submit" disabled={!controllable || !answer.trim()}>
-              Send answer
+      {waiting && (
+        <p role="status" className="workflow-waiting">
+          {workflowWaitingText(record.origin)}
+          {record.origin?.kind === "factory" && ask && (
+            <AppButton
+              variant="quiet"
+              type="button"
+              onClick={() => {
+                // The drawer shows the page's own chat: this build's spec's Work Owner.
+                ask.choose(undefined);
+                ask.setOpen(true);
+              }}
+            >
+              Open Work Owner
             </AppButton>
-            {isSignInRequired(decision.text) && openPage && (
-              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
-                Open Providers
-              </AppButton>
-            )}
-            {ask && (
-              <AppButton variant="quiet" type="button" onClick={() => ask.setOpen(true)}>
-                Ask about this
-              </AppButton>
-            )}
-          </form>
-        );
-      })}
+          )}
+        </p>
+      )}
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice
@@ -666,9 +622,9 @@ export function WorkflowPlayer({
           <dt>Execution worktree</dt>
           <dd>{record.worktree}</dd>
           <dt>Permission approvals</dt>
-          <dd>{record.definition.autoApprove ? "Automatic" : "Ask"}</dd>
+          <dd>{record.definition.autoApprove ? "Automatic" : "Denied"}</dd>
           <dt>When a limit is reached</dt>
-          <dd>{record.definition.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
+          <dd>{record.definition.askAtLimits ? "Ask its owner" : "The workflow decides"}</dd>
           {[
             ...workflowLimitRows(snapshot, record.definition.tasks),
             ...workflowDeliveryRows(snapshot),

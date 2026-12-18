@@ -19,6 +19,13 @@
   min-height: 72px;
   width: 100%;
 }
+/* What a waiting workflow waits on, and the button that opens its Work Owner, on one line. */
+.workflow-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .workflow-task {
   border-block-start: 1px solid var(--cds-border-subtle-01);
 }

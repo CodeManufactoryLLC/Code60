@@ -7,7 +7,12 @@ import {
   type SpecSteps,
   type WorkflowRecord,
 } from "../../../bridge/index.js";
-import { type WorkflowStageStatus, workflowStages } from "../../kit.js";
+import {
+  type WorkflowStageStatus,
+  workflowStages,
+  workflowWaitingText,
+  workflowWaitsForAnswer,
+} from "../../kit.js";
 import type { LineRow } from "./factory-line.js";
 import {
   conditionsLabel,
@@ -166,6 +171,7 @@ const BUILD_WARN_AT = 0.8;
  * A building spec's conditions: each task of its workflow accepted. Before the workflow is read,
  * one Build condition stands for them, done once the Factory holds the spec for review. The
  * caption counts the attempt and the minutes used of the Factory's budget, and warns past 80%.
+ * While the workflow waits for an answer, a badge says what it waits on.
  */
 export function buildingProgress(
   item: Pick<FactoryItem, "attempts" | "startedAt" | "heldFor">,
@@ -186,7 +192,9 @@ export function buildingProgress(
   const attempt = `Attempt ${item.attempts ?? 1} of ${settings.maxAttempts}`;
   const started = item.startedAt ? Date.parse(item.startedAt) : Number.NaN;
   const label = conditionsLabel("Building", segments);
-  if (Number.isNaN(started) || built) return { segments, caption: attempt, label };
+  const badge = run && !built && workflowWaitsForAnswer(run) ? workflowWaitingText(run.origin) : "";
+  const waiting = badge ? { badge } : {};
+  if (Number.isNaN(started) || built) return { segments, caption: attempt, label, ...waiting };
   const used = Math.max(0, now - started);
   const share = used / (settings.maxMinutes * 60_000);
   const minutes = Math.floor(used / 60_000);
@@ -196,6 +204,7 @@ export function buildingProgress(
     label: `${label}, ${minutes} of ${settings.maxMinutes} minutes used`,
     ticks: true,
     ...(share > BUILD_WARN_AT ? { warn: true } : {}),
+    ...waiting,
   };
 }
 

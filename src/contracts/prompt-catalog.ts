@@ -71,6 +71,8 @@ import {
   SPEC_ASSISTANT_BOUND,
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
+  SPEC_CHAT_BUILD_QUESTION_SETTLED,
+  SPEC_CHAT_BUILD_QUESTION_TEMPLATE,
   SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_DECISION_TEMPLATE,
   SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
@@ -173,6 +175,7 @@ export const READONLY_PROMPT_IDS = [
   "spec.chat-decision",
   "spec.chat-factory-note",
   "spec.chat-relay-message",
+  "spec.chat-build-question",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -248,7 +251,7 @@ const SAFETY_REASON = "Safety or structural boundary enforced by Code60.";
 const SCHEMA_REASON = "Strict machine-parsed JSON schema validated by Code60.";
 const RELAY_REASON = "Relay and Custom Assistants stay independent of project databases.";
 const SPEC_REASON =
-  "Spec chats follow the spec rules that Code60 enforces: one step at a time (a resync writes each out-of-date step again in order), approved only by the person.";
+  "Work Owners follow the spec rules that Code60 enforces: one step at a time (a resync writes each out-of-date step again in order), approved only by the person.";
 const COMMAND_REASON =
   "Bundled $ command. Save a custom command with the same name on the Commands page to override it.";
 
@@ -296,8 +299,8 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "contract.spec-assistant",
     "contract",
     "Spec assistant rules",
-    "Added after the page block when the person writes from a spec in the Ask drawer, and after the Operating Contract on every turn of a spec chat.",
-    "Relay, Custom Assistants and spec chats",
+    "Added after the page block when the person writes from a spec in the Ask drawer, and after the Operating Contract on every turn of a spec's Work Owner.",
+    "Relay, Custom Assistants and Work Owners",
     SPEC_REASON,
     `${SPEC_ASSISTANT_TEMPLATE}\n\n{{spec}} is, for a chat with a spec:\n${SPEC_ASSISTANT_BOUND}\n\nand for a chat without one yet:\n${SPEC_ASSISTANT_UNBOUND}`,
     ["spec", "specId"],
@@ -305,9 +308,9 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   readOnlyEntry(
     "contract.spec-chat",
     "contract",
-    "Spec chat rules",
-    "Added after the spec assistant rules on every turn of a spec's own chat, which follows its spec from writing to merge, decides its Factory build's decision points in place of a workflow coordinator, and is where Relay coordinates that spec.",
-    "Spec chats",
+    "Work Owner rules",
+    "Added after the spec assistant rules on every turn of a spec's Work Owner, the one chat that follows its spec from writing to merge, decides its Factory build's decision points in place of a workflow coordinator, and is where Relay coordinates that spec.",
+    "Work Owners",
     SPEC_REASON,
     SPEC_CHAT_TEMPLATE,
   ),
@@ -519,10 +522,10 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   readOnlyEntry(
     "context.spec-chat-tools",
     "context",
-    "Spec chat tool descriptions",
-    "Describes a spec chat's answer to one decision of its build, and the built-in Relay's tools that list a project's spec chats and message one (SEC-2.3.3, SEC-2.3.9).",
-    "Spec chats and Relay",
-    "Tool descriptions state who decides a build and how Relay works through spec chats, and Code60 enforces both.",
+    "Work Owner tool descriptions",
+    "Describes a Work Owner's answer to one decision of its build, and the built-in Relay's tools that list a project's Work Owners and message one (SEC-2.3.3, SEC-2.3.9).",
+    "Work Owners and Relay",
+    "Tool descriptions state who decides a build and how Relay works through Work Owners, and Code60 enforces both.",
     renderSpecChatToolText(),
   ),
   readOnlyEntry(
@@ -918,7 +921,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.new",
     "spec",
     "New spec request",
-    "Sent to a new spec chat when the person describes an idea after selecting New on the Specs page.",
+    "Sent to a new spec's Work Owner when the person describes an idea after selecting New on the Specs page.",
     "System → Specs",
     SPEC_REASON,
     SPEC_NEW_TEMPLATE,
@@ -928,7 +931,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.write-step",
     "spec",
     "Write step request",
-    "Sent to the spec's assistant when the person selects Generate for a step that is not written on the spec's page.",
+    "Sent to the spec's Work Owner when the person selects Generate for a step that is not written on the spec's page.",
     "System → Specs",
     SPEC_REASON,
     SPEC_WRITE_STEP_TEMPLATE,
@@ -947,9 +950,9 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   readOnlyEntry(
     "spec.chat-decision",
     "spec",
-    "Spec chat build decision",
-    "Sent to a spec's chat when its Factory build reaches a decision point (a stage start, a question, a stage check, a task out of tries, a limit), with the decision id, the reply that point accepts, and the build's state as data.",
-    "Spec chats",
+    "Work Owner build decision",
+    "Sent to a spec's Work Owner when its Factory build reaches a decision point (a stage start, a question, a stage check, a task out of tries, a limit), with the decision id, the reply that point accepts, and the build's state as data.",
+    "Work Owners",
     SCHEMA_REASON,
     `${SPEC_CHAT_DECISION_TEMPLATE}\n\n{{reply}} is one of:\n${Object.entries(
       SPEC_CHAT_DECISION_REPLIES,
@@ -961,19 +964,29 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   readOnlyEntry(
     "spec.chat-factory-note",
     "spec",
-    "Spec chat Factory note",
-    "Sent to a spec's chat between its turns when the Factory moves its spec on the line, with what the Factory recorded as data.",
-    "Spec chats",
+    "Work Owner Factory note",
+    "Sent to a spec's Work Owner between its turns when the Factory moves its spec on the line, with what the Factory recorded as data.",
+    "Work Owners",
     SPEC_REASON,
     SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
     ["stage", "note"],
   ),
   readOnlyEntry(
+    "spec.chat-build-question",
+    "spec",
+    "Workflow question for its Work Owner",
+    "Sent between turns to the chat that owns a workflow when the workflow waits on a question Code60 itself asks (a task out of tries, a limit, a stage check that still fails, a step after the build stopped, or a worker's question): a spec's build goes to its spec's Work Owner, and a workflow a project chat started goes to that chat. Gives the workflow, the question's id, its task and its text as data.",
+    "Work Owners and project chats",
+    "The workflow tool and the ids the text names are Code60's own, and the Work Owner must use them as written.",
+    `${SPEC_CHAT_BUILD_QUESTION_TEMPLATE}\n\n{{settled}} is, for a spec's Work Owner:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.spec}\n\nand for a project chat that started the workflow:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.chat}`,
+    ["data", "settled"],
+  ),
+  readOnlyEntry(
     "spec.chat-relay-message",
     "spec",
-    "Relay message to a spec chat",
-    "Wraps a message the built-in Relay sends to a spec's chat with code60_message_spec_chat, so the chat knows who sent it.",
-    "Spec chats",
+    "Relay message to a Work Owner",
+    "Wraps a message the built-in Relay sends to a spec's Work Owner with code60_message_spec_chat, so the Work Owner knows who sent it.",
+    "Work Owners",
     SPEC_REASON,
     SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
     ["message"],
@@ -982,7 +995,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.write-rest",
     "spec",
     "Generate full spec request",
-    "Sent to the spec's assistant when the person selects Generate full spec on the spec's page, naming every step after the Intent that is not written or is out of date.",
+    "Sent to the spec's Work Owner when the person selects Generate full spec on the spec's page, naming every step after the Intent that is not written or is out of date.",
     "System → Specs",
     SPEC_REASON,
     SPEC_WRITE_REST_TEMPLATE,
@@ -992,7 +1005,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.revise-step",
     "spec",
     "Ask for changes request",
-    "Sent to a spec's chat with the person's notes when they ask for changes to a step on the Specs page.",
+    "Sent to a spec's Work Owner with the person's notes when they ask for changes to a step on the Specs page.",
     "System → Specs",
     SPEC_REASON,
     SPEC_REVISE_STEP_TEMPLATE,
@@ -1002,7 +1015,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.resync",
     "spec",
     "Resync request",
-    "Sent to a spec's chat when the person selects Resync on the Specs page, naming the steps an earlier change left out of date.",
+    "Sent to a spec's Work Owner when the person selects Resync on the Specs page, naming the steps an earlier change left out of date.",
     "System → Specs",
     SPEC_REASON,
     SPEC_RESYNC_TEMPLATE,

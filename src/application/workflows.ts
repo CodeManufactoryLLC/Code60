@@ -8,6 +8,7 @@ import {
   isStagedWorkflow,
   parseWorkflowRequest,
   planExtension,
+  type SpecChatBuildQuestion,
   type WorkflowActor,
   type WorkflowDraft,
   type WorkflowDraftDefinition,
@@ -54,11 +55,20 @@ import { WorkflowDraftRevisionError, WorkflowDraftStore } from "./workflow-draft
 
 const maximum = 16 * 1024 * 1024;
 const WORKFLOW_HISTORY_LIMIT = 1000;
-/** Hands one decision of a Factory build to the chat of the spec it builds. */
+/** Hands one decision of a Factory build to the Work Owner of the spec it builds. */
 export type SpecCoordinator = (
   target: { repository: string; specId: string; workflowId: string },
   decision: WorkflowChatDecision,
 ) => Promise<unknown>;
+
+/**
+ * Hands a question a workflow waits on to the chat that owns the workflow: a Factory build's
+ * Work Owner, or the project chat that started it (SEC-2.3.3).
+ */
+export type WorkflowQuestionOwner = (
+  target: { repository: string; owner: { specId: string } | { chatId: string } },
+  question: SpecChatBuildQuestion,
+) => Promise<boolean>;
 
 const recordSchema = z.strictObject({
   stopPending: z.boolean().optional(),
@@ -263,8 +273,11 @@ export class DesktopWorkflows {
   private closed = false;
   private startup = new AbortController();
   private readonly draftStore: WorkflowDraftStore;
-  /** Hands a Factory build's decision to its spec's chat; absent until the host attaches it. */
+  /** Hands a Factory build's decision to its Work Owner; absent until the host attaches it. */
   private specCoordinator: SpecCoordinator | undefined;
+  private questionOwner: WorkflowQuestionOwner | undefined;
+  /** The questions of each live workflow already handed to its owner chat in this process. */
+  private readonly handedOver = new Map<string, Set<string>>();
 
   constructor(
     private readonly env: Readonly<NodeJS.ProcessEnv>,
@@ -365,14 +378,82 @@ export class DesktopWorkflows {
   }
 
   /**
-   * The host's spec chats, which coordinate Factory builds in place of the engine's own
+   * The host's Work Owners, which coordinate Factory builds in place of the engine's own
    * coordinator session (SEC-2.3.3).
    */
   attachSpecCoordinator(coordinator: SpecCoordinator): void {
     this.specCoordinator = coordinator;
   }
 
-  /** A Factory build's coordinator: its spec's chat, once the host has attached the spec chats. */
+  /**
+   * The host's chats, which get the questions of the workflows they own instead of a person
+   * (SEC-2.3.3).
+   */
+  attachQuestionOwner(owner: WorkflowQuestionOwner): void {
+    this.questionOwner = owner;
+    this.handOverWaitingQuestions();
+  }
+
+  /**
+   * Hands over every question a loaded workflow waits on that its chat has not received yet:
+   * after a restart, and for a chat whose project was not open when the question was asked.
+   */
+  handOverWaitingQuestions(): void {
+    for (const record of this.entries) {
+      if (!record.snapshot) continue;
+      try {
+        this.handOverQuestions(record, record.snapshot);
+      } catch {
+        /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+      }
+    }
+  }
+
+  /**
+   * Hands each question a workflow newly waits on to the chat that owns it, once per question in
+   * this process (a question its chat could not take yet, such as one in a project that is not
+   * open, is tried again at the next sweep): a Factory build's go to its Work Owner, and a workflow
+   * a project chat started sends its own to that chat. A permission request is never handed over,
+   * and a workflow that no chat owns (a scheduled one) keeps its questions where they are.
+   */
+  private handOverQuestions(record: WorkflowRecord, snapshot: WorkflowSnapshot): void {
+    const owner = this.questionOwner;
+    const origin = record.origin;
+    if (!owner || (origin?.kind !== "factory" && origin?.kind !== "chat")) return;
+    if (["completed", "failed", "cancelled"].includes(snapshot.status)) {
+      this.handedOver.delete(record.id);
+      return;
+    }
+    const handed = this.handedOver.get(record.id) ?? new Set<string>();
+    this.handedOver.set(record.id, handed);
+    for (const decision of snapshot.decisions ?? []) {
+      // An older record does not say which kind a question is; treat it as a permission.
+      if (decision.kind !== "question" || handed.has(decision.id)) continue;
+      // Marked while it is being handed over, and kept only once the chat has it.
+      handed.add(decision.id);
+      const id = decision.id;
+      void owner(
+        {
+          repository: record.repository,
+          owner: origin.kind === "factory" ? { specId: origin.specId } : { chatId: origin.chatId },
+        },
+        {
+          workflowId: record.id,
+          workflow: record.name,
+          questionId: decision.id,
+          task: snapshot.tasks[decision.taskIndex]?.name ?? "",
+          question: decision.text,
+        },
+      ).then(
+        (delivered) => {
+          if (!delivered) handed.delete(id);
+        },
+        () => handed.delete(id),
+      );
+    }
+  }
+
+  /** A Factory build's coordinator: its Work Owner, once the host has attached the Work Owners. */
   private coordinatorChat(runId: string): WorkflowChatCoordinator | undefined {
     const coordinator = this.specCoordinator;
     const record = this.entries.find((entry) => entry.snapshot?.runId === runId);
@@ -393,6 +474,12 @@ export class DesktopWorkflows {
   }
 
   private notifyWorkflowObservers(recordId: string, snapshot: WorkflowSnapshot) {
+    const record = this.entries.find((entry) => entry.id === recordId);
+    try {
+      if (record) this.handOverQuestions(record, snapshot);
+    } catch {
+      /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+    }
     const scoped = this.workflowObservers.get(recordId);
     if (scoped) {
       for (const listener of scoped) {

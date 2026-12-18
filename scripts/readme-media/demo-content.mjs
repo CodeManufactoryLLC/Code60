@@ -354,7 +354,7 @@ export function createMeter() {
 /** What the Search scene asks of each repository. */
 export const SEARCH_QUERY = "count requests per API key";
 
-/** The spec the Specs scene writes, one step per turn of the spec assistant. */
+/** The spec the Specs scene writes, one step per turn of its Work Owner. */
 export const SPEC_IDEA =
   "Let API customers export their harvest records as CSV, filtered by orchard and date range.";
 export const SPEC = {

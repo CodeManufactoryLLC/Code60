@@ -231,6 +231,7 @@ export {
   parseProjectSearchPage,
   parseProjectSearchQuery,
   parseSpecChatToolArgs,
+  renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   renderSpecChatRelayMessage,
@@ -241,6 +242,7 @@ export {
   SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
+  type SpecChatBuildQuestion,
   type SpecChatDecisionResult,
   type SpecChatListResult,
   type SpecChatMessageResult,
@@ -988,7 +990,9 @@ export interface OrchestrationChat {
   };
   restored?: boolean;
   taskId?: string;
-  /** Set on a spec chat, the chat beside a spec on the Specs page; `id` once it created its spec. */
+  /**
+   * Set on a Work Owner, the chat beside a spec on the Specs page; `id` once it created its spec.
+   */
   spec?: { id?: string | undefined };
   /** Set on a workflow's assistant chat, the chat beside a workflow in the Ask drawer. */
   workflow?: { id: string };
@@ -1075,7 +1079,7 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("new"),
     projectId: z.string().uuid().optional(),
-    /** Starts a spec chat: for the spec `id`, or for a spec the chat will create. */
+    /** Starts a Work Owner: for the spec `id`, or for a spec the chat will create. */
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
     /** Starts the assistant chat of the workflow `id`, which belongs to the project. */
     workflow: z.strictObject({ id: z.string().uuid() }).optional(),

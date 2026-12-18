@@ -354,4 +354,32 @@ describe("Factory builds through the Workflow tools", () => {
       expect(own.control).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("lets a spec's Work Owner answer only its own build's question (SEC-2.3.3)", async () => {
+    const specId = randomUUID();
+    const build = () => service({ kind: "factory", taskId: randomUUID(), specId, specRevision: 1 });
+    const [control, steer, answer] = changes;
+    const own = build();
+    await own.tools.call(answer[0], answer[1], { ...scope, specId });
+    expect(own.control).toHaveBeenCalledTimes(1);
+    expect(own.control).toHaveBeenCalledWith(
+      "repo",
+      workflowId,
+      { action: "answer", questionId: answer[1].questionId, answer: "Go on." },
+      { kind: "chat", chatId: "chat-1" },
+    );
+    for (const [name, args] of [control, steer]) {
+      const refused = build();
+      await expect(refused.tools.call(name, args, { ...scope, specId })).rejects.toThrow(
+        "This workflow is a Factory build.",
+      );
+      expect(refused.control).not.toHaveBeenCalled();
+    }
+    // Another spec's Work Owner may not answer this build.
+    const other = build();
+    await expect(
+      other.tools.call(answer[0], answer[1], { ...scope, specId: randomUUID() }),
+    ).rejects.toThrow("This workflow is a Factory build.");
+    expect(other.control).not.toHaveBeenCalled();
+  });
 });

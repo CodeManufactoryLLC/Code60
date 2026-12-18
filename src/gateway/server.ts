@@ -505,6 +505,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     application.specChatDecision(target, decision),
   );
   application.plugins.attachSpecChatNotes((...move) => application.specChatMoved(...move));
+  // No workflow question is shown to a person: the chat that owns the workflow gets it.
+  workflows.attachQuestionOwner((target, question) =>
+    application.workflowQuestion(target, question),
+  );
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
@@ -1008,7 +1012,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       void (async () => {
         await alerts.syncSource(
           ALERT_PREFIXES.workflowPrefix(recordId),
-          collectWorkflowLiveAlerts(recordId, name, workflowSnapshot),
+          collectWorkflowLiveAlerts(
+            recordId,
+            name,
+            workflowSnapshot,
+            workflows.workflowOrigin(recordId),
+          ),
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
@@ -1856,12 +1865,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
-    const factoryLoop = startFactoryLoop(() =>
-      application.plugins.factoryTick(
+    const factoryLoop = startFactoryLoop(() => {
+      // A question its chat could not take before (a restart, a project not open) goes now.
+      workflows.handOverWaitingQuestions();
+      return application.plugins.factoryTick(
         readOpenProjectPaths(),
         application.snapshot(true, true).databaseEpoch,
-      ),
-    );
+      );
+    });
     stopFactoryLoop = factoryLoop.stop;
     // A person's play or Pull now acts at once, not at the loop's next interval.
     application.plugins.attachFactoryWake(factoryLoop.wake);

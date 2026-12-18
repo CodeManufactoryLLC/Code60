@@ -5,7 +5,7 @@ import { hostSpecChats, type SpecChatHost } from "./spec-chat-host.js";
 
 const SPEC = "01900000-0000-4000-8000-0000000000b1";
 
-/** The spec chats of one project, over a real coordinator and a fake host of project chats. */
+/** The Work Owners of one project, over a real coordinator and a fake host of project chats. */
 function harness(options: { starts?: boolean; continues?: boolean } = {}) {
   const coordinator = new ConversationCoordinator({
     directory: () => "/project",
@@ -51,7 +51,7 @@ function harness(options: { starts?: boolean; continues?: boolean } = {}) {
   return { coordinator, host, specChats, continued, changed };
 }
 
-/** A spec chat saved before a restart: it has a transcript but no live session. */
+/** A Work Owner saved before a restart: it has a transcript but no live session. */
 function restored(coordinator: ConversationCoordinator) {
   const session = coordinator.create();
   session.spec = { id: SPEC };
@@ -63,7 +63,7 @@ function restored(coordinator: ConversationCoordinator) {
 }
 
 describe("hostSpecChats", () => {
-  it("starts a spec's chat without changing the project's current chat", async () => {
+  it("starts a spec's Work Owner without changing the project's current chat", async () => {
     const { coordinator, specChats, host } = harness();
     const current = coordinator.current;
     const session = await specChats.open(SPEC);

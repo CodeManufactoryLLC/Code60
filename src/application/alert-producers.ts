@@ -5,6 +5,7 @@ import type {
   HealthSnapshot,
   OrchestrationChat,
   Snapshot,
+  WorkflowOrigin,
   WorkflowSnapshot,
 } from "../bridge/index.js";
 import {
@@ -310,7 +311,8 @@ export function factoryAttentionReader(
 
 /**
  * The Factory's alerts, read again only after a change (see `factoryAttentionReader`). Only
- * Needs attention specs alert: a waiting build's workflow already alerts that it needs input.
+ * Needs attention specs alert: a waiting build's question goes to its spec's Work Owner, which
+ * asks the person in its chat when it cannot answer.
  */
 export function factoryAlertReader(plugins: Parameters<typeof factoryAttentionReader>[0]) {
   const read = factoryAttentionReader(plugins);
@@ -320,11 +322,18 @@ export function factoryAlertReader(plugins: Parameters<typeof factoryAttentionRe
   };
 }
 
+/**
+ * The Inbox alert for a workflow that waits on a question. A workflow a chat owns (a Factory build,
+ * owned by its spec's Work Owner, or one a project chat started) raises none: its owner chat has
+ * the question and asks the person itself (SEC-2.3.3). Only a workflow no chat owns alerts.
+ */
 export function collectWorkflowLiveAlerts(
   recordId: string,
   name: string,
   snapshot: WorkflowSnapshot,
+  origin?: WorkflowOrigin,
 ): AlertInput[] {
+  if (origin?.kind === "factory" || origin?.kind === "chat") return [];
   // A workflow the engine paused for a question waits for the person as one that needs input.
   const held = snapshot.status === "paused" && snapshot.decision !== undefined;
   if (snapshot.status !== "needs_input" && !held) return [];

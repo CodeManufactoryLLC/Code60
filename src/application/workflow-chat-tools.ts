@@ -45,14 +45,34 @@ export interface WorkflowToolScope {
   projectId: string;
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
-   * Relay may (SEC-2.3.9); a project chat, a spec's own chat included, only reads one (SEC-2.3.3).
+   * Relay may (SEC-2.3.9); a project chat only reads one, except that a spec's Work Owner may
+   * answer its own build's question (SEC-2.3.3).
    */
   factoryBuilds?: "control" | "read";
+  /**
+   * The spec of the calling chat when it is that spec's Work Owner, taken from the session
+   * Code60 keeps. It may answer a question its own build waits on (SEC-2.3.3).
+   */
+  specId?: string;
 }
 
 /** Why a project chat may not change a Factory build. */
 export const FACTORY_BUILD_REFUSAL =
-  "This workflow is a Factory build. Its spec's chat decides its build's decision points with code60_decide_workflow when Code60 asks; pausing, stopping, steering it or answering the question it waits on is for the person or Relay. Tell the person what you recommend.";
+  "This workflow is a Factory build. Only its spec's Work Owner may answer the question it waits on, with code60_answer_workflow; pausing, stopping or steering it is for the person or Relay. Tell the person what you recommend.";
+
+/** Whether `name` may act on a Factory build for this caller. */
+function mayActOnFactoryBuild(
+  name: WorkflowTool,
+  scope: WorkflowToolScope,
+  origin: WorkflowRecord["origin"],
+): boolean {
+  if (origin?.kind !== "factory" || scope.factoryBuilds === "control") return true;
+  return (
+    name === "code60_answer_workflow" &&
+    scope.specId !== undefined &&
+    scope.specId === origin.specId
+  );
+}
 
 const untrusted = { untrusted: true as const, notice: WORKFLOW_UNTRUSTED_NOTICE };
 
@@ -247,7 +267,7 @@ export class WorkflowChatTools {
     ) {
       const { workflowId } = parseWorkflowToolArgs(name, args);
       const record = await this.service.projectWorkflow(identity, workflowId);
-      if (record.origin?.kind === "factory") throw new Error(FACTORY_BUILD_REFUSAL);
+      if (!mayActOnFactoryBuild(name, scope, record.origin)) throw new Error(FACTORY_BUILD_REFUSAL);
     }
     switch (name) {
       case "code60_list_workflows": {

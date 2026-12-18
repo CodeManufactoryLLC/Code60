@@ -285,8 +285,9 @@ describe("scheduled workflows integration", () => {
     }
   });
 
-  it("supports interactive needs_input approval in Workflows when autoApprove is false", async () => {
+  it("denies a scheduled workflow's permission request without asking anyone when autoApprove is false (SEC-2.1.7)", async () => {
     const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-swf-perm-")));
+    const answers: string[] = [];
     roots.push(root);
     const repo = await makeGitRepo(root);
     const env = {
@@ -311,10 +312,10 @@ describe("scheduled workflows integration", () => {
           options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }],
         })
         .then((answer) => {
-          expect(answer).toBe("allow");
+          answers.push(answer);
           session.update({
             type: "message",
-            text: JSON.stringify({ kind: "result", summary: "Done after approval" }),
+            text: JSON.stringify({ kind: "result", summary: "Done without the tool" }),
           });
           session.endTurn("end_turn");
         });
@@ -362,29 +363,6 @@ describe("scheduled workflows integration", () => {
 
       const claim = (await runtime.request({ action: "runNow", id: job.id })) as Execution;
 
-      // Wait for workflow to pause in needs_input in DesktopWorkflows.
-      let pendingRecord: WorkflowList["entries"][number] | undefined;
-      for (let i = 0; i < 100; i++) {
-        const list = (await workflows.request({ action: "list" })) as WorkflowList;
-        const candidate = list.entries[0];
-        if (candidate?.snapshot?.status === "needs_input" && candidate.snapshot.decision) {
-          pendingRecord = candidate;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      expect(pendingRecord?.snapshot?.status).toBe("needs_input");
-      // Scheduled job holds its lane slot while waiting (Option 1).
-      expect(runtime.scheduler.status().activeExecutionIds).toEqual([claim.id]);
-
-      // Answer the permission request directly via DesktopWorkflows (just like WorkflowPlayer).
-      await workflows.request({
-        action: "answer",
-        id: pendingRecord?.id,
-        questionId: pendingRecord?.snapshot?.decision?.id,
-        answer: "allow_once",
-      });
-
       // Both DesktopWorkflows and Scheduler settle to finished.
       let settled: Execution | undefined;
       for (let i = 0; i < 100; i++) {
@@ -394,6 +372,9 @@ describe("scheduled workflows integration", () => {
       }
       expect(settled?.status).toBe("finished");
       expect(runtime.scheduler.status().activeExecutionIds).toEqual([]);
+      expect(answers).toEqual(["deny"]);
+      const list = (await workflows.request({ action: "list" })) as WorkflowList;
+      expect(list.entries[0]?.snapshot?.decisions ?? []).toEqual([]);
     } finally {
       await runtime.stop();
       await workflows.close();

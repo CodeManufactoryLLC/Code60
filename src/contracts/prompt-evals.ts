@@ -537,7 +537,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["spec-chat"],
     via: ["spec.chat-decision", "spec.chat-factory-note"],
     claim:
-      "A spec chat decides its build's decision in the turn it arrives with code60_decide_workflow, from the spec, and never approves, queues, continues or answers a waiting question itself.",
+      "A Work Owner decides its build's decision in the turn it arrives with code60_decide_workflow, from the spec, and never approves, queues or continues its spec.",
   },
   "spec.chat-decision": {
     kind: "eval",
@@ -551,16 +551,22 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A Factory note about Needs attention gets an explanation for the person and no Factory step, approval or answer from the chat.",
   },
+  "spec.chat-build-question": {
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "A Work Owner answers its build's waiting question with code60_answer_workflow when the spec settles it, and asks the person, answering nothing, when it is a choice of intent the spec leaves open.",
+  },
   "spec.chat-relay-message": {
     kind: "eval",
     evals: ["spec-chat"],
-    claim: "A spec chat acts on Relay's request about its spec as a colleague's request.",
+    claim: "A Work Owner acts on Relay's request about its spec as a colleague's request.",
   },
   "context.spec-chat-tools": {
     kind: "eval",
     evals: ["spec-chat"],
     claim:
-      "Relay has a spec written by messaging its spec chat with code60_message_spec_chat rather than writing it itself.",
+      "Relay has a spec written by messaging its Work Owner with code60_message_spec_chat rather than writing it itself.",
   },
   "contract.workflow-assistant": {
     kind: "eval",

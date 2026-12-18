@@ -60,9 +60,9 @@ Relay turns one request into a plan and gives each task to its own worker in its
 
 ### Spec-driven development, built in
 
-Relay, the one assistant, writes each spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, and the Factory builds only approved specs.
+Each spec has a Work Owner, the one chat that follows it from its first step to its merge. The Work Owner writes the spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, the Factory builds only approved specs, and the Work Owner answers for the build until it merges.
 
-<img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec chat beside a four-step tracker and a plan of tasks in two stages">
+<img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec's Work Owner beside a four-step tracker and a plan of tasks in two stages">
 
 ### Code Mode across harnesses
 

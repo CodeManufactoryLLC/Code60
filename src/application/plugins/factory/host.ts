@@ -157,18 +157,19 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
 
 /**
  * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
- * the workflow is kept; it goes on when the person answers on the spec's Building stage, or Relay
- * answers (SEC-2.3.3, SEC-2.3.9).
+ * the workflow is kept; the question goes to the spec's Work Owner, which answers it or
+ * asks the person, and Relay may answer it too (SEC-2.3.3, SEC-2.3.9).
  */
 const WAITING = {
-  build: "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.",
-  repair:
-    "The repair is waiting on a question. Open the spec to answer it, or let Relay answer it.",
+  build: "The build is waiting on a question. Its Work Owner has it.",
+  repair: "The repair is waiting on a question. Its Work Owner has it.",
 } as const;
 /** The waiting notes as earlier versions saved them, still read as waiting until rewritten. */
 const SAVED_WAITING = new Set<string>([
   WAITING.build,
   WAITING.repair,
+  "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.",
+  "The repair is waiting on a question. Open the spec to answer it, or let Relay answer it.",
   "The build is waiting for your answer. Open Workflows to answer it.",
   "The repair is waiting for your answer. Open Workflows to answer it.",
 ]);

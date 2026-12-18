@@ -26,6 +26,7 @@ import {
   DesktopWorkflows,
   WORKFLOW_FREE_BYTES,
   type WorkflowProviderPorts,
+  type WorkflowQuestionOwner,
   type WorkflowRecordProblem,
 } from "./workflows.js";
 
@@ -86,6 +87,8 @@ async function fixture(options?: { failStart?: boolean }) {
   let failStart = options?.failStart ?? false;
   let releaseWorker: (() => void) | undefined;
   let workerPrompts = 0;
+  /** Whether a task told to ask first has asked its question. */
+  let asked = false;
   /** The waiting workers by task name, for tests that let them finish in a chosen order. */
   const releases = new Map<string, () => void>();
   const startedSpecs: { name: string; cwd: string }[] = [];
@@ -115,6 +118,14 @@ async function fixture(options?: { failStart?: boolean }) {
         const emit = (u: Parameters<UpdateListener>[0]) => {
           for (const listener of listeners) listener(u);
         };
+        if (text.startsWith("Implement") && text.includes("ask-first") && !asked) {
+          asked = true;
+          emit({
+            type: "message",
+            text: JSON.stringify({ kind: "question", question: "Which export format?" }),
+          });
+          return "end_turn";
+        }
         if (text.startsWith("Implement")) {
           emit({
             type: "toolCall",
@@ -1010,6 +1021,73 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 
+it("hands each question a chat's Workflow waits on to that chat once, never to the person (SEC-2.3.3)", async () => {
+  const f = await fixture();
+  const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
+  f.service.attachQuestionOwner(owner);
+  const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
+  await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
+  const [target, question] = owner.mock.calls[0] ?? [];
+  expect(target).toEqual({ repository: f.repo, owner: { chatId: fixtureChat.chatId } });
+  expect(question).toMatchObject({
+    workflowId: record.id,
+    workflow: "Repair workflow",
+    task: "Repair",
+    question: "Which export format?",
+  });
+  // Later snapshots of the same question hand nothing over again.
+  await f.service.request({ action: "message", id: record.id, message: "Keep it small." });
+  const { identity } = await f.service.projectIdentity(f.repo);
+  await f.service.control(
+    identity,
+    record.id,
+    { action: "answer", questionId: question?.questionId ?? "", answer: "CSV" },
+    { kind: "chat", chatId: fixtureChat.chatId },
+  );
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).snapshot?.status).toBe(
+      "completed",
+    ),
+  );
+  expect(owner).toHaveBeenCalledTimes(1);
+});
+
+it("hands a question its chat could not take yet over again at the next sweep (SEC-2.3.3)", async () => {
+  const f = await fixture();
+  // The chat's project is not open at first, so the question cannot reach it.
+  let open = false;
+  const owner = vi.fn<WorkflowQuestionOwner>(async () => open);
+  f.service.attachQuestionOwner(owner);
+  const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
+  await waitFor(() => expect(owner).toHaveBeenCalled());
+  const questionId = (owner.mock.calls[0] as unknown[] | undefined)?.[1] as { questionId: string };
+  // Each sweep while it still cannot reach the chat tries again; once it can, it goes once more.
+  const tried = owner.mock.calls.length;
+  await waitFor(() => {
+    f.service.handOverWaitingQuestions();
+    expect(owner.mock.calls.length).toBeGreaterThan(tried);
+  });
+  await waitFor(() => expect(owner.mock.results.every((r) => r.type === "return")).toBe(true));
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  open = true;
+  const before = owner.mock.calls.length;
+  await waitFor(() => {
+    f.service.handOverWaitingQuestions();
+    expect(owner.mock.calls.length).toBe(before + 1);
+  });
+  // Delivered: later sweeps hand nothing over.
+  f.service.handOverWaitingQuestions();
+  f.service.handOverWaitingQuestions();
+  expect(owner.mock.calls.length).toBe(before + 1);
+  expect((owner.mock.calls.at(-1) as unknown[] | undefined)?.[1]).toMatchObject({
+    questionId: questionId.questionId,
+  });
+  const { identity } = await f.service.projectIdentity(f.repo);
+  await f.service.control(identity, record.id, { action: "stop" }, chat);
+});
+
 it("controls a project Workflow from a chat only as its state allows", async () => {
   const f = await fixture();
   const record = await f.start({ autoApprove: false });
@@ -1037,24 +1115,7 @@ it("controls a project Workflow from a chat only as its state allows", async () 
   const resumed = await f.service.control(identity, record.id, { action: "resume" }, chat);
   expect(resumed.snapshot?.status).toBe("running");
 
-  // The held permission ask is the person's to answer.
   await waitFor(() => expect(f.workerPrompts()).toBe(2));
-  f.release();
-  let questionId = "";
-  await waitFor(async () => {
-    const read = await f.service.projectWorkflow(identity, record.id);
-    expect(read.snapshot?.decisions?.[0]?.kind).toBe("permission");
-    questionId = read.snapshot?.decisions?.[0]?.id ?? "";
-  });
-  await expect(
-    f.service.control(
-      identity,
-      record.id,
-      { action: "answer", questionId, answer: "opt-allow" },
-      chat,
-    ),
-  ).rejects.toThrow("Permission requests are answered by the person, never by a tool.");
-
   const stopped = await f.service.control(identity, record.id, { action: "stop" }, chat);
   expect(stopped.snapshot?.status).toBe("cancelled");
   await expect(f.service.control(identity, record.id, { action: "pause" }, chat)).rejects.toThrow(

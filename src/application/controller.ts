@@ -17,6 +17,7 @@ import type {
   PromptTemplates,
   SequencedEvent,
   Snapshot,
+  SpecChatBuildQuestion,
   StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
@@ -1185,8 +1186,8 @@ export class ApplicationHost {
   }
 
   /**
-   * Runs `operation` on the spec chats of the open project at `folder`, in that project's scope.
-   * Undefined when no open project is there: its spec chats cannot take anything now.
+   * Runs `operation` on the Work Owners of the open project at `folder`, in that project's scope.
+   * Undefined when no open project is there: its Work Owners cannot take anything now.
    */
   private async inSpecChats<T>(
     folder: string,
@@ -1201,8 +1202,8 @@ export class ApplicationHost {
   }
 
   /**
-   * Hands one decision of a Factory build to the chat of the spec it builds (SEC-2.3.3); the
-   * engine applies the point's default when the chat gives no answer.
+   * Hands one decision of a Factory build to the Work Owner of the spec it builds (SEC-2.3.3);
+   * the engine applies the point's default when the Work Owner gives no answer.
    */
   specChatDecision(
     target: { repository: string; specId: string; workflowId: string },
@@ -1211,6 +1212,27 @@ export class ApplicationHost {
     return this.inSpecChats(target.repository, (chats) =>
       chats.decide(target.specId, decision, target.workflowId),
     ).catch(() => undefined);
+  }
+
+  /**
+   * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
+   * or the project chat that started it, gets the question as a turn of its own
+   * (SEC-2.3.3). A chat that no longer exists gets nothing; the workflow still waits.
+   */
+  workflowQuestion(
+    target: { repository: string; owner: { specId: string } | { chatId: string } },
+    question: SpecChatBuildQuestion,
+  ): Promise<boolean> {
+    // Undefined when the project is not open here: the question is handed over at a later sweep.
+    return this.inSpecChats(target.repository, (chats) => chats.question(target.owner, question))
+      .then((delivered) => delivered === true)
+      .catch((cause: unknown) => {
+        process.emitWarning(
+          `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
+          { code: "CODE60_SPEC_CHAT" },
+        );
+        return false;
+      });
   }
 
   /** The text one prompt delivered, by the hash its envelope names. */
@@ -1222,7 +1244,7 @@ export class ApplicationHost {
   specChatMoved(project: string, specId: string, status: string, stage: string, note: string) {
     void this.inSpecChats(project, (chats) => chats.moved(specId, status, stage, note)).catch(
       (cause: unknown) =>
-        process.emitWarning(`Could not tell the spec's chat: ${diagnosticMessage(cause)}`, {
+        process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
           code: "CODE60_SPEC_CHAT",
         }),
     );

@@ -161,7 +161,7 @@ export class HostChats {
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
-  /** The project's spec chats: one per spec, from its writing to its merge. */
+  /** The project's Work Owners: one per spec, from its writing to its merge. */
   readonly specChats = hostSpecChats(this, () => this.ports);
 
   readonly titles = new ChatTitles({

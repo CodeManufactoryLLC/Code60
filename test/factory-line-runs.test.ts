@@ -13,11 +13,7 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import {
-  type LineGroup,
-  type LineRow,
-  lineWaitsForInput,
-} from "../src/renderer/plugins/factory/factory-line.js";
+import type { LineGroup, LineRow } from "../src/renderer/plugins/factory/factory-line.js";
 import {
   lineHasRuns,
   runsBySpec,
@@ -75,13 +71,6 @@ const snapshot = (patch: Partial<Snapshot>): Snapshot => ({
   accepted: [],
   ...patch,
 });
-const question = (kind?: "question" | "permission") => ({
-  id: "d1",
-  text: "Which database?",
-  taskIndex: 0,
-  ...(kind ? { kind } : {}),
-});
-
 const row = (specId: string): LineRow => ({
   projectId: "p",
   project: "api",
@@ -145,32 +134,7 @@ describe("the line's runs", () => {
     expect(lineHasRuns(undefined)).toBe(false);
   });
 
-  it("knows when a spec waits for a person, and not while it works or has ended", () => {
-    const waits = (patch: Partial<WorkflowRecord>) =>
-      lineWaitsForInput({ run: record("wf", "2026-12-14T01:00:00.000Z", patch) });
-    expect(lineWaitsForInput({})).toBe(false);
-    expect(waits({})).toBe(false);
-    expect(waits({ snapshot: snapshot({}) })).toBe(false);
-    expect(waits({ snapshot: snapshot({ status: "needs_input" }) })).toBe(true);
-    expect(
-      waits({ snapshot: snapshot({ status: "needs_input", decisions: [question("permission")] }) }),
-    ).toBe(true);
-    // An older record names one decision.
-    expect(waits({ snapshot: snapshot({ status: "needs_input", decision: question() }) })).toBe(
-      true,
-    );
-    // A paused run with a question still open still waits for its answer.
-    expect(
-      waits({ snapshot: snapshot({ status: "paused", decisions: [question("question")] }) }),
-    ).toBe(true);
-    // Stopping or ended, the run no longer waits for anyone.
-    expect(waits({ stopPending: true, snapshot: snapshot({ status: "needs_input" }) })).toBe(false);
-    expect(
-      waits({ snapshot: snapshot({ status: "cancelled", decisions: [question("question")] }) }),
-    ).toBe(false);
-  });
-
-  it("puts the specs waiting for a person first in their stage", () => {
+  it("keeps a spec that waits on its Work Owner in its place, since no person answers it", () => {
     const SPEC_C = "33333333-3333-4333-8333-333333333333";
     const groups: LineGroup[] = [
       {
@@ -191,10 +155,8 @@ describe("the line's runs", () => {
         [SPEC_C, waiting],
       ]),
     );
-    expect(shown[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_C, SPEC_A, SPEC_B]);
-    // With none waiting, the stage keeps its order.
-    const calm = withRuns(groups, new Map([[SPEC_A, working]]));
-    expect(calm[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_A, SPEC_B, SPEC_C]);
+    expect(shown[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_A, SPEC_B, SPEC_C]);
+    expect(shown[0]?.rows[2]?.run?.id).toBe("wf-c");
   });
 
   it("reads while wanted, looks each manual run up once, and stops when not wanted", async () => {

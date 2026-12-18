@@ -1,4 +1,4 @@
-import type { WorkflowSnapshot } from "../bridge/index.js";
+import type { WorkflowRecord, WorkflowSnapshot } from "../bridge/index.js";
 /** "Stage 2, Lane A" for a task of a plan with stages; empty for other plans. */
 export const workflowTaskPlace = (
   task: { stage?: number | undefined; lane?: string | undefined } | undefined,
@@ -11,37 +11,31 @@ export const workflowTaskIsCurrent = (state: string | undefined): boolean =>
     state ?? "",
   );
 
-type Decision = NonNullable<WorkflowSnapshot["decision"]>;
-export type WorkflowOpenDecision = Decision & {
-  task: string;
-  /** Whether the task asks for permission, which only the person answers; absent when unknown. */
-  kind?: "permission" | "question" | undefined;
-};
+const ENDED_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
 
 /**
- * A question's text as the lines it shows: one per line of the text, the first led by the name of
- * the task that asked it unless the text already starts with that name.
+ * Whether a workflow waits for an answer from the conversation that owns it. False while it has
+ * no snapshot, is stopping or has ended.
  */
-export function workflowQuestionLines(decision: { task: string; text: string }): string[] {
-  const { task, text } = decision;
-  return (task && !text.startsWith(task) ? `${task}: ${text}` : text).split("\n");
+export function workflowWaitsForAnswer(
+  record: Pick<WorkflowRecord, "snapshot" | "stopPending">,
+): boolean {
+  const snapshot = record.snapshot;
+  if (!snapshot || record.stopPending || ENDED_STATUSES.has(snapshot.status)) return false;
+  return snapshot.status === "needs_input" || !!snapshot.decisions?.length || !!snapshot.decision;
 }
 
+/** What a Factory build that waits for an answer waits on. */
+export const WAITING_ON_WORK_OWNER = "Waiting on its Work Owner";
+
 /**
- * Every question that waits for an answer, each with the name of the task that asked it when
- * more than one task could have. A workflow saved before questions were listed has one.
+ * What a waiting workflow waits on, in one line: a Factory build's Work Owner or the chat that
+ * started it. Neither answers in the workflow's view.
  */
-export function workflowOpenDecisions(
-  snapshot: Pick<WorkflowSnapshot, "decision" | "decisions"> | undefined,
-  tasks: readonly { name: string }[],
-): WorkflowOpenDecision[] {
-  const listed = snapshot?.decisions;
-  if (listed?.length)
-    return listed.map(({ taskIndex, ...decision }) => ({
-      ...decision,
-      task: tasks.length > 1 ? (tasks[taskIndex]?.name ?? "") : "",
-    }));
-  return snapshot?.decision ? [{ ...snapshot.decision, task: "" }] : [];
+export function workflowWaitingText(origin: WorkflowRecord["origin"]): string {
+  if (origin?.kind === "factory") return WAITING_ON_WORK_OWNER;
+  if (origin?.kind === "chat") return "Waiting on the chat that started it";
+  return "Waiting for an answer";
 }
 
 /**

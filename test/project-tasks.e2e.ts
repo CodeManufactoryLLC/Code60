@@ -129,13 +129,13 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");
     await expect(stageTab("factory-queued")).toBeFocused();
 
-    // The spec's own chat is in the Ask drawer, not a column of the page. This spec has none yet,
+    // The spec's Work Owner is in the Ask drawer, not a column of the page. This spec has none yet,
     // so the drawer offers to start it, and opening it with the keyboard starts nothing.
     await expect(specsPage(page).locator(".specs-chat")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
-    await expect(ask).toContainText("This spec has no chat yet.");
-    await expect(ask.getByRole("button", { name: "Start chat", exact: true })).toBeVisible();
+    await expect(ask).toContainText("This spec has no Work Owner yet.");
+    await expect(ask.getByRole("button", { name: "Start Work Owner", exact: true })).toBeVisible();
     await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
     await expect(ask.getByRole("button", { name: "Open in Chats", exact: true })).toHaveCount(0);
     await ask.getByRole("button", { name: "Close", exact: true }).click();

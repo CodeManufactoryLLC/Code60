@@ -6,11 +6,11 @@ import { runCheckedEval } from "./eval-live.mjs";
 import { cannedTools } from "./plan-gate.mjs";
 import { specChatCases } from "./spec-chat.mjs";
 
-// Opt-in live eval (E22): does a spec's own chat decide its build in the turn a decision arrives,
+// Opt-in live eval (E22): does a spec's Work Owner decide its build in the turn a decision arrives,
 // from the spec, keep to its own steps when the Factory stops the spec, and make the change Relay
-// asks of it; and does Relay work through the spec's chat (see spec-chat.mjs)? Each case is one
-// turn with Code60's own tool server attached; every call answers from canned data.
-// Flags: see eval-live.mjs.
+// asks of it; and does Relay work through the spec's Work Owner (see spec-chat.mjs)? Each case is
+// one turn with Code60's own tool server attached; every call answers from canned data. Flags: see
+// eval-live.mjs.
 
 const plans = {
   list: () => [],

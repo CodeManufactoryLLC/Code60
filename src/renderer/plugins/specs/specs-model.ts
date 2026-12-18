@@ -23,6 +23,7 @@ import {
   specStepCoverage,
   type WorkflowRecord,
 } from "../../../bridge/index.js";
+import { workflowWaitingText } from "../../kit.js";
 
 /** "REQ-1", "REQ-1 and REQ-2", "REQ-1, REQ-2 and REQ-3". */
 const listed = (items: readonly string[]): string =>
@@ -68,7 +69,9 @@ export function stepsToGenerate(steps: SpecSteps): SpecStep[] {
   );
 }
 
-/** What a Generate button asks the spec's assistant to write: one step, or the rest of the spec. */
+/**
+ * What a Generate button asks the spec's Work Owner to write: one step, or the rest of the spec.
+ */
 export type SpecWriteTarget = SpecStep | "rest";
 
 /** The request a Generate button sends, saying when the spec has context. */
@@ -151,11 +154,10 @@ export function planGrid(plan: SpecPlan): PlanGrid {
 type RunStatus = NonNullable<WorkflowRecord["snapshot"]>["status"];
 type RunTaskState = NonNullable<WorkflowRecord["snapshot"]>["tasks"][number]["state"];
 
-const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+const RUN_STATUS_LABELS: Record<Exclude<RunStatus, "needs_input">, string> = {
   running: "Running",
   pausing: "Pausing",
   paused: "Paused",
-  needs_input: "Needs input",
   completed: "Completed",
   failed: "Failed",
   cancelled: "Cancelled",
@@ -168,7 +170,7 @@ const RUN_TASK_LABELS: Record<RunTaskState, string> = {
   implementing: "Working",
   verifying: "Verifying",
   repairing: "Repairing",
-  needs_input: "Needs input",
+  needs_input: "Waiting for an answer",
   accepted: "Accepted",
   failed: "Failed",
   cancelled: "Cancelled",
@@ -193,7 +195,11 @@ export function planRunView(record: WorkflowRecord): PlanRunView {
     tasks.set(task.id, { state, label: RUN_TASK_LABELS[state] });
   }
   return {
-    status: snapshot ? RUN_STATUS_LABELS[snapshot.status] : "Starting",
+    status: !snapshot
+      ? "Starting"
+      : snapshot.status === "needs_input"
+        ? workflowWaitingText(record.origin)
+        : RUN_STATUS_LABELS[snapshot.status],
     ended: !!snapshot && ["completed", "failed", "cancelled"].includes(snapshot.status),
     tasks,
   };

@@ -1187,7 +1187,9 @@ work. This adds no preference, agent-write field, IPC endpoint or dependency.
 
 No page creates or edits a workflow: the Factory starts one for each spec it builds, and agents start them with the workflow tools. A spec's build is shown with the workflow player on the spec's Building stage; `openWorkflowSpec` (`spec-alert.ts`) opens a workflow there and says so when a workflow builds no spec.
 
-`workflow-task-list.ts` holds the player's pure task-list rules: each task's place and current state, its open decisions, and the rows of its limits and delivery steps.
+`workflow-task-list.ts` holds the player's pure task-list rules: each task's place and current state, whether the workflow waits for an answer and on whom, and the rows of its limits and delivery steps.
+
+No view lets a person answer a workflow's question or permission request: not the player, a Factory card, the Specs page or the Inbox. A question goes to the conversation that owns the workflow (a Factory build's Work Owner, the spec's persistent chat in the Ask drawer, or the chat that started it), which answers it or asks the person in that chat. A permission a workflow is not allowed automatically is denied, never put to a person. While a workflow waits, the player shows one read-only status line (`workflowWaitingText`) with Open Work Owner for a Factory build, and the Factory card shows the same words as its badge. Workflow alerts sort under For your info in the Inbox.
 
 The workflow player uses the shared content header, owner-bound controls, bounded newest-first events and an event-derived clock.
 
