@@ -292,7 +292,7 @@ export class DesktopWorkflows {
   private readonly draftStore: WorkflowDraftStore;
 
   constructor(
-    env: Readonly<NodeJS.ProcessEnv>,
+    private readonly env: Readonly<NodeJS.ProcessEnv>,
     private readonly deps: CoreDeps,
     private readonly pick: () => Promise<string | null>,
     private readonly generate: (
@@ -383,6 +383,7 @@ export class DesktopWorkflows {
         {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
+          env: this.env,
           git: this.deps.git,
           ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
           // A failed import or save is reported; the old store is never dropped silently.
