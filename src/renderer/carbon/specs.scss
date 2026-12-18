@@ -450,15 +450,15 @@ $liquid-glass-shadow:
     border: 0;
     background-color: transparent;
 
-    // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
-    // glass, like the spec cards below it. The icon sits on the line of its name.
+    // The stage's title row (icon, name, count and buttons) sits on a pill of liquid glass,
+    // above the spec cards. The icon sits on the line of its name.
     .cds--cc--card-node__title {
       @include liquid-glass(var(--cds-layer-01));
       display: flex;
       align-items: center;
       gap: space.$spacing-02;
       padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.75rem;
+      border-radius: 100px;
 
       .carbon-icon {
         flex: none;
