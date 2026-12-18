@@ -435,6 +435,18 @@ export interface UsageWorkflowTokenTurn {
   helperKind: UsageHelperKind | null;
 }
 
+/** One spec's links to stored turns: the workflows that built it and the chats that wrote it. */
+export interface UsageSpecTokenLink {
+  key: string;
+  workflowIds: readonly string[];
+  conversationIds: readonly string[];
+}
+
+/** One turn of a spec, as `specTokenTurns` reads it; `conversation` when only its chat matched. */
+export interface UsageSpecTokenTurn extends UsageWorkflowTokenTurn {
+  conversation: boolean;
+}
+
 export class UsageStore {
   readonly filePath: string;
   private readonly now: () => number;
@@ -1111,24 +1123,112 @@ export class UsageStore {
     workflowIds: readonly string[],
     limit = WORKFLOW_TOKEN_TURNS_LIMIT,
   ): UsageWorkflowTokenTurn[] {
-    if (!this.db || workflowIds.length === 0) return [];
-    const turns: UsageWorkflowTokenTurn[] = [];
-    for (const ids of chunks(workflowIds)) {
-      const rows = this.db
-        .prepare(
-          `SELECT at_ms - duration_ms AS startedMs, est_total_tokens AS tokens, helper_kind AS helperKind
-           FROM usage_turns WHERE workflow_id IN (${ids.map(() => "?").join(", ")})
-           ORDER BY at_ms DESC LIMIT ?`,
-        )
-        .all(...ids, limit) as { startedMs: number; tokens: number; helperKind: string | null }[];
-      for (const row of rows)
-        turns.push({
-          startedAt: new Date(Number(row.startedMs)).toISOString(),
-          tokens: Number(row.tokens) || 0,
-          helperKind: (row.helperKind as UsageHelperKind | null) ?? null,
-        });
+    return this.specTokenTurns(workflowIds, [], limit).map(({ conversation: _, ...turn }) => turn);
+  }
+
+  /**
+   * Estimated tokens per link key over its workflows and its conversations, each stored turn counted
+   * once even when it matches by both. A turn whose workflow belongs to a link counts there first,
+   * else under the link of its conversation. A link with no stored turn is left out.
+   */
+  specTokenTotals(links: readonly UsageSpecTokenLink[]): Map<string, number> {
+    const totals = new Map<string, number>();
+    if (!this.db) return totals;
+    const byWorkflow = new Map<string, string>();
+    const byConversation = new Map<string, string>();
+    for (const link of links) {
+      for (const id of link.workflowIds) if (!byWorkflow.has(id)) byWorkflow.set(id, link.key);
+      for (const id of link.conversationIds)
+        if (!byConversation.has(id)) byConversation.set(id, link.key);
     }
-    return turns.sort((a, b) => a.startedAt.localeCompare(b.startedAt)).slice(-limit);
+    for (const row of this.linkedRows<{
+      id: number | bigint;
+      workflowId: string | null;
+      conversationId: string | null;
+      tokens: number;
+    }>(
+      [...byWorkflow.keys()],
+      [...byConversation.keys()],
+      "rowid AS id, workflow_id AS workflowId, conversation_id AS conversationId, est_total_tokens AS tokens",
+    )) {
+      const key =
+        (row.workflowId === null ? undefined : byWorkflow.get(row.workflowId)) ??
+        (row.conversationId === null ? undefined : byConversation.get(row.conversationId));
+      if (key === undefined) continue;
+      totals.set(key, (totals.get(key) ?? 0) + (Number(row.tokens) || 0));
+    }
+    return totals;
+  }
+
+  /**
+   * Each stored turn of the workflows in `workflowIds` or the conversations in `conversationIds`,
+   * oldest first, each once, and at most `limit`: when it started, its estimated tokens, the helper
+   * that took it, if one did, and whether it matched only by conversation.
+   */
+  specTokenTurns(
+    workflowIds: readonly string[],
+    conversationIds: readonly string[],
+    limit = WORKFLOW_TOKEN_TURNS_LIMIT,
+  ): UsageSpecTokenTurn[] {
+    if (!this.db) return [];
+    const workflows = new Set(workflowIds);
+    const rows = this.linkedRows<{
+      id: number | bigint;
+      workflowId: string | null;
+      startedMs: number;
+      tokens: number;
+      helperKind: string | null;
+    }>(
+      workflowIds,
+      conversationIds,
+      `rowid AS id, workflow_id AS workflowId, at_ms - duration_ms AS startedMs,
+       est_total_tokens AS tokens, helper_kind AS helperKind`,
+      limit,
+    );
+    return rows
+      .map((row) => ({
+        startedAt: new Date(Number(row.startedMs)).toISOString(),
+        tokens: Number(row.tokens) || 0,
+        helperKind: (row.helperKind as UsageHelperKind | null) ?? null,
+        conversation: row.workflowId === null || !workflows.has(row.workflowId),
+      }))
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+      .slice(-limit);
+  }
+
+  /**
+   * Rows whose workflow is in `workflowIds` or whose conversation is in `conversationIds`, one
+   * statement per batch of ids, each row once by rowid. `columns` must select the rowid as `id`.
+   * With `limit`, each statement keeps its latest rows, which still holds the latest `limit` overall.
+   */
+  private linkedRows<Row extends { id: number | bigint }>(
+    workflowIds: readonly string[],
+    conversationIds: readonly string[],
+    columns: string,
+    limit?: number,
+  ): Row[] {
+    if (!this.db) return [];
+    const seen = new Set<number | bigint>();
+    const out: Row[] = [];
+    const batches = [
+      ...chunks(workflowIds).map((ids) => ({ column: "workflow_id", ids })),
+      ...chunks(conversationIds).map((ids) => ({ column: "conversation_id", ids })),
+    ];
+    for (const { column, ids } of batches) {
+      const sql = `SELECT ${columns} FROM usage_turns WHERE ${column} IN (${ids
+        .map(() => "?")
+        .join(", ")})${limit === undefined ? "" : " ORDER BY at_ms DESC LIMIT ?"}`;
+      const statement = this.db.prepare(sql);
+      const rows = (limit === undefined
+        ? statement.all(...ids)
+        : statement.all(...ids, limit)) as unknown as Row[];
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        out.push(row);
+      }
+    }
+    return out;
   }
 
   exportReport(request: UsageExportRequest): UsageExportResult {
