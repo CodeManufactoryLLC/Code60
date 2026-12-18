@@ -1979,12 +1979,12 @@ it("starts a fresh session on the same provider once its context passes the limi
   const id = required(relay.snapshot().run).id;
   expect(agents.sessions).toHaveLength(before);
   await relay.action({ type: "send", id, text: "Small task" });
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions).toHaveLength(before);
 
   await relay.action({ type: "send", id, text: "Big task" });
   await vi.waitFor(() => expect(agents.sessions).toHaveLength(before + 1));
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   const previous = required(agents.sessions[before - 1]);
   const fresh = required(agents.sessions[before]);
   // The previous session is stopped once the fresh one is in place.
@@ -1999,7 +1999,7 @@ it("starts a fresh session on the same provider once its context passes the limi
   expect(sent).toContain("Big task");
   expect(sent).toContain("Started a fresh Relay session: the conversation reached 250,000 tokens");
   expect(sent).toContain(CHAT_STATE_EMPTY);
-  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relayIdle();
   expect(agents.sessions).toHaveLength(before + 1);
 });
 
