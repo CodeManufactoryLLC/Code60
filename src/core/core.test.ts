@@ -3,11 +3,23 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  FakeAgents,
+  FakeClock,
+  FakeGit,
+  FakeProcesses,
+  type FakeSession,
+  MemoryStore,
+  type TurnScript,
+} from "../../test/fakes.js";
+import { syntheticSecret } from "../../test/support/synthetic-secrets.js";
+import { type AgentSession, type AgentSpec, AgentStartError } from "../agents/index.js";
 import { hostPlatform } from "../platform/index.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, parseConfig, parseDuration } from "./config.js";
+import { createOrchestrator } from "./orchestrator.js";
 import { basePolicy, decide, parseToolKinds } from "./policy.js";
 import { createRecordStore, directoryRunsDir, type RecordFs, runsDir } from "./records.js";
-import type { RunRecord } from "./types.js";
+import type { RunEvent, RunRecord } from "./types.js";
 
 describe("parseDuration", () => {
   it.each([
@@ -452,7 +464,10 @@ describe("record store", () => {
         decision: "allowed",
         by: "user",
       },
+      // Written before stderr events carried a level; still parses as it was.
       { type: "stderr", text: "diagnostic" },
+      { type: "stderr", text: "[session/create] phase=ready", level: "diagnostic" },
+      { type: "stderr", text: "agent exited with code 1", level: "error" },
       { type: "note", text: "Reconnected" },
       { type: "turnEnd", turn: 1, stopReason: "max_tokens" },
       { type: "acp", update: "plan", payload: '{"sessionUpdate":"plan","entries":[]}', size: 37 },
@@ -487,6 +502,7 @@ describe("record store", () => {
       { ...envelope, type: 42 },
       { ...envelope, type: "turnEnd", turn: 0, stopReason: "end_turn" },
       { ...envelope, type: "acp", update: "plan", payload: 42, size: 1 },
+      { ...envelope, type: "stderr", text: "oops", level: "warning" },
     ]) {
       await fs.writeFile(path, `${JSON.stringify(events[0])}\n${JSON.stringify(invalid)}\n`);
       await expect(store.readEvents("r1")).rejects.toThrow(
@@ -502,5 +518,170 @@ describe("record store", () => {
       ].join("\n"),
     );
     expect(await store.readEvents("r1")).toEqual(events.slice(0, 2));
+  });
+});
+
+/**
+ * Root cause of "Error" notices on restored chats: Claude Code writes its own timing log
+ * (`[session/create] ... phase=...`, `[idle-compaction] skip: ...`) to stderr on every start
+ * and resume. A run emits that tail when its session pauses or ends, and every stderr event
+ * was shown as an error, so a chat restored and later paused or finished showed routine output
+ * as a failure. The run now marks the tail `diagnostic` unless the path that emits it failed.
+ */
+describe("agent stderr level", () => {
+  const CLAUDE_STDERR = [
+    "[session/create] start phase=spawn elapsed_ms=4",
+    "[session/create] done phase=ready elapsed_ms=812",
+    "resume-transcript: loaded 42 messages from the saved session",
+    "[session/query] resume=true session=fake-session-1000",
+    "[idle-compaction] skip: context below threshold",
+    "",
+  ].join("\n");
+
+  /** Fake Claude Code agents whose every session has written `stderr`. */
+  class ClaudeCodeAgents extends FakeAgents {
+    constructor(
+      private readonly stderr: string,
+      script?: TurnScript,
+    ) {
+      super(script);
+    }
+    private withStderr(session: AgentSession): AgentSession {
+      (session as FakeSession).stderrTail = () => this.stderr;
+      return session;
+    }
+    override async start(spec: AgentSpec, signal?: AbortSignal): Promise<AgentSession> {
+      return this.withStderr(await super.start(spec, signal));
+    }
+    override async restore(
+      spec: AgentSpec,
+      sessionId: string,
+      signal?: AbortSignal,
+    ): Promise<AgentSession> {
+      return this.withStderr(await super.restore(spec, sessionId, signal));
+    }
+  }
+
+  const TIMEOUT_MS = 30_000;
+  const options = (mode: "interactive" | "headless", recovery?: RunRecord) => ({
+    mode,
+    prompt: "Do it",
+    agents: [{ name: "claude", config: { command: ["claude", "acp"] as [string, string] } }],
+    base: "c0ffee",
+    repoDir: "/repo",
+    worktreeRoot: "/worktrees",
+    turnTimeoutMs: TIMEOUT_MS,
+    maxParallel: 1,
+    policy: { default: "allow" as const },
+    ...(recovery === undefined ? {} : { recovery }),
+  });
+
+  async function setup(agents: FakeAgents, mode: "interactive" | "headless", recovery?: RunRecord) {
+    const clock = new FakeClock();
+    const store = new MemoryStore();
+    if (recovery !== undefined) await store.save(recovery);
+    const orchestrator = await createOrchestrator(
+      { agents, git: new FakeGit(), store, clock, processes: new FakeProcesses(), ownerPid: 500 },
+      options(mode, recovery),
+    );
+    const stderr = () =>
+      store.events.filter(
+        (event): event is Extract<RunEvent, { type: "stderr" }> => event.type === "stderr",
+      );
+    return { clock, store, orchestrator, stderr };
+  }
+
+  it("marks a restored Claude Code session's pause and finish output as diagnostics", async () => {
+    // A chat created before this Code60 process: paused, then restored from its saved session.
+    const saved: RunRecord = {
+      id: "r1",
+      agent: "claude",
+      status: "paused",
+      pause: { at: "2026-11-02T11:30:00.000Z", turnCutShort: false },
+      firstPrompt: "Do it",
+      turns: 1,
+      base: "c0ffee",
+      branch: "code60/r1",
+      worktree: "/worktrees/r1",
+      ownerPid: 999,
+      agentPid: 1000,
+      acpSessionId: "fake-session-1000",
+      startedAt: "2026-11-02T11:00:00.000Z",
+    };
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR);
+    const { orchestrator, stderr, store } = await setup(agents, "interactive", saved);
+    orchestrator.start();
+
+    expect(await orchestrator.resume("r1")).toEqual({ type: "restored" });
+    expect(agents.restores.map((restore) => restore.sessionId)).toEqual(["fake-session-1000"]);
+    await orchestrator.reply("r1", "Carry on");
+    await expect.poll(() => orchestrator.runs()[0]?.status).toBe("idle");
+
+    await orchestrator.pause("r1", { at: "now" });
+    expect(orchestrator.runs()[0]?.status).toBe("paused");
+    expect(stderr()).toEqual([
+      expect.objectContaining({ text: CLAUDE_STDERR, level: "diagnostic" }),
+    ]);
+
+    expect(await orchestrator.resume("r1")).toEqual({ type: "restored" });
+    orchestrator.finish("r1");
+    await orchestrator.settled("r1");
+    expect((await store.read("r1")).status).toBe("finished");
+    const events = stderr();
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.level).toBe("diagnostic");
+      expect(event.text).toContain("[session/create]");
+      expect(event.text).toContain("resume-transcript");
+      expect(event.text).toContain("[session/query] resume=");
+      expect(event.text).toContain("[idle-compaction]");
+    }
+    await orchestrator.shutdown();
+  });
+
+  it("marks the output of a start failure as an error", async () => {
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR);
+    agents.startError = new AgentStartError("the agent exited during startup", CLAUDE_STDERR);
+    const { orchestrator, stderr } = await setup(agents, "headless");
+    orchestrator.start();
+    await orchestrator.done;
+    expect(orchestrator.runs()[0]?.status).toBe("failed");
+    expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
+  });
+
+  it("marks the output of a failed turn as an error", async () => {
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => new Error("agent exited with code 1"));
+    const { orchestrator, stderr } = await setup(agents, "headless");
+    orchestrator.start();
+    await orchestrator.done;
+    expect(orchestrator.runs()[0]?.status).toBe("failed");
+    expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
+  });
+
+  it("marks the output of a timed-out run as an error", async () => {
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => "hang");
+    const { orchestrator, stderr, clock } = await setup(agents, "headless");
+    orchestrator.start();
+    await expect.poll(() => agents.sessions[0]?.prompts.length).toBe(1);
+    await clock.advance(TIMEOUT_MS);
+    await orchestrator.done;
+    expect(orchestrator.runs()[0]?.status).toBe("timed_out");
+    expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
+  });
+
+  it("still redacts credentials and bounds the output at 64 KiB", async () => {
+    const key = syntheticSecret("sk", "proj", "Ab9xAb9xAb9xAb9xAb9xAb9x");
+    const noisy = `${CLAUDE_STDERR}api_key=${key}\n${"x".repeat(70 * 1024)}`;
+    const agents = new ClaudeCodeAgents(noisy);
+    const { orchestrator, stderr } = await setup(agents, "headless");
+    orchestrator.start();
+    await orchestrator.done;
+    expect(orchestrator.runs()[0]?.status).toBe("finished");
+    const [event] = stderr();
+    expect(event?.level).toBe("diagnostic");
+    expect(event?.text).toContain("api_key=[REDACTED]");
+    expect(event?.text).not.toContain(key);
+    expect(event?.text.length).toBeLessThanOrEqual(64 * 1024);
+    expect(event?.text.endsWith("…")).toBe(true);
   });
 });
