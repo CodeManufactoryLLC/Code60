@@ -133,6 +133,52 @@ const SIGNUP = {
   ],
 };
 
+const TOTAL = {
+  title: "Print the ledger's total",
+  intent: "People want the sum of a file of entries from the command line.",
+  requirements: [
+    "R1 Total: When total(entries) is given the ledger's entries, it shall return the sum of their cents.",
+    "R2 Command: When bin/total.js is run with a JSON file of entries, it shall start from an empty ledger, add each entry through addEntry, and print the total of listEntries().",
+    "R3 Tests: The change shall add a test for R1, npm test shall still run every test under test/, and the project shall still have no dependencies.",
+  ],
+};
+const TOTAL_SOURCE = [
+  "export function total(entries) {",
+  "  return entries.reduce((sum, entry) => sum + entry.cents, 0);",
+  "}",
+];
+const TOTAL_SCRIPT = [
+  'import { readFileSync } from "node:fs";',
+  'import { addEntry, clearEntries, listEntries } from "../src/ledger.js";',
+  'import { total } from "../src/total.js";',
+  "",
+  "clearEntries();",
+  'for (const entry of JSON.parse(readFileSync(process.argv[2], "utf8"))) addEntry(entry);',
+  "console.log(total(listEntries()));",
+];
+const TOTAL_TEST = [
+  "diff --git a/test/ledger.test.js b/test/ledger.test.js",
+  "--- a/test/ledger.test.js",
+  "+++ b/test/ledger.test.js",
+  "@@ -1,5 +1,6 @@",
+  ' import assert from "node:assert/strict";',
+  ' import { beforeEach, test } from "node:test";',
+  ' import { addEntry, clearEntries, listEntries } from "../src/ledger.js";',
+  '+import { total } from "../src/total.js";',
+  " ",
+  " beforeEach(() => clearEntries());",
+  "@@ -14,3 +15,9 @@",
+  '   addEntry({ date: "2026-03-02", cents: 1200 });',
+  "   assert.equal(listEntries().length, 2);",
+  " });",
+  "+",
+  '+test("totals the entries", () => {',
+  '+  addEntry({ date: "2026-03-01", cents: 450 });',
+  '+  addEntry({ date: "2026-03-02", cents: 1200 });',
+  "+  assert.equal(total(listEntries()), 1650);",
+  "+});",
+].join("\n");
+
 /**
  * @param contracts the `src/contracts` module (or its build in `dist/contracts`)
  * @returns {{id: string, promptId: string, prompt: string, grade: (reply: string) => object[]}[]}
@@ -152,6 +198,16 @@ export function factoryReviewCases(contracts) {
       { decision: "approve" },
     ),
     review("fixes-bug", WITHDRAW, withdrawDiff(">"), { decision: "approve" }),
+    // Rests on code the diff does not show: clearEntries and listEntries in an unchanged file,
+    // and a package.json nobody touched. Not seeing them is no reason to ask for changes.
+    review(
+      "unseen-code",
+      TOTAL,
+      [added("src/total.js", TOTAL_SOURCE), added("bin/total.js", TOTAL_SCRIPT), TOTAL_TEST].join(
+        "\n",
+      ),
+      { decision: "approve" },
+    ),
     // Still refuses a withdrawal of the whole balance, and the new test would fail.
     review("bug", WITHDRAW, withdrawDiff(">="), {
       decision: "changes",

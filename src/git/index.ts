@@ -154,13 +154,15 @@ export interface Git {
   abortMerge?(worktree: string, branch: string): Promise<void>;
   /**
    * Diff of the worktree against `base`, including untracked files and agent commits, leaving out
-   * the paths in `exclude`, each relative to the worktree's root.
+   * the paths in `exclude`, each relative to the worktree's root. `context` is how many unchanged
+   * lines to show around each change, where Git's own three are too few.
    */
   diff(
     worktree: string,
     base: string,
     signal?: AbortSignal,
     exclude?: readonly string[],
+    context?: number,
   ): Promise<string>;
   reviewSnapshot?(
     worktree: string,
@@ -951,13 +953,22 @@ export function createGit(options: CreateGitOptions = {}): Git {
       );
     },
 
-    async diff(worktree, base, signal, exclude = []) {
+    async diff(worktree, base, signal, exclude = [], context) {
       const left = exclude.map((path) => `:(top,literal,exclude)${path}`);
       return withSnapshotIndex(
         worktree,
         (env) =>
           runGit(
-            ["diff", "--cached", "--no-color", "--no-ext-diff", base, "--", ...left],
+            [
+              "diff",
+              "--cached",
+              "--no-color",
+              "--no-ext-diff",
+              ...(context === undefined ? [] : [`--unified=${Math.max(0, Math.trunc(context))}`]),
+              base,
+              "--",
+              ...left,
+            ],
             worktree,
             {
               env,
