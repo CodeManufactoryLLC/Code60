@@ -160,6 +160,27 @@
   font-size: 0.875rem;
 }
 
+.factory-wallpaper-setting {
+  flex-wrap: wrap;
+}
+.factory-wallpaper-controls {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.factory-wallpaper-preview {
+  inline-size: 4rem;
+  block-size: 2.5rem;
+  object-fit: cover;
+  border: 1px solid var(--cds-border-subtle-01);
+}
+.factory-wallpaper-problem {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--cds-text-error);
+  font-size: 0.875rem;
+}
+
 .settings-row + .settings-row {
   border-top: 1px solid var(--border);
 }

@@ -24,6 +24,7 @@ import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
+import { useFactoryWallpaper } from "./factory-wallpaper.js";
 
 type TasksOverview =
   | { state: "loading" }
@@ -182,8 +183,15 @@ export function FactoryPage({
   );
   // The line needs a database and a project.
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
+  // The person's wallpaper, chosen in Settings → Appearance, in place of the page's grid.
+  const wallpaper = useFactoryWallpaper();
   return (
-    <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
+    <main
+      className="specs-page specs-page--scroll factory-page"
+      aria-label="Factory"
+      data-wallpaper={wallpaper ? "" : undefined}
+      style={wallpaper ? { backgroundImage: `url("${wallpaper}")` } : undefined}
+    >
       <div className="specs-main">
         {needs ? (
           needs
