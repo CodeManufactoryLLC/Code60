@@ -207,13 +207,9 @@ export class ApplicationAgents {
       : this.relay.reconnectIfDown();
   }
   /** An automatic brief for the built-in Relay's system lane; see `RelayService.systemBrief`. */
-  briefRelay(
-    text: string,
-    current?: () => boolean,
-    source?: "supervisor" | "line",
-  ): Promise<boolean> {
+  briefRelay(text: string, current?: () => boolean): Promise<boolean> {
     return this.incidentRelayReady()
-      ? this.relay.systemBrief(text, current, source)
+      ? this.relay.systemBrief(text, current)
       : Promise.resolve(false);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
@@ -415,5 +411,5 @@ export class ApplicationAgents {
   }
 }
 
-/** What `briefRelay` takes: the brief, whether it still stands, and who sends it. */
+/** What `briefRelay` takes: the brief and whether it still stands. */
 export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;

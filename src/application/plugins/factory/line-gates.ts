@@ -26,12 +26,16 @@ import {
 } from "./line.js";
 
 /**
- * Has the built-in Relay write one step of a spec, as an automatic turn of its own: never queued
- * behind other work and never shown as a person's message. `current` is asked again just before
- * Relay gets the request, and the request is dropped once it says the step no longer needs
- * writing. Resolves true once Relay took the request, false when it did not.
+ * Has the spec's Work Owner write one step of it, as an automatic turn of its own, queued behind
+ * its current turn and never shown as a person's message. `current` is asked again just before
+ * the Work Owner gets the request, and the request is dropped once it says the step no longer
+ * needs writing. Resolves true once the request was queued for the Work Owner, false when it was
+ * not (the gate then asks again at its next period).
  */
 export type SpecStepWriter = (request: {
+  /** The spec's project folder. */
+  project: string;
+  specId: string;
   text: string;
   current: () => boolean;
 }) => Promise<boolean>;
@@ -39,7 +43,7 @@ export type SpecStepWriter = (request: {
 /** The stages a system gate pulls into by writing, approving or queueing a spec. */
 const SPEC_GATES = ["requirements", "design", "plan", "ready", "factory-queued"] as const;
 
-/** The gates that may have Relay write a step, as the Factory page names them. */
+/** The gates that may have the Work Owner write a step, as the Factory page names them. */
 const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
   requirements: "Requirements",
   design: "Design",
@@ -51,7 +55,7 @@ const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
  * The system's gates on the stages a spec is written, approved and queued in (SEC-2.3.10): each
  * gate a person set to the system takes, once its minutes have passed and while its stage is under
  * its backpressure limit, the step play takes on the spec in the stage before it that waited
- * longest: Relay writes the next step, the spec is approved once all four are written, or a Ready
+ * longest: the spec's Work Owner writes the next step, the spec is approved once all four are written, or a Ready
  * spec joins its Factory's queue. Only open projects' specs are pulled. The Factory's own stages
  * are gated in its host.
  */
@@ -122,10 +126,11 @@ export class FactoryLineGates {
   }
 
   /**
-   * Takes play's step on `spec` toward `stage`; true when it was taken. A spec Relay was already
-   * asked to write a step of is not asked about again while it stays at that revision: Relay is
-   * still writing, declined or made no change. Only a change to the spec (Relay's step, or a
-   * person's edit) lets the gate ask again. The record is saved, so a restart does not ask again.
+   * Takes play's step on `spec` toward `stage`; true when it was taken. A spec whose Work Owner was
+   * already asked to write a step of it is not asked about again while it stays at that revision:
+   * the Work Owner is still writing, declined or made no change. Only a change to the spec (the
+   * Work Owner's step, or a person's edit) lets the gate ask again. The record is saved, so a
+   * restart does not ask again.
    */
   private async take(
     stage: FactoryLineStage,
@@ -162,6 +167,8 @@ export class FactoryLineGates {
     const held = asked.some((ask) => ask.specId === full.id && ask.revision === full.revision);
     if (!writer || !gate || held) return false;
     const taken = await writer({
+      project: spec.project,
+      specId: full.id,
       text: renderSpecGateRequest({
         gate,
         project: spec.project,
@@ -191,7 +198,7 @@ export class FactoryLineGates {
 
   /**
    * Whether `step` is still the spec's next step to write and the gate is still the system's, read
-   * again from the database when Relay is about to get the request.
+   * again from the database when the Work Owner is about to get the request.
    */
   private stillToWrite(
     stage: FactoryLineStage,
