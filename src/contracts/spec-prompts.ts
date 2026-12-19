@@ -272,7 +272,7 @@ export const SPEC_CONTEXT_NOTE =
 
 /**
  * Put before a step request that a system gate of the Factory line sends the built-in Relay on its
- * own (spec.gate-request, SEC-2.3.10), in place of the page block a person's message carries: it
+ * own (spec.gate-request, KB-SUB-001), in place of the page block a person's message carries: it
  * names the gate, says no person sent it, and gives the spec's project folder. The request and
  * the spec assistant rules follow it.
  */

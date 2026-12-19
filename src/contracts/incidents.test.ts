@@ -24,11 +24,11 @@ describe("incident tools", () => {
       expect(names("project")).toContain(tool);
     }
     // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools
-    // (SEC-2.3.9).
+    // (SEC-2.4.7).
     expect(names("assistant")).toEqual(
       names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
     );
-    // Only a project chat answers a decision of its spec's build (SEC-2.3.3).
+    // Only a project chat answers a decision of its spec's build (KB-SUB-001).
     expect(names("project")).toContain("code60_decide_workflow");
     expect(names("relay")).not.toContain("code60_decide_workflow");
     expect(names("project")).not.toContain("code60_message_spec_chat");

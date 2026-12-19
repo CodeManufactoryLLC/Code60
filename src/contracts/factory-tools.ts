@@ -4,10 +4,10 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /**
- * The tools with which the built-in Relay runs a project's Factory line (SEC-2.3.9): it reads
+ * The tools with which the built-in Relay runs a project's Factory line (SEC-2.4.7): it reads
  * the line, approves a written spec, and takes the Factory page's own steps on a spec. Only the
  * built-in Relay gets them; Custom Assistants, project chats and workers do not. No tool turns a
- * Factory on or off or changes its settings (SEC-2.3.1).
+ * Factory on or off or changes its settings (SEC-2.4.1).
  */
 export const FACTORY_TOOLS = [
   "code60_factory_status",

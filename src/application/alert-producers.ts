@@ -325,7 +325,7 @@ export function factoryAlertReader(plugins: Parameters<typeof factoryAttentionRe
 /**
  * The Inbox alert for a workflow that waits on a question. A workflow a chat owns (a Factory build,
  * owned by its spec's Work Owner, or one a project chat started) raises none: its owner chat has
- * the question and asks the person itself (SEC-2.3.3). Only a workflow no chat owns alerts.
+ * the question and asks the person itself (KB-SUB-001). Only a workflow no chat owns alerts.
  */
 export function collectWorkflowLiveAlerts(
   recordId: string,

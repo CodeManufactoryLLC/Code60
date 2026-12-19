@@ -133,8 +133,8 @@ export type AdvanceFactoryTask = ResumeFactoryTask;
 
 /**
  * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them. No
- * agent tool turns a Factory on or changes its settings (SEC-2.3.1); the built-in Relay's Factory
- * tools take `queue`, `resume` and `pullNow` in-process, with the same checks (SEC-2.3.9).
+ * agent tool turns a Factory on or changes its settings (SEC-2.4.1); the built-in Relay's Factory
+ * tools take `queue`, `resume` and `pullNow` in-process, with the same checks (SEC-2.4.7).
  */
 export const FACTORY_METHODS = {
   /** The Factory of one open or recent project. */
@@ -174,7 +174,7 @@ export const FACTORY_METHODS = {
   /**
    * A person lets the Factory pull from its queue at its next check, without waiting out the
    * minutes between builds. It moves no task itself: the Factory's own loop starts the first
-   * queued task, with every check it makes on any pull (SEC-2.3.2). Returns the project's Factory.
+   * queued task, with every check it makes on any pull (KB-SUB-001). Returns the project's Factory.
    */
   pullNow: pluginMethod(
     (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
@@ -193,7 +193,7 @@ export const FACTORY_METHODS = {
     (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
     factoryLineSchema,
   ),
-  /** A person saves the line's gates (SEC-2.3.1, SEC-2.3.10). */
+  /** A person saves the line's gates (SEC-2.4.1, KB-SUB-001). */
   saveLine: pluginMethod(
     (value: unknown): SaveFactoryLine => parseValue(lineSaveSchema, value),
     factoryLineSchema,
@@ -201,7 +201,7 @@ export const FACTORY_METHODS = {
   /**
    * A person lets a spec that a gate holds go on: the push and pull request (In review), the merge
    * (Deploying) or Done. The Factory takes that step at its next check, with every check it makes
-   * on its own (SEC-2.3.10, SEC-4.5.12). Returns the project's tasks.
+   * on its own (KB-SUB-001, KB-SUB-002). Returns the project's tasks.
    */
   advance: pluginMethod(
     (value: unknown): AdvanceFactoryTask => parseValue(resumeSchema, value),

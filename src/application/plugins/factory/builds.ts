@@ -11,7 +11,7 @@ import type {
 /**
  * Where a Factory build stands. `waiting` means the workflow is stopped at a question, which the
  * person answers on the spec's Building stage or Relay answers; the Factory keeps the build and
- * gives no answer itself (SEC-2.3.3, SEC-2.3.9). `missing` means no record of the workflow was
+ * gives no answer itself (KB-SUB-001, SEC-2.4.7). `missing` means no record of the workflow was
  * found.
  */
 export type FactoryBuildState =
@@ -34,15 +34,15 @@ export interface FactoryBuildStart {
   baseBranch: string;
   /**
    * The tip of `baseBranch` as GitHub had it immediately before the build started, from `base`.
-   * The build starts from exactly this commit, never from a local branch (SEC-4.5.17).
+   * The build starts from exactly this commit, never from a local branch (KB-SUB-002).
    */
   baseCommit: string;
   branch: string;
   tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
   autoApprove: boolean;
-  /** Minutes of running time before the workflow pauses and asks for more (SEC-2.3.4). */
+  /** Minutes of running time before the workflow pauses and asks for more (SEC-2.4.3). */
   maxMinutes: number;
-  /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
+  /** How many of the project's builds may run at once, this one included (SEC-2.4.3). */
   concurrent: number;
   /**
    * The workflows of the project's other builds that take one of those places: specs the Factory
@@ -66,7 +66,7 @@ export interface FactoryBuildStart {
 export interface FactoryRepairStart {
   workflowId: string;
   tasks: FactoryBuildStart["tasks"];
-  /** How many of the project's builds may run at once, this one included (SEC-2.3.4). */
+  /** How many of the project's builds may run at once, this one included (SEC-2.4.3). */
   concurrent: number;
   /** As for a start: the workflows of the project's builds that take one of those places. */
   holding: readonly string[];
@@ -79,7 +79,7 @@ export interface FactoryRepairStart {
 export interface FactoryBuilds {
   /**
    * Reads the tip of the base branch `base` from GitHub into the project's objects and returns
-   * its commit, immediately before a build starts (SEC-4.5.17). Throws with words for the person.
+   * its commit, immediately before a build starts (KB-SUB-002). Throws with words for the person.
    */
   base(repository: string, base: string): Promise<string>;
   /** Code60's providers, each marked ready once it is connected, to check one a build names. */
@@ -126,7 +126,7 @@ export interface FactoryBuilds {
   openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
   /**
    * Everything `workflowId` holds against the commit the build `from` started at, or against
-   * `base`, the commit of the base branch that was merged into it since (SEC-4.5.17).
+   * `base`, the commit of the base branch that was merged into it since (KB-SUB-002).
    */
   diff(
     workflowId: string,
@@ -137,13 +137,13 @@ export interface FactoryBuilds {
   /** Whether Git's ignore rules in `repository` keep `path` out of a build's commit. */
   ignored(repository: string, path: string): Promise<boolean>;
   /**
-   * Brings the completed build's branch up to the base branch (SEC-4.5.17): reads the tip of
+   * Brings the completed build's branch up to the base branch (KB-SUB-002): reads the tip of
    * `base` from GitHub and merges it into the branch, on this computer only. Nothing is pushed.
    * Throws with words for the person.
    */
   update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
   /**
-   * One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person.
+   * One review by the reviewer Code60 runs (SEC-2.4.4). Throws with words for the person.
    * `onText` sees the reviewer's reply as it streams, for a person to watch; display only.
    * `workflowId`, the build reviewed, is recorded with the review's usage so its tokens count for
    * the spec; it never reaches the reviewer.
@@ -167,13 +167,13 @@ export interface FactoryBuilds {
   /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
   pull(repository: string, number: number): Promise<FactoryPullRead>;
   /**
-   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (SEC-4.5.12).
+   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (KB-SUB-002).
    * `refused`: it was not ready, so nothing was sent. Never throws.
    */
   merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
   /**
    * Puts the stage label `label` on issue or pull request `number` and removes the other labels of
-   * the fixed set, or removes them all when `label` is null (SEC-4.5.16). Throws with words for
+   * the fixed set, or removes them all when `label` is null (KB-SUB-002). Throws with words for
    * the person; `uncertain` on the error marks a change that may have reached GitHub.
    */
   label(repository: string, number: number, label: FactoryStageLabel | null): Promise<void>;
@@ -184,7 +184,7 @@ export interface FactoryBuilds {
   checks(repository: string, commit: string): Promise<FactoryCommitChecks>;
   /**
    * Removes the worktrees and local branches the task's builds left on this computer, once its
-   * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
+   * work is merged. Nothing on GitHub changes (SEC-4.5.11, KB-SUB-002). Never throws.
    */
   tidy(taskId: string): Promise<void>;
 }
@@ -198,7 +198,7 @@ export interface FactoryCommitChecks {
   runs: FactoryCheckRun[];
 }
 
-/** Every value comes from the Factory's saved state and settings (SEC-2.3.5). */
+/** Every value comes from the Factory's saved state and settings (SEC-2.4.2). */
 export interface FactoryBaseUpdate {
   repository: string;
   workflowId: string;
@@ -251,7 +251,7 @@ export interface FactoryPush {
 }
 
 /**
- * A spec as a file in its pull request, from the revision the build was made from (SEC-2.3.11).
+ * A spec as a file in its pull request, from the revision the build was made from (KB-SUB-002).
  * `path` is relative to the repository's root.
  */
 export interface FactorySpecFile {
@@ -259,7 +259,7 @@ export interface FactorySpecFile {
   text: string;
 }
 
-/** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.3.5). */
+/** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.4.2). */
 export interface FactoryPull {
   head: string;
   base: string;

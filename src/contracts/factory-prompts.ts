@@ -9,7 +9,7 @@
 import { renderAuthored } from "./prompts.js";
 
 /**
- * Characters of a diff one review reads. A longer diff is not reviewed at all (SEC-2.3.6).
+ * Characters of a diff one review reads. A longer diff is not reviewed at all (SEC-2.4.4).
  * At three characters a token, the diff, the prompt around it and the longest reply the reviewer
  * may give still fit in a 128k-token context window, a common size for the models providers run.
  */

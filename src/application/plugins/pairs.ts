@@ -16,7 +16,7 @@ import { newSpec, specStore } from "./specs/store.js";
 import type { PluginMigrations, PluginStore } from "./store.js";
 import { projectTaskStore } from "./tasks/store.js";
 
-/** A person approved every step, so the spec may be built as it is (SEC-2.3.2). */
+/** A person approved every step, so the spec may be built as it is (KB-SUB-001). */
 export const specApproved = (spec: Spec): boolean =>
   SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
 
@@ -120,7 +120,7 @@ export class TaskSpecPairs {
   /**
    * A spec was saved: its task takes the spec's title, moves to Ready once every step is approved,
    * and goes back to Spec when a step was written again (`settledStatus`). A queued task leaves the
-   * queue, so a person approves and queues the new revision (SEC-2.3.2).
+   * queue, so a person approves and queues the new revision (KB-SUB-001).
    */
   specSaved(project: string, spec: Spec, at: string): void {
     const store = this.storage();

@@ -3048,7 +3048,7 @@ export class WorkflowEngine {
       return;
     }
     if (r.plan.unattended) {
-      // Nobody can answer, so the agent decides; the run never waits (SEC-2.3.3). An agent that
+      // Nobody can answer, so the agent decides; the run never waits (KB-SUB-001). An agent that
       // keeps asking after it was told to decide is ending its attempts, not making progress.
       const next = this.apply(r, { type: "decided_unattended", slot, limit: UNATTENDED_QUESTIONS });
       if (next === "spent") {

@@ -63,7 +63,7 @@ export type SpecCoordinator = (
 
 /**
  * Hands a question a workflow waits on to the chat that owns the workflow: a Factory build's
- * Work Owner, or the project chat that started it (SEC-2.3.3).
+ * Work Owner, or the project chat that started it (KB-SUB-001).
  */
 export type WorkflowQuestionOwner = (
   target: { repository: string; owner: { specId: string } | { chatId: string } },
@@ -193,7 +193,7 @@ export interface ScheduledWorkflowStartInput {
   branch?: string;
   /**
    * The exact commit to start from, in place of the local `baseBranch`: the Factory's fetch of
-   * GitHub's base branch, made immediately before (SEC-4.5.17). A full hash already in the
+   * GitHub's base branch, made immediately before (KB-SUB-002). A full hash already in the
    * project's objects; only backend callers set it.
    */
   baseCommit?: string;
@@ -379,7 +379,7 @@ export class DesktopWorkflows {
 
   /**
    * The host's Work Owners, which coordinate Factory builds in place of the engine's own
-   * coordinator session (SEC-2.3.3).
+   * coordinator session (KB-SUB-001).
    */
   attachSpecCoordinator(coordinator: SpecCoordinator): void {
     this.specCoordinator = coordinator;
@@ -387,7 +387,7 @@ export class DesktopWorkflows {
 
   /**
    * The host's chats, which get the questions of the workflows they own instead of a person
-   * (SEC-2.3.3).
+   * (KB-SUB-001).
    */
   attachQuestionOwner(owner: WorkflowQuestionOwner): void {
     this.questionOwner = owner;
@@ -404,7 +404,7 @@ export class DesktopWorkflows {
       try {
         this.handOverQuestions(record, record.snapshot);
       } catch {
-        /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+        /* A question that could not be handed over still waits in the workflow (SEC-2.4.7). */
       }
     }
   }
@@ -478,7 +478,7 @@ export class DesktopWorkflows {
     try {
       if (record) this.handOverQuestions(record, snapshot);
     } catch {
-      /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+      /* A question that could not be handed over still waits in the workflow (SEC-2.4.7). */
     }
     const scoped = this.workflowObservers.get(recordId);
     if (scoped) {
@@ -995,7 +995,7 @@ export class DesktopWorkflows {
 
   /**
    * Factory: merges the commit `base` of the base branch into a completed build's branch, in its
-   * worktree, after committing what the build left there (SEC-4.5.17). Files Git could not
+   * worktree, after committing what the build left there (KB-SUB-002). Files Git could not
    * combine are committed with their conflicts and listed, for a repair to resolve. `file` is
    * Code60's own: it is written again and committed after the merge, so it is never listed.
    */
@@ -1373,7 +1373,7 @@ export class DesktopWorkflows {
           retries: record.definition.retries,
           autoApprove: record.definition.autoApprove,
           ...(record.definition.askAtLimits ? { askAtLimits: true } : {}),
-          // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
+          // No person watches a Factory build: an ask it may not allow is denied (KB-SUB-001).
           ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
           turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
           workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,

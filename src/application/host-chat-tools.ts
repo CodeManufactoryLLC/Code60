@@ -190,7 +190,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** The project's Work Owners, in the scoped project (SEC-2.3.3, SEC-2.3.9). */
+  /** The project's Work Owners, in the scoped project (KB-SUB-001, SEC-2.4.7). */
   specChats(): import("./spec-chats.js").SpecChats;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
@@ -198,7 +198,7 @@ export interface HostChatToolsPorts {
     args: unknown,
     scope: { project: string; epoch: number },
   ): Promise<unknown>;
-  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.3.9). */
+  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.4.7). */
   factoryTool(
     name: FactoryTool,
     args: unknown,
@@ -331,7 +331,7 @@ export class HostChatTools {
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.3.9); `chat` is the caller's conversation, which asks the person to allow a
+   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.4.7); `chat` is the caller's conversation, which asks the person to allow a
    * GitHub change and is credited with Workflow actions.
    */
   async callProjectTool(
@@ -360,7 +360,7 @@ export class HostChatTools {
       }
       return specChats.message(parseSpecChatToolArgs(name, args));
     }
-    // Relay answers for the Factory's builds (SEC-2.3.9).
+    // Relay answers for the Factory's builds (SEC-2.4.7).
     if (isWorkflowTool(name))
       return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, "control");
     if (isGithubTool(name) || isGithubWriteTool(name))
@@ -375,10 +375,10 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
-    // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+    // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
     if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
-    // A Work Owner answers the decisions its own build sent it (SEC-2.3.3).
+    // A Work Owner answers the decisions its own build sent it (KB-SUB-001).
     if (isSpecChatDecisionTool(name))
       return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
     if (name === "code60_browser") {
@@ -441,7 +441,7 @@ export class HostChatTools {
       }
       return result;
     }
-    // A spec's Work Owner may answer its own build's question (SEC-2.3.3); the
+    // A spec's Work Owner may answer its own build's question (KB-SUB-001); the
     // spec comes from the session Code60 keeps, never from the call.
     if (isWorkflowTool(name))
       return this.workflowTool(

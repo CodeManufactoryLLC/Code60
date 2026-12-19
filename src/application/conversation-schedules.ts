@@ -64,7 +64,7 @@ export class ScheduleHub implements ScheduleSignals {
     this.unavailable = reason;
   }
 
-  /** How Relay reads a project's Factory line; only Relay's schedules watch one (`SEC-2.3.9`). */
+  /** How Relay reads a project's Factory line; only Relay's schedules watch one (`SEC-2.4.7`). */
   attachLineReader(
     reader: (projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>,
   ): void {

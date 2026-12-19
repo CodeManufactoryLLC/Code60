@@ -222,7 +222,7 @@ describe("Work Owners", () => {
     await expect(answer).resolves.toEqual({ kind: "escalate" });
   });
 
-  it("hands a waiting question to the chat that owns its workflow, as data (SEC-2.3.3)", async () => {
+  it("hands a waiting question to the chat that owns its workflow, as data (KB-SUB-001)", async () => {
     const h = harness();
     const question = {
       workflowId: "workflow-1",

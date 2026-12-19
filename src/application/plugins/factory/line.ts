@@ -75,7 +75,7 @@ const parse = (text: unknown): Record<string, unknown> => {
  * The gates a person saved, each stage read on its own: a stage whose saved gate cannot be read
  * falls back to its default, and so does a line nobody saved. Before anyone saved the gates,
  * Deploying's gate is the system's when any project's Factory had merging turned on, as each
- * project's own switch used to say (SEC-4.5.12).
+ * project's own switch used to say (KB-SUB-002).
  */
 function readSettings(text: unknown, merged: () => boolean): FactoryLineSettings {
   const saved = parse(text);
@@ -191,7 +191,7 @@ export interface LineSpec {
 
 /**
  * Every spec of `projects` on the line, each on its stage as the page places it: a draft on its
- * next step to write, a spec that needs attention where it stopped (SEC-2.3.10).
+ * next step to write, a spec that needs attention where it stopped (KB-SUB-001).
  */
 export function lineSpecs(store: PluginStore, projects: readonly string[]): LineSpec[] {
   const tasks = projectTaskStore(store);

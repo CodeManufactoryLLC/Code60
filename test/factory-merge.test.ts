@@ -91,7 +91,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
     expect(GITHUB_FACTORY_ENQUEUE_MUTATION).not.toMatch(/jump|bypass|admin/i);
   });
 
-  it("reads whether the head still merges into the base branch (SEC-4.5.17)", async () => {
+  it("reads whether the head still merges into the base branch (KB-SUB-002)", async () => {
     expect(GITHUB_FACTORY_PULL_QUERY).toMatch(/\bmergeable\b[\s\S]*\bmergeStateStatus\b/);
     for (const [mergeable, mergeStateStatus, read] of [
       ["MERGEABLE", "CLEAN", "yes"],
@@ -262,7 +262,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
   });
 });
 
-describe("the Factory's merge (SEC-4.5.12)", () => {
+describe("the Factory's merge (KB-SUB-002)", () => {
   const merge = { number: 12, head: HEAD, method: "squash", requireChecks: true } as const;
 
   it("merges the approved commit once, naming it so GitHub refuses a head that moved", async () => {

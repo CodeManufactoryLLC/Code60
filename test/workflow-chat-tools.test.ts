@@ -320,7 +320,7 @@ describe("Factory builds through the Workflow tools", () => {
   ] as const;
 
   it.each(changes)(
-    "refuses a project chat's %s of a Factory build (SEC-2.3.3)",
+    "refuses a project chat's %s of a Factory build (KB-SUB-001)",
     async (name, args) => {
       const factory = service({
         kind: "factory",
@@ -355,7 +355,7 @@ describe("Factory builds through the Workflow tools", () => {
     },
   );
 
-  it("lets a spec's Work Owner answer only its own build's question (SEC-2.3.3)", async () => {
+  it("lets a spec's Work Owner answer only its own build's question (KB-SUB-001)", async () => {
     const specId = randomUUID();
     const build = () => service({ kind: "factory", taskId: randomUUID(), specId, specRevision: 1 });
     const [control, steer, answer] = changes;

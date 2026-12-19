@@ -258,7 +258,7 @@ interface DebugRepairDefinition {
  * `requeue-spec`, which start work again and so wait for Relay and for their switch.
  * `requeue-spec` does what a person's Back to Ready and Add to Factory queue do for a spec in
  * Needs attention: it queues the spec again at the revision a person approved, with no new
- * approval, and the build counts toward the spec's limit (SEC-2.3.2). `install-provider` does
+ * approval, and the build counts toward the spec's limit (KB-SUB-001). `install-provider` does
  * what a person's Install in Providers does for a connected provider whose executable is missing:
  * it installs the catalog release pinned in policy, and never signs in (SEC-4.2.1).
  */

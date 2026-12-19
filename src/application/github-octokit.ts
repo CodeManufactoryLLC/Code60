@@ -76,7 +76,7 @@ const installationRepositories = z.object({
 });
 /** An item's labels as GitHub lists them after a change or a read. */
 const labelList = z.array(z.object({ name: z.string().max(100) })).max(1_000);
-/** The Factory's stage labels, compared as GitHub compares label names (SEC-4.5.16). */
+/** The Factory's stage labels, compared as GitHub compares label names (KB-SUB-002). */
 const STAGE_LABELS = new Set<string>(FACTORY_STAGE_LABEL_SET);
 /** Pages of an installation's repositories read before giving up: 1000 repositories. */
 const INSTALLATION_PAGES = 10;

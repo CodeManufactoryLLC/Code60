@@ -941,7 +941,7 @@ describe("GithubService writes", () => {
     });
   });
 
-  describe("the Factory's stage labels (SEC-4.5.16)", () => {
+  describe("the Factory's stage labels (KB-SUB-002)", () => {
     const changes = (github: ReturnType<typeof fakeGithub>) =>
       github.requests.filter(
         (request) => request.method !== "GET" && request.url.pathname !== "/graphql",

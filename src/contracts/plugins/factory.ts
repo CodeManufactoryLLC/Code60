@@ -59,12 +59,12 @@ export const FACTORY_LIMITS = {
   maxAttempts: 10,
   /**
    * Times the Factory merges the base branch into one build's branch and leaves conflicts, before
-   * it asks a person (SEC-4.5.17).
+   * it asks a person (KB-SUB-002).
    */
   baseUpdates: 3,
   /** Times it does so without conflicts, before it asks a person: other builds merged first. */
   cleanUpdates: 10,
-  /** Builds of one project that may run at once (SEC-2.3.4). */
+  /** Builds of one project that may run at once (SEC-2.4.3). */
   buildsAtOnce: 5,
   /** Files of one base update that conflict, as listed in its repair task. */
   conflictFiles: 100,
@@ -101,7 +101,7 @@ export const FACTORY_BRANCH_PREFIX = "code60/factory-";
 
 /**
  * The one label for each stage that the Factory puts on a spec's linked issue and on its own pull
- * request (SEC-4.5.16). It changes only labels in this fixed set, and never one outside it.
+ * request (KB-SUB-002). It changes only labels in this fixed set, and never one outside it.
  */
 export const FACTORY_STAGE_LABELS = {
   "factory-queued": "code60:queued",
@@ -130,7 +130,7 @@ export const FACTORY_PULL_READS_PER_STEP = 5;
 /** Minutes between two reads of a pull request whose spec the Factory is not working on. */
 export const FACTORY_PULL_IDLE_MINUTES = 5;
 
-/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.3.1). */
+/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.4.1). */
 /** Where a project keeps its specs: in Code60's database only, or also in its repository. */
 export const FACTORY_SPEC_STORAGE = ["database", "repository"] as const;
 
@@ -141,30 +141,30 @@ export const factorySettingsSchema = z.strictObject({
   checkCommand: z.string().trim().max(FACTORY_LIMITS.check),
   /** Minutes between the start of one build and the start of the next. */
   everyMinutes: z.number().int().min(1).max(FACTORY_LIMITS.everyMinutes),
-  /** Minutes one build may take before the Factory stops it (SEC-2.3.4). */
+  /** Minutes one build may take before the Factory stops it (SEC-2.4.3). */
   maxMinutes: z.number().int().min(1).max(FACTORY_LIMITS.maxMinutes),
-  /** How many times the Factory builds one task before it refuses (SEC-2.3.4). */
+  /** How many times the Factory builds one task before it refuses (SEC-2.4.3). */
   maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts),
   /**
-   * How many of the project's specs may build at once, each in its own worktree (SEC-2.3.4).
+   * How many of the project's specs may build at once, each in its own worktree (SEC-2.4.3).
    * One unless a person raises it: a project's checks may not survive running side by side.
    */
   buildsAtOnce: z.number().int().min(1).max(FACTORY_LIMITS.buildsAtOnce).default(1),
-  /** Allow what agents ask for without a person; otherwise every ask is denied (SEC-2.3.3). */
+  /** Allow what agents ask for without a person; otherwise every ask is denied (KB-SUB-001). */
   autoApprove: z.boolean(),
   /** How many times the reviewer reads one task's pull request before the Factory stops. */
   maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
   /** Extra rules a person gives the reviewer; empty for none. */
   reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
-  /** Merge an approved pull request without a person (SEC-4.5.12); otherwise wait for one. */
+  /** Merge an approved pull request without a person (KB-SUB-002); otherwise wait for one. */
   autoMerge: z.boolean(),
   mergeMethod: z.enum(["squash", "merge", "rebase"]),
   /** Merge only when at least one check ran on the approved commit. */
   requireChecks: z.boolean(),
-  /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (SEC-4.5.13). */
+  /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (KB-SUB-002). */
   protectedPaths: z.string().trim().max(FACTORY_LIMITS.protectedPaths),
   /**
-   * Leave a pull request that changes a protected path for a person to merge (SEC-4.5.13).
+   * Leave a pull request that changes a protected path for a person to merge (KB-SUB-002).
    * Off unless a person turns it on: the Factory then merges such a pull request like any other
    * the reviewer approved.
    */
@@ -172,7 +172,7 @@ export const factorySettingsSchema = z.strictObject({
   /**
    * Where the project keeps its specs. `database`: in Code60 only. `repository`: also as a file in
    * each pull request, which the Factory writes from the spec revision it built just before each
-   * push (SEC-2.3.11). Database unless a person chooses the repository.
+   * push (KB-SUB-002). Database unless a person chooses the repository.
    */
   specStorage: z.enum(FACTORY_SPEC_STORAGE).default("database"),
   /** The provider every build runs with unless its spec names one; absent for Code60's default. */
@@ -197,7 +197,7 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   specStorage: "database",
 };
 
-/** Paths the Factory never merges a change to on its own; no setting removes them (SEC-4.5.13). */
+/** Paths the Factory never merges a change to on its own; no setting removes them (KB-SUB-002). */
 export const FACTORY_PROTECTED_PATHS = [
   ".github/**",
   "CODEOWNERS",
@@ -273,7 +273,7 @@ export function parseFactoryReview(reply: string): FactoryReview {
   return review.findings.length ? { ...review, decision: "changes" } : review;
 }
 
-/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
+/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.4.6). */
 const factorySentSchema = z.strictObject({
   kind: z.enum(["push", "pull-request", "comment", "merge", "label"]),
   /** The commit sent; absent when a push failed before the commit was known. */
@@ -342,7 +342,7 @@ export const factoryItemSchema = z.strictObject({
     .optional(),
   /**
    * The pushed commit when the Factory wrote the spec's file itself just before pushing it
-   * (SEC-2.3.11), so the reviewer may leave that one file out of what it reads. Absent when the
+   * (KB-SUB-002), so the reviewer may leave that one file out of what it reads. Absent when the
    * pushed commit holds no file of Code60's own.
    */
   specFileCommit: z
@@ -373,7 +373,7 @@ export const factoryItemSchema = z.strictObject({
   asked: z.boolean().optional(),
   /**
    * The stage of the line whose gate holds the spec now that the Factory's work before it is done
-   * (SEC-2.3.10): a person's gate waits for play, a system gate for its turn or for room under its
+   * (KB-SUB-001): a person's gate waits for play, a system gate for its turn or for room under its
    * backpressure limit. Absent while nothing holds it.
    */
   heldFor: z.enum(FACTORY_HELD_STAGES).optional(),
@@ -390,7 +390,7 @@ export const factoryItemSchema = z.strictObject({
   merging: z.boolean().optional(),
   /** The Factory asked GitHub to merge, or to queue, this pull request. It never asks twice. */
   mergeAsked: z.boolean().optional(),
-  /** The commit the merge made on the base branch; its checks are "the build" (SEC-4.5.14). */
+  /** The commit the merge made on the base branch; its checks are "the build" (KB-SUB-002). */
   mergeCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
@@ -401,7 +401,7 @@ export const factoryItemSchema = z.strictObject({
   headBranch: z.string().max(FACTORY_LIMITS.branch).optional(),
   /** How many reviews the reviewer finished for this build. */
   reviews: counter.optional(),
-  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.3.6). */
+  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.4.4). */
   approvedCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
@@ -413,20 +413,20 @@ export const factoryItemSchema = z.strictObject({
   /** True while a repair workflow runs. */
   repairing: z.boolean().optional(),
   /**
-   * True while the Factory brings the task's branch up to its base branch (SEC-4.5.17): from just
+   * True while the Factory brings the task's branch up to its base branch (KB-SUB-002): from just
    * before the base branch is merged in until the result is pushed. The repair that runs
    * meanwhile resolves the conflicts of that merge instead of a review's findings.
    */
   updating: z.boolean().optional(),
   /** How many times merging the base branch into this build's branch left conflicts. */
   updates: counter.optional(),
-  /** How many times it merged cleanly: another build merged first (SEC-4.5.17). */
+  /** How many times it merged cleanly: another build merged first (KB-SUB-002). */
   cleanUpdates: counter.optional(),
   /** When the build's branch last took its base branch: its start, or its last base update. */
   baseAt: z.string().max(40).optional(),
   /**
    * When the spec joined its project's merge lane, once Deploying's gate let it through: the
-   * earliest in the lane merges first, one at a time (SEC-4.5.12).
+   * earliest in the lane merges first, one at a time (KB-SUB-002).
    */
   laneAt: z.string().max(40).optional(),
   /** When the Factory saw its pull request merged, which moves the base of every other build. */
@@ -440,7 +440,7 @@ export const factoryItemSchema = z.strictObject({
     .regex(/^[0-9a-f]{40,64}$/)
     .optional(),
   /**
-   * The stage labels on the spec's issue and pull request (SEC-4.5.16): what they last matched, as
+   * The stage labels on the spec's issue and pull request (KB-SUB-002): what they last matched, as
    * the label, the issue and the pull request in one key, and the key that failed, how many
    * tries failed and when the next may start.
    */

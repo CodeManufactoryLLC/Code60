@@ -32,7 +32,7 @@ const ask = (fields: Partial<LineAsk> = {}): LineAsk => ({
 const factoryFormat = (store: PluginStore) =>
   store.get("SELECT value FROM code60_meta WHERE key = 'plugin:factory:schema'")?.value;
 
-describe("the line's record of gate requests (SEC-2.3.10)", () => {
+describe("the line's record of gate requests (KB-SUB-001)", () => {
   it("adds its column to a database an older Code60 wrote, keeping its gates and format", () => {
     // Before the column: the Factory's tables as the previous release left them.
     const older = PLUGIN_MIGRATIONS.map((plugin) =>
