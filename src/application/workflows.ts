@@ -195,9 +195,6 @@ const freeDiskBytes = (path: string): Promise<bigint | undefined> =>
     () => undefined,
   );
 
-/** At most this many Factory builds of one repository may be live at once. */
-const WORKFLOW_REPOSITORY_LIMIT = 5;
-
 /** Refused because the Workflow or draft is in another project; nothing was changed. */
 const OTHER_PROJECT = "This Workflow belongs to another project.";
 
@@ -354,9 +351,7 @@ export class DesktopWorkflows {
       (record) => record !== except && record.repositoryIdentity === identity && !ended(record),
     );
     if (live.some((record) => record.origin?.kind !== "factory")) return undefined;
-    const limit = factory
-      ? Math.min(Math.max(Math.trunc(concurrent ?? 1), 1), WORKFLOW_REPOSITORY_LIMIT)
-      : 1;
+    const limit = factory ? Math.max(Math.trunc(concurrent ?? 1), 1) : 1;
     const taken = factory && holding ? live.filter((record) => holding.includes(record.id)) : live;
     if (taken.length >= limit) return undefined;
     return live;
