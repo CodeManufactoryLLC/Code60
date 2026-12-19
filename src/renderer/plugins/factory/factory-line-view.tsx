@@ -97,15 +97,27 @@ function LineRowPlay({
 }) {
   const progress = useRowProgress(row, context);
   return (
-    <FactoryLinePlay
-      progress={progress}
-      advance={row.advance}
-      stage={row.stage}
-      title={row.title}
-      disabled={disabled}
-      unchecked={!context}
-      onPlay={() => onPlay(row)}
-    />
+    <>
+      {progress?.blocked && (
+        <span
+          className="factory-line-blocked"
+          role="img"
+          aria-label={progress.blocked}
+          title={progress.blocked}
+        >
+          <Icon name="error" />
+        </span>
+      )}
+      <FactoryLinePlay
+        progress={progress}
+        advance={row.advance}
+        stage={row.stage}
+        title={row.title}
+        disabled={disabled}
+        unchecked={!context}
+        onPlay={() => onPlay(row)}
+      />
+    </>
   );
 }
 

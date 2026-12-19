@@ -272,6 +272,12 @@ $liquid-glass-shadow:
     margin: 0;
   }
 
+  .factory-line-blocked {
+    display: inline-flex;
+    flex: none;
+    color: var(--cds-support-error);
+  }
+
   .factory-line-row-progress {
     margin-block-start: space.$spacing-02;
   }

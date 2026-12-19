@@ -278,7 +278,7 @@ export function factoryBuilds(
           },
         });
       } catch (error) {
-        if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        if (error instanceof WorkflowCheckoutBusyError) return error.reason;
         throw error;
       }
       return "started";
@@ -301,7 +301,7 @@ export function factoryBuilds(
       try {
         await workflows.extendScheduled(workflowId, tasks, concurrent, holding);
       } catch (error) {
-        if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        if (error instanceof WorkflowCheckoutBusyError) return error.reason;
         throw error;
       }
       return "started";

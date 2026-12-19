@@ -42,6 +42,42 @@ describe("the pie on each spec's card", () => {
       />,
     );
 
+  it("shows the build slot wait immediately before the donut until the repair starts", () => {
+    const renderRepair = (repairing: boolean) =>
+      draw(
+        {
+          stage: "factory-review",
+          name: "In review",
+          rows: [
+            row("a", {
+              stage: "factory-review",
+              settings: { ...settings, maxReviews: 3 },
+              advance: { label: "In review" },
+              item: {
+                stage: "repair",
+                reviews: 1,
+                repairing,
+                note: "Waiting for open Build Slots.",
+              } as LineRow["item"],
+            }),
+          ],
+        },
+        noop,
+      );
+    const waiting = renderRepair(false);
+    expect(waiting).toContain('title="Waiting for open Build Slots."');
+    expect(waiting).toContain('aria-label="Waiting for open Build Slots."');
+    expect(waiting).toContain("factory-line-donut");
+    expect(waiting.indexOf("factory-line-blocked")).toBeLessThan(
+      waiting.indexOf("factory-line-donut"),
+    );
+    expect(waiting).toContain('data-state="held"');
+    expect(waiting).not.toContain("Repairing");
+    const running = renderRepair(true);
+    expect(running).not.toContain("factory-line-blocked");
+    expect(running).toContain("Repairing");
+  });
+
   it("turns a Ready spec's full pie into play, which queues it", () => {
     const html = draw(
       {

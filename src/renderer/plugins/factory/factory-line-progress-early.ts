@@ -1,4 +1,5 @@
 import {
+  FACTORY_WAITING_FOR_SLOT,
   type FactoryItem,
   type FactorySettings,
   SPEC_STEP_LABELS,
@@ -121,6 +122,7 @@ export function queuedProgress(
   const words = queuedWords(pull, now, index === 0, building);
   return {
     segments,
+    ...(next.kind === "busy" ? { blocked: FACTORY_WAITING_FOR_SLOT } : {}),
     caption: words ? `${place}, ${words}` : place,
     label: `${conditionsLabel("Queued", segments)}, ${place} in line`,
     ...(next.kind === "waiting" && index === 0 ? { ticks: true } : {}),

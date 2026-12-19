@@ -34,6 +34,8 @@ export interface LineSegment {
 /** A spec's conditions for leaving its stage, and the words that go with them. */
 export interface LineProgress {
   segments: LineSegment[];
+  /** Reason shown on the blocked symbol beside the donut. */
+  blocked?: string;
   /** Short text under the spec's title: time, attempts, rounds, the next pull. */
   caption?: string;
   /** A tag beside the caption. */
