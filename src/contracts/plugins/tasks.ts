@@ -153,6 +153,8 @@ export type ProjectTask = z.infer<typeof projectTaskSchema>;
 /** A project's tasks in status order, then queue order; every task method returns it. */
 export const projectTaskBoardSchema = z.strictObject({
   tasks: z.array(projectTaskSchema).max(PROJECT_TASK_LIMIT),
+  /** Only a keyed save returns the task it created or recovered for this request. */
+  creation: z.strictObject({ id: z.string().uuid(), taskId: z.string().uuid() }).optional(),
 });
 export type ProjectTaskBoard = z.infer<typeof projectTaskBoardSchema>;
 
@@ -193,7 +195,7 @@ export const TASKS_PLUGIN = {
     purpose:
       "Track the work of each project the database knows, loaded or not, as a list of specs with a name, tags and a status. A spec is the unit of work; the tasks of its plan are its steps. New spec on the list creates a spec, as does a spec written on the Specs page or by a chat, and deleting it removes it everywhere. The status follows the spec and the work: Draft, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.",
     access:
-      "Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; an issue's Actions → Make spec creates a spec from it and opens it, or Open spec once it has one; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it; click a row for details; a row's Actions → Edit, Open spec, Add to Factory queue (Ready), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line",
+      "Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; an issue's Actions → Make spec creates a spec from it and opens it, or Open spec once it has one; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it. Before Create, add optional notes, project files and web links alongside the description. Review, edit or remove pending items, or cancel to discard the draft. On the Factory line, changing projects requires confirming, replacing or removing each file. Click a row for details; a row's Actions → Edit, Open spec, Add to Factory queue (Ready), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:

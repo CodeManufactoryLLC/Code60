@@ -109,6 +109,25 @@ function host(overrides: Partial<PluginHostPorts> = {}) {
 }
 
 describe("HostProjectTasks", () => {
+  it("identifies the same committed task on retry even after another spec takes its name", async () => {
+    const { tasks, create } = host();
+    const input = parseSaveProjectTask({
+      ...identity,
+      name: "Docs",
+      description: "",
+      tags: [],
+      creationId: randomUUID(),
+      context: [{ kind: "note", title: "Scope", text: "Examples" }],
+    });
+    const first = await tasks.save(input);
+    expect(first.creation).toEqual({ id: input.creationId, taskId: first.tasks[0]?.id });
+    await create("Docs");
+    const replay = await tasks.save(input);
+    expect(replay.tasks).toHaveLength(2);
+    expect(replay.creation).toEqual(first.creation);
+    expect(tasks.list(identity).creation).toBeUndefined();
+  });
+
   it("creates a task with its spec and renames the spec with the task", async () => {
     const { tasks, specs, create, changed, notices } = host();
     const task = await create("Write docs", "Explain the Factory queue.");

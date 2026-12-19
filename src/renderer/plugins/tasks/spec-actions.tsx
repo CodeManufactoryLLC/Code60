@@ -45,6 +45,7 @@ export interface TaskSpecs {
 
 /** The spec dialog's project and, when editing, its spec. */
 interface Editor {
+  initial: TaskDraft;
   identity: PluginProjectRequest;
   task?: ProjectTask;
 }
@@ -76,7 +77,9 @@ export function useSpecActions({
   const openEditor = (identity: PluginProjectRequest, task?: ProjectTask) => {
     at(identity);
     session.error = "";
-    setEditor(task ? { identity, task } : { identity });
+    setEditor(
+      task ? { identity, task, initial: taskDraft(task) } : { identity, initial: emptyTaskDraft() },
+    );
   };
   const openSpec =
     specs.open &&
@@ -114,9 +117,14 @@ export function useSpecActions({
     void session.save(identity, draft, task).then((saved) => {
       if (!saved) return;
       setEditor(undefined);
-      // A new spec opens, so its Work Owner can start writing it.
-      const created = !task && session.tasks.find((entry) => !before.has(entry.id));
-      if (created) openSpec?.(identity, created);
+      if (task || !openSpec) return;
+      const added = saved.tasks.filter((entry) => !before.has(entry.id));
+      const created = saved.creation
+        ? saved.tasks.find((entry) => entry.id === saved.creation?.taskId)
+        : added.length === 1
+          ? added[0]
+          : undefined;
+      void session.openCreated(identity, created ? () => openSpec(identity, created) : undefined);
     });
   };
   /** Make spec on a GitHub issue, then open the new spec, as New spec does. */
@@ -134,8 +142,11 @@ export function useSpecActions({
           project: {
             projects,
             value: editor.identity.projectId,
-            onChoose: (projectId: string) =>
-              openEditor({ projectId, databaseEpoch: editor.identity.databaseEpoch }),
+            onChoose: (projectId: string) => {
+              const identity = at({ projectId, databaseEpoch: editor.identity.databaseEpoch });
+              session.error = "";
+              setEditor({ ...editor, identity });
+            },
           },
         }
       : {};
@@ -174,13 +185,15 @@ export function useSpecActions({
     dialog: editor && (
       <ProjectTaskDialog
         editing={!!editor.task}
-        initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft()}
+        initial={editor.initial}
         knownTags={projectTags(session.tasks)}
         busy={session.busy}
         error={session.error}
         {...choose}
         onClose={() => {
-          if (!session.busy) setEditor(undefined);
+          if (session.busy) return;
+          session.error = "";
+          setEditor(undefined);
         }}
         onSave={(draft) => save(editor, draft)}
       />
