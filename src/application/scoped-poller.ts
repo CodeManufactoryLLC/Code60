@@ -16,6 +16,8 @@ export interface PollOwner {
   alive(): boolean;
   active(): boolean;
   visible(): boolean;
+  /** Open projects supply the header even without a detail subscription. */
+  headerWorktrees?(): boolean;
   available(key: PollKey): boolean;
   read(key: PollKey, current: () => boolean): Promise<void>;
 }
@@ -77,10 +79,10 @@ export class ScopedPoller {
   }
 
   private refresh({ owner, poller }: Entry): void {
-    poller.context(
-      owner.active(),
-      owner.visible() ? this.visibility : { visible: false, worktrees: false, files: false },
-    );
+    poller.context(owner.active(), {
+      ...(owner.visible() ? this.visibility : { visible: false, worktrees: false, files: false }),
+      headerWorktrees: this.visibility.visible && !!owner.headerWorktrees?.(),
+    });
   }
 
   snapshot(): Polling {
@@ -161,7 +163,11 @@ export class ScopedPoller {
       sources.push(key);
       groups.set(entry, sources);
     }
-    for (const [entry, sources] of groups) entry.poller.invalidate(sources);
+    for (const [entry, sources] of groups) {
+      entry.poller.invalidate(sources);
+      // Git setup can turn an already open folder into a repository.
+      if (sources.includes("worktrees") && entry.owner.headerWorktrees?.()) this.refresh(entry);
+    }
   }
 
   poll(key: PollKey, trigger: PollResult["trigger"] = "manual"): Promise<void> {

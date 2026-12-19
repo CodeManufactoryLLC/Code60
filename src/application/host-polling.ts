@@ -51,6 +51,7 @@ export interface HostPollingPorts {
   active(): boolean;
   /** Whether a view watches this project; a watched project polls as if shown. */
   watched(owner: ProjectOwner): boolean;
+  loadedOnDemand(owner: ProjectOwner): boolean;
   readonly database: ProjectDatabase | undefined;
   requireDatabase(): ProjectDatabase;
   /** Checks the database epoch a request captured. */
@@ -132,6 +133,7 @@ export class HostPolling {
       alive: () => !owner.closed && owner.epoch === this.ports.projects.databaseEpoch,
       active: () => [...owner.state.batches.values()].some((batch) => batch.active),
       visible: () => this.ports.watched(owner),
+      headerWorktrees: () => !!owner.state.workspace?.repo && !this.ports.loadedOnDemand(owner),
       available: (source) =>
         source === "files" ? owner.state.fileContext !== null : owner.state.workspace !== undefined,
       read: (source, current) =>

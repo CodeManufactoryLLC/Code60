@@ -206,6 +206,7 @@ export function ServiceStatus({
 }
 
 export function PageTabBar({
+  worktreeCount,
   appVersion,
   alerts,
   commands,
@@ -230,6 +231,7 @@ export function PageTabBar({
   onNavigationOpenChange,
   docked,
 }: {
+  worktreeCount?: number | null | undefined;
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
@@ -349,6 +351,10 @@ export function PageTabBar({
             </AppButton>
           )}
         </HistoryControls>
+        <span className="header-worktrees" title="All Git worktrees across open projects">
+          <Icon name="branch" />
+          {worktreeCount ?? "—"} <span>{worktreeCount === 1 ? "worktree" : "worktrees"}</span>
+        </span>
         <div className="product-utilities">
           {ask && (
             <Button
