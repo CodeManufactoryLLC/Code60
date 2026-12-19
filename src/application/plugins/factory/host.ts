@@ -43,6 +43,7 @@ import {
   type ResumeFactoryTask,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
+  type SavedEscalation,
   type SaveFactoryLine,
   type SaveFactorySettings,
   type SetFactoryEnabled,
@@ -79,6 +80,19 @@ export interface FactoryAttention {
   projectId: string;
   specId: string;
   title: string;
+}
+
+/** A task the escalation router follows, with the escalation saved on it. */
+export interface FactoryAttentionEscalation {
+  project: string;
+  taskId: string;
+  specId: string;
+  /**
+   * Set while the task is in Needs attention: the stage's name, the note it stopped with and when
+   * it entered Needs attention.
+   */
+  attention?: { stage: string; note: string; since: string };
+  escalation?: SavedEscalation;
 }
 
 export interface FactoryNotices {
@@ -333,6 +347,61 @@ export class HostFactory {
         const projectId = known.get(project);
         return projectId ? [{ projectId, specId: task.specId, title: task.name }] : [];
       });
+  }
+
+  /**
+   * Every task the escalation router follows (REQ-3.1): each in Needs attention, with the note it
+   * stopped with, and each that still saves an escalation after it left Needs attention, so that
+   * escalation is removed (REQ-4.5). Throws when no database is open.
+   */
+  attentionEscalations(): FactoryAttentionEscalation[] {
+    const factory = this.factory();
+    const tasks = this.tasks();
+    // When each task last entered Needs attention: every stop is its own item.
+    const waiting = new Map<string, string>();
+    const projects = new Set(factory.saved().map((entry) => entry.project));
+    for (const { project, task } of tasks.tasksWithStatus("factory-attention")) {
+      const entered = tasks
+        .stageMoves(project, task.id)
+        .filter((move) => move.status === "factory-attention")
+        .at(-1)?.at;
+      waiting.set(`${project}\n${task.id}`, entered ?? task.updatedAt);
+      projects.add(project);
+    }
+    const stage = projectTaskStatusName("factory-attention");
+    return [...projects].flatMap((project) =>
+      factory.items(project).flatMap((item): FactoryAttentionEscalation[] => {
+        const since = waiting.get(`${project}\n${item.taskId}`);
+        if (since === undefined && !item.escalation) return [];
+        return [
+          {
+            project,
+            taskId: item.taskId,
+            specId: item.specId,
+            ...(since === undefined ? {} : { attention: { stage, note: item.note ?? "", since } }),
+            ...(item.escalation ? { escalation: item.escalation } : {}),
+          },
+        ];
+      }),
+    );
+  }
+
+  /**
+   * Saves the router's escalation on a task, or removes it when `escalation` is undefined. Only
+   * that field changes: the task keeps its column, note and build.
+   */
+  saveEscalation(
+    project: string,
+    taskId: string,
+    escalation: SavedEscalation | undefined,
+  ): Promise<void> {
+    return this.ports.write(this.epoch, async () => {
+      const factory = this.factory();
+      const item = factory.itemOfTask(project, taskId);
+      if (!item) return;
+      factory.saveItem(project, { ...item, escalation }, this.ports.now());
+      this.ports.changed();
+    });
   }
 
   /**
@@ -2081,11 +2150,12 @@ export class HostFactory {
       const building = status === "factory-building";
       // A task that goes to Needs attention keeps where it stopped, for `resume`; a task that
       // moves anywhere else has nothing to go on with.
+      // A task that leaves Needs attention leaves that stop's escalation behind (REQ-4.5).
       const stopped =
         status === "factory-attention"
           ? { stoppedAt: item.stoppedAt ?? stoppedAt(item) }
           : status
-            ? { stoppedAt: undefined }
+            ? { stoppedAt: undefined, escalation: undefined }
             : {};
       const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
       // The words behind a note belong to that note alone.

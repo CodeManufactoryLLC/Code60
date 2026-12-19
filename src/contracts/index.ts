@@ -46,6 +46,7 @@ export * from "./codebase-search.js";
 export * from "./commands.js";
 export * from "./compatibility.js";
 export * from "./debugger.js";
+export * from "./escalation.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./incidents.js";

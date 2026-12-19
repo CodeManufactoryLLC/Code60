@@ -23,11 +23,11 @@ import type {
   WorkflowSnapshot,
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
+import { type EscalationDelivery, EscalationRouter } from "./escalation-router.js";
 import {
   DesktopWorkflows,
   WORKFLOW_FREE_BYTES,
   type WorkflowProviderPorts,
-  type WorkflowQuestionOwner,
   type WorkflowRecordProblem,
 } from "./workflows.js";
 
@@ -1111,29 +1111,50 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 
-it("hands each question a chat's Workflow waits on to that chat once, never to the person (SEC-2.3.3)", async () => {
+it("routes each question a Workflow waits on to its recorded owner once, saved on its record (REQ-3.1)", async () => {
   const f = await fixture();
-  const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
-  f.service.attachQuestionOwner(owner);
+  const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
   const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
-  await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
-  const [target, question] = owner.mock.calls[0] ?? [];
-  expect(target).toEqual({ repository: f.repo, owner: { chatId: fixtureChat.chatId } });
-  expect(question).toMatchObject({
-    workflowId: record.id,
-    workflow: "Repair workflow",
-    task: "Repair",
-    question: "Which export format?",
+  await waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+  const [holder, routed] = deliver.mock.calls[0] ?? [];
+  const item = routed?.kind === "question" ? routed : undefined;
+  expect(holder).toBe(OWNER);
+  expect(item).toMatchObject({
+    itemId: `${record.id}:${item?.question.questionId}`,
+    repository: f.repo,
+    question: { workflowId: record.id, workflow: "Repair workflow", task: "Repair" },
   });
-  // Later snapshots of the same question hand nothing over again.
-  await f.service.request({ action: "message", id: record.id, message: "Keep it small." });
+  expect(item?.question.question).toBe("Which export format?");
   const { identity } = await f.service.projectIdentity(f.repo);
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toMatchObject([
+      { itemId: item?.itemId, holder: OWNER, delivered: true },
+    ]),
+  );
+  // Later snapshots of the same question deliver nothing again.
+  await f.service.request({ action: "message", id: record.id, message: "Keep it small." });
+  router.sweep();
   await f.service.control(
     identity,
     record.id,
-    { action: "answer", questionId: question?.questionId ?? "", answer: "CSV" },
+    { action: "answer", questionId: item?.question.questionId ?? "", answer: "CSV" },
     { kind: "chat", chatId: fixtureChat.chatId },
   );
+  // Answered: settled, so the record no longer carries it and no later step gets it.
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toBeUndefined(),
+  );
+  expect(router.holderOf(item?.itemId ?? "")).toBeUndefined();
   await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
   await waitFor(async () =>
@@ -1141,40 +1162,34 @@ it("hands each question a chat's Workflow waits on to that chat once, never to t
       "completed",
     ),
   );
-  expect(owner).toHaveBeenCalledTimes(1);
+  expect(deliver).toHaveBeenCalledTimes(1);
+  router.stop();
 });
 
-it("hands a question its chat could not take yet over again at the next sweep (SEC-2.3.3)", async () => {
+it("sends a question whose owner cannot be reached to the person at once (REQ-4.4)", async () => {
   const f = await fixture();
-  // The chat's project is not open at first, so the question cannot reach it.
-  let open = false;
-  const owner = vi.fn<WorkflowQuestionOwner>(async () => open);
-  f.service.attachQuestionOwner(owner);
+  // The chat's project is not open here, so the chat is unreachable.
+  const deliver = vi.fn<EscalationDelivery>(async () => "unreachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
   const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
-  await waitFor(() => expect(owner).toHaveBeenCalled());
-  const questionId = (owner.mock.calls[0] as unknown[] | undefined)?.[1] as { questionId: string };
-  // Each sweep while it still cannot reach the chat tries again; once it can, it goes once more.
-  const tried = owner.mock.calls.length;
-  await waitFor(() => {
-    f.service.handOverWaitingQuestions();
-    expect(owner.mock.calls.length).toBeGreaterThan(tried);
-  });
-  await waitFor(() => expect(owner.mock.results.every((r) => r.type === "return")).toBe(true));
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  open = true;
-  const before = owner.mock.calls.length;
-  await waitFor(() => {
-    f.service.handOverWaitingQuestions();
-    expect(owner.mock.calls.length).toBe(before + 1);
-  });
-  // Delivered: later sweeps hand nothing over.
-  f.service.handOverWaitingQuestions();
-  f.service.handOverWaitingQuestions();
-  expect(owner.mock.calls.length).toBe(before + 1);
-  expect((owner.mock.calls.at(-1) as unknown[] | undefined)?.[1]).toMatchObject({
-    questionId: questionId.questionId,
-  });
   const { identity } = await f.service.projectIdentity(f.repo);
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toMatchObject([
+      { holder: null, movesAt: null },
+    ]),
+  );
+  router.sweep();
+  expect(deliver).toHaveBeenCalledTimes(1);
+  router.stop();
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 

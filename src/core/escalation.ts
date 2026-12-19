@@ -1,9 +1,9 @@
-import { z } from "zod";
 import {
+  ESCALATION_HISTORY_LIMIT,
+  escalationSchema,
   nextStep,
   type OwnerAddress,
   type OwnerKind,
-  ownerAddressSchema,
   parseOwner,
 } from "../contracts/index.js";
 
@@ -27,7 +27,7 @@ export const ESCALATION_LIMITS = {
   /** Relay: the same window as the Supervisor's Relay briefs (`DEBUG_LIMITS.relayMinutes`). */
   relayMinutes: 20,
   /** Saved history entries kept per escalation; the chain itself has at most three steps. */
-  history: 8,
+  history: ESCALATION_HISTORY_LIMIT,
 } as const;
 
 const STEP_MINUTES: Record<OwnerKind, number> = {
@@ -73,27 +73,8 @@ export interface EscalationContext {
   reachable(address: OwnerAddress): Reachability;
 }
 
-const isoSchema = z.iso.datetime({ offset: true });
-
-const entrySchema = z.strictObject({
-  holder: ownerAddressSchema.nullable(),
-  at: isoSchema,
-  why: z.enum(["start", "unreachable", "timeout"]),
-});
-
 /** The saved shape, for workflow records and Factory tasks. A person holder has no `movesAt`. */
-export const escalationSchema = z
-  .strictObject({
-    itemId: z.string().min(1).max(256),
-    holder: ownerAddressSchema.nullable(),
-    since: isoSchema,
-    movesAt: isoSchema.nullable(),
-    delivered: z.boolean(),
-    history: z.array(entrySchema).min(1).max(ESCALATION_LIMITS.history),
-  })
-  .refine((e) => (e.holder === null) === (e.movesAt === null), {
-    message: "An escalation moves on only while an owner holds it",
-  });
+export { escalationSchema };
 
 /** When an item given to `holder` at `at` moves on, or `null` for the person. */
 function movesAtFor(holder: OwnerAddress | null, at: Date): string | null {

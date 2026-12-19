@@ -409,12 +409,20 @@ describe("Factory builds through the Workflow tools", () => {
 describe("who may answer a workflow with a recorded owner (REQ-6.1, REQ-6.2)", () => {
   const workflowId = randomUUID();
   const questionId = randomUUID();
-  const service = (owner: string, kind?: "permission" | "question", origin?: object) => {
+  const service = (
+    owner: string,
+    kind?: "permission" | "question",
+    origin?: object,
+    holder?: string | null,
+  ) => {
     const control = vi.fn(async () => ({ id: workflowId, name: "Build", state: "running" }));
     const record = {
       id: workflowId,
       owner,
       origin: origin ?? { kind: "chat", chatId: "run-relay", projectId: "p" },
+      ...(holder === undefined
+        ? {}
+        : { escalations: [{ itemId: `${workflowId}:${questionId}`, holder }] }),
       snapshot: {
         status: "waiting",
         decisions: [{ id: questionId, text: "Which?", taskIndex: 0, kind }],
@@ -468,6 +476,18 @@ describe("who may answer a workflow with a recorded owner (REQ-6.1, REQ-6.2)", (
       other.tools.call("code60_answer_workflow", args, scope("chat:chat-1")),
     ).rejects.toThrow(WORKFLOW_ANSWER_REFUSAL);
     expect(other.control).not.toHaveBeenCalled();
+  });
+
+  it("lets the conversation its question's saved escalation names answer it", async () => {
+    // The holder saved on the record is read: a conversation it names may answer.
+    const held = service("assistant:helper", "question", undefined, "chat:chat-1");
+    await held.tools.call("code60_answer_workflow", args, scope("chat:chat-1"));
+    expect(held.control).toHaveBeenCalledTimes(1);
+    // Once the person holds it, a conversation that is not the owner may not.
+    const person = service("assistant:helper", "question", undefined, null);
+    await expect(
+      person.tools.call("code60_answer_workflow", args, scope("chat:chat-1")),
+    ).rejects.toThrow(WORKFLOW_ANSWER_REFUSAL);
   });
 
   it.each([["permission" as const], [undefined]])(
