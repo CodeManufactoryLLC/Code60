@@ -83,6 +83,9 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   host.attachMail({ turnEnded });
   await send(`${HANG} first`);
   await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
+  // Relay tells the mailbox at each idle event of its run, and one from the setup may still
+  // arrive after the hook was attached: only calls from here on are about this turn.
+  const told = turnEnded.mock.calls.length;
   // In a turn: the mail waits, and the turn is neither cancelled nor steered.
   const busy = await open();
   expect(busy.free()).toBe(false);
@@ -91,11 +94,12 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   expect(await refused.ended).toEqual({ failed: "The conversation is not free" });
   expect(relaySession().prompts).toHaveLength(1);
   expect(relaySession().cancels).toBe(0);
-  expect(turnEnded).not.toHaveBeenCalled();
+  expect(turnEnded).toHaveBeenCalledTimes(told);
 
   relaySession().endTurn("end_turn");
   await relayIdle();
-  expect(turnEnded).toHaveBeenCalledWith("relay");
+  await vi.waitFor(() => expect(turnEnded.mock.calls.length).toBeGreaterThan(told), wait);
+  expect(turnEnded).toHaveBeenLastCalledWith("relay");
   // A system brief that waits goes first; the mail is held for the turn after it.
   const brief = host.briefRelay(`${HANG} incident brief`);
   expect((await open()).free()).toBe(false);
@@ -182,10 +186,14 @@ it("is unreachable while Stop holds Relay, escalation is off or no system turns 
   });
   const turnEnded = vi.fn();
   host.attachMail({ turnEnded });
+  const told = turnEnded.mock.calls.length;
   await send("Carry on");
-  // Their message releases it: when its turn ends, the mailbox is told to look again.
+  // Their message releases it: when its turn ends, the mailbox is told to look again. The run can
+  // read idle before that turn starts, so the turn and then the call are waited on.
+  await vi.waitFor(() => expect(relaySession().prompts.join("\n")).toContain("Carry on"), wait);
   await relayIdle();
-  expect(turnEnded).toHaveBeenCalledWith("relay");
+  await vi.waitFor(() => expect(turnEnded.mock.calls.length).toBeGreaterThan(told), wait);
+  expect(turnEnded).toHaveBeenLastCalledWith("relay");
 
   let refused: string | undefined = "Relay escalation is off";
   const systemTurns = { refused: () => refused, used: vi.fn() };

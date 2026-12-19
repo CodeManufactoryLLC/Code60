@@ -16,7 +16,7 @@ Start here to locate canonical Code60 documentation without reading full specifi
 | Code | Domain Index | Docs | Scope |
 | --- | --- | ---: | --- |
 | `GOV` | [Governance](governance/INDEX.md) | 6 | Normative policies, RFC 2119 standards, contributor/release/branch rules |
-| `ARCH` | [Architecture](architecture/INDEX.md) | 8 | System architecture and module boundaries |
+| `ARCH` | [Architecture](architecture/INDEX.md) | 9 | System architecture and module boundaries |
 | `SUB` | [Subsystems](subsystems/INDEX.md) | 0 | Canonical specifications per runtime subsystem |
 | `OPS` | [Operations](operations/INDEX.md) | 18 | Operational runbooks, installation, distribution, updates, and recovery |
 | `REF` | [Reference](reference/INDEX.md) | 24 | Machine-synced or generated technical references |
