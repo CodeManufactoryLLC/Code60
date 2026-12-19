@@ -12,8 +12,10 @@ import {
   CODE_MODE_SUPPORT,
   codeModeApplies,
   GITHUB_REST_API_VERSION,
+  gitVersionSupported,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
+  MINIMUM_GIT_RELEASE,
 } from "../src/contracts/index.js";
 import { nodeRange } from "../src/platform/payload-descriptor.mjs";
 
@@ -123,6 +125,18 @@ describe("COMPATIBILITY.md", () => {
     expect(codeModeApplies("my-own-agent")).toBe(false);
     expect(codeModeApplies("toString")).toBe(false);
     expect(row("Any other ACP agent").split(" | ")).toContain("Off");
+  });
+
+  it("states the minimum Git and compares versions against it", () => {
+    expect(MATRIX).toContain(`**Git:** required, version ${code(MINIMUM_GIT_RELEASE)} or newer`);
+    expect(gitVersionSupported("git version 2.34.1")).toBe(false);
+    expect(gitVersionSupported("git version 2.35.9")).toBe(false);
+    expect(gitVersionSupported(`git version ${MINIMUM_GIT_RELEASE}`)).toBe(true);
+    expect(gitVersionSupported("git version 2.36")).toBe(true);
+    expect(gitVersionSupported("git version 2.47.0.windows.1")).toBe(true);
+    expect(gitVersionSupported("git version 3.0.0")).toBe(true);
+    expect(gitVersionSupported("git version 1.99.9")).toBe(false);
+    expect(gitVersionSupported("not a version")).toBeNull();
   });
 
   it("states the pinned bundled MCP servers", () => {

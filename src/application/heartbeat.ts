@@ -133,7 +133,7 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "providers-authenticated":
       return "Sign in to your selected provider in Providers.";
     case "git-toolchain":
-      return "Install Git or ensure it is available on your PATH, then rerun Health Check.";
+      return "Install Git 2.36 or newer, or update it, and make sure it is on your PATH, then rerun Health Check.";
     case "database-health":
       return "Connect or repair your workspace database in Settings.";
     case "storage-safety":
