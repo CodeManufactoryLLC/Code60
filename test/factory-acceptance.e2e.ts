@@ -233,9 +233,7 @@ test.describe("Factory acceptance: four questions", () => {
   }) => {
     const { fixture, page } = await seededLine(browser);
     try {
-      const activity = async () => {
-        const spec = page.getByRole("main", { name: "Specs", exact: true });
-        await expect(spec.getByRole("region", { name: STOPPED, exact: true })).toBeVisible();
+      const activity = async (spec: Locator) => {
         // The spec opens on the tab of the stage where it stopped.
         await expect(spec.locator("#spec-tab-factory-building")).toHaveAttribute(
           "aria-selected",
@@ -254,6 +252,19 @@ test.describe("Factory acceptance: four questions", () => {
         ]);
       };
 
+      const fromFactory = async () => {
+        const dialog = page.getByRole("dialog", { name: STOPPED, exact: true });
+        await expect(dialog).toBeVisible();
+        await expect(page.locator("#panel-factory")).toBeVisible();
+        await expect(page.locator("#panel-specs")).toBeHidden();
+        await activity(dialog);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(
+          stage(page, STOPPED_STAGE).getByRole("button", { name: STOPPED, exact: true }),
+        ).toBeFocused();
+      };
+
       // From the line itself, one click: the spec's title.
       await openFactory(page);
       const fromLine = new Clicks();
@@ -263,8 +274,22 @@ test.describe("Factory acceptance: four questions", () => {
           exact: true,
         }),
       );
-      await activity();
+      await fromFactory();
       expect(fromLine.count).toBe(1);
+
+      await stage(page, "10 Done").locator(".factory-line-list").click();
+      const list = page.getByRole("dialog", { name: "Done (2)" });
+      const search = list.getByPlaceholder("Search by title");
+      await search.fill("saved");
+      const title = list.getByRole("button", { name: LANDED, exact: true });
+      await title.click();
+      const details = page.getByRole("dialog", { name: LANDED, exact: true });
+      await expect(details).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(details).toBeHidden();
+      await expect(search).toHaveValue("saved");
+      await expect(title).toBeFocused();
+      await list.getByRole("button", { name: "Close", exact: true }).click();
 
       for (const start of STARTS) {
         await test.step(`from ${start.name}`, async () => {
@@ -278,7 +303,7 @@ test.describe("Factory acceptance: four questions", () => {
               exact: true,
             }),
           );
-          await activity();
+          await fromFactory();
           expect(sidebar.count).toBe(2);
 
           // Through the Alerts bell: the bell, then the spec's alert.
@@ -291,7 +316,9 @@ test.describe("Factory acceptance: four questions", () => {
               .locator(".alert-item-link")
               .filter({ hasText: `Spec needs attention: ${STOPPED}` }),
           );
-          await activity();
+          const spec = page.getByRole("main", { name: "Specs", exact: true });
+          await expect(spec.getByRole("region", { name: STOPPED, exact: true })).toBeVisible();
+          await activity(spec);
           expect(bell.count).toBe(2);
         });
       }
