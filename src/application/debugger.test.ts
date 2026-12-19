@@ -365,9 +365,12 @@ function repairHarness(
           relay: {
             ready: () => relayReady,
             busy: () => relayBusy,
-            brief: async (text: string) => {
-              if (!relayAccepts) return false;
+            // As Relay's mailbox does: re-check the cases, deliver, then run the brief's
+            // effect (`debug.briefCounted`) before the post resolves.
+            brief: async (text: string, caseIds: readonly string[]) => {
+              if (!relayAccepts || !service.briefCaseOpen(caseIds)) return false;
               briefs.push(text);
+              await service.briefCounted(caseIds);
               return true;
             },
           },
@@ -1034,6 +1037,11 @@ describe("Supervisor ladder", () => {
       },
     });
     expect(h.briefs).toHaveLength(0);
+    // A brief still waiting in Relay's mailbox is dropped now: the person holds the case.
+    const handed = h.service.snapshot().open[0]?.id ?? "";
+    expect(h.service.briefCaseOpen([handed])).toBe(false);
+    await h.service.briefCounted([handed]);
+    expect(h.service.snapshot().open[0]).toMatchObject({ owner: "person" });
     expectSound(h.service);
 
     // Switched off: a new failure never waits for Relay, and the setting survives a restart.

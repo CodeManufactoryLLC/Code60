@@ -19,6 +19,7 @@ import { collectWorkflowLiveAlerts } from "../src/application/alert-producers.js
 import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import { EscalationRouter, ownerDelivery } from "../src/application/escalation-router.js";
+import { type RelayLanes, WORKER_ROUTES } from "../src/application/mail/interim-relay.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
@@ -317,8 +318,6 @@ it("does not await a worker update queued behind the native Undo confirmation", 
       result = value;
     });
   await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
-  // biome-ignore lint/complexity/useLiteralKeys: Observe the real conversation queue, without dispatching a private action.
-  const blocked = relay["turns"];
   let releaseCleanup = () => {};
   const cleanupGate = new Promise<void>((resolve) => {
     releaseCleanup = resolve;
@@ -327,10 +326,8 @@ it("does not await a worker update queued behind the native Undo confirmation", 
   const running = relay["deliveries"];
   const wrapped: Promise<unknown>[] = [];
   try {
-    await vi.waitFor(() => {
-      // biome-ignore lint/complexity/useLiteralKeys: The worker timer must queue its actual automatic delivery behind Undo.
-      expect(relay["turns"]).not.toBe(blocked);
-    });
+    // The worker's result waits in Relay's mailbox while Undo holds the conversation queue.
+    await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(1));
     for (const operation of running) {
       running.delete(operation);
       const entry = Promise.race([operation, cleanupGate]);
@@ -1678,7 +1675,7 @@ it("reconnects for Maintenance only when Relay is down and no person stopped it"
   expect(await relay.reconnectIfDown()).toBe(false);
   expect(relay.snapshot().run).toBeNull();
 });
-it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
+it("posts an incident brief only while Relay is free, once, and holds it after Stop", async () => {
   const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
   // Without incident tools attached, Relay is not a rung on the ladder.
   expect(relay.systemReady()).toBe(false);
@@ -1688,17 +1685,17 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   await connect();
   expect(relay.systemReady()).toBe(true);
   expect(relay.systemBusy()).toBe(false);
-  // No human request was ever sent: the system lane needs none.
-  const first = relay.systemBrief("Incident brief one");
-  expect(relay.systemReady()).toBe(false);
-  // Busy, not unreachable: a later brief can still reach it (#807).
+  // No human request was ever sent: the system lane needs none. True once it is in the mailbox.
+  expect(await relay.systemBrief("Incident brief one")).toBe(true);
+  // Busy, not unreachable, while it waits: a later brief can still reach it (#807).
   expect(relay.systemBusy()).toBe(true);
   expect(await relay.systemBrief("Incident brief two")).toBe(false);
-  expect(await first).toBe(true);
+  await vi.waitFor(() =>
+    expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
+      expect.stringContaining("Incident brief one"),
+    ]),
+  );
   await relayIdle();
-  expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
-    expect.stringContaining("Incident brief one"),
-  ]);
   expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
     outcome: "ok",
     name: "code60_incident_probe",
@@ -1725,16 +1722,23 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
 });
-it("drops a brief that is no longer current when Relay comes to it", async () => {
+it("drops a brief whose cases closed when Relay comes to it, and counts a delivered one", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();
   let current = false;
-  const check = vi.fn(() => current);
-  expect(await relay.systemBrief("Incident brief stale", check)).toBe(false);
-  expect(check).toHaveBeenCalledOnce();
+  // The Debugger's re-check (`debug-case-open`) and effect (`debug.briefCounted`).
+  const open = vi.fn((_caseIds: readonly string[]) => current);
+  const counted = vi.fn();
+  internals(relay).lanes.owner.attachBriefs({ open, counted });
+  expect(await relay.systemBrief("Incident brief stale", ["case-1"])).toBe(true);
+  // Its re-check found the case closed just before the turn: dropped, never counted.
   await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
+  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledWith(["case-1"]);
+  expect(counted).not.toHaveBeenCalled();
   current = true;
-  expect(await relay.systemBrief("Incident brief current", check)).toBe(true);
+  expect(await relay.systemBrief("Incident brief current", ["case-1"])).toBe(true);
+  await vi.waitFor(() => expect(counted).toHaveBeenCalledExactlyOnceWith(["case-1"]));
   await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief stale");
@@ -2368,7 +2372,7 @@ it("queues human requests during a Relay turn and sends them in order, each with
   expect(relay.snapshot()).not.toHaveProperty("queued");
 });
 
-it("holds the Relay queue after Stop, drops incident briefs for queued requests, and resumes", async () => {
+it("holds the Relay queue after Stop, sends queued requests before an incident brief, and resumes", async () => {
   relay.attachIncidents({ call: vi.fn(async () => ({})) });
   const id = await busyRelay();
   await relay.action({ type: "send", id, text: "HANG held" });
@@ -2384,10 +2388,14 @@ it("holds the Relay queue after Stop, drops incident briefs for queued requests,
   await relay.action({ type: "send", id, text: "next request" });
   relayAgent().endTurn("end_turn");
   await relayIdle();
-  expect(await relay.systemBrief("Incident brief")).toBe(false);
+  // The brief waits in the mailbox behind the person's request, then gets its own turn.
+  expect(await relay.systemBrief("Incident brief")).toBe(true);
   await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
   expect(relayAgent().prompts[2]).toContain("next request");
-  expect(relayAgent().prompts.join("\n")).not.toContain("Incident brief");
+  expect(relayAgent().prompts[2]).not.toContain("Incident brief");
+  relayAgent().endTurn("end_turn");
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(4));
+  expect(relayAgent().prompts[3]).toContain("Incident brief");
 });
 
 it("Send now cancels the Relay turn, sends next, and the queue follows", async () => {
@@ -2534,12 +2542,14 @@ type RelayInternals = {
   workerReplies: Map<string, unknown>;
   retiring: Set<string>;
   toolHolds: Map<string, number>;
-  inbox: { taskId?: string; runId: string }[];
+  lanes: RelayLanes;
   feedback: { reviewId: string; batchId: string; taskId: string; text: string }[];
   plans: { assignments: Map<string, unknown> };
   pruneTasks(): void;
 };
 const internals = (service: RelayService) => service as unknown as RelayInternals;
+/** Worker results and stall notices still waiting for, or in, a Relay turn. */
+const queuedUpdates = (service: RelayService) => internals(service).lanes.open(WORKER_ROUTES);
 /** Long enough for 1,100 real Relay turns with private checkpoint writes. */
 const MANY_MESSAGES_BUDGET_MS = 60_000;
 it(
@@ -2597,7 +2607,13 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   const entry = required(state.tasks.get(current));
   for (const taskId of ["queued", "feedback", "tool", "finished"]) state.tasks.set(taskId, entry);
   state.toolHolds.set("tool", 1);
-  state.inbox.push({ taskId: "queued", runId: "other" });
+  // Held: worker results wait for the next human request, so this one stays queued.
+  state.lanes.owner.mail.hold("relay", "test", WORKER_ROUTES);
+  await state.lanes.owner.mail.postAutomatic("worker.updates", "relay", {
+    text: "Queued result",
+    taskId: "queued",
+    key: "worker:other:1",
+  });
   state.feedback.push({ reviewId: "review", batchId: "batch", taskId: "feedback", text: "Fix" });
   state.pruneTasks();
   expect(state.tasks.has("queued")).toBe(true);
@@ -2605,14 +2621,15 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   expect(state.tasks.has("tool")).toBe(true);
   expect(state.tasks.has("finished")).toBe(false);
   state.toolHolds.delete("tool");
-  state.inbox.length = 0;
+  state.lanes.clear(WORKER_ROUTES);
+  state.lanes.owner.mail.release("relay", "test");
   state.feedback.length = 0;
   state.pruneTasks();
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   // The live worker's task still authorizes follow-ups from a later request.
   agents.sessions[1]?.endTurn("end_turn");
   await relayIdle();
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   const later = await tool("code60_get_context");
   expect(
     await tool("code60_send_agent", { scope: later.scope, runId: worker.runId, prompt: "More" }),
@@ -2649,7 +2666,7 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
   await tool("code60_stop_agent", { scope: next, runId });
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
   await relayIdle();
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   expect(state.replies.has(runId)).toBe(false);
   expect(state.reported.has(runId)).toBe(false);
   // The worker is still in the worker view, which now counts its replies from the event window.
@@ -2742,7 +2759,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   expect(state.plans.assignments.has(runId)).toBe(true);
   await tool("code60_stop_agent", { scope, runId });
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
   await relayIdle();
   // Release case: the assignment goes although the worker is still listed for this connection.
@@ -2792,7 +2809,7 @@ it(
       await vi.waitFor(
         () => {
           expect(state.reported.get(String(runId))).toBe(1);
-          expect(state.inbox).toHaveLength(0);
+          expect(queuedUpdates(relay)).toHaveLength(0);
           expect(relay.snapshot().run?.status).toBe("idle");
         },
         { interval: 1, timeout: UNIT_CONDITION_WAIT_MS },

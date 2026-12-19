@@ -100,8 +100,11 @@ async function harness(
     relay: {
       ready: () => relay.ready,
       busy: () => relay.busy,
-      brief: async (text) => {
+      // As Relay's mailbox does: re-check the cases, deliver, then count the brief.
+      brief: async (text, caseIds) => {
+        if (!service.briefCaseOpen(caseIds)) return false;
         briefs.push(text);
+        await service.briefCounted(caseIds);
         return true;
       },
     },

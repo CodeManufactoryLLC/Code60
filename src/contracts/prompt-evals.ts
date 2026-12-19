@@ -199,7 +199,7 @@ export const PROMPT_TEXT_COPIES: Readonly<
   },
   "context.code-references": { files: ["src/application/chat-reference.ts"] },
   "task.context": { files: ["src/application/task-context.ts"] },
-  "worker.updates.relay": { files: ["src/application/relay-service.ts"] },
+  "worker.updates.relay": { files: ["src/application/mail/frames.ts"] },
   "worker.update-item": { files: ["src/application/mcp-control.ts"] },
   "review.feedback-batch": { files: ["src/application/reviews.ts"] },
   "review.conflict-revision.relay": { files: ["src/application/relay-reviews.ts"] },
