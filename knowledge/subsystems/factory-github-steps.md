@@ -38,7 +38,8 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 - A finished build leaves Code60 in two steps the backend takes itself: a push of the build's branch, then one request that opens its pull request.
 - The reviewer Code60 runs reads the change against the spec. Its findings become a repair on the same pull request, within the saved limit of reviews, and are posted as a comment.
-- A change too large to give whole, an answer that cannot be read, or a branch that is not at the pushed commit moves the task to Needs attention.
+- A change longer than one reviewer turn reads (`FACTORY_REVIEW_DIFF_LIMIT`, 300,000 characters) is reviewed in parts: the diff is cut at files, then at hunks for a file too long on its own, and each part is its own isolated turn that is told which files the other parts change. The change is approved only when every part approves; otherwise the findings of every part become the one repair. A change's size never stops the review.
+- An answer that cannot be read, from any part, or a branch that is not at the pushed commit moves the task to Needs attention.
 
 ## 3. Merge
 

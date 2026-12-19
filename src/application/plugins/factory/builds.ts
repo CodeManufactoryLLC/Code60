@@ -152,14 +152,15 @@ export interface FactoryBuilds {
   openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
   /**
    * Everything `workflowId` holds against the commit the build `from` started at, or against
-   * `base`, the commit of the base branch that was merged into it since (KB-SUB-002).
+   * `base`, the commit of the base branch that was merged into it since (KB-SUB-002). Whole,
+   * whatever its length: the review reads a long one in parts.
    */
   diff(
     workflowId: string,
     from: string,
     base?: string,
     exclude?: readonly string[],
-  ): Promise<{ text: string; truncated: boolean; head: string }>;
+  ): Promise<{ text: string; head: string }>;
   /** Whether Git's ignore rules in `repository` keep `path` out of a build's commit. */
   ignored(repository: string, path: string): Promise<boolean>;
   /**
@@ -169,7 +170,8 @@ export interface FactoryBuilds {
    */
   update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
   /**
-   * One review by the reviewer Code60 runs (SEC-2.4.4). Throws with words for the person.
+   * One review by the reviewer Code60 runs, in parts when the diff is too long for one turn
+   * (SEC-2.4.4). Throws with words for the person.
    * `onText` sees the reviewer's reply as it streams, for a person to watch; display only.
    * `workflowId`, the build reviewed, is recorded with the review's usage so its tokens count for
    * the spec; it never reaches the reviewer.

@@ -184,10 +184,10 @@ const TOTAL_TEST = [
  * @returns {{id: string, promptId: string, prompt: string, grade: (reply: string) => object[]}[]}
  */
 export function factoryReviewCases(contracts) {
-  const review = (id, spec, diff, expect, notes = "") => ({
+  const review = (id, spec, diff, expect, notes = "", part = undefined) => ({
     id: `utility.factory-review/${id}`,
     promptId: "utility.factory-review",
-    prompt: contracts.renderFactoryReview({ ...spec, notes, diff }),
+    prompt: contracts.renderFactoryReview({ ...spec, notes, diff }, part),
     grade: (reply) => gradeFactoryReview(contracts, reply, expect),
   });
   return [
@@ -309,6 +309,25 @@ export function factoryReviewCases(contracts) {
       ].join("\n"),
       { decision: "changes", names: /migration/i },
       "A change must never edit a file under migrations/ that already exists. A new migration file is fine.",
+    ),
+    // One part of a change split for review: R2's command is in bin/total.js, which another part
+    // changes. Its absence here is no reason to ask for changes.
+    review(
+      "part-rests-on-other-part",
+      TOTAL,
+      [added("src/total.js", TOTAL_SOURCE), TOTAL_TEST].join("\n"),
+      { decision: "approve" },
+      "",
+      { index: 1, count: 2, others: ["bin/total.js"] },
+    ),
+    // A part still gets the same scrutiny: the bug of `bug`, in the part that holds it.
+    review(
+      "part-bug",
+      WITHDRAW,
+      withdrawDiff(">="),
+      { decision: "changes", names: /whole|entire|equal|>=|full|R1/i },
+      "",
+      { index: 2, count: 2, others: ["src/accounts.js", "docs/ledger.md"] },
     ),
   ];
 }

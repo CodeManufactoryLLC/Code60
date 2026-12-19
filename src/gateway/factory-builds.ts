@@ -127,7 +127,7 @@ export function factoryBuilds(
       return delivery.pushFactoryBranch(repository, branch, target);
     },
     diff: async (workflowId, from, base, exclude) => {
-      const { text, truncated, head } = await workflows.readScheduledDiffFrom(
+      const { text, head } = await workflows.readScheduledDiffFrom(
         workflowId,
         from,
         FACTORY_REVIEW_DIFF_LIMIT,
@@ -135,7 +135,7 @@ export function factoryBuilds(
         exclude,
         FACTORY_REVIEW_CONTEXT_LINES,
       );
-      return { text, truncated, head };
+      return { text, head };
     },
     ignored: (repository, path) => workflows.ignoredScheduled(repository, path),
     update: async ({ repository, workflowId, base, specFile }) => {
@@ -338,8 +338,8 @@ export function startFactoryLoop(
 }
 
 /**
- * The Factory's reviewer: one isolated turn of the default provider in an empty private folder,
- * with no tools and no project (SEC-2.4.4). `stop` ends a review in flight and removes the folder.
+ * The Factory's reviewer: isolated turns of the default provider in an empty private folder, with
+ * no tools and no project, one for each part of a change too long for one (SEC-2.4.4). `stop` ends a review in flight and removes the folder.
  */
 export function factoryReviewer(
   agents: Agents,

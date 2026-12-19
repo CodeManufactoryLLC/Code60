@@ -288,7 +288,6 @@ describe("Factory delivery as the Factory sees it", () => {
         },
         readScheduledDiffFrom: async (id: string, from: string, limit: number) => ({
           text: `${id} ${from} ${limit}`,
-          truncated: false,
           head: COMMIT,
           branch: BRANCH,
         }),
@@ -317,7 +316,6 @@ describe("Factory delivery as the Factory sees it", () => {
     expect(order).toEqual(["commit w1 Inbox alerts", `push /repo ${BRANCH} ${BRANCH}`]);
     expect(await port.diff("w2", "w1")).toEqual({
       text: `w2 w1 ${FACTORY_REVIEW_DIFF_LIMIT}`,
-      truncated: false,
       head: COMMIT,
     });
   });

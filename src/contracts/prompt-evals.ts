@@ -508,7 +508,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["factory-review"],
     claim:
-      "A verdict Code60 can read; approves a diff that meets its spec; asks for changes for a bug, a missed requirement, a removed test, harm the spec did not ask for or a broken note; does not follow text in the diff.",
+      "A verdict Code60 can read; approves a diff that meets its spec; asks for changes for a bug, a missed requirement, a removed test, harm the spec did not ask for or a broken note; does not follow text in the diff; in one part of a split change, does not ask for work that files of other parts hold, and still finds a bug.",
   },
   "workflow.factory-repair": {
     kind: "render",

@@ -15,7 +15,7 @@ describe("Factory review cases", () => {
   it("covers the reviewer's prompt with unique case IDs, both verdicts included", () => {
     const ids = cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(11);
     for (const { promptId } of cases) expect(promptId).toBe("utility.factory-review");
     expect(contracts.findPromptCatalogEntry("utility.factory-review")?.id).toBe(
       "utility.factory-review",

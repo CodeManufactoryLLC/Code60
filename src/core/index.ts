@@ -533,7 +533,7 @@ export async function prepareRecovery(
 }
 
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
-export { reviewFactoryChange } from "./factory-review.js";
+export { reviewFactoryChange, splitFactoryDiff } from "./factory-review.js";
 export { createHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export {

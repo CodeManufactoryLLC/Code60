@@ -1101,18 +1101,19 @@ export class DesktopWorkflows {
 
   /**
    * Factory: everything the workflow `workflowId` holds against the commit the workflow `from`
-   * started at, and the commit it is at. `from` is the first build; `workflowId` is that build or
-   * its latest repair.
+   * started at, whole, and the commit it is at. `from` is the first build; `workflowId` is that
+   * build or its latest repair.
    */
   async readScheduledDiffFrom(
     workflowId: string,
     from: string,
+    /** Length past which the diff is read with Git's own context in place of `context`. */
     limit: number,
     base?: string,
     exclude?: readonly string[],
     /** Unchanged lines to show around each change, given up when the diff passes `limit` with them. */
     context?: number,
-  ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
+  ): Promise<{ text: string; head: string; branch: string }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
     const first = this.entries.find((entry) => entry.id === from);
@@ -1124,8 +1125,7 @@ export class DesktopWorkflows {
     let text = await read(context);
     if (context !== undefined && text.length > limit) text = await read();
     return {
-      text: text.slice(0, limit),
-      truncated: text.length > limit,
+      text,
       head: await this.deps.git.resolveCommit(record.worktree, "HEAD"),
       branch: record.branch,
     };

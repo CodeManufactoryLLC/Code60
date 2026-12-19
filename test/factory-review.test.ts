@@ -7,7 +7,7 @@ import {
   renderFactoryRepair,
   renderFactoryReview,
 } from "../src/contracts/index.js";
-import { reviewFactoryChange } from "../src/core/index.js";
+import { reviewFactoryChange, splitFactoryDiff } from "../src/core/index.js";
 import { factoryReviewer } from "../src/gateway/factory-builds.js";
 import { FakeAgents } from "./fakes.js";
 
@@ -163,17 +163,112 @@ describe("one review of a Factory change", () => {
     ).resolves.toMatchObject({ decision: "approve" });
   });
 
-  it("refuses a change it could not read whole, before any provider starts", async () => {
-    const agents = new FakeAgents();
-    await expect(
-      reviewFactoryChange(
-        agents,
-        spec,
-        { ...input, diff: "x".repeat(FACTORY_REVIEW_DIFF_LIMIT + 1) },
-        new AbortController().signal,
+  it("reviews a change longer than one turn reads in parts, and approves it only when every part does (SEC-2.4.4)", async () => {
+    // Two files, each nearly a whole turn long: one part each.
+    const file = (path: string) =>
+      `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n${"+x\n".repeat(90_000)}`;
+    const diff = file("inbox.ts") + file("alerts.ts");
+    expect(diff.length).toBeGreaterThan(FACTORY_REVIEW_DIFF_LIMIT);
+    const prompts: string[] = [];
+    const finding = { file: "alerts.ts", problem: "Counts read alerts." };
+    const replies = [
+      approve,
+      JSON.stringify({ decision: "changes", summary: "Bug.", findings: [finding] }),
+    ];
+    const agents = new FakeAgents((text, session) => {
+      prompts.push(text);
+      session.update({ type: "message", text: replies[prompts.length - 1] ?? approve });
+      return "end_turn";
+    });
+    const chunks: string[] = [];
+    const review = await reviewFactoryChange(
+      agents,
+      spec,
+      { ...input, diff },
+      new AbortController().signal,
+      60_000,
+      (chunk) => chunks.push(chunk),
+    );
+    expect(review).toEqual({
+      decision: "changes",
+      summary: "The change was reviewed in 2 parts; part 2 asked for changes. Bug.",
+      findings: [finding],
+    });
+    // Each part is its own isolated turn, denied every tool, and no prompt is longer than one turn's.
+    expect(agents.sessions.map((session) => session.stops)).toEqual([[1000], [1000]]);
+    expect(agents.specs.map((s) => s.mcpServers)).toEqual([[], []]);
+    expect(prompts[0]).toBe(
+      renderFactoryReview(
+        { ...input, diff: file("inbox.ts") },
+        { index: 1, count: 2, others: ["alerts.ts"] },
       ),
-    ).rejects.toThrow("too large to review");
-    expect(agents.sessions).toEqual([]);
+    );
+    expect(prompts[0]).toContain(
+      "Part:\nPart 1 of 2. Files that other parts change:\n- alerts.ts\n",
+    );
+    expect(prompts[1]).toContain(
+      "Part:\nPart 2 of 2. Files that other parts change:\n- inbox.ts\n",
+    );
+    for (const prompt of prompts)
+      expect(prompt.length).toBeLessThanOrEqual(
+        renderFactoryReview({ ...input, diff: "x".repeat(FACTORY_REVIEW_DIFF_LIMIT) }).length,
+      );
+    // Every character of the change reached a reviewer.
+    expect(
+      prompts.map((prompt) => prompt.split("Diff of the branch against its base:\n")[1]).join(""),
+    ).toBe(diff);
+    expect(chunks.join("")).toBe(`Part 1 of 2\n${approve}\n\nPart 2 of 2\n${replies[1]}`);
+
+    // Every part approving approves the whole change.
+    const all = answering(approve);
+    await expect(
+      reviewFactoryChange(all, spec, { ...input, diff }, new AbortController().signal),
+    ).resolves.toEqual({
+      decision: "approve",
+      summary:
+        "The change was reviewed in 2 parts, and every part was approved. Meets R1. Meets R1.",
+      findings: [],
+    });
+  });
+
+  it("never approves a change in parts when one part's answer cannot be used (SEC-2.4.4)", async () => {
+    const diff = "x".repeat(FACTORY_REVIEW_DIFF_LIMIT + 1);
+    let turns = 0;
+    const agents = new FakeAgents((_, session) => {
+      session.update({ type: "message", text: ++turns === 2 ? "Approved!" : approve });
+      return "end_turn";
+    });
+    await expect(
+      reviewFactoryChange(agents, spec, { ...input, diff }, new AbortController().signal),
+    ).rejects.toThrow("Part 2 of 2: The reviewer's answer could not be read");
+  });
+
+  it("puts every character of a diff in parts within the limit, keeping whole files where they fit", () => {
+    const header = (path: string) =>
+      `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n`;
+    const hunk = (n: number) => `@@ -${n} +${n} @@\n${"+y\n".repeat(20)}`;
+    const small = `${header("a.ts")}${hunk(1)}`;
+    const big = `${header("big.ts")}${hunk(1)}${hunk(50)}${hunk(90)}`;
+    const line = `${header("min.js")}@@ -1 +1 @@\n+${"z".repeat(300)}\n`;
+    const diff = `${small}${big}${small.replaceAll("a.ts", "c.ts")}${line}`;
+    const limit = 150;
+    const parts = splitFactoryDiff(diff, limit);
+    for (const part of parts) expect(part.diff.length).toBeLessThanOrEqual(limit);
+    // A small file stays whole, and each piece of a long file is led by its header.
+    expect(parts[0]).toEqual({ diff: small, paths: ["a.ts"] });
+    const pieces = parts.filter((part) => part.paths.includes("big.ts"));
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) expect(piece.diff.startsWith(header("big.ts"))).toBe(true);
+    // Nothing is dropped, even from a line longer than a part.
+    for (const text of [small, hunk(50), hunk(90), small.replaceAll("a.ts", "c.ts")])
+      expect(parts.some((part) => part.diff.includes(text))).toBe(true);
+    expect(
+      parts
+        .map((part) => part.diff)
+        .join("")
+        .replace(/[^z]/g, ""),
+    ).toBe("z".repeat(300));
+    expect(splitFactoryDiff(small, limit)).toEqual([{ diff: small, paths: ["a.ts"] }]);
   });
 
   it("ends when it is cancelled or runs out of time", async () => {

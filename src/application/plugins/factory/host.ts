@@ -1391,8 +1391,6 @@ export class HostFactory {
       );
       if (diff.head !== commit)
         throw new Error("The branch changed after it was pushed, so it was not reviewed.");
-      if (diff.truncated)
-        throw new Error("The change is too large for the reviewer to read whole.");
       review = await builds.review(
         {
           title: spec.title,
