@@ -84,16 +84,24 @@ export interface SettingsProblem {
   message: string;
 }
 
+export const wholeNumberMessage = (max?: number) =>
+  max === undefined
+    ? "Enter a whole number of 1 or more."
+    : `Enter a whole number from 1 to ${max}.`;
+
 const whole = (
   draft: SettingsDraft,
   field: "everyMinutes" | "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews",
-  max: number,
+  max?: number,
 ): number | SettingsProblem => {
   const text = draft[field].trim();
   const value = Number(text);
-  return /^\d+$/.test(text) && value >= 1 && value <= max
+  return /^\d+$/.test(text) &&
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    (max === undefined || value <= max)
     ? value
-    : { field, message: `Enter a whole number from 1 to ${max}.` };
+    : { field, message: wholeNumberMessage(max) };
 };
 
 const longest = (field: keyof SettingsDraft, max: number): SettingsProblem => ({
@@ -116,7 +124,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   if (typeof maxMinutes !== "number") return maxMinutes;
   const maxAttempts = whole(draft, "maxAttempts", FACTORY_LIMITS.maxAttempts);
   if (typeof maxAttempts !== "number") return maxAttempts;
-  const buildsAtOnce = whole(draft, "buildsAtOnce", FACTORY_LIMITS.buildsAtOnce);
+  const buildsAtOnce = whole(draft, "buildsAtOnce");
   if (typeof buildsAtOnce !== "number") return buildsAtOnce;
   const maxReviews = whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
   if (typeof maxReviews !== "number") return maxReviews;

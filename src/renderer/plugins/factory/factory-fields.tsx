@@ -7,6 +7,7 @@ import {
   type SettingsDraft,
   type SettingsGroup,
   type SettingsProblem,
+  wholeNumberMessage,
 } from "./factory-model.js";
 
 type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews";
@@ -53,19 +54,19 @@ export function FactoryFields({
 }) {
   const invalid = (field: keyof SettingsDraft) =>
     problem?.field === field ? { invalid: true, invalidText: problem.message } : {};
-  const number = (field: NumberField, label: string, max: number) => (
+  const number = (field: NumberField, label: string, max?: number) => (
     <NumberInput
       id={`factory-${field}`}
       label={label}
       min={1}
-      max={max}
+      {...(max === undefined ? {} : { max })}
       step={1}
       allowEmpty
       value={draft[field]}
       onChange={(_event, { value }) => onChange({ [field]: String(value) })}
       // Carbon marks a value out of range as the person types it, so the message is always there.
       invalid={problem?.field === field}
-      invalidText={`Enter a whole number from 1 to ${max}.`}
+      invalidText={wholeNumberMessage(max)}
     />
   );
   const title = heading && <h3 id={`factory-${group}`}>{GROUP_TITLES[group]}</h3>;
@@ -103,7 +104,7 @@ export function FactoryFields({
           Building's gate on the Factory line decides when builds start.
         </p>
         <div className="factory-numbers">
-          {number("buildsAtOnce", "Builds at once", FACTORY_LIMITS.buildsAtOnce)}
+          {number("buildsAtOnce", "Builds at once")}
           {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
           {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
         </div>

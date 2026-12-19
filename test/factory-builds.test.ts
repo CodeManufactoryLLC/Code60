@@ -34,6 +34,7 @@ import {
 import { createGit } from "../src/git/index.js";
 import { UsageStore } from "../src/usage/index.js";
 import { FakeAgents, type FakeSession } from "./fakes.js";
+import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -880,36 +881,35 @@ describe("Factory builds as workflows", () => {
     await builds.cancel(nightly.id);
   });
 
-  it("runs builds of one project side by side up to Builds at once, each in its own worktree", async () => {
-    const { workflows, builds, input, hold, repo, git } = await setup();
-    hold();
-    const first = { ...input(), concurrent: 2 };
-    const second = { ...input(), concurrent: 2, holding: [first.workflowId] };
-    expect(await builds.start(first)).toBe("started");
-    expect(await builds.start(second)).toBe("started");
-    expect(
-      await builds.start({
-        ...input(),
-        concurrent: 2,
-        holding: [first.workflowId, second.workflowId],
-      }),
-    ).toBe("capacity");
-    const records = await Promise.all(
-      [first, second].map((build) => workflows.readScheduledState(build.workflowId)),
-    );
-    expect(records[0]?.worktree).not.toBe(records[1]?.worktree);
-    expect(git("worktree", "list")).toContain(records[1]?.worktree ?? "?");
-    // Any other kind of workflow still has the repository to itself, both ways.
-    await expect(startNightly(workflows, repo, first.tasks)).rejects.toBeInstanceOf(
-      WorkflowCheckoutBusyError,
-    );
-    for (const build of [first, second]) {
-      await builds.cancel(build.workflowId);
-      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("cancelled"), {
-        timeout: BUILD_WAIT_MS,
-      });
-    }
-  });
+  it(
+    "runs six builds in separate worktrees and holds the seventh",
+    async () => {
+      const { workflows, builds, input, hold, repo, git } = await setup();
+      hold();
+      const concurrent = 6;
+      const holding: string[] = [];
+      const first = input();
+      for (const build of [first, ...Array.from({ length: concurrent - 1 }, () => input())]) {
+        expect(await builds.start({ ...build, concurrent, holding: [...holding] })).toBe("started");
+        holding.push(build.workflowId);
+      }
+      expect(await builds.start({ ...input(), concurrent, holding })).toBe("capacity");
+      const records = await Promise.all(holding.map((id) => workflows.readScheduledState(id)));
+      expect(new Set(records.map((record) => record?.worktree)).size).toBe(concurrent);
+      const worktrees = git("worktree", "list");
+      for (const record of records) expect(worktrees).toContain(record?.worktree ?? "?");
+      await expect(startNightly(workflows, repo, first.tasks)).rejects.toBeInstanceOf(
+        WorkflowCheckoutBusyError,
+      );
+      for (const workflowId of holding) {
+        await builds.cancel(workflowId);
+        await vi.waitFor(async () => expect(await builds.state(workflowId)).toBe("cancelled"), {
+          timeout: BUILD_WAIT_MS,
+        });
+      }
+    },
+    PROCESS_CONDITION_WAIT_MS,
+  );
 
   it("starts a build with the provider the Factory names, over Code60's default", async () => {
     const { workflows, builds, input } = await setup();

@@ -2523,6 +2523,16 @@ describe("Factory next pull", () => {
 });
 
 describe("Factory fields", () => {
+  it("accepts positive whole build counts above five", async () => {
+    const { settingsDraft, draftSettings } = await import(
+      "../src/renderer/plugins/factory/factory-model.js"
+    );
+    const draft = settingsDraft(settings);
+    expect(draftSettings({ ...draft, buildsAtOnce: "100" })).toMatchObject({ buildsAtOnce: 100 });
+    for (const buildsAtOnce of ["0", "1.5", "", "9".repeat(400)])
+      expect(draftSettings({ ...draft, buildsAtOnce })).toMatchObject({ field: "buildsAtOnce" });
+  });
+
   it("names each field, and leaves pull timing and merging to the line's gates", async () => {
     const { FactoryFields } = await import("../src/renderer/plugins/factory/factory-fields.js");
     const { settingsDraft } = await import("../src/renderer/plugins/factory/factory-model.js");
@@ -2536,6 +2546,9 @@ describe("Factory fields", () => {
     expect(build.find((node) => node.type === "h3")?.props.children).toBe("Build");
     const base = build.find((node) => node.props.labelText === "Base branch");
     expect(base?.props).toMatchObject({ invalid: true, invalidText: "Enter a branch name." });
+    const builds = build.find((node) => node.props.label === "Builds at once");
+    expect(builds?.props.min).toBe(1);
+    expect(builds?.props.max).toBeUndefined();
     for (const node of build.filter((entry) => typeof entry.props.onChange === "function"))
       call(node.props.onChange, { target: { value: "x" } }, { value: "7", checked: true });
     expect(onChange).toHaveBeenCalledWith({ baseBranch: "x" });

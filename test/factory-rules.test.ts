@@ -147,6 +147,14 @@ describe("Project Factory rules", () => {
     ).toThrow();
   });
 
+  it("defaults to one build and accepts positive whole counts above five", () => {
+    const parse = (buildsAtOnce?: number) =>
+      factorySettingsSchema.parse({ ...FACTORY_DEFAULT_SETTINGS, buildsAtOnce });
+    expect(parse().buildsAtOnce).toBe(1);
+    expect(parse(100).buildsAtOnce).toBe(100);
+    for (const value of [0, -1, 1.5, Infinity]) expect(() => parse(value)).toThrow();
+  });
+
   it("defaults to denying what a build asks for, within fixed limits (KB-SUB-001, SEC-2.4.3)", () => {
     expect(FACTORY_DEFAULT_SETTINGS.autoApprove).toBe(false);
     for (const [field, limit] of [
