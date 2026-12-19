@@ -49,7 +49,7 @@ const tail = (text: string, limit: number): string =>
   text.length > limit ? `…${text.slice(text.length - limit + 1)}` : text;
 
 /**
- * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.3.9).
+ * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
  * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a

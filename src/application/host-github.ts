@@ -185,7 +185,7 @@ export class HostGithub {
     );
   }
 
-  /** The open project at `directory`; a project that closed gets nothing sent (SEC-2.3.7). */
+  /** The open project at `directory`; a project that closed gets nothing sent (SEC-2.4.5). */
   private openProject(directory: string) {
     const owner = this.ports.projects
       .all()
@@ -223,7 +223,7 @@ export class HostGithub {
 
   /**
    * Reads the tip of the branch `base` of the open project's repository on GitHub into the
-   * project's own objects, with the GitHub App sign-in, and returns that commit (SEC-4.5.17).
+   * project's own objects, with the GitHub App sign-in, and returns that commit (KB-SUB-002).
    * No branch and no working tree changes. A failure carries Git's words as the push's does.
    */
   async fetchFactoryBase(directory: string, base: string): Promise<string> {
@@ -270,7 +270,7 @@ export class HostGithub {
 
   /**
    * The Factory's comment on the pull request it opened, sent once (SEC-4.5.4). The Factory keeps
-   * the number; nothing an agent wrote chooses it (SEC-2.3.5).
+   * the number; nothing an agent wrote chooses it (SEC-2.4.2).
    */
   async commentFactoryPullRequest(
     directory: string,
@@ -290,7 +290,7 @@ export class HostGithub {
 
   /**
    * The Factory's stage label on the spec's issue or its pull request, for the open project at
-   * `directory` (SEC-4.5.16). The Factory keeps the number; nothing an agent wrote chooses it.
+   * `directory` (KB-SUB-002). The Factory keeps the number; nothing an agent wrote chooses it.
    */
   async factoryStageLabel(
     directory: string,
@@ -321,7 +321,7 @@ export class HostGithub {
 
 /**
  * An error with the fixed `message` that agents, workflows and logs may read, and the failure's
- * own words, redacted and bounded, as `detail` for the person (SEC-4.5.11, SEC-4.5.17).
+ * own words, redacted and bounded, as `detail` for the person (SEC-4.5.11, KB-SUB-002).
  */
 function withDetail(message: string, cause: unknown): Error & { detail?: string } {
   const detail = userErrorMessage(cause);

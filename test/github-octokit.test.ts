@@ -708,7 +708,7 @@ describe("token expiry", () => {
   });
 });
 
-describe("octokitGithub sets the Factory's stage label (SEC-4.5.16)", () => {
+describe("octokitGithub sets the Factory's stage label (KB-SUB-002)", () => {
   type Sent = { method: string; path: string; body: unknown };
   const network = (answer: (sent: Sent) => Response | Error) => {
     const sent: Sent[] = [];

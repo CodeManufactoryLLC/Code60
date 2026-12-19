@@ -512,7 +512,7 @@ describe("Factory specs in Needs attention (Inbox and Debugger)", () => {
       link: { kind: "spec", id: specId, projectId: h.identity.projectId, label: "Open spec" },
       symptoms: [{ source: "event", origin: "factory", code: "factory_attention" }],
     });
-    // The saved note can hold GitHub text, so it never enters the alert or the case (SEC-2.3.6).
+    // The saved note can hold GitHub text, so it never enters the alert or the case (SEC-2.4.4).
     expect(JSON.stringify({ alerts, open })).not.toContain(note);
     // Seen again unchanged, the same case stays and nothing is added to it.
     const again = await h.observe();
@@ -746,7 +746,7 @@ describe("Relay queues a stopped Factory spec again (#704)", () => {
     expect(await h.statusOf(task.id)).toBe("factory-queued");
   });
 
-  it("is refused when the spec changed after a person approved it (SEC-2.3.2)", async () => {
+  it("is refused when the spec changed after a person approved it (KB-SUB-001)", async () => {
     const { h, task, id } = await stopped();
     await turnOnRetries(h);
     // A change the Factory did not see.

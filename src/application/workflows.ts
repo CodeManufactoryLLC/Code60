@@ -194,7 +194,7 @@ export interface ScheduledWorkflowStartInput {
   branch?: string;
   /**
    * The exact commit to start from, in place of the local `baseBranch`: the Factory's fetch of
-   * GitHub's base branch, made immediately before (SEC-4.5.17). A full hash already in the
+   * GitHub's base branch, made immediately before (KB-SUB-002). A full hash already in the
    * project's objects; only backend callers set it.
    */
   baseCommit?: string;
@@ -405,7 +405,7 @@ export class DesktopWorkflows {
       try {
         this.handOverQuestions(record, record.snapshot);
       } catch {
-        /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+        /* A question that could not be handed over still waits in the workflow (SEC-2.4.7). */
       }
     }
   }
@@ -481,7 +481,7 @@ export class DesktopWorkflows {
     try {
       if (record) this.handOverQuestions(record, snapshot);
     } catch {
-      /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
+      /* A question that could not be handed over still waits in the workflow (SEC-2.4.7). */
     }
     const scoped = this.workflowObservers.get(recordId);
     if (scoped) {
@@ -1013,7 +1013,7 @@ export class DesktopWorkflows {
 
   /**
    * Factory: merges the commit `base` of the base branch into a completed build's branch, in its
-   * worktree, after committing what the build left there (SEC-4.5.17). Files Git could not
+   * worktree, after committing what the build left there (KB-SUB-002). Files Git could not
    * combine are committed with their conflicts and listed, for a repair to resolve. `file` is
    * Code60's own: it is written again and committed after the merge, so it is never listed.
    */

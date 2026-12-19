@@ -49,7 +49,7 @@ export const FACTORY_LINE_LIMITS = {
  * before. `system`: Code60, one spec every `everyMinutes` minutes, the one that waited longest.
  * With `backpressure` on, the system pulls nothing while the stage holds `limit` specs or more,
  * and a person who pulls past it is warned first. Saved only by a person in the Factory page
- * (SEC-2.3.1).
+ * (SEC-2.4.1).
  */
 export const factoryLineGateSchema = z.strictObject({
   control: z.enum(["human", "system"]),

@@ -971,7 +971,7 @@ export class RelayService {
     schedules.onDue = () => this.scheduleDelivery();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
-    // Only Relay reads a project's Factory (SEC-2.3.9).
+    // Only Relay reads a project's Factory (SEC-2.4.7).
     if (!this.identity) hub.attachLineReader((projects) => this.readFactoryLines(projects));
     hub.whenAttached(() => {
       void migrateSavedGoals(store.root, owner, hub, () => this.deps.clock.now()).then(
@@ -2448,7 +2448,7 @@ export class RelayService {
     };
   }
   /**
-   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`, amended 2026-12-16).
+   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`).
    * Besides the incident tools and reads of Relay's own context, it may read the Factory of a
    * project in its factory_waiting cases, read those specs and their builds' workflows, and answer
    * the question a build waits on. Every other workflow, worker, plan and project action is
@@ -2549,7 +2549,7 @@ export class RelayService {
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");
-      // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+      // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
       if ((isFactoryTool(name) || isRelaySpecChatTool(name)) && this.identity)
         throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
       const call = splitProjectArgument(args);

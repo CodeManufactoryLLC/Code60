@@ -214,7 +214,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
-    // Each project's Factory stays off until a person turns it on (SEC-2.3.1).
+    // Each project's Factory stays off until a person turns it on (SEC-2.4.1).
     const openFactoryPage = async () => {
       const nav = await openNavigation(page);
       await nav.getByRole("tab", { name: "Factory", exact: true }).click();

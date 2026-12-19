@@ -318,7 +318,7 @@ retains its documents on disk but never restores execution authority or resumes 
 ## Orchestrator Workflows
 
 A project chat can manage the Workflows of its own project with nine tools. Relay uses them
-only on Factory builds, to read a build and answer the question it waits on (`SEC-2.3.9`).
+only on Factory builds, to read a build and answer the question it waits on (`SEC-2.4.7`).
 Custom Assistants, workers and the agents inside a Workflow do not receive them. Every call needs an open project that is a ready Git repository, and every id
 is checked against that project: another project's Workflow or draft is refused with
 "This Workflow belongs to another project." and nothing changes.

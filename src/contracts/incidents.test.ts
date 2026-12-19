@@ -24,7 +24,7 @@ describe("incident tools", () => {
       expect(names("project")).toContain(tool);
     }
     // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools
-    // (SEC-2.3.9).
+    // (SEC-2.4.7).
     expect(names("assistant")).toEqual(
       names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
     );

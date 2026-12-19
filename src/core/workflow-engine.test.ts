@@ -3651,7 +3651,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("pauses a run nobody attends at its time limit, too (SEC-2.3.4)", async () => {
+    it("pauses a run nobody attends at its time limit, too (SEC-2.4.3)", async () => {
       const { agents, started } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
