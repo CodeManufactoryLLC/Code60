@@ -1,10 +1,19 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { automaticSender } from "../src/application/host-messages.js";
+import { projectWorkerFrame, relayWorkerFrame } from "../src/application/mail/frames.js";
+import { mailSender } from "../src/application/mail/senders.js";
 import { formatWorkerUpdate, type WorkerUpdate } from "../src/application/mcp-control.js";
 import {
   DEFAULT_PROMPT_TEMPLATES,
   type IncidentBrief,
+  MAIL_ROUTE_IDS,
+  MAIL_ROUTES,
+  type MailRouteId,
+  mailReceiver,
+  type OwnerAddress,
   type PromptSender,
+  parseOwner,
   promptSender,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
@@ -63,7 +72,8 @@ const stalled: WorkerUpdate = {
   taskId: TASK,
   runId: "worker-3",
   provider: "claude",
-  status: "running",
+  // A permission stall is reported only while the worker waits (coordinator and Relay alike).
+  status: "waiting",
   turn: 4,
   excerpt: "Waiting",
   stall: { kind: "permission", minutes: 10 },
@@ -262,5 +272,64 @@ describe("automatic route goldens", () => {
     await expect(`${JSON.stringify(todaysRoutes(), null, 2)}\n`).toMatchFileSnapshot(
       "./goldens/mail-routes.json",
     );
+  });
+
+  it("builds every golden sender and trust mark from the route table", () => {
+    const template = (id: string) => (TEMPLATES as unknown as Record<string, string>)[id];
+    for (const golden of todaysRoutes()) {
+      const route = golden.route as MailRouteId;
+      const to = golden.to as OwnerAddress;
+      const taskId = route.startsWith("worker.") ? TASK : undefined;
+      // An undefined sender is passed on as `origin: undefined`, which `promptSender` reads.
+      expect(
+        promptSender(mailSender(route, to, { template, taskId })),
+        `${route} to ${to}`,
+      ).toEqual(golden.sender);
+      const receiver = mailReceiver(route, parseOwner(to).kind);
+      const authority = golden.sender.part?.authority;
+      expect(MAIL_ROUTES[route].trust, `${route} trust`).toBe(
+        authority === "data-only" ? "data" : "act",
+      );
+      const promptId = golden.sender.part?.promptId;
+      if (promptId) expect(receiver?.promptIds).toContain(promptId);
+      // Every automatic turn is labelled Code60's, except the one route recorded as the person's.
+      expect(golden.sender.automatic === true || receiver?.sender.builder === "person").toBe(true);
+    }
+  });
+
+  it("has a golden for every route and receiver in the table", () => {
+    const covered = new Set(todaysRoutes().map((golden) => `${golden.route}@${golden.to}`));
+    const sample = { relay: "relay", assistant: "relay", chat: "chat:run-1", spec: `spec:${SPEC}` };
+    for (const route of MAIL_ROUTE_IDS)
+      for (const kind of Object.keys(MAIL_ROUTES[route].receivers) as (keyof typeof sample)[]) {
+        // A Work Owner is a project chat and a Custom Assistant runs Relay's code: same senders.
+        const stand = kind === "spec" && !covered.has(`${route}@${sample.spec}`) ? "chat" : kind;
+        expect(covered, `${route} to ${kind}`).toContain(`${route}@${sample[stand]}`);
+      }
+  });
+
+  it("frames joined worker results exactly as today", () => {
+    const lines = [update, ended].map(formatWorkerUpdate).map((text) => ({ text, taskId: TASK }));
+    const goldens = todaysRoutes();
+    const text = (route: string, to: string) =>
+      goldens.find((golden) => golden.route === route && golden.to === to)?.text;
+    expect(projectWorkerFrame()(lines, "chat:run-1")).toBe(text("worker.updates", "chat:run-1"));
+    expect(relayWorkerFrame(lines, "relay")).toBe(text("worker.updates", "relay"));
+    const stall = [{ text: formatWorkerUpdate(stalled), taskId: TASK }];
+    expect(projectWorkerFrame()(stall, "chat:run-1")).toBe(text("worker.stall", "chat:run-1"));
+    expect(relayWorkerFrame(stall, "relay")).toBe(text("worker.stall", "relay"));
+  });
+
+  it("keeps the Relay worker results header in step with relay-service.ts", () => {
+    // The goldens and the Relay frame repeat the header the Relay call site builds inline.
+    const source = readFileSync(
+      new URL("../src/application/relay-service.ts", import.meta.url),
+      "utf8",
+    );
+    const header = relayWorkerFrame(
+      [{ text: "", taskId: ["$", "{taskId}"].join("") }],
+      "relay",
+    ).split("\n")[0];
+    expect(source).toContain(`\`${header}\``);
   });
 });
