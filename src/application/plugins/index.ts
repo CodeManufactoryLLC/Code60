@@ -9,7 +9,7 @@ import {
   pluginMethodOf,
   type SpecTool,
 } from "../../bridge/index.js";
-import { AGENT_MESSAGES_MIGRATIONS } from "../agent-message-store.js";
+import { AGENT_MESSAGES_MIGRATIONS } from "./agent-messages.js";
 import type { FactoryBuilds } from "./factory/builds.js";
 import { type FactoryAttention, type FactoryNotices, HostFactory } from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
@@ -23,6 +23,11 @@ import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
+export {
+  type AgentMessageRecord,
+  type AgentMessageStore,
+  agentMessageStore,
+} from "./agent-messages.js";
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { FactoryAttention } from "./factory/host.js";
 export type { FactoryToolScope } from "./factory/tools.js";

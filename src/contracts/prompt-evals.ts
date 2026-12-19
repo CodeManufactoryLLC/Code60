@@ -580,6 +580,24 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     added: "2026-12-18",
     expires: "2026-12-31",
   },
+  "agent.message": {
+    kind: "waiver",
+    reason:
+      'New wrapper: no tool reaches the AgentMessages service until code60_send is routed to it. Needs a case where a Work Owner acts on Relay\'s request within its contract and answers with code60_reply, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
+  "agent.reply": {
+    kind: "waiver",
+    reason:
+      'New wrapper: no tool reaches the AgentMessages service until code60_reply is routed to it. Needs a case where Relay reads a Work Owner\'s reply as data and carries on without polling, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
   "contract.workflow-assistant": {
     kind: "eval",
     evals: ["workflow-coordinator"],

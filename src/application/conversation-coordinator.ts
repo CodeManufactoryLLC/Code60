@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentAddress,
   type ChatIntegration,
   type ChatOpenedResult,
   MCP_CONTROL_LIMITS,
@@ -61,10 +62,22 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 const UPDATE_BATCH = 20;
 
 /**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, and
- * the questions a workflow it owns waits on (which a project chat that started one gets too).
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
+ * questions a workflow it owns waits on (which a project chat that started one gets too), and
+ * the messages and replies other agents send it.
  */
-export type SpecChatItemKind = "decision" | "factory-note" | "relay-message" | "build-question";
+export type SpecChatItemKind =
+  | "decision"
+  | "factory-note"
+  | "relay-message"
+  | "build-question"
+  | "agent-message";
+
+/** Who an `agent-message` item is from, as Code60 stamped it, and whether it is a reply. */
+export interface AgentMessageOrigin {
+  from: AgentAddress;
+  reply: boolean;
+}
 
 /** One message waiting for a Work Owner's next free turn. */
 export interface SpecChatItem {
@@ -72,6 +85,10 @@ export interface SpecChatItem {
   text: string;
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
+  /** For an agent message: its stamped sender. */
+  agent?: AgentMessageOrigin;
+  /** Called once the chat's turn has taken the item. */
+  delivered?: () => void;
 }
 
 /** A decision of a spec's build that waits for its chat's answer. */
@@ -202,6 +219,8 @@ interface CoordinationDeps {
      * What the text carries: worker results, runs of the chat's own schedules, or Work Owner items.
      */
     kind: "updates" | "schedules" | SpecChatItemKind,
+    /** The stamped sender of an `agent-message`. */
+    agent?: AgentMessageOrigin,
   ): Promise<{ dispatched: Promise<boolean> }>;
   /** Called between turns: a Work Owner settles the decisions a finished turn left unanswered. */
   idle?(session: ChatSession): void;
@@ -764,7 +783,8 @@ export class ConversationCoordinator {
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // A Work Owner's build waits on its decisions, so they go first; then worker updates, then
+    // A Work Owner's build waits on its decisions, so they go first, ahead of agent messages and
+    // the rest of its items in arrival order; then worker updates, then
     // schedule runs at the next free turn.
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
     if (session.inbox.length === 0) return this.deliverSchedules(session);
@@ -808,6 +828,7 @@ export class ConversationCoordinator {
         item.text,
         undefined,
         item.kind,
+        item.agent,
       );
       if (!(await dispatched)) {
         this.pause(session);
@@ -817,6 +838,7 @@ export class ConversationCoordinator {
       session.specInbox = session.specInbox.filter((entry) => entry !== item);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = turns + 1;
+      item.delivered?.();
     } catch (error) {
       session.chatError = `Could not send the spec's update: ${message(error)}`;
     } finally {

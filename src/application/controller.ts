@@ -408,10 +408,10 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId, kind) =>
+      sendAutomatic: (session, text, taskId, ...of) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendAutomatic(session, text, taskId, kind);
+          return this.chats.sendAutomatic(session, text, taskId, ...of);
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -1914,6 +1914,7 @@ export class ApplicationHost {
       }
       await this.chats.syncProjectChat(false, !restoring);
     });
+    void this.chats.agentMessages.requeue();
     return owner;
   }
 

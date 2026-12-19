@@ -1,5 +1,6 @@
 import { assembleOperatingContract, renderChatRules } from "../bridge/index.js";
 import {
+  agentMessageSender,
   authoredPart,
   catalogPart,
   createHelperLedger,
@@ -15,6 +16,7 @@ import {
   workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
+import type { AgentMessageOrigin } from "./conversation-coordinator.js";
 
 type RecordFs = Parameters<typeof readDeliveredText>[0];
 type Agents = Parameters<typeof recordHelperTurns>[0];
@@ -26,8 +28,8 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
 
 /**
  * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
- * Work Owner's build decision, Factory note or message from Relay, or a question a workflow the
- * chat owns waits on.
+ * Work Owner's build decision, Factory note or message from Relay, a question a workflow the
+ * chat owns waits on, or a message or reply another agent sent.
  */
 export type AutomaticKind =
   | "updates"
@@ -35,14 +37,24 @@ export type AutomaticKind =
   | "decision"
   | "factory-note"
   | "relay-message"
-  | "build-question";
+  | "build-question"
+  | "agent-message";
+
+/** What an automatic message carries and, for an agent message, its stamped sender. */
+export type AutomaticOrigin = [kind?: AutomaticKind, agent?: AgentMessageOrigin];
 
 /** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
-  kind: AutomaticKind | undefined,
   template: string | undefined,
   taskId: string | undefined,
+  kind?: AutomaticKind,
+  agent?: AgentMessageOrigin,
 ): PromptSender {
+  if (kind === "agent-message") {
+    // The sender is the one Code60 stamped; an item without one was never a message.
+    if (!agent) throw new Error("An agent message needs its stamped sender");
+    return agentMessageSender(agent.from, agent.reply ? "reply" : "message");
+  }
   if (
     kind === "decision" ||
     kind === "factory-note" ||

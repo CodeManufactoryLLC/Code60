@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type CommsDelivery,
   renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
@@ -16,6 +17,7 @@ import {
 } from "../bridge/index.js";
 import { ACTIVE_STATUSES, type WorkflowChatDecision } from "../core/index.js";
 import type {
+  AgentMessageOrigin,
   ChatSession,
   ConversationCoordinator,
   SpecChatItem,
@@ -31,7 +33,12 @@ export interface SpecChatsPorts {
   /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
   /** Takes up a saved chat that has no live session, with `text` as its next turn. */
-  resume(session: ChatSession, text: string, kind: SpecChatItemKind): Promise<void>;
+  resume(
+    session: ChatSession,
+    text: string,
+    kind: SpecChatItemKind,
+    agent?: AgentMessageOrigin,
+  ): Promise<void>;
   /** Saves the chat, such as after it was closed or reopened. */
   save(session: ChatSession): Promise<void>;
   changed(): void;
@@ -52,7 +59,7 @@ const tail = (text: string, limit: number): string =>
  * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
- * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a
+ * on the line; Relay and other agents message it. Items wait for the chat's next free turn, decisions first; a
  * saved chat without a live session is taken up again for them.
  */
 export class SpecChats {
@@ -248,6 +255,22 @@ export class SpecChats {
     };
   }
 
+  /**
+   * Queues a message or a reply another agent sent for the Work Owner's next free turn, behind
+   * the decisions its build waits on. `delivered` is called once a turn has taken it. Resolves
+   * now when it started the Work Owner's next turn at once, and queued when it waits for one.
+   */
+  async agentMessage(
+    session: ChatSession,
+    message: { text: string; agent: AgentMessageOrigin; delivered?: () => void },
+  ): Promise<CommsDelivery> {
+    const run = session.chat?.runs()[0];
+    const now =
+      session.specInbox.length === 0 && !!run && run.status === "idle" && !session.restored;
+    await this.push(session, { kind: "agent-message", ...message });
+    return now ? "now" : "queued";
+  }
+
   /** `code60_list_spec_chats`: the project's Work Owners, newest first. */
   list(): SpecChatListResult {
     const chats = this.ports
@@ -268,7 +291,8 @@ export class SpecChats {
   private async push(session: ChatSession, item: SpecChatItem): Promise<void> {
     if (!session.chat || session.restored) {
       // A saved chat with no live session is taken up again with this item as its turn.
-      await this.ports.resume(session, item.text, item.kind);
+      await this.ports.resume(session, item.text, item.kind, item.agent);
+      item.delivered?.();
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
       session.updatesPaused = false;

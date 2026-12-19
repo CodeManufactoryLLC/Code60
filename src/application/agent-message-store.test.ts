@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  AGENT_MESSAGES_MIGRATIONS,
+  type AgentMessageStore,
   agentMessageStore,
-  type NewAgentMessage,
-} from "./agent-message-store.js";
-import { migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "./plugins/index.js";
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  sqliteStore,
+} from "./plugins/index.js";
 import { openProjectDatabase } from "./projects.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
@@ -25,6 +26,7 @@ const RELAY = "relay";
 const OWNER = "spec:spec-1";
 const AT = 1_800_000_000_000;
 
+type NewAgentMessage = Parameters<AgentMessageStore["insert"]>[0];
 const message = (id: string, overrides: Partial<NewAgentMessage> = {}): NewAgentMessage => ({
   id,
   project: "/repo",
@@ -38,7 +40,7 @@ const message = (id: string, overrides: Partial<NewAgentMessage> = {}): NewAgent
 
 describe("agentMessageStore", () => {
   it("registers its table with the plugin migrations", () => {
-    expect(PLUGIN_MIGRATIONS).toContain(AGENT_MESSAGES_MIGRATIONS);
+    expect(PLUGIN_MIGRATIONS.map((migrations) => migrations.plugin)).toContain("agent-messages");
   });
 
   it("inserts a record as open and undelivered and reads it back", () => {
