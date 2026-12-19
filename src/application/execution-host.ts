@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import type { OwnerAddress } from "../bridge/index.js";
 import type {
   Config,
   CoreDeps,
@@ -25,6 +26,11 @@ export interface ExecutionOwner {
   id: string;
   generation: number;
   taskId: string;
+  /**
+   * The address of the conversation that dispatches the workers (REQ-1.4): Relay or a Custom
+   * Assistant. Saved on each worker's run record.
+   */
+  address: OwnerAddress;
 }
 export interface ExecutionWorker {
   id: string;
@@ -342,6 +348,7 @@ export class ExecutionHost {
         prompt: request.prompt,
         orchestrationAutoApproval: this.hooks.orchestrationAutoApproval ?? (() => true),
         owner: "relay",
+        ownerAddress: owner.address,
         ...(this.hooks.sender ? { promptSender: this.hooks.sender() } : {}),
         ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),

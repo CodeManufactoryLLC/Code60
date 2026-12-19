@@ -23,7 +23,12 @@ let agents: FakeAgents;
 let git: FakeGit;
 let host: ExecutionHost;
 let allowed: boolean;
-const owner: ExecutionOwner = { id: randomUUID(), generation: 1, taskId: randomUUID() };
+const owner: ExecutionOwner = {
+  id: randomUUID(),
+  generation: 1,
+  taskId: randomUUID(),
+  address: "relay",
+};
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-targets-")));
   await mkdir(join(root, "a"));
@@ -77,6 +82,8 @@ it("binds each worker's memory to its canonical subfolder target, not the Git ro
     join(root, "b"),
   ]);
   expect(host.list().every((worker) => worker.record.owner === "relay")).toBe(true);
+  // Each worker saves the conversation that dispatched it (REQ-1.4).
+  expect(host.list().every((worker) => worker.record.ownerAddress === owner.address)).toBe(true);
 });
 it("runs an already queued Stop after a rejected target control", async () => {
   const worker = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);

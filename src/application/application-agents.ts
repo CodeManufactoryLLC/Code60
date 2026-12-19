@@ -4,6 +4,7 @@ import {
   type CustomAgentRequest,
   type CustomAgentResponse,
   type DetailScope,
+  type OwnerAddress,
   parseCustomAgentRequest,
   parseRelayHistoryRead,
 } from "../bridge/index.js";
@@ -123,6 +124,17 @@ export class ApplicationAgents {
     }
   }
 
+  /**
+   * The owner address of each id Relay and each open Custom Assistant is known by, for older
+   * records' owners (`OwnerDirectory`); undefined until Relay's conversation is open.
+   */
+  ownerConversations(): Map<string, OwnerAddress> | undefined {
+    if (!this.relay.ownerIds()) return undefined;
+    const conversations = new Map<string, OwnerAddress>();
+    for (const agent of this.all())
+      for (const id of agent.ownerIds() ?? []) conversations.set(id, agent.ownerAddress);
+    return conversations;
+  }
   owner(id: string | null): RelayService | undefined {
     return this.all().find((agent) => agent.owns(id));
   }
