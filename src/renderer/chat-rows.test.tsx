@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { RunEvent } from "../core/index.js";
 import { ChatNotice } from "./chat-notice.js";
 import type { LiveStatus, TurnTiming } from "./chat-presentation.js";
 import { activityIcon, ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps, stepsLabel } from "./chat-steps.js";
 import type { TimelineItem } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
-import type { Block } from "./transcript.js";
+import { type Block, transcript as transcriptBlocks } from "./transcript.js";
 
 const finished: TurnTiming = {
   key: "0",
@@ -316,5 +317,92 @@ describe("transcript", () => {
     expect(html).toContain("<p>Feedback on Task</p>");
     expect(html).not.toContain("$review this");
     expect(html).toContain(">Next</pre>");
+  });
+});
+
+describe("agent stderr", () => {
+  const event = (body: object) => ({ runId: "r", at: "2026-01-01", ...body }) as RunEvent;
+  const stderr = (level?: "error" | "diagnostic") =>
+    event({ type: "stderr", text: "[session/create] phase=resume", ...(level ? { level } : {}) });
+  const level = (events: RunEvent[]) =>
+    transcriptBlocks(events).find((block) => block.type === "stderr")?.level;
+  const status = (value: string) => event({ type: "status", status: value });
+
+  it("keeps the recorded level", () => {
+    expect(level([stderr("error"), status("finished")])).toBe("error");
+    expect(level([stderr("diagnostic"), status("failed")])).toBe("diagnostic");
+    expect(level([stderr("diagnostic")])).toBe("diagnostic");
+  });
+
+  it("classifies older events by the run's next status", () => {
+    for (const next of ["finished", "paused", "cancelled", "interrupted"])
+      expect(level([stderr(), event({ type: "message", text: "x" }), status(next)])).toBe(
+        "diagnostic",
+      );
+    for (const next of ["failed", "timed_out"])
+      expect(level([stderr(), status(next), status("finished")])).toBe("error");
+    // No status yet: the run is live or was cut short, so a real failure is never hidden.
+    expect(level([status("finished"), stderr()])).toBe("error");
+  });
+
+  it("keeps older output of a failed handoff turn as an error", () => {
+    const interrupted = (reason: string) =>
+      event({ type: "status", status: "interrupted", reason });
+    expect(
+      level([stderr(), interrupted("the handoff session could not complete: agent exited")]),
+    ).toBe("error");
+    expect(level([stderr(), interrupted("the owning process is gone")])).toBe("diagnostic");
+    expect(level([stderr(), status("interrupted")])).toBe("diagnostic");
+  });
+
+  it("shows older output followed by a pause as diagnostics, an accepted limit", () => {
+    // A turn that failed while a pause was pending cannot be told apart from an ordinary
+    // pause in older events; newer runs record level "error" for it.
+    const paused = status("paused");
+    expect(level([stderr(), paused])).toBe("diagnostic");
+    expect(level([stderr("error"), paused])).toBe("error");
+  });
+
+  const render = (block: Block, target?: number) =>
+    renderToStaticMarkup(
+      <ChatTranscript
+        scrollKey="chat"
+        active
+        label="Conversation"
+        items={[{ kind: "note", id: "n", index: 3, block }]}
+        openLink={vi.fn()}
+        target={target === undefined ? undefined : { eventIndex: target, serial: 1 }}
+      />,
+    );
+  const block = (level: "error" | "diagnostic"): Block => ({
+    key: "3",
+    type: "stderr",
+    text: "agent output",
+    level,
+  });
+
+  it("shows errors in red and diagnostics collapsed, both searchable", () => {
+    const error = render(block("error"));
+    expect(error).toContain('data-tone="error"');
+    expect(error).toContain('<span class="sr-only">Error: </span>');
+    expect(error).toContain("<pre>agent output</pre>");
+    expect(error).not.toContain("<details");
+
+    const diagnostic = render(block("diagnostic"));
+    expect(diagnostic).toContain('data-tone="info"');
+    expect(diagnostic).not.toContain('data-tone="error"');
+    expect(diagnostic).toContain('<span class="sr-only">Diagnostics: </span>');
+    expect(diagnostic).toContain('<div class="chat-notice-text">Diagnostics</div>');
+    expect(diagnostic).toContain(
+      '<details class="chat-notice-detail"><summary>Show output</summary><pre>agent output</pre>',
+    );
+
+    for (const level of ["error", "diagnostic"] as const) {
+      const found = render(block(level), 3);
+      expect(found).toContain('class="chat-notice search-match"');
+      expect(found).toContain('data-event-index="3" tabindex="-1"');
+    }
+    // A search that lands on the diagnostics opens them.
+    expect(render(block("diagnostic"), 3)).toContain('<details class="chat-notice-detail" open=""');
   });
 });

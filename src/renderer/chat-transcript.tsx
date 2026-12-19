@@ -235,14 +235,29 @@ export function ChatTranscript({
         );
       case "note":
         return item.block.type === "stderr" ? (
-          <ChatNotice
-            tone="error"
-            label="Error"
-            text={<pre>{item.block.text}</pre>}
-            eventIndex={item.index}
-            className={matched(item.index) ? "search-match" : ""}
-            tabIndex={matched(item.index) ? -1 : undefined}
-          />
+          item.block.level === "diagnostic" ? (
+            // Routine agent output from a run that did not fail: kept, but neutral and collapsed.
+            <ChatNotice
+              tone="info"
+              label="Diagnostics"
+              text="Diagnostics"
+              detail={item.block.text}
+              detailLabel="Show output"
+              detailOpen={matched(item.index)}
+              eventIndex={item.index}
+              className={matched(item.index) ? "search-match" : ""}
+              tabIndex={matched(item.index) ? -1 : undefined}
+            />
+          ) : (
+            <ChatNotice
+              tone="error"
+              label="Error"
+              text={<pre>{item.block.text}</pre>}
+              eventIndex={item.index}
+              className={matched(item.index) ? "search-match" : ""}
+              tabIndex={matched(item.index) ? -1 : undefined}
+            />
+          )
         ) : item.block.kind === "workflow" ? (
           <WorkflowNotice
             name={item.block.text}

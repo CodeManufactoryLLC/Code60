@@ -179,7 +179,15 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       .array(z.object({ optionId: z.string(), name: z.string(), kind: z.string() }))
       .optional(),
   }),
-  z.object({ type: z.literal("stderr"), text: z.string() }),
+  z.object({
+    type: z.literal("stderr"),
+    text: z.string(),
+    /**
+     * Whether the output came with a failure ("error") or a run that did not fail
+     * ("diagnostic"). Absent on events written before the level was recorded.
+     */
+    level: z.enum(["error", "diagnostic"]).optional(),
+  }),
   /** An ACP session notice from the agent: untrusted plain text, never part of its reply. */
   z.object({
     type: z.literal("notice"),

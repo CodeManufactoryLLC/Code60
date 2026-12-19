@@ -452,7 +452,10 @@ describe("record store", () => {
         decision: "allowed",
         by: "user",
       },
+      // Written before stderr events carried a level; still parses as it was.
       { type: "stderr", text: "diagnostic" },
+      { type: "stderr", text: "[session/create] phase=ready", level: "diagnostic" },
+      { type: "stderr", text: "agent exited with code 1", level: "error" },
       { type: "note", text: "Reconnected" },
       { type: "turnEnd", turn: 1, stopReason: "max_tokens" },
       { type: "acp", update: "plan", payload: '{"sessionUpdate":"plan","entries":[]}', size: 37 },
@@ -487,6 +490,7 @@ describe("record store", () => {
       { ...envelope, type: 42 },
       { ...envelope, type: "turnEnd", turn: 0, stopReason: "end_turn" },
       { ...envelope, type: "acp", update: "plan", payload: 42, size: 1 },
+      { ...envelope, type: "stderr", text: "oops", level: "warning" },
     ]) {
       await fs.writeFile(path, `${JSON.stringify(events[0])}\n${JSON.stringify(invalid)}\n`);
       await expect(store.readEvents("r1")).rejects.toThrow(

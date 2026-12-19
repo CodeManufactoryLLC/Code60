@@ -978,6 +978,7 @@ export class Run {
   private async enterPaused(
     turnCutShort: boolean,
     timing?: { turn: number; completedAt: string },
+    turnFailed = false,
   ): Promise<void> {
     if (this.ending || this.suspending || this.status === "paused") return;
     this.suspending = true;
@@ -1002,8 +1003,9 @@ export class Run {
       this.deps.warn(reason);
       return this.end({ status: "failed", reason }, timing);
     }
-    const tail = session?.stderrTail() ?? "";
-    if (tail !== "") this.emit({ type: "stderr", text: diagnosticText(tail, 64 * 1024) });
+    // A pause is a normal stop, so the agent's stderr is routine diagnostics, not an error,
+    // unless the turn the pause cut short really failed or timed out (REQ-1.3).
+    this.emitStderr(session?.stderrTail() ?? "", turnFailed ? "error" : "diagnostic");
     // Only a run's own worktree is captured; a shared directory is never snapshotted here.
     const tasks = this.deps.git.tasks;
     let baseline: string | undefined;
@@ -1195,9 +1197,7 @@ export class Run {
     } catch (error) {
       const timedOut = error instanceof SessionStartTimeoutError;
       const cause = timedOut ? error.cause : error;
-      if (cause instanceof AgentStartError && cause.stderrTail !== "") {
-        this.emit({ type: "stderr", text: diagnosticText(cause.stderrTail, 64 * 1024) });
-      }
+      if (cause instanceof AgentStartError) this.emitStderr(cause.stderrTail, "error");
       this.showProviderError(cause);
       if (timedOut) return this.end({ status: "timed_out", reason: error.message });
       // The agent finished starting after shutdown began; the kernel already stopped it.
@@ -1718,8 +1718,13 @@ export class Run {
       );
       if (cause === undefined) this.showProviderError(failure);
       // The agent never answered the cancellation; the pause still completes.
+      // A turn that failed or timed out keeps its output as an error (REQ-1.3).
       if (this.record.pausing !== undefined && !this.shutdownRequested)
-        return this.enterPaused(true, { turn, completedAt });
+        return this.enterPaused(
+          true,
+          { turn, completedAt },
+          cause === undefined || cause === "timeout",
+        );
       if (preserveInterruptedOnFailure) {
         return this.end(
           {
@@ -1727,6 +1732,8 @@ export class Run {
             reason: `the handoff session could not complete: ${message(failure)}`,
           },
           { turn, completedAt },
+          // The handoff turn failed or timed out, so its output is an error (REQ-1.3).
+          cause === undefined || cause === "timeout",
         );
       }
       return this.end(
@@ -1843,9 +1850,20 @@ export class Run {
     });
   }
 
+  /**
+   * Records the agent's redacted, bounded stderr tail. Agents such as Claude Code write
+   * routine timing lines to stderr on every start and resume, so only a failing path
+   * marks it an error; a run that did not fail keeps it as diagnostics.
+   */
+  private emitStderr(tail: string, level: "error" | "diagnostic"): void {
+    if (tail === "") return;
+    this.emit({ type: "stderr", text: diagnosticText(tail, 64 * 1024), level });
+  }
+
   private async end(
     turnOutcome: Outcome,
     timing?: { turn: number; completedAt: string },
+    turnFailed = false,
   ): Promise<void> {
     if (this.ending) return this.finished;
     let outcome = finalOutcome(turnOutcome, this.record.lastStopReason);
@@ -1871,8 +1889,9 @@ export class Run {
           reason: outcome.reason ? `${outcome.reason}; ${reason}` : reason,
         };
       }
-      const tail = session.stderrTail();
-      if (tail !== "") this.emit({ type: "stderr", text: diagnosticText(tail, 64 * 1024) });
+      // Chosen after the cleanup check, so a cleanup failure still counts as an error.
+      const failed = turnFailed || outcome.status === "failed" || outcome.status === "timed_out";
+      this.emitStderr(session.stderrTail(), failed ? "error" : "diagnostic");
     }
     if (outcome.status === "interrupted") delete this.record.endedAt;
     else this.record.endedAt = clock.now().toISOString();
