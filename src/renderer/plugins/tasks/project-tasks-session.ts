@@ -67,7 +67,18 @@ export class ProjectTasksSession {
   tasks: ProjectTask[] = [];
   loaded = false;
   busy = false;
-  error = "";
+  private actionError = "";
+  private loadError = "";
+
+  get error(): string {
+    return this.loadError || this.actionError;
+  }
+
+  set error(message: string) {
+    this.loadError = "";
+    this.actionError = message;
+  }
+
   announcement = "";
   private key = "";
   private generation = 0;
@@ -105,10 +116,11 @@ export class ProjectTasksSession {
       if (!current()) return;
       this.apply(board);
       this.loaded = true;
-      this.error = "";
+      // A refresh can follow a committed write whose reply was lost. Keep its retry notice.
+      this.loadError = "";
     } catch (cause) {
       if (!current()) return;
-      this.error = failureText("Could not load tasks.", cause);
+      this.loadError = failureText("Could not load tasks.", cause);
     }
     this.publish();
   }
@@ -125,11 +137,50 @@ export class ProjectTasksSession {
     this.publish();
   }
 
-  /** Resolves true when saved, so the dialog can close. */
-  save(identity: ProjectTaskIdentity, draft: TaskDraft, existing?: ProjectTask): Promise<boolean> {
-    return this.mutate(identity, "Could not save the spec.", () =>
-      this.api.saveProjectTask(taskSaveRequest(draft, identity, existing)),
-    );
+  /** A committed save closes the dialog even if navigation fails. */
+  async openCreated(
+    identity: ProjectTaskIdentity,
+    open: (() => unknown) | undefined,
+  ): Promise<void> {
+    if (!this.shows(identity)) return;
+    const current = this.capture();
+    try {
+      if (open) {
+        await open();
+        return;
+      }
+    } catch {
+      // The pair is saved. Recovery is the same as for an ambiguous board.
+    }
+
+    if (!current()) return;
+    this.error = "Could not open the saved spec. Open it from Projects.";
+    this.publish();
+  }
+
+  /** Use the save reply itself, even if a concurrent board refresh lands before navigation. */
+  async save(
+    identity: ProjectTaskIdentity,
+    draft: TaskDraft,
+    existing?: ProjectTask,
+  ): Promise<ProjectTaskBoard | false> {
+    let reply: ProjectTaskBoard | undefined;
+    const saved = await this.mutate(identity, "Could not save the spec.", async () => {
+      const request = taskSaveRequest(draft, identity, existing);
+      const board = await this.api.saveProjectTask(request);
+      const creation = board.creation;
+      if (
+        request.creationId !== undefined &&
+        (!creation ||
+          creation.id !== request.creationId ||
+          !board.tasks.some((task) => task.id === creation.taskId))
+      ) {
+        throw new Error("Could not confirm the saved spec. Retry this draft to check again.");
+      }
+      reply = board;
+      return board;
+    });
+    return saved && reply ? reply : false;
   }
 
   /**

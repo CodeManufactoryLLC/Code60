@@ -48,6 +48,7 @@ export {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specContextItemInputSchema,
   specContextItemSchema,
   specContextItemSize,
   specContextProblems,

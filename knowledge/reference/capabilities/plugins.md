@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for the Projects plugin. Specs are in KB-REF-021 and Factory in KB-REF-024.
+summary: Projects and New spec, including pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -26,7 +26,7 @@ Schema version: 1
 - ID: `project-tasks`
 - Status: shipped
 - Purpose: Track the work of each project the database knows, loaded or not, as a list of specs with a name, tags and a status. A spec is the unit of work; the tasks of its plan are its steps. New spec on the list creates a spec, as does a spec written on the Specs page or by a chat, and deleting it removes it everywhere. The status follows the spec and the work: Draft, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.
-- Access: Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; an issue's Actions → Make spec creates a spec from it and opens it, or Open spec once it has one; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it; click a row for details; a row's Actions → Edit, Open spec, Add to Factory queue (Ready), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line
+- Access: Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; an issue's Actions → Make spec creates a spec from it and opens it, or Open spec once it has one; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it. Before Create, add optional notes, project files and web links alongside the description. Review, edit or remove pending items, or cancel to discard the draft. On the Factory line, changing projects requires confirming, replacing or removing each file. Click a row for details; a row's Actions → Edit, Open spec, Add to Factory queue (Ready), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Deleting a spec requires browser confirmation.

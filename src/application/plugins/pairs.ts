@@ -10,6 +10,7 @@ import {
   SPEC_LIMITS,
   SPEC_STEPS,
   type Spec,
+  type SpecContextItem,
 } from "../../bridge/index.js";
 import { factoryStore } from "./factory/store.js";
 import { newSpec, specStore } from "./specs/store.js";
@@ -54,6 +55,8 @@ export interface NewPair {
   /** The new spec's intent; the name when empty. */
   intent: string;
   tags?: readonly string[];
+  context?: SpecContextItem[];
+  creationId?: string | undefined;
   /** The GitHub issue Make spec made it from. */
   issue?: ProjectTaskIssue | undefined;
 }
@@ -78,21 +81,16 @@ export class TaskSpecPairs {
     const title = titleOf(fields.name);
     const spec = newSpec(title, (fields.intent.trim() || title).slice(0, SPEC_LIMITS.intent), at);
     const id = randomUUID();
-    tasks.createProjectTask(
+    if (fields.context) spec.context = fields.context;
+    const task = tasks.createProjectTask(
       project,
       { id, specId: spec.id, name: title, tags: fields.tags ?? [], issue: fields.issue },
       at,
+      { creationId: fields.creationId, insertSpec: () => specStore(store).create(project, spec) },
     );
-    try {
-      specStore(store).create(project, spec);
-    } catch (error) {
-      tasks.deleteProjectTask(project, id);
-      throw error;
-    }
+    if (task.id !== id) return { task, spec: specStore(store).get(project, task.specId) };
     this.notices.tasks();
     this.notices.specs();
-    const task = tasks.projectTaskOfSpec(project, spec.id);
-    if (!task) throw new Error("The new task could not be read back");
     return { task, spec };
   }
 
