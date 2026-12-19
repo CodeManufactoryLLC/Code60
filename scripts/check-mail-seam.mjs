@@ -126,8 +126,8 @@ export function scanSource(source, builders = senderBuilders()) {
  */
 export const LEGACY_SENDS = {
   "src/application/controller.ts": {
-    count: 3,
-    reason: "Wires HostChats.sendAutomatic and sendTask into the coordinator, plans and reviews",
+    count: 1,
+    reason: "Wires HostChats.sendAutomatic into the coordinator",
   },
   "src/application/conversation-coordinator.ts": {
     count: 1,

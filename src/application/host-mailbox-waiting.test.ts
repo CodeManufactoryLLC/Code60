@@ -90,6 +90,9 @@ describe.skipIf(!sqliteAvailable())("waiting mail for the person", () => {
     expect(mailbox.waiting().size).toBe(0);
     mailbox.start();
     expect(mailbox.waiting().size).toBe(0);
+    // Starting tells the host once, so senders that waited for the mailbox look again.
+    expect(changes).toBe(1);
+    changes = 0;
 
     mailbox.post(post("relay"));
     const first = mailbox.post(post("chat:run-chat"));

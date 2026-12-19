@@ -138,6 +138,8 @@ export class HostMailbox {
       });
       this.service = new Mailbox(store, this.ports(), this.options);
       this.service.start();
+      // Senders that waited for the mailbox look again now that it takes mail.
+      this.changed();
     } catch (cause) {
       this.failure = `The mailbox could not be opened: ${diagnosticMessage(cause)}`;
       this.alerts?.publish({
