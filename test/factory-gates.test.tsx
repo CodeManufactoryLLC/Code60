@@ -46,6 +46,7 @@ import {
   FactoryLineStage,
 } from "../src/renderer/plugins/factory/factory-line-view.js";
 import { FactoryLineWork } from "../src/renderer/plugins/factory/factory-line-work.js";
+import { useFactorySpecSelection } from "../src/renderer/plugins/factory/factory-spec-dialog.js";
 import { RELEASE_LABELS, specAdvance } from "../src/renderer/plugins/spec-trajectory.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
 import { elements } from "./support/hook-harness.js";
@@ -404,6 +405,7 @@ describe("Pulling past backpressure", () => {
       elements(
         harness().render(() =>
           FactoryLineWork({
+            specSelection: useFactorySpecSelection("db"),
             openLink: noLink,
             api,
             specs: { queue },

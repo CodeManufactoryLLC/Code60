@@ -30,6 +30,7 @@ import {
   type Snapshot,
   SPEC_STEP_LABELS,
   type Spec,
+  type SpecIdentity,
   type SpecStep,
   type SpecTask,
   specPlanRunProblems,
@@ -354,14 +355,7 @@ export function SpecsPage({
   const projectFactory = factory.state === "ready" ? factory.value : undefined;
   const gates = line.state === "ready" ? line.value : undefined;
   const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
-  const buildId = item?.workflowId ?? spec?.run?.workflowId;
   const place = trajectoryPlace(spec?.steps, specTask?.status, item);
-  const tabs = shownSpecTabs({ context: !!identity });
-  const tab = shownSpecTab(
-    spec && tabChoice?.specId === spec.id ? tabChoice.tab : undefined,
-    tabs,
-    place,
-  );
   // Play: the spec's next step, as the Factory line offers it, and whether this page can take it.
   const board =
     statuses.state === "ready"
@@ -598,68 +592,34 @@ export function SpecsPage({
           {detail.state === "failed" && <ErrorNotice message={detail.error} />}
           {factory.state === "failed" && <ErrorNotice message={factory.error} />}
           {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
-          {spec && (
-            <SpecTabs
-              tab={tab}
-              shown={tabs}
-              place={place}
-              onTab={(choice) => setTabChoice({ specId: spec.id, tab: choice })}
-            >
-              {tab === "activity" && <SpecActivity task={specTask} item={item} />}
-              {tab === "context" && identity && (
-                <SpecContextPanel
-                  context={spec.context}
-                  controls={specContextControls(api, {
-                    ...identity,
-                    id: spec.id,
-                    revision: spec.revision,
-                  })}
-                  openLink={api.openWebLink}
-                  active={active}
-                />
-              )}
-              {isSpecStep(tab) && (
-                <SpecView
-                  key={`${spec.id}:${tab}`}
-                  spec={spec}
-                  step={tab}
-                  place={place}
-                  busy={busy}
-                  active={active}
-                  openLink={api.openWebLink}
-                  readRun={api.readWorkflow}
-                  changes={
-                    chat && chatProject
-                      ? {
-                          status: pendingWrite ? "busy" : chatStatus,
-                          send: askForChanges,
-                          generate,
-                          open: () =>
-                            void act("Could not start the Work Owner.", () =>
-                              chat.start(chatProject, spec.id),
-                            ),
-                        }
-                      : undefined
-                  }
-                />
-              )}
-              {isTrajectoryStage(tab) && !isSpecStep(tab) && (
-                <SpecStage stage={tab}>
-                  {tab === place.stage && place.stalled && (
-                    <SpecAttention task={specTask} factory={projectFactory} item={item} />
-                  )}
-                  {factoryStagePanel(tab, {
-                    approval: specApproval(spec.steps),
-                    factory: projectFactory,
-                    deploying: gates?.settings["factory-deploying"],
-                    item,
-                    openLink: api.openWebLink,
-                    workflow: buildId && workflow?.(buildId, active && tab === "factory-building"),
-                  })}
-                </SpecStage>
-              )}
-            </SpecTabs>
-          )}
+          {spec &&
+            identity &&
+            renderSpecDetails({
+              project: identity,
+              spec,
+              api,
+              choice: tabChoice?.specId === spec.id ? tabChoice.tab : undefined,
+              onTab: (tab) => setTabChoice({ specId: spec.id, tab }),
+              place,
+              specTask,
+              projectFactory,
+              deploying: gates?.settings["factory-deploying"],
+              workflow,
+              active,
+              busy,
+              changes:
+                chat && chatProject
+                  ? {
+                      status: pendingWrite ? "busy" : chatStatus,
+                      send: askForChanges,
+                      generate,
+                      open: () =>
+                        void act("Could not start the Work Owner.", () =>
+                          chat.start(chatProject, spec.id),
+                        ),
+                    }
+                  : undefined,
+            })}
         </section>
       </div>
       {chat && chatProject && (
@@ -668,6 +628,101 @@ export function SpecsPage({
         </aside>
       )}
     </main>
+  );
+}
+
+/** One loaded spec. The caller owns tab selection and binds Work Owner actions to this spec. */
+export function renderSpecDetails({
+  project,
+  spec,
+  api,
+  choice,
+  onTab,
+  place,
+  specTask,
+  projectFactory,
+  deploying,
+  workflow,
+  active = true,
+  busy = false,
+  changes,
+}: {
+  project: SpecIdentity;
+  spec: Spec;
+  api: Pick<
+    SpecsApi,
+    | "openWebLink"
+    | "readWorkflow"
+    | "addContext"
+    | "updateContext"
+    | "refreshContext"
+    | "removeContext"
+  >;
+  choice?: SpecTab | undefined;
+  onTab(tab: SpecTab): void;
+  place: TrajectoryPlace;
+  specTask?: SpecTask | undefined;
+  projectFactory?: Factory | undefined;
+  deploying?: FactoryLineGate | undefined;
+  workflow?: SpecWorkflowView | undefined;
+  active?: boolean;
+  busy?: boolean;
+  changes?: Parameters<typeof SpecView>[0]["changes"];
+}) {
+  const tabs = shownSpecTabs({ context: true });
+  const tab = shownSpecTab(choice, tabs, place);
+  const item = projectFactory?.items.find((entry) => entry.specId === spec.id);
+  const buildId = item?.workflowId ?? spec.run?.workflowId;
+  return (
+    <SpecTabs
+      key={`${project.databaseEpoch}:${project.projectId}:${spec.id}`}
+      tab={tab}
+      shown={tabs}
+      place={place}
+      onTab={onTab}
+    >
+      {tab === "activity" && <SpecActivity task={specTask} item={item} />}
+      {tab === "context" && (
+        <SpecContextPanel
+          context={spec.context}
+          controls={specContextControls(api, {
+            ...project,
+            id: spec.id,
+            revision: spec.revision,
+          })}
+          openLink={api.openWebLink}
+          active={active}
+        />
+      )}
+      {isSpecStep(tab) && (
+        <SpecView
+          key={tab}
+          spec={spec}
+          step={tab}
+          place={place}
+          busy={busy}
+          active={active}
+          openLink={api.openWebLink}
+          readRun={api.readWorkflow}
+          changes={changes}
+        />
+      )}
+      {isTrajectoryStage(tab) && !isSpecStep(tab) && (
+        <SpecStage stage={tab}>
+          {tab === place.stage && place.stalled && (
+            <SpecAttention task={specTask} factory={projectFactory} item={item} />
+          )}
+          {factoryStagePanel(tab, {
+            approval: specApproval(spec.steps),
+            factory: projectFactory,
+            deploying,
+            item,
+            openLink: api.openWebLink,
+            workflow: buildId && workflow?.(buildId, active && tab === "factory-building"),
+          })}
+        </SpecStage>
+      )}
+    </SpecTabs>
   );
 }
 

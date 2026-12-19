@@ -58,11 +58,14 @@ export function useSpecActions({
   session,
   specs,
   show,
+  onOpenExisting,
   projects,
 }: {
   session: ProjectTasksSession;
   specs: TaskSpecs;
   show?(identity: PluginProjectRequest): void;
+  /** Overrides the menu action only. Newly created specs still open for writing. */
+  onOpenExisting?(projectId: string, specId: string): void;
   /** Projects New spec can choose from; with fewer than two the dialog does not ask. */
   projects?: readonly PluginProject[];
 }) {
@@ -106,7 +109,11 @@ export function useSpecActions({
     move: (task, to) => void session.move(at(identity), task, to),
     reorder: (task, index) => void session.reorder(at(identity), task, index),
     remove: (task) => void session.remove(at(identity), task),
-    ...(openSpec ? { spec: (task: ProjectTask) => openSpec(identity, task) } : {}),
+    ...(onOpenExisting
+      ? { spec: (task: ProjectTask) => onOpenExisting(identity.projectId, task.specId) }
+      : openSpec
+        ? { spec: (task: ProjectTask) => openSpec(identity, task) }
+        : {}),
     ...(specs.queue ? { queue: (task: ProjectTask) => queue(identity, task) } : {}),
   });
   const save = ({ identity, task }: Editor, draft: TaskDraft) => {

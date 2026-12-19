@@ -9,6 +9,7 @@ import type {
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, errorMessage, type OpenWebLink } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
+import type { SpecsApi } from "../specs/specs-api.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
@@ -24,6 +25,7 @@ import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
+import { type FactorySpecSelection, unavailableSpec } from "./factory-spec-dialog.js";
 import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
@@ -72,6 +74,8 @@ export function FactoryPage({
   openLink,
   tasks,
   specs = {},
+  specApi,
+  specSelection,
   snapshot,
   onOpenProject,
   connect,
@@ -86,6 +90,8 @@ export function FactoryPage({
   tasks: ProjectTasksApi;
   /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
   specs?: TaskSpecs;
+  specSelection: FactorySpecSelection;
+  specApi?: SpecsApi;
   /** The app snapshot. */
   snapshot: Snapshot;
   onOpenProject(): void;
@@ -250,6 +256,7 @@ export function FactoryPage({
   return (
     <main
       ref={page}
+      tabIndex={-1}
       className="specs-page specs-page--scroll factory-page"
       aria-label="Factory"
       data-wallpaper={wallpaper ? "" : undefined}
@@ -257,12 +264,20 @@ export function FactoryPage({
     >
       <div className="specs-main">
         {needs ? (
-          needs
+          <>
+            {needs}
+            {unavailableSpec(specSelection)}
+          </>
         ) : (
           <FactoryLineWork
             api={tasks}
             openLink={openLink}
             specs={specs}
+            specApi={specApi}
+            specSelection={specSelection}
+            specsRevision={specsRevision}
+            factories={factories}
+            workflow={workflow}
             projects={projects}
             databaseEpoch={epoch}
             all={allTasks.state === "ready" ? allTasks.value : undefined}
