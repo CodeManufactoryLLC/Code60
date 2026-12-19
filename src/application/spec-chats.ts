@@ -30,8 +30,17 @@ export interface SpecChatsPorts {
   conversations(): ConversationCoordinator;
   /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
-  /** Takes up a saved chat that has no live session, with `text` as its next turn. */
-  resume(session: ChatSession, text: string, kind: SpecChatItemKind): Promise<void>;
+  /**
+   * Takes up a saved chat that has no live session, with `text` as its next turn. A batch of mail
+   * is sent to a live session as well, with `delivered` as the text the agent is sent; false then
+   * means the chat did not take it.
+   */
+  resume(
+    session: ChatSession,
+    text: string,
+    kind: SpecChatItemKind | "mailbox",
+    delivered?: string,
+  ): Promise<unknown>;
   /** Saves the chat, such as after it was closed or reopened. */
   save(session: ChatSession): Promise<void>;
   changed(): void;
@@ -246,6 +255,20 @@ export class SpecChats {
       delivered: now ? "now" : "queued",
       next: "Read the Work Owner's reply later with code60_list_spec_chats.",
     };
+  }
+
+  /**
+   * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
+   * transcript shows, the batch alone is what the agent is sent. A saved chat with no live session
+   * is taken up again for it, as for any other item. False when the chat did not take the turn.
+   */
+  async mail(session: ChatSession, label: string, batch: string): Promise<boolean> {
+    const saved = !session.chat || session.restored;
+    const taken = await this.ports.resume(session, `${label}\n\n${batch}`, "mailbox", batch);
+    if (taken === false) return false;
+    if (saved) session.updatesPaused = false;
+    this.ports.changed();
+    return true;
   }
 
   /** `code60_list_spec_chats`: the project's Work Owners, newest first. */

@@ -10,13 +10,21 @@ import { code60Paths, diagnosticMessage, privateDirectorySync } from "../platfor
 import type { AlertInput } from "./alerts.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import type { Projects } from "./host-project-state.js";
-import { MAILBOX_STORE_ALERT, Mailbox, type MailboxOptions, type MailboxPorts } from "./mailbox.js";
+import {
+  MAILBOX_STORE_ALERT,
+  Mailbox,
+  type MailboxOptions,
+  type MailboxPorts,
+  type MailReceiverResult,
+} from "./mailbox.js";
+import { ChatMailReceivers } from "./mailbox-chat-receiver.js";
 import {
   type MailPost,
   type MailRecord,
   MailRefusedError,
   openMailboxStore,
 } from "./mailbox-store.js";
+import type { SpecChats } from "./spec-chats.js";
 
 /** The Inbox as the mailbox reaches it; the gateway attaches it before the mailbox starts. */
 export interface MailboxAlerts {
@@ -39,13 +47,31 @@ export class HostMailbox {
   private alerts: MailboxAlerts | undefined;
   /** Why the mailbox cannot be used, when its file could not be opened. */
   private failure: string | undefined;
+  /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
+  readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
 
+  /** @param host The project chats, whose `specChats` are the Work Owners of the project in scope. */
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>>,
-    private readonly projects: Pick<Projects, "all">,
+    private readonly projects: Pick<Projects, "all" | "run">,
     private readonly relay: Relay,
     private readonly options: MailboxOptions = {},
-  ) {}
+    host?: () => { specChats: Pick<SpecChats, "open" | "mail"> },
+  ) {
+    this.chats = new ChatMailReceivers({
+      projects: () => this.projects.all(),
+      run: (project, operation) => this.projects.run(project, operation),
+      specChats: () => {
+        if (!host) throw new Error("Project chats cannot take mail here");
+        return host().specChats;
+      },
+      list: (address, states) => this.list(address, states),
+      kick: (address) => this.kick(address),
+      closed: (address) => this.closed(address),
+      label: (sender) => this.label(sender),
+      ...(options.now ? { now: options.now } : {}),
+    });
+  }
 
   attachAlerts(alerts: MailboxAlerts): void {
     this.alerts = alerts;
@@ -118,9 +144,7 @@ export class HostMailbox {
 
   private ports(): MailboxPorts {
     return {
-      // No receiver adapter exists yet: mail is accepted, kept and held like mail for a busy
-      // receiver, with no try counted, until the adapters for each kind of conversation land.
-      receiver: async () => "unwired",
+      receiver: (address) => this.receiver(address),
       // Nothing owns escalation items yet; Agent Comms Part 2's router answers here.
       spent: async () => "default",
       next: (address) => this.next(address),
@@ -130,6 +154,18 @@ export class HostMailbox {
       label: (address) => this.label(address),
       target: (address) => this.target(address),
     };
+  }
+
+  /**
+   * What stands behind an address. Project chats and Work Owners are served; for Relay, Custom
+   * Assistants and workers no adapter is wired yet, so their mail is kept and held like mail for
+   * a busy receiver, with no try counted.
+   */
+  private async receiver(address: MailAddress): Promise<MailReceiverResult> {
+    const parsed = parseMailAddress(address);
+    if (parsed.kind === "chat" || parsed.kind === "spec")
+      return this.chats.receiver(address, parsed);
+    return "unwired";
   }
 
   private sessions() {

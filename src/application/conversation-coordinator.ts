@@ -87,6 +87,50 @@ export interface PendingSpecDecision {
   turn?: number;
 }
 
+/** How the turn that carried a batch of mail ended. */
+type MailTurnEnd = "ended" | { failed: string };
+
+/** One batch of mail on its way into a chat: whether the turn started, and how it ended. */
+export interface MailTurn {
+  accepted: boolean;
+  ended: Promise<MailTurnEnd>;
+}
+
+/** The mailboxes of a project's chats, as the update scheduler reaches them. */
+export interface ChatMail {
+  /** Whether mail waits for the chat that could be sent now. */
+  due(session: ChatSession): boolean;
+  /** Has the chat's mailbox looked at again: it sends its batch if the chat is free. */
+  kick(session: ChatSession): void;
+  /** The chat ended for good: its waiting mail is passed on instead of being discarded. */
+  closed(session: ChatSession): void;
+}
+
+const MAIL_NOT_FREE = "The chat was not free for its mail";
+
+/**
+ * Resolves when the turn the chat is in, or starts next, is over. A turn that failed, timed out or
+ * was cut short did not deliver its mail; neither did a session that ended.
+ */
+function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose(): void } {
+  let dispose = () => {};
+  const ended = new Promise<MailTurnEnd>((resolve) => {
+    dispose = chat.onEvent((event) => {
+      if (event.type === "turnEnd") {
+        const outcome = event.outcome ?? (event.stopReason === "cancelled" ? "cancelled" : "");
+        resolve(
+          outcome === "" || outcome === "finished" || outcome === "limited"
+            ? "ended"
+            : { failed: `The turn ended early: ${outcome.replace("_", " ")}` },
+        );
+      } else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
+        resolve({ failed: event.reason ?? `The chat's session ended: ${event.status}` });
+    });
+  });
+  void ended.then(() => dispose());
+  return { ended, dispose: () => dispose() };
+}
+
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
   checkpoints: ChatCheckpoints | undefined;
@@ -159,6 +203,8 @@ export class ChatSession {
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
+  /** The turn count at which the chat's mailbox was last asked to send, so it is asked once. */
+  mailAsked: number | undefined;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
   queue: QueuedMessage[] = [];
   /** Set by Stop, a failed send or a restart: the queue waits for the user. */
@@ -207,6 +253,8 @@ interface CoordinationDeps {
   idle?(session: ChatSession): void;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
+  /** The mailboxes of the project's chats; read when used, since the host builds them later. */
+  mail?(): ChatMail | undefined;
   /** Time for the stall watch; tests pass a fake one. */
   timerClock?: TimerClock;
 }
@@ -266,6 +314,8 @@ export class ConversationCoordinator {
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // The replaced chat is gone for good: mail still waiting for it is passed on.
+      this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
       session.queue = previous.queue.map((item) => ({
         ...item,
@@ -758,14 +808,19 @@ export class ConversationCoordinator {
       session.deliveryPending ||
       session.updatesDelivering ||
       (session.updatesPaused && !(session.inbox.length === 0 && this.schedulesDue(session))) ||
-      (session.inbox.length === 0 && !this.schedulesDue(session) && session.specInbox.length === 0)
+      (session.inbox.length === 0 &&
+        !this.schedulesDue(session) &&
+        session.specInbox.length === 0 &&
+        !this.deps.mail?.()?.due(session))
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // A Work Owner's build waits on its decisions, so they go first; then worker updates, then
-    // schedule runs at the next free turn.
+    // A Work Owner's build waits on its decisions, so they go first; then the chat's mail, then
+    // its other items, then worker updates, then schedule runs at the next free turn.
+    if (session.specInbox[0]?.kind === "decision") return this.deliverSpecItem(session, run.turns);
+    if (this.askMail(session, run.turns)) return;
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
     if (session.inbox.length === 0) return this.deliverSchedules(session);
     const taskId = session.inbox[0]?.taskId;
@@ -792,6 +847,79 @@ export class ConversationCoordinator {
       session.updatesDelivering = false;
     }
     this.deps.changed();
+  }
+
+  /**
+   * The mail lane of a free turn. The mailbox sends its own batch, so it is asked once per turn:
+   * if it takes the turn the other lanes wait for the next one, and if it does not (the mail was
+   * passed on, or could not be sent) they go on at the next look.
+   */
+  private askMail(session: ChatSession, turns: number): boolean {
+    const mail = this.deps.mail?.();
+    if (!mail || session.mailAsked === turns || !mail.due(session)) return false;
+    session.mailAsked = turns;
+    mail.kick(session);
+    this.scheduleUpdates();
+    return true;
+  }
+
+  /**
+   * Whether the chat's mail may take the turn now: nothing is being sent, no human message waits
+   * and no build decision waits, and the chat is idle. A saved chat with no live session is free,
+   * since it is taken up again for its mail. A running turn is never cancelled or steered.
+   */
+  mailFree(session: ChatSession): boolean {
+    if (this.deps.closing() || session.revoked || session.rewinding) return false;
+    if (!this.sessions.includes(session)) return false;
+    if (session.deliveryPending || session.updatesDelivering) return false;
+    if (session.queueDraining || session.interrupting) return false;
+    if (session.queue.length > 0 && !session.queueHeld) return false;
+    if (session.specInbox.some((item) => item.kind === "decision")) return false;
+    if (!session.chat || session.restored) return true;
+    if (session.updatesPaused || this.deps.hasPendingFeedback?.(session)) return false;
+    const run = session.chat.runs()[0];
+    // A session that ended is tried, so the failed try is counted and the mail moves on in time.
+    if (run && !ACTIVE_STATUSES.has(run.status)) return true;
+    return !!run && run.status === "idle" && !run.stopping && !run.modeChanging;
+  }
+
+  /**
+   * Gives the chat one batch of its mail as an automatic turn, through `send`, which resolves
+   * whether the turn started. `ended` settles only when that turn is over, so the mailbox marks
+   * the batch delivered then and not when it was sent.
+   */
+  async deliverMail(session: ChatSession, send: () => Promise<boolean>): Promise<MailTurn> {
+    const refused = (failed: string): MailTurn => ({
+      accepted: false,
+      ended: Promise.resolve({ failed }),
+    });
+    if (!this.mailFree(session)) return refused(MAIL_NOT_FREE);
+    session.updatesDelivering = true;
+    // A live session is watched from before the send, so a turn that ends at once is not missed.
+    let watch = session.chat && !session.restored ? watchTurn(session.chat) : undefined;
+    try {
+      if (!(await send())) {
+        watch?.dispose();
+        return refused(MAIL_NOT_FREE);
+      }
+      session.activity.received();
+      if (!watch && session.chat) watch = watchTurn(session.chat);
+      const mail = this.deps.mail?.();
+      const ended = (
+        watch?.ended ?? Promise.resolve<MailTurnEnd>({ failed: "The chat has no session" })
+      ).then((end) => {
+        // The turn is over: mail that arrived during it is looked at now.
+        mail?.kick(session);
+        return end;
+      });
+      return { accepted: true, ended };
+    } catch (cause) {
+      watch?.dispose();
+      throw cause;
+    } finally {
+      session.updatesDelivering = false;
+      this.deps.changed();
+    }
   }
 
   /**

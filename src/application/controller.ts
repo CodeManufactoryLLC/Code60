@@ -438,6 +438,7 @@ export class ApplicationHost {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
+      mail: () => this.mailbox.chats,
       idle: (session) => this.chats.specChats.idle(session),
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
@@ -672,7 +673,7 @@ export class ApplicationHost {
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
     );
-    this.mailbox = new HostMailbox(env, this.projectHost, this.relay);
+    this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => this.chats);
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
