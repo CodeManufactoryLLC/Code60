@@ -53,6 +53,7 @@ export * from "./keybindings.js";
 export * from "./mcp-connector-text.js";
 export * from "./mcp-connectors.js";
 export * from "./mcp-tools.js";
+export * from "./owner.js";
 export * from "./plugins/index.js";
 export * from "./product.js";
 export * from "./project-search.js";
