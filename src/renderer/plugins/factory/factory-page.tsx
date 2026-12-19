@@ -28,6 +28,36 @@ import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
 
+/** A spec whose row on the line the page brings into view, each time `at` changes. */
+export type FactoryFocus = { specId: string; at: number };
+
+/**
+ * Brings the spec's row on the line into view and focuses its title, once the line shows it.
+ * Answers whether the row was there.
+ */
+export function focusLineRow(root: ParentNode, specId: string): boolean {
+  const row = Array.from(root.querySelectorAll<HTMLElement>("[data-spec-id]")).find(
+    (element) => element.dataset.specId === specId,
+  );
+  if (!row) return false;
+  row.scrollIntoView({ block: "center" });
+  row.querySelector<HTMLElement>(".factory-line-open")?.focus();
+  return true;
+}
+
+/**
+ * What the page does for a focus request: close the stream dialog only the first time it sees
+ * the request, and look for the row until it was found, so a row the line does not show never
+ * keeps closing the dialog a person opens later.
+ */
+export function lineFocusStep(
+  focus: FactoryFocus | undefined,
+  handled: { closed?: FactoryFocus | undefined; found?: FactoryFocus | undefined },
+): { close: boolean; look: boolean } {
+  if (!focus || handled.found === focus) return { close: false, look: false };
+  return { close: handled.closed !== focus, look: true };
+}
+
 type TasksOverview =
   | { state: "loading" }
   | { state: "failed"; error: string }
@@ -47,6 +77,7 @@ export function FactoryPage({
   connect,
   runs,
   workflow,
+  focus,
 }: {
   api: FactoryApi;
   /** The app client's web-link opener: a card's pull request opens on GitHub through it. */
@@ -64,6 +95,8 @@ export function FactoryPage({
   runs?: LineRuns | undefined;
   /** The full view of a workflow, which a spec's Watch opens in a dialog; absent, no Watch. */
   workflow?: FactoryWorkflowView | undefined;
+  /** The spec whose row the page shows and focuses, as a workflow's link asks; `at` repeats it. */
+  focus?: FactoryFocus | undefined;
 }) {
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const [watched, setWatched] = useState<LineRow>();
@@ -148,6 +181,18 @@ export function FactoryPage({
     : allTasks.state === "failed"
       ? allTasks
       : { state: "loading" };
+  // A workflow's link opens the spec's row: the stream dialog closes and the row is shown.
+  const handled = useRef<{ closed?: FactoryFocus; found?: FactoryFocus }>({});
+  useEffect(() => {
+    const step = lineFocusStep(focus, handled.current);
+    if (!focus || !step.look) return;
+    if (step.close) {
+      handled.current.closed = focus;
+      setWatched(undefined);
+    }
+    if (line.state === "ready" && focusLineRow(document, focus.specId))
+      handled.current.found = focus;
+  }, [focus, line]);
   const pullNow = async (projectId: string) => {
     if (epoch === undefined) throw new Error("Connect to a database.");
     const factory = await api.pullNow({ databaseEpoch: epoch, projectId });

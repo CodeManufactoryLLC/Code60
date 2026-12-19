@@ -33,6 +33,7 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
+  type DeliveryOffer,
   type OwnFile,
   type SessionResourceFactory,
   traced,
@@ -166,7 +167,7 @@ export type WorkflowControlRequest =
   | { action: "resume" }
   | { action: "stop" }
   | { action: "steer"; message: string; task?: number }
-  | { action: "answer"; questionId: string; answer: string };
+  | { action: "answer"; questionId: string; answer: string; choice?: string };
 
 /** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
 export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
@@ -427,8 +428,10 @@ export class DesktopWorkflows {
     const handed = this.handedOver.get(record.id) ?? new Set<string>();
     this.handedOver.set(record.id, handed);
     for (const decision of snapshot.decisions ?? []) {
-      // An older record does not say which kind a question is; treat it as a permission.
-      if (decision.kind !== "question" || handed.has(decision.id)) continue;
+      // An older record does not say which kind a question is; treat it as a permission. A stop
+      // question's choices go to the owner too, which answers with one of them.
+      const owned = decision.kind === "question" || decision.kind === "choice";
+      if (!owned || handed.has(decision.id)) continue;
       // Marked while it is being handed over, and kept only once the chat has it.
       handed.add(decision.id);
       const id = decision.id;
@@ -940,6 +943,7 @@ export class DesktopWorkflows {
     workflowId: string,
     stage: string,
     reason: string,
+    offer?: DeliveryOffer,
   ): Promise<"continue" | "asked" | "unavailable"> {
     const runId = await this.queueAction(async () => {
       await this.load();
@@ -954,7 +958,7 @@ export class DesktopWorkflows {
     let decided: "continue" | "asked";
     try {
       // Outside the queue: the run may ask its coordinator, which takes a turn of a model.
-      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason);
+      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason, offer);
     } catch {
       return "unavailable";
     }
@@ -967,6 +971,20 @@ export class DesktopWorkflows {
       this.notifyWorkflowObservers(record.id, next);
     });
     return decided;
+  }
+
+  /**
+   * Factory: what a person answered to the build's last question about a stopped step, its
+   * choice and note; undefined while it waits, before any answer, or without a record. Rejects
+   * when the engine cannot read the run just now.
+   */
+  async deliveryAnswerScheduled(
+    workflowId: string,
+  ): Promise<{ choice?: string; note?: string } | undefined> {
+    await this.load();
+    const runId = this.entries.find((entry) => entry.id === workflowId)?.snapshot?.runId;
+    if (runId === undefined) return undefined;
+    return (await this.loadedEngine()).deliveryAnswer(runId);
   }
 
   /**
@@ -1671,7 +1689,8 @@ export class DesktopWorkflows {
       if (request.action === "answer") {
         const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
         // An older record does not say which kind a question is; treat it as a permission.
-        if (decision && decision.kind !== "question")
+        // A stop question's choices are not a permission: assistants answer it (REQ-1.7).
+        if (decision && decision.kind !== "question" && decision.kind !== "choice")
           throw new Error("Permission requests are answered by the person, never by a tool.");
         if (!decision && !ended(record)) throw new Error("This question is no longer open.");
       }
@@ -1705,7 +1724,7 @@ export class DesktopWorkflows {
           next = engine.message(runId, request.message, request.task, actor);
           break;
         case "answer":
-          next = engine.answer(runId, request.questionId, request.answer, actor);
+          next = engine.answer(runId, request.questionId, request.answer, actor, request.choice);
           break;
       }
       this.snapshot(record, next);
@@ -1811,7 +1830,13 @@ export class DesktopWorkflows {
         nextSnapshot = await engine.cancel(runId);
         break;
       case "answer":
-        nextSnapshot = engine.answer(runId, request.questionId, request.answer);
+        nextSnapshot = engine.answer(
+          runId,
+          request.questionId,
+          request.answer,
+          undefined,
+          request.choice,
+        );
         break;
       case "message":
         nextSnapshot = engine.message(runId, request.message, request.task);

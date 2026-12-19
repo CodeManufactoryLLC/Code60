@@ -4,7 +4,11 @@ import type { WorkflowRecord } from "./workflows.js";
 
 const record = (
   status: string | undefined,
-  extra: { kinds?: ("question" | "permission")[]; stopPending?: boolean; state?: string } = {},
+  extra: {
+    kinds?: ("question" | "permission" | "choice")[];
+    stopPending?: boolean;
+    state?: string;
+  } = {},
 ) =>
   ({
     state: extra.state ?? "submitted",
@@ -38,6 +42,8 @@ describe("Workflow actions shared by the player and chat tools", () => {
     expect(workflowActions(record("needs_input", { kinds: ["permission"] }))).not.toContain(
       "answer",
     );
+    // A stop question's choices are answered as a question is, never as a permission.
+    expect(workflowActions(record("paused", { kinds: ["choice"] }))).toContain("answer");
     for (const ended of ["completed", "failed", "cancelled"])
       expect(workflowActions(record(ended))).toEqual([]);
     expect(workflowActions(record(undefined))).toEqual([]);

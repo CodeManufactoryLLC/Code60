@@ -97,6 +97,7 @@ type Build = Pick<
   | "reviews"
   | "approvedCommit"
   | "findings"
+  | "guidance"
   | "commenting"
   | "repairing"
   | "updating"
@@ -163,6 +164,7 @@ const buildOf = ({
   reviews,
   approvedCommit,
   findings,
+  guidance,
   commenting,
   repairing,
   updating,
@@ -201,6 +203,7 @@ const buildOf = ({
   ...(reviews ? { reviews } : {}),
   ...(approvedCommit ? { approvedCommit } : {}),
   ...(findings ? { findings } : {}),
+  ...(guidance ? { guidance } : {}),
   ...(commenting ? { commenting } : {}),
   ...(repairing ? { repairing } : {}),
   ...(updating ? { updating } : {}),
