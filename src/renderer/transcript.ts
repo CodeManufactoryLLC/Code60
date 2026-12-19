@@ -24,7 +24,8 @@ export interface Block {
   message?: AgentMessage;
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
   /** Structured fields for one-line step rows; `text` stays the plain-text form. */
-  step?: { title: string; meta: string };
+  /** A step row's title, its state words (empty once it completed) and the tool's kind. */
+  step?: { title: string; meta: string; kind?: string };
   /** The tool calls a Code Mode script made, in the order it made them. */
   calls?: ScriptCall[];
   /** How an agent's notice or compaction reads; untrusted agent text is only shown as text. */
@@ -82,6 +83,10 @@ function compactionBlock(event: CompactionEvent): Pick<Block, "text" | "detail" 
   return { text, tone, ...(detail === undefined ? {} : { detail }) };
 }
 
+/** How a tool call's state reads in a step row: nothing once it completed. */
+export const toolStatus = (status: string): string =>
+  status === "completed" ? "" : status.replaceAll("_", " ");
+
 /** How a script call's state reads in a step row. */
 export const scriptCallStatus = (status: ScriptCall["status"]): string =>
   ({ in_progress: "running", ok: "done", error: "failed", cancelled: "cancelled" })[status];
@@ -135,7 +140,8 @@ export function transcript(events: readonly RunEvent[]): Block[] {
       case "toolCall": {
         const existing = tools.get(event.toolCallId);
         text = `${event.title}\n${event.kind} / ${event.status}`;
-        const step = { title: event.title, meta: `${event.kind} / ${event.status}` };
+        // The row's icon shows the kind; its state shows only while it is not simply done.
+        const step = { title: event.title, meta: toolStatus(event.status), kind: event.kind };
         if (existing) {
           existing.text = text;
           existing.step = step;

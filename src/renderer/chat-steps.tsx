@@ -16,8 +16,7 @@ const toolIcons: Record<string, IconName> = {
 };
 
 function stepIcon(block: Block): IconName {
-  if (block.type === "toolCall")
-    return toolIcons[block.step?.meta.split(" / ")[0] ?? ""] ?? "task--tools";
+  if (block.type === "toolCall") return toolIcons[block.step?.kind ?? ""] ?? "task--tools";
   if (block.type === "permission") return "locked";
   if (block.type === "thought") return "view";
   if (block.type === "prompt") return "ai-agent";
@@ -92,7 +91,7 @@ export function ChatSteps({
                 {step.step && step.calls?.length ? (
                   <div className="chat-step-text">
                     <span className="chat-step-title">{step.step.title}</span>
-                    <span className="chat-step-meta">{step.step.meta}</span>
+                    {step.step.meta && <span className="chat-step-meta">{step.step.meta}</span>}
                     <McpBadge mcp={step.mcp} />
                     <ol className="chat-step-calls" aria-label="Tool calls this script made">
                       {step.calls.map((call) => (
@@ -107,7 +106,7 @@ export function ChatSteps({
                 ) : step.step ? (
                   <span className="chat-step-text">
                     <span className="chat-step-title">{step.step.title}</span>
-                    <span className="chat-step-meta">{step.step.meta}</span>
+                    {step.step.meta && <span className="chat-step-meta">{step.step.meta}</span>}
                     <McpBadge mcp={step.mcp} />
                   </span>
                 ) : (

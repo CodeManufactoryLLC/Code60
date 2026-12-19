@@ -509,7 +509,7 @@ describe("orchestration chat contract", () => {
       ],
     );
     expect(rows(completed)).toEqual(["prompt", "steps", "reply", "notice"]);
-    expect(completed).toContain(">Worked for 12s (finished)</span>");
+    expect(completed).toContain(">Worked for 12s</span>");
     expect(completed.indexOf("Worked for 12s")).toBeLessThan(completed.indexOf("All good."));
     expect(completed).not.toContain('class="chat-status"');
     expect(completed).not.toContain("<hr");

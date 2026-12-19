@@ -22,14 +22,14 @@ const steps: Block[] = [
     key: "1",
     type: "toolCall",
     text: "Docs\nfetch / completed",
-    step: { title: "Docs", meta: "fetch / completed" },
+    step: { title: "Docs", meta: "", kind: "fetch" },
     mcp: { server: "context7" },
   },
   {
     key: "2",
     type: "toolCall",
     text: "Shell\nexecute / failed",
-    step: { title: "Shell", meta: "execute / failed" },
+    step: { title: "Shell", meta: "failed", kind: "execute" },
     mcp: {},
   },
   {
@@ -45,7 +45,7 @@ const steps: Block[] = [
 
 describe("step summary", () => {
   it("labels a turn by its outcome once finished and by its step count before", () => {
-    expect(stepsLabel(3, finished)).toBe("Worked for 12s (finished)");
+    expect(stepsLabel(3, finished)).toBe("Worked for 12s");
     expect(stepsLabel(1, { ...finished, active: true })).toBe("1 step");
     expect(stepsLabel(2, undefined)).toBe("2 steps");
     expect(stepsLabel(2, { key: "0", turn: 1, start: 0, active: false })).toBe("2 steps");
@@ -63,7 +63,7 @@ describe("step summary", () => {
       renderToStaticMarkup(
         <ChatSteps id="s" steps={[]} timing={finished} expanded={false} onToggle={vi.fn()} />,
       ),
-    ).toBe('<p class="chat-steps chat-steps-summary">Worked for 12s (finished)</p>');
+    ).toBe('<p class="chat-steps chat-steps-summary">Worked for 12s</p>');
   });
 
   it("lists every step as one plain row with its kind, attribution and search identity", () => {
@@ -73,7 +73,9 @@ describe("step summary", () => {
     expect(html).toContain('aria-expanded="true"');
     expect(html.match(/<li /g)).toHaveLength(6);
     expect(html).toContain('<span class="chat-step-title">Docs</span>');
-    expect(html).toContain('<span class="chat-step-meta">fetch / completed</span>');
+    // A completed step says nothing more than its title; one that failed says so.
+    expect(html).not.toContain("fetch / completed");
+    expect(html).toContain('<span class="chat-step-meta">failed</span>');
     expect(html.match(/class="mcp-badge"/g)).toHaveLength(2);
     expect(html).toContain('aria-label="MCP server: context7"');
     expect(html).toContain('aria-label="MCP server: Unknown"');

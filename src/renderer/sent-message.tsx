@@ -52,7 +52,9 @@ export function SentMessage({ message }: { message: AgentMessage }) {
     }
   };
   return (
-    <details className="sent-message">
+    // A person's own prompt keeps this line out of sight until the row is hovered or focused, as
+    // its Copy row is; a prompt someone else sent shows whose it is at once.
+    <details className="sent-message" data-own={message.from.kind === "person" ? "" : undefined}>
       <summary>Sent by {senderLine(message)}</summary>
       <p className="sent-message-total">
         Code60 delivered {count(message.delivered.chars)} to the agent, in these parts:

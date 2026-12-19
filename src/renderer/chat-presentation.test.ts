@@ -151,7 +151,7 @@ describe("message ages and turn history", () => {
     ];
     const groups = [...turnTimings(events, "running").values()];
     if (!groups[0] || !groups[1]) throw new Error("Missing turn timing");
-    expect(timingText(groups[0], 999999)).toBe("Worked for 1m 24s (finished)");
+    expect(timingText(groups[0], 999999)).toBe("Worked for 1m 24s");
     expect(timingText(groups[1], 212000)).toBe("Working for 12s");
     expect([...turnTimings(structuredClone(events), "running").values()]).toEqual(groups);
     expect([...turnTimings([prompt(1)], "idle").values()][0]?.active).toBe(false);
