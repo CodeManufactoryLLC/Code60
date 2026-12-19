@@ -651,7 +651,7 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId)).toMatchObject({ result: "signed in", attempts: [] });
   });
 
-  it("pauses and asks when a provider needs sign-in in a run nobody attends, too (KB-SUB-001)", async () => {
+  it("pauses and asks when a provider needs sign-in in a run nobody attends, too", async () => {
     let starts = 0;
     const agents: Agents = {
       async start() {
@@ -768,7 +768,7 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId).decision).toBeUndefined();
   });
 
-  it("denies instead of asking when nobody attends the workflow (KB-SUB-001)", async () => {
+  it("denies instead of asking when nobody attends the workflow", async () => {
     const answers: string[] = [];
     const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
       if (prompt.startsWith("Implement")) {
@@ -806,7 +806,7 @@ describe("WorkflowEngine", () => {
     expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
   });
 
-  it("has the agent decide its own question when nobody attends the workflow (KB-SUB-001)", async () => {
+  it("has the agent decide its own question when nobody attends the workflow", async () => {
     const prompts: string[] = [];
     const { agents } = createStubAgents(async ({ prompt, emit }) => {
       prompts.push(prompt);
@@ -3288,7 +3288,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("asks for more retries in a run nobody attends, too (KB-SUB-001)", async () => {
+    it("asks for more retries in a run nobody attends, too", async () => {
       const { agents } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -3651,7 +3651,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("pauses a run nobody attends at its time limit, too (KB-SUB-001, SEC-2.4.3)", async () => {
+    it("pauses a run nobody attends at its time limit, too (SEC-2.4.3)", async () => {
       const { agents, started } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({

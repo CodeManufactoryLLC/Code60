@@ -139,7 +139,7 @@ describe("Factory delivery through the application", () => {
     expect(Buffer.byteLength(detail)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
   });
 
-  it("reads and merges only for an open project (KB-SUB-002)", async () => {
+  it("reads and merges only for an open project", async () => {
     const { page, service, run } = facade();
     const merge = { number: 12, head: COMMIT, method: "squash", requireChecks: true } as const;
     expect(await page.factoryPull("/repo", 12)).toBe(STATE);

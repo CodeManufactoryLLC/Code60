@@ -524,7 +524,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.spec-chat-tools",
     "context",
     "Work Owner tool descriptions",
-    "Describes a Work Owner's answer to one decision of its build, and the built-in Relay's tools that list a project's Work Owners and message one (KB-SUB-001, SEC-2.4.7).",
+    "Describes a Work Owner's answer to one decision of its build, and the built-in Relay's tools that list a project's Work Owners and message one (SEC-2.4.7).",
     "Work Owners and Relay",
     "Tool descriptions state who decides a build and how Relay works through Work Owners, and Code60 enforces both.",
     renderSpecChatToolText(),

@@ -325,7 +325,7 @@ export const specStepStateSchema = z.strictObject({
   approvedAt: timestamp.optional(),
   /**
    * Who approved the step: the person on the Specs page, the built-in Relay's tool (SEC-2.4.7)
-   * or the line's system gate (KB-SUB-001). Absent on steps approved before this was kept.
+   * or the line's system gate. Absent on steps approved before this was kept.
    */
   approvedBy: actorSchema.optional(),
   /**

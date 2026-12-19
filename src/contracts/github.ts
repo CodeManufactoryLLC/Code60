@@ -309,7 +309,7 @@ export interface GithubFactoryPullState {
   checks: GithubChecks;
 }
 
-/** The merge the Factory asks for (KB-SUB-002): one pull request it opened, at one commit. */
+/** The merge the Factory asks for: one pull request it opened, at one commit. */
 export interface GithubFactoryMerge {
   number: number;
   /** The commit the reviewer approved; nothing else is merged. */

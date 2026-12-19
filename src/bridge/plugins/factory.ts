@@ -193,7 +193,7 @@ export const FACTORY_METHODS = {
     (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
     factoryLineSchema,
   ),
-  /** A person saves the line's gates (SEC-2.4.1, KB-SUB-001). */
+  /** A person saves the line's gates (SEC-2.4.1). */
   saveLine: pluginMethod(
     (value: unknown): SaveFactoryLine => parseValue(lineSaveSchema, value),
     factoryLineSchema,
@@ -201,7 +201,7 @@ export const FACTORY_METHODS = {
   /**
    * A person lets a spec that a gate holds go on: the push and pull request (In review), the merge
    * (Deploying) or Done. The Factory takes that step at its next check, with every check it makes
-   * on its own (KB-SUB-001, KB-SUB-002). Returns the project's tasks.
+   * on its own. Returns the project's tasks.
    */
   advance: pluginMethod(
     (value: unknown): AdvanceFactoryTask => parseValue(resumeSchema, value),

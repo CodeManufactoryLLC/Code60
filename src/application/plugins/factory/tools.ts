@@ -195,7 +195,7 @@ export class FactoryTools {
     const listed = ordered.slice(0, FACTORY_TOOL_LIMITS.specs);
     const { settings } = factory;
     // Building's gate sets the minutes between builds, and Deploying's whether merges wait for a
-    // person (KB-SUB-001).
+    // person.
     const gates = this.hosts.factory.line({ databaseEpoch: identity.databaseEpoch }).settings;
     return {
       ...untrusted,

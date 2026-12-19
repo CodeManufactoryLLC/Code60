@@ -57,7 +57,7 @@ const ATTEMPTS = 2;
 /**
  * Runs Factory builds as workflows. Every value comes from the Factory's saved
  * state; the origin marks the record so the engine denies what a build may not do instead of asking
- * (KB-SUB-001).
+ *.
  */
 export function factoryBuilds(
   workflows: Pick<

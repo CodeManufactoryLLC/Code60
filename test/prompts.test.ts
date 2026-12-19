@@ -99,7 +99,7 @@ describe("workflow turns", () => {
         .split(/\n\n(?:Repair feedback|Guidance after)/)[0]
         ?.replace("{{dataJson}}", data);
       expect(renderWorkflowTurn(role, data)).toBe(shown);
-      // The guidance an agent gets after a question in a run nobody attends (KB-SUB-001).
+      // The guidance an agent gets after a question in a run nobody attends.
       expect(entry.builtInText.replace("{{question}}", "Which?")).toContain(
         renderWorkflowUnattendedDecision("Which?"),
       );

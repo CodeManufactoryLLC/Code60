@@ -262,7 +262,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
   });
 });
 
-describe("the Factory's merge (KB-SUB-002)", () => {
+describe("the Factory's merge", () => {
   const merge = { number: 12, head: HEAD, method: "squash", requireChecks: true } as const;
 
   it("merges the approved commit once, naming it so GitHub refuses a head that moved", async () => {

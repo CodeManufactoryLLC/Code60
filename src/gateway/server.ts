@@ -500,7 +500,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
-  // One chat per spec coordinates its build and hears where the Factory moves it (KB-SUB-001).
+  // One chat per spec coordinates its build and hears where the Factory moves it.
   workflows.attachSpecCoordinator((target, decision) =>
     application.specChatDecision(target, decision),
   );

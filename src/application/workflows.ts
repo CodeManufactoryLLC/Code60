@@ -64,7 +64,7 @@ export type SpecCoordinator = (
 
 /**
  * Hands a question a workflow waits on to the chat that owns the workflow: a Factory build's
- * Work Owner, or the project chat that started it (KB-SUB-001).
+ * Work Owner, or the project chat that started it.
  */
 export type WorkflowQuestionOwner = (
   target: { repository: string; owner: { specId: string } | { chatId: string } },
@@ -380,7 +380,7 @@ export class DesktopWorkflows {
 
   /**
    * The host's Work Owners, which coordinate Factory builds in place of the engine's own
-   * coordinator session (KB-SUB-001).
+   * coordinator session.
    */
   attachSpecCoordinator(coordinator: SpecCoordinator): void {
     this.specCoordinator = coordinator;
@@ -388,7 +388,7 @@ export class DesktopWorkflows {
 
   /**
    * The host's chats, which get the questions of the workflows they own instead of a person
-   * (KB-SUB-001).
+   *.
    */
   attachQuestionOwner(owner: WorkflowQuestionOwner): void {
     this.questionOwner = owner;
@@ -1391,7 +1391,7 @@ export class DesktopWorkflows {
           retries: record.definition.retries,
           autoApprove: record.definition.autoApprove,
           ...(record.definition.askAtLimits ? { askAtLimits: true } : {}),
-          // No person watches a Factory build: an ask it may not allow is denied (KB-SUB-001).
+          // No person watches a Factory build: an ask it may not allow is denied.
           ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
           turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
           workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,

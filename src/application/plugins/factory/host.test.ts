@@ -554,7 +554,7 @@ async function building(saved?: Partial<FactorySettings>) {
       settings: { ...settings, ...saved },
       revision: (await factory()).revision,
     });
-  // The minutes between builds are Building's gate on the line now (KB-SUB-001).
+  // The minutes between builds are Building's gate on the line now.
   if (saved?.everyMinutes !== undefined)
     await plugins.invoke("factory", "saveLine", {
       databaseEpoch: identity.databaseEpoch,
@@ -658,7 +658,7 @@ describe("Factory tick", () => {
     expect(builds.cancel).not.toHaveBeenCalled();
   });
 
-  it("waits for Building's gate between starts (KB-SUB-001)", async () => {
+  it("waits for Building's gate between starts", async () => {
     const { started, queue, tick, finish, wait } = await building({ everyMinutes: 30 });
     await queue("Inbox alerts");
     await queue("Desktop alerts");
@@ -890,7 +890,7 @@ describe("Factory tick", () => {
     expect((await item(unseen.id))?.approvedRevision).toBeUndefined();
   });
 
-  it("keeps a build that waits for an answer, and says so on its task (KB-SUB-001)", async () => {
+  it("keeps a build that waits for an answer, and says so on its task", async () => {
     const { builds, started, queue, tick, finish, statusOf, item, plugins } = await building();
     const task = await queue("Inbox alerts");
     await tick();
@@ -922,7 +922,7 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBe("The build failed. Open the spec to see why.");
   });
 
-  it("still reads a waiting note an earlier version saved as waiting (KB-SUB-001)", async () => {
+  it("still reads a waiting note an earlier version saved as waiting", async () => {
     const { queue, tick, finish, item, plugins, store } = await building();
     const task = await queue("Inbox alerts");
     await tick();
@@ -1906,7 +1906,7 @@ describe("Factory review and repair", () => {
     expect(after).not.toHaveProperty("commenting");
   });
 
-  it("keeps a repair that waits for an answer or runs long, and says when it waits (KB-SUB-001)", async () => {
+  it("keeps a repair that waits for an answer or runs long, and says when it waits", async () => {
     const context = await opened();
     context.builds.review.mockResolvedValueOnce(CHANGES);
     await context.tick();
@@ -2082,7 +2082,7 @@ describe("Factory merge and build", () => {
   };
   const merge = { kind: "merge", commit: COMMIT, number: 12, at: expect.any(String) };
 
-  it("merges the approved commit once, then follows the merge commit to Done (KB-SUB-002)", async () => {
+  it("merges the approved commit once, then follows the merge commit to Done", async () => {
     const { builds, started, github, tick, item, statusOf, task } = await approved({
       mergeMethod: "rebase",
       holdProtectedPaths: true,
@@ -2172,7 +2172,7 @@ describe("Factory merge and build", () => {
     expect(builds.merge).not.toHaveBeenCalled();
   });
 
-  it("does not merge a head that moved, a closed pull request or a failed check (KB-SUB-002)", async () => {
+  it("does not merge a head that moved, a closed pull request or a failed check", async () => {
     for (const [change, note] of [
       [
         { head: "f".repeat(40) },
@@ -2609,7 +2609,7 @@ describe("Factory merge and build", () => {
     expect(await off.item(off.task.id)).not.toHaveProperty("stage");
   });
 
-  describe("after the merge (KB-SUB-002)", () => {
+  describe("after the merge", () => {
     const merged = async (saved: Partial<FactorySettings> = {}) => {
       const context = await approved(saved);
       await context.tick();
@@ -2768,7 +2768,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     return context;
   };
 
-  it("follows a merge a person made during the review, and reviews and posts nothing (KB-SUB-002)", async () => {
+  it("follows a merge a person made during the review, and reviews and posts nothing", async () => {
     const { builds, github, tick, item, statusOf, task } = await opened();
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
     // The step that sees the merge also reads the merge commit's checks.
@@ -4083,7 +4083,7 @@ describe("Factory provider", () => {
   });
 });
 
-describe("The line's gates (KB-SUB-001)", () => {
+describe("The line's gates", () => {
   const all = { databaseEpoch: identity.databaseEpoch };
   /** Saves gates on top of the line's current ones, as a person does in the Factory page. */
   const gates = async (

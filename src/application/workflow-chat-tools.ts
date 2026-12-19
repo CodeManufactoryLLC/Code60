@@ -46,12 +46,12 @@ export interface WorkflowToolScope {
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
    * Relay may (SEC-2.4.7); a project chat only reads one, except that a spec's Work Owner may
-   * answer its own build's question (KB-SUB-001).
+   * answer its own build's question.
    */
   factoryBuilds?: "control" | "read";
   /**
    * The spec of the calling chat when it is that spec's Work Owner, taken from the session
-   * Code60 keeps. It may answer a question its own build waits on (KB-SUB-001).
+   * Code60 keeps. It may answer a question its own build waits on.
    */
   specId?: string;
 }

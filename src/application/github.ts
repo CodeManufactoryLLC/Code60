@@ -943,7 +943,7 @@ export class GithubService {
   }
 
   /**
-   * The Factory's merge (KB-SUB-002), without a confirmation in the page. It reads the pull
+   * The Factory's merge, without a confirmation in the page. It reads the pull
    * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
    * at exactly `head`, with every check on that commit complete and successful. It then merges
    * once, or adds the pull request to its merge queue once where the base branch has one; GitHub
