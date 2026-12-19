@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OwnerAddress } from "./owner.js";
 import { runIdSchema } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import {
@@ -295,6 +296,11 @@ export interface WorkflowRecord {
   worktreeIdentity: string;
   definition: WorkflowDraft;
   origin?: WorkflowOrigin;
+  /**
+   * The conversation that owns the workflow, fixed when it is created (REQ-1.3, REQ-1.6). Absent
+   * for one no conversation owns, such as a scheduled one, and on older records until derived.
+   */
+  owner?: OwnerAddress;
   key: string;
   createdAt: string;
   snapshot?: WorkflowSnapshot;

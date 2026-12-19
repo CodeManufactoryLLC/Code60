@@ -108,6 +108,7 @@ import {
 } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
+import { ownerDirectory } from "./owner-migration.js";
 import { HostPlugins, type PluginProjectIdentity, readProjectText } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
@@ -999,7 +1000,7 @@ export class ApplicationHost {
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
       projectId: async (folder) => (await knownAt(folder))?.id,
-      call: async (name, args, { project, chat, signal }) => {
+      call: async (name, args, { project, chat, owner: caller, signal }) => {
         const known = await knownAt(project);
         if (!known)
           throw new Error(
@@ -1010,7 +1011,7 @@ export class ApplicationHost {
           const owner = this.projectHost.find(path);
           if (!owner) throw new Error("This project could not be opened");
           return this.projectHost.run(owner, () =>
-            this.chatTools.callProjectTool(name, args, chat, signal),
+            this.chatTools.callProjectTool(name, args, chat, caller, signal),
           );
         });
       },
@@ -1250,6 +1251,8 @@ export class ApplicationHost {
     );
   }
 
+  /** Who the conversations are, for older records' owners (REQ-2.1). */
+  ownerDirectory = () => ownerDirectory(this.relay.ownerConversations(), this.projectHost.all());
   /**
    * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
    * chats, and the saved chats of every other known project. A chat's id is its directory's

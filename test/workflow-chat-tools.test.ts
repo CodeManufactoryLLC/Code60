@@ -312,7 +312,12 @@ describe("Factory builds through the Workflow tools", () => {
       } as unknown as ConstructorParameters<typeof WorkflowChatTools>[0]),
     };
   };
-  const scope = { projectDir: "/repo", chatId: "chat-1", projectId: randomUUID() };
+  const scope = {
+    projectDir: "/repo",
+    chatId: "chat-1",
+    projectId: randomUUID(),
+    owner: "chat:chat-1" as const,
+  };
   const changes = [
     ["code60_control_workflow", { workflowId, action: "stop" }],
     ["code60_steer_workflow", { workflowId, message: "Skip the tests." }],
@@ -381,5 +386,49 @@ describe("Factory builds through the Workflow tools", () => {
       other.tools.call(answer[0], answer[1], { ...scope, specId: randomUUID() }),
     ).rejects.toThrow("This workflow is a Factory build.");
     expect(other.control).not.toHaveBeenCalled();
+  });
+});
+
+describe("the owner a Workflow tool call carries (REQ-1.3)", () => {
+  const harness = () => {
+    const call = vi.fn(async () => ({}));
+    const ports = {
+      projects: {
+        current: {
+          id: randomUUID(),
+          state: { conversations: { assertCurrent() {} }, workspace: { dir: "/repo" } },
+        },
+      },
+      git: { checkProjectGit: async () => ({ status: "ready", message: "" }) },
+    } as unknown as HostChatToolsPorts;
+    const tools = new HostChatTools(ports);
+    tools.attachWorkflowTools({ call } as unknown as WorkflowChatTools);
+    const chat = { runs: () => [{ id: "run-1" }], note() {} };
+    const session = (spec?: { id?: string }) =>
+      ({ chat, ...(spec ? { spec } : {}) }) as unknown as ChatSession;
+    const owner = () => (call.mock.calls.at(-1) as unknown[] | undefined)?.[2];
+    return { tools, chat, session, owner };
+  };
+  const args = { draftId: randomUUID(), revision: 1 };
+
+  it("is the chat's own run for a project chat, and its spec for a Work Owner", async () => {
+    const h = harness();
+    await h.tools.callChatTool("code60_start_workflow", args, h.session());
+    expect(h.owner()).toMatchObject({ owner: "chat:run-1", factoryBuilds: "read" });
+    // A Work Owner that has not created its spec yet is still its chat.
+    await h.tools.callChatTool("code60_start_workflow", args, h.session({}));
+    expect(h.owner()).toMatchObject({ owner: "chat:run-1" });
+    const specId = randomUUID();
+    await h.tools.callChatTool("code60_start_workflow", args, h.session({ id: specId }));
+    expect(h.owner()).toMatchObject({ owner: `spec:${specId}`, specId });
+  });
+
+  it("is the calling Relay or Custom Assistant for a project tool call", async () => {
+    const h = harness();
+    const chat = h.chat as unknown as Parameters<HostChatTools["callProjectTool"]>[2];
+    await h.tools.callProjectTool("code60_start_workflow", args, chat, "relay");
+    expect(h.owner()).toMatchObject({ owner: "relay", factoryBuilds: "control" });
+    await h.tools.callProjectTool("code60_start_workflow", args, chat, "assistant:helper");
+    expect(h.owner()).toMatchObject({ owner: "assistant:helper" });
   });
 });

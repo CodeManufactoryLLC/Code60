@@ -1,5 +1,6 @@
 import {
   type DraftSummary,
+  type OwnerAddress,
   parseWorkflowToolArgs,
   WORKFLOW_TOOL_LIMITS,
   WORKFLOW_UNTRUSTED_NOTICE,
@@ -54,6 +55,12 @@ export interface WorkflowToolScope {
    * Code60 keeps. It may answer a question its own build waits on (SEC-2.3.3).
    */
   specId?: string;
+  /**
+   * The address of the calling conversation, saved as the owner of a Workflow it starts
+   * (REQ-1.3): `relay`, `assistant:<id>`, `spec:<specId>` for a Work Owner, or `chat:<runId>`.
+   * Taken from the session Code60 keeps, never from a tool argument.
+   */
+  owner: OwnerAddress;
 }
 
 /** Why a project chat may not change a Factory build. */
@@ -326,6 +333,7 @@ export class WorkflowChatTools {
           input.draftId,
           input.revision,
           { kind: "chat", chatId: scope.chatId, projectId: scope.projectId },
+          scope.owner,
         );
         return {
           ...untrusted,

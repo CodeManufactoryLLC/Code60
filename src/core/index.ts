@@ -6,6 +6,7 @@ import type {
   LogSink,
   MessageTrace,
   MissionControlEventSink,
+  OwnerAddress,
   PromptTemplates,
   UsageAttribution,
   UsageSink,
@@ -299,6 +300,8 @@ export interface DispatchOrigin {
   trace?: () => Partial<MessageTrace>;
   /** Internal usage attribution for runs started from this request, such as the dispatching chat. */
   usageAttribution?: UsageAttribution;
+  /** The address of the conversation that dispatched these runs, saved on each (REQ-1.4). */
+  ownerAddress?: OwnerAddress;
 }
 
 export interface RunRequest extends DispatchOrigin {
@@ -445,6 +448,7 @@ export async function prepareRuns(
         : { allow, allowAll: request.allowAll === true },
       prompts: config.prompts,
       ...(request.owner === undefined ? {} : { owner: request.owner }),
+      ...(request.ownerAddress === undefined ? {} : { ownerAddress: request.ownerAddress }),
       ...(request.promptSender === undefined ? {} : { promptSender: request.promptSender }),
       ...(request.trace === undefined ? {} : { trace: request.trace }),
       ...(request.initialSettings === undefined
@@ -530,6 +534,7 @@ export {
   recordHelperTurns,
 } from "./kernel/index.js";
 export {
+  attachRunOwnerResolver,
   createRecordStore,
   directoryRunsDir,
   privateRecordFs,

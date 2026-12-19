@@ -40,7 +40,7 @@ const feedback = vi.fn();
 const confirm = vi.fn(async () => true);
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-relay-reviews-")));
-  owner = { id: randomUUID(), generation: 1, taskId: randomUUID() };
+  owner = { id: randomUUID(), generation: 1, taskId: randomUUID(), address: "relay" };
   agents = new FakeAgents();
   manager = undefined;
   service = undefined;

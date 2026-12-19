@@ -41,6 +41,7 @@ import {
   openRouterKeyStore,
   prepareCodexEnvironment,
   providerAgents,
+  runOwnerResolver,
   type SchedulerExecutionEntry,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
@@ -78,6 +79,7 @@ import {
   webServerEnabledSchema,
 } from "../bridge/index.js";
 import {
+  attachRunOwnerResolver,
   CODE60_VERSION,
   type CoreDeps,
   createHelperLedger,
@@ -509,6 +511,10 @@ export async function startGateway(options: GatewayOptions = {}) {
   workflows.attachQuestionOwner((target, question) =>
     application.workflowQuestion(target, question),
   );
+  // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
+  workflows.attachOwnerDirectory(() => application.ownerDirectory());
+  // So are worker runs saved before owners existed, as their records are read.
+  attachRunOwnerResolver(runOwnerResolver(() => application.ownerDirectory()));
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
