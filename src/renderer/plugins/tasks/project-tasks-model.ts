@@ -8,23 +8,29 @@ import {
   type ProjectTaskMove,
   type ProjectTaskStatus,
   type ProjectTaskStatusEntry,
+  parseSaveProjectTask,
   projectTaskFieldsSchema,
   projectTaskMoves,
   projectTaskTagKey,
   QUEUE_FROM_STATUS,
   QUEUE_STATUS,
   type SaveProjectTask,
+  type SpecContextItemInput,
+  specContextProblems,
 } from "../../../bridge/index.js";
+import { randomId } from "../../kit.js";
 
 /**
  * What the editor changes. A task's status changes only by its spec and by the moves in its
  * menu. The description is only asked for a new task: it becomes the new spec's intent.
  */
-export interface TaskDraft {
+interface DraftFields {
   name: string;
   description: string;
   tags: string[];
 }
+type NewTaskDraft = DraftFields & { creationId: string; context: SpecContextItemInput[] };
+export type TaskDraft = NewTaskDraft | (DraftFields & { creationId?: never; context?: [] });
 export type TaskDraftProblems = Partial<Record<keyof TaskDraft, string>>;
 
 const ordered = (a: ProjectTask, b: ProjectTask) =>
@@ -121,7 +127,14 @@ export function reorderTarget(
   return index < last ? (kind === "down" ? index + 1 : last) : undefined;
 }
 
-export const emptyTaskDraft = (): TaskDraft => ({ name: "", description: "", tags: [] });
+/** Allocate once per new draft. Corrections and retries keep the same creation ID. */
+export const emptyTaskDraft = (): NewTaskDraft => ({
+  name: "",
+  description: "",
+  tags: [],
+  creationId: randomId(),
+  context: [],
+});
 
 export const taskDraft = (task: ProjectTask): TaskDraft => ({
   name: task.name,
@@ -132,9 +145,12 @@ export const taskDraft = (task: ProjectTask): TaskDraft => ({
 const DRAFT_FIELDS = ["name", "description", "tags"] as const;
 
 export function taskDraftProblems(draft: TaskDraft): TaskDraftProblems {
-  const result = projectTaskFieldsSchema.safeParse(draft, { jitless: true });
-  if (result.success) return {};
+  const { name, description, tags, context } = draft;
+  const result = projectTaskFieldsSchema.safeParse({ name, description, tags }, { jitless: true });
   const problems: TaskDraftProblems = {};
+  const problem = context && specContextProblems(context);
+  if (problem) problems.context = problem;
+  if (result.success) return problems;
   for (const issue of result.error.issues) {
     const field = DRAFT_FIELDS.find((name) => name === issue.path[0]);
     if (field && !problems[field]) problems[field] = issue.message;
@@ -205,14 +221,16 @@ export function taskSaveRequest(
   identity: ProjectTaskIdentity,
   existing?: ProjectTask,
 ): SaveProjectTask {
-  return {
+  const fields = {
     ...identity,
     name: draft.name,
     // An edit changes the name and tags; only a new task's description seeds its spec.
     description: existing ? "" : draft.description,
     tags: draft.tags,
-    ...(existing ? { id: existing.id, revision: existing.revision } : {}),
   };
+  if (existing) return { ...fields, id: existing.id, revision: existing.revision };
+  if (!draft.context?.length) return fields;
+  return parseSaveProjectTask({ ...fields, context: draft.context, creationId: draft.creationId });
 }
 
 /** The issue Make spec reads: its number and title, as the Issues tab lists it. */
