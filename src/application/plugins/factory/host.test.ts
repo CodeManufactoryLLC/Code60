@@ -3980,7 +3980,7 @@ describe("The line's gates (SEC-2.3.10)", () => {
     expect(writer).toHaveBeenCalledOnce();
     const request = writer.mock.calls[0]?.[0];
     expect(request?.text).toMatch(
-      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
+      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. It comes to you as this spec's Work Owner\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
     );
     expect(request?.text).toContain(`Write the requirements for spec ${task.specId}`);
     expect(request?.text).toContain(`The spec is ${task.specId}.`);
