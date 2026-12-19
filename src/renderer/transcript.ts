@@ -84,7 +84,7 @@ function compactionBlock(event: CompactionEvent): Pick<Block, "text" | "detail" 
 }
 
 /** How a tool call's state reads in a step row: nothing once it completed. */
-export const toolStatus = (status: string): string =>
+const toolStatus = (status: string): string =>
   status === "completed" ? "" : status.replaceAll("_", " ");
 
 /** How a script call's state reads in a step row. */
