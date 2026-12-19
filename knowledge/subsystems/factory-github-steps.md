@@ -38,7 +38,8 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 - A finished build leaves Code60 in two steps the backend takes itself: a push of the build's branch, then one request that opens its pull request.
 - The reviewer Code60 runs reads the change against the spec. Its findings become a repair on the same pull request, within the saved limit of reviews, and are posted as a comment.
-- A change too large to give whole, an answer that cannot be read, or a branch that is not at the pushed commit moves the task to Needs attention.
+- The reviewer is a read-only agent (`SEC-2.4.4`). Each review gets a private folder holding `repo/`, the committed text files of exactly the reviewed commit, and `change.diff`, the whole diff. It can read and search there, and every request to edit, run a command or reach the network is refused. A diff up to 100,000 characters is also in its prompt; a longer one it reads from `change.diff`, so a change's size never stops the review.
+- An answer that cannot be read, files that cannot be copied for the reviewer, or a branch that is not at the pushed commit moves the task to Needs attention.
 
 ## 3. Merge
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GithubService } from "../src/application/github.js";
 import { HostGithub, type HostGithubPorts } from "../src/application/host-github.js";
-import { FACTORY_LIMITS, FACTORY_REVIEW_DIFF_LIMIT } from "../src/contracts/index.js";
+import { FACTORY_LIMITS } from "../src/contracts/index.js";
 import { factoryBuilds } from "../src/gateway/factory-builds.js";
 import { USER_ERROR_TEXT_BYTES } from "../src/platform/index.js";
 
@@ -278,20 +278,24 @@ describe("Factory delivery as the Factory sees it", () => {
     expect((failure as { detail?: string }).detail).toBe("fatal: /Users/someone/secret");
   });
 
-  it("commits what the workflow left before it pushes, and reads the diff within the limit", async () => {
+  it("commits what the workflow left before it pushes, reads the whole diff, and has the reviewer read the reviewed commit", async () => {
     const order: string[] = [];
+    const exported: unknown[][] = [];
     const port = factoryBuilds(
       {
         commitScheduled: async (id: string, message: string) => {
           order.push(`commit ${id} ${message}`);
           return COMMIT;
         },
-        readScheduledDiffFrom: async (id: string, from: string, limit: number) => ({
-          text: `${id} ${from} ${limit}`,
-          truncated: false,
+        readScheduledDiffFrom: async (id: string, from: string) => ({
+          text: `${id} ${from}`,
           head: COMMIT,
           branch: BRANCH,
         }),
+        exportScheduledTree: async (...args: unknown[]) => {
+          exported.push(args);
+          return { files: 1, skipped: 0 };
+        },
       } as unknown as Parameters<typeof factoryBuilds>[0],
       () => "claude",
       {
@@ -301,7 +305,10 @@ describe("Factory delivery as the Factory sees it", () => {
         },
         openFactoryPullRequest: async () => pull,
         commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
-        review: async () => ({ decision: "approve", summary: "", findings: [] }),
+        review: async (_input, _onText, _workflowId, files) => {
+          await files("/review/repo", new AbortController().signal);
+          return { decision: "approve", summary: "", findings: [] };
+        },
         ...merging,
       },
     );
@@ -315,11 +322,11 @@ describe("Factory delivery as the Factory sees it", () => {
       }),
     ).toBe(COMMIT);
     expect(order).toEqual(["commit w1 Inbox alerts", `push /repo ${BRANCH} ${BRANCH}`]);
-    expect(await port.diff("w2", "w1")).toEqual({
-      text: `w2 w1 ${FACTORY_REVIEW_DIFF_LIMIT}`,
-      truncated: false,
-      head: COMMIT,
-    });
+    expect(await port.diff("w2", "w1")).toEqual({ text: "w2 w1", head: COMMIT });
+    const review = { title: "Inbox", intent: "", requirements: [], notes: "", diff: "w2 w1" };
+    await port.review(review, undefined, "w2", COMMIT);
+    // The files are the reviewed commit's, from the workflow at that commit; never a branch name.
+    expect(exported).toEqual([["w2", COMMIT, "/review/repo", expect.any(AbortSignal)]]);
   });
 
   it("reports a comment as done, failed or unknown and never throws", async () => {

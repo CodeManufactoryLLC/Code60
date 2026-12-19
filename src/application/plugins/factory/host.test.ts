@@ -501,7 +501,6 @@ async function building(saved?: Partial<FactorySettings>) {
     ),
     diff: vi.fn(async (_workflowId: string, _from: string, _base?: string) => ({
       text: "diff --git a/inbox.ts b/inbox.ts",
-      truncated: false,
       head: COMMIT,
     })),
     review: vi.fn(
@@ -795,7 +794,7 @@ describe("Factory tick", () => {
     // Pushed, reviewed again on the combined code, then merged.
     const UPDATED = "a".repeat(40);
     builds.push.mockResolvedValueOnce(UPDATED);
-    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: UPDATED });
+    builds.diff.mockResolvedValue({ text: "diff", head: UPDATED });
     await tick();
     const open = pulls.get(13);
     if (open) open.head = UPDATED;
@@ -1597,6 +1596,8 @@ describe("Factory review and repair", () => {
       expect.any(Function),
       // Recorded with the review's usage, so its tokens count for the spec.
       build,
+      // The reviewer reads the files of exactly the commit it reviews.
+      COMMIT,
     );
     expect(await statusOf(task.id)).toBe("factory-review");
     const approved = await item(task.id);
@@ -1698,7 +1699,7 @@ describe("Factory review and repair", () => {
     expect(builds.push).toHaveBeenCalledOnce();
     finish("completed");
     builds.push.mockResolvedValueOnce(FIXED);
-    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", head: FIXED });
     await tick();
     expect(builds.push).toHaveBeenLastCalledWith({
       repository: "/repo",
@@ -1735,7 +1736,7 @@ describe("Factory review and repair", () => {
     await tick();
     finish("completed");
     builds.push.mockResolvedValueOnce(FIXED);
-    builds.diff.mockResolvedValueOnce({ text: "diff", truncated: false, head: FIXED });
+    builds.diff.mockResolvedValueOnce({ text: "diff", head: FIXED });
     await tick();
     await tick();
     expect(builds.review).toHaveBeenCalledTimes(2);
@@ -1749,6 +1750,17 @@ describe("Factory review and repair", () => {
     expect(builds.repair).toHaveBeenCalledOnce();
   });
 
+  it("sends the reviewer a change of any length whole, and records its verdict (SEC-2.4.4)", async () => {
+    const { builds, tick, item, task } = await opened();
+    // Far over anything one prompt holds: the reviewer reads it from its folder, and the Factory
+    // never stops at the review because of a change's size.
+    const long = `diff --git a/inbox.ts b/inbox.ts\n${"+x\n".repeat(400_000)}`;
+    builds.diff.mockResolvedValueOnce({ text: long, head: COMMIT });
+    await tick();
+    expect(builds.review.mock.calls[0]?.[0].diff).toBe(long);
+    expect(await item(task.id)).toMatchObject({ stage: "merge", approvedCommit: COMMIT });
+  });
+
   it("never counts a review it could not finish as approval (SEC-2.4.4)", async () => {
     const cases: [string, (builds: Awaited<ReturnType<typeof opened>>["builds"]) => void][] = [
       [
@@ -1757,12 +1769,8 @@ describe("Factory review and repair", () => {
           builds.review.mockRejectedValueOnce(new Error("The reviewer's answer could not be read")),
       ],
       [
-        "The review did not finish. The change is too large for the reviewer to read whole.",
-        (builds) => builds.diff.mockResolvedValueOnce({ text: "x", truncated: true, head: COMMIT }),
-      ],
-      [
         "The review did not finish. The branch changed after it was pushed, so it was not reviewed.",
-        (builds) => builds.diff.mockResolvedValueOnce({ text: "x", truncated: false, head: FIXED }),
+        (builds) => builds.diff.mockResolvedValueOnce({ text: "x", head: FIXED }),
       ],
       [
         "The review did not finish. Unknown workflow",
@@ -2057,7 +2065,7 @@ describe("Factory review and repair", () => {
 
     finish("completed");
     builds.push.mockResolvedValueOnce(FIXED);
-    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", head: FIXED });
     await tick();
     expect(builds.push).toHaveBeenLastCalledWith({
       repository: "/repo",
@@ -2402,7 +2410,7 @@ describe("Factory merge and build", () => {
     expect(updated).not.toHaveProperty("approvedCommit");
     // A clean merge needs no repair: the next step pushes it, one change per step (SEC-2.4.5).
     builds.push.mockResolvedValueOnce(MERGED_BASE);
-    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: MERGED_BASE });
+    builds.diff.mockResolvedValue({ text: "diff", head: MERGED_BASE });
     await tick();
     expect(builds.repair).not.toHaveBeenCalled();
     expect(builds.push).toHaveBeenLastCalledWith(
@@ -2464,7 +2472,7 @@ describe("Factory merge and build", () => {
     finish("completed");
     const RESOLVED = "e".repeat(40);
     builds.push.mockResolvedValueOnce(RESOLVED);
-    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: RESOLVED });
+    builds.diff.mockResolvedValue({ text: "diff", head: RESOLVED });
     await tick();
     const pushed = await item(task.id);
     expect(pushed).toMatchObject({ stage: "review", commit: RESOLVED });
@@ -2529,7 +2537,7 @@ describe("Factory merge and build", () => {
       limit.finish("completed");
       const next = String(round + 1).repeat(40);
       limit.builds.push.mockResolvedValueOnce(next);
-      limit.builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: next });
+      limit.builds.diff.mockResolvedValue({ text: "diff", head: next });
       limit.github.head = next;
       await limit.tick();
       await limit.tick();
@@ -2552,7 +2560,7 @@ describe("Factory merge and build", () => {
         .repeat(40)
         .slice(0, 40);
       clean.builds.push.mockResolvedValueOnce(next);
-      clean.builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: next });
+      clean.builds.diff.mockResolvedValue({ text: "diff", head: next });
       clean.github.head = next;
       await clean.tick();
       await clean.tick();
@@ -4493,7 +4501,7 @@ describe("Spec files in pull requests (KB-SUB-002)", () => {
     expect(await item(task.id)).toMatchObject({ repairing: true });
     finish("completed");
     builds.push.mockResolvedValueOnce(FIXED);
-    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", head: FIXED });
     await tick();
     expect(builds.push.mock.calls.at(-1)?.[0]).toMatchObject({
       message: "Repair after review 1",

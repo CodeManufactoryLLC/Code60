@@ -892,11 +892,11 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "utility.factory-review",
     "utility",
     "Factory review",
-    "Isolated JSON prompt in which a reviewer reads the diff of a Factory pull request against its spec and approves it or lists what to fix.",
+    "Isolated JSON prompt in which a read-only reviewer reads the diff of a Factory pull request, and the reviewed commit's files as it needs them, against its spec and approves it or lists what to fix.",
     "Factory (background)",
     SCHEMA_REASON,
     FACTORY_REVIEW_TEMPLATE,
-    ["title", "intent", "requirements", "notes", "diff"],
+    ["title", "intent", "requirements", "notes", "files", "diff"],
   ),
   readOnlyEntry(
     "workflow.factory-repair",

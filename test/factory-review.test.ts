@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import { access, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  FACTORY_REVIEW_DIFF_LIMIT,
+  FACTORY_REVIEW_INLINE_LIMIT,
   FACTORY_REVIEW_TEMPLATE,
+  factoryDiffFiles,
   findPromptCatalogEntry,
   parseFactoryReview,
   renderFactoryRepair,
@@ -41,6 +45,12 @@ describe("the Factory reviewer's prompt (utility.factory-review)", () => {
     // A value is never read as a pattern or as another field.
     expect(prompt).toContain("Notes:\n$& {{diff}}\n");
     expect(prompt.endsWith("Diff of the branch against its base:\n$1 {{title}}")).toBe(true);
+    expect(
+      renderFactoryReview({
+        ...input,
+        diff: "diff --git a/inbox.ts b/inbox.ts\n@@ -0,0 +1 @@\n+x",
+      }),
+    ).toContain("Files changed (lines added and removed):\n- inbox.ts (+1 -0)\n");
     expect(renderFactoryReview({ ...input, requirements: [], notes: " " })).toContain(
       "Requirements:\n(none)\n\nNotes:\n(none)\n",
     );
@@ -152,28 +162,57 @@ describe("one review of a Factory change", () => {
     expect(long).toEqual(["Reading. "]);
   });
 
-  it("reads a diff as long as its limit, which leaves room in a 128k-token window", async () => {
-    const diff = "x".repeat(FACTORY_REVIEW_DIFF_LIMIT);
-    // The whole prompt and the longest reply (60,000 characters) at three characters a token.
-    const tokens = (renderFactoryReview({ ...input, diff }).length + 60_000) / 3;
-    expect(tokens).toBeLessThan(128_000);
-    const agents = answering(approve);
+  it("reviews a change of any length, reading a long diff from its folder instead of its prompt (SEC-2.4.4)", async () => {
+    const diff = `diff --git a/inbox.ts b/inbox.ts\n@@ -1 +1 @@\n${"+x\n".repeat(FACTORY_REVIEW_INLINE_LIMIT)}`;
+    let sent = "";
+    const agents = new FakeAgents((text, session) => {
+      sent = text;
+      session.update({ type: "message", text: approve });
+      return "end_turn";
+    });
     await expect(
       reviewFactoryChange(agents, spec, { ...input, diff }, new AbortController().signal),
     ).resolves.toMatchObject({ decision: "approve" });
+    expect(sent).not.toContain("+x\n+x");
+    expect(sent).toContain(
+      `Diff of the branch against its base:\n(Not shown here: ${diff.length} characters. Read change.diff.)`,
+    );
+    expect(sent).toContain(`- inbox.ts (+${FACTORY_REVIEW_INLINE_LIMIT} -0)`);
+    // A diff within the limit is in the prompt too; a caller may leave any diff to the folder.
+    expect(renderFactoryReview(input)).toContain(input.diff);
+    expect(renderFactoryReview(input, false)).not.toContain("export const unread");
   });
 
-  it("refuses a change it could not read whole, before any provider starts", async () => {
-    const agents = new FakeAgents();
-    await expect(
-      reviewFactoryChange(
-        agents,
-        spec,
-        { ...input, diff: "x".repeat(FACTORY_REVIEW_DIFF_LIMIT + 1) },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow("too large to review");
-    expect(agents.sessions).toEqual([]);
+  it("lists each changed file with its lines added and removed, within a bound", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1,2 +1,2 @@",
+      "-old",
+      "+new",
+      " same",
+      'diff --git "a/with space.ts" "b/with space.ts"',
+      "new file mode 100644",
+      "--- /dev/null",
+      '+++ "b/with space.ts"',
+      "@@ -0,0 +1 @@",
+      "+one",
+    ].join("\n");
+    expect(factoryDiffFiles(diff)).toEqual([
+      { path: "a.ts", added: 1, removed: 1 },
+      { path: "with space.ts", added: 1, removed: 0 },
+    ]);
+    const many = Array.from({ length: 2_000 }, (_, i) => `diff --git a/f${i}.ts b/f${i}.ts`).join(
+      "\n",
+    );
+    const prompt = renderFactoryReview({ ...input, diff: many });
+    const list = prompt.split("Files changed (lines added and removed):\n")[1]?.split("\n\n")[0];
+    expect(list?.length).toBeLessThanOrEqual(20_100);
+    expect(list).toMatch(/\(and \d+ more: see change\.diff\)$/);
+    expect(renderFactoryReview({ ...input, diff: "" })).toContain(
+      "Files changed (lines added and removed):\n(none)\n",
+    );
   });
 
   it("ends when it is cancelled or runs out of time", async () => {
@@ -193,20 +232,76 @@ describe("one review of a Factory change", () => {
 });
 
 describe("the reviewer the gateway gives the Factory", () => {
-  it("runs the default provider in an empty private folder, never in the project", async () => {
-    const agents = answering(approve);
-    const resolve = vi.fn((provider: string, cwd: string) => ({
-      name: provider,
-      command: ["fake"] as [string],
-      cwd,
-    }));
+  /** Writes the reviewed commit's one file, as the workflow's copy of the commit does. */
+  const files = vi.fn(async (dest: string) => {
+    await writeFile(join(dest, "inbox.ts"), "export const unread = 1;\n");
+  });
+  const fake = (provider: string, cwd: string) => ({
+    name: provider,
+    command: ["fake"] as [string],
+    cwd,
+  });
+
+  it("runs the default provider in a private folder of the review's own, holding the commit's files and the diff, never the project (SEC-2.4.4)", async () => {
+    let seen: { repo: string; diff: string } | undefined;
+    const agents = new FakeAgents((_, session) => {
+      const cwd = agents.specs[0]?.cwd ?? "";
+      seen = {
+        repo: readFileSync(join(cwd, "repo", "inbox.ts"), "utf8"),
+        diff: readFileSync(join(cwd, "change.diff"), "utf8"),
+      };
+      session.update({ type: "message", text: approve });
+      return "end_turn";
+    });
+    const resolve = vi.fn(fake);
     const reviewer = factoryReviewer(agents, resolve, () => "claude");
     try {
-      expect(await reviewer.review(input)).toMatchObject({ decision: "approve" });
+      expect(await reviewer.review(input, undefined, "build-1", files)).toMatchObject({
+        decision: "approve",
+      });
       const cwd = resolve.mock.calls[0]?.[1] ?? "";
       expect(resolve).toHaveBeenCalledExactlyOnceWith("claude", cwd);
-      expect(cwd).toMatch(/code60-helper-.*private$/);
+      expect(cwd).toMatch(/code60-review-.*review$/);
       expect(agents.specs[0]?.cwd).toBe(cwd);
+      expect(agents.specs[0]?.mcpServers).toEqual([]);
+      expect(files).toHaveBeenCalledWith(join(cwd, "repo"), expect.any(AbortSignal));
+      expect(seen).toEqual({ repo: "export const unread = 1;\n", diff: input.diff });
+      // The folder is gone once the review ends.
+      await expect(access(cwd)).rejects.toThrow();
+    } finally {
+      await reviewer.stop();
+    }
+  });
+
+  it("gives two reviews at once a folder each", async () => {
+    const agents = answering(approve);
+    const reviewer = factoryReviewer(agents, fake, () => "claude");
+    try {
+      await Promise.all([
+        reviewer.review(input, undefined, "build-1", files),
+        reviewer.review(input, undefined, "build-2", files),
+      ]);
+      expect(new Set(agents.specs.map((s) => s.cwd)).size).toBe(2);
+    } finally {
+      await reviewer.stop();
+    }
+  });
+
+  it("starts no reviewer when the commit's files cannot be copied, and removes the folder", async () => {
+    const agents = answering(approve);
+    const resolve = vi.fn(fake);
+    const reviewer = factoryReviewer(agents, resolve, () => "claude");
+    let folder = "";
+    try {
+      await expect(
+        reviewer.review(input, undefined, "build-1", async (dest) => {
+          folder = dest;
+          throw new Error("Unknown workflow");
+        }),
+      ).rejects.toThrow("The reviewed commit's files could not be copied for the reviewer.");
+      expect(agents.sessions).toEqual([]);
+      expect(resolve).not.toHaveBeenCalled();
+      await expect(access(folder)).rejects.toThrow();
     } finally {
       await reviewer.stop();
     }
@@ -214,35 +309,25 @@ describe("the reviewer the gateway gives the Factory", () => {
 
   it("records the build it reviews with its usage, and nothing of it for the reviewer", async () => {
     const agents = answering(approve);
-    const reviewer = factoryReviewer(
-      agents,
-      (provider, cwd) => ({ name: provider, command: ["fake"], cwd }),
-      () => "claude",
-    );
+    const reviewer = factoryReviewer(agents, fake, () => "claude");
     try {
-      await reviewer.review(input, undefined, "build-1");
+      await reviewer.review(input, undefined, "build-1", files);
       expect(agents.specs[0]?.usage).toMatchObject({
         surface: "helper",
         helperKind: "factory-review",
         workflowId: "build-1",
       });
       expect(agents.sessions[0]?.prompts.join("\n")).not.toContain("build-1");
-      await reviewer.review(input);
-      expect(agents.specs[1]?.usage?.workflowId).toBeUndefined();
     } finally {
       await reviewer.stop();
     }
   });
 
   it("passes the reviewer's text on to whoever watches the review", async () => {
-    const reviewer = factoryReviewer(
-      answering(approve),
-      (provider, cwd) => ({ name: provider, command: ["fake"], cwd }),
-      () => "claude",
-    );
+    const reviewer = factoryReviewer(answering(approve), fake, () => "claude");
     const chunks: string[] = [];
     try {
-      await reviewer.review(input, (chunk) => chunks.push(chunk));
+      await reviewer.review(input, (chunk) => chunks.push(chunk), "build-1", files);
       expect(chunks).toEqual([approve]);
     } finally {
       await reviewer.stop();
@@ -251,16 +336,14 @@ describe("the reviewer the gateway gives the Factory", () => {
 
   it("needs a provider, and reviews nothing after it is stopped", async () => {
     const none = factoryReviewer(answering(approve), vi.fn(), () => null);
-    await expect(none.review(input)).rejects.toThrow("Connect a verified provider first.");
+    await expect(none.review(input, undefined, "build-1", files)).rejects.toThrow(
+      "Connect a verified provider first.",
+    );
     await none.stop();
     const agents = answering(approve);
-    const stopped = factoryReviewer(
-      agents,
-      (provider, cwd) => ({ name: provider, command: ["fake"], cwd }),
-      () => "claude",
-    );
+    const stopped = factoryReviewer(agents, fake, () => "claude");
     await stopped.stop();
-    await expect(stopped.review(input)).rejects.toThrow();
+    await expect(stopped.review(input, undefined, "build-1", files)).rejects.toThrow();
     expect(agents.sessions).toEqual([]);
   });
 });

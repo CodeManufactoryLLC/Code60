@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createMcpGateway } from "../dist/application/mcp-gateway.js";
@@ -95,8 +95,13 @@ export async function openLive(name, options) {
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     return cwd;
   };
-  const start = async (label, signal, mcpServers) => {
+  const start = async (label, signal, mcpServers, files) => {
     const cwd = await folder(label);
+    for (const [path, text] of Object.entries(files ?? {})) {
+      const target = join(cwd, ...path.split("/"));
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      await writeFile(target, text, { mode: 0o600 });
+    }
     return deps.agents.start(
       { name: provider, command: agent.command, cwd, ...(mcpServers && { mcpServers }) },
       signal,
@@ -142,10 +147,14 @@ export async function openLive(name, options) {
         await session.stop(1_000);
       }
     },
-    /** One isolated helper turn with every permission denied, like Code60's own helper prompts. */
-    async ask(text, label) {
-      const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
-      const session = await start(label, timeout);
+    /**
+     * One isolated helper turn with every permission denied, like Code60's own helper prompts.
+     * `files` (relative path to text) are written into the session's folder first, for a helper
+     * that may read there, such as the Factory reviewer; such a turn gets a tool-using turn's time.
+     */
+    async ask(text, label, files) {
+      const timeout = AbortSignal.timeout(files ? TURN_TIMEOUT_MS : CALL_TIMEOUT_MS);
+      const session = await start(label, timeout, undefined, files);
       let reply = "";
       let toolCalls = 0;
       const dispose = session.onUpdate((update) => {
@@ -341,8 +350,8 @@ export async function runPool(jobs, concurrency, run) {
 }
 
 /**
- * A whole eval whose cases are `{id, promptId, prompt, grade(reply, call) -> checks}`: one helper
- * call per case and trial, each reply graded by code. A case with `turns` and `tools()` instead
+ * A whole eval whose cases are `{id, promptId, prompt, files?, grade(reply, call) -> checks}`: one
+ * helper call per case and trial, each reply graded by code; `files` are written into its folder. A case with `turns` and `tools()` instead
  * of `prompt` is an orchestrator conversation, graded as `grade(observedTurns, after) -> checks`; its
  * `tools({cwd})` makes that conversation's canned tools.
  * Exits 1 when any case misses its threshold in src/contracts/prompt-evals.ts.
@@ -384,7 +393,7 @@ export async function runCheckedEval(name, allCases) {
           const run = await live.converse(item.turns, `call-${index}`, item.tools);
           Object.assign(result, { checks: item.grade(run.turns, run.after), ...run });
         } else {
-          const { reply, ...call } = await live.ask(item.prompt, `call-${index}`);
+          const { reply, ...call } = await live.ask(item.prompt, `call-${index}`, item.files);
           Object.assign(result, { checks: item.grade(reply, call), ...call, reply });
         }
       } catch (error) {
