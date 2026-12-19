@@ -12,6 +12,7 @@ import {
   messageAgeText,
   newestMessage,
   newestProjectMessage,
+  sessionChoice,
   sessionStatus,
   timingText,
   turnTimings,
@@ -20,6 +21,30 @@ import { copyMessage } from "./message-controls.js";
 import { transcript } from "./transcript.js";
 
 const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+
+it("captures the control kind from the displayed settings even for identical choice values", () => {
+  const change = { source: "config", configId: "fast", value: "false" } as const;
+  const control = {
+    id: "fast",
+    name: "Fast",
+    currentValue: "true",
+    options: [{ name: "Off", value: "false" }],
+  };
+  const state = {
+    model: null,
+    usage: null,
+    modes: null,
+    info: null,
+    settings: { confirmed: true, reportedAt: at(0), controls: [control] },
+  };
+  expect(sessionChoice(state, change)).toEqual({ ...change, kind: "select" });
+  expect(
+    sessionChoice(
+      { ...state, settings: { ...state.settings, controls: [{ ...control, kind: "boolean" }] } },
+      change,
+    ),
+  ).toEqual({ ...change, kind: "boolean" });
+});
 
 it("omits only the known exited-owner diagnostic from interrupted chat presentation", () => {
   const reason = "the owning process (PID 12345) is gone";

@@ -534,7 +534,21 @@ async function connectSession(
       startupRawBytes += bytes;
     }
   };
+  // Older callers omit the kind. A select that replaces a toggle needs explicit
+  // intent for overlapping values until the control disappears.
+  const replacedToggles = new Set<string>();
   const publishState = (previous: SessionState) => {
+    if (previous.settings !== state.state.settings) {
+      for (const control of previous.settings?.controls ?? []) {
+        if (control.kind === "boolean") replacedToggles.add(control.id);
+      }
+      for (const id of replacedToggles) {
+        if (
+          !state.state.settings?.controls.some((item) => item.id === id && item.kind !== "boolean")
+        )
+          replacedToggles.delete(id);
+      }
+    }
     if (JSON.stringify(previous) === JSON.stringify(state.state)) return;
     for (const listener of listeners) listener({ type: "sessionState", state: state.state });
   };
@@ -763,7 +777,7 @@ async function connectSession(
           terminal: false,
           // Notices and compactions arrive as their own updates, so an agent never has to write
           // them into its reply text.
-          session: { notices: {}, compaction: {} },
+          session: { notices: {}, compaction: {}, configOptions: { boolean: {} } },
           ...(options.agentName === "droid" ? { elicitation: { url: {} } } : {}),
         },
         ...(options.clientVersion === undefined
@@ -864,7 +878,13 @@ async function connectSession(
     },
     async setMode(change) {
       if (busy || modeRequest) throw new Error("the session is busy");
-      if (!supportsModeChange(state.state, change))
+      if (
+        !supportsModeChange(state.state, change) ||
+        (change.source === "config" &&
+          change.kind === undefined &&
+          replacedToggles.has(change.configId) &&
+          (change.value === "true" || change.value === "false"))
+      )
         throw new Error("This session option is no longer available");
       const controller = new AbortController();
       modeRequest = controller;
@@ -877,13 +897,18 @@ async function connectSession(
       try {
         const requestOptions = { cancellationSignal: controller.signal, stopWaitingOnCancel: true };
         if (change.source === "config") {
+          const control = state.state.settings?.controls.find(
+            (item) => item.id === change.configId,
+          );
           const response = await call(
             request(
               methods.agent.session.setConfigOption,
               {
                 sessionId: id,
                 configId: change.configId,
-                value: change.value,
+                ...(control?.kind === "boolean"
+                  ? { type: "boolean" as const, value: change.value === "true" }
+                  : { value: change.value }),
               },
               requestOptions,
             ),

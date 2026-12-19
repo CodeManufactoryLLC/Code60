@@ -36,6 +36,7 @@ import {
   limitNoticeText,
   limitStop,
   liveStatus,
+  sessionChoice,
 } from "./chat-presentation.js";
 import { ChatScheduleList } from "./chat-schedule-list.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
@@ -476,7 +477,12 @@ export function ChatPage({
         if (run) void action({ type: "save-model-default", id: run.id });
       }}
       onMode={(change) => {
-        if (run) void action({ type: "set-mode", id: run.id, change });
+        if (run)
+          void action({
+            type: "set-mode",
+            id: run.id,
+            change: sessionChoice(run.sessionState, change),
+          });
       }}
     />
   );

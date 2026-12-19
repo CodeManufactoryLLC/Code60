@@ -5,8 +5,15 @@ import {
   type DesktopRun,
   renderPrompt,
 } from "../bridge/index.js";
-import type { RunEvent, RunStatus, RunView } from "../core/index.js";
+import type { ModeChange, RunEvent, RunStatus, RunView, SessionState } from "../core/index.js";
 import { statusSpec } from "./session-presentation.js";
+
+/** Capture the rendered control kind before the action crosses the bridge. */
+export function sessionChoice(state: SessionState | undefined, change: ModeChange): ModeChange {
+  if (change.source !== "config" || change.kind !== undefined) return change;
+  const control = state?.settings?.controls.find((item) => item.id === change.configId);
+  return { ...change, kind: control?.kind ?? "select" };
+}
 
 /** An exited owner is normal for saved history, not an actionable chat failure. */
 export function chatFailureReason(status: RunStatus | undefined, reason: string | undefined) {

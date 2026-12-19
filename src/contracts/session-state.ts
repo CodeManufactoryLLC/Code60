@@ -6,9 +6,12 @@ z.config({ jitless: true });
 export const sessionValueSchema = z.string().min(1).max(256);
 const label = z.string().min(1).max(1024);
 const reportedAt = z.string().datetime();
+const controlKind = z.enum(["select", "boolean"]);
 export const modeChangeSchema = z.strictObject({
   source: z.enum(["config", "legacy"]),
   configId: sessionValueSchema,
+  /** Kind shown when the user made the choice, before any intervening ACP update. */
+  kind: controlKind.optional(),
   value: sessionValueSchema,
 });
 export type ModeChange = z.infer<typeof modeChangeSchema>;
@@ -41,7 +44,7 @@ export const BOOLEAN_OPTIONS = [
 const settingControlSchema = modeControlSchema.extend({
   category: sessionValueSchema.optional(),
   /** Missing in older records, where all settings were selects. */
-  kind: z.enum(["select", "boolean"]).optional(),
+  kind: controlKind.optional(),
 });
 
 /** Categories whose confirmed values may be saved as a role default for new sessions. */
@@ -102,12 +105,17 @@ export function emptySessionState(): SessionState {
 }
 
 const offers = (
-  controls: readonly { id: string; options: readonly { value: string }[] }[],
+  controls: readonly {
+    id: string;
+    kind?: ModeChange["kind"];
+    options: readonly { value: string }[];
+  }[],
   change: ModeChange,
 ) =>
   controls.some(
     (control) =>
       control.id === change.configId &&
+      (change.kind === undefined || change.kind === (control.kind ?? "select")) &&
       control.options.some((option) => option.value === change.value),
   );
 
