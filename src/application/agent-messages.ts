@@ -13,6 +13,7 @@ import {
   renderAgentReply,
   replyAllowed,
   routeAllows,
+  type SpecChatOpenRequest,
 } from "../bridge/index.js";
 import { agentMessageSender, type PromptSender } from "../core/index.js";
 import type { AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
@@ -202,6 +203,30 @@ export class AgentMessages {
   openFor(caller: AgentCaller, project?: string): AgentMessageRecord[] {
     const address = addressOf(caller);
     return address ? this.ports.store().openFor(formatAddress(address), project) : [];
+  }
+
+  /**
+   * The requests and questions sent to a spec's Work Owner that still wait for its reply, oldest
+   * first and at most `COMMS_LIMITS.open`, as `code60_list_spec_chats` shows them. None when no
+   * database is connected.
+   */
+  openRequests(specId: string): SpecChatOpenRequest[] {
+    const address = formatAddress({ type: "spec", specId });
+    let records: AgentMessageRecord[];
+    try {
+      records = this.ports.store().openFor(address);
+    } catch {
+      return [];
+    }
+    const now = this.now();
+    return records
+      .filter((record) => record.to === address)
+      .slice(0, COMMS_LIMITS.open)
+      .map((record) => ({
+        messageId: record.id,
+        kind: record.kind,
+        ageSeconds: Math.max(0, Math.floor((now - record.createdAt) / 1000)),
+      }));
   }
 
   /**

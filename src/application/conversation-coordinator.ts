@@ -62,16 +62,11 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 const UPDATE_BATCH = 20;
 
 /**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, the
  * questions a workflow it owns waits on (which a project chat that started one gets too), and
  * the messages and replies other agents send it.
  */
-export type SpecChatItemKind =
-  | "decision"
-  | "factory-note"
-  | "relay-message"
-  | "build-question"
-  | "agent-message";
+export type SpecChatItemKind = "decision" | "factory-note" | "build-question" | "agent-message";
 
 /** Who an `agent-message` item is from, as Code60 stamped it, and whether it is a reply. */
 export interface AgentMessageOrigin {

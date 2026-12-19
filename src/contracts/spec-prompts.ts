@@ -183,17 +183,6 @@ export function renderSpecChatBuildQuestion(
   });
 }
 
-/** A message the built-in Relay sent to a spec's Work Owner (task.spec-chat-relay-message). */
-export const SPEC_CHAT_RELAY_MESSAGE_TEMPLATE = [
-  "--- From Relay ---",
-  "Relay, which manages the Factory line for the person, sent this about your spec:",
-  "{{message}}",
-].join("\n");
-
-export function renderSpecChatRelayMessage(message: string): string {
-  return fill(SPEC_CHAT_RELAY_MESSAGE_TEMPLATE, { message });
-}
-
 /**
  * What the person was looking at when they sent a message from the Ask drawer (context.page),
  * added after their message. `{{subject}}` is one of the fixed lines below; the folder and ids

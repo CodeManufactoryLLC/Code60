@@ -158,7 +158,13 @@ export interface RelayProjectTools {
   call(
     name: string,
     args: Record<string, unknown>,
-    context: { project: string; chat: Orchestrator | undefined; signal?: AbortSignal },
+    context: {
+      project: string;
+      chat: Orchestrator | undefined;
+      signal?: AbortSignal;
+      /** The calling conversation, from this service's own state: the built-in Relay or not. */
+      caller?: "relay" | "assistant";
+    },
   ): Promise<unknown>;
 }
 
@@ -2591,6 +2597,7 @@ export class RelayService {
       return this.projectTools.call(name, call.args, {
         project: call.project,
         chat: this.chat,
+        caller: this.identity ? "assistant" : "relay",
         ...(signal ? { signal } : {}),
       });
     }

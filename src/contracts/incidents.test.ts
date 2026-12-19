@@ -31,7 +31,6 @@ describe("incident tools", () => {
     // Only a project chat answers a decision of its spec's build.
     expect(names("project")).toContain("code60_decide_workflow");
     expect(names("relay")).not.toContain("code60_decide_workflow");
-    expect(names("project")).not.toContain("code60_message_spec_chat");
     expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(
       INCIDENT_TOOLS.length,

@@ -28,15 +28,14 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
 
 /**
  * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
- * Work Owner's build decision, Factory note or message from Relay, a question a workflow the
- * chat owns waits on, or a message or reply another agent sent.
+ * Work Owner's build decision or Factory note, a question a workflow the chat owns waits on, or
+ * a message or reply another agent sent.
  */
 export type AutomaticKind =
   | "updates"
   | "schedules"
   | "decision"
   | "factory-note"
-  | "relay-message"
   | "build-question"
   | "agent-message";
 
@@ -55,12 +54,7 @@ export function automaticSender(
     if (!agent) throw new Error("An agent message needs its stamped sender");
     return agentMessageSender(agent.from, agent.reply ? "reply" : "message");
   }
-  if (
-    kind === "decision" ||
-    kind === "factory-note" ||
-    kind === "relay-message" ||
-    kind === "build-question"
-  )
+  if (kind === "decision" || kind === "factory-note" || kind === "build-question")
     return specChatSender(kind);
   return kind === "schedules"
     ? scheduleRunSender()

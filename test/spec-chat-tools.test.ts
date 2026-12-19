@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { HostChatTools, type HostChatToolsPorts } from "../src/application/host-chat-tools.js";
+import {
+  isProjectTool,
+  isRelaySpecChatTool,
+  MCP_TOOL_DEFINITIONS,
+  mcpToolsForRole,
+} from "../src/contracts/index.js";
 
 /**
  * The project chat's spec tools with one shared action queue, as in ApplicationHost: the chat's
@@ -30,6 +36,14 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
   const factoryTool = vi.fn(async (_name: string, _args: unknown, scope: unknown) => ({ scope }));
   const persistChatSoon = vi.fn();
   const changed = vi.fn();
+  const send = vi.fn(async (..._call: unknown[]) => ({ messageId: MESSAGE }));
+  const reply = vi.fn(async (..._call: unknown[]) => ({ answers: MESSAGE }));
+  const openRequests = vi.fn((specId: string) =>
+    specId === CREATED ? [{ messageId: MESSAGE, kind: "request", ageSeconds: 12 }] : [],
+  );
+  const list = vi.fn((open?: (specId: string) => unknown[]) => ({
+    chats: [CREATED, OTHER].map((specId) => ({ specId, open: open?.(specId) })),
+  }));
   const ports = {
     projects: {
       databaseEpoch: 7,
@@ -46,6 +60,8 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
     factoryTool,
     persistChatSoon,
     changed,
+    specChats: () => ({ list }),
+    agentMessages: () => ({ send, reply, openRequests }),
   } as unknown as HostChatToolsPorts;
   const tools = new HostChatTools(ports);
   const session = { spec } as ChatSession;
@@ -54,6 +70,9 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
     factoryTool,
     persistChatSoon,
     changed,
+    send,
+    reply,
+    list,
     session,
     heldOnEntry,
     tools,
@@ -63,6 +82,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
 
 const CREATED = "8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a10";
 const OTHER = "8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a11";
+const MESSAGE = "8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a12";
 const update = (specId: string) => ({ specId, revision: 2, intent: "Add notes to runs." });
 
 describe("spec tools in a project chat", () => {
@@ -153,5 +173,99 @@ describe("project tools Relay calls in a project", () => {
       cases: [],
     });
     expect(call).toHaveBeenCalledWith("code60_incident_list", {});
+  });
+});
+
+describe("messages between agents", () => {
+  const request = { address: `spec:${CREATED}`, kind: "request", text: "Write the Design step." };
+  const parsed = { ...request, address: { type: "spec", specId: CREATED } };
+
+  it("sends as the caller Code60 names: Relay, a Custom Assistant, or the chat with its spec", async () => {
+    const { tools, send } = harness("/repo");
+    await tools.callProjectTool("code60_send", request, undefined, undefined, "relay");
+    expect(send).toHaveBeenLastCalledWith({ type: "relay" }, "/repo", parsed);
+    // A caller the Relay service did not name as the built-in Relay is never taken for it.
+    await tools.callProjectTool("code60_send", request, undefined);
+    expect(send).toHaveBeenLastCalledWith({ type: "assistant" }, "/repo", parsed);
+
+    const owner = harness("/repo", { id: OTHER });
+    await owner.call("code60_send", { address: "relay", kind: "notice", text: "Done." });
+    expect(owner.send).toHaveBeenLastCalledWith({ type: "chat", specId: OTHER }, "/repo", {
+      address: { type: "relay" },
+      kind: "notice",
+      text: "Done.",
+    });
+    const plain = harness("/repo");
+    await plain.call("code60_send", request);
+    expect(plain.send).toHaveBeenLastCalledWith(
+      { type: "chat", specId: undefined },
+      "/repo",
+      parsed,
+    );
+  });
+
+  it("replies as the caller Code60 names, and takes no sender from the arguments", async () => {
+    const answer = { messageId: MESSAGE, text: "The Design step is written." };
+    const owner = harness("/repo", { id: CREATED });
+    await owner.call("code60_reply", answer);
+    expect(owner.reply).toHaveBeenLastCalledWith({ type: "chat", specId: CREATED }, answer);
+    await owner.tools.callProjectTool("code60_reply", answer, undefined, undefined, "relay");
+    expect(owner.reply).toHaveBeenLastCalledWith({ type: "relay" }, answer);
+    await expect(owner.call("code60_reply", { ...answer, from: "relay" })).rejects.toThrow(
+      "Invalid message",
+    );
+    await expect(
+      owner.call("code60_send", { ...request, specId: OTHER, from: "relay" }),
+    ).rejects.toThrow("Invalid message");
+    expect(owner.send).not.toHaveBeenCalled();
+    expect(owner.reply).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for a project before any message", async () => {
+    const { tools, call, send } = harness(null);
+    await expect(call("code60_send", request)).rejects.toThrow(
+      "Open a project before messaging another conversation",
+    );
+    await expect(
+      tools.callProjectTool("code60_send", request, undefined, undefined, "relay"),
+    ).rejects.toThrow("Open a project before messaging another conversation");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("lists Work Owners for Relay with the requests each has not replied to, and for no project chat", async () => {
+    const { tools, call, list } = harness("/repo");
+    await expect(
+      tools.callProjectTool("code60_list_spec_chats", {}, undefined, undefined, "relay"),
+    ).resolves.toEqual({
+      chats: [
+        { specId: CREATED, open: [{ messageId: MESSAGE, kind: "request", ageSeconds: 12 }] },
+        { specId: OTHER, open: [] },
+      ],
+    });
+    await expect(call("code60_list_spec_chats", {})).rejects.toThrow("Only Relay runs the Factory");
+    expect(list).toHaveBeenCalledOnce();
+    await expect(
+      tools.callProjectTool("code60_message_spec_chat", { specId: CREATED, text: "Hi" }, undefined),
+    ).rejects.toThrow("is not a project tool");
+  });
+});
+
+describe("the removed Relay message tool (REQ-6.1)", () => {
+  const removed = "code60_message_spec_chat";
+
+  it("is offered to no role and is no tool at all", () => {
+    for (const role of ["relay", "assistant", "project"] as const)
+      expect(mcpToolsForRole(role).map((tool) => tool.name)).not.toContain(removed);
+    expect(MCP_TOOL_DEFINITIONS.map((tool) => tool.name)).not.toContain(removed);
+    expect(isRelaySpecChatTool(removed)).toBe(false);
+    expect(isProjectTool(removed)).toBe(false);
+  });
+
+  it("leaves every role code60_send and code60_reply, and Relay alone the list", () => {
+    for (const role of ["relay", "assistant", "project"] as const) {
+      const names = mcpToolsForRole(role).map((tool) => tool.name);
+      expect(names).toEqual(expect.arrayContaining(["code60_send", "code60_reply"]));
+      expect(names.includes("code60_list_spec_chats")).toBe(role === "relay");
+    }
   });
 });

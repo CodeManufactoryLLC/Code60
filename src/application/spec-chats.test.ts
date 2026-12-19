@@ -257,16 +257,34 @@ describe("Work Owners", () => {
   it("passes Relay's message on and lists the project's Work Owners", async () => {
     const h = harness();
     h.chat.title = "Export command";
-    const result = await h.specChats.message({ specId: SPEC, text: "Write the Design step." });
-    expect(result).toMatchObject({ untrusted: true, delivered: "now", chatId: `chat-${SPEC}` });
+    const delivered = await h.specChats.agentMessage(h.chat, {
+      text: "Write the Design step.",
+      agent: { from: { type: "relay" }, reply: false },
+    });
+    expect(delivered).toBe("now");
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
-    expect(h.sent[0]?.kind).toBe("relay-message");
-    expect(h.sent[0]?.text).toContain("--- From Relay ---");
+    expect(h.sent[0]?.kind).toBe("agent-message");
     expect(h.sent[0]?.text).toContain("Write the Design step.");
     const listed = h.specChats.list();
     expect(listed.chats).toEqual([
       { specId: SPEC, title: "Export command", chatId: `chat-${SPEC}`, status: "working" },
     ]);
     expect(listed.more).toBe(0);
+    expect(listed.next).toContain("code60_send to spec:<specId>");
+    expect(listed.next).toContain("comes back to you as a turn");
+  });
+
+  it("lists the requests and questions each Work Owner has not replied to", () => {
+    const h = harness();
+    const open = [{ messageId: OTHER, kind: "request" as const, ageSeconds: 90 }];
+    const asked: string[] = [];
+    const listed = h.specChats.list((specId) => {
+      asked.push(specId);
+      return specId === SPEC ? open : [];
+    });
+    expect(asked).toEqual([SPEC]);
+    expect(listed.chats[0]?.open).toEqual(open);
+    // A Work Owner with nothing waiting shows no list at all.
+    expect(h.specChats.list(() => []).chats[0]).not.toHaveProperty("open");
   });
 });

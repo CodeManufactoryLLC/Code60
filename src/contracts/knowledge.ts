@@ -815,7 +815,6 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_approve_spec: "factory",
   code60_factory_control: "factory",
   code60_list_spec_chats: "specs",
-  code60_message_spec_chat: "specs",
   code60_decide_workflow: "specs",
   code60_send: "specs",
   code60_reply: "specs",

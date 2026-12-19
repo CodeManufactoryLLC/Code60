@@ -127,7 +127,7 @@ function harness(store = database()) {
     return insert(message);
   };
   let at = 1_000;
-  const service = () =>
+  const service = (ports: Partial<ConstructorParameters<typeof AgentMessages>[0]> = {}) =>
     new AgentMessages({
       store: () => store,
       project: async (folder) => (folder === "/project/" ? PROJECT : folder),
@@ -142,6 +142,7 @@ function harness(store = database()) {
           }),
       },
       now: () => at++,
+      ...ports,
     });
   return {
     messages: service(),
@@ -313,6 +314,42 @@ describe("AgentMessages.send", () => {
     expect(h.messages.openFor(RELAY)).toHaveLength(50);
     expect(h.messages.openFor(OWNER, PROJECT)).toHaveLength(50);
     expect(h.messages.openFor({ type: "chat" })).toEqual([]);
+    // The list shows a Work Owner no more than the limit.
+    expect(h.messages.openRequests(SPEC)).toHaveLength(50);
+  });
+
+  it("lists the requests and questions a Work Owner has not replied to, with ids, kinds and ages", async () => {
+    const h = harness();
+    const request = await asked(h, "request");
+    h.endTurn();
+    const question = await asked(h, "question");
+    h.endTurn();
+    await asked(h, "notice");
+    const sentAt = (id: string) => h.store.get(id)?.createdAt ?? 0;
+    const listed = h.service({ now: () => sentAt(request) + 90_500 }).openRequests(SPEC);
+    expect(listed).toEqual([
+      { messageId: request, kind: "request", ageSeconds: 90 },
+      {
+        messageId: question,
+        kind: "question",
+        ageSeconds: Math.floor((sentAt(request) + 90_500 - sentAt(question)) / 1000),
+      },
+    ]);
+    // Nothing was sent to the other spec's Work Owner, and a reply closes a request.
+    expect(h.messages.openRequests(OTHER)).toEqual([]);
+    h.endTurn();
+    await h.messages.reply(OWNER, { messageId: request, text: "Written." });
+    expect(h.messages.openRequests(SPEC).map((entry) => entry.messageId)).toEqual([question]);
+  });
+
+  it("lists no open requests while no database is connected", () => {
+    const h = harness();
+    const unconnected = h.service({
+      store: () => {
+        throw new Error("Connect to a database first");
+      },
+    });
+    expect(unconnected.openRequests(SPEC)).toEqual([]);
   });
 });
 
