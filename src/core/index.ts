@@ -82,6 +82,7 @@ export {
   stopRun,
 } from "./commands.js";
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
+export type { Reachability } from "./escalation.js";
 export {
   auditAndPruneWorktrees,
   boundHeartbeatFindings,
