@@ -55,6 +55,9 @@ export class MemoryRuntime implements RunMemory {
     this.sources = this.split(context, "assistant", new Date().toISOString());
     this.used = estimateMemoryTokens(context);
   }
+  sessionReplaced() {
+    this.used = 0;
+  }
   matches(key: string): boolean {
     return `${this.role}:${this.key}` === key;
   }
