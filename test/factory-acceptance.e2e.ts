@@ -121,11 +121,10 @@ async function seededLine(browser: Parameters<typeof browserApp>[0], extraDone: 
   page.setDefaultTimeout(FACTORY_ACCEPTANCE_ACTION_BUDGET_MS);
   await onboard(page);
   await createDatabase(page, fixture.directory);
-  // Start the project chooser in a session bound to the newly activated database.
+  // Wait for activation without leaving the session that created the database.
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(join(fixture.directory, "projects.sqlite"));
-  await page.reload();
   await expect(factoryPage(page).getByRole("button", { name: "Open Project" })).toBeVisible();
   await openProject(page, fixture.directory, PROJECT);
   for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO, ...extraDone]) {

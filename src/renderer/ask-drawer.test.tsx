@@ -70,10 +70,7 @@ const specPage = {
   label: "Spec: JSON output",
   page: { kind: "spec" as const, project: "/repo", specId: SPEC },
 };
-const drawer = (
-  chats: OrchestrationChat[],
-  ask: Pick<AskState, "page" | "chat"> = { page: undefined },
-) =>
+const drawer = (chats: OrchestrationChat[], ask: Pick<AskState, "page"> = { page: undefined }) =>
   renderToStaticMarkup(
     <AskDrawer
       api={api}
@@ -81,7 +78,6 @@ const drawer = (
       ask={ask}
       onClose={() => {}}
       onOpenInChats={() => {}}
-      onChoose={() => {}}
       onCopied={() => {}}
     />,
   );
@@ -130,41 +126,21 @@ describe("AskDrawer", () => {
     expect(html).not.toContain('id="ask-drawer-chat"');
   });
 
-  it("shows a spec's Work Owner on its page, with a menu back to Relay", () => {
-    const html = drawer([project, relay, specChat], { page: specPage });
-    expect(html).toContain('id="ask-drawer-chat"');
-    expect(html).toContain("JSON output");
-    expect(html).not.toContain("SHARED_QUEUED_TEXT");
-    // The spec's Work Owner knows its spec: no page tag goes with its messages.
-    expect(html).not.toContain('aria-label="Remove Spec: JSON output"');
+  it("keeps Relay and the spec context whether or not a Work Owner exists", () => {
+    for (const chats of [
+      [project, relay],
+      [project, relay, specChat],
+    ]) {
+      const html = drawer(chats, { page: specPage });
+      expect(html).toContain("SHARED_QUEUED_TEXT");
+      expect(html).toContain('aria-label="Remove Spec: JSON output"');
+      expect(html).not.toContain("Start Work Owner");
+      expect(html).not.toContain('id="ask-drawer-chat"');
+      expect(html).not.toContain('data-chat-id="spec-run"');
+    }
   });
 
-  it("shows the chat the person picked, Relay included, over the page's own", () => {
-    const html = drawer([project, relay, specChat], { page: specPage, chat: "relay-conv-1" });
-    expect(html).toContain("SHARED_QUEUED_TEXT");
-    const spec = drawer([project, relay, specChat], { page: undefined, chat: "spec-run" });
-    expect(spec).not.toContain("SHARED_QUEUED_TEXT");
-    expect(spec).toContain('id="ask-drawer-chat"');
-  });
-
-  it("takes messages in a spec's Work Owner: a project chat writes through the database", () => {
-    const html = drawer([project, relay, specChat], { page: specPage });
-    const box = html.slice(html.indexOf("<textarea"), html.indexOf("</textarea>"));
-    expect(box).toContain('aria-label="Message"');
-    expect(box).not.toContain("disabled");
-  });
-
-  it("offers to start a spec's Work Owner when it has none, whether or not its project is open", () => {
-    const html = drawer([project, relay], { page: specPage });
-    expect(html).toContain("This spec has no Work Owner yet.");
-    expect(html).toContain("Start Work Owner");
-    expect(html).not.toContain("Open in Chats");
-    // Not Relay: the drawer is about the spec, and Start Work Owner is not held back.
-    expect(html).toContain('<span class="ask-drawer-heading">Work Owner</span>');
-    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Start Work Owner/);
-  });
-
-  it("shows a Factory build's Work Owner on the build's page", () => {
+  it("keeps Relay on a Factory build's page", () => {
     const html = drawer([project, relay, specChat], {
       page: {
         label: "Workflow: build",
@@ -172,8 +148,8 @@ describe("AskDrawer", () => {
         specId: SPEC,
       },
     });
-    expect(html).not.toContain("SHARED_QUEUED_TEXT");
-    expect(html).toContain('id="ask-drawer-chat"');
+    expect(html).toContain("SHARED_QUEUED_TEXT");
+    expect(html).toContain('aria-label="Remove Workflow: build"');
   });
 
   it("still opens before Relay is listed", () => {
@@ -261,12 +237,6 @@ describe("openInChats", () => {
     expect(openRelay).toHaveBeenCalledOnce();
     await Promise.resolve();
     expect(notify).not.toHaveBeenCalled();
-  });
-
-  it("opens a spec's Work Owner by its ID", async () => {
-    const open = vi.fn(async () => {});
-    openInChats(() => {}, open, vi.fn())("spec-run");
-    expect(open).toHaveBeenCalledWith("spec-run");
   });
 
   it("says when Relay could not open", async () => {

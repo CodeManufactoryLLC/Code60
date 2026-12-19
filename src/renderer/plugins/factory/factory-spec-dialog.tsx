@@ -1,5 +1,4 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
-import { tabbable } from "tabbable";
 import type { AllProjectTasks, Factory, Spec } from "../../../bridge/index.js";
 import { ErrorNotice, Modal } from "../../kit.js";
 import { type PluginProject, pluginProjectIdentity } from "../projects.js";
@@ -47,7 +46,13 @@ function wrapSpecFocus(event: KeyboardEvent<HTMLDivElement>) {
   // A nested dialog can bubble events through its React portal.
   if (!dialog || !(event.target instanceof Element) || event.target.closest("dialog") !== dialog)
     return;
-  const stops = tabbable(dialog);
+  const stops = Array.from(dialog.querySelectorAll<HTMLElement>("*")).filter(
+    (control) =>
+      control.tabIndex >= 0 &&
+      !control.matches(":disabled") &&
+      !control.closest("[inert]") &&
+      control.checkVisibility({ visibilityProperty: true }),
+  );
   const first = stops[0];
   const last = stops.at(-1);
   if (event.target === (event.shiftKey ? first : last) || event.target === dialog) {

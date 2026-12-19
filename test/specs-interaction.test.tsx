@@ -53,6 +53,7 @@ import {
 } from "../src/renderer/plugins/specs/specs-page.js";
 import { FactoryQueueDialog } from "../src/renderer/plugins/tasks/queue-dialog.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { type SpecChatContext, specChat } from "../src/renderer/spec-chat.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -1134,7 +1135,39 @@ describe("Specs api", () => {
 });
 
 describe("Specs page with the spec's Work Owner", () => {
-  it("offers the open spec's Work Owner to the Ask drawer, with no chat column", async () => {
+  it("lets a person retry a failed start in place without opening Relay", async () => {
+    const action = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Could not start the Work Owner."))
+      .mockResolvedValue({});
+    const ask = { setOpen: vi.fn() };
+    const context = {
+      api: { orchestrationChatAction: action },
+      state: { snapshot: { ...twoProjects, chats: [] } },
+      ask,
+    } as unknown as SpecChatContext;
+    const render = () =>
+      harness().render(() => {
+        const [bar] = elements(specChat(context, true).bar(APP, first.id, { title: first.title }));
+        const start = elements(invoke(bar?.type, bar?.props)).find((node) => node.props.start);
+        return elements(invoke(start?.type, start?.props));
+      });
+    const click = () => invoke(render().find((node) => node.props.onClick)?.props.onClick);
+    expect(action).not.toHaveBeenCalled();
+    click();
+    expect(text(render())).toContain("Starting");
+    await settle();
+    expect(render().find((node) => node.props.role === "alert")?.props.children).toBe(
+      "Could not start the Work Owner.",
+    );
+    click();
+    await settle();
+    expect(render().some((node) => node.props.role === "alert")).toBe(false);
+    expect(action).toHaveBeenLastCalledWith({ type: "new", projectId, spec: { id: first.id } });
+    expect(ask.setOpen).not.toHaveBeenCalled();
+  });
+
+  it("embeds the selected spec's Work Owner beside the spec", async () => {
     const chat = chatPort();
     const page = setup({ chat });
     await page.load();
@@ -1143,12 +1176,11 @@ describe("Specs page with the spec's Work Owner", () => {
     const tree = await openFromList(page);
     // The spec goes to the one assistant by its project folder.
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
-    // The assistant shows in the Ask drawer, so the page keeps one column and one scroll.
-    expect(tree.some((node) => String(node.props.className ?? "").includes("specs-chat"))).toBe(
-      false,
+    expect(tree.find((node) => node.props.className === "specs-chat")?.props.children).toBe(
+      "chat bar",
     );
     expect(tree.find((node) => node.props["aria-label"] === "Specs")?.props.className).toBe(
-      "specs-page specs-page--scroll",
+      "specs-page specs-workspace",
     );
   });
 

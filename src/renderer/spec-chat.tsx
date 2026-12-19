@@ -1,3 +1,6 @@
+import { Maximize } from "@carbon/icons-react";
+import { Button } from "@carbon/react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type ApplicationClient,
   type ChatPage,
@@ -6,14 +9,23 @@ import {
   type OrchestrationChat,
 } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
-import { askRelayChat, askSpecChat } from "./ask-drawer-model.js";
+import {
+  askHistoryRequest,
+  askRelayChat,
+  askSpecChat,
+  connectedProviders,
+} from "./ask-drawer-model.js";
 import { type AskStore, useAskPage } from "./ask-store.js";
+import { chatDraftKey } from "./chat-draft.js";
+import { ChatPage as Conversation } from "./chat-page.js";
+import { chatEventKey, conversationTitle } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import type { SpecChat } from "./plugins/index.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
-export type SpecChatContext = Pick<AppPagesProps, "api" | "state"> & {
-  /** The Ask drawer, where the spec's Work Owner and Relay show. */
-  ask?: Pick<AskStore, "setOpen" | "choose"> | undefined;
+export type SpecChatContext = Pick<AppPagesProps, "api" | "state" | "notify"> & {
+  openConversation: ((id: string) => void) | undefined;
+  ask?: Pick<AskStore, "setOpen"> | undefined;
 };
 
 /** The page a message about spec `specId` in `project` carries; no id before it is created. */
@@ -64,9 +76,7 @@ export async function startSpecChat(
 }
 
 /**
- * What the Specs page asks of its chats (see `SpecChat`), in the Ask drawer: a saved spec's Work
- * Owner, which writes the spec, runs its build and answers for it until it merges; Relay, told
- * which page the person is on, for a spec not yet created.
+ * Route saved specs to their embedded Work Owner. Relay handles unsaved specs in Ask.
  */
 export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   const snapshot: Pick<ShownSnapshot, "chats" | "knownProjects" | "databaseEpoch"> | undefined =
@@ -74,15 +84,11 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   const chats = snapshot?.chats ?? [];
   const relay = askRelayChat(chats);
   const own = (specId: string | undefined) => (specId ? askSpecChat(chats, specId) : undefined);
-  /** Shows the drawer on the page's own chat. */
-  const show = () => {
-    context.ask?.choose(undefined);
-    context.ask?.setOpen(true);
-  };
   return {
     bar: (project, specId, view) => (
-      <SpecAskPage
+      <SpecConversation
         key={`${project}:${specId ?? "new"}`}
+        context={context}
         project={project}
         specId={specId}
         title={view.title}
@@ -93,7 +99,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
     async start(project, specId) {
       if (specId && specChatStatus(own(specId)) === "none")
         await startSpecChat(context.api, snapshot ?? {}, project, specId);
-      show();
+      if (!specId) context.ask?.setOpen(true);
     },
     async send(project, specId, text) {
       if (specId) {
@@ -110,24 +116,109 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
           page: specPage(project, specId),
         });
       }
-      // The reply shows in the drawer.
-      show();
+      if (!specId) context.ask?.setOpen(true);
     },
   };
 }
 
-/** Offers the open spec to the Ask drawer, which shows the spec's Work Owner for it. */
-function SpecAskPage({
+/** Offers the open spec to Relay and embeds the spec's Work Owner. */
+function SpecConversation({
+  context,
   project,
   specId,
   title,
   active,
 }: {
+  context: SpecChatContext;
   project: string;
   specId: string | undefined;
   title: string | undefined;
   active: boolean;
 }) {
   useAskPage({ label: specPageLabel(title), page: specPage(project, specId) }, active);
-  return null;
+  const { api, state, openConversation, notify } = context;
+  const snapshot = state?.snapshot;
+  const chats = snapshot?.chats ?? [];
+  const chat = specId ? askSpecChat(chats, specId) : undefined;
+  const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
+  const history = active ? askHistoryRequest(chat) : undefined;
+  const projectId = history?.projectId;
+  const id = history?.id;
+  useEffect(() => {
+    if (projectId && id)
+      void api.orchestrationChatAction({ type: "open", projectId, id }).catch(() => undefined);
+  }, [api, projectId, id]);
+  if (!specId) return null;
+  const runId = chat?.run?.id;
+  const open = () => {
+    if (runId) openConversation?.(runId);
+  };
+  return (
+    <>
+      <div className="ask-drawer-header">
+        <h2 className="ask-drawer-title ask-drawer-heading">Work Owner</h2>
+        {runId && !chat?.archived && openConversation && (
+          <Button
+            type="button"
+            kind="ghost"
+            size="sm"
+            hasIconOnly
+            iconDescription="Open in Chats"
+            tooltipPosition="bottom"
+            renderIcon={Maximize}
+            onClick={open}
+          />
+        )}
+      </div>
+      {chat ? (
+        <Conversation
+          key={chatDraftKey(chat)}
+          api={api}
+          compact
+          chat={{ ...chat, title: conversationTitle(chats, chat) }}
+          events={state?.chatEventsByRun[chatEventKey(chat)] ?? []}
+          database={snapshot?.database ?? null}
+          runs={snapshot?.runs ?? []}
+          reviews={snapshot?.reviews ?? []}
+          providers={providers}
+          onRevisionPreview={open}
+          active={active}
+          onCopied={() => notify("Copied.")}
+        />
+      ) : (
+        <StartSpecChat start={() => startSpecChat(api, snapshot ?? {}, project, specId)} />
+      )}
+    </>
+  );
+}
+
+/**
+ * Offers to start the shown spec's Work Owner, the one place to work on the spec until it merges.
+ */
+function StartSpecChat({ start }: { start(): Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = () => {
+    setBusy(true);
+    setError("");
+    void start()
+      .catch((cause: unknown) => setError(errorMessage(cause, "Could not start the Work Owner.")))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="specs-chat-start">
+      <p>
+        This spec has no Work Owner yet. A Work Owner is the one chat that writes a spec with you,
+        runs its build and answers for it until it merges.
+      </p>
+      {error && (
+        <p className="specs-chat-error" role="alert">
+          {error}
+        </p>
+      )}
+      <Button type="button" size="sm" disabled={busy} onClick={run}>
+        {busy ? "Starting" : "Start Work Owner"}
+      </Button>
+    </div>
+  );
 }

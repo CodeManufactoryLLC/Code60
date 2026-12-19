@@ -122,15 +122,14 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 
 /**
  * What the Specs page asks of the spec's Work Owner (Relay for a spec not created yet), for a
- * project named by its folder. The bar offers the open spec to the Ask drawer; Write opens the
- * drawer and sends the Work Owner requests.
+ * project named by its folder. The bar embeds the Work Owner alongside the selected step.
  */
 export interface SpecChat {
-  /** Offers the spec to the Ask drawer; nothing renders where it is placed. */
+  /** Shows the Work Owner and offers the spec as context to Relay. */
   bar(project: string, specId: string | undefined, view: { title: string | undefined }): ReactNode;
   /** Whether the Work Owner can take a request now: not started, busy, or ready. */
   status(project: string, specId: string | undefined): SpecChatStatus;
-  /** Starts the Work Owner when the spec has none, and shows it in the Ask drawer. */
+  /** Starts the Work Owner when the spec has none. */
   start(project: string, specId: string | undefined): Promise<void>;
   send(project: string, specId: string | undefined, text: string): Promise<void>;
 }
@@ -197,7 +196,7 @@ export function pagePlay(
 /**
  * System → Specs: one spec with a numbered tab per stage of its trajectory down the left, as the
  * Factory line numbers them, and play at the upper right, which takes the spec's next step; or the
- * list of every project's specs when none is chosen. The spec's Work Owner shows in the Ask drawer.
+ * list of every project's specs when none is chosen. The spec's Work Owner appears beside the spec.
  */
 export function SpecsPage({
   api,
@@ -533,9 +532,7 @@ export function SpecsPage({
   };
 
   return (
-    <main className="specs-page specs-page--scroll" aria-label="Specs">
-      {/* The Work Owner shows in the Ask drawer; nothing of it renders here. */}
-      {chat && chatProject && chat.bar(chatProject, selected.id, { title: selected.title })}
+    <main className="specs-page specs-workspace" aria-label="Specs">
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle
@@ -625,6 +622,11 @@ export function SpecsPage({
             })}
         </section>
       </div>
+      {chat && chatProject && (
+        <aside className="specs-chat" aria-label="Work Owner" tabIndex={-1}>
+          {chat.bar(chatProject, selected.id, { title: selected.title })}
+        </aside>
+      )}
     </main>
   );
 }
@@ -895,8 +897,7 @@ export function SpecView({
   readRun?: SpecsApi["readWorkflow"] | undefined;
   /**
    * The spec's Work Owner, which writes the rest of the spec on Generate full spec and takes a
-   * person's changes to a written step on Edit. With no Work Owner yet, Edit starts one in the Ask
-   * drawer, where the person says what to change.
+   * person's changes to a written step on Edit. With no Work Owner yet, Edit starts one beside the spec, where the person says what to change.
    */
   changes?:
     | {
