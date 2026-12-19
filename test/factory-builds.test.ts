@@ -1408,7 +1408,7 @@ describe("the state of a Factory build", () => {
     ).state("workflow-1");
   const question = { id: randomUUID(), text: "Workflow time limit of 45 minutes reached." };
 
-  it("waits when its workflow needs input or was paused for a question (SEC-2.3.3)", async () => {
+  it("waits when its workflow needs input or was paused for a question", async () => {
     expect(await stateOf({ snapshot: { status: "needs_input" } })).toBe("waiting");
     expect(await stateOf({ snapshot: { status: "paused", decision: question } })).toBe("waiting");
   });

@@ -37,7 +37,6 @@ describe("Project Factory rules", () => {
     for (const id of [
       "SEC-2.3.1",
       "SEC-2.3.2",
-      "SEC-2.3.3",
       "SEC-2.3.4",
       "SEC-2.3.5",
       "SEC-2.3.6",
@@ -46,9 +45,7 @@ describe("Project Factory rules", () => {
       "SEC-2.3.9",
       "SEC-2.3.11",
       "SEC-4.5.11",
-      "SEC-4.5.12",
       "SEC-4.5.13",
-      "SEC-4.5.14",
       "SEC-4.5.16",
       "SEC-4.5.17",
     ])
@@ -72,7 +69,7 @@ describe("Project Factory rules", () => {
       );
     // The page reaches thirteen methods; none of them approves a spec step or starts a build,
     // and the review stream, the token counts and the line only read. Only a person saves the
-    // line's gates or lets a held spec through (SEC-2.3.10); no agent tool reaches either.
+    // line's gates or lets a held spec through; no agent tool reaches either.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
       "listAll",
@@ -159,7 +156,7 @@ describe("Project Factory rules", () => {
     expect(rule).toContain("No tool MAY turn a Factory on or off or change its settings");
   });
 
-  it("defaults to denying what a build asks for, within fixed limits (SEC-2.3.3, SEC-2.3.4)", () => {
+  it("defaults to denying what a build asks for, within fixed limits (SEC-2.3.4)", () => {
     expect(FACTORY_DEFAULT_SETTINGS.autoApprove).toBe(false);
     for (const [field, limit] of [
       ["maxMinutes", FACTORY_LIMITS.maxMinutes],
@@ -239,7 +236,7 @@ describe("Project Factory rules", () => {
       ).toThrow();
   });
 
-  it("merges only when a person turned it on, with a known method (SEC-4.5.12)", () => {
+  it("merges only when a person turned it on, with a known method", () => {
     expect(FACTORY_DEFAULT_SETTINGS).toMatchObject({ autoMerge: false, requireChecks: true });
     expect(
       factorySettingsSchema.safeParse({ ...FACTORY_DEFAULT_SETTINGS, mergeMethod: "admin" })

@@ -90,7 +90,7 @@ export interface FactoryNotices {
    */
   opened(): void;
   /**
-   * The Factory moved a spec on its line: its chat hears of it (SEC-2.3.3). `stage` is the
+   * The Factory moved a spec on its line: its chat hears of it. `stage` is the
    * stage's name and `note` what the Factory recorded.
    */
   moved?(project: string, specId: string, status: string, stage: string, note: string): void;
@@ -159,7 +159,7 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
 /**
  * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
  * the workflow is kept; the question goes to the spec's Work Owner, which answers it or
- * asks the person, and Relay may answer it too (SEC-2.3.3, SEC-2.3.9).
+ * asks the person, and Relay may answer it too (SEC-2.3.9).
  */
 const WAITING = {
   build: "The build is waiting on a question. Its Work Owner has it.",
@@ -238,7 +238,7 @@ const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
 
 /**
  * Who takes a step of the Factory page: a person, the built-in Relay's tool (SEC-2.3.9), or the
- * line's system gate a person set (SEC-2.3.10).
+ * line's system gate a person set.
  */
 export type FactoryActor = "person" | "relay" | "line";
 
@@ -649,7 +649,7 @@ export class HostFactory {
    * Reads the pull request of each spec on GitHub, whatever the spec's stage, until it is merged:
    * at every step while the Factory works on the spec, otherwise every few minutes, and a few per
    * step, longest unread first. The merge step is left out, because it reads its pull request
-   * itself right before it asks for anything (SEC-4.5.12). Reading sends nothing.
+   * itself right before it asks for anything. Reading sends nothing.
    */
   private async trackPulls(project: string, builds: FactoryBuilds): Promise<void> {
     const tasks = new Map(
@@ -691,7 +691,7 @@ export class HostFactory {
   /**
    * Acts on what GitHub says about a spec's pull request. A merge, by anyone and in any stage of a
    * spec the Factory holds, ends its work on the spec except for the checks of the merge commit
-   * (SEC-4.5.14): a build or repair in progress is stopped and the spec goes to Deploying. A close
+   *: a build or repair in progress is stopped and the spec goes to Deploying. A close
    * ends a review or a repair in Needs attention. A spec a person took out of the Factory's
    * statuses only has the state recorded (SEC-2.3.7).
    */
@@ -940,7 +940,7 @@ export class HostFactory {
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
     if (!item.commit) {
-      // Nothing leaves Code60 until In review's gate lets the spec in (SEC-2.3.10).
+      // Nothing leaves Code60 until In review's gate lets the spec in.
       if (!(await this.gate(project, item, "factory-review", "Built."))) return;
       const specFile = await this.specFileFor(project, item, builds);
       let commit: string;
@@ -1646,7 +1646,7 @@ export class HostFactory {
   }
 
   /**
-   * One step toward the merge of an approved pull request (SEC-4.5.12). The Factory merges only
+   * One step toward the merge of an approved pull request. The Factory merges only
    * when its setting says so, the pull request is still at the commit the reviewer approved, no
    * protected path changed (SEC-4.5.13) and every check on that commit passed. It asks GitHub at
    * most once, and whatever it cannot tell ends in Needs attention. A merge a person makes is
@@ -1732,7 +1732,7 @@ export class HostFactory {
       );
       return;
     }
-    // Deploying's gate stands for merging without a person (SEC-4.5.12): a person's gate waits for
+    // Deploying's gate stands for merging without a person: a person's gate waits for
     // play, or for a person to merge on GitHub, which the Factory then follows.
     if (
       !(await this.gate(
@@ -1744,7 +1744,7 @@ export class HostFactory {
     )
       return;
     // Past the gate, the spec joins its project's merge lane: one merges at a time, first come
-    // first, so builds that ran side by side land one after another (SEC-4.5.12).
+    // first, so builds that ran side by side land one after another.
     const laneAt = item.laneAt ?? at;
     if (!item.laneAt) await this.change(project, taskId, null, { laneAt });
     const ahead = this.laneAhead(project, taskId, laneAt);
@@ -1849,7 +1849,7 @@ export class HostFactory {
   }
 
   /**
-   * Reads the checks of the merge commit until they end (SEC-4.5.14). The Factory only reads
+   * Reads the checks of the merge commit until they end. The Factory only reads
    * here: a failed build moves the task to Needs attention and nothing is reverted or pushed.
    */
   private async followBuild(
@@ -1933,7 +1933,7 @@ export class HostFactory {
     // A request to pull now counts for this one pull, whether or not it starts a build.
     const asked = this.pullNowAsked.delete(project);
     // Without a person's Pull now, Building's gate decides: only a system gate pulls, once its
-    // minutes have passed and while Building is under its backpressure limit (SEC-2.3.10).
+    // minutes have passed and while Building is under its backpressure limit.
     const line = this.lineStore().read();
     const gate = line.settings["factory-building"];
     if (
@@ -2123,7 +2123,7 @@ export class HostFactory {
   }
 
   /**
-   * Whether the line's gate of `stage` lets the Factory move the spec on now (SEC-2.3.10). A person
+   * Whether the line's gate of `stage` lets the Factory move the spec on now. A person
    * let it through with play, or the gate is the system's, its minutes since its last pull have
    * passed and the stage is under its backpressure limit. Otherwise the spec waits where it is,
    * with `done` and why it waits as its note, and is held for that stage.
@@ -2210,7 +2210,7 @@ export class HostFactory {
   }
 
   /**
-   * A person lets a spec that a gate holds go on with play (SEC-2.3.10): the Factory takes the
+   * A person lets a spec that a gate holds go on with play: the Factory takes the
    * held step at its next check, which this asks for at once, with every check it makes on its own, past the gate's minutes
    * and backpressure limit.
    */

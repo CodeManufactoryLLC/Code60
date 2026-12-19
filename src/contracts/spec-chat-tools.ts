@@ -5,7 +5,7 @@ z.config({ jitless: true });
 
 /**
  * One chat per spec follows it from writing to merge: its Work Owner. The Factory hands every
- * decision of the spec's build to its Work Owner (SEC-2.3.3), and the built-in Relay manages the
+ * decision of the spec's build to its Work Owner, and the built-in Relay manages the
  * line through the Work Owners (SEC-2.3.9). `code60_decide_workflow` is the Work Owner's answer to
  * one decision; only a chat with a decision waiting can use it. The other two are Relay's.
  */

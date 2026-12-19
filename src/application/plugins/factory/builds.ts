@@ -11,7 +11,7 @@ import type {
 /**
  * Where a Factory build stands. `waiting` means the workflow is stopped at a question, which the
  * person answers on the spec's Building stage or Relay answers; the Factory keeps the build and
- * gives no answer itself (SEC-2.3.3, SEC-2.3.9). `missing` means no record of the workflow was
+ * gives no answer itself (SEC-2.3.9). `missing` means no record of the workflow was
  * found.
  */
 export type FactoryBuildState =
@@ -193,7 +193,7 @@ export interface FactoryBuilds {
   /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
   pull(repository: string, number: number): Promise<FactoryPullRead>;
   /**
-   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (SEC-4.5.12).
+   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it.
    * `refused`: it was not ready, so nothing was sent. Never throws.
    */
   merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
@@ -210,7 +210,7 @@ export interface FactoryBuilds {
   checks(repository: string, commit: string): Promise<FactoryCommitChecks>;
   /**
    * Removes the worktrees and local branches the task's builds left on this computer, once its
-   * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
+   * work is merged. Nothing on GitHub changes (SEC-4.5.11). Never throws.
    */
   tidy(taskId: string): Promise<void>;
 }

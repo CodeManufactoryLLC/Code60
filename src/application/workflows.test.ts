@@ -1021,7 +1021,7 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 
-it("hands each question a chat's Workflow waits on to that chat once, never to the person (SEC-2.3.3)", async () => {
+it("hands each question a chat's Workflow waits on to that chat once, never to the person", async () => {
   const f = await fixture();
   const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
   f.service.attachQuestionOwner(owner);
@@ -1054,7 +1054,7 @@ it("hands each question a chat's Workflow waits on to that chat once, never to t
   expect(owner).toHaveBeenCalledTimes(1);
 });
 
-it("hands a stop question with choices to the chat that owns the workflow (SEC-2.3.3)", async () => {
+it("hands a stop question with choices to the chat that owns the workflow", async () => {
   const f = await fixture();
   const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
   f.service.attachQuestionOwner(owner);
@@ -1079,7 +1079,7 @@ it("hands a stop question with choices to the chat that owns the workflow (SEC-2
   });
 });
 
-it("hands a question its chat could not take yet over again at the next sweep (SEC-2.3.3)", async () => {
+it("hands a question its chat could not take yet over again at the next sweep", async () => {
   const f = await fixture();
   // The chat's project is not open at first, so the question cannot reach it.
   let open = false;

@@ -249,7 +249,7 @@ export class HostSpecs {
    * Approves the whole spec: every step at once, once all four are written. The revision guards
    * against a chat edit in between. `by` is who approved, set by the caller's own code path and
    * never read from the request: the person on the Specs page, the built-in Relay's tool
-   * (SEC-2.3.9) or the line's system gate (SEC-2.3.10).
+   * (SEC-2.3.9) or the line's system gate.
    */
   approve(request: ApproveSpec, by: Actor = PERSON): Promise<Spec> {
     return this.ports.write(request.databaseEpoch, async () => {

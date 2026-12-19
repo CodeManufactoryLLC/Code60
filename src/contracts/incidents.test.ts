@@ -28,7 +28,7 @@ describe("incident tools", () => {
     expect(names("assistant")).toEqual(
       names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
     );
-    // Only a project chat answers a decision of its spec's build (SEC-2.3.3).
+    // Only a project chat answers a decision of its spec's build.
     expect(names("project")).toContain("code60_decide_workflow");
     expect(names("relay")).not.toContain("code60_decide_workflow");
     expect(names("project")).not.toContain("code60_message_spec_chat");
