@@ -1221,63 +1221,9 @@
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     .sidebar-history button:disabled {opacity:.4;}
-    .product-header-center {
-      display:flex;
-      align-items:center;
-      gap:space.$spacing-03;
-      margin-inline:auto;
-      @media (min-width: 52rem) {
-        position:absolute;
-        inset-inline-start:50%;
-        transform:translateX(-50%);
-        margin-inline:0;
-      }
-    }
-    // Fixed signal colors: the header stays dark in both themes, so these hold their contrast.
-    .backend-status, .service-status {
-      display:inline-flex;
-      align-items:center;
-      justify-content:center;
-      inline-size:2rem;
-      block-size:2rem;
-      color:var(--cds-support-success);
-      &[data-connected='false'] { color:var(--cds-support-error); }
-    }
-    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
-    .backend-status-dot, .service-status-dot {
-      inline-size:.5rem;
-      block-size:.5rem;
-      border-radius:50%;
-      background:currentColor;
-      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
-      forced-color-adjust:none;
-    }
-    // Service dots sit closer together than the backend dot's 2rem box, so four fit a narrow header.
-    .service-status {
-      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
-      inline-size:1.5rem;
-      margin-inline-start:-.5rem;
-      &[data-state='degraded'] { color:var(--cds-support-warning); }
-      &[data-state='down'] { color:var(--cds-support-error); }
-      &[data-state='idle'], &[data-state='unknown'] { color:var(--cds-border-strong-01); }
-      // Off by choice reads as a hollow ring, apart from a reading that has not arrived yet.
-      &[data-state='idle'] .service-status-dot {
-        border:1px solid currentColor;
-        background:transparent;
-      }
-    }
-    // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
-    .backend-status + .service-status { margin-inline-start:-.75rem; }
-    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
-    button.backend-status, button.service-status {
-      padding:0;
-      border:0;
-      background:none;
-      cursor:pointer;
-      &:focus-visible { outline:2px solid var(--cds-focus); outline-offset:-2px; }
-    }
-    .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
-    .product-utilities .commands-icon {display:none;}
+    // The bell is the last control; the margin keeps it off the window's edge.
+    .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}
+    .product-utilities .commands-icon {display:block;inline-size:1rem;block-size:1rem;}
     .product-utilities .commands-kbd {
       margin-inline-start:space.$spacing-03;
       padding:0 space.$spacing-02;
@@ -1407,6 +1353,8 @@
     min-inline-size: 0;
     display: flex;
     align-items: flex-start;
+    // Buttons center their content app-wide; a short alert must start at the same edge as a long one.
+    justify-content: flex-start;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-02 space.$spacing-03 space.$spacing-04;
     border: 0;
@@ -1497,12 +1445,75 @@
     padding: space.$spacing-02 space.$spacing-03;
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
+  // A close button shows no hover tooltip: its mark says what it does, and its name still reaches
+  // screen readers through the hidden tooltip text.
+  .carbon-app .cds--modal-close-button .cds--popover,
+  .carbon-app .cds--popover-container:has(> .cds--tooltip-trigger__wrapper > .close-button) > .cds--popover {
+    display: none;
+  }
+  // Carbon's own vertical scroll areas reserve their scrollbar's space too, so content keeps its
+  // width when it grows tall enough to scroll (test/scroll-gutter.test.ts checks the app's own rules).
+  .carbon-app :is(.cds--modal-content, .cds--dialog-content, .cds--data-table--sticky-header, .cds--header-panel--expanded, .cds--tile-content__below-the-fold) {
+    scrollbar-gutter: stable;
+  }
   .carbon-app .product-navigation {
     background:var(--cds-layer-01);
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;
     --nav-action-glyph:1rem; --nav-inset:0px; --nav-item-padding:1rem; --nav-borderless-offset:0px; --nav-indent:0px;
     display:flex; flex-direction:column; overflow:hidden; border-inline-end:1px solid var(--cds-border-subtle-01);
     #navigation-sidebar-content {flex:1 1 auto; min-block-size:0; overflow-y:auto; scrollbar-width:none; padding-inline-end:0; padding-block-end:2rem;}
+    // The backend and service marks sit centered at the foot of the navigation, above the version.
+    .product-navigation-status {
+      flex: 0 0 auto;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:space.$spacing-03;
+      padding-block-start: space.$spacing-03;
+    }
+    // Support colors hold their contrast on the navigation's layer in both themes.
+    .backend-status, .service-status {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      inline-size:2rem;
+      block-size:2rem;
+      color:var(--cds-support-success);
+      &[data-connected='false'] { color:var(--cds-support-error); }
+    }
+    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
+    .backend-status-dot, .service-status-dot {
+      inline-size:.5rem;
+      block-size:.5rem;
+      border-radius:50%;
+      background:currentColor;
+      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
+      forced-color-adjust:none;
+    }
+    // Service dots sit closer together than the backend dot's 2rem box, so the row stays compact.
+    .service-status {
+      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
+      inline-size:1.5rem;
+      margin-inline-start:-.5rem;
+      &[data-state='degraded'] { color:var(--cds-support-warning); }
+      &[data-state='down'] { color:var(--cds-support-error); }
+      &[data-state='idle'], &[data-state='unknown'] { color:var(--cds-border-strong-01); }
+      // Off by choice reads as a hollow ring, apart from a reading that has not arrived yet.
+      &[data-state='idle'] .service-status-dot {
+        border:1px solid currentColor;
+        background:transparent;
+      }
+    }
+    // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
+    .backend-status + .service-status { margin-inline-start:-.75rem; }
+    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
+    button.backend-status, button.service-status {
+      padding:0;
+      border:0;
+      background:none;
+      cursor:pointer;
+      &:focus-visible { outline:2px solid var(--cds-focus); outline-offset:-2px; }
+    }
     .product-navigation-version {
       flex: 0 0 auto;
       padding: space.$spacing-03 space.$spacing-04;
@@ -1528,23 +1539,24 @@
     .page-tab button[aria-selected=true],button[aria-current=true] {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 var(--cds-border-interactive);}
     button:not(:disabled):hover {background:var(--cds-layer-hover-01);}
 
+    // The rows are words alone: regular weight, set in capitals, with no icon.
     .product-nav-primary .page-tab .cds--btn {
-      @include type.type-style('heading-compact-02');
+      @include type.type-style('body-compact-01');
       font-family: inherit;
       color: var(--cds-text-primary);
       padding-inline: 1rem;
     }
     .product-nav-primary .page-tab-label {
-      @include type.type-style('heading-compact-02');
+      @include type.type-style('body-compact-01');
       font-family: inherit;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}
     .page-tab .cds--btn {max-inline-size:none;min-inline-size:0; border:0; min-height:2rem;height:auto;padding-block:.375rem;color:var(--cds-text-secondary);justify-content:flex-start; padding-inline:1rem;width:100%;text-align:start;}
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
-    .navigation-icon {display:none;}
-    .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.375rem;}
     :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 0 var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
   .product-workspace-actions {display:grid;gap:1.5rem;}
@@ -1629,19 +1641,13 @@
       opacity: 1;
     }
   }
-  @media(max-width:32rem) {
-    .carbon-app .product-header {
-      .product-header-center {margin-inline:0;}
-    }
-  }
   @media(max-width:26rem) {
     .carbon-app .product-header {
       .cds--header__action--menu {inline-size:2.25rem;}
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
+      .product-utilities {margin-inline-end:space.$spacing-03;}
       .product-utilities button {padding-inline:.25rem;}
-      .product-utilities .commands-label {display:none;}
-      .product-utilities .commands-icon {display:block;width:1rem;height:1rem;}
     }
   }
   @media(max-width:42rem) {

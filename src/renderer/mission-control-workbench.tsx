@@ -328,7 +328,6 @@ function GroupHeader({
                 type="button"
                 className="mission-control-tab-close"
                 aria-label={`Close ${title}`}
-                title={`Close ${title}`}
                 tabIndex={-1}
                 onClick={() => apply(closePanel(layout, panelId))}
               >

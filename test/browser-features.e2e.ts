@@ -2354,14 +2354,15 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // The header centers the backend status glyph (auto-approve lives in Settings now), and the
-    // provider logo sits to the left of Model inside the chat box.
-    await expect(page.locator(".product-header-center .backend-status")).toBeVisible();
+    // The navigation centers the backend status glyph above the version (auto-approve lives in
+    // Settings now), and the provider logo sits to the left of Model inside the chat box.
+    await openNavigation(page);
+    await expect(page.locator(".product-navigation-status .backend-status")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "auto-approve", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Code60 auto-approval" })).toHaveCount(0);
     const composerLayout = await page.evaluate(() => {
-      const header = document.querySelector(".product-header")?.getBoundingClientRect();
-      const center = document.querySelector(".product-header-center")?.getBoundingClientRect();
+      const header = document.querySelector("#navigation-sidebar")?.getBoundingClientRect();
+      const center = document.querySelector(".product-navigation-status")?.getBoundingClientRect();
       const controls = document.querySelector(
         ".orchestration-chat-page:not([hidden]) .chat-prompt-controls",
       );

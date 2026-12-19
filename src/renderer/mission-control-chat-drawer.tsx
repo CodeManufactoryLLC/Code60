@@ -101,6 +101,7 @@ export function MissionControlChatDrawer({
           kind="ghost"
           size="sm"
           hasIconOnly
+          className="close-button"
           iconDescription="Close chat"
           tooltipPosition="bottom"
           renderIcon={Close}

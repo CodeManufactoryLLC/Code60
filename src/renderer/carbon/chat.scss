@@ -453,6 +453,7 @@
     max-block-size: min(24rem, 60dvh);
     padding: space.$spacing-03 space.$spacing-05;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .chat-mailbox-list {
@@ -535,6 +536,7 @@
     max-block-size: min(40dvh, 20rem);
     padding: space.$spacing-04 space.$spacing-04 space.$spacing-02;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     border: 0;
     outline: none;
     background: transparent;

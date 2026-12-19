@@ -109,6 +109,7 @@ $liquid-glass-shadow:
   // its one scroll.
   .specs-page--scroll {
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   // The Factory page sits on faint grid paper, which scrolls with it.
@@ -771,6 +772,27 @@ $liquid-glass-shadow:
       grid-column: 1;
       grid-row: auto;
     }
+
+    // Stacked, a thick arrow in the theme's color points from each stage down to the next one,
+    // so the stages read as separate steps. It is decoration: the stage numbers give the order.
+    .factory-line-place + .factory-line-place::before {
+      display: block;
+      inline-size: 2.5rem;
+      block-size: 2.5rem;
+      margin: space.$spacing-05 auto;
+      background: var(--cds-interactive);
+      // A stem a third of the width over a full-width head.
+      clip-path: polygon(33% 0, 67% 0, 67% 50%, 100% 50%, 50% 100%, 0 50%, 33% 50%);
+      content: '';
+      // High-contrast themes drop backgrounds; keep the arrow painted in the forced text color.
+      forced-color-adjust: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .factory-line-place + .factory-line-place::before {
+      background: CanvasText;
+    }
   }
 
   .factory-line-open,
@@ -891,6 +913,7 @@ $liquid-glass-shadow:
       margin: 0;
       padding: 0;
       overflow-y: auto;
+      scrollbar-gutter: stable;
       list-style: none;
 
       li {

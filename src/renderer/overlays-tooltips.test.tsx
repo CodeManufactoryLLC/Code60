@@ -139,6 +139,22 @@ describe("Tooltips timing and data-tooltip precedence (UX-4.2.3, UX-4.2.5)", () 
 
     for (const cleanup of cleanups.reverse()) if (typeof cleanup === "function") cleanup();
   });
+
+  it("shows no tooltip for a close button named only by its aria-label", () => {
+    Tooltips();
+    const cleanups = hooks.effects.map((effect) => effect());
+    const doc = document as unknown as EventTarget & { scrollingElement: null };
+
+    const close = new FakeElement({ "aria-label": "Close current tab" }, {}, doc);
+    const over = Object.assign(new Event("pointerover"), { buttons: 0 });
+    Object.defineProperty(over, "target", { value: close });
+    doc.dispatchEvent(over);
+
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS);
+    expect(hooks.states[0]).toBeUndefined();
+
+    for (const cleanup of cleanups.reverse()) if (typeof cleanup === "function") cleanup();
+  });
 });
 
 describe("CommandPalette tooltip deduplication (UX-4.2.4)", () => {

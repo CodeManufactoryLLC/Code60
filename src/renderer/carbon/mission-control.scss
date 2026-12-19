@@ -208,6 +208,7 @@
       flex: 1 1 auto;
       min-block-size: 0;
       overflow-y: auto;
+      scrollbar-gutter: stable;
     }
 
     .mission-control-workflows-empty {
@@ -398,6 +399,7 @@
       flex: 1 1 auto;
       min-block-size: 0;
       overflow: auto;
+      scrollbar-gutter: stable;
     }
 
     .mission-control-events-empty {
@@ -486,6 +488,7 @@
       min-inline-size: 0;
       overflow-x: hidden;
       overflow-y: auto;
+      scrollbar-gutter: stable;
     }
 
     .mission-control-workbench {
@@ -840,6 +843,7 @@
       grid-template-columns: minmax(12.5rem, 13.5rem) minmax(0, 1fr);
       min-block-size: 0;
       overflow-y: auto;
+      scrollbar-gutter: stable;
     }
 
     .mission-control-settings-options {
@@ -1025,6 +1029,7 @@
       flex: 1 1 auto;
       min-block-size: 0;
       overflow-y: auto;
+      scrollbar-gutter: stable;
     }
 
     .mission-control-heartbeat-empty {
