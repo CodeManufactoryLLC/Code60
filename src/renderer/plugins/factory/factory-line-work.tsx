@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import type {
   AllProjectTasks,
+  Factory,
   FactoryLineGate,
   FactoryLineStage,
   PluginProjectRequest,
 } from "../../../bridge/index.js";
 import { AnchoredMenu, ErrorNotice, type OpenWebLink, type Rectangle } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
+import type { SpecsApi } from "../specs/specs-api.js";
+import type { SpecWorkflowView } from "../specs/specs-page.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
 import { type TaskSpecs, useSpecActions } from "../tasks/spec-actions.js";
@@ -27,6 +30,7 @@ import {
   type LineTokens,
   type LineWatch,
 } from "./factory-line-view.js";
+import { useFactorySpecDialog } from "./factory-spec-dialog.js";
 
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
@@ -39,6 +43,10 @@ export function FactoryLineWork({
   api,
   openLink,
   specs,
+  specApi,
+  specsRevision,
+  factories,
+  workflow,
   projects,
   databaseEpoch,
   all,
@@ -67,6 +75,10 @@ export function FactoryLineWork({
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
   specs: TaskSpecs;
+  specApi?: SpecsApi | undefined;
+  specsRevision?: number | undefined;
+  factories?: ReadonlyMap<string, Factory> | undefined;
+  workflow?: SpecWorkflowView | undefined;
   projects: readonly PluginProject[];
   databaseEpoch: number | undefined;
   /** Every project's specs as last read; an action starts from its project's board. */
@@ -90,7 +102,17 @@ export function FactoryLineWork({
     if (board) session.adopt(identity, board);
     else if (!session.shows(identity)) void session.load(identity);
   };
-  const work = useSpecActions({ session, specs, show, projects });
+  const details = useFactorySpecDialog({
+    api: specApi,
+    projects,
+    databaseEpoch,
+    revision: specsRevision,
+    all,
+    factories,
+    workflow,
+    gates,
+  });
+  const work = useSpecActions({ session, specs, show, projects, onOpenExisting: details.open });
   const identityOf = (projectId: string | undefined): PluginProjectRequest | undefined =>
     projectId === undefined || databaseEpoch === undefined
       ? undefined
@@ -152,7 +174,7 @@ export function FactoryLineWork({
       <FactoryLine
         read={read}
         openLink={openLink}
-        onOpenSpec={(project, specId) => specs.open?.({ project, specId })}
+        onOpenSpec={details.open}
         onActions={(row, bounds) => setMenu({ row, bounds })}
         onWatch={onWatch}
         onPlay={play}
@@ -180,6 +202,7 @@ export function FactoryLineWork({
           onClose={() => setMenu(undefined)}
         />
       )}
+      {details.dialog}
       {work.dialog}
       {work.queueDialog}
       {warning && (

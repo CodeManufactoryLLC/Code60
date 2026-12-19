@@ -5,7 +5,7 @@ import { type LineGroup, lineSpecsMatching } from "./factory-line.js";
 
 /**
  * Every spec of one stage in a dialog of a fixed height: a search by title above a list that
- * scrolls. A spec's title opens it on the Specs page and closes the dialog.
+ * scrolls. A title opens the spec above this filtered list.
  */
 export function FactoryStageSpecs({
   group,
@@ -13,7 +13,7 @@ export function FactoryStageSpecs({
   onClose,
 }: {
   group: LineGroup;
-  onOpenSpec(projectId: string, specId: string): void;
+  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
   onClose(): void;
 }) {
   const id = useId();
@@ -58,10 +58,7 @@ export function FactoryStageSpecs({
               <button
                 type="button"
                 className="factory-line-open"
-                onClick={() => {
-                  onClose();
-                  onOpenSpec(row.projectId, row.specId);
-                }}
+                onClick={(event) => onOpenSpec(row.projectId, row.specId, event.currentTarget)}
               >
                 {row.title}
               </button>

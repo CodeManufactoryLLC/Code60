@@ -9,6 +9,7 @@ import type {
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, errorMessage, type OpenWebLink } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
+import type { SpecsApi } from "../specs/specs-api.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
@@ -72,6 +73,7 @@ export function FactoryPage({
   openLink,
   tasks,
   specs = {},
+  specApi,
   snapshot,
   onOpenProject,
   connect,
@@ -86,6 +88,7 @@ export function FactoryPage({
   tasks: ProjectTasksApi;
   /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
   specs?: TaskSpecs;
+  specApi?: SpecsApi;
   /** The app snapshot. */
   snapshot: Snapshot;
   onOpenProject(): void;
@@ -263,6 +266,10 @@ export function FactoryPage({
             api={tasks}
             openLink={openLink}
             specs={specs}
+            specApi={specApi}
+            specsRevision={specsRevision}
+            factories={factories}
+            workflow={workflow}
             projects={projects}
             databaseEpoch={epoch}
             all={allTasks.state === "ready" ? allTasks.value : undefined}
