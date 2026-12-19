@@ -66,10 +66,11 @@ export const TASKS_MIGRATIONS: PluginMigrations = {
       "UPDATE code60_project_tasks SET name = rtrim(substr(name, 1, 120)), revision = revision + 1 " +
       "WHERE length(name) > 120",
   ],
-  // The issue a task was made from with Make spec, and when the task entered each stage. Older
+  // The source issue, optional creation retry key and stage history. Older
   // readers ignore them, so they do not raise the format (VER-4.1.3).
   columns: [
     { table: "code60_project_tasks", name: "issue_number", type: "INTEGER" },
+    { table: "code60_project_tasks", name: "creation_id", type: "TEXT" },
     { table: "code60_project_tasks", name: "stages", type: "TEXT" },
   ],
 };
@@ -126,6 +127,7 @@ interface ProjectTaskPlacement {
 export interface ProjectTaskStore {
   /** Tasks of one project path, in status order. */
   projectTasks(project: string): ProjectTask[];
+  taskOfCreation(project: string, creationId: string): ProjectTask | undefined;
   /** The task of a spec. */
   projectTaskOfSpec(project: string, specId: string): ProjectTask | undefined;
   /** Every task in `status`, in every project. */
@@ -133,7 +135,12 @@ export interface ProjectTaskStore {
   /** Paths of projects with tasks, the one with the most recently changed task first. */
   projectsWithTasks(): string[];
   /** Puts a new task at the top of Spec, where every new task starts. */
-  createProjectTask(project: string, task: NewProjectTask, at: string): void;
+  createProjectTask(
+    project: string,
+    task: NewProjectTask,
+    at: string,
+    pair?: { creationId: string | undefined; insertSpec(): void },
+  ): ProjectTask;
   /** Throws when the task is missing or its revision is stale. */
   updateProjectTask(project: string, task: ProjectTaskEdit, at: string): void;
   /**
@@ -231,7 +238,16 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
     if (saved.revision !== revision) throw new Error("This spec changed. Reload and try again.");
     return saved;
   };
+  const taskOfCreation = (project: string, creationId: string) => {
+    const row = store.get(
+      `SELECT ${taskColumns} FROM code60_project_tasks WHERE project_path = ? AND creation_id = ?`,
+      project,
+      creationId,
+    );
+    return row && readTask(row);
+  };
   return {
+    taskOfCreation,
     projectsWithTasks,
     projectTasks: (project) =>
       store
@@ -255,7 +271,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           status,
         )
         .map(({ project, ...row }) => ({ project: String(project), task: readTask(row) })),
-    createProjectTask: (project, task, at) => {
+    createProjectTask: (project, task, at, pair) => {
       const entry = parseValue(projectTaskSchema, {
         ...task,
         status: NEW_PROJECT_TASK_STATUS,
@@ -266,7 +282,12 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         createdAt: at,
         updatedAt: at,
       });
-      store.transaction(() => {
+      return store.transaction(() => {
+        // Another submission may have committed while the caller was reading files.
+        if (pair?.creationId) {
+          const saved = taskOfCreation(project, pair.creationId);
+          if (saved) return saved;
+        }
         const count = Number(
           store.get(
             "SELECT COUNT(*) AS count FROM code60_project_tasks WHERE project_path = ?",
@@ -291,7 +312,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           entry.status,
         );
         store.run(
-          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, issue_number, stages, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, issue_number, creation_id, stages, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 1, ?, ?)",
           entry.id,
           project,
           entry.specId,
@@ -299,11 +320,14 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           entry.status,
           JSON.stringify(entry.tags),
           entry.issue?.number ?? null,
+          pair?.creationId ?? null,
           writeStages([{ status: entry.status, at }]),
           0,
           at,
           at,
         );
+        pair?.insertSpec();
+        return entry;
       });
     },
     updateProjectTask: (project, edit, at) => {

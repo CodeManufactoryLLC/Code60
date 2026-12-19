@@ -55,13 +55,18 @@ describe("project task session", () => {
     await session.load(identity);
     expect(session.loaded).toBe(true);
     expect(session.tasks).toHaveLength(1);
-    expect(
-      await session.save(identity, { ...emptyTaskDraft(), name: "New", description: "Why" }),
-    ).toBe(true);
+    const draft = { ...emptyTaskDraft(), name: "New", description: "Why" };
+    const reply = {
+      tasks: [projectTask({ name: "Saved" })],
+      creation: { id: draft.creationId, taskId: uuid(1) },
+    };
+    client.saveProjectTask.mockResolvedValueOnce(reply);
+    expect(await session.save(identity, draft)).toEqual(reply);
     // A save names no status: the backend puts a new task in Spec with a new spec.
     expect(client.saveProjectTask).toHaveBeenCalledWith({
       ...identity,
       name: "New",
+      creationId: draft.creationId,
       description: "Why",
       tags: [],
     });
@@ -93,6 +98,29 @@ describe("project task session", () => {
     expect(session.tasks).toEqual([]);
     expect(session.busy).toBe(false);
     expect(publish).toHaveBeenCalled();
+  });
+
+  it("keeps a lost save reply actionable across a board refresh until retry", async () => {
+    const client = api();
+    const session = new ProjectTasksSession(client, () => {});
+    await session.load(identity);
+    const draft = {
+      ...emptyTaskDraft(),
+      name: "Docs",
+      context: [{ kind: "file" as const, path: "guide.md" }],
+    };
+    client.saveProjectTask.mockRejectedValueOnce(new Error("Connection lost"));
+    expect(await session.save(identity, draft)).toBe(false);
+    await session.load(identity);
+    expect(session.error).toBe("Could not save the spec. Connection lost.");
+    const reply = {
+      tasks: [projectTask()],
+      creation: { id: draft.creationId, taskId: uuid(1) },
+    };
+    client.saveProjectTask.mockResolvedValueOnce(reply);
+    expect(await session.save(identity, draft)).toEqual(reply);
+    expect(session.error).toBe("");
+    expect(session.tasks).toHaveLength(1);
   });
 
   it("reports a failed move and keeps the list", async () => {
@@ -337,11 +365,16 @@ describe("adopting a list read with every project's tasks", () => {
         finish = resolve;
       }),
     );
-    const saving = session.save(identity, emptyTaskDraft());
+    const draft = { ...emptyTaskDraft(), name: "Saved" };
+    const saving = session.save(identity, draft);
     session.adopt(identity, boardOf([]));
     expect(session.tasks).toHaveLength(4);
-    finish(boardOf([projectTask({ name: "Saved" })]));
-    expect(await saving).toBe(true);
+    const reply = {
+      tasks: [projectTask({ name: "Saved" })],
+      creation: { id: draft.creationId, taskId: uuid(1) },
+    };
+    finish(reply);
+    expect(await saving).toEqual(reply);
     session.adopt(identity, boardOf([projectTask({ name: "Read again" })]));
     expect(session.tasks.map((task) => task.name)).toEqual(["Read again"]);
   });

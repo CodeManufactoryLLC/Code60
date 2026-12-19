@@ -251,6 +251,31 @@
     margin-block-start: space.$spacing-05;
   }
 
+  .pending-context {
+    margin-block-start: space.$spacing-05;
+
+    > p, > ol, > .cds--form-item {
+      margin-block-end: space.$spacing-03;
+    }
+
+    ol {
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      border-block-end: 1px solid var(--cds-border-subtle);
+    }
+
+    li > span {
+      flex: 1 1 12rem;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .project-task-name {
     max-inline-size: 32rem;
   }

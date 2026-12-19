@@ -242,6 +242,22 @@ export function ContextDialog({
       }
     >
       {error && <ErrorNotice message={error} />}
+      <ContextFields draft={draft} onChange={onChange} />
+    </Modal>
+  );
+}
+
+/** Shared by the saved spec and the pending items in New spec. */
+export function ContextFields({
+  draft,
+  onChange,
+}: {
+  draft: ContextDraft;
+  onChange(draft: ContextDraft): void;
+}) {
+  const tooLong = draft.kind === "note" ? specContextProblems([draft]) : undefined;
+  return (
+    <>
       {draft.kind === "note" && (
         <>
           <TextInput
@@ -288,6 +304,6 @@ export function ContextDialog({
           />
         </>
       )}
-    </Modal>
+    </>
   );
 }

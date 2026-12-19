@@ -29,6 +29,8 @@ import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import { ProjectPicker } from "../src/renderer/plugins/projects.js";
+import { ContextFields } from "../src/renderer/plugins/specs/specs-context.js";
+import { PendingContext } from "../src/renderer/plugins/tasks/pending-context.js";
 import { ProjectChats } from "../src/renderer/plugins/tasks/project-chats.js";
 import {
   type IssueSpecs,
@@ -208,6 +210,74 @@ describe("details panel interaction", () => {
   });
 });
 
+it("submits mixed pending items in order only after the new project is confirmed", () => {
+  const initial = { ...emptyTaskDraft(), name: "Docs", description: "Explain setup" };
+  const onSave = vi.fn();
+  const project = {
+    projects: ["one", "two"].map((id) => ({ id, path: id, active: true, loaded: true })),
+    value: "one",
+    onChoose(id: string) {
+      project.value = id;
+    },
+  };
+  const render = () =>
+    harness().render(() => {
+      const modal = ProjectTaskDialog({
+        editing: false,
+        initial,
+        knownTags: [],
+        busy: false,
+        error: "",
+        project,
+        onSave,
+        onClose() {},
+      });
+      const children = elements(modal);
+      const pending = children.find((node) => node.type === PendingContext);
+      const controls = elements(
+        PendingContext(pending?.props as Parameters<typeof PendingContext>[0]),
+      );
+      return [...children, ...controls];
+    });
+  const choose = (name: string) => {
+    const button = render().find(
+      (node) => node.props["aria-label"] === name || (node.props.onClick && text(node) === name),
+    );
+    if (!button) throw new Error(`Missing ${name}`);
+    expect(button.props.disabled).toBeFalsy();
+    call(button.props, "onClick");
+  };
+  const change = (draft: unknown) =>
+    call(render().find((node) => node.type === ContextFields)?.props as Props, "onChange", draft);
+  const submit = () =>
+    call(render()[0]?.props as Props, "onKeyDown", event({ key: "Enter", ctrlKey: true }));
+  const note = { kind: "note", title: "Brief", text: "Scope" };
+  const file = { kind: "file", path: "guide.md" };
+  const link = { kind: "link", url: "https://example.org", label: "Guide" };
+  choose("Add note");
+  change(note);
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  choose("Add");
+  choose("Add file");
+  change(file);
+  choose("Add in one");
+  choose("Add link");
+  change({ ...link, label: "" });
+  choose("Add");
+  choose("Edit https://example.org");
+  change(link);
+  choose("Apply changes");
+  call(render().find((node) => node.props.labelText === "Project")?.props as Props, "onChange", {
+    target: { value: "two" },
+  });
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  choose("Confirm guide.md in two");
+  submit();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...initial, context: [note, file, link] });
+});
+
 describe("task dialog tags", () => {
   function setup(initial: TaskDraft = { ...emptyTaskDraft(), name: "Docs" }) {
     const onSave = vi.fn();
@@ -385,7 +455,7 @@ describe("table row activation", () => {
 
 /** The page for one loaded project, `/code/app`, with a fake tasks API. */
 function onePage(tasks: ProjectTask[], specs?: TaskSpecs) {
-  const board = { tasks };
+  const board: import("../src/bridge/index.js").ProjectTaskBoard = { tasks };
   const api = {
     projectTasks: vi.fn(async () => board),
     moveProjectTask: vi.fn(async () => board),
@@ -739,11 +809,15 @@ describe("one project at a time", () => {
     call(page.list(), "onAdd");
     page.render();
     expect(page.find(ProjectTaskDialog).project).toBeUndefined();
-    call(page.find(ProjectTaskDialog), "onSave", { ...emptyTaskDraft(), name: "Docs" });
+    const draft = { ...emptyTaskDraft(), name: "Docs" };
+    const reply = { tasks: [theirs], creation: { id: draft.creationId, taskId: theirs.id } };
+    page.client.saveProjectTask.mockResolvedValueOnce(reply);
+    call(page.find(ProjectTaskDialog), "onSave", draft);
     await settle();
     expect(page.client.saveProjectTask).toHaveBeenCalledWith({
       projectId: app,
       databaseEpoch: 1,
+      creationId: draft.creationId,
       name: "Docs",
       description: "",
       tags: [],
@@ -1063,6 +1137,81 @@ describe("specs and the Factory from the list", () => {
       // The dialog shows the reason, so the page does not show it twice.
       expect(page.find(ErrorNotice)).toBeUndefined();
     });
+  });
+
+  it("keeps failed context saves editable and opens the committed retry only once", async () => {
+    const plugins = specs();
+    const draft = {
+      ...emptyTaskDraft(),
+      name: "New",
+      description: "Why",
+      context: [{ kind: "file" as const, path: "missing.md" }],
+    };
+    const created = task({ id: uuid(7), specId: uuid(107), name: "New" });
+    const page = onePage([created], plugins);
+    await page.load();
+    call(page.list(), "onAdd");
+    page.render();
+    page.api.saveProjectTask.mockRejectedValueOnce(new Error("Context item 1 could not be read."));
+    call(page.find(ProjectTaskDialog), "onSave", draft);
+    call(page.find(ProjectTaskDialog), "onSave", draft);
+    await settle();
+    page.render();
+    expect(page.api.saveProjectTask).toHaveBeenCalledTimes(1);
+    expect(page.find(ProjectTaskDialog).error).toContain("Context item 1");
+    expect(plugins.open).not.toHaveBeenCalled();
+    const corrected = { ...draft, context: [{ kind: "file", path: "README.md" }] };
+    page.api.saveProjectTask.mockResolvedValueOnce({
+      tasks: [ready, created],
+      creation: { id: draft.creationId, taskId: created.id },
+    });
+    call(page.find(ProjectTaskDialog), "onSave", corrected);
+    await settle();
+    page.render();
+    expect(page.api.saveProjectTask).toHaveBeenLastCalledWith({ ...identity, ...corrected });
+    expect(page.find(ProjectTaskDialog)).toBeUndefined();
+    expect(plugins.open).toHaveBeenCalledExactlyOnceWith({
+      project: identity.projectId,
+      specId: created.specId,
+    });
+  });
+
+  it("keeps the draft open if the host returns a name match without confirming context", async () => {
+    const plugins = specs();
+    const page = onePage([], plugins);
+    await page.load();
+    call(page.list(), "onAdd");
+    page.render();
+    page.api.saveProjectTask.mockResolvedValueOnce({ tasks: [ready] });
+    call(page.find(ProjectTaskDialog), "onSave", {
+      ...emptyTaskDraft(),
+      name: ready.name,
+      context: [{ kind: "file", path: "source.md" }],
+    });
+    await settle();
+    page.render();
+    expect(page.find(ProjectTaskDialog).error).toContain("confirm the saved spec");
+    expect(plugins.open).not.toHaveBeenCalled();
+  });
+
+  it("closes a saved draft and reports a failed open without saving again", async () => {
+    const plugins = specs();
+    plugins.open.mockRejectedValueOnce(new Error("Unavailable"));
+    const page = onePage([], plugins);
+    await page.load();
+    call(page.list(), "onAdd");
+    page.render();
+    const draft = { ...emptyTaskDraft(), name: ready.name };
+    page.api.saveProjectTask.mockResolvedValueOnce({
+      tasks: [ready],
+      creation: { id: draft.creationId, taskId: ready.id },
+    });
+    call(page.find(ProjectTaskDialog), "onSave", draft);
+    await settle();
+    page.render();
+    expect(page.find(ProjectTaskDialog)).toBeUndefined();
+    expect(page.find(ErrorNotice).message).toContain("open the saved spec");
+    expect(page.api.saveProjectTask).toHaveBeenCalledTimes(1);
   });
 
   it("opens a new task's spec once it is saved, but not after an edit", async () => {
