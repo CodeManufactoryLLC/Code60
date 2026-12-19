@@ -2795,7 +2795,7 @@ it(
           expect(state.inbox).toHaveLength(0);
           expect(relay.snapshot().run?.status).toBe("idle");
         },
-        { interval: 1 },
+        { interval: 1, timeout: UNIT_CONDITION_WAIT_MS },
       );
       await tool("code60_stop_agent", { scope: (await tool("code60_get_context")).scope, runId });
       await vi.waitFor(() => expect(state.retiring.size).toBe(0), {
