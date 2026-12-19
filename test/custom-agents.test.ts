@@ -7,6 +7,7 @@ import type { CustomAgent } from "../src/bridge/index.js";
 import { renderGlobalRules } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // Each owner persists private Relay-style storage through the native ACL helper on Windows.
 
@@ -36,6 +37,7 @@ function create() {
     undefined,
   );
   hosts.push(result);
+  attachRelayMailbox(result, { XDG_STATE_HOME: root });
   return result;
 }
 beforeEach(async () => {

@@ -19,6 +19,7 @@ import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js
 import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // Each test starts real workers and runs Git captures, applies and undoes in private checkouts.
 // Alone they take up to about 4.5 s on macOS, so Vitest's default 5 s timed out under full-suite
@@ -301,6 +302,7 @@ it.each(["failed", "cancelled"] as const)(
     service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
       confirm,
     });
+    attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
     await service.sync("claude", DEFAULT_CONFIG);
     await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
     await service.action({
@@ -406,6 +408,7 @@ it("captures an exploratory worker without integrating it or holding back a norm
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
   await service.action({ type: "send", id: required(service.snapshot().run?.id), text: "Hunt" });
@@ -509,6 +512,7 @@ it("routes real Relay dispatch, review capture and between-turn feedback to the 
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
   expect(agents.sessions[0]?.prompts).toEqual([]);
@@ -605,6 +609,7 @@ it("saves checkout pins for sequential human requests in two target owners", asy
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
   const tasks = new Set<string>();
@@ -816,6 +821,7 @@ it("preserves review turn ownership when retrying dispatch after a human follow-
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
   await service.action({ type: "send", id: required(service.snapshot().run?.id), text: "Task" });

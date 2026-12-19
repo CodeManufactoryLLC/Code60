@@ -82,9 +82,17 @@ let alerts: AlertInput[];
 let cleared: string[];
 let spent: MailboxPorts["spent"];
 let open: { store: MailboxStore; mailbox: Mailbox }[];
+/** How often the mailbox looked up a receiver. */
+let lookups: number;
+/** The addresses whose receiver chooses its own batches. */
+let picking: Set<MailAddress>;
 
 const ports = (): MailboxPorts => ({
-  receiver: async (address) => receivers.get(address) ?? "gone",
+  receiver: async (address) => {
+    lookups++;
+    return receivers.get(address) ?? "gone";
+  },
+  picks: (address) => picking.has(address),
   spent: (message) => spent(message),
   next: (address) => chain.get(address) ?? null,
   alert: (input) => alerts.push(input),
@@ -158,6 +166,8 @@ beforeEach(async () => {
   cleared = [];
   spent = async () => "default";
   open = [];
+  lookups = 0;
+  picking = new Set();
 });
 
 afterEach(async () => {
@@ -483,6 +493,72 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     expect(mailbox.get(sent.id)).toMatchObject({ state: "waiting", tries: 0, repeat: false });
     expect(alerts).toEqual([]);
     expect(timers).toEqual([]);
+  });
+
+  it("lets a receiver choose its batch, hold it with no try, and take a failed try only for some", async () => {
+    picking.add(RELAY);
+    const relay = new FakeReceiver();
+    relay.busy = true;
+    receivers.set(RELAY, relay);
+    const { mailbox } = start();
+    const first = mailbox.post(post({ to: RELAY, text: "first" }));
+    const second = mailbox.post(post({ to: RELAY, text: "second" }));
+    await flush();
+
+    // It chooses the later message alone, then holds it back before its turn: no try is counted.
+    let held = true;
+    receivers.set(RELAY, {
+      free: () => true,
+      pick: () => [second.id],
+      deliver: async (text) =>
+        held
+          ? { accepted: false, held: true, ended: Promise.resolve<Outcome>({ failed: "held" }) }
+          : relay.deliver(text),
+    });
+    mailbox.kick(RELAY);
+    await mailbox.settled();
+    expect(mailbox.list(RELAY)).toMatchObject([
+      { id: first.id, state: "waiting", tries: 0 },
+      { id: second.id, state: "waiting", tries: 0 },
+    ]);
+    held = false;
+    relay.busy = false;
+    relay.auto = "ended";
+    mailbox.kick(RELAY);
+    await mailbox.settled();
+    expect(relay.turns.map((turn) => turn.text)).toEqual([expect.stringContaining("second")]);
+    expect(relay.turns[0]?.text).not.toContain("first");
+
+    // Unreachable for the first only: it takes the try, and the mailbox wakes for its next one.
+    receivers.set(RELAY, { unreachable: "Stopped", ids: [first.id] });
+    const third = mailbox.post(post({ to: RELAY, text: "third" }));
+    await mailbox.settled();
+    expect(mailbox.list(RELAY, ["waiting"])).toMatchObject([
+      { id: first.id, tries: 1 },
+      { id: third.id, tries: 0 },
+    ]);
+    expect(timers).toHaveLength(1);
+  });
+
+  it("looks up a receiver that does not choose its batches only once the head is due", async () => {
+    const chat = new FakeReceiver();
+    chat.refuse = true;
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    mailbox.post(post({ text: "first" }));
+    await mailbox.settled();
+    expect(mailbox.list(CHAT)).toMatchObject([{ tries: 1 }]);
+    const looked = lookups;
+    // Mail posted behind a head in backoff does not open the receiver again before it is due.
+    mailbox.post(post({ text: "second" }));
+    await mailbox.settled();
+    expect(lookups).toBe(looked);
+    chat.refuse = false;
+    chat.auto = "ended";
+    await advance(5 * SECOND);
+    await mailbox.settled();
+    expect(chat.turns).toHaveLength(1);
+    expect(mailbox.list(CHAT, ["delivered"])).toHaveLength(2);
   });
 
   it("lets a router take spent mail over instead of the default chain", async () => {

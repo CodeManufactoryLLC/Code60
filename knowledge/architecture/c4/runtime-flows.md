@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.
-updated: 2026-12-15
+updated: 2026-12-19
 code_refs:
   - architecture/structurizr/views/dynamic.dsl
   - src/gateway/server.ts
@@ -42,3 +42,8 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 ## 4. `flow-scheduled-job` & `flow-lan-pairing`
 - **Scheduled jobs:** In-process 1s tick scheduler evaluates `automations/state.json`, acquires lane (`1` prompt / `2` workflow) and per-repo locks, branches an isolated worktree, and runs headless deny-by-default ACP turns or native `WorkflowEngine` steps.
 - **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session and a device credential kept in that origin's browser storage; later tabs exchange the credential at `POST /api/device` for their own session without a code, and the gateway keeps only a hash of it in `lan-devices.json` (`SEC-1.4.*`).
+
+## 5. `flow-automatic-mail` — Automatic Messages Through the Mailbox
+1. A route source in `ApplicationHost` renders its text as before and posts it with `postAutomatic` to the receiving conversation's address (`chat:`, `spec:`, `relay`, `assistant:`).
+2. The mailbox reads the route's kind, trust, rank and grouping from `MAIL_ROUTES` and keeps the mail until the conversation is free, after the person's queued messages.
+3. Its deliverer sends the batch as one automatic turn, runs the route's re-check before and its effects after, and retries a failed turn; mail whose tries are spent is passed on along the owner chain, except Relay's own automatic mail, which ends with it (`KB-ARCH-009`). Relay and Custom Assistants choose each turn's mail themselves: a brief first, then their plan and feedback, other conversations' mail, worker results, schedule runs and questions.

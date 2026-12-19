@@ -5,10 +5,11 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Gateway internal components and the 16-module import dependency rules enforced by test/boundaries.test.ts.
-updated: 2026-12-07
+updated: 2026-12-19
 code_refs:
   - architecture/structurizr/model/components-gateway.dsl
   - test/boundaries.test.ts
+  - scripts/check-mail-seam.mjs
 related:
   - KB-ARCH-002
   - KB-ARCH-004
@@ -55,3 +56,4 @@ Structurizr view: `code60-gateway-components` ([components-gateway.dsl](../../..
 - **Plugin isolation:** first-party plugin hosts in `src/application/plugins/` import only `bridge`, `platform`, Node.js built-ins and their own files, and reach the application only through `PluginHostPorts`; the rest of `application` imports them only through `application/plugins/index.js`. Plugin views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `renderer/kit.ts`.
 - **Zero Electron:** Importing `electron` or `electron-updater` anywhere in `src/` fails `test/boundaries.test.ts`.
 - **C4 model parity:** `npm run c4:check` verifies every directory in `src/` maps 1:1 to a `src_module` property in `architecture/structurizr/model/`.
+- **One mailbox for automatic messages:** the `Conversation Mailbox` component (`src/application/mail`, `src/application/mailbox*.ts`, `KB-ARCH-009`) is the only path by which Code60 sends a conversation text it generated itself. Route sources (project chats' coordinator, the Relay service, the Debugger supervisor, plans, reviews, the Factory line and conversation schedules) post with `postAutomatic(route, to, payload)` using a route in `MAIL_ROUTES`; the deliverer alone turns mail into a turn. `npm run check:mail-seam` fails on any other automatic send.
