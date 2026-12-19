@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-15
+updated: 2026-12-19
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-19`
 > Open **Settings → About** to check the local Code60 version.
 
 ## Overview
@@ -41,7 +41,7 @@ Code60 is distributed as a Linux `x64` Docker image, with unsigned desktop previ
 - **macOS:** Requires Apple Silicon (`arm64`).
 - **Linux:** Requires `x64` with `glibc` and `libgomp1`. Alpine (`musl`) is not supported. Linux `arm64` has an unsigned desktop preview only.
 - **Windows:** Windows 10 or 11, as a preview. See [Does Code60 support Windows?](#does-code60-support-windows)
-- **Software prerequisites:** The Docker image needs Docker. Running from source requires Node.js 24 (`>=24.22.0 <25`), `npm`, and Git. Both need at least one **Agent Provider**.
+- **Software prerequisites:** The Docker image needs Docker. Running from source requires Node.js 24 (`>=24.22.0 <25`), `npm`, and Git 2.36 or later. Both need at least one **Agent Provider**.
 - **Browser access:** Runs in a modern browser on the host machine, or from another device on a private network through **Remote Access (Beta)**.
 
 ### Does Code60 support Windows?
@@ -53,13 +53,13 @@ See [Code60 on Windows](../../operations/distribution/windows.md) for installing
 ### What are the system requirements for running Code60?
 
 - **Operating system:** **macOS Apple Silicon** (`arm64`), **Linux `x64`** with `glibc` and `libgomp1`, or **Windows 10 or 11** (preview).
-- **Runtime and tools:** Docker for the image, or Node.js 24 (`>=24.22.0 <25`), `npm`, and Git to run from source. Both need at least one **Agent Provider**.
+- **Runtime and tools:** Docker for the image, or Node.js 24 (`>=24.22.0 <25`), `npm`, and Git 2.36 or later to run from source. Both need at least one **Agent Provider**.
 - **Hardware and power:** Code60 runs local embeddings on the CPU and requires no graphics card. Scheduled jobs run only while Code60 is running, on an awake machine.
 - **Browser and optional tools:** A modern desktop browser for the interface. Browser automation (`code60_browser`) also requires Chrome on the host machine, plus Microsoft's Playwright Chrome extension for existing-browser mode.
 
 ### What software do I need to run Code60?
 
-- **Core software:** Docker and a modern web browser. To run from source instead of Docker, Node.js 24 (`>=24.22.0 <25`), `npm`, and Git.
+- **Core software:** Docker and a modern web browser. To run from source instead of Docker, Node.js 24 (`>=24.22.0 <25`), `npm`, and Git 2.36 or later.
 - **Agent Provider:** At least one Agent Provider. A user can connect an existing command-line interface (CLI) or install a private copy for catalog providers from **Settings → Providers**.
 - **Optional software:** Chrome on the host machine for `code60_browser` web automation (plus Microsoft's Playwright Chrome extension for existing-browser mode). Docker with Compose v2 also serves optional contributor container workflows.
 

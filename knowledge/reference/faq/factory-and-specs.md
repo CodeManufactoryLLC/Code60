@@ -4,7 +4,7 @@ title: "FAQ: Factory, Specs, and Work Owners"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on Factory builds, line gates and backpressure, Relay's part in the Factory, and each spec's Work Owner.
+summary: Frequently asked questions on Factory builds and their review, line gates and backpressure, Relay's part in the Factory, each spec's Work Owner, and agent mail.
 updated: 2026-12-19
 code_refs:
   - src/application/plugins/factory/host.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Factory, Specs, and Work Owners
 
-> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-18`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-19`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Factory Builds
@@ -37,6 +37,16 @@ Each build fetches the tip of the project's base branch from GitHub and starts f
 - **Base updates:** Before a merge, the Factory merges the base branch into the build when GitHub reports a conflict or another spec merged first. A repair task resolves any conflicts, and the reviewer reads the result again. After 3 updates with conflicts, or 10 without, the Factory asks a person.
 - **A build that stops moving:** The Factory stops a build that it loses track of for 5 minutes, and moves its spec to **Needs attention**. It does the same when nothing changes for the Factory's time limit plus 15 minutes.
 - **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
+
+### How does the Factory review a build?
+
+A reviewer agent reads each build's commit and its whole diff. It opens any file of the commit that it needs to judge the change.
+
+- **Private folder:** Each review gets its own folder with a copy of the commit's text files and the diff. Code60 deletes the folder when the review ends.
+- **Read only:** The reviewer can read and search files. Code60 refuses every permission request, so the reviewer cannot edit files, run commands or reach the network.
+- **Any size:** A change of any length gets a review. A diff over 100,000 characters stays in the folder, and the reviewer reads it from there.
+- **Files outside the copy:** The copy has no binaries, files over 1 MiB, symlinks or submodules. The diff still shows their changes.
+- **Providers:** A provider that reads files only through shell commands cannot review, because Code60 refuses every command. Code60's built-in agent and Claude Code read with their own file tools.
 
 ### Who moves a spec from one Factory stage to the next?
 
@@ -86,3 +96,13 @@ One holder at a time gets it: the spec's Work Owner first, then **Relay**, then 
 - **Relay:** The question moves to **Relay** after those 10 minutes. It moves at once when the Work Owner cannot be reached. That is so when its chat is gone, its project is not open, you stopped it, or its message is refused.
 - **You:** **Relay** has 20 minutes. After that, or when **Relay** cannot be reached, the question's alert appears in your **Inbox**.
 - **Never two at once:** The **Debugger** opens no case for **Relay** while the Work Owner holds the question. The spec's card on the Factory line names who holds it now.
+
+### How do Code60's agents send each other messages?
+
+Each conversation has a mailbox at its address. Code60 sends every automatic message through it, and the mail lasts through a restart.
+
+- **Addresses:** **Relay** is `relay`, a **Custom Assistant** is `assistant:<id>`, a project chat is `chat:<run id>`, a Work Owner is `spec:<spec id>`, and a worker is `worker:<run id>`.
+- **Delivery:** Mail goes out at the receiver's next free turn and never interrupts a running turn. Several waiting messages go out together.
+- **Retries:** When a delivery fails, Code60 tries again up to 6 times, from 5 seconds up to 5 minutes apart. After that, the message moves to the owner's owner, and last to your **Inbox**.
+- **Agent tools:** **Relay**, **Custom Assistants** and project chats hold `code60_send` and `code60_reply`. For now only **Relay** may send to a Work Owner. Any conversation may reply to a message it receives.
+- **Trust:** A message from another agent reaches its receiver as data. It grants no permission, and the receiver acts on it only within its own rules.
