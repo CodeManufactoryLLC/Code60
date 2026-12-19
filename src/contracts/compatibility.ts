@@ -18,6 +18,35 @@ export const ACP_PROTOCOL_VERSIONS: readonly number[] = [1];
 /** GitHub REST API version the GitHub integration requests in `X-GitHub-Api-Version`. */
 export const GITHUB_REST_API_VERSION = "2022-11-28";
 
+/**
+ * Oldest Git Code60 runs. Worktree inventory and removal use `git worktree list --porcelain -z`,
+ * which Git added in 2.36; an older Git fails them, so cleanup of a finished worktree fails too.
+ */
+export const MINIMUM_GIT_RELEASE = "2.36.0";
+
+/** The numeric release in `git --version` output (`git version 2.47.0.windows.1`), if any. */
+export function parseGitVersion(output: string): readonly [number, number, number] | null {
+  const match = /(\d+)\.(\d+)(?:\.(\d+))?/.exec(output);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+}
+
+/**
+ * Whether `git --version` output names a release at or above the minimum. Output that carries
+ * no version number returns `null`: that says nothing about the release, so it is not a failure.
+ */
+export function gitVersionSupported(output: string): boolean | null {
+  const found = parseGitVersion(output);
+  const minimum = parseGitVersion(MINIMUM_GIT_RELEASE);
+  if (!found || !minimum) return null;
+  for (let index = 0; index < 3; index++) {
+    const have = found[index] ?? 0;
+    const need = minimum[index] ?? 0;
+    if (have !== need) return have > need;
+  }
+  return true;
+}
+
 /** Exact releases of the bundled MCP servers, run with `npx`. `mcp.default.json` repeats them. */
 export const BUNDLED_MCP_PACKAGES = {
   playwright: "@playwright/mcp@0.0.84",

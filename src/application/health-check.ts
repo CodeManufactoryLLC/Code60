@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
+  gitVersionSupported,
   HEALTH_CHECK_IDS,
   type HealthCheckId,
   type HealthCheckItem,
@@ -21,6 +22,7 @@ import {
   type LogStatus,
   loadedProjects,
   type MemorySnapshot,
+  MINIMUM_GIT_RELEASE,
   rollupHealthStatus,
   type SchedulerStatus,
   type Snapshot,
@@ -234,7 +236,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     id: "git-toolchain",
     group: "providers",
     title: "Git & worktree readiness",
-    question: "Is Git installed and are open projects ready for worktrees?",
+    question: "Is Git installed, new enough, and are open projects ready for worktrees?",
     mode: "passive",
     deepLink: { kind: "page", id: "chat", label: "Chat" },
   },
@@ -1092,6 +1094,14 @@ export class HealthCheckService {
             status: "error",
             summary: "Git was not found on PATH.",
             detail: "Git is required for isolated project worktrees and workflows.",
+          };
+        }
+        if (gitVersionSupported(version) === false) {
+          return {
+            status: "error",
+            summary: `${version} is older than the minimum, Git ${MINIMUM_GIT_RELEASE}.`,
+            detail:
+              "Worktree inventory and cleanup need `git worktree list -z`, added in Git 2.36. Update Git and rerun Health Check.",
           };
         }
         const projects = await (this.ports.projectGitStatuses?.() ?? Promise.resolve([]));
