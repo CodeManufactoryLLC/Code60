@@ -2005,6 +2005,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     await application.restore({ prepareDefaultDatabase: true });
     // Mail that waited across the restart is looked at once the conversations are back.
     application.mailbox.start();
+    // Messages between agents the mailbox refused before it started are posted now.
+    void application.chats.agentMessages.requeue();
     resolveAppReady();
     await workflows
       .reconcileOnStartup()

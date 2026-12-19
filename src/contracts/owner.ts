@@ -14,8 +14,13 @@ z.config({ jitless: true });
  * The person is never an address. A `null` holder means the person, so nothing can be recorded as
  * owned by the person and then sent somewhere else by mistake.
  */
-const ID = "[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
-const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+/** The id after `assistant:` or `chat:`, as pattern source; the mailbox addresses share it. */
+export const OWNER_ID_PATTERN = "[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
+/** The spec id after `spec:`, as pattern source. */
+export const OWNER_UUID_PATTERN =
+  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const ID = OWNER_ID_PATTERN;
+const UUID = OWNER_UUID_PATTERN;
 const OWNER_PATTERN = new RegExp(`^(?:relay|assistant:${ID}|chat:${ID}|spec:${UUID})$`);
 
 export type OwnerAddress = "relay" | `assistant:${string}` | `chat:${string}` | `spec:${string}`;

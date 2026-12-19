@@ -1,3 +1,4 @@
+import type { MailKind, MailTrust } from "./mailbox.js";
 import type { OwnerKind } from "./owner.js";
 import type { InternalPromptId } from "./prompt-catalog.js";
 
@@ -10,18 +11,15 @@ import type { InternalPromptId } from "./prompt-catalog.js";
  * This file is data only: the application builds the `PromptSender` named by `sender`.
  */
 
-/**
- * A message's kind in the mailbox. Replace with Agent Comms Part 3's `MailKind`
- * (`src/contracts/mailbox.ts`) once #911 merges; the values are the same.
- */
-export type MailRouteKind = "request" | "question" | "notice" | "result";
+/** A message's kind in the mailbox (`MailKind`). */
+export type MailRouteKind = MailKind;
 
 /**
- * Whether the receiver may act on the text (`act`) or is shown it as data (`data`). Replace with
- * Part 3's `MailTrust` once #911 merges. Set from the sender's part authority today:
- * `may-instruct` (or a person's own request) is `act`, `data-only` is `data`.
+ * Whether the receiver may act on the text (`act`) or is shown it as data (`data`), as
+ * `MailTrust`. Set from the sender's part authority: `may-instruct` (or a person's own request)
+ * is `act`, `data-only` is `data`.
  */
-export type MailRouteTrust = "act" | "data";
+export type MailRouteTrust = MailTrust;
 
 /** The Work Owner item kinds `specChatSender` knows. */
 export type SpecChatSenderKind = "decision" | "factory-note" | "build-question" | "gate-request";
