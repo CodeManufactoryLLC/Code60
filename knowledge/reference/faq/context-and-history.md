@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, Relay working state and fresh sessions, and automatic context handoff.
-updated: 2026-12-17
+updated: 2026-12-19
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-19`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -46,10 +46,10 @@ Code60 sends the user's request, role instructions, relevant session continuity,
 Code60 sends context only during explicit user actions, active orchestration updates, **Scheduled Jobs**, **Debugger** briefs, or optional background helpers. Startup, page navigation, opening projects, viewing history, and provider checks send no prompts.
 
 - **User actions:** Sending a chat message, accepting or resuming a plan, or running **Search**.
-- **Active orchestration and handoffs:** When a worker finishes or fails, Code60 delivers an automatic worker update to its orchestrator. Between turns at 70% capacity, Code60 runs a no-tool helper to build a continuity checkpoint before opening a fresh ACP session.
+- **Active orchestration and handoffs:** When a worker finishes or fails, Code60 mails a worker update to its orchestrator. Between turns at 70% capacity, Code60 runs a no-tool helper to build a continuity checkpoint before opening a fresh ACP session.
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Only jobs from an earlier release still have a schedule.
 - **Schedules:** A due schedule sends its brief at the chat's next free turn, unless it skips a quiet run.
-- **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier, and build decisions to the spec's Work Owner. A **System** gate on a writing stage has an idle **Relay** write the next step.
+- **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier, and build decisions to the spec's Work Owner. A **System** gate on a writing stage has the spec's Work Owner write the next step.
 - **Debugger briefs:** When Code60 cannot repair a problem, it can send **Relay** a short brief about it. This happens at most 12 times a day, only while **Relay** is idle, and only while **Hand unrepaired problems to Relay** stays on.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.
 
@@ -77,7 +77,7 @@ Yes. **Relay** saves every message to its private journal, so the conversation i
 
 - **Working state:** A chat records its goal, phase, next step, approaches it rejected, and what it produced, such as a pull request. Code60 shows a snapshot of the record, at most 2,400 characters, at the start of every turn.
 - **Fresh session:** **Relay** starts a fresh session on the same provider and model when a turn ends with 200,000 tokens of context or more. A smaller model window lowers that limit to half the window.
-- **What carries over:** Code60 summarizes nothing. The working state carries over, the next request carries the recent conversation, and a note in the chat says why. Workers keep running.
+- **What carries over:** Code60 summarizes nothing. The working state carries over, the next request carries the recent conversation, and the chat says **Conversation Compacted**. Workers keep running.
 
 ### How does Code60 interact with an Agent Provider's context compaction?
 
