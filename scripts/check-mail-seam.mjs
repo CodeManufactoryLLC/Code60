@@ -125,10 +125,6 @@ export function scanSource(source, builders = senderBuilders()) {
  * mailbox spec moves its sites to `postAutomatic` and deletes its entries; the list ends empty.
  */
 export const LEGACY_SENDS = {
-  "src/application/controller.ts": {
-    count: 2,
-    reason: "Wires HostChats.sendTask into accepted plans and review feedback",
-  },
   "src/application/host-chats.ts": {
     count: 2,
     reason: "The Continue task turn, a person's own action (personActionSender, sendTask)",

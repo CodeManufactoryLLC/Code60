@@ -170,6 +170,11 @@ it("repairs Markdown from its record and never resumes execution on reopen", asy
   const { root, store } = await setup();
   const plan = await store.create(draft, null);
   await store.action({ type: "accept", chatId: "chat", planId: plan.id, revision: 1 });
+  // An accepted plan not yet delivered waits in the chat's lasting mailbox: it stays queued.
+  expect((await openPlanStore(root, "chat")).get(plan.id).state).toBe("queued");
+  await (await openPlanStore(root, "chat")).mutate(plan.id, (current) => {
+    current.state = "running";
+  });
   await writeFile(join(root, "plans", `${plan.id}.md`), "interrupted projection");
   const reopened = await openPlanStore(root, "chat");
   expect(reopened.get(plan.id).state).toBe("paused");
