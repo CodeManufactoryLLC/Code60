@@ -1,5 +1,5 @@
 import type { PromptSender } from "../core/index.js";
-import type { ChatSession } from "./conversation-coordinator.js";
+import type { AgentMessageOrigin, ChatSession } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
 import { type AutomaticKind, automaticSender } from "./host-messages.js";
 import { SpecChats } from "./spec-chats.js";
@@ -8,7 +8,13 @@ import { captureTask } from "./task-context.js";
 /** What the Work Owners take from the project chats that own them. */
 export interface SpecChatHost {
   startChat(session: ChatSession): Promise<void>;
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind): unknown;
+  sendAutomatic(
+    session: ChatSession,
+    text: string,
+    taskId?: string,
+    kind?: AutomaticKind,
+    agent?: AgentMessageOrigin,
+  ): unknown;
   sendTask(
     session: ChatSession,
     text: string,
@@ -50,8 +56,8 @@ export function hostSpecChats(chats: SpecChatHost, portsOf: () => Ports): SpecCh
   const specChats: SpecChats = new SpecChats({
     conversations: () => ports.projects.current.state.conversations,
     create: (specId) => ports.exclusive(() => createSpecChat(specChats, chats, ports, specId)),
-    resume: (session, text, kind, delivered) =>
-      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind, delivered)),
+    resume: (session, text, kind, agent, delivered) =>
+      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind, agent, delivered)),
     save: async (session) => {
       await chats.saveChat(session);
     },
@@ -98,6 +104,7 @@ async function resumeSpecChat(
   session: ChatSession,
   text: string,
   kind: AutomaticKind,
+  agent?: AgentMessageOrigin,
   delivered?: string,
 ): Promise<boolean> {
   const run = session.run;
@@ -105,10 +112,10 @@ async function resumeSpecChat(
   const template = ports.activePrompts()["worker.updates.project"];
   if (session.chat && !session.restored) {
     if (kind !== "mailbox") {
-      await chats.sendAutomatic(session, text, undefined, kind);
+      await chats.sendAutomatic(session, text, undefined, kind, agent);
       return true;
     }
-    const sender = automaticSender(kind, template, undefined);
+    const sender = automaticSender(template, undefined, kind);
     return (await chats.sendTask(session, text, sender, null, delivered)).dispatched;
   }
   await chats.ensureChatHistory(session);
@@ -120,7 +127,7 @@ async function resumeSpecChat(
   session.tasks.push(task);
   try {
     await chats.saveChat(session);
-    const sender = automaticSender(kind, template, task.id);
+    const sender = automaticSender(template, task.id, kind, agent);
     await chats.continueChat(session, text, sender, delivered, task.id);
     return true;
   } catch (cause) {

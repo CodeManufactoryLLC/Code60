@@ -14,11 +14,13 @@ import type {
   WorkflowToolLink,
 } from "../bridge/index.js";
 import {
+  type CommsTool,
   formatOwner,
   type IncidentTool,
   isActivityTool,
   isChatStateTool,
   isCodebaseSearchTool,
+  isCommsTool,
   isFactoryTool,
   isGithubTool,
   isGithubWriteTool,
@@ -33,6 +35,7 @@ import {
   isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
+  parseCommsToolArgs,
   parseGithubWriteTool,
   parseSpecChatToolArgs,
   planMarkdown,
@@ -56,6 +59,7 @@ import {
   type Workspace,
 } from "../core/index.js";
 import { diagnosticMessage, samePath } from "../platform/index.js";
+import type { AgentCaller } from "./agent-messages.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
@@ -194,6 +198,8 @@ export interface HostChatToolsPorts {
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
   /** The project's Work Owners, in the scoped project (SEC-2.4.7). */
   specChats(): import("./spec-chats.js").SpecChats;
+  /** Messages between agents, `code60_send` and `code60_reply`, for the connected database. */
+  agentMessages(): import("./agent-messages.js").AgentMessages;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
     name: SpecTool,
@@ -343,6 +349,19 @@ export class HostChatTools {
     });
   }
 
+  /**
+   * `code60_send` and `code60_reply` in the scoped project. Code60 names the caller from its own
+   * state; the route table then decides whether the message may go (agent-routes.ts).
+   */
+  private commsTool(name: CommsTool, args: unknown, caller: AgentCaller): Promise<unknown> {
+    const project = this.ports.projects.current.state.workspace?.dir;
+    if (!project) throw new Error("Open a project before messaging another conversation");
+    const messages = this.ports.agentMessages();
+    return name === "code60_send"
+      ? messages.send(caller, project, parseCommsToolArgs(name, args))
+      : messages.reply(caller, parseCommsToolArgs(name, args));
+  }
+
   /** A spec tool in the scoped project. */
   private specCall(name: SpecTool, args: unknown): Promise<unknown> {
     const project = this.ports.projects.current.state.workspace?.dir;
@@ -355,8 +374,10 @@ export class HostChatTools {
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.4.7); `chat` is the caller's conversation, which asks the person to allow a
-   * GitHub change and is credited with Workflow actions.
+   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.4.7). `owner` is
+   * the caller's address as the Relay service knows it (relay or assistant:<id>); `chat` is the
+   * caller's conversation, which asks the person to allow a GitHub change and is
+   * credited with Workflow actions.
    */
   async callProjectTool(
     name: string,
@@ -378,13 +399,13 @@ export class HostChatTools {
     if (isRelaySpecChatTool(name)) {
       if (!this.ports.projects.current.state.workspace)
         throw new Error("Open a project before working on its Work Owners");
-      const specChats = this.ports.specChats();
-      if (name === "code60_list_spec_chats") {
-        parseSpecChatToolArgs(name, args);
-        return specChats.list();
-      }
-      return specChats.message(parseSpecChatToolArgs(name, args));
+      parseSpecChatToolArgs(name, args);
+      const messages = this.ports.agentMessages();
+      return this.ports.specChats().list((specId) => messages.openRequests(specId));
     }
+    // The caller is the one the Relay service named from its own state, never one the call names.
+    if (isCommsTool(name))
+      return this.commsTool(name, args, { type: owner === "relay" ? "relay" : "assistant" });
     // Relay answers for the Factory's builds (SEC-2.4.7).
     if (isWorkflowTool(name))
       return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, {
@@ -409,6 +430,9 @@ export class HostChatTools {
     // A Work Owner answers the decisions its own build sent it.
     if (isSpecChatDecisionTool(name))
       return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
+    // The spec a chat owns comes from the session Code60 keeps, never from the call.
+    if (isCommsTool(name))
+      return this.commsTool(name, args, { type: "chat", specId: session.spec?.id });
     if (name === "code60_browser") {
       const run = session.chat?.runs()[0];
       if (

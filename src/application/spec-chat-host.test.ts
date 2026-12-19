@@ -90,13 +90,16 @@ describe("hostSpecChats", () => {
   it("takes up a saved chat with Relay's message as its next turn, under a task of its own", async () => {
     const { coordinator, specChats, host, continued } = harness();
     const session = restored(coordinator);
-    const result = await specChats.message({ specId: SPEC, text: "Add a --since requirement." });
-    expect(result.delivered).toBe("queued");
+    const delivered = await specChats.agentMessage(session, {
+      text: "Add a --since requirement.",
+      agent: { from: { type: "relay" }, reply: false },
+    });
+    expect(delivered).toBe("queued");
     expect(host.ensureChatHistory).toHaveBeenCalledWith(session);
     expect(host.saveChat).toHaveBeenCalledWith(session);
     expect(continued).toHaveLength(1);
     expect(continued[0]?.text).toContain("Add a --since requirement.");
-    expect(continued[0]?.origin.part?.promptId).toBe("spec.chat-relay-message");
+    expect(continued[0]?.origin.part?.promptId).toBe("agent.message");
     expect(session.tasks.map((task) => [task.id, task.turn])).toEqual([[continued[0]?.taskId, 5]]);
     expect(session.tasks[0]?.title).not.toMatch(/^---/);
   });
@@ -104,9 +107,12 @@ describe("hostSpecChats", () => {
   it("drops the task again when the saved chat cannot be taken up", async () => {
     const { coordinator, specChats, host } = harness({ continues: false });
     const session = restored(coordinator);
-    await expect(specChats.message({ specId: SPEC, text: "Look into it." })).rejects.toThrow(
-      "The provider refused the turn.",
-    );
+    await expect(
+      specChats.agentMessage(session, {
+        text: "Look into it.",
+        agent: { from: { type: "relay" }, reply: false },
+      }),
+    ).rejects.toThrow("The provider refused the turn.");
     expect(session.tasks).toEqual([]);
     expect(host.persistChatSoon).toHaveBeenCalledWith(session);
   });

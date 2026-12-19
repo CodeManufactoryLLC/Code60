@@ -9,6 +9,7 @@ import {
   pluginMethodOf,
   type SpecTool,
 } from "../../bridge/index.js";
+import { AGENT_MESSAGES_MIGRATIONS } from "./agent-messages.js";
 import type { FactoryBuilds } from "./factory/builds.js";
 import {
   type FactoryAttention,
@@ -27,6 +28,11 @@ import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
+export {
+  type AgentMessageRecord,
+  type AgentMessageStore,
+  agentMessageStore,
+} from "./agent-messages.js";
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { FactoryAttention, FactoryAttentionEscalation } from "./factory/host.js";
 export type { FactoryToolScope } from "./factory/tools.js";
@@ -48,6 +54,7 @@ export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
   TASKS_MIGRATIONS,
   SPECS_MIGRATIONS,
   FACTORY_MIGRATIONS,
+  AGENT_MESSAGES_MIGRATIONS,
   // Last: it reads and fills the tables of all three.
   PAIRING_MIGRATIONS,
 ];

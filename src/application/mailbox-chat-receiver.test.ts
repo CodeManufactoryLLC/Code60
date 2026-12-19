@@ -123,7 +123,7 @@ function harness() {
     create: async () => {
       throw new Error("No Work Owner is started in these tests");
     },
-    resume: async (session, text, kind, delivered) => {
+    resume: async (session, text, kind, _agent, delivered) => {
       if (refuse) return false;
       if (!session.chat || session.restored) {
         session.restored = false;
@@ -319,7 +319,7 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
     expect(turn?.delivered).not.toContain("Mail from");
 
     // The turn is Code60's automatic activity from the mailbox, never the person's message.
-    const sender = automaticSender("mailbox", undefined, undefined);
+    const sender = automaticSender(undefined, undefined, "mailbox");
     expect(sender).toEqual(mailSender());
     expect(sender).toMatchObject({
       automatic: true,

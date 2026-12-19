@@ -343,17 +343,26 @@ export class RelayService {
   private readonly toolHolds = new Map<string, number>();
   private paused = true;
   /**
-   * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
-   * earlier human request, but a person's Stop holds it until they send or resume.
+   * The system lane: incident briefs from the Supervisor, workflow questions, and the messages
+   * and replies other agents send Relay. Unlike worker updates it needs no earlier human request,
+   * but a person's Stop holds it until they send or resume. A brief is refused when it cannot go
+   * at once, since its sender offers it again; an agent message waits here for Relay's next free
+   * turn.
    */
-  private readonly systemInbox: {
+  private readonly systemInbox: ({
     text: string;
-    /** Asked again just before delivery; false drops the brief as no longer needed. */
-    current?: (() => boolean) | undefined;
     settle: (delivered: boolean) => void;
-    /** Set for a workflow's question, which is not an incident brief and keeps its own sender. */
-    sender?: PromptSender;
-  }[] = [];
+  } & (
+    | {
+        source?: undefined;
+        /** Asked again just before delivery; false drops the brief as no longer needed. */
+        current?: (() => boolean) | undefined;
+        /** Set for a workflow's question, which is not an incident brief and keeps its sender. */
+        sender?: PromptSender;
+      }
+    /** A message or reply another agent sent, with its stamped sender. */
+    | { source: "agent-message"; sender: PromptSender }
+  ))[] = [];
   /** Whether a workflow's question may start a system turn; see `attachSystemTurns`. */
   private systemTurns: SystemTurns | undefined;
   private systemHeld = false;
@@ -611,8 +620,28 @@ export class RelayService {
     });
   }
 
+  /**
+   * Queues a message or reply another agent sent for Relay's next free turn, as an automatic turn
+   * of its own from `sender`. It never cancels or steers a running turn, and it waits out other
+   * work and a person's Stop. Resolves true once Relay accepted the prompt and false when the
+   * delivery failed, so the caller keeps its record undelivered. Only the built-in Relay takes
+   * one.
+   */
+  agentMessage(text: string, sender: PromptSender): Promise<boolean> {
+    if (this.identity || this.closing) return Promise.resolve(false);
+    return new Promise((settle) => {
+      this.systemInbox.push({ text, settle, source: "agent-message", sender });
+      this.scheduleDelivery();
+    });
+  }
+
+  /** Refuses the waiting briefs, whose senders offer them again. Agent messages keep waiting. */
   private dropSystemBriefs(): void {
-    for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+    const briefs = this.systemInbox.filter((entry) => entry.source !== "agent-message");
+    if (!briefs.length) return;
+    const waiting = this.systemInbox.filter((entry) => entry.source === "agent-message");
+    this.systemInbox.splice(0, this.systemInbox.length, ...waiting);
+    for (const brief of briefs) brief.settle(false);
   }
 
   /** Attaches the mailbox wiring's hooks for this conversation and its workers. */
@@ -803,21 +832,28 @@ export class RelayService {
 
   /** Delivers the waiting incident brief. Its failure never pauses worker updates. */
   private async deliverSystem(run: { id: string }): Promise<void> {
+    // A person's Stop holds an agent message where it is; a brief goes on to be refused below.
+    if (this.systemHeld && this.systemInbox[0]?.source === "agent-message")
+      return this.dropSystemBriefs();
     const brief = this.systemInbox.shift();
     if (!brief) return;
     let sent = false;
     // Restricted before Relay can see the brief; the brief's own prompt event confirms it. A
-    // workflow question is no incident brief: its own prompt event lifts an earlier restriction.
+    // workflow question or an agent message is no incident brief: its own prompt event lifts an
+    // earlier restriction.
     if (!brief.sender) this.incidentTurn = { specs: incidentBriefWaitingSpecs(brief.text) };
     try {
-      sent =
-        !this.systemHeld &&
-        (brief.current?.() ?? true) &&
-        !!(await this.chat?.reply(
-          run.id,
-          brief.text,
-          brief.sender ?? briefSender(systemActor("supervisor")),
-        ));
+      if (brief.source === "agent-message")
+        sent = !!(await this.chat?.reply(run.id, brief.text, brief.sender));
+      else
+        sent =
+          !this.systemHeld &&
+          (brief.current?.() ?? true) &&
+          !!(await this.chat?.reply(
+            run.id,
+            brief.text,
+            brief.sender ?? briefSender(systemActor("supervisor")),
+          ));
     } catch {
       sent = false;
     }

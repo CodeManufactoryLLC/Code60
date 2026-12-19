@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentAddress,
   type ChatIntegration,
   type ChatOpenedResult,
   MCP_CONTROL_LIMITS,
@@ -62,16 +63,23 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 const UPDATE_BATCH = 20;
 
 /**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
- * questions a workflow it owns waits on (which a project chat that started one gets too), and a
- * Factory line gate's request to write the spec's next step.
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, the
+ * questions a workflow it owns waits on (which a project chat that started one gets too), a
+ * Factory line gate's request to write the spec's next step, and the messages and replies other
+ * agents send it.
  */
 export type SpecChatItemKind =
   | "decision"
   | "factory-note"
-  | "relay-message"
   | "build-question"
-  | "gate-request";
+  | "gate-request"
+  | "agent-message";
+
+/** Who an `agent-message` item is from, as Code60 stamped it, and whether it is a reply. */
+export interface AgentMessageOrigin {
+  from: AgentAddress;
+  reply: boolean;
+}
 
 /** The order a Work Owner's items wait in: decisions, questions, gate requests, then the rest. */
 const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
@@ -79,7 +87,7 @@ const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
   "build-question": 1,
   "gate-request": 2,
   "factory-note": 3,
-  "relay-message": 3,
+  "agent-message": 3,
 };
 
 /** Puts `item` behind every waiting item that goes before or with it, ahead of the rest. */
@@ -96,6 +104,10 @@ export interface SpecChatItem {
   text: string;
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
+  /** For an agent message: its stamped sender. */
+  agent?: AgentMessageOrigin;
+  /** Called once the chat's turn has taken the item. */
+  delivered?: () => void;
   /**
    * Asked again just before the item is delivered. False, or a throw, drops it without a turn: a
    * gate request whose gate is no longer the system's or whose step was written meanwhile, or a
@@ -283,6 +295,8 @@ interface CoordinationDeps {
      * What the text carries: worker results, runs of the chat's own schedules, or Work Owner items.
      */
     kind: "updates" | "schedules" | SpecChatItemKind,
+    /** The stamped sender of an `agent-message`. */
+    agent?: AgentMessageOrigin,
   ): Promise<{ dispatched: Promise<boolean> }>;
   /**
    * The project's Work Owners. Between turns they settle the decisions a finished turn left
@@ -856,7 +870,8 @@ export class ConversationCoordinator {
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
     // A Work Owner's build waits on its decisions, so they go first; then the chat's mail, then
-    // its other items, then worker updates, then schedule runs at the next free turn.
+    // its other items (agent messages among them, in arrival order), then worker updates, then
+    // schedule runs at the next free turn.
     if (session.specInbox[0]?.kind === "decision") return this.deliverSpecItem(session, run.turns);
     if (this.askMail(session, run.turns)) return;
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
@@ -988,6 +1003,7 @@ export class ConversationCoordinator {
         item.text,
         undefined,
         item.kind,
+        item.agent,
       );
       if (!(await dispatched)) {
         this.pause(session);
@@ -998,6 +1014,7 @@ export class ConversationCoordinator {
       item.sent?.(true);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = turns + 1;
+      item.delivered?.();
     } catch (error) {
       session.chatError = `Could not send the spec's update: ${message(error)}`;
     } finally {
