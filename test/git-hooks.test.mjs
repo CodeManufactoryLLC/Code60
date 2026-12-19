@@ -105,6 +105,7 @@ describe("opt-in repository hooks", () => {
         "check:test-hygiene",
         "check:platform-seam",
         "check:prompt-seam",
+        "check:mail-seam",
         "check:prompt-evals",
         "kb:check",
         "c4:check",
