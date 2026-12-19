@@ -1,11 +1,20 @@
 import {
   type IncidentEvent,
   isSignInRequired,
+  type OwnerAddress,
   type Snapshot,
   type WorkflowOrigin,
   type WorkflowSnapshot,
 } from "../bridge/index.js";
 import type { EventsSettled } from "../debugger/index.js";
+import type { DebuggerService } from "./debugger.js";
+import {
+  attentionItemId,
+  type EscalationHolder,
+  type EscalationRecord,
+  type EscalationRouter,
+  type FactoryEscalationTask,
+} from "./escalation-router.js";
 import type { FactoryAttention } from "./plugins/index.js";
 import { everyRun } from "./run-summary.js";
 
@@ -157,6 +166,93 @@ export function collectWorkflowIncidents(
   };
 }
 
+/** One open item of a Factory spec on its owner chain, and who holds it now. */
+export interface FactoryChainItem {
+  specId: string;
+  itemId: string;
+  kind: "question" | "attention";
+  /** `null` is the person. */
+  holder: OwnerAddress | null;
+}
+
+/**
+ * Every open item of a Factory spec the escalation router follows: each question a spec's build
+ * workflow waits on, and each Needs attention stop. The holder is the router's; before the router
+ * has placed an item it is the one saved with the record, and failing that the item's owner,
+ * which is where every chain starts. A source that cannot be read now adds nothing.
+ */
+export function factoryChainItems(ports: {
+  /** The workflows' escalation records, as the router reads them. */
+  workflows(): readonly EscalationRecord[];
+  /** The spec a workflow builds, when the Factory started it. */
+  specOf(workflowId: string): string | undefined;
+  /** The Factory tasks the router follows; may throw when no database is open. */
+  factory(): readonly FactoryEscalationTask[];
+  holderOf(itemId: string): Pick<EscalationHolder, "holder"> | undefined;
+}): FactoryChainItem[] {
+  const holder = (
+    itemId: string,
+    saved: readonly { itemId: string; holder: OwnerAddress | null }[],
+    owner: OwnerAddress | null,
+  ) => {
+    const placed = ports.holderOf(itemId) ?? saved.find((entry) => entry.itemId === itemId);
+    return placed ? placed.holder : owner;
+  };
+  const read = <T>(source: () => readonly T[]): readonly T[] => {
+    try {
+      return source();
+    } catch {
+      return [];
+    }
+  };
+  const items: FactoryChainItem[] = [];
+  for (const record of read(ports.workflows)) {
+    const specId = ports.specOf(record.recordId);
+    if (!specId) continue;
+    for (const item of record.items)
+      if (item.kind === "question")
+        items.push({
+          specId,
+          itemId: item.itemId,
+          kind: "question",
+          holder: holder(item.itemId, record.saved, item.owner),
+        });
+  }
+  for (const task of read(ports.factory)) {
+    if (!task.attention) continue;
+    const itemId = attentionItemId(task.specId, task.attention.since);
+    items.push({
+      specId: task.specId,
+      itemId,
+      kind: "attention",
+      holder: holder(itemId, task.escalation ? [task.escalation] : [], `spec:${task.specId}`),
+    });
+  }
+  return items;
+}
+
+/**
+ * Which step of the owner chain holds a spec's items: `owner` while any step before Relay's (its
+ * Work Owner) has them all, `relay` once one reached Relay, `person` once one reached the person.
+ * Undefined when the spec has no item on a chain.
+ */
+export type FactoryChainStep = "owner" | "relay" | "person";
+
+export function factoryChainStep(
+  items: readonly FactoryChainItem[],
+  specId: string,
+  kind?: FactoryChainItem["kind"],
+): FactoryChainStep | undefined {
+  let step: FactoryChainStep | undefined;
+  for (const item of items) {
+    if (item.specId !== specId || (kind && item.kind !== kind)) continue;
+    if (item.holder === null) return "person";
+    if (item.holder === "relay") step = "relay";
+    else step ??= "owner";
+  }
+  return step;
+}
+
 /**
  * One case per Factory spec in Needs attention or whose build waits on a question, keyed by the
  * spec. Each list is the whole of it in every known project, so a case about a spec in neither is
@@ -165,12 +261,20 @@ export function collectWorkflowIncidents(
  * Factory clears the question when it sends a spec to Needs attention, and its case then gets
  * that newer symptom and its repair. The wording is fixed: the note the Factory saved can hold
  * text from GitHub or the workflow, which never enters a case (SEC-2.3.6).
+ *
+ * `questionStep` says which step of the owner chain holds a waiting build's question. While it is
+ * `owner`, the spec's Work Owner has the question and there is no case, so the Supervisor cannot
+ * brief Relay about it (REQ-5.1); a case left from an earlier stop of that spec is over. The case
+ * opens once the question is at Relay's step or the person's. A build whose question is on no
+ * chain (undefined) keeps its case as before, since nobody else was told.
  */
 export function collectFactoryIncidents(
   attention: readonly FactoryAttention[],
   waiting: readonly FactoryAttention[],
   observedAt: string,
+  questionStep: (specId: string) => FactoryChainStep | undefined = () => undefined,
 ): IncidentReport {
+  const told = waiting.filter((spec) => questionStep(spec.specId) !== "owner");
   const event = (
     spec: FactoryAttention,
     fixed: Pick<IncidentEvent, "code" | "title" | "summary" | "howToFix">,
@@ -192,7 +296,7 @@ export function collectFactoryIncidents(
             "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
         }),
       ),
-      ...waiting.map((spec) =>
+      ...told.map((spec) =>
         event(spec, {
           code: "factory_waiting",
           title: `Spec waits for an answer: ${spec.title}`,
@@ -205,8 +309,46 @@ export function collectFactoryIncidents(
     ],
     settled: {
       resolved: [],
-      subjects: new Set([...attention, ...waiting].map((spec) => spec.specId)),
+      subjects: new Set([...attention, ...told].map((spec) => spec.specId)),
     },
+  };
+}
+
+/**
+ * Joins the escalation router and the Supervisor for Factory specs, so both read one answer.
+ * When an item moves (to Relay's step, to the person, or is settled) the Factory's cases are read
+ * again at once, which opens, moves or ends the spec's case. When the Supervisor changes, an item
+ * still at Relay's step whose case is with a person moves on to the person (Relay asked, or one
+ * of its limits returned the case), and the router looks again, so a brief that was delivered or
+ * a limit that now holds Relay is read without waiting for the next sweep (REQ-5.2). Returns the
+ * function that ends both subscriptions.
+ */
+export function joinFactoryChain(ports: {
+  router: Pick<EscalationRouter, "onChange" | "release" | "sweep">;
+  supervisor: Pick<DebuggerService, "subscribe" | "specsWithPerson" | "observeEvents">;
+  chain(): readonly FactoryChainItem[];
+  /** The Factory's cases as they stand now, or undefined while they cannot be read. */
+  incidents(): IncidentReport | undefined;
+  failed?(cause: unknown): void;
+}): () => void {
+  const offRouter = ports.router.onChange(() => {
+    const report = ports.incidents();
+    if (!report) return;
+    void ports.supervisor
+      .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
+      .catch((cause: unknown) => ports.failed?.(cause));
+  });
+  const offSupervisor = ports.supervisor.subscribe(() => {
+    const withPerson = new Set(ports.supervisor.specsWithPerson());
+    if (withPerson.size)
+      for (const item of ports.chain())
+        if (item.holder === "relay" && withPerson.has(item.specId))
+          ports.router.release(item.itemId, "relay");
+    ports.router.sweep();
+  });
+  return () => {
+    offRouter();
+    offSupervisor();
   };
 }
 

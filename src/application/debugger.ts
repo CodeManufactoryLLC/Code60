@@ -27,6 +27,7 @@ import {
   parseIncidentArgs,
   withDebugAutonomy,
 } from "../bridge/index.js";
+import type { Reachability } from "../core/index.js";
 import {
   applyDebugObservations,
   askPerson,
@@ -47,6 +48,7 @@ import {
   nextLadderWake,
   recordDebugRepair,
   recordRelayBrief,
+  relayStepReach,
   relayTurnsLeft,
   superviseCases,
 } from "../debugger/index.js";
@@ -98,6 +100,11 @@ export interface DebuggerPorts {
   readEvents?(
     origin: string,
   ): Promise<{ events: readonly IncidentEvent[]; settled: EventsSettled } | undefined>;
+  /**
+   * The Factory specs whose owner chain has ended at the person: the waiting question or Needs
+   * attention stop passed its Work Owner's step and Relay's (REQ-5.2).
+   */
+  ownerChainEnded?(): ReadonlySet<string>;
   /** Runs `task` once after `delayMs` and returns a cancel function. Defaults to an unref'd timer. */
   schedule?(task: () => void, delayMs: number): () => void;
 }
@@ -260,12 +267,55 @@ export class DebuggerService {
   }
 
   private context(): LadderContext {
+    // Read at most once per pass, and only when a spec's case could go to Relay.
+    let ended: ReadonlySet<string> | undefined;
+    const chainEnded = (): ReadonlySet<string> => {
+      try {
+        return this.ports.ownerChainEnded?.() ?? new Set();
+      } catch {
+        return new Set();
+      }
+    };
     return {
       now: this.now(),
       autonomy: this.autonomy(),
       relayReady: this.relayReady(),
       relayBusy: this.relayBusy(),
+      ownerChainEnded: (subject) => {
+        if (subject.kind !== "spec" || !subject.id) return false;
+        ended ??= chainEnded();
+        return ended.has(subject.id);
+      },
     };
+  }
+
+  /**
+   * Whether Relay can take a Factory spec's waiting question or stop as its step of the owner
+   * chain (REQ-5.2), from the limits the ladder keeps for that spec's case: see `relayStepReach`.
+   * `busy`, so nothing moves, until the saved state is read and once the Supervisor has stopped.
+   */
+  relayReach(specId: string): Reachability {
+    if (!this.stateRead || this.stopped) return "busy";
+    const item = this.state.cases.find(
+      (entry) =>
+        entry.state === "open" && entry.subject.kind === "spec" && entry.subject.id === specId,
+    );
+    return relayStepReach(item, this.state, this.context());
+  }
+
+  /**
+   * The Factory specs whose open case is with a person, so an item still at Relay's step of the
+   * owner chain can be moved on: Relay asked the person, or one of its limits returned the case.
+   */
+  specsWithPerson(): string[] {
+    return this.state.cases.flatMap((item) =>
+      item.state === "open" &&
+      item.owner === "person" &&
+      item.subject.kind === "spec" &&
+      item.subject.id
+        ? [item.subject.id]
+        : [],
+    );
   }
 
   private relayBusy(): boolean {
