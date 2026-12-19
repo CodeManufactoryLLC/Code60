@@ -36,6 +36,7 @@ import {
 } from "../src/renderer/plugins/factory/factory-line-view.js";
 import { FactoryLineWork } from "../src/renderer/plugins/factory/factory-line-work.js";
 import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
+import { useFactorySpecSelection } from "../src/renderer/plugins/factory/factory-spec-dialog.js";
 import {
   compactTokens,
   exactTokens,
@@ -330,6 +331,7 @@ describe("Factory token counts", () => {
       elements(
         harness().render(() =>
           FactoryPage({
+            specSelection: useFactorySpecSelection("db"),
             openLink: noLink,
             api,
             tasks: {} as ProjectTasksApi,

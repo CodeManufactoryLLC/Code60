@@ -30,7 +30,7 @@ import {
   type LineTokens,
   type LineWatch,
 } from "./factory-line-view.js";
-import { useFactorySpecDialog } from "./factory-spec-dialog.js";
+import { type FactorySpecSelection, useFactorySpecDialog } from "./factory-spec-dialog.js";
 
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
@@ -44,6 +44,7 @@ export function FactoryLineWork({
   openLink,
   specs,
   specApi,
+  specSelection,
   specsRevision,
   factories,
   workflow,
@@ -75,6 +76,7 @@ export function FactoryLineWork({
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
   specs: TaskSpecs;
+  specSelection: FactorySpecSelection;
   specApi?: SpecsApi | undefined;
   specsRevision?: number | undefined;
   factories?: ReadonlyMap<string, Factory> | undefined;
@@ -103,6 +105,7 @@ export function FactoryLineWork({
     else if (!session.shows(identity)) void session.load(identity);
   };
   const details = useFactorySpecDialog({
+    selection: specSelection,
     api: specApi,
     projects,
     databaseEpoch,
