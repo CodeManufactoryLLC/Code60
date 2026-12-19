@@ -6,6 +6,7 @@ import {
   type parseMailAddress,
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { pickChatMail } from "./mail/chat-mail.js";
 import type { MailReceiverResult } from "./mailbox.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 
@@ -18,7 +19,7 @@ export interface ChatMailProject {
   state: {
     conversations: Pick<
       ConversationCoordinator,
-      "sessions" | "mailFree" | "deliverMail" | "specChats"
+      "sessions" | "mailFree" | "deliverMail" | "specChats" | "worker"
     >;
   };
 }
@@ -84,6 +85,13 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
         : found.session;
     return {
       free: () => !project.closed && conversations.mailFree(session),
+      // The chat's routes rank and group its mail (REQ-3.1, REQ-3.2), even while it piles up.
+      pick: (due) =>
+        pickChatMail(
+          due,
+          parsed.kind === "spec" ? `spec:${parsed.specId}` : `chat:${parsed.runId}`,
+          (runId) => conversations.worker(runId)?.taskId ?? undefined,
+        ),
       deliver: (text) =>
         conversations.deliverMail(session, () =>
           this.ports.run(project, () =>
@@ -96,13 +104,18 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
   due(session: ChatSession): boolean {
     const now = (this.ports.now?.() ?? new Date()).getTime();
     try {
-      return chatMailAddresses(session).some((address) => {
-        const head = this.ports.list(address, ["waiting"])[0];
-        if (!head) return false;
-        // A spent message is passed on by the same look, which frees the mail behind it.
-        if (head.tries >= MAILBOX_LIMITS.tries) return true;
-        return !head.nextTryAt || Date.parse(head.nextTryAt) <= now;
-      });
+      // Any due message, not only the oldest: the chat picks past one in backoff. A spent
+      // message is passed on by the same look.
+      return chatMailAddresses(session).some((address) =>
+        this.ports
+          .list(address, ["waiting"])
+          .some(
+            (row) =>
+              row.tries >= MAILBOX_LIMITS.tries ||
+              !row.nextTryAt ||
+              Date.parse(row.nextTryAt) <= now,
+          ),
+      );
     } catch {
       // A mailbox that cannot be read holds nothing back: the chat's other updates go on, and
       // the mailbox reports its own failure when it is next asked to send.

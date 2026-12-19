@@ -222,7 +222,8 @@ export class HostMailbox {
       spent: (message) =>
         this.relay.mailSpent?.(message) ? Promise.resolve("handled" as const) : this.spent(message),
       next: (address) => this.next(address),
-      picks: (address) => address === "relay" || address.startsWith("assistant:"),
+      // Every conversation but a worker ranks its own mail, so mail behind a head in backoff goes.
+      picks: (address) => !address.startsWith("worker:"),
       alert: (input) => this.alerts?.publish(input),
       clearAlert: (key) => this.alerts?.clear(key),
       changed: () => this.changed(),

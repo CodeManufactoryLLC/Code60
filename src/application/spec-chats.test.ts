@@ -252,7 +252,7 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(h.sent[1]?.delivered).toContain("Pull request #4 opened.");
   });
 
-  it("waits for a running turn, then sends what waits in the order the mailbox took it", async () => {
+  it("waits for a running turn, then sends the decision before a note that came first (REQ-3.2)", async () => {
     const h = harness();
     const run = h.running();
     await h.specChats.moved(SPEC, "factory-review", "In review", "Pull request #4 opened.");
@@ -264,13 +264,17 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(run).toMatchObject({ status: "running", turns: 2, stopping: false });
     h.endTurn();
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
-    // The mailbox hands out what waits in acceptance order, as one batch: the note, then the
-    // decision. It cannot move the decision ahead (Agent Comms Part 3's takeBatch).
-    const batch = h.sent[0]?.delivered ?? "";
-    expect(batch).toMatch(/^--- Mail \(2\) ---/);
-    expect(batch.indexOf("In review")).toBeLessThan(batch.indexOf("--- Build decision ---"));
+    // The Work Owner's routes rank its mail even though it piled up while the chat was busy:
+    // the decision goes first, alone, and the note that was posted before it follows.
+    const first = h.sent[0]?.delivered ?? "";
+    expect(first).toMatch(/^--- Mail \(1\) ---/);
+    expect(first).toContain("--- Build decision ---");
+    expect(first).not.toContain("In review");
     h.endTurn();
+    // The turn ended without an answer: the default applies before the note's turn.
     await expect(answer).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]?.delivered).toContain("In review");
   });
 
   it("withdraws a decision when its workflow stops or its time runs out", async () => {

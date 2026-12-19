@@ -196,7 +196,7 @@ function harness() {
 }
 
 describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail receivers", () => {
-  it("takes a free turn with the Work Owner's waiting mail, worker results with it, in acceptance order", async () => {
+  it("takes the Work Owner's waiting mail by its routes' order, one item per turn, then worker results", async () => {
     const h = harness();
     h.chat.spec = { id: SPEC_ID };
     h.busy();
@@ -221,20 +221,24 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
     expect(h.log).toEqual([]);
     expect(h.mailbox.get(mail.id)).toMatchObject({ state: "waiting", tries: 0 });
 
+    // The decision goes alone first, then Relay's message, then the worker's result: each turn
+    // carries one of them, in the routes' order (REQ-3.1, REQ-3.2).
+    const expected = ["Decide the merge order.", "Hello", '"runId":"worker-1"'];
+    for (const [index, text] of expected.entries()) {
+      h.endTurn();
+      await vi.waitFor(() => expect(h.log).toHaveLength(index + 1));
+      const batch = h.log[index]?.delivered ?? "";
+      expect(batch).toMatch(/^--- Mail \(1\) ---/);
+      expect(batch).toContain(text);
+    }
     h.endTurn();
-    await vi.waitFor(() => expect(h.lanes()).toEqual(["mailbox"]));
-    // One batch carried the decision, Relay's message and the worker's result, in that order.
-    const batch = h.log[0]?.delivered ?? "";
-    expect(batch).toMatch(/^--- Mail \(3\) ---/);
-    expect(batch.indexOf("Decide the merge order.")).toBeLessThan(batch.indexOf("Hello"));
-    expect(batch.indexOf("Hello")).toBeLessThan(batch.indexOf('"runId":"worker-1"'));
-    h.endTurn();
-    await vi.waitFor(() => expect(h.mailbox.get(mail.id)?.state).toBe("delivered"));
-    expect(h.mailbox.list(SPEC, ["delivered"]).map((row) => [row.from, row.kind])).toEqual([
-      ["code60", "request"],
-      ["relay", "request"],
-      ["code60", "result"],
-    ]);
+    await vi.waitFor(() =>
+      expect(h.mailbox.list(SPEC, ["delivered"]).map((row) => [row.from, row.kind])).toEqual([
+        ["code60", "request"],
+        ["relay", "request"],
+        ["code60", "result"],
+      ]),
+    );
     expect(h.mailbox.get(decision.id)?.state).toBe("delivered");
   });
 

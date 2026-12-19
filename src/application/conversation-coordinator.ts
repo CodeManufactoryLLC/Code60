@@ -242,7 +242,10 @@ interface CoordinationDeps {
   view(id: string): RunView | undefined;
   closing(): boolean;
   changed(): void;
-  /** Renders worker results with the active `worker.updates.project` template. */
+  /**
+   * Renders worker results as their lines; the chat's turn frames the lines it carries with the
+   * active `worker.updates.project` template (`mail/chat-mail.ts`).
+   */
   formatUpdates(updates: WorkerUpdate[]): string;
   /** Resolves whether the prompt was dispatched; state errors throw synchronously. */
   deliver(
@@ -1145,7 +1148,9 @@ export class ConversationCoordinator {
       const ended = (
         watch?.ended ?? Promise.resolve<MailTurnEnd>({ failed: "The chat has no session" })
       ).then((end) => {
-        // The turn is over: mail that arrived during it is looked at now.
+        // The turn is over: a decision it left unanswered takes its default before the next
+        // mail goes, and mail that arrived during it is looked at now.
+        this.deps.specChats?.().idle(session);
         mail?.kick(session);
         return end;
       });

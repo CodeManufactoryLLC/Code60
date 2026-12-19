@@ -332,16 +332,19 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     await vi.waitFor(() => expect(lineTurns()).toHaveLength(1), settled);
     expect(lineTurns()[0]?.session).toBe(provider);
     await vi.waitFor(() => expect(ownerMail(specId)).toEqual([]), settled);
-    // The chat shows the turn as automatic mail from Code60 (the line's request, delivered by the
-    // spec's mailbox), not a person's message.
+    // The chat shows the turn as the Factory line's (delivered by the spec's mailbox, with the
+    // route's own text and sender, REQ-2.3), not a person's message nor a mail batch.
     await vi.waitFor(() => expect(prompts.length).toBeGreaterThan(0), settled);
     expect(prompts.at(-1)).toMatchObject({
       origin: "automatic",
-      message: { from: { kind: "system", id: MAIL_SENDER_ID } },
+      message: { from: { kind: "system", role: "line" } },
     });
     const sent = prompts.at(-1) as Extract<RunEvent, { type: "prompt" }> | undefined;
-    expect(sent?.message?.parts.map((part) => part.promptId)).toContain("mailbox.batch");
-    expect(sent?.text).toMatch(/^Mail from Code60\n\n--- Mail \(1\) ---/);
+    const parts = sent?.message?.parts.map((part) => part.promptId) ?? [];
+    expect(parts).toContain("spec.gate-request");
+    expect(parts).not.toContain("mailbox.batch");
+    expect(sent?.message?.from).not.toHaveProperty("id", MAIL_SENDER_ID);
+    expect(sent?.text).toMatch(/^--- Factory line ---/);
     unsubscribe?.();
     // The line's request is a turn of its own, after the person's turn ended.
     const at = provider.prompts.findIndex((text) => text.includes(LINE_HEADER));
