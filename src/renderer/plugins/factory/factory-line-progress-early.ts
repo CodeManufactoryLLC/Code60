@@ -36,7 +36,7 @@ const written = (step: SpecSteps[SpecStep]): boolean =>
  * A draft's conditions in its column: its steps up to and including the column's step, each done
  * once written. A spec sits on the first step still to write, so the steps before are written; it
  * leaves the column when the column's step is written, the moment the pie fills. On Plan, all four
- * written fills the pie and play approves the spec. `writing` names the step Relay was asked to
+ * written fills the pie and play approves the spec. `writing` names the step the Work Owner was asked to
  * write, which shows as at work.
  */
 export function draftProgress(
