@@ -111,3 +111,46 @@ describe("usage attribution of chat-dispatched workers", () => {
     expect(turn?.attribution).not.toHaveProperty("conversationId");
   });
 });
+
+describe("the owner a chat's worker is dispatched with (REQ-1.4)", () => {
+  it("is the chat's own run, or its spec for a Work Owner, and is saved on the run", async () => {
+    const chat = { runs: () => [{ id: "run-1" }] };
+    expect(
+      dispatchOrigin({ chatDirectory: null, chat } as unknown as ChatSession).ownerAddress,
+    ).toBe("chat:run-1");
+    const saved = { chatDirectory: null, saved: { runId: "run-2" } } as unknown as ChatSession;
+    expect(dispatchOrigin(saved).ownerAddress).toBe("chat:run-2");
+    const specId = "00000000-0000-4000-8000-000000000001";
+    const owner = { chatDirectory: null, chat, spec: { id: specId } } as unknown as ChatSession;
+    const origin = dispatchOrigin(owner);
+    expect(origin.ownerAddress).toBe(`spec:${specId}`);
+    // A chat that has not run yet names no owner.
+    expect(
+      dispatchOrigin({ chatDirectory: null } as unknown as ChatSession).ownerAddress,
+    ).toBeUndefined();
+
+    const agents = new FakeAgents();
+    const git = new FakeGit();
+    git.repoInfo = async () => ({ topLevel: repo, commonDir: join(repo, ".git") });
+    const prepared = await prepareRuns(
+      { ...defaultDeps(), agents, git, processes: new FakeProcesses(), usage: () => {} },
+      {
+        prompt: "fix the typo",
+        agents: ["claude"],
+        ...origin,
+        cwd: repo,
+        env: hermetic.env,
+        mode: "interactive",
+        requireIsolation: true,
+      },
+      DEFAULT_CONFIG,
+    );
+    try {
+      const [run] = prepared.orchestrator.runs();
+      if (!run) throw new Error("No run was prepared");
+      expect((await prepared.workspace.store.read(run.id)).ownerAddress).toBe(`spec:${specId}`);
+    } finally {
+      await prepared.orchestrator.shutdown(true);
+    }
+  });
+});

@@ -11,7 +11,12 @@ import {
 } from "../../bridge/index.js";
 import { AGENT_MESSAGES_MIGRATIONS } from "./agent-messages.js";
 import type { FactoryBuilds } from "./factory/builds.js";
-import { type FactoryAttention, type FactoryNotices, HostFactory } from "./factory/host.js";
+import {
+  type FactoryAttention,
+  type FactoryAttentionEscalation,
+  type FactoryNotices,
+  HostFactory,
+} from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
@@ -29,7 +34,7 @@ export {
   agentMessageStore,
 } from "./agent-messages.js";
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
-export type { FactoryAttention } from "./factory/host.js";
+export type { FactoryAttention, FactoryAttentionEscalation } from "./factory/host.js";
 export type { FactoryToolScope } from "./factory/tools.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export { readProjectText } from "./project-text.js";
@@ -220,6 +225,16 @@ export class HostPlugins {
   /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
   factoryAttention(): FactoryAttention[] {
     return this.#factory.needingAttention();
+  }
+
+  /** The Needs attention stops the escalation router follows; throws without a database. */
+  factoryEscalations(): FactoryAttentionEscalation[] {
+    return this.#factory.attentionEscalations();
+  }
+
+  /** Saves a Needs attention stop's escalation on its Factory task; undefined removes it. */
+  saveFactoryEscalation(...save: Parameters<HostFactory["saveEscalation"]>): Promise<void> {
+    return this.#factory.saveEscalation(...save);
   }
 
   /** Every spec whose Factory build waits on a question; throws without a database. */

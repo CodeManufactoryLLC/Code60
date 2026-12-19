@@ -29,6 +29,6 @@ export function needsFreshSession(usage: { used: number; size?: number } | undef
 }
 
 /** The note shown in Relay's conversation when it starts a fresh session. */
-export function freshSessionNote(used: number): string {
-  return `Started a fresh Relay session: the conversation reached ${Math.round(used).toLocaleString("en-US")} tokens. Relay keeps its working state, and your next request carries the recent conversation.`;
+export function freshSessionNote(): string {
+  return "Conversation Compacted";
 }

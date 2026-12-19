@@ -4,17 +4,19 @@ import {
   type CustomAgentRequest,
   type CustomAgentResponse,
   type DetailScope,
+  type OwnerAddress,
   parseCustomAgentRequest,
   parseRelayHistoryRead,
+  type SpecChatBuildQuestion,
 } from "../bridge/index.js";
-import type { SessionResourceFactory } from "../core/index.js";
+import type { Reachability, SessionResourceFactory } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import { RelayService } from "./relay-service.js";
+import { RelayService, type SystemTurns } from "./relay-service.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
 type Request<K extends keyof RelayService> = RelayService[K] extends (r: infer R) => unknown
@@ -34,6 +36,7 @@ export class ApplicationAgents {
   private config: Parameters<RelayService["sync"]>[1];
   private knowledge: Parameters<RelayService["attachKnowledge"]>[0] | undefined;
   private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
+  private systemTurns: SystemTurns | undefined;
   private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
   private closing = false;
   private providerTransition = false;
@@ -99,6 +102,7 @@ export class ApplicationAgents {
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+    if (this.systemTurns) runtime.attachSystemTurns(this.systemTurns);
     return runtime;
   }
 
@@ -123,6 +127,17 @@ export class ApplicationAgents {
     }
   }
 
+  /**
+   * The owner address of each id Relay and each open Custom Assistant is known by, for older
+   * records' owners (`OwnerDirectory`); undefined until Relay's conversation is open.
+   */
+  ownerConversations(): Map<string, OwnerAddress> | undefined {
+    if (!this.relay.ownerIds()) return undefined;
+    const conversations = new Map<string, OwnerAddress>();
+    for (const agent of this.all())
+      for (const id of agent.ownerIds() ?? []) conversations.set(id, agent.ownerAddress);
+    return conversations;
+  }
   owner(id: string | null): RelayService | undefined {
     return this.all().find((agent) => agent.owns(id));
   }
@@ -193,6 +208,28 @@ export class ApplicationAgents {
     this.projectTools = tools;
     for (const agent of this.all()) agent.attachProjectTools(tools);
   }
+  /** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
+  questionPorts(): QuestionPorts {
+    return this;
+  }
+  /** The gate on turns a workflow's question starts, for Relay and every Custom Assistant. */
+  attachSystemTurns(turns: SystemTurns) {
+    this.systemTurns = turns;
+    for (const agent of this.all()) agent.attachSystemTurns(turns);
+  }
+  /**
+   * A workflow's question for Relay or an open Custom Assistant; see
+   * `RelayService.workflowQuestion`. `unreachable` when no open conversation has that address.
+   */
+  workflowQuestion(
+    address: OwnerAddress,
+    question: SpecChatBuildQuestion,
+    current?: () => boolean,
+  ): Promise<Reachability> {
+    const agent = this.all().find((candidate) => candidate.ownerAddress === address);
+    if (this.closing || !agent || this.suspended.has(agent)) return Promise.resolve("unreachable");
+    return agent.workflowQuestion(question, current);
+  }
   incidentRelayReady(): boolean {
     return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
   }
@@ -207,13 +244,9 @@ export class ApplicationAgents {
       : this.relay.reconnectIfDown();
   }
   /** An automatic brief for the built-in Relay's system lane; see `RelayService.systemBrief`. */
-  briefRelay(
-    text: string,
-    current?: () => boolean,
-    source?: "supervisor" | "line",
-  ): Promise<boolean> {
+  briefRelay(text: string, current?: () => boolean): Promise<boolean> {
     return this.incidentRelayReady()
-      ? this.relay.systemBrief(text, current, source)
+      ? this.relay.systemBrief(text, current)
       : Promise.resolve(false);
   }
   /**
@@ -422,5 +455,7 @@ export class ApplicationAgents {
   }
 }
 
-/** What `briefRelay` takes: the brief, whether it still stands, and who sends it. */
+/** What `briefRelay` takes: the brief and whether it still stands. */
 export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;
+/** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
+export type QuestionPorts = Pick<ApplicationAgents, "workflowQuestion" | "attachSystemTurns">;

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Factory builds, line gates and backpressure, Relay's part in the Factory, and each spec's Work Owner.
-updated: 2026-12-18
+updated: 2026-12-19
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/contracts/plugins/factory.ts
@@ -45,7 +45,7 @@ Each of the line's ten stages has one gate, which every project shares. A gate d
 - **Human or System:** The icon at the upper right of a stage card opens its gate. A **Human** gate waits for a person to press play. A **System** gate moves one spec every 1 to 1,440 minutes, 5 by default, starting with the spec that waited longest.
 - **Defaults:** A person writes, approves, queues and merges each spec, and the system builds, reviews and finishes it. Intent's gate always stays a person's. Building's gate replaces **Minutes between builds**, and Deploying's gate replaces **Merge pull requests without asking**.
 - **Backpressure:** A separate switch sets the most specs a stage may hold, from 1 to 999. A **System** gate never moves a spec past that limit, and a person who does so sees a warning first.
-- **Writing steps:** A **System** gate on Requirements, Design or Plan asks an idle **Relay** to write the next step. It asks once for each change to the spec, and until the spec changes, its card says **Waits for a change**.
+- **Writing steps:** A **System** gate on Requirements, Design or Plan asks the spec's **Work Owner** to write the next step, in its next free turn. It asks once for each change to the spec, and until the spec changes, its card says **Waits for a change**.
 - **People only:** Only a person saves the gates or lets a spec through a **Human** gate.
 
 ### Can Relay run the Factory?
@@ -54,7 +54,7 @@ Yes. **Relay** answers for each spec from its approval to its merge, and needs n
 
 - **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**. When you ask for a provider, it queues the spec with that provider.
 - **Work Owners:** **Relay** works through each spec's Work Owner. It uses its Factory tools itself only when a Work Owner cannot go on.
-- **Questions:** When a build waits on a question, the **Debugger** can wake **Relay** to read the build and answer it.
+- **Questions:** A build's question goes to the spec's Work Owner first. The **Debugger** wakes **Relay** to answer it only after the Work Owner's turn ends. See [Who gets a build's question?](#who-gets-a-builds-question)
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off and changes its settings, limits and gates. Custom Assistants and project chats get none of these tools.
 
@@ -77,3 +77,12 @@ A spec's Work Owner is the one project chat that follows the spec from its first
 - **Factory notes:** The Work Owner hears when its spec moves on the line, for example to a pull request, a review or a merge. At **Done** the Work Owner closes as read-only history, and **Needs attention** opens it again.
 - **Where to find it:** On a spec's page, and on the workflow that builds it, the Ask drawer shows the spec's Work Owner. Its menu switches to **Relay** or another Work Owner, and **Start Work Owner** starts one for a spec without one.
 - **Spec work:** Writing a step, **Edit** and **Generate full spec** on the Specs page go to the spec's Work Owner. **New chat** for a spec with a Work Owner opens that Work Owner.
+
+### Who gets a build's question?
+
+One holder at a time gets it: the spec's Work Owner first, then **Relay**, then you. A stop in **Needs attention** follows the same order.
+
+- **Work Owner:** It has 10 minutes to answer the question or to ask you in its chat.
+- **Relay:** The question moves to **Relay** after those 10 minutes. It moves at once when the Work Owner cannot be reached. That is so when its chat is gone, its project is not open, you stopped it, or its message is refused.
+- **You:** **Relay** has 20 minutes. After that, or when **Relay** cannot be reached, the question's alert appears in your **Inbox**.
+- **Never two at once:** The **Debugger** opens no case for **Relay** while the Work Owner holds the question. The spec's card on the Factory line names who holds it now.

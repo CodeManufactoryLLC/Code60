@@ -198,7 +198,7 @@ export function planRunView(record: WorkflowRecord): PlanRunView {
     status: !snapshot
       ? "Starting"
       : snapshot.status === "needs_input"
-        ? workflowWaitingText(record.origin)
+        ? workflowWaitingText(record)
         : RUN_STATUS_LABELS[snapshot.status],
     ended: !!snapshot && ["completed", "failed", "cancelled"].includes(snapshot.status),
     tasks,

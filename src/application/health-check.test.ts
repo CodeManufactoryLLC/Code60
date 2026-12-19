@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OrchestrationChat, Snapshot } from "../bridge/index.js";
+import { MINIMUM_GIT_RELEASE, type OrchestrationChat, type Snapshot } from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
 import {
   buildProviderDescriptors,
@@ -422,6 +422,31 @@ describe("HealthCheckService", () => {
     expect(byId.get("memory-health")?.status).toBe("not_configured");
     expect(byId.get("embeddings-rag")?.status).toBe("warning");
     service.dispose();
+  });
+
+  it("flags a Git older than the minimum as Action needed and accepts newer releases", async () => {
+    const statusFor = async (version: string) => {
+      const service = new HealthCheckService(makePorts({ gitVersion: async () => version }));
+      const result = await service.handle({
+        action: "run",
+        scope: { kind: "check", checkId: "git-toolchain" },
+      });
+      service.dispose();
+      return result.checks.find((check) => check.id === "git-toolchain");
+    };
+
+    const old = await statusFor("git version 2.34.1");
+    expect(old?.status).toBe("error");
+    expect(old?.summary).toContain("2.34.1");
+    expect(old?.summary).toContain(MINIMUM_GIT_RELEASE);
+    expect(old?.detail).toContain("worktree list");
+
+    expect((await statusFor("git version 2.35.8"))?.status).toBe("error");
+    expect((await statusFor("git version 2.36.0"))?.status).toBe("healthy");
+    expect((await statusFor("git version 2.47.0.windows.1"))?.status).toBe("healthy");
+    expect((await statusFor("git version 2.39.5 (Apple Git-154)"))?.status).toBe("healthy");
+    // Output with no version number is not evidence of an old Git.
+    expect((await statusFor("git version unknown"))?.status).toBe("healthy");
   });
 
   it("builds provider descriptors with primary, enabled and command drift flags", () => {

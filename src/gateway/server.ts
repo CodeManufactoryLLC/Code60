@@ -22,7 +22,6 @@ import {
   collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowIncidents,
-  collectWorkflowLiveAlerts,
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   DebuggerService,
@@ -30,22 +29,30 @@ import {
   DesktopLogStore,
   DesktopWorkflows,
   dropRetiredGithubToken,
+  EscalationRouter,
   factoryAttentionReader,
+  factoryChainItems,
+  factoryChainStep,
+  factoryEscalationSource,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
   INCIDENT_ORIGINS,
+  joinFactoryChain,
   MissionControlService,
   NO_FINISHED_TURNS,
   openProjectDatabase,
   openRouterKeyStore,
+  ownerDelivery,
   prepareCodexEnvironment,
   providerAgents,
+  runOwnerResolver,
   type SchedulerExecutionEntry,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
   WorkflowChatTools,
+  workflowLiveAlertSync,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -78,6 +85,7 @@ import {
   webServerEnabledSchema,
 } from "../bridge/index.js";
 import {
+  attachRunOwnerResolver,
   CODE60_VERSION,
   type CoreDeps,
   createHelperLedger,
@@ -504,11 +512,79 @@ export async function startGateway(options: GatewayOptions = {}) {
   workflows.attachSpecCoordinator((target, decision) =>
     application.specChatDecision(target, decision),
   );
-  application.plugins.attachSpecChatNotes((...move) => application.specChatMoved(...move));
-  // No workflow question is shown to a person: the chat that owns the workflow gets it.
-  workflows.attachQuestionOwner((target, question) =>
-    application.workflowQuestion(target, question),
+  // A Needs attention stop reaches the Work Owner through the escalation router instead.
+  application.plugins.attachSpecChatNotes((project, specId, status, ...note) => {
+    if (status !== "factory-attention")
+      void application.specChatMoved(project, specId, status, ...note);
+  });
+  // A workflow's question, and a spec's Needs attention stop, go to the recorded owner first,
+  // then along one chain to the person (REQ-3.1, REQ-4.1): on every workflow change, every
+  // Factory check and once a minute, once startup is done.
+  const escalations = new EscalationRouter(
+    [
+      {
+        records: () => workflows.escalationRecords(),
+        save: (workflowId, saved) => workflows.saveEscalations(workflowId, saved),
+      },
+      factoryEscalationSource({
+        tasks: () => application.plugins.factoryEscalations(),
+        save: (...saved) => application.plugins.saveFactoryEscalation(...saved),
+      }),
+    ],
+    ownerDelivery({
+      chat: (target, question, current) => application.workflowQuestion(target, question, current),
+      // Relay hears of a Factory build's question, after its Work Owner's step, through the
+      // Supervisor's case for the spec: the brief is the delivery, under Relay's limits (REQ-5.2).
+      conversation: (address, question, current) => {
+        const origin = workflows.workflowOrigin(question.workflowId);
+        return address === "relay" && origin?.kind === "factory"
+          ? Promise.resolve(debuggerService.relayReach(origin.specId))
+          : application.escalation.conversations().workflowQuestion(address, question, current);
+      },
+      attention: (repository, { specId, stage, note }, current) =>
+        application
+          .specChatMoved(repository, specId, "factory-attention", stage, note, current)
+          .then((reach) => reach ?? "unreachable"),
+      // The Supervisor's Factory case is how Relay hears of a stop, under the same limits.
+      relayCase: (specId) => debuggerService.relayReach(specId),
+    }),
   );
+  /** Every Factory spec's open items on their owner chains, with who holds each now. */
+  const factoryChain = () =>
+    factoryChainItems({
+      workflows: () => workflows.escalationRecords(),
+      specOf: (workflowId) => {
+        const origin = workflows.workflowOrigin(workflowId);
+        return origin?.kind === "factory" ? origin.specId : undefined;
+      },
+      factory: () => application.plugins.factoryEscalations(),
+      holderOf: (itemId) => escalations.holderOf(itemId),
+    });
+  /**
+   * The Factory's cases as they stand now: a waiting build, and a Needs attention stop, has none
+   * at its Work Owner's step. The router looks first, so a stop that just happened is with its
+   * Work Owner before its case could open.
+   */
+  const factoryIncidents = (lists: {
+    attention: Parameters<typeof collectFactoryIncidents>[0];
+    waiting: Parameters<typeof collectFactoryIncidents>[1];
+  }) => {
+    escalations.sweep();
+    const chain = factoryChain();
+    return collectFactoryIncidents(
+      lists.attention,
+      lists.waiting,
+      new Date().toISOString(),
+      (specId) => factoryChainStep(chain, specId, "question"),
+      (specId) => factoryChainStep(chain, specId, "attention"),
+    );
+  };
+  // Before `start` the router does nothing, so no question moves on while startup is running.
+  workflows.subscribeChanges(() => escalations.sweep());
+  // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
+  workflows.attachOwnerDirectory(() => application.ownerDirectory());
+  // So are worker runs saved before owners existed, as their records are read.
+  attachRunOwnerResolver(runOwnerResolver(() => application.ownerDirectory()));
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
@@ -537,11 +613,9 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => application.specChatIds(),
     ),
   );
-  // The line's system gates have Relay write a spec's next step in its system lane: only while
-  // Relay is idle, never queued behind a person's work, and shown as automatic, not as theirs.
-  application.plugins.attachSpecWriter(({ text, current }) =>
-    application.escalation.brief(text, current, "line"),
-  );
+  // The line's system gates have the spec's Work Owner write its next step, queued behind its
+  // current turn and shown as automatic, not as a person's. Relay never writes gate steps.
+  application.plugins.attachSpecWriter((request) => application.specChatGateRequest(request));
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {
@@ -726,6 +800,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       brief: (text) => application.escalation.brief(text),
     },
     readEvents: (origin) => readIncidents(origin),
+    ownerChainEnded: () =>
+      new Set(
+        factoryChain()
+          .filter((item) => item.holder === null)
+          .map((item) => item.specId),
+      ),
     runDirectRepair: async (repairId, subject) => {
       // The spec comes only from the case: Relay names a case, never a spec or a column.
       if (repairId === "requeue-spec" && subject.kind === "spec" && subject.id) {
@@ -748,6 +828,31 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
+  // Workflow questions in Relay and Custom Assistants share the Supervisor's switch and budget.
+  application.escalation.conversations().attachSystemTurns({
+    open: () => debuggerService.systemTurnsOpen(),
+    spend: () => debuggerService.spendSystemTurn(),
+  });
+  // The router and the Supervisor read one answer for a Factory spec: a question that moved to
+  // Relay's step or the person's opens or moves its case now, and a case that reached a person
+  // ends Relay's step of the chain (REQ-5.1, REQ-5.2).
+  joinFactoryChain({
+    router: escalations,
+    supervisor: debuggerService,
+    chain: factoryChain,
+    incidents: () => {
+      try {
+        return factoryIncidents({
+          attention: application.plugins.factoryAttention(),
+          waiting: application.plugins.factoryWaiting(),
+        });
+      } catch {
+        // No database can be read: the cases stay as they are.
+        return undefined;
+      }
+    },
+    failed: devTelemetry().swallowed("gateway.factory_incidents"),
+  });
   const supervisorStartedAt = new Date().toISOString();
   let lastFailedRunsKey = "";
   /** The scheduler's failures as it reports them now, or undefined while it cannot be asked. */
@@ -769,11 +874,10 @@ export async function startGateway(options: GatewayOptions = {}) {
       return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
     if (origin === INCIDENT_ORIGINS.factory) {
       try {
-        return collectFactoryIncidents(
-          application.plugins.factoryAttention(),
-          application.plugins.factoryWaiting(),
-          new Date().toISOString(),
-        );
+        return factoryIncidents({
+          attention: application.plugins.factoryAttention(),
+          waiting: application.plugins.factoryWaiting(),
+        });
       } catch {
         // No database can be read: the cases stay as they are.
         return undefined;
@@ -920,11 +1024,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               collectFactoryAlerts(factoryLists.attention),
             );
             // Not awaited, like the run incidents below.
-            const report = collectFactoryIncidents(
-              factoryLists.attention,
-              factoryLists.waiting,
-              new Date().toISOString(),
-            );
+            const report = factoryIncidents(factoryLists);
             void debuggerService
               .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
               .catch(devTelemetry().swallowed("gateway.factory_incidents"));
@@ -995,7 +1095,19 @@ export async function startGateway(options: GatewayOptions = {}) {
   };
   syncApplicationAlerts(application.snapshot(false, true));
   await syncSchedulerAlerts();
+  // Workflow needs input is raised only once a question is at the person (REQ-6.3): read when a
+  // workflow changes and when the router moves a question, and never before the router knows
+  // the holders, so an alert saved before a restart is kept (REQ-4.6).
+  const workflowAlerts = workflowLiveAlertSync({
+    workflowIds: () => workflows.workflowIds(),
+    snapshot: (recordId) => workflows.workflowSnapshot(recordId),
+    name: (recordId) => workflows.workflowName(recordId),
+    holderOf: (itemId) => escalations.holderOf(itemId),
+    sync: (prefix, live) => alerts.syncSource(prefix, live),
+    failed: devTelemetry().swallowed("gateway.workflow_alerts"),
+  });
   const disposers = [
+    escalations.onChange(() => workflowAlerts.moved()),
     application.subscribe((snapshot) => {
       syncApplicationAlerts(snapshot);
       debuggerService.relayChanged();
@@ -1012,15 +1124,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     workflows.subscribeChanges((recordId, workflowSnapshot) => {
       const name = workflows.workflowName(recordId) ?? "Workflow";
       void (async () => {
-        await alerts.syncSource(
-          ALERT_PREFIXES.workflowPrefix(recordId),
-          collectWorkflowLiveAlerts(
-            recordId,
-            name,
-            workflowSnapshot,
-            workflows.workflowOrigin(recordId),
-          ),
-        );
+        await workflowAlerts.changed(recordId, workflowSnapshot);
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
         const report = collectWorkflowIncidents(
@@ -1751,6 +1855,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       lifecycle.close();
       preview?.close();
       for (const dispose of disposers) dispose();
+      escalations.stop();
       await heartbeat.stop();
       await debuggerService.stop();
       missionControl.stop();
@@ -1865,15 +1970,17 @@ export async function startGateway(options: GatewayOptions = {}) {
       .reconcileOnStartup()
       .catch(devTelemetry().swallowed("gateway.workflow_reconcile"));
     await debuggerService.start();
+    escalations.start();
+    workflowAlerts.started();
     await heartbeat.start();
     missionControl.start();
-    const factoryLoop = startFactoryLoop(() => {
-      // A question its chat could not take before (a restart, a project not open) goes now.
-      workflows.handOverWaitingQuestions();
-      return application.plugins.factoryTick(
+    const factoryLoop = startFactoryLoop(async () => {
+      await application.plugins.factoryTick(
         readOpenProjectPaths(),
         application.snapshot(true, true).databaseEpoch,
       );
+      // A spec that just stopped in Needs attention goes to its Work Owner now.
+      escalations.sweep();
     });
     stopFactoryLoop = factoryLoop.stop;
     // A person's play or Pull now acts at once, not at the loop's next interval.
@@ -1894,6 +2001,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     };
   } catch (error) {
     for (const dispose of disposers) dispose();
+    escalations.stop();
     await heartbeat.stop().catch(() => {});
     await debuggerService.stop().catch(() => {});
     missionControl.stop();

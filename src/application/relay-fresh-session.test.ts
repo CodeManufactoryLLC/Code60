@@ -27,9 +27,7 @@ describe("Relay's fresh-session limit", () => {
     expect(needsFreshSession({ used: Number.NaN, size: 0 })).toBe(false);
   });
 
-  it("tells the person why and what carries over", () => {
-    expect(freshSessionNote(412_345.4)).toBe(
-      "Started a fresh Relay session: the conversation reached 412,345 tokens. Relay keeps its working state, and your next request carries the recent conversation.",
-    );
+  it("tells the person only that the conversation was compacted", () => {
+    expect(freshSessionNote()).toBe("Conversation Compacted");
   });
 });

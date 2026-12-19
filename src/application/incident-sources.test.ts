@@ -5,7 +5,11 @@ import {
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
+  type FactoryChainItem,
+  factoryChainItems,
+  factoryChainStep,
   INCIDENT_ORIGINS,
+  joinFactoryChain,
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
 
@@ -209,6 +213,255 @@ describe("Factory incidents", () => {
       resolved: [],
       subjects: new Set([specId]),
     });
+  });
+});
+
+describe("Factory incidents and the owner chain (REQ-5.1)", () => {
+  const projectId = "01900000-0000-4000-8000-000000000001";
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const otherId = "01900000-0000-4000-8000-000000000003";
+  const at = "2026-12-18T10:00:00.000Z";
+  const spec = { projectId, specId, title: "Inbox alerts" };
+  const other = { projectId, specId: otherId, title: "Desktop alerts" };
+
+  it("opens no case while the Work Owner holds a waiting build's question", () => {
+    const report = collectFactoryIncidents([], [spec, other], at, (id) =>
+      id === specId ? "owner" : undefined,
+    );
+    // The spec with its Work Owner has no case; one on no chain keeps its case as before.
+    expect(report.events.map((event) => event.subject.id)).toEqual([otherId]);
+    // A case left from an earlier stop of that spec is over: it is in neither list.
+    expect(report.settled).toEqual({ resolved: [], subjects: new Set([otherId]) });
+  });
+
+  it("opens the case once the question is at Relay's step or the person's", () => {
+    for (const step of ["relay", "person"] as const) {
+      const report = collectFactoryIncidents([], [spec], at, () => step);
+      expect(report.events).toMatchObject([{ code: "factory_waiting", key: `spec:${specId}` }]);
+      expect(report.settled.subjects).toEqual(new Set([specId]));
+    }
+  });
+
+  it("opens no case while the Work Owner holds a Needs attention stop", () => {
+    const report = collectFactoryIncidents(
+      [spec, other],
+      [],
+      at,
+      () => undefined,
+      (id) => (id === specId ? "owner" : undefined),
+    );
+    // A stop with no escalation is on no chain: its case opens as before, so nothing waits unseen.
+    expect(report.events).toMatchObject([{ code: "factory_attention", key: `spec:${otherId}` }]);
+    expect(report.settled).toEqual({ resolved: [], subjects: new Set([otherId]) });
+  });
+
+  it("opens the stop's case once it is at Relay's step or the person's", () => {
+    for (const step of ["relay", "person"] as const) {
+      const report = collectFactoryIncidents(
+        [spec],
+        [],
+        at,
+        () => undefined,
+        () => step,
+      );
+      expect(report.events).toMatchObject([{ code: "factory_attention", key: `spec:${specId}` }]);
+      expect(report.settled.subjects).toEqual(new Set([specId]));
+    }
+  });
+
+  it("reads a stop's step apart from a question's", () => {
+    // The question's step never holds back a stop, and the stop's never a question.
+    expect(collectFactoryIncidents([spec], [], at, () => "owner").events).toMatchObject([
+      { code: "factory_attention" },
+    ]);
+    expect(
+      collectFactoryIncidents(
+        [],
+        [spec],
+        at,
+        () => undefined,
+        () => "owner",
+      ).events,
+    ).toMatchObject([{ code: "factory_waiting" }]);
+  });
+
+  const question = (workflowId: string, questionId: string, owner: `spec:${string}` | null) => ({
+    kind: "question" as const,
+    itemId: `${workflowId}:${questionId}`,
+    owner,
+    repository: "/repo",
+    question: { workflowId, workflow: "Build", questionId, task: "Task", question: "Which?" },
+  });
+  const escalation = (itemId: string, holder: "relay" | null) => ({
+    itemId,
+    holder,
+    since: at,
+    movesAt: holder ? at : null,
+    delivered: false,
+    history: [],
+  });
+
+  it("reads who holds each item: the router's answer, then the saved one, then the owner", () => {
+    const stopped = "2026-12-18T09:00:00.000Z";
+    const savedId = "01900000-0000-4000-8000-000000000004";
+    const staleId = "01900000-0000-4000-8000-000000000005";
+    const placedId = "01900000-0000-4000-8000-000000000006";
+    const stop = (id: string) => `spec:${id}:attention:${Date.parse(stopped)}`;
+    const items = factoryChainItems({
+      workflows: () => [
+        {
+          recordId: "wf-1",
+          items: [
+            question("wf-1", "placed", `spec:${specId}`),
+            question("wf-1", "saved", `spec:${specId}`),
+            question("wf-1", "new", `spec:${specId}`),
+          ],
+          saved: [escalation("wf-1:saved", "relay")],
+        },
+        // Not a Factory build: no spec, so it is no part of any spec's chain.
+        { recordId: "wf-2", items: [question("wf-2", "q", null)], saved: [] },
+      ],
+      specOf: (workflowId) => (workflowId === "wf-1" ? specId : undefined),
+      factory: () => [
+        // No escalation yet: on no chain, so it is not listed and its case opens as before.
+        {
+          project: "/repo",
+          taskId: "t1",
+          specId: otherId,
+          attention: { stage: "Needs attention", note: "", since: stopped },
+        },
+        // Left Needs attention: its saved escalation is only waiting to be removed.
+        { project: "/repo", taskId: "t2", specId, escalation: escalation("old", null) },
+        // Saved on the task: read before the router has placed it again.
+        {
+          project: "/repo",
+          taskId: "t3",
+          specId: savedId,
+          attention: { stage: "Needs attention", note: "", since: stopped },
+          escalation: escalation(stop(savedId), "relay"),
+        },
+        // An escalation left from an earlier stop of the spec is not this stop's.
+        {
+          project: "/repo",
+          taskId: "t4",
+          specId: staleId,
+          attention: { stage: "Needs attention", note: "", since: stopped },
+          escalation: escalation(`spec:${staleId}:attention:1`, null),
+        },
+        // The router's answer comes before the saved one.
+        {
+          project: "/repo",
+          taskId: "t5",
+          specId: placedId,
+          attention: { stage: "Needs attention", note: "", since: stopped },
+          escalation: escalation(stop(placedId), "relay"),
+        },
+      ],
+      holderOf: (itemId) =>
+        itemId === "wf-1:placed"
+          ? { holder: null }
+          : itemId === stop(placedId)
+            ? { holder: `spec:${placedId}` }
+            : undefined,
+    });
+    expect(items).toEqual<FactoryChainItem[]>([
+      { specId, itemId: "wf-1:placed", kind: "question", holder: null },
+      { specId, itemId: "wf-1:saved", kind: "question", holder: "relay" },
+      { specId, itemId: "wf-1:new", kind: "question", holder: `spec:${specId}` },
+      { specId: savedId, itemId: stop(savedId), kind: "attention", holder: "relay" },
+      { specId: placedId, itemId: stop(placedId), kind: "attention", holder: `spec:${placedId}` },
+    ]);
+    // The furthest step any of a spec's items reached.
+    expect(factoryChainStep(items, specId)).toBe("person");
+    expect(factoryChainStep(items.slice(1), specId)).toBe("relay");
+    expect(factoryChainStep(items.slice(2), specId)).toBe("owner");
+    expect(factoryChainStep(items, otherId)).toBeUndefined();
+    expect(factoryChainStep(items, staleId, "attention")).toBeUndefined();
+    expect(factoryChainStep(items, savedId, "attention")).toBe("relay");
+    expect(factoryChainStep(items, placedId, "attention")).toBe("owner");
+    expect(factoryChainStep(items, placedId, "question")).toBeUndefined();
+    expect(factoryChainStep([], specId)).toBeUndefined();
+  });
+
+  it("reads nothing from a source that cannot be read now", () => {
+    const items = factoryChainItems({
+      workflows: () => [{ recordId: "wf-1", items: [question("wf-1", "q", null)], saved: [] }],
+      specOf: () => specId,
+      factory: () => {
+        throw new Error("No database is open.");
+      },
+      holderOf: () => undefined,
+    });
+    expect(items).toEqual([{ specId, itemId: "wf-1:q", kind: "question", holder: null }]);
+  });
+
+  it("joins the router and the Supervisor: cases read again on a move, Relay's step ended by a person's case", async () => {
+    let moved: (() => void) | undefined;
+    let changed: (() => void) | undefined;
+    const observed: unknown[][] = [];
+    const released: string[] = [];
+    let sweeps = 0;
+    let report: ReturnType<typeof collectFactoryIncidents> | undefined;
+    let withPerson: string[] = [];
+    const failures: unknown[] = [];
+    const off = joinFactoryChain({
+      router: {
+        onChange: (listener) => {
+          moved = listener;
+          return () => {
+            moved = undefined;
+          };
+        },
+        release: (itemId, holder) => {
+          released.push(`${itemId}>${holder}`);
+        },
+        sweep: () => {
+          sweeps++;
+        },
+      },
+      supervisor: {
+        subscribe: (listener) => {
+          changed = () => listener({} as never);
+          return () => {
+            changed = undefined;
+          };
+        },
+        specsWithPerson: () => withPerson,
+        observeEvents: async (...call) => {
+          observed.push(call);
+          if (observed.length === 2) throw new Error("No disk.");
+        },
+      },
+      chain: () => [
+        { specId, itemId: "wf-1:q", kind: "question", holder: "relay" },
+        { specId, itemId: "wf-1:r", kind: "question", holder: `spec:${specId}` },
+        { specId: otherId, itemId: "wf-2:q", kind: "question", holder: "relay" },
+      ],
+      incidents: () => report,
+      failed: (cause) => failures.push(cause),
+    });
+    // The Factory cannot be read: nothing is reported, so no case is cleared by mistake.
+    moved?.();
+    expect(observed).toEqual([]);
+    report = collectFactoryIncidents([], [spec], at, () => "relay");
+    moved?.();
+    expect(observed).toEqual([[INCIDENT_ORIGINS.factory, report.events, report.settled]]);
+    // A failed write is reported, never thrown into the router.
+    moved?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(failures).toHaveLength(1);
+
+    // No case with a person: the router only looks again.
+    changed?.();
+    expect([released, sweeps]).toEqual([[], 1]);
+    // The spec's case reached a person: only its item at Relay's step moves on.
+    withPerson = [specId];
+    changed?.();
+    expect([released, sweeps]).toEqual([["wf-1:q>relay"], 2]);
+
+    off();
+    expect([moved, changed]).toEqual([undefined, undefined]);
   });
 });
 

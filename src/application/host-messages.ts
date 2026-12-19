@@ -37,6 +37,7 @@ export type AutomaticKind =
   | "decision"
   | "factory-note"
   | "build-question"
+  | "gate-request"
   | "agent-message";
 
 /** What an automatic message carries and, for an agent message, its stamped sender. */
@@ -54,7 +55,12 @@ export function automaticSender(
     if (!agent) throw new Error("An agent message needs its stamped sender");
     return agentMessageSender(agent.from, agent.reply ? "reply" : "message");
   }
-  if (kind === "decision" || kind === "factory-note" || kind === "build-question")
+  if (
+    kind === "decision" ||
+    kind === "factory-note" ||
+    kind === "build-question" ||
+    kind === "gate-request"
+  )
     return specChatSender(kind);
   return kind === "schedules"
     ? scheduleRunSender()

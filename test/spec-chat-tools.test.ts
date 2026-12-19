@@ -134,20 +134,20 @@ describe("spec tools in a project chat", () => {
 describe("project tools Relay calls in a project", () => {
   it("runs a spec tool in the project scope, and refuses a tool that is not a project tool", async () => {
     const { tools, specTool } = harness("/repo");
-    await tools.callProjectTool("code60_read_spec", { specId: CREATED }, undefined);
+    await tools.callProjectTool("code60_read_spec", { specId: CREATED }, undefined, "relay");
     expect(specTool).toHaveBeenCalledWith(
       "code60_read_spec",
       { specId: CREATED },
       { project: "/repo", epoch: 7 },
     );
-    await expect(tools.callProjectTool("code60_set_schedule", {}, undefined)).rejects.toThrow(
-      "code60_set_schedule is not a project tool",
-    );
+    await expect(
+      tools.callProjectTool("code60_set_schedule", {}, undefined, "relay"),
+    ).rejects.toThrow("code60_set_schedule is not a project tool");
   });
 
   it("runs Relay's Factory tools in the project scope, and never a project chat's (SEC-2.4.7)", async () => {
     const { tools, factoryTool, call } = harness("/repo");
-    await tools.callProjectTool("code60_factory_status", {}, undefined);
+    await tools.callProjectTool("code60_factory_status", {}, undefined, "relay");
     expect(factoryTool).toHaveBeenCalledWith(
       "code60_factory_status",
       {},
@@ -158,7 +158,7 @@ describe("project tools Relay calls in a project", () => {
     );
     expect(factoryTool).toHaveBeenCalledTimes(1);
     await expect(
-      harness(null).tools.callProjectTool("code60_factory_status", {}, undefined),
+      harness(null).tools.callProjectTool("code60_factory_status", {}, undefined, "relay"),
     ).rejects.toThrow("Open a project before working on its Factory");
   });
 
@@ -182,10 +182,10 @@ describe("messages between agents", () => {
 
   it("sends as the caller Code60 names: Relay, a Custom Assistant, or the chat with its spec", async () => {
     const { tools, send } = harness("/repo");
-    await tools.callProjectTool("code60_send", request, undefined, undefined, "relay");
+    await tools.callProjectTool("code60_send", request, undefined, "relay");
     expect(send).toHaveBeenLastCalledWith({ type: "relay" }, "/repo", parsed);
     // A caller the Relay service did not name as the built-in Relay is never taken for it.
-    await tools.callProjectTool("code60_send", request, undefined);
+    await tools.callProjectTool("code60_send", request, undefined, "assistant:helper");
     expect(send).toHaveBeenLastCalledWith({ type: "assistant" }, "/repo", parsed);
 
     const owner = harness("/repo", { id: OTHER });
@@ -209,7 +209,7 @@ describe("messages between agents", () => {
     const owner = harness("/repo", { id: CREATED });
     await owner.call("code60_reply", answer);
     expect(owner.reply).toHaveBeenLastCalledWith({ type: "chat", specId: CREATED }, answer);
-    await owner.tools.callProjectTool("code60_reply", answer, undefined, undefined, "relay");
+    await owner.tools.callProjectTool("code60_reply", answer, undefined, "relay");
     expect(owner.reply).toHaveBeenLastCalledWith({ type: "relay" }, answer);
     await expect(owner.call("code60_reply", { ...answer, from: "relay" })).rejects.toThrow(
       "Invalid message",
@@ -226,16 +226,16 @@ describe("messages between agents", () => {
     await expect(call("code60_send", request)).rejects.toThrow(
       "Open a project before messaging another conversation",
     );
-    await expect(
-      tools.callProjectTool("code60_send", request, undefined, undefined, "relay"),
-    ).rejects.toThrow("Open a project before messaging another conversation");
+    await expect(tools.callProjectTool("code60_send", request, undefined, "relay")).rejects.toThrow(
+      "Open a project before messaging another conversation",
+    );
     expect(send).not.toHaveBeenCalled();
   });
 
   it("lists Work Owners for Relay with the requests each has not replied to, and for no project chat", async () => {
     const { tools, call, list } = harness("/repo");
     await expect(
-      tools.callProjectTool("code60_list_spec_chats", {}, undefined, undefined, "relay"),
+      tools.callProjectTool("code60_list_spec_chats", {}, undefined, "relay"),
     ).resolves.toEqual({
       chats: [
         { specId: CREATED, open: [{ messageId: MESSAGE, kind: "request", ageSeconds: 12 }] },
@@ -245,7 +245,12 @@ describe("messages between agents", () => {
     await expect(call("code60_list_spec_chats", {})).rejects.toThrow("Only Relay runs the Factory");
     expect(list).toHaveBeenCalledOnce();
     await expect(
-      tools.callProjectTool("code60_message_spec_chat", { specId: CREATED, text: "Hi" }, undefined),
+      tools.callProjectTool(
+        "code60_message_spec_chat",
+        { specId: CREATED, text: "Hi" },
+        undefined,
+        "relay",
+      ),
     ).rejects.toThrow("is not a project tool");
   });
 });

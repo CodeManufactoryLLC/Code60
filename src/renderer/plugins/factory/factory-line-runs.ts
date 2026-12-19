@@ -15,6 +15,12 @@ export interface LineRuns {
 /** The stage whose specs show their workflow's progress: a Factory build or a run by hand. */
 const RUN_STAGES: ReadonlySet<TrajectoryStage> = new Set(["factory-building"]);
 
+/**
+ * The stage whose specs may wait on a question their review, repair or merge workflow asked: each
+ * shows who holds it now (REQ-4.7), so its workflow is read too.
+ */
+const ASKING_STAGES: ReadonlySet<TrajectoryStage> = new Set(["factory-review"]);
+
 /** How often the line reads the workflows again while a spec is building or running. */
 const LINE_RUNS_REFRESH_MS = 5_000;
 
@@ -48,6 +54,14 @@ export function withRuns(
   runs: ReadonlyMap<string, WorkflowRecord>,
 ): LineGroup[] {
   return groups.map((group) => {
+    if (ASKING_STAGES.has(group.stage))
+      return {
+        ...group,
+        rows: group.rows.map((row) => {
+          const asking = runs.get(row.specId);
+          return asking ? { ...row, asking } : row;
+        }),
+      };
     if (!RUN_STAGES.has(group.stage)) return group;
     const rows = group.rows.map((row) => {
       const run = runs.get(row.specId);
@@ -61,9 +75,12 @@ export function withRuns(
   });
 }
 
-/** Whether any spec on the line is building or running, so its progress is worth reading. */
+/** Whether any spec on the line is building, running or in review, so its workflow is worth reading. */
 export const lineHasRuns = (groups: readonly LineGroup[] | undefined): boolean =>
-  groups?.some((group) => RUN_STAGES.has(group.stage) && group.rows.length > 0) ?? false;
+  groups?.some(
+    (group) =>
+      (RUN_STAGES.has(group.stage) || ASKING_STAGES.has(group.stage)) && group.rows.length > 0,
+  ) ?? false;
 
 /**
  * The workflows of the line's building and running specs, read now and every

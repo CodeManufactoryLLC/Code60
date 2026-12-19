@@ -85,7 +85,7 @@ Code60 is being converted to Electron desktop apps. The targets below are planne
 
 The native install (CLI installer, updater and login service) has been removed. The Docker image is retired later in this conversion: its row keeps Tier 1 until the Linux x64 desktop package has its own CI evidence.
 
-**Git:** required. Code60 doesn't enforce a minimum version yet; the Docker image ships Debian 12's Git.
+**Git:** required, version `2.36.0` or newer (`MINIMUM_GIT_RELEASE`). Worktree cleanup uses `git worktree list -z`, which older releases lack. Health Check reports an older Git as Action needed; the Docker image ships Debian 12's Git, which is newer.
 
 ## Browsers (Code60 UI)
 

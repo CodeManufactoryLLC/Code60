@@ -26,8 +26,8 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
       "id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, revision INTEGER NOT NULL, " +
       "pulled_at TEXT, updated_at TEXT NOT NULL)",
   ],
-  // The specs a system gate asked Relay about. Older readers ignore the column, so it
-  // does not raise the format (VER-4.1.3).
+  // The specs a system gate asked the spec's Work Owner about. Older readers ignore the column, so
+  // it does not raise the format (VER-4.1.3).
   columns: [{ table: "code60_factory_line", name: "asked", type: "TEXT" }],
 };
 
@@ -117,6 +117,7 @@ type Build = Pick<
   | "heldFor"
   | "releasedFor"
   | "passed"
+  | "escalation"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -184,7 +185,9 @@ const buildOf = ({
   heldFor,
   releasedFor,
   passed,
+  escalation,
 }: FactoryItem): Build => ({
+  ...(escalation ? { escalation } : {}),
   ...(passed ? { passed } : {}),
   ...(heldFor ? { heldFor } : {}),
   ...(releasedFor ? { releasedFor } : {}),
