@@ -312,6 +312,7 @@ export class HostChats {
     text: string,
     origin?: "automatic" | PromptSender,
     taskId: string | null | undefined = session.taskId,
+    deliveredText?: string,
   ): Promise<{ dispatched: Promise<boolean> }> {
     const task = session.tasks.find((task) => task.id === taskId);
     if (task && task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
@@ -328,7 +329,7 @@ export class HostChats {
           session,
           text,
           origin,
-          undefined,
+          deliveredText,
           taskId ?? null,
         ),
       };

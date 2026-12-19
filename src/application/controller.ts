@@ -438,7 +438,8 @@ export class ApplicationHost {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
-      idle: (session) => this.chats.specChats.idle(session),
+      mail: () => this.mailbox.chats,
+      specChats: () => this.chats.specChats,
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");

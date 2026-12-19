@@ -88,6 +88,23 @@ export function briefSender(from: Actor = systemActor("supervisor")): PromptSend
   };
 }
 
+/** The id of the part of Code60 that sends a conversation its waiting mail. */
+export const MAIL_SENDER_ID = "mailbox";
+
+/**
+ * A batch of mail from the conversation's mailbox, sent at its next free turn. The messages are
+ * their senders' words, carried as data; the batch text frames each one by its stored trust mark.
+ */
+export function mailSender(): PromptSender {
+  const from: Actor = { ...SYSTEM, id: MAIL_SENDER_ID };
+  return {
+    channel: "update",
+    from,
+    automatic: true,
+    part: catalogPart("mailbox.batch", { kind: "quoted", author: from, authority: "data-only" }),
+  };
+}
+
 /** The catalogued text each kind of Work Owner item is sent as. */
 const SPEC_CHAT_PROMPTS = {
   decision: "spec.chat-decision",

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailAddress } from "../bridge/index.js";
 import { code60Paths } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
@@ -26,6 +26,15 @@ let env: Record<string, string>;
 let alerts: AlertInput[];
 let cleared: string[];
 let hosts: HostMailbox[];
+/** Whether the project's chats are free for mail, and what they were handed. */
+let free: boolean;
+let turns: { session: unknown; label: string; text: string }[];
+let opened: string[];
+
+const sessions = [
+  { run: { id: "run-chat" }, title: " Fix the build ", chatGeneration: 1 },
+  { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
+];
 
 /** One open project with a project chat that dispatched a worker, and a spec's Work Owner. */
 const projects = {
@@ -34,15 +43,30 @@ const projects = {
       closed: false,
       state: {
         conversations: {
-          sessions: [
-            { run: { id: "run-chat" }, title: " Fix the build ", chatGeneration: 1 },
-            { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
-          ],
+          sessions,
           worker: (id: string) => (id === "run-worker" ? { generation: 1 } : undefined),
+          mailFree: () => free,
+          // The project's Work Owners: a spec's chat is the session that carries its id.
+          specChats: () => ({
+            open: async (specId: string) => {
+              opened.push(specId);
+              return sessions.find((session) => session.spec?.id === specId);
+            },
+            mail: async (session: unknown, label: string, text: string) => {
+              turns.push({ session, label, text });
+              return true;
+            },
+          }),
+          // The turn that carries the mail ends at once.
+          deliverMail: async (_session: unknown, send: () => Promise<boolean>) => ({
+            accepted: await send(),
+            ended: Promise.resolve("ended"),
+          }),
         },
       },
     },
   ],
+  run: (_project: unknown, operation: () => unknown) => operation(),
 } as unknown as Arguments[1];
 
 const relay = {
@@ -86,6 +110,9 @@ beforeEach(async () => {
   alerts = [];
   cleared = [];
   hosts = [];
+  free = false;
+  turns = [];
+  opened = [];
 });
 
 afterEach(async () => {
@@ -120,10 +147,14 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       expect(() => mailbox.post(post(address))).toThrow(`There is no mailbox at ${address}`);
   });
 
-  it("holds mail without counting a try while no receiver adapter exists, across a restart", async () => {
+  it("holds mail without counting a try while its receiver is busy or not served, across a restart", async () => {
     const first = host();
     first.start();
+    // The chat is in a turn; Relay, Custom Assistants and workers have no adapter yet.
     const sent = first.post(post(CHAT));
+    const others = (["relay", ASSISTANT, WORKER] satisfies MailAddress[]).map((address) =>
+      first.post(post(address)),
+    );
     first.kick(CHAT);
     first.close();
     expect(() => first.post(post(CHAT))).toThrow("The mailbox is closed");
@@ -131,6 +162,32 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
     const second = host();
     second.start();
     expect(second.list(CHAT)).toMatchObject([{ id: sent.id, state: "waiting", tries: 0 }]);
+    for (const other of others)
+      expect(second.list(other.to)).toMatchObject([{ id: other.id, state: "waiting", tries: 0 }]);
+    expect(turns).toEqual([]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("hands a project chat's and a Work Owner's mail to their chat at a free turn", async () => {
+    free = true;
+    const mailbox = host();
+    mailbox.start();
+    const toChat = mailbox.post(post(CHAT, { from: "relay", kind: "request" }));
+    const toSpec = mailbox.post(post(SPEC));
+    await vi.waitFor(() => {
+      expect(mailbox.list(CHAT)).toMatchObject([{ id: toChat.id, state: "delivered" }]);
+      expect(mailbox.list(SPEC)).toMatchObject([{ id: toSpec.id, state: "delivered" }]);
+    });
+    // The Work Owner is reached through its spec, the project chat through its run.
+    expect(opened).toEqual([SPEC_ID]);
+    expect(turns).toEqual([
+      { session: sessions[0], label: "Mail from Relay", text: expect.stringContaining(toChat.id) },
+      {
+        session: sessions[1],
+        label: "Mail from Workflow",
+        text: expect.stringContaining(toSpec.id),
+      },
+    ]);
     expect(alerts).toEqual([]);
   });
 
