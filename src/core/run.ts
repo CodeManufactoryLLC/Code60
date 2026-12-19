@@ -978,6 +978,7 @@ export class Run {
   private async enterPaused(
     turnCutShort: boolean,
     timing?: { turn: number; completedAt: string },
+    turnFailed = false,
   ): Promise<void> {
     if (this.ending || this.suspending || this.status === "paused") return;
     this.suspending = true;
@@ -1002,8 +1003,9 @@ export class Run {
       this.deps.warn(reason);
       return this.end({ status: "failed", reason }, timing);
     }
-    // A pause is a normal stop, so the agent's stderr is routine diagnostics, not an error.
-    this.emitStderr(session?.stderrTail() ?? "", "diagnostic");
+    // A pause is a normal stop, so the agent's stderr is routine diagnostics, not an error,
+    // unless the turn the pause cut short really failed or timed out (REQ-1.3).
+    this.emitStderr(session?.stderrTail() ?? "", turnFailed ? "error" : "diagnostic");
     // Only a run's own worktree is captured; a shared directory is never snapshotted here.
     const tasks = this.deps.git.tasks;
     let baseline: string | undefined;
@@ -1716,8 +1718,13 @@ export class Run {
       );
       if (cause === undefined) this.showProviderError(failure);
       // The agent never answered the cancellation; the pause still completes.
+      // A turn that failed or timed out keeps its output as an error (REQ-1.3).
       if (this.record.pausing !== undefined && !this.shutdownRequested)
-        return this.enterPaused(true, { turn, completedAt });
+        return this.enterPaused(
+          true,
+          { turn, completedAt },
+          cause === undefined || cause === "timeout",
+        );
       if (preserveInterruptedOnFailure) {
         return this.end(
           {

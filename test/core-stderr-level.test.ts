@@ -161,6 +161,36 @@ describe("agent stderr level", () => {
     expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
   });
 
+  it("marks the output of a turn that fails while a pause is pending as an error", async () => {
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => "hang");
+    const { orchestrator, stderr } = await setup(agents, "interactive");
+    orchestrator.start();
+    await expect.poll(() => agents.sessions[0]?.prompts.length).toBe(1);
+    const id = orchestrator.runs()[0]?.id as string;
+    const paused = orchestrator.pause(id, { at: "turnEnd" });
+    agents.sessions[0]?.failTurn(new Error("agent exited with code 1"));
+    await paused;
+    expect(orchestrator.runs()[0]?.status).toBe("paused");
+    expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
+    await orchestrator.shutdown();
+  });
+
+  it("marks the output of a turn that ends normally before a pending pause as diagnostics", async () => {
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => "hang");
+    const { orchestrator, stderr } = await setup(agents, "interactive");
+    orchestrator.start();
+    await expect.poll(() => agents.sessions[0]?.prompts.length).toBe(1);
+    const id = orchestrator.runs()[0]?.id as string;
+    const paused = orchestrator.pause(id, { at: "turnEnd" });
+    agents.sessions[0]?.endTurn("end_turn");
+    await paused;
+    expect(orchestrator.runs()[0]?.status).toBe("paused");
+    expect(stderr()).toEqual([
+      expect.objectContaining({ text: CLAUDE_STDERR, level: "diagnostic" }),
+    ]);
+    await orchestrator.shutdown();
+  });
+
   it("marks the output of a failed handoff turn as an error", async () => {
     const saved: RunRecord = {
       id: "r1",
