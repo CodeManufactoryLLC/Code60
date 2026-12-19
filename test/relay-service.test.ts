@@ -15,15 +15,22 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { collectWorkflowLiveAlerts } from "../src/application/alert-producers.js";
 import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
+import { EscalationRouter, ownerDelivery } from "../src/application/escalation-router.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
-import { CHAT_STATE_EMPTY, type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
+import {
+  CHAT_STATE_EMPTY,
+  type Plan,
+  RELAY_HISTORY_PAGE_SIZE,
+  type WorkflowSnapshot,
+} from "../src/bridge/index.js";
 import { emptySessionState, renderIncidentBrief } from "../src/contracts/index.js";
-import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { DEFAULT_CONFIG, defaultDeps, type Escalation } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -1883,6 +1890,159 @@ it("delivers a workflow question to the Custom Assistant that owns it (REQ-6.2)"
   open.mockImplementation(() => true);
   await assistant.shutdown(true);
   expect(await assistant.workflowQuestion(workflowQuestion("After shutdown"))).toBe("unreachable");
+});
+/**
+ * A workflow `conversation` started, waiting on one question: the router sends the question to
+ * the workflow's recorded owner through `RelayService.workflowQuestion`, as the host wires it, and
+ * `alerts` reads the Inbox alert from who holds the question.
+ */
+function ownedWorkflow(conversation: RelayService) {
+  const question = workflowQuestion("Which parser should stay?");
+  const itemId = `${question.workflowId}:${question.questionId}`;
+  const owner = conversation.ownerAddress;
+  let saved: Escalation[] = [];
+  const router = new EscalationRouter(
+    {
+      records: () => [
+        {
+          recordId: question.workflowId,
+          items: [{ kind: "question", itemId, owner, repository: root, question }],
+          saved,
+        },
+      ],
+      save: (_recordId, next) => {
+        saved = [...next];
+      },
+    },
+    ownerDelivery({
+      chat: async () => "unreachable",
+      conversation: (address, asked, current) => {
+        expect(address).toBe(owner);
+        return conversation.workflowQuestion(asked, current);
+      },
+      attention: async () => "unreachable",
+      relayCase: () => "unreachable",
+    }),
+    { every: () => () => {} },
+  );
+  const snapshot: WorkflowSnapshot = {
+    runId: randomUUID(),
+    status: "needs_input",
+    tasks: [{ index: 0, name: question.task, state: "needs_input" }],
+    activeTaskIndex: 0,
+    eventCursor: 3,
+    decision: { id: question.questionId, text: question.question },
+    decisions: [
+      { id: question.questionId, text: question.question, taskIndex: 0, kind: "question" },
+    ],
+    attempts: [],
+    accepted: [],
+  };
+  const alerts = () =>
+    collectWorkflowLiveAlerts(
+      question.workflowId,
+      question.workflow,
+      snapshot,
+      (questionId) => router.holderOf(`${question.workflowId}:${questionId}`)?.holder,
+    );
+  const moved = vi.fn();
+  router.onChange(moved);
+  return { question, router, alerts, moved, holder: () => router.holderOf(itemId) };
+}
+const NEEDS_INPUT = expect.objectContaining({
+  source: "workflow",
+  title: "Workflow needs input: Parser rework",
+  detail: "Which parser should stay?",
+});
+it("sends a Relay-started workflow's question to Relay, with no Inbox alert while Relay holds it (REQ-6.3)", async () => {
+  relay.attachSystemTurns({ open: () => true, spend: vi.fn() });
+  await connect();
+  const owned = ownedWorkflow(relay);
+  owned.router.start();
+  try {
+    await vi.waitFor(() => expect(owned.holder()?.delivered).toBe(true), {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    });
+    expect(owned.holder()).toMatchObject({ holder: "relay", movesAt: expect.any(String) });
+    expect(owned.alerts()).toEqual([]);
+    expect(owned.moved).toHaveBeenCalled();
+    await relayIdle();
+    const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+    expect(prompts).toContain("--- Workflow question ---");
+    expect(prompts).toContain(owned.question.questionId);
+  } finally {
+    owned.router.stop();
+  }
+});
+it("raises the Inbox alert for a Relay-started workflow when Relay cannot be reached (REQ-4.6)", async () => {
+  // Relay escalation is off, so Relay takes no automatic turn: the question goes to the person.
+  relay.attachSystemTurns({ open: () => false, spend: vi.fn() });
+  await connect();
+  const owned = ownedWorkflow(relay);
+  // Nothing is placed before the router runs, so nothing alerts yet.
+  expect(owned.alerts()).toEqual([]);
+  owned.router.start();
+  try {
+    await vi.waitFor(() => expect(owned.holder()?.holder).toBeNull(), {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    });
+    expect(owned.holder()?.movesAt).toBeNull();
+    expect(owned.moved).toHaveBeenCalled();
+    expect(owned.alerts()).toEqual([NEEDS_INPUT]);
+    const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+    expect(prompts).not.toContain("--- Workflow question ---");
+  } finally {
+    owned.router.stop();
+  }
+});
+it("sends an assistant-started workflow's question to that assistant, and alerts once it is gone (REQ-6.3)", async () => {
+  const deps = defaultDeps();
+  const assistantId = randomUUID();
+  const assistant = new RelayService(
+    { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "assistant-state") },
+    vi.fn(),
+    { confirm: async () => false },
+    undefined,
+    { id: assistantId, name: "Helper", instructions: "Help.", root: join(root, "assistant") },
+  );
+  services.push(assistant);
+  assistant.attachSystemTurns({ open: () => true, spend: vi.fn() });
+  await assistant.sync("claude", {
+    ...DEFAULT_CONFIG,
+    agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
+  });
+  const idle = () =>
+    vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"), {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    });
+  await idle();
+  const reached = ownedWorkflow(assistant);
+  reached.router.start();
+  try {
+    await vi.waitFor(() => expect(reached.holder()?.delivered).toBe(true), {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    });
+    expect(reached.holder()?.holder).toBe(`assistant:${assistantId}`);
+    expect(reached.alerts()).toEqual([]);
+    await idle();
+    const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+    expect(prompts).toContain(reached.question.questionId);
+  } finally {
+    reached.router.stop();
+  }
+  // The assistant is closed: its next workflow's question goes straight to the person's Inbox.
+  await assistant.shutdown(true);
+  const gone = ownedWorkflow(assistant);
+  gone.router.start();
+  try {
+    await vi.waitFor(() => expect(gone.holder()?.holder).toBeNull(), {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    });
+    expect(gone.alerts()).toEqual([NEEDS_INPUT]);
+  } finally {
+    gone.router.stop();
+  }
 });
 it("lets an incident turn answer only the waiting build its brief names (SEC-1.3.9)", async () => {
   const projectId = randomUUID();

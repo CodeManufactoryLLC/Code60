@@ -8,6 +8,7 @@ import {
   lineDueAt,
   lineFull,
   type ProjectTask,
+  type SavedEscalation,
 } from "../../../bridge/index.js";
 import type { LineGates } from "./factory-line-gates.js";
 
@@ -176,6 +177,8 @@ interface FactoryStageSpec {
   note?: string | undefined;
   /** The failure's own words behind the note, such as Git's for a failed push; redacted. */
   detail?: string | undefined;
+  /** Who holds its Needs attention stop now and when it moves on; absent when it has none. */
+  holder?: Pick<SavedEscalation, "holder" | "movesAt"> | undefined;
   /** The pull request the Factory opened for it. */
   pull?: number | undefined;
   /** The workflow Open Workflow shows; absent while there is none to show. */
@@ -291,6 +294,8 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
           name: task.name,
           note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
           detail: item?.note ? item.detail : undefined,
+          // Only a stopped spec has a holder; one that left Needs attention shows none.
+          holder: id === "factory-attention" ? item?.escalation : undefined,
           pull: item?.pull,
           // The item's workflowId is always the latest run, a repair included; the first build's
           // buildWorkflowId is never shown.

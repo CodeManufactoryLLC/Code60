@@ -22,7 +22,6 @@ import {
   collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowIncidents,
-  collectWorkflowLiveAlerts,
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   DebuggerService,
@@ -53,6 +52,7 @@ import {
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
   WorkflowChatTools,
+  workflowLiveAlertSync,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -1091,7 +1091,19 @@ export async function startGateway(options: GatewayOptions = {}) {
   };
   syncApplicationAlerts(application.snapshot(false, true));
   await syncSchedulerAlerts();
+  // Workflow needs input is raised only once a question is at the person (REQ-6.3): read when a
+  // workflow changes and when the router moves a question, and never before the router knows
+  // the holders, so an alert saved before a restart is kept (REQ-4.6).
+  const workflowAlerts = workflowLiveAlertSync({
+    workflowIds: () => workflows.workflowIds(),
+    snapshot: (recordId) => workflows.workflowSnapshot(recordId),
+    name: (recordId) => workflows.workflowName(recordId),
+    holderOf: (itemId) => escalations.holderOf(itemId),
+    sync: (prefix, live) => alerts.syncSource(prefix, live),
+    failed: devTelemetry().swallowed("gateway.workflow_alerts"),
+  });
   const disposers = [
+    escalations.onChange(() => workflowAlerts.moved()),
     application.subscribe((snapshot) => {
       syncApplicationAlerts(snapshot);
       debuggerService.relayChanged();
@@ -1108,15 +1120,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     workflows.subscribeChanges((recordId, workflowSnapshot) => {
       const name = workflows.workflowName(recordId) ?? "Workflow";
       void (async () => {
-        await alerts.syncSource(
-          ALERT_PREFIXES.workflowPrefix(recordId),
-          collectWorkflowLiveAlerts(
-            recordId,
-            name,
-            workflowSnapshot,
-            workflows.workflowOrigin(recordId),
-          ),
-        );
+        await workflowAlerts.changed(recordId, workflowSnapshot);
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
         const report = collectWorkflowIncidents(
@@ -1963,6 +1967,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       .catch(devTelemetry().swallowed("gateway.workflow_reconcile"));
     await debuggerService.start();
     escalations.start();
+    workflowAlerts.started();
     await heartbeat.start();
     missionControl.start();
     const factoryLoop = startFactoryLoop(async () => {

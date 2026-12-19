@@ -24,7 +24,10 @@ import {
   factoryAlertReader,
   factoryAttentionReader,
   NO_FINISHED_TURNS,
+  workflowLiveAlertSync,
 } from "./alert-producers.js";
+import type { AlertInput } from "./alerts.js";
+import { EscalationRouter } from "./escalation-router.js";
 
 function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -297,32 +300,9 @@ describe("alert producers", () => {
       }),
     ]);
     expect(collectWorkflowFailureAlert(wfId, "Release", needsInput)).toBeNull();
-    // A workflow a chat owns raises none: its owner chat has the question (SEC-2.3.3).
-    const id = "550e8400-e29b-41d4-a716-446655440024";
-    expect(
-      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
-        kind: "factory",
-        taskId: id,
-        specId: id,
-        specRevision: 1,
-      }),
-    ).toEqual([]);
-    expect(
-      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
-        kind: "chat",
-        chatId: id,
-        projectId: id,
-      }),
-    ).toEqual([]);
-    expect(
-      collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
-        kind: "scheduled",
-        automationId: id,
-        automationName: "Nightly",
-        executionId: id,
-        scheduledFor: null,
-      }),
-    ).toHaveLength(1);
+    // An older record does not say which kind its decision is: only the person answers it, so it
+    // alerts whoever holds the workflow's questions.
+    expect(collectWorkflowLiveAlerts(wfId, "Release", needsInput, () => "relay")).toHaveLength(1);
     // A record that could not be saved has its own key, so live workflow syncs leave it alone.
     const [recordAlert] = collectWorkflowRecordAlerts(wfId, "Release", "name: Too long");
     expect(recordAlert).toMatchObject({
@@ -598,5 +578,247 @@ describe("Factory alerts", () => {
     expect(read(undefined)).toBeUndefined();
     expect(read(undefined)).toBeUndefined();
     expect(factoryAttention).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("collectWorkflowLiveAlerts and the question's holder (REQ-6.3)", () => {
+  const wfId = "550e8400-e29b-41d4-a716-446655440030";
+  const first = "550e8400-e29b-41d4-a716-446655440031";
+  const second = "550e8400-e29b-41d4-a716-446655440032";
+  const question = (id: string, text: string) => ({
+    id,
+    text,
+    taskIndex: 0,
+    kind: "question" as const,
+  });
+  const waiting: WorkflowSnapshot = {
+    runId: "550e8400-e29b-41d4-a716-446655440033",
+    status: "needs_input",
+    tasks: [{ index: 0, name: "Deploy", state: "needs_input" }],
+    activeTaskIndex: 0,
+    eventCursor: 7,
+    decision: { id: first, text: "Which region?" },
+    decisions: [question(first, "Which region?")],
+    attempts: [],
+    accepted: [],
+  };
+  const key = (id: string) => `${ALERT_PREFIXES.workflowPrefix(wfId)}needs-input:${id}`;
+
+  it("raises none while an earlier step holds the question, for any owner", () => {
+    for (const holder of [
+      "relay",
+      "assistant:helper",
+      "chat:run-1",
+      "spec:550e8400-e29b-41d4-a716-446655440000",
+    ] as const)
+      expect(collectWorkflowLiveAlerts(wfId, "Release", waiting, () => holder)).toEqual([]);
+  });
+
+  it("raises none for a question the router has not placed yet", () => {
+    expect(collectWorkflowLiveAlerts(wfId, "Release", waiting)).toEqual([]);
+    expect(collectWorkflowLiveAlerts(wfId, "Release", waiting, () => undefined)).toEqual([]);
+  });
+
+  it("raises Workflow needs input once the person holds it, with the same key", () => {
+    const asked: string[] = [];
+    const alerts = collectWorkflowLiveAlerts(wfId, "Release", waiting, (id) => {
+      asked.push(id);
+      return null;
+    });
+    expect(asked).toEqual([first]);
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        dedupeKey: key(first),
+        title: "Workflow needs input: Release",
+        detail: "Which region?",
+        target: { kind: "workflow", id: wfId },
+      }),
+    ]);
+  });
+
+  it("alerts once for the question at the person while another is still with its owner", () => {
+    const both = {
+      ...waiting,
+      decisions: [question(first, "Which region?"), question(second, "Which tier?")],
+    };
+    const alerts = collectWorkflowLiveAlerts(wfId, "Release", both, (id) =>
+      id === second ? null : "relay",
+    );
+    expect(alerts).toEqual([
+      expect.objectContaining({ dedupeKey: key(second), detail: "Which tier?" }),
+    ]);
+  });
+
+  it("alerts for a question at the person while other tasks still run, never once it ended", () => {
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...waiting, status: "running" }, () => null),
+    ).toHaveLength(1);
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...waiting, status: "running" }, () => "relay"),
+    ).toEqual([]);
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...waiting, status: "failed" }, () => null),
+    ).toEqual([]);
+  });
+
+  it("puts a permission request to the person at once, whoever holds the questions", () => {
+    const permission = {
+      ...waiting,
+      decisions: [{ ...question(first, "Allow rm?"), kind: "permission" as const }],
+    };
+    expect(collectWorkflowLiveAlerts(wfId, "Release", permission, () => "relay")).toEqual([
+      expect.objectContaining({ dedupeKey: key(first), detail: "Allow rm?" }),
+    ]);
+    // Not while the workflow still runs: that wait is not the person's yet.
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...permission, status: "running" }, () => null),
+    ).toEqual([]);
+  });
+});
+
+describe("workflowLiveAlertSync across a restart (REQ-4.6)", () => {
+  const AT = "2026-12-18T10:00:00.000Z";
+  const question = "550e8400-e29b-41d4-a716-446655440041";
+  const snapshotOf = (status: WorkflowSnapshot["status"]): WorkflowSnapshot => ({
+    runId: "550e8400-e29b-41d4-a716-446655440042",
+    status,
+    tasks: [{ index: 0, name: "Deploy", state: "needs_input" }],
+    activeTaskIndex: 0,
+    eventCursor: 9,
+    decision: { id: question, text: "Which region?" },
+    decisions: [{ id: question, text: "Which region?", taskIndex: 0, kind: "question" }],
+    attempts: [],
+    accepted: [],
+  });
+  /** Workflows saved before a restart, each with the holder its question was saved at. */
+  function restarted(saved: Record<string, "relay" | null>) {
+    const snapshots = new Map(Object.keys(saved).map((id) => [id, snapshotOf("needs_input")]));
+    const key = (id: string) => `${ALERT_PREFIXES.workflowPrefix(id)}needs-input:${question}`;
+    // The Inbox as it was saved: every workflow's Workflow needs input alert is still there.
+    const inbox = new Map<string, readonly AlertInput[]>(
+      Object.keys(saved).map((id) => [
+        ALERT_PREFIXES.workflowPrefix(id),
+        [
+          {
+            dedupeKey: key(id),
+            source: "workflow",
+            severity: "warning",
+            title: "Saved",
+            target: { kind: "workflow", id },
+          },
+        ],
+      ]),
+    );
+    const router = new EscalationRouter(
+      {
+        records: () =>
+          Object.entries(saved).map(([id, holder]) => {
+            const live = !["completed", "failed", "cancelled"].includes(
+              snapshots.get(id)?.status ?? "",
+            );
+            return {
+              recordId: id,
+              items: live
+                ? [
+                    {
+                      kind: "question" as const,
+                      itemId: `${id}:${question}`,
+                      owner: "relay" as const,
+                      repository: "/repo",
+                      question: {
+                        workflowId: id,
+                        workflow: "Release",
+                        questionId: question,
+                        task: "Deploy",
+                        question: "Which region?",
+                      },
+                    },
+                  ]
+                : [],
+              saved: [
+                {
+                  itemId: `${id}:${question}`,
+                  holder,
+                  since: AT,
+                  movesAt: holder === null ? null : "2026-12-18T10:20:00.000Z",
+                  delivered: true,
+                  history: [{ holder, at: AT, why: "start" as const }],
+                },
+              ],
+            };
+          }),
+        save: () => {},
+      },
+      async () => "busy",
+      { now: () => new Date("2026-12-18T10:01:00.000Z"), every: () => () => {} },
+    );
+    const failed = vi.fn();
+    const sync = workflowLiveAlertSync({
+      workflowIds: () => [...snapshots.keys()],
+      snapshot: (id) => snapshots.get(id),
+      name: () => "Release",
+      holderOf: (itemId) => router.holderOf(itemId),
+      sync: async (prefix, alerts) => {
+        inbox.set(prefix, alerts);
+      },
+      failed,
+    });
+    router.onChange(() => sync.moved());
+    const keys = (id: string) =>
+      (inbox.get(ALERT_PREFIXES.workflowPrefix(id)) ?? []).map((alert) => alert.dedupeKey);
+    return { router, sync, snapshots, keys, key, failed };
+  }
+
+  it("keeps a saved alert through a change before the router starts, and after it", async () => {
+    const id = "550e8400-e29b-41d4-a716-446655440040";
+    const host = restarted({ [id]: null });
+    // The engine reloads the run and reports it before the router knows any holder.
+    expect(host.router.holderOf(`${id}:${question}`)).toBeUndefined();
+    await host.sync.changed(id, snapshotOf("needs_input"));
+    expect(host.keys(id)).toEqual([host.key(id)]);
+    host.router.start();
+    host.sync.started();
+    try {
+      await vi.waitFor(() => expect(host.keys(id)).toEqual([host.key(id)]));
+      expect(host.router.holderOf(`${id}:${question}`)?.holder).toBeNull();
+      // Read again from the holder, not left as it was saved.
+      await host.sync.changed(id, snapshotOf("needs_input"));
+      expect(host.keys(id)).toEqual([host.key(id)]);
+      expect(host.failed).not.toHaveBeenCalled();
+    } finally {
+      host.router.stop();
+    }
+  });
+
+  it("reads every waiting workflow once the router starts, with no change at all", async () => {
+    const atPerson = "550e8400-e29b-41d4-a716-446655440043";
+    const atRelay = "550e8400-e29b-41d4-a716-446655440044";
+    const host = restarted({ [atPerson]: null, [atRelay]: "relay" });
+    host.router.start();
+    host.sync.started();
+    try {
+      // A stale alert for a question an earlier step still holds is cleared; the person's stays.
+      await vi.waitFor(() => expect(host.keys(atRelay)).toEqual([]));
+      expect(host.keys(atPerson)).toEqual([host.key(atPerson)]);
+    } finally {
+      host.router.stop();
+    }
+  });
+
+  it("clears the alert of a workflow that ended before the router started", async () => {
+    const id = "550e8400-e29b-41d4-a716-446655440045";
+    const host = restarted({ [id]: null });
+    const { decision: _decision, decisions: _decisions, ...ended } = snapshotOf("failed");
+    host.snapshots.set(id, ended);
+    await host.sync.changed(id, ended);
+    // Held back until the router runs, then read even though it no longer waits.
+    expect(host.keys(id)).toEqual([host.key(id)]);
+    host.router.start();
+    host.sync.started();
+    try {
+      await vi.waitFor(() => expect(host.keys(id)).toEqual([]));
+    } finally {
+      host.router.stop();
+    }
   });
 });

@@ -3,8 +3,14 @@ import {
   type FactoryItem,
   type FactorySettings,
   type ProjectTask,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
-import { messageAgeText, WAITING_ON_WORK_OWNER } from "../../kit.js";
+import {
+  holderWaitingText,
+  messageAgeText,
+  WAITING_ON_WORK_OWNER,
+  workflowWaitingText,
+} from "../../kit.js";
 import {
   conditionsLabel,
   type LineProgress,
@@ -34,6 +40,17 @@ type ReviewItem = Pick<
   | "asked"
 >;
 
+/** The workflow that asked a question, as far as the badge reads it. */
+type Waiting = Pick<WorkflowRecord, "origin" | "owner" | "escalations">;
+
+/**
+ * Who holds the question a spec's workflow asked, and when it moves on (REQ-4.7), from the
+ * escalations saved on that workflow. Until the workflow is read it names the Work Owner, who
+ * gets a build's question first.
+ */
+const askedBadge = (asking: Waiting | undefined): string =>
+  asking ? workflowWaitingText(asking) : WAITING_ON_WORK_OWNER;
+
 /**
  * A spec's conditions in In review: each review round it has run so far (a Review and, when the
  * reviewer asked for changes, a Repair), then Approved, and Up to date with its base branch while
@@ -45,6 +62,7 @@ type ReviewItem = Pick<
 export function reviewProgress(
   item: ReviewItem,
   settings: Pick<FactorySettings, "maxReviews">,
+  asking?: Waiting | undefined,
 ): LineProgress {
   const finished = item.reviews ?? 0;
   const allowed = Math.max(1, settings.maxReviews + (item.extraReviews ?? 0), finished);
@@ -108,7 +126,7 @@ export function reviewProgress(
   return {
     segments,
     caption: activity ? `${round} · ${activity}` : round,
-    ...(item.asked ? { badge: WAITING_ON_WORK_OWNER } : {}),
+    ...(item.asked ? { badge: askedBadge(asking) } : {}),
     label: `${conditionsLabel("In review", segments)}, ${round.toLowerCase()}`,
   };
 }
@@ -136,13 +154,15 @@ function mergeState(item: ReviewItem): "working" | "waiting" {
 /**
  * A spec in Needs attention keeps its stage's conditions, with the first one not met marked failed
  * (or a failed Stopped condition when every one was met). The caption says how long ago it
- * stopped; play continues it, which is repair work, not an advance.
+ * stopped and the badge who holds the stop now; play continues it, which is repair work, not an
+ * advance.
  */
 export function attentionProgress(
   base: LineProgress | undefined,
-  item: Pick<FactoryItem, "asked"> | undefined,
+  item: Pick<FactoryItem, "asked" | "escalation"> | undefined,
   task: Pick<ProjectTask, "updatedAt">,
   now: number,
+  asking?: Waiting | undefined,
 ): LineProgress {
   const segments = [...(base?.segments ?? [])];
   const blocking = segments.findIndex((segment) => segment.state !== "done");
@@ -151,10 +171,16 @@ export function attentionProgress(
   const at = Date.parse(task.updatedAt);
   const caption = Number.isFinite(at) ? `Stopped ${messageAgeText(at, now)}` : "Stopped";
   const blocked = segments.find((segment) => segment.state === "failed")?.name ?? "Stopped";
+  // Who holds the stop now and when it moves on (REQ-4.7); a waiting question's owner otherwise.
+  const badge = item?.escalation
+    ? holderWaitingText(item.escalation)
+    : item?.asked
+      ? askedBadge(asking)
+      : "";
   return {
     segments,
     caption,
-    ...(item?.asked ? { badge: WAITING_ON_WORK_OWNER } : {}),
+    ...(badge ? { badge } : {}),
     label: `Needs attention: stopped at ${blocked}`,
     ticks: true,
   };

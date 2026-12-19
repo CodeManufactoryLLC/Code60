@@ -4,8 +4,8 @@ import type {
   HealthDeepLink,
   HealthSnapshot,
   OrchestrationChat,
+  OwnerAddress,
   Snapshot,
-  WorkflowOrigin,
   WorkflowSnapshot,
 } from "../bridge/index.js";
 import {
@@ -323,33 +323,116 @@ export function factoryAlertReader(plugins: Parameters<typeof factoryAttentionRe
 }
 
 /**
- * The Inbox alert for a workflow that waits on a question. A workflow a chat owns (a Factory build,
- * owned by its spec's Work Owner, or one a project chat started) raises none: its owner chat has
- * the question and asks the person itself (SEC-2.3.3). Only a workflow no chat owns alerts.
+ * Who holds one question of a workflow, by the question's id: an owner address while an earlier
+ * step of its chain holds it, `null` once it is at the person, undefined while it is not placed.
+ */
+type WorkflowQuestionHolder = (questionId: string) => OwnerAddress | null | undefined;
+
+/**
+ * The Inbox alert for a workflow that waits on a question (REQ-6.3). It is raised only once the
+ * question is at the person, whoever owns the workflow, and never while an earlier step of the
+ * chain holds it (SEC-2.3.3). A permission request, and a wait that names no question, is put to
+ * nobody else, so it is at the person from the start of the wait. A question the router has not placed yet
+ * raises none: the router places it and the alerts are read again.
  */
 export function collectWorkflowLiveAlerts(
   recordId: string,
   name: string,
   snapshot: WorkflowSnapshot,
-  origin?: WorkflowOrigin,
+  holderOf: WorkflowQuestionHolder = () => undefined,
 ): AlertInput[] {
-  if (origin?.kind === "factory" || origin?.kind === "chat") return [];
+  if (["completed", "failed", "cancelled"].includes(snapshot.status)) return [];
   // A workflow the engine paused for a question waits for the person as one that needs input.
-  const held = snapshot.status === "paused" && snapshot.decision !== undefined;
-  if (snapshot.status !== "needs_input" && !held) return [];
-  const decisionKey = snapshot.decision?.id ?? String(snapshot.eventCursor);
+  const waits =
+    snapshot.status === "needs_input" ||
+    (snapshot.status === "paused" && snapshot.decision !== undefined);
+  const open: { id: string; text: string; kind?: string | undefined }[] = snapshot.decisions?.length
+    ? snapshot.decisions
+    : snapshot.decision
+      ? [snapshot.decision]
+      : [];
+  // A question at the person alerts even while other tasks of the workflow still run. An older
+  // record does not say which kind a decision is; treat it as a permission.
+  const atPerson = open.filter((decision) =>
+    decision.kind === "question" ? holderOf(decision.id) === null : waits,
+  );
+  if (atPerson.length === 0 && !(waits && open.length === 0)) return [];
+  // The question the workflow shows first, when the person holds it; else the first they hold.
+  const shown = atPerson.find((decision) => decision.id === snapshot.decision?.id) ?? atPerson[0];
+  const decisionKey = shown?.id ?? String(snapshot.eventCursor);
   return [
     {
       dedupeKey: `${ALERT_PREFIXES.workflowPrefix(recordId)}needs-input:${decisionKey}`,
       source: "workflow",
       severity: "warning",
-      title: isSignInRequired(snapshot.decision?.text)
+      title: isSignInRequired(shown?.text)
         ? `Workflow needs sign-in: ${name}`
         : `Workflow needs input: ${name}`,
-      ...(snapshot.decision?.text ? { detail: snapshot.decision.text } : {}),
+      ...(shown?.text ? { detail: shown.text } : {}),
       target: { kind: "workflow", id: recordId },
     },
   ];
+}
+
+/** What `workflowLiveAlertSync` reads and writes: the workflows, the router and the Inbox. */
+export interface WorkflowLiveAlertPorts {
+  workflowIds(): readonly string[];
+  snapshot(recordId: string): WorkflowSnapshot | undefined;
+  name(recordId: string): string | undefined;
+  /** Who holds an item now, by `${recordId}:${questionId}`; undefined when it is not open. */
+  holderOf(itemId: string): { holder: OwnerAddress | null } | undefined;
+  sync(keyPrefix: string, alerts: readonly AlertInput[]): Promise<void>;
+  /** Told of a sync that failed; the next change reads again. */
+  failed(error: unknown): void;
+}
+
+/**
+ * Keeps each workflow's live alerts in step with who holds its questions (REQ-6.3, REQ-4.6).
+ * Until the router has started nobody knows the holders, so nothing is synced: an alert saved
+ * before a restart stays, and every workflow that changed meanwhile, or waits, is read once the
+ * router runs. After that a workflow is read when it changes, and every waiting one when the
+ * router moves or settles a question.
+ */
+export function workflowLiveAlertSync(ports: WorkflowLiveAlertPorts) {
+  let routing = false;
+  const early = new Set<string>();
+  const read = (recordId: string, snapshot: WorkflowSnapshot): Promise<void> => {
+    if (!routing) {
+      early.add(recordId);
+      return Promise.resolve();
+    }
+    return ports.sync(
+      ALERT_PREFIXES.workflowPrefix(recordId),
+      collectWorkflowLiveAlerts(
+        recordId,
+        ports.name(recordId) ?? "Workflow",
+        snapshot,
+        (questionId) => ports.holderOf(`${recordId}:${questionId}`)?.holder,
+      ),
+    );
+  };
+  const readAll = (also: ReadonlySet<string> = new Set()) => {
+    for (const recordId of ports.workflowIds()) {
+      const snapshot = ports.snapshot(recordId);
+      if (!snapshot) continue;
+      const waits = !!snapshot.decisions?.length || !!snapshot.decision;
+      if (!waits && !also.has(recordId)) continue;
+      void read(recordId, snapshot).catch(ports.failed);
+    }
+  };
+  return {
+    /** A workflow changed. */
+    changed: read,
+    /** The router moved, delivered or settled a question. */
+    moved: () => readAll(),
+    /** The router has started and knows every holder, saved ones included. */
+    started: () => {
+      routing = true;
+      const seen = new Set(early);
+      early.clear();
+      readAll(seen);
+    },
+  };
 }
 
 /** The Inbox alert for a workflow whose record could not be saved; none once it saves again. */
