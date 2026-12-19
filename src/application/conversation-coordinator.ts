@@ -96,10 +96,13 @@ export interface SpecChatItem {
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
   /**
-   * For a gate request: asked again just before its turn starts. False, or a throw, drops the
-   * item without a turn: the gate is no longer the system's or the step was written meanwhile.
+   * Asked again just before the item is delivered. False, or a throw, drops it without a turn: a
+   * gate request whose gate is no longer the system's or whose step was written meanwhile, or a
+   * workflow's question that was answered or moved to the next step of its escalation (REQ-4.5).
    */
   current?: () => boolean;
+  /** Told once whether the item was sent (true) or dropped as no longer current (false). */
+  sent?: (dispatched: boolean) => void;
 }
 
 /** A decision of a spec's build that waits for its chat's answer. */
@@ -835,6 +838,7 @@ export class ConversationCoordinator {
     if (!item || !this.deps.sendAutomatic) return;
     if (!stillCurrent(item)) {
       session.specInbox = session.specInbox.filter((entry) => entry !== item);
+      item.sent?.(false);
       this.deps.changed();
       return this.deliverUpdates(session);
     }
@@ -852,6 +856,7 @@ export class ConversationCoordinator {
       }
       session.activity.received();
       session.specInbox = session.specInbox.filter((entry) => entry !== item);
+      item.sent?.(true);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = turns + 1;
     } catch (error) {

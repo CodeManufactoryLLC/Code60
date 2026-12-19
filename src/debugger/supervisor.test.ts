@@ -28,6 +28,7 @@ import {
   ladderViolations,
   nextLadderWake,
   recordRelayBrief,
+  relayStepReach,
   relayTurnsLeft,
   superviseCases,
 } from "./supervisor.js";
@@ -563,5 +564,135 @@ describe("incident brief spec ids", () => {
     expect(
       incidentBrief({ ...spec, subject: { kind: "spec", id: "other" } }, ALL_ON, at(1)),
     ).not.toHaveProperty("spec");
+  });
+});
+
+describe("the owner chain of a Factory spec (REQ-5.2)", () => {
+  const SPEC = "01900000-0000-4000-8000-000000000002";
+  const waiting = (): IncidentEvent => ({
+    key: `spec:${SPEC}`,
+    subject: { kind: "spec", id: SPEC },
+    code: "factory_waiting",
+    title: "Spec waits for an answer: Inbox alerts",
+    summary:
+      "The Factory's build of this spec waits for an answer and cannot go on until it gets one.",
+    observedAt: at(0).toISOString(),
+    howToFix: "Open the spec's build workflow and answer its question.",
+  });
+  const ended = { ownerChainEnded: () => true };
+
+  it("places the case with the person once the chain ended there, whatever Relay has left", () => {
+    let state = superviseCases(open([waiting()]), ctx(0)).state;
+    expect(state.cases[0]).toMatchObject({ owner: "relay", next: { action: "brief_relay" } });
+    const id = state.cases[0]?.id ?? "";
+    // Briefed and inside Relay's window: the chain's end still moves it to the person.
+    state = recordRelayBrief(state, [id], at(1));
+    state = superviseCases(state, ctx(2, ended)).state;
+    expect(state.cases[0]).toMatchObject({
+      owner: "person",
+      next: { action: "await_person" },
+      question: {
+        reason: "owner_chain",
+        text: "The spec's Work Owner and Relay did not settle this. Open the spec's build workflow and answer its question.",
+      },
+    });
+    expect(ladderViolations(state)).toEqual([]);
+    expect(parseDebugState(state).cases[0]?.question?.reason).toBe("owner_chain");
+    // Never briefed (Relay could not be reached): the same reason.
+    const unbriefed = superviseCases(open([waiting()]), ctx(0, ended)).state;
+    expect(unbriefed.cases[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "owner_chain" },
+    });
+    expect(ladderViolations(unbriefed)).toEqual([]);
+  });
+
+  it("keeps Relay's own reason when one of its limits already sends the case to the person", () => {
+    const off = superviseCases({ ...open([waiting()]), relayEscalation: false }, ctx(0, ended));
+    expect(off.state.cases[0]?.question?.reason).toBe("relay_off");
+  });
+
+  it("asks only about the case's subject, and never moves a case that is not a chain's", () => {
+    const asked: unknown[] = [];
+    const state = superviseCases(
+      open([job(1)]),
+      ctx(0, {
+        ownerChainEnded: (subject) => {
+          asked.push(subject);
+          return false;
+        },
+      }),
+    ).state;
+    expect(asked).toEqual([{ kind: "job", id: "job-1" }]);
+    expect(state.cases[0]?.owner).toBe("relay");
+  });
+
+  it("lets a person hand the case to Relay after the chain ended", () => {
+    let state = superviseCases(open([waiting()]), ctx(0, ended)).state;
+    const id = state.cases[0]?.id ?? "";
+    state = handToRelay(state, id, at(5));
+    expect(state.cases[0]?.relay).toEqual({ briefs: 0, handedAt: at(5).toISOString() });
+    // The chain still says the person; Relay keeps the case until its own limits return it.
+    state = superviseCases(state, ctx(5, ended)).state;
+    expect(state.cases[0]).toMatchObject({ owner: "relay", next: { action: "brief_relay" } });
+    state = recordRelayBrief(state, [id], at(6));
+    state = superviseCases(state, ctx(7, ended)).state;
+    expect(state.cases[0]).toMatchObject({
+      owner: "relay",
+      next: { action: "await_relay" },
+      relay: { briefs: 1, handedAt: at(5).toISOString() },
+    });
+    state = recordRelayBrief(state, [id], at(6 + DEBUG_LIMITS.relayMinutes));
+    state = superviseCases(state, ctx(6 + 2 * DEBUG_LIMITS.relayMinutes, ended)).state;
+    expect(state.cases[0]?.question?.reason).toBe("relay_budget");
+    expect(ladderViolations(state)).toEqual([]);
+  });
+
+  it("says whether Relay can take the case as its step, from the ladder's own limits", () => {
+    const fresh = superviseCases(open([waiting()]), ctx(0)).state;
+    const item = () => fresh.cases[0];
+    const id = item()?.id ?? "";
+    // Not briefed yet: Relay's step waits for the brief, and no case yet waits the same way.
+    expect(relayStepReach(item(), fresh, ctx(0))).toBe("busy");
+    expect(relayStepReach(undefined, fresh, ctx(0))).toBe("busy");
+    expect(relayStepReach(item(), fresh, ctx(0, { relayReady: false, relayBusy: true }))).toBe(
+      "busy",
+    );
+    // The escalation switch.
+    expect(relayStepReach(item(), { ...fresh, relayEscalation: false }, ctx(0))).toBe(
+      "unreachable",
+    );
+    expect(relayStepReach(undefined, { ...fresh, relayEscalation: false }, ctx(0))).toBe(
+      "unreachable",
+    );
+    // A person's Stop, or no connection: Relay cannot be told, at once and not after a window.
+    expect(relayStepReach(item(), fresh, ctx(0, { relayReady: false }))).toBe("unreachable");
+    // System-started turns per 24 hours.
+    let spent = fresh;
+    for (let turn = 0; turn < DEBUG_LIMITS.relayDailyBriefs; turn++)
+      spent = recordRelayBrief(spent, [], at(turn - 30));
+    expect(relayStepReach(spent.cases[0], spent, ctx(0))).toBe("unreachable");
+    // Briefed: Relay has it for the minutes one brief allows.
+    let briefed = recordRelayBrief(fresh, [id], at(1));
+    expect(relayStepReach(briefed.cases[0], briefed, ctx(2))).toBe("reachable");
+    expect(relayStepReach(briefed.cases[0], briefed, ctx(2, { relayReady: false }))).toBe(
+      "reachable",
+    );
+    // Its time on that brief ran out: the next brief waits.
+    expect(relayStepReach(briefed.cases[0], briefed, ctx(1 + DEBUG_LIMITS.relayMinutes))).toBe(
+      "busy",
+    );
+    // Briefs per case.
+    briefed = recordRelayBrief(briefed, [id], at(30));
+    expect(relayStepReach(briefed.cases[0], briefed, ctx(31))).toBe("reachable");
+    expect(relayStepReach(briefed.cases[0], briefed, ctx(30 + DEBUG_LIMITS.relayMinutes))).toBe(
+      "unreachable",
+    );
+    // Relay asked the person: its step is over.
+    const asked = askPerson(fresh, id, "Which branch?", at(3));
+    expect(relayStepReach(asked.cases[0], asked, ctx(4))).toBe("unreachable");
+    // A case that ended is no case.
+    const closed = closeDebugCase(fresh, id, at(5));
+    expect(relayStepReach(closed.cases[0], closed, ctx(6))).toBe("busy");
   });
 });

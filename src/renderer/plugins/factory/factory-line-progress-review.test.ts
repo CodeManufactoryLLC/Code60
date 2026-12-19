@@ -3,12 +3,14 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   type FactoryItem,
   type ProjectTask,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
 import { WAITING_ON_WORK_OWNER } from "../../kit.js";
 import type { LineRow } from "./factory-line.js";
 import { type LineProgress, progressFull } from "./factory-line-progress.js";
 import { attentionProgress, reviewProgress } from "./factory-line-progress-review.js";
 import { rowProgress } from "./factory-line-row-progress.js";
+import { lineHasRuns, withRuns } from "./factory-line-runs.js";
 
 const settings = { ...FACTORY_DEFAULT_SETTINGS, maxReviews: 3, autoMerge: false };
 const NOW = Date.parse("2026-12-16T12:00:00.000Z");
@@ -131,6 +133,20 @@ describe("attentionProgress", () => {
     expect(attentionProgress(base, { asked: true }, task, NOW).badge).toBe(WAITING_ON_WORK_OWNER);
     expect(attentionProgress(base, {}, task, NOW).badge).toBeUndefined();
   });
+
+  it("names who holds the stop now and when it moves on (REQ-4.7)", () => {
+    const hold = (holder: string | null, movesAt: string | null) =>
+      ({ escalation: { holder, movesAt }, asked: true }) as never;
+    const at = new Date(2026, 11, 18, 14, 20).toISOString();
+    expect(
+      attentionProgress(base, hold("spec:550e8400-e29b-41d4-a716-446655440000", at), task, NOW)
+        .badge,
+    ).toBe("Waiting on the Work Owner, Relay next at 14:20");
+    expect(attentionProgress(base, hold("relay", at), task, NOW).badge).toBe(
+      "Waiting on Relay, you next at 14:20",
+    );
+    expect(attentionProgress(base, hold(null, null), task, NOW).badge).toBe("Waiting on you");
+  });
 });
 
 describe("rowProgress", () => {
@@ -166,5 +182,75 @@ describe("rowProgress", () => {
     expect(rowProgress(row({ stage: "done", item, settings }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building", byHand: true }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building" }), context)).toBeUndefined();
+  });
+});
+
+describe("who holds the question an In review spec's workflow asked (REQ-4.7)", () => {
+  const WORKFLOW = "550e8400-e29b-41d4-a716-446655440050";
+  const SPEC = "550e8400-e29b-41d4-a716-446655440051";
+  const origin = { kind: "factory", taskId: "t", specId: SPEC, specRevision: 1 } as const;
+  const at = new Date(2026, 11, 16, 14, 50).toISOString();
+  /** The repair's workflow, with the escalation saved for its question. */
+  const asking = (holder: string | null, movesAt: string | null, id = WORKFLOW) =>
+    ({
+      id,
+      origin,
+      owner: `spec:${SPEC}`,
+      createdAt: "2026-12-16T11:00:00.000Z",
+      escalations: [{ itemId: `${id}:q`, holder, movesAt }],
+    }) as unknown as WorkflowRecord;
+  const asked = { stage: "repair", reviews: 1, asked: true, workflowId: WORKFLOW } as FactoryItem;
+  const inReview = (extra: Partial<LineRow>): LineRow =>
+    ({
+      projectId: "p1",
+      specId: SPEC,
+      title: "Spec",
+      task,
+      stage: "factory-review",
+      item: asked,
+      settings,
+      ...extra,
+    }) as LineRow;
+  const context = { now: NOW };
+
+  it("names Relay and then the person once the question moved on from the Work Owner", () => {
+    expect(reviewProgress(asked, settings, asking("relay", at)).badge).toBe(
+      "Waiting on Relay, you next at 14:50",
+    );
+    expect(reviewProgress(asked, settings, asking(null, null)).badge).toBe("Waiting on you");
+    expect(reviewProgress(asked, settings, asking(`spec:${SPEC}`, at)).badge).toBe(
+      "Waiting on the Work Owner, Relay next at 14:50",
+    );
+  });
+
+  it("keeps the Work Owner's name until a holder is saved or the workflow is read", () => {
+    const { escalations: _saved, ...unplaced } = asking(null, null);
+    expect(reviewProgress(asked, settings, unplaced).badge).toBe(WAITING_ON_WORK_OWNER);
+    expect(reviewProgress(asked, settings).badge).toBe(WAITING_ON_WORK_OWNER);
+    // Nothing asked: no badge, whatever the workflow holds.
+    expect(
+      reviewProgress({ ...asked, asked: false }, settings, asking(null, null)).badge,
+    ).toBeUndefined();
+  });
+
+  it("reads the holder from the row's workflow, on the card and once it stopped", () => {
+    const atRelay = inReview({ asking: asking("relay", at) });
+    expect(rowProgress(atRelay, context)?.badge).toBe("Waiting on Relay, you next at 14:50");
+    const atPerson = inReview({ asking: asking(null, null) });
+    expect(rowProgress(atPerson, context)?.badge).toBe("Waiting on you");
+    expect(rowProgress({ ...atPerson, stalled: true }, context)?.badge).toBe("Waiting on you");
+    // Another workflow of the spec is not the one that asked.
+    const other = inReview({ asking: asking(null, null, "550e8400-e29b-41d4-a716-446655440052") });
+    expect(rowProgress(other, context)?.badge).toBe(WAITING_ON_WORK_OWNER);
+  });
+
+  it("reads the workflows of specs in review, and attaches each without replacing its run", () => {
+    const groups = [{ stage: "factory-review" as const, rows: [inReview({})] }] as never;
+    expect(lineHasRuns(groups)).toBe(true);
+    const record = asking("relay", at);
+    const [group] = withRuns(groups, new Map([[SPEC, record]]));
+    expect(group?.rows[0]?.asking).toBe(record);
+    expect(group?.rows[0]?.run).toBeUndefined();
+    expect(lineHasRuns([{ stage: "ready", rows: [inReview({})] }] as never)).toBe(false);
   });
 });

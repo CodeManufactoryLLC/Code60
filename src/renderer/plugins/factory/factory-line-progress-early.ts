@@ -192,7 +192,7 @@ export function buildingProgress(
   const attempt = `Attempt ${item.attempts ?? 1} of ${settings.maxAttempts}`;
   const started = item.startedAt ? Date.parse(item.startedAt) : Number.NaN;
   const label = conditionsLabel("Building", segments);
-  const badge = run && !built && workflowWaitsForAnswer(run) ? workflowWaitingText(run.origin) : "";
+  const badge = run && !built && workflowWaitsForAnswer(run) ? workflowWaitingText(run) : "";
   const waiting = badge ? { badge } : {};
   if (Number.isNaN(started) || built) return { segments, caption: attempt, label, ...waiting };
   const used = Math.max(0, now - started);

@@ -117,6 +117,7 @@ type Build = Pick<
   | "heldFor"
   | "releasedFor"
   | "passed"
+  | "escalation"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -184,7 +185,9 @@ const buildOf = ({
   heldFor,
   releasedFor,
   passed,
+  escalation,
 }: FactoryItem): Build => ({
+  ...(escalation ? { escalation } : {}),
   ...(passed ? { passed } : {}),
   ...(heldFor ? { heldFor } : {}),
   ...(releasedFor ? { releasedFor } : {}),

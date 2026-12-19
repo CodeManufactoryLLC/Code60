@@ -108,6 +108,7 @@ import {
 } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
+import { ownerDirectory } from "./owner-migration.js";
 import { HostPlugins, type PluginProjectIdentity, readProjectText } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
@@ -259,6 +260,7 @@ export class ApplicationHost {
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
     brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
+    conversations: () => this.relay.questionPorts(),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -998,7 +1000,7 @@ export class ApplicationHost {
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
       projectId: async (folder) => (await knownAt(folder))?.id,
-      call: async (name, args, { project, chat, signal }) => {
+      call: async (name, args, { project, chat, owner: caller, signal }) => {
         const known = await knownAt(project);
         if (!known)
           throw new Error(
@@ -1009,7 +1011,7 @@ export class ApplicationHost {
           const owner = this.projectHost.find(path);
           if (!owner) throw new Error("This project could not be opened");
           return this.projectHost.run(owner, () =>
-            this.chatTools.callProjectTool(name, args, chat, signal),
+            this.chatTools.callProjectTool(name, args, chat, caller, signal),
           );
         });
       },
@@ -1214,23 +1216,21 @@ export class ApplicationHost {
   }
 
   /**
-   * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
-   * or the project chat that started it, gets the question as a turn of its own
-   *. A chat that no longer exists gets nothing; the workflow still waits.
+   * The chat holding a workflow's question gets it as a turn of its own, if open and not held.
    */
   workflowQuestion(
     target: { repository: string; owner: { specId: string } | { chatId: string } },
     question: SpecChatBuildQuestion,
-  ): Promise<boolean> {
-    // Undefined when the project is not open here: the question is handed over at a later sweep.
-    return this.inSpecChats(target.repository, (chats) => chats.question(target.owner, question))
-      .then((delivered) => delivered === true)
+    current?: () => boolean,
+  ) {
+    return this.inSpecChats(target.repository, (c) => c.question(target.owner, question, current))
+      .then((reach) => reach ?? "unreachable")
       .catch((cause: unknown) => {
         process.emitWarning(
           `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
           { code: "CODE60_SPEC_CHAT" },
         );
-        return false;
+        return "unreachable" as const;
       });
   }
 
@@ -1246,15 +1246,16 @@ export class ApplicationHost {
   }
 
   /** The Factory moved a spec on its line: its chat hears of it, or closes at Done. */
-  specChatMoved(project: string, specId: string, status: string, stage: string, note: string) {
-    void this.inSpecChats(project, (chats) => chats.moved(specId, status, stage, note)).catch(
-      (cause: unknown) =>
-        process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
-          code: "CODE60_SPEC_CHAT",
-        }),
+  specChatMoved(project: string, ...move: Parameters<SpecChats["moved"]>) {
+    return this.inSpecChats(project, (chats) => chats.moved(...move)).catch((cause: unknown) =>
+      process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
+        code: "CODE60_SPEC_CHAT",
+      }),
     );
   }
 
+  /** Who the conversations are, for older records' owners (REQ-2.1). */
+  ownerDirectory = () => ownerDirectory(this.relay.ownerConversations(), this.projectHost.all());
   /**
    * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
    * chats, and the saved chats of every other known project. A chat's id is its directory's

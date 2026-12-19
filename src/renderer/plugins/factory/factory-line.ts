@@ -34,6 +34,11 @@ export interface LineRow {
   task: ProjectTask;
   /** The workflow building or running the spec, once read; its progress shows on the card. */
   run?: WorkflowRecord | undefined;
+  /**
+   * The spec's latest workflow while it is in review, once read: who holds a question it asked
+   * shows on the card. Not `run`, so the card keeps its stage's own progress and stream.
+   */
+  asking?: WorkflowRecord | undefined;
   /** The provider that builds the spec, once its project's Factory is read. */
   provider?: SpecProvider | undefined;
   /** The spec as the list of every spec has it: its steps and revision. Absent until read. */

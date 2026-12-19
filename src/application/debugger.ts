@@ -27,6 +27,7 @@ import {
   parseIncidentArgs,
   withDebugAutonomy,
 } from "../bridge/index.js";
+import type { Reachability } from "../core/index.js";
 import {
   applyDebugObservations,
   askPerson,
@@ -47,6 +48,8 @@ import {
   nextLadderWake,
   recordDebugRepair,
   recordRelayBrief,
+  relayStepReach,
+  relayTurnsLeft,
   superviseCases,
 } from "../debugger/index.js";
 import {
@@ -97,6 +100,11 @@ export interface DebuggerPorts {
   readEvents?(
     origin: string,
   ): Promise<{ events: readonly IncidentEvent[]; settled: EventsSettled } | undefined>;
+  /**
+   * The Factory specs whose owner chain has ended at the person: the waiting question or Needs
+   * attention stop passed its Work Owner's step and Relay's (REQ-5.2).
+   */
+  ownerChainEnded?(): ReadonlySet<string>;
   /** Runs `task` once after `delayMs` and returns a cancel function. Defaults to an unref'd timer. */
   schedule?(task: () => void, delayMs: number): () => void;
 }
@@ -130,6 +138,8 @@ export class DebuggerService {
   private readonly statePath: string;
   private state: DebugPersistedState = emptyState();
   private diskState: unknown;
+  /** Whether the saved state has been read, so the Relay budget it holds is known. */
+  private stateRead = false;
   private loading: Promise<void> | undefined;
   private saving: Promise<void> = Promise.resolve();
   private storageWarning: string | null = null;
@@ -207,6 +217,7 @@ export class DebuggerService {
           ? null
           : `Debugger cases could not be loaded: ${diagnosticMessage(error, 200)}`;
     }
+    this.stateRead = true;
   }
 
   private persist(): Promise<void> {
@@ -256,12 +267,55 @@ export class DebuggerService {
   }
 
   private context(): LadderContext {
+    // Read at most once per pass, and only when a spec's case could go to Relay.
+    let ended: ReadonlySet<string> | undefined;
+    const chainEnded = (): ReadonlySet<string> => {
+      try {
+        return this.ports.ownerChainEnded?.() ?? new Set();
+      } catch {
+        return new Set();
+      }
+    };
     return {
       now: this.now(),
       autonomy: this.autonomy(),
       relayReady: this.relayReady(),
       relayBusy: this.relayBusy(),
+      ownerChainEnded: (subject) => {
+        if (subject.kind !== "spec" || !subject.id) return false;
+        ended ??= chainEnded();
+        return ended.has(subject.id);
+      },
     };
+  }
+
+  /**
+   * Whether Relay can take a Factory spec's waiting question or stop as its step of the owner
+   * chain (REQ-5.2), from the limits the ladder keeps for that spec's case: see `relayStepReach`.
+   * `busy`, so nothing moves, until the saved state is read and once the Supervisor has stopped.
+   */
+  relayReach(specId: string): Reachability {
+    if (!this.stateRead || this.stopped) return "busy";
+    const item = this.state.cases.find(
+      (entry) =>
+        entry.state === "open" && entry.subject.kind === "spec" && entry.subject.id === specId,
+    );
+    return relayStepReach(item, this.state, this.context());
+  }
+
+  /**
+   * The Factory specs whose open case is with a person, so an item still at Relay's step of the
+   * owner chain can be moved on: Relay asked the person, or one of its limits returned the case.
+   */
+  specsWithPerson(): string[] {
+    return this.state.cases.flatMap((item) =>
+      item.state === "open" &&
+      item.owner === "person" &&
+      item.subject.kind === "spec" &&
+      item.subject.id
+        ? [item.subject.id]
+        : [],
+    );
   }
 
   private relayBusy(): boolean {
@@ -332,6 +386,28 @@ export class DebuggerService {
       const delay = Math.max(1_000, wake.getTime() - this.now().getTime());
       this.cancelWake = this.schedule(() => void this.climb(), delay);
     }
+  }
+
+  /**
+   * The gate on turns a workflow's question starts in Relay or a Custom Assistant: open while
+   * Relay escalation is on and today's budget of system-started turns has one left, the same
+   * budget the Supervisor's briefs spend. Closed until the saved state is read.
+   */
+  systemTurnsOpen(): boolean {
+    return (
+      this.stateRead &&
+      !this.stopped &&
+      this.state.relayEscalation &&
+      relayTurnsLeft(this.state, this.now()) > 0
+    );
+  }
+
+  /** Counts one delivered workflow question's turn against today's budget. */
+  async spendSystemTurn(): Promise<void> {
+    await this.load();
+    this.state = recordRelayBrief(this.state, [], this.now());
+    await this.persist();
+    this.emit();
   }
 
   /** Rung 3: one Relay turn for the cases Code60 could not repair. */

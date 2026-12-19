@@ -114,20 +114,20 @@ describe("spec tools in a project chat", () => {
 describe("project tools Relay calls in a project", () => {
   it("runs a spec tool in the project scope, and refuses a tool that is not a project tool", async () => {
     const { tools, specTool } = harness("/repo");
-    await tools.callProjectTool("code60_read_spec", { specId: CREATED }, undefined);
+    await tools.callProjectTool("code60_read_spec", { specId: CREATED }, undefined, "relay");
     expect(specTool).toHaveBeenCalledWith(
       "code60_read_spec",
       { specId: CREATED },
       { project: "/repo", epoch: 7 },
     );
-    await expect(tools.callProjectTool("code60_set_schedule", {}, undefined)).rejects.toThrow(
-      "code60_set_schedule is not a project tool",
-    );
+    await expect(
+      tools.callProjectTool("code60_set_schedule", {}, undefined, "relay"),
+    ).rejects.toThrow("code60_set_schedule is not a project tool");
   });
 
   it("runs Relay's Factory tools in the project scope, and never a project chat's (SEC-2.4.7)", async () => {
     const { tools, factoryTool, call } = harness("/repo");
-    await tools.callProjectTool("code60_factory_status", {}, undefined);
+    await tools.callProjectTool("code60_factory_status", {}, undefined, "relay");
     expect(factoryTool).toHaveBeenCalledWith(
       "code60_factory_status",
       {},
@@ -138,7 +138,7 @@ describe("project tools Relay calls in a project", () => {
     );
     expect(factoryTool).toHaveBeenCalledTimes(1);
     await expect(
-      harness(null).tools.callProjectTool("code60_factory_status", {}, undefined),
+      harness(null).tools.callProjectTool("code60_factory_status", {}, undefined, "relay"),
     ).rejects.toThrow("Open a project before working on its Factory");
   });
 

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type {
+  OwnerAddress,
   WorkflowDraft,
   WorkflowList,
   WorkflowRead,
@@ -22,11 +23,11 @@ import type {
   WorkflowSnapshot,
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
+import { type EscalationDelivery, EscalationRouter } from "./escalation-router.js";
 import {
   DesktopWorkflows,
   WORKFLOW_FREE_BYTES,
   type WorkflowProviderPorts,
-  type WorkflowQuestionOwner,
   type WorkflowRecordProblem,
 } from "./workflows.js";
 
@@ -57,6 +58,7 @@ type UpdateListener = Parameters<AgentSessionLike["onUpdate"]>[0];
 type PermissionHandler = Parameters<AgentSessionLike["onPermission"]>[0];
 
 const fixtureChat = { kind: "chat" as const, chatId: "chat-1" };
+const OWNER = "chat:chat-1" as const;
 const fixtureProject = randomUUID();
 
 async function fixture(options?: { failStart?: boolean }) {
@@ -235,10 +237,16 @@ async function fixture(options?: { failStart?: boolean }) {
     on.saveDraft(repo, { definition: { ...draft, ...override } }, fixtureChat);
   const start = async (override?: Partial<WorkflowDraft>, on = service) => {
     const saved = await save(override, on);
-    return on.startDraft(repo, saved.id, saved.revision, {
-      ...fixtureChat,
-      projectId: fixtureProject,
-    });
+    return on.startDraft(
+      repo,
+      saved.id,
+      saved.revision,
+      {
+        ...fixtureChat,
+        projectId: fixtureProject,
+      },
+      OWNER,
+    );
   };
   return {
     service,
@@ -531,10 +539,16 @@ it("refuses an outside registry replacement before worktree preparation or dispa
   const path = join(f.service.root, "registry.json");
   await writeFile(path, "outside replacement", { mode: 0o600 });
   await expect(
-    f.service.startDraft(f.repo, draft.id, draft.revision, {
-      ...fixtureChat,
-      projectId: fixtureProject,
-    }),
+    f.service.startDraft(
+      f.repo,
+      draft.id,
+      draft.revision,
+      {
+        ...fixtureChat,
+        projectId: fixtureProject,
+      },
+      OWNER,
+    ),
   ).rejects.toThrow("already exists");
   expect(f.startAgent).not.toHaveBeenCalled();
   expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain(
@@ -818,6 +832,82 @@ it("loads a registry from before repair tasks had an id and lane, and flags the 
   expect(reopened.recordProblems()).toEqual([reports[0]?.[1]]);
 });
 
+it("saves a workflow's owner at its start, derives one for an older record and never changes it (REQ-1.3, REQ-1.5, REQ-1.6, REQ-2.1)", async () => {
+  const f = await fixture();
+  const started = await f.start();
+  expect(started.owner).toBe(OWNER);
+  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await f.service.request({ action: "cancel", id: started.id });
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const [saved] = await savedRegistry(f.service);
+  if (!saved) throw new Error("The started workflow was not saved");
+  expect(saved.owner).toBe(OWNER);
+  // Records as they were saved before owners existed (REQ-2.3).
+  const { owner: _owner, ...older } = saved;
+  const copy = (origin: WorkflowRecord["origin"]) => ({
+    ...older,
+    id: randomUUID(),
+    key: randomUUID(),
+    origin,
+  });
+  const specId = randomUUID();
+  const relayStarted = copy({ kind: "chat", chatId: "relay-run", projectId: fixtureProject });
+  const factory = copy({ kind: "factory", taskId: randomUUID(), specId, specRevision: 1 });
+  const scheduled = copy(scheduledStart(f.repo, "main").origin);
+  const unknown = copy({ kind: "chat", chatId: "old-run", projectId: fixtureProject });
+  await writeFile(
+    join(f.service.root, "registry.json"),
+    JSON.stringify({ format: 2, entries: [older, relayStarted, factory, scheduled, unknown] }),
+    { mode: 0o600 },
+  );
+
+  const reopened = f.open();
+  let ready = false;
+  reopened.attachOwnerDirectory(() =>
+    ready
+      ? {
+          conversations: new Map<string, OwnerAddress>([
+            ["relay-run", "relay"],
+            ["chat-1", OWNER],
+          ]),
+        }
+      : undefined,
+  );
+  const owners = async () =>
+    ((await reopened.request({ action: "list" })) as WorkflowList).entries.map(
+      (entry) => entry.owner,
+    );
+  // A chat-started record waits until the host can say who its chat is.
+  expect(await owners()).toEqual([undefined, undefined, `spec:${specId}`, undefined, undefined]);
+  ready = true;
+  await (reopened as unknown as { save(): Promise<void> }).save();
+  // A chat no conversation is known by now is not guessed at, and is not written.
+  const expected = [OWNER, "relay", `spec:${specId}`, undefined, undefined];
+  expect((await savedRegistry(reopened)).map((entry) => entry.owner)).toEqual(expected);
+  expect(await owners()).toEqual(expected);
+
+  // A saved owner never changes.
+  const live = liveRecords(reopened).find((entry) => entry.id === relayStarted.id);
+  if (!live) throw new Error("The record was not loaded");
+  live.owner = "chat:someone-else";
+  await expect(
+    (reopened as unknown as { save(id: string): Promise<void> }).save(relayStarted.id),
+  ).rejects.toThrow("its owner cannot change");
+  expect(live.owner).toBe("relay");
+  expect((await savedRegistry(reopened))[1]?.owner).toBe("relay");
+});
+
+it("saves no owner for a scheduled workflow (REQ-1.5)", async () => {
+  const f = await fixture();
+  const record = await f.service.startScheduled({
+    ...scheduledStart(f.repo, git(f.repo, "branch", "--show-current")),
+    owner: "relay",
+  });
+  expect(record.owner).toBeUndefined();
+  await f.service.request({ action: "cancel", id: record.id });
+});
+
 /** A staged workflow that has completed, with its run, for tests that give it a repair task. */
 async function completedStagedWorkflow() {
   const f = await fixture();
@@ -986,10 +1076,10 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
   const f = await fixture();
   const origin = chatOrigin();
   const draft = await f.service.saveDraft(f.repo, { definition }, chat);
-  await expect(f.service.startDraft(f.repo, draft.id, 2, origin)).rejects.toThrow(
+  await expect(f.service.startDraft(f.repo, draft.id, 2, origin, OWNER)).rejects.toThrow(
     "Draft changed; current revision is 1.",
   );
-  const record = await f.service.startDraft(f.repo, draft.id, 1, origin);
+  const record = await f.service.startDraft(f.repo, draft.id, 1, origin, OWNER);
   expect(record).toMatchObject({ origin, baseBranch: draft.baseBranch });
   expect(record.definition).toMatchObject({ repairs: 1, retries: 0, autoApprove: true });
   await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
@@ -1014,36 +1104,57 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
 
   // A second Workflow in the same checkout is refused and its draft is kept.
   const second = await f.service.saveDraft(f.repo, { definition }, chat);
-  await expect(f.service.startDraft(f.repo, second.id, 1, origin)).rejects.toThrow(
+  await expect(f.service.startDraft(f.repo, second.id, 1, origin, OWNER)).rejects.toThrow(
     "already active",
   );
   expect((await f.service.projectWorkflows(identity)).drafts.map((d) => d.id)).toEqual([second.id]);
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 
-it("hands each question a chat's Workflow waits on to that chat once, never to the person", async () => {
+it("routes each question a Workflow waits on to its recorded owner once, saved on its record (REQ-3.1)", async () => {
   const f = await fixture();
-  const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
-  f.service.attachQuestionOwner(owner);
+  const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
   const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
-  await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
-  const [target, question] = owner.mock.calls[0] ?? [];
-  expect(target).toEqual({ repository: f.repo, owner: { chatId: fixtureChat.chatId } });
-  expect(question).toMatchObject({
-    workflowId: record.id,
-    workflow: "Repair workflow",
-    task: "Repair",
-    question: "Which export format?",
+  await waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+  const [holder, routed] = deliver.mock.calls[0] ?? [];
+  const item = routed?.kind === "question" ? routed : undefined;
+  expect(holder).toBe(OWNER);
+  expect(item).toMatchObject({
+    itemId: `${record.id}:${item?.question.questionId}`,
+    repository: f.repo,
+    question: { workflowId: record.id, workflow: "Repair workflow", task: "Repair" },
   });
-  // Later snapshots of the same question hand nothing over again.
-  await f.service.request({ action: "message", id: record.id, message: "Keep it small." });
+  expect(item?.question.question).toBe("Which export format?");
   const { identity } = await f.service.projectIdentity(f.repo);
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toMatchObject([
+      { itemId: item?.itemId, holder: OWNER, delivered: true },
+    ]),
+  );
+  // Later snapshots of the same question deliver nothing again.
+  await f.service.request({ action: "message", id: record.id, message: "Keep it small." });
+  router.sweep();
   await f.service.control(
     identity,
     record.id,
-    { action: "answer", questionId: question?.questionId ?? "", answer: "CSV" },
+    { action: "answer", questionId: item?.question.questionId ?? "", answer: "CSV" },
     { kind: "chat", chatId: fixtureChat.chatId },
   );
+  // Answered: settled, so the record no longer carries it and no later step gets it.
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toBeUndefined(),
+  );
+  expect(router.holderOf(item?.itemId ?? "")).toBeUndefined();
   await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
   await waitFor(async () =>
@@ -1051,13 +1162,23 @@ it("hands each question a chat's Workflow waits on to that chat once, never to t
       "completed",
     ),
   );
-  expect(owner).toHaveBeenCalledTimes(1);
+  expect(deliver).toHaveBeenCalledTimes(1);
+  router.stop();
 });
 
-it("hands a stop question with choices to the chat that owns the workflow", async () => {
+it("routes a stop question with choices to the workflow's recorded owner", async () => {
   const f = await fixture();
-  const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
-  f.service.attachQuestionOwner(owner);
+  const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
   const record = await f.start({ askAtLimits: true });
   await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
@@ -1072,44 +1193,41 @@ it("hands a stop question with choices to the chat that owns the workflow", asyn
   expect(await f.service.stoppedScheduled(record.id, "review", "Checks failed.", offer)).toBe(
     "asked",
   );
-  await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
-  expect(owner.mock.calls[0]?.[1]).toMatchObject({
-    workflowId: record.id,
-    question: "Your decision: Checks failed.",
+  router.sweep();
+  await waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+  const [holder, routed] = deliver.mock.calls[0] ?? [];
+  expect(holder).toBe(OWNER);
+  expect(routed).toMatchObject({
+    kind: "question",
+    question: { workflowId: record.id, question: "Your decision: Checks failed." },
   });
+  router.stop();
 });
 
-it("hands a question its chat could not take yet over again at the next sweep", async () => {
+it("sends a question whose owner cannot be reached to the person at once (REQ-4.4)", async () => {
   const f = await fixture();
-  // The chat's project is not open at first, so the question cannot reach it.
-  let open = false;
-  const owner = vi.fn<WorkflowQuestionOwner>(async () => open);
-  f.service.attachQuestionOwner(owner);
+  // The chat's project is not open here, so the chat is unreachable.
+  const deliver = vi.fn<EscalationDelivery>(async () => "unreachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
   const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
-  await waitFor(() => expect(owner).toHaveBeenCalled());
-  const questionId = (owner.mock.calls[0] as unknown[] | undefined)?.[1] as { questionId: string };
-  // Each sweep while it still cannot reach the chat tries again; once it can, it goes once more.
-  const tried = owner.mock.calls.length;
-  await waitFor(() => {
-    f.service.handOverWaitingQuestions();
-    expect(owner.mock.calls.length).toBeGreaterThan(tried);
-  });
-  await waitFor(() => expect(owner.mock.results.every((r) => r.type === "return")).toBe(true));
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  open = true;
-  const before = owner.mock.calls.length;
-  await waitFor(() => {
-    f.service.handOverWaitingQuestions();
-    expect(owner.mock.calls.length).toBe(before + 1);
-  });
-  // Delivered: later sweeps hand nothing over.
-  f.service.handOverWaitingQuestions();
-  f.service.handOverWaitingQuestions();
-  expect(owner.mock.calls.length).toBe(before + 1);
-  expect((owner.mock.calls.at(-1) as unknown[] | undefined)?.[1]).toMatchObject({
-    questionId: questionId.questionId,
-  });
   const { identity } = await f.service.projectIdentity(f.repo);
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).escalations).toMatchObject([
+      { holder: null, movesAt: null },
+    ]),
+  );
+  router.sweep();
+  expect(deliver).toHaveBeenCalledTimes(1);
+  router.stop();
   await f.service.control(identity, record.id, { action: "stop" }, chat);
 });
 

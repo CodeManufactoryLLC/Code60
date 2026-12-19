@@ -16,7 +16,12 @@ let plans: RelayPlans;
 let agents: FakeAgents;
 let snapshot: ReturnType<typeof vi.fn>;
 let current: string;
-const owner: ExecutionOwner = { id: randomUUID(), generation: 1, taskId: randomUUID() };
+const owner: ExecutionOwner = {
+  id: randomUUID(),
+  generation: 1,
+  taskId: randomUUID(),
+  address: "relay",
+};
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-relay-plans-")));
   await mkdir(join(root, "target"));

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as fsPromises from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { runIdSchema } from "../contracts/index.js";
+import { type OwnerAddress, ownerAddressSchema, runIdSchema } from "../contracts/index.js";
 import {
   appendPrivateFile,
   atomicReplace,
@@ -99,6 +99,49 @@ interface StoreCoordination {
   >;
   /** The folders of the stores opened on this filesystem. */
   directories: Set<string>;
+  /** Each run's owner address once read or saved, by run folder: it never changes (REQ-1.6). */
+  owners: Map<string, OwnerAddress>;
+}
+
+/** Finds the owner of a worker run saved before owners existed, from what the host knows. */
+type RunOwnerResolver = (record: RunRecord) => OwnerAddress | undefined;
+let ownerResolver: RunOwnerResolver | undefined;
+
+/**
+ * Lets the host name the conversation that dispatched an older worker run (REQ-2.1): a project
+ * chat or a Custom Assistant, which the run's own fields name only by an id the host knows.
+ */
+export function attachRunOwnerResolver(resolver: RunOwnerResolver | undefined): void {
+  ownerResolver = resolver;
+}
+
+/**
+ * The owner of a run saved without one, from its saved fields (REQ-2.1): a Relay worker's is
+ * Relay, and the host's resolver names the others it knows. Undefined when none is found, so the
+ * run's attention items go to the person (REQ-2.2).
+ */
+function derivedRunOwner(record: RunRecord): OwnerAddress | undefined {
+  if (record.ownerAddress) return record.ownerAddress;
+  const from = record.firstPromptSender?.from;
+  if (from?.kind !== "agent") return undefined;
+  if (record.owner === "relay" && from.role === "relay") return "relay";
+  let found: unknown;
+  try {
+    found = ownerResolver?.(record);
+  } catch {
+    return undefined;
+  }
+  const parsed = ownerAddressSchema.safeParse(found);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** A read record with its owner filled in when it saved none; kept for the next save. */
+function withOwner(record: RunRecord, key: string, owners?: Map<string, OwnerAddress>): RunRecord {
+  const fixed = owners?.get(key);
+  const owner = record.ownerAddress ?? fixed ?? derivedRunOwner(record);
+  if (!owner) return record;
+  owners?.set(key, fixed ?? owner);
+  return { ...record, ownerAddress: fixed ?? owner };
 }
 
 const coordinators = new WeakMap<object, StoreCoordination>();
@@ -191,12 +234,17 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
   const scope = fs.recordStoreScope ?? fs;
   let shared = coordinators.get(scope);
   if (!shared) {
-    shared = { writes: new Map(), listings: new WeakMap(), directories: new Set() };
+    shared = {
+      writes: new Map(),
+      listings: new WeakMap(),
+      directories: new Set(),
+      owners: new Map(),
+    };
     coordinators.set(scope, shared);
   }
   // Every store this process opened is a place a delivered text may be (`readDeliveredText`).
   shared.directories.add(dir);
-  const { writes: queues } = shared;
+  const { writes: queues, owners } = shared;
   let readers = shared.listings.get(fs.readFile);
   if (!readers) {
     readers = new WeakMap();
@@ -275,7 +323,15 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
 
   return {
     dir,
-    save(record) {
+    save(given) {
+      // A run's owner is fixed once saved or read: a change is refused, and a copy that left it
+      // out keeps it (REQ-1.6).
+      const key = join(dir, given.id);
+      const fixed = owners.get(key);
+      if (fixed && given.ownerAddress && given.ownerAddress !== fixed)
+        return Promise.reject(new Error(`The owner of run '${given.id}' cannot change`));
+      const record = fixed && !given.ownerAddress ? { ...given, ownerAddress: fixed } : given;
+      if (record.ownerAddress) owners.set(key, record.ownerAddress);
       const snapshot = `${JSON.stringify({ ...record, format: recordFormat(record) }, null, 2)}\n`;
       return enqueue(record.id, async () => {
         const target = runDir(record.id);
@@ -345,7 +401,7 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
         }
         throw error;
       }
-      return parseRecord(text, id);
+      return withOwner(parseRecord(text, id), join(dir, id), owners);
     },
     async readEvents(id) {
       return (await scan(id)).entries.map((entry) => entry.event);
@@ -412,7 +468,10 @@ async function listRecords(fs: RecordFs, dir: string, strict: boolean): Promise<
   const records: RunRecord[] = [];
   for (const id of ids.filter((name) => runIdSchema.safeParse(name).success)) {
     try {
-      records.push(parseRecord(await fs.readFile(join(dir, id, "run.json"), "utf8"), id));
+      const record = parseRecord(await fs.readFile(join(dir, id, "run.json"), "utf8"), id);
+      records.push(
+        withOwner(record, join(dir, id), coordinators.get(fs.recordStoreScope ?? fs)?.owners),
+      );
     } catch (error) {
       if (strict) throw error;
       // A directory without a readable run.json is not a run the tool can show.

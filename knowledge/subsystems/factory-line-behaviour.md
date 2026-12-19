@@ -59,16 +59,18 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 - A build's coordinator is its spec's Work Owner: the one project chat that follows the spec from its writing to its merge. Merge conflicts are the exception; the engine's coordinator resolves them in the build's checkout.
 - Each decision point reaches the Work Owner as a turn of its own. Its reply comes through `code60_decide_workflow` in that turn. When it does not answer in its turn or within ten minutes, or its answer cannot be read, the workflow's fixed default applies.
 - A build waits only at a question the backend asks: retries used up, a limit reached, a provider that cannot be used, a stage check that still fails, or a step after the build that stopped.
-- A waiting question is delivered to the Work Owner once per run of the backend, framed as data. The Work Owner answers with `code60_answer_workflow` or asks the person in its chat and passes the answer on.
+- Every spec, workflow and worker records one owner when it is created, taken from the session that creates it and never from a tool argument: `relay`, `assistant:<id>`, `chat:<runId>` or `spec:<specId>`. A record saved before owners existed gets one when it is loaded. A Factory build's owner is its spec's Work Owner.
+- A waiting question, and a stop in Needs attention, goes to the owner first and to no one else, delivered once per holder in one run of the backend, framed as data. It moves to the owner's owner (Relay, for a Work Owner) and then to the person only when the one holding it cannot be reached or does not answer within its window: ten minutes for a Work Owner, a project chat or a Custom Assistant, twenty for Relay. One holder at a time, never two, and no Inbox alert before the person holds it.
+- The Work Owner answers with `code60_answer_workflow` or asks the person in its chat and passes the answer on. A conversation may answer only when it is the recorded owner or holds the question now; never a permission request.
 - While it waits, the build keeps its stage, shows that it waits, and still counts among the project's builds.
-- A workflow that a project chat started sends its questions to that chat. A workflow no chat owns, such as a scheduled one, keeps its questions in the Inbox.
+- A workflow that a project chat, Relay or a Custom Assistant started sends its questions to that conversation first, then to the person. A workflow with no owner, such as a scheduled one, keeps its questions in the Inbox.
 
 ## 5. Relay
 
 - Relay answers for every project's Factory from an approved spec to Done. Its tools read a line, approve a written spec, and take the page's steps: Add To Factory Queue, Continue, Back to Ready and Pull now.
 - Each step names the spec by id and the revision Relay read, and is refused when the spec changed since. The Factory records on the task what Relay did.
 - Relay works through each spec's chat first (`code60_list_spec_chats`, `code60_message_spec_chat`, messages of at most 8,000 characters) and keeps its own steps as the fallback for a stuck Work Owner.
-- Relay can answer a build's waiting question, and is woken for one by an incident turn (`KB-SUB-003`).
+- Relay can answer a build's waiting question, and is woken for one by an incident turn (`KB-SUB-003`). It is the fallback after the Work Owner, never beside it: the Debugger case that briefs Relay about a question or a stop opens only once the Work Owner's step has ended.
 
 ## 6. Going on after a stop
 
