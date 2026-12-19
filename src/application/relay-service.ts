@@ -151,7 +151,7 @@ import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 import { RelayWriter } from "./relay-writer.js";
 import { summarizeRun } from "./run-summary.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
-import { WorkerMessages } from "./worker-messages.js";
+import { type MailTurn, type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
@@ -219,6 +219,32 @@ const INCIDENT_FACTORY_TOOLS: ReadonlySet<string> = new Set([
 
 const INCIDENT_REFUSAL =
   "This turn was started by an incident brief, which authorizes only incident work: no workers, plans, other workflows or project changes (SEC-1.3.9). Call code60_incident_ask if a person must act.";
+
+/** What the mailbox wiring is told about one Relay or Custom Assistant conversation. */
+export interface RelayMailHooks {
+  /** A turn of the conversation ended and it is idle: its mailbox is looked at again. */
+  turnEnded?(): void;
+  /** The same for the workers it dispatched. */
+  worker?: WorkerMailHooks;
+}
+
+/** One batch of mail, from the moment it is taken until the turn that carries it is over. */
+interface RelayMail {
+  text: string;
+  sender: PromptSender;
+  /** Waiting for its lane, being sent, or carried by a running turn. */
+  phase: "waiting" | "sending" | "running";
+  /** The turn's end, when it came before the send returned. */
+  outcome?: Awaited<MailTurn["ended"]> | undefined;
+  accept(accepted: boolean): void;
+  end(outcome: Awaited<MailTurn["ended"]>): void;
+}
+
+const MAIL_STOPPED = "The person stopped it; it takes mail again once they write to it";
+const MAIL_NOT_CONNECTED = "The conversation is not connected";
+const MAIL_NOT_STARTED = "The conversation did not start the turn";
+const MAIL_NOT_FREE = "The conversation is not free";
+const MAIL_TURN_CANCELLED = "The turn was cancelled";
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
 const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
@@ -331,6 +357,13 @@ export class RelayService {
   /** Whether a workflow's question may start a system turn; see `attachSystemTurns`. */
   private systemTurns: SystemTurns | undefined;
   private systemHeld = false;
+  /**
+   * The mail lane: one batch from this conversation's mailbox, after system briefs and before
+   * worker results. Like a brief it needs no earlier human request, and a person's Stop holds it;
+   * unlike a brief it is never dropped for other work, only held until its turn comes.
+   */
+  private mail: RelayMail | undefined;
+  private mailHooks: RelayMailHooks = {};
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
   private readonly messages: MessageQueueState = emptyQueue();
   private queueFile: QueueFile | undefined;
@@ -346,6 +379,8 @@ export class RelayService {
     orchestrator: (runId) =>
       this.currentWorkers().find((entry) => entry.id === runId)?.orchestrator,
     send: (runId, text) => this.replyToWorker(runId, text),
+    sendMail: (runId, text, sender) => this.replyToWorker(runId, text, sender),
+    mail: () => this.mailHooks.worker,
     save: () => {},
     changed: () => this.changed(),
     closing: () => this.closing,
@@ -578,6 +613,129 @@ export class RelayService {
 
   private dropSystemBriefs(): void {
     for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+  }
+
+  /** Attaches the mailbox wiring's hooks for this conversation and its workers. */
+  attachMail(hooks: RelayMailHooks): void {
+    this.mailHooks = hooks;
+  }
+
+  /**
+   * Where this conversation stands for its mailbox. `unreachable` is a failed try: a person's
+   * Stop or Cancel holds it, it is closing, its history cannot be saved or it is not connected.
+   * `busy` holds the mail with no try counted: a turn runs or starts, or an earlier lane (a
+   * person's queued message, a schedule run, a system brief, an accepted plan, review feedback)
+   * wants the next one.
+   */
+  mailState(): "free" | "busy" | { unreachable: string } {
+    if (this.systemHeld) return { unreachable: MAIL_STOPPED };
+    const run = this.chat?.runs()[0];
+    if (this.closing || this.storageFailed || !run || !ACTIVE_STATUSES.has(run.status))
+      return { unreachable: MAIL_NOT_CONNECTED };
+    const earlier =
+      (this.messages.queue.length > 0 && !this.messages.queueHeld) ||
+      this.messages.interrupting ||
+      this.systemInbox.length > 0 ||
+      this.scheduleLaneOpen() ||
+      (!this.paused && (this.feedback.length > 0 || this.plans?.active()?.state === "queued"));
+    return run.status === "idle" && !run.stopping && !run.modeChanging && !this.mail && !earlier
+      ? "free"
+      : "busy";
+  }
+
+  /**
+   * Takes one batch of mail for this conversation's next free turn and sends it as one automatic
+   * turn from `sender`. `accepted` is false when the turn did not start; `ended` settles when the
+   * turn that carries the mail is over. A running turn is never cancelled or steered for it.
+   */
+  deliverMail(text: string, sender: PromptSender): Promise<MailTurn> {
+    if (this.mailState() !== "free")
+      return Promise.resolve({
+        accepted: false,
+        ended: Promise.resolve({ failed: MAIL_NOT_FREE }),
+      });
+    return new Promise((accept) => {
+      let end: RelayMail["end"] = () => {};
+      const ended = new Promise<Awaited<MailTurn["ended"]>>((resolve) => {
+        end = resolve;
+      });
+      this.mail = {
+        text,
+        sender,
+        phase: "waiting",
+        accept: (accepted) => accept({ accepted, ended }),
+        end,
+      };
+      this.scheduleDelivery();
+    });
+  }
+
+  /** The mail-carrying workers of this conversation, for the `worker:<runId>` mailboxes. */
+  workerMail(runId: string): WorkerMessages | undefined {
+    return this.currentWorkers().some((worker) => worker.id === runId)
+      ? this.workerMessages
+      : undefined;
+  }
+
+  /** Whether a batch of mail was taken and waits for its turn to start. */
+  private mailWaits(): boolean {
+    return this.mail?.phase === "waiting";
+  }
+
+  /** Gives the batch back to the mailbox: it was not delivered, for this reason. */
+  private refuseMail(reason: string): void {
+    const mail = this.mail;
+    if (!mail) return;
+    this.mail = undefined;
+    if (mail.phase !== "running") mail.accept(false);
+    mail.end({ failed: reason });
+  }
+
+  /** The turn that carried the mail is over. */
+  private mailOver(outcome: Awaited<MailTurn["ended"]>): void {
+    const mail = this.mail;
+    if (!mail || mail.phase === "waiting") return;
+    if (mail.phase === "sending") {
+      mail.outcome ??= outcome;
+      return;
+    }
+    this.mail = undefined;
+    mail.end(outcome);
+  }
+
+  /** Starts the turn that carries the waiting mail, when no earlier lane took this one. */
+  private async sendMail(run: { id: string }): Promise<boolean> {
+    const mail = this.mail;
+    const chat = this.chat;
+    const view = chat?.runs()[0];
+    if (!mail || mail.phase !== "waiting" || !chat || view?.id !== run.id) return false;
+    // An earlier lane started this turn: the mail goes at the next one.
+    if (view.status !== "idle" || view.stopping || view.modeChanging) return false;
+    mail.phase = "sending";
+    let sent = false;
+    try {
+      sent = !this.systemHeld && !!(await chat.reply(run.id, mail.text, mail.sender));
+    } catch {
+      sent = false;
+    }
+    // Refused meanwhile (a Stop, a lost connection): the mailbox already has it back.
+    if (this.mail !== mail) return sent;
+    if (!sent) {
+      this.refuseMail(MAIL_NOT_STARTED);
+      return false;
+    }
+    mail.phase = "running";
+    mail.accept(true);
+    if (mail.outcome) this.mailOver(mail.outcome);
+    this.changed();
+    return true;
+  }
+
+  /** The lanes that need no earlier human request: a schedule run or a brief, then the mail. */
+  private async deliverSystemLanes(run: { id: string; turns: number }): Promise<void> {
+    if (this.scheduleLaneOpen()) await this.deliverSchedules(run);
+    else await this.deliverSystem(run);
+    await this.sendMail(run);
   }
 
   /** Whether schedule runs wait and may go: a person's Stop or Cancel holds them. */
@@ -1040,7 +1198,7 @@ export class RelayService {
     });
   }
   /** A human reply to an idle Relay worker. Called inside the worker's control queue. */
-  private async replyToWorker(runId: string, text: string): Promise<void> {
+  private async replyToWorker(runId: string, text: string, sender?: PromptSender): Promise<void> {
     const worker = this.currentWorkers().find((entry) => entry.id === runId);
     if (!worker) throw new Error("Unknown Relay worker");
     this.reviews?.assertWritableTarget(worker.target);
@@ -1049,7 +1207,7 @@ export class RelayService {
       if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
       await this.checkpoints.coverDirect(worker.target.cwd, () => this.authorize(worker.owner));
     }
-    worker.orchestrator.reply(worker.id, text);
+    worker.orchestrator.reply(worker.id, text, sender);
     await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
   }
 
@@ -1359,6 +1517,7 @@ export class RelayService {
 
   private async stopChat(force = false): Promise<void> {
     this.dropSystemBriefs();
+    this.refuseMail(this.systemHeld ? MAIL_STOPPED : MAIL_NOT_CONNECTED);
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
     this.paused = true;
@@ -1902,6 +2061,7 @@ export class RelayService {
         holdQueue(this.messages);
         this.saveQueue();
         this.dropSystemBriefs();
+        this.refuseMail(MAIL_STOPPED);
         if (request.type === "cancel") chat.cancelTurn(run.id);
         else await this.stopChat();
         if (request.type === "cancel") await this.browser?.cancel();
@@ -1912,6 +2072,7 @@ export class RelayService {
         this.systemHeld = false;
         this.schedules?.hold(false);
         this.scheduleDelivery();
+        this.mailHooks.turnEnded?.();
       } else if (request.type === "send") {
         if (this.storageFailed)
           throw new Error("Relay history could not be saved. Retry the connection before sending.");
@@ -2354,6 +2515,10 @@ export class RelayService {
             this.changed();
           });
       }
+      if (event.type === "turnEnd")
+        this.mailOver(event.stopReason === "cancelled" ? { failed: MAIL_TURN_CANCELLED } : "ended");
+      else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
+        this.refuseMail(MAIL_NOT_CONNECTED);
     }
     this.activity.event(event);
     this.replySummary.event(event);
@@ -2393,7 +2558,11 @@ export class RelayService {
     }
     if (event.type === "status" && event.status === "idle") {
       // Ahead of any delivery, so the next turn already runs in the fresh session.
-      if (event.runId === this.chat?.runs()[0]?.id) this.freshSessionWhenFull();
+      if (event.runId === this.chat?.runs()[0]?.id) {
+        this.freshSessionWhenFull();
+        // Ahead of the delivery below, so mail that waited takes its lane in this free turn.
+        this.mailHooks.turnEnded?.();
+      }
       this.scheduleDelivery();
     }
     this.changed();
@@ -2880,7 +3049,7 @@ export class RelayService {
   private workerEvent(worker: ExecutionWorker, event: RunEvent): void {
     if (worker.owner.generation !== this.generation) return;
     this.stalls.observe(event);
-    if (event.type === "status" && event.status === "idle") this.workerMessages.drain(worker.id);
+    this.workerMessages.event(worker.id, event);
     let replies = this.workerReplies.get(worker.id);
     if (!replies) {
       replies = new ConversationReplies();
@@ -3069,7 +3238,11 @@ export class RelayService {
     if (
       this.delivery ||
       this.closing ||
-      (!workerLanes && !humanLane && !this.scheduleLaneOpen() && !this.systemInbox.length)
+      (!workerLanes &&
+        !humanLane &&
+        !this.scheduleLaneOpen() &&
+        !this.systemInbox.length &&
+        this.mail?.phase !== "waiting")
     )
       return;
     this.delivery = setTimeout(() => {
@@ -3087,8 +3260,12 @@ export class RelayService {
           run.stopping ||
           run.modeChanging ||
           !this.chat
-        )
+        ) {
+          // A turn that runs ends with another look at the mail; anything else gives it back.
+          if (this.mail?.phase === "waiting" && !(run && busy(run) && this.chat))
+            this.refuseMail(MAIL_NOT_FREE);
           return this.dropSystemBriefs();
+        }
         // Send now owns the next turn.
         if (this.messages.interrupting) return this.dropSystemBriefs();
         // Queued human requests go first, ahead of plans, feedback, worker results and briefs.
@@ -3104,6 +3281,8 @@ export class RelayService {
             await this.sendHuman(this.chat, run, item);
           } catch (cause) {
             failQueued(this.messages, item, cause);
+            // No turn started, so nothing else would come back to waiting mail.
+            if (this.mail?.phase === "waiting") this.scheduleDelivery();
           }
           this.saveQueue();
           return;
@@ -3111,11 +3290,10 @@ export class RelayService {
         // Worker lanes wait for a human request; the system lane does not.
         // A schedule run does not wait for a person's first message after a restart, only for
         // their Stop or Cancel to be answered by a message (SEC-1.3.11).
-        if (this.paused)
-          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
+        if (this.paused) return this.deliverSystemLanes(run);
         const pending = this.plans?.pending();
         if (!pending && !this.feedback.length && !this.inbox.length)
-          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
+          return this.deliverSystemLanes(run);
         // Human work goes first; the Supervisor offers its brief again on its next pass.
         this.dropSystemBriefs();
         if (pending) {
@@ -3203,6 +3381,27 @@ export class RelayService {
           this.changed();
           return;
         }
+        // Mail goes ahead of worker results. The idle event that tells the mailbox reaches this
+        // service only once it is saved, and this delivery may run before it: the mailbox is
+        // told here too, and given one task to offer what waits.
+        if (!this.mail && this.mailHooks.turnEnded) {
+          this.mailHooks.turnEnded();
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const view = this.chat?.runs()[0];
+          if (
+            deliveryEpoch !== this.connectionEpoch ||
+            this.closing ||
+            view?.id !== run.id ||
+            view.status !== "idle" ||
+            view.stopping ||
+            view.modeChanging
+          ) {
+            // The next look gives waiting mail back or sends it, as the run then stands.
+            if (this.mailWaits()) this.scheduleDelivery();
+            return;
+          }
+        }
+        if (await this.sendMail(run)) return;
         // Reply events can schedule another delivery before the accepted batch is removed.
         if (!this.inbox.length) return;
         const taskId = this.inbox[0]?.taskId;
@@ -3238,6 +3437,8 @@ export class RelayService {
       });
       void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
       this.turns = operation.catch(() => {
+        // The failed lane started no turn, so nothing else would come back to waiting mail.
+        if (this.mail?.phase === "waiting") this.scheduleDelivery();
         if (deliveryEpoch !== this.connectionEpoch) return;
         this.paused = true;
         this.error =
@@ -3252,6 +3453,7 @@ export class RelayService {
     holdQueue(this.messages);
     this.saveQueue();
     this.dropSystemBriefs();
+    this.refuseMail(MAIL_STOPPED);
     const results = await Promise.allSettled([this.stopChat(force), ...this.connections]);
     if (this.orphans.size) await this.stopChat(force);
     if (results.some((result) => result.status === "rejected"))

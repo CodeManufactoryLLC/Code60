@@ -56,6 +56,7 @@ describe("code60Paths", () => {
     expect(paths.configFile).toBe(join(ROOT, "c", "code60", "config.json"));
     expect(paths.desktopPreferences).toBe(join(ROOT, "s", "code60", "desktop.json"));
     expect(paths.gateway).toBe(join(ROOT, "s", "code60", "gateway"));
+    expect(paths.mailbox).toBe(join(ROOT, "s", "code60", "mailbox.sqlite"));
     expect(paths.mcpRuntime).toBe(join(ROOT, "s", "code60", "mcp-runtime"));
     expect(paths.defaultDatabase).toBe(join(ROOT, "d", "code60", "databases", "default.sqlite"));
     expect(paths.providers).toBe(join(ROOT, "d", "code60", "providers"));

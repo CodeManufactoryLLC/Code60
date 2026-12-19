@@ -80,6 +80,8 @@ export function code60Paths(env: Env) {
     gateway: join(state, "gateway"),
     automations: join(state, "automations"),
     heartbeat: join(state, "heartbeat"),
+    /** The conversation mailboxes, one SQLite file (`MAILBOX_STORE_FORMAT`). */
+    mailbox: join(state, "mailbox.sqlite"),
     debugger: join(state, "debugger"),
     relay: join(state, "relay"),
     workflows: join(state, "workflows"),

@@ -5,6 +5,7 @@ import {
   asSentence,
   type ChatDelivery,
   type Command,
+  chatMailAddresses,
   type DesktopRun,
   isSignInRequired,
   type OrchestrationChat,
@@ -44,6 +45,7 @@ import { CommandMessage, invokedCommand } from "./command-composer.js";
 import { useConversationRevisions } from "./conversation-revisions.js";
 import { errorMessage } from "./error-message.js";
 import { ExportChatButton } from "./export-chat-button.js";
+import { MailboxTag } from "./mailbox-tag.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
@@ -744,6 +746,13 @@ export function ChatPage({
             project={changes.project}
             active={shown}
             onOpen={changes.onOpen}
+          />
+        )}
+        {chat && (
+          <MailboxTag
+            api={api}
+            addresses={chatMailAddresses(chat)}
+            waiting={chat.mailbox?.waiting}
           />
         )}
         <ChatComposer

@@ -92,6 +92,7 @@ import {
   parseStart,
 } from "./index.js";
 import { parseLogClear, parseLogDetail, parseLogQuery } from "./logs.js";
+import { parseMailboxRead } from "./mailbox.js";
 import { parseMemoryAction, parseMemoryBrowse, parseMemoryDetail } from "./memory.js";
 import { parseMissionControlQuery } from "./mission-control.js";
 import { parseModelDefaultAction } from "./model-defaults.js";
@@ -199,6 +200,7 @@ export const OPERATIONS = {
   "health-check": op(parseHealthCheckRequest).returns<Bridge.HealthSnapshot>(),
   heartbeat: op(parseHeartbeatRequest).returns<Bridge.HeartbeatSnapshot>(),
   debugger: op(parseDebugRequest).returns<Bridge.DebugSnapshot>(),
+  "mailbox-read": op(parseMailboxRead).returns<Bridge.WaitingMail[]>(),
 
   // MCP management
   "mcp-recovery": op(mcp(mcpRecoveryRequestSchema)).returns<Bridge.McpRecoveryResponse>(),
