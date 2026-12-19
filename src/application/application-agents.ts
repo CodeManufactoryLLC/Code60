@@ -14,6 +14,7 @@ import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import { InterimRelayMail, type RelayBriefPort } from "./mail/interim-relay.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { RelayService, type SystemTurns } from "./relay-service.js";
@@ -60,6 +61,8 @@ export class ApplicationAgents {
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
     private readonly scheduleHub?: ScheduleHub,
+    /** Relay's and every Custom Assistant's automatic mail; interim until #911 is bound. */
+    private readonly mail: InterimRelayMail = new InterimRelayMail(),
   ) {
     // A run of an assistant's schedule that comes due while it is closed opens it.
     if (scheduleHub)
@@ -80,6 +83,7 @@ export class ApplicationAgents {
       codebase,
       codebaseSessionResources,
       scheduleHub,
+      mail,
     );
     this.selected = this.relay;
   }
@@ -98,6 +102,7 @@ export class ApplicationAgents {
       this.codebase,
       this.codebaseSessionResources,
       this.scheduleHub,
+      this.mail,
     );
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);
@@ -243,11 +248,18 @@ export class ApplicationAgents {
       ? Promise.resolve(false)
       : this.relay.reconnectIfDown();
   }
-  /** An automatic brief for the built-in Relay's system lane; see `RelayService.systemBrief`. */
-  briefRelay(text: string, current?: () => boolean): Promise<boolean> {
+  /**
+   * Posts the Debugger's brief on `caseIds` to the built-in Relay (`relay.brief`), with the
+   * re-check `debug-case-open` and the effect `debug.briefCounted`; see `RelayService.systemBrief`.
+   */
+  briefRelay(text: string, caseIds: readonly string[] = []): Promise<boolean> {
     return this.incidentRelayReady()
-      ? this.relay.systemBrief(text, current)
+      ? this.relay.systemBrief(text, caseIds)
       : Promise.resolve(false);
+  }
+  /** The Debugger's re-check and count for the briefs `briefRelay` posts. */
+  attachBriefs(briefs: RelayBriefPort): void {
+    this.mail.attachBriefs(briefs);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;
@@ -451,4 +463,7 @@ export class ApplicationAgents {
 /** What `briefRelay` takes: the brief and whether it still stands. */
 export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;
 /** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
-export type QuestionPorts = Pick<ApplicationAgents, "workflowQuestion" | "attachSystemTurns">;
+export type QuestionPorts = Pick<
+  ApplicationAgents,
+  "workflowQuestion" | "attachSystemTurns" | "attachBriefs"
+>;

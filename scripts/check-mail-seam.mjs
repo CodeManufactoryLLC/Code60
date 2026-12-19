@@ -144,9 +144,8 @@ export const LEGACY_SENDS = {
     reason: "HostReviews sends review feedback as a task turn",
   },
   "src/application/relay-service.ts": {
-    count: 6,
-    reason:
-      "Relay inbox of worker results, systemInbox of briefs (ApplicationAgents.briefRelay, build questions), deliverSchedules, accepted plans and review feedback",
+    count: 2,
+    reason: "Relay's own accepted plans and review feedback (plan.accepted, review.feedback)",
   },
   "src/application/spec-chat-host.ts": {
     count: 3,
