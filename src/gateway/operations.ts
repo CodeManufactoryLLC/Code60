@@ -153,6 +153,7 @@ export function applicationOperations(
       if (!debuggerService) throw new Error("Could not reach the Debugger. Reload the page.");
       return debuggerService.handle(request);
     },
+    "mailbox-read": (request) => controller.mailbox.read(request.address),
 
     "mcp-recovery": (request) => controller.mcpOperations.recovery(request),
     "mcp-runtime": (value) => controller.mcpOperations.runtime(value, interactions.page()),

@@ -9,6 +9,13 @@ import { captureTask } from "./task-context.js";
 export interface SpecChatHost {
   startChat(session: ChatSession): Promise<void>;
   sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind): unknown;
+  sendTask(
+    session: ChatSession,
+    text: string,
+    origin: PromptSender,
+    taskId: null,
+    deliveredText: string | undefined,
+  ): Promise<{ dispatched: Promise<boolean> }>;
   ensureChatHistory(session: ChatSession): Promise<void>;
   saveChat(session: ChatSession): Promise<unknown>;
   persistChatSoon(session: ChatSession): void;
@@ -16,7 +23,7 @@ export interface SpecChatHost {
     session: ChatSession,
     text: string,
     origin: PromptSender,
-    deliveredText: undefined,
+    deliveredText: string | undefined,
     taskId: string,
   ): Promise<void>;
 }
@@ -43,8 +50,8 @@ export function hostSpecChats(chats: SpecChatHost, portsOf: () => Ports): SpecCh
   const specChats: SpecChats = new SpecChats({
     conversations: () => ports.projects.current.state.conversations,
     create: (specId) => ports.exclusive(() => createSpecChat(specChats, chats, ports, specId)),
-    resume: (session, text, kind) =>
-      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind)),
+    resume: (session, text, kind, delivered) =>
+      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind, delivered)),
     save: async (session) => {
       await chats.saveChat(session);
     },
@@ -81,7 +88,9 @@ async function createSpecChat(
 
 /**
  * Takes up a saved Work Owner that has no live session, with an automatic message as its next
- * turn, as a person's message would. Its updates go on afterwards: the Factory needs it.
+ * turn, as a person's message would. Its updates go on afterwards: the Factory needs it. A batch
+ * of mail goes to a live session too, with `delivered` as what the agent is sent. False when the
+ * chat did not take the message.
  */
 async function resumeSpecChat(
   chats: SpecChatHost,
@@ -89,12 +98,18 @@ async function resumeSpecChat(
   session: ChatSession,
   text: string,
   kind: AutomaticKind,
-): Promise<void> {
+  delivered?: string,
+): Promise<boolean> {
   const run = session.run;
   if (!run) throw new Error("This Work Owner has no session to take up.");
+  const template = ports.activePrompts()["worker.updates.project"];
   if (session.chat && !session.restored) {
-    await chats.sendAutomatic(session, text, undefined, kind);
-    return;
+    if (kind !== "mailbox") {
+      await chats.sendAutomatic(session, text, undefined, kind);
+      return true;
+    }
+    const sender = automaticSender(kind, template, undefined);
+    return (await chats.sendTask(session, text, sender, null, delivered)).dispatched;
   }
   await chats.ensureChatHistory(session);
   const task = captureTask(
@@ -105,14 +120,9 @@ async function resumeSpecChat(
   session.tasks.push(task);
   try {
     await chats.saveChat(session);
-    const template = ports.activePrompts()["worker.updates.project"];
-    await chats.continueChat(
-      session,
-      text,
-      automaticSender(kind, template, task.id),
-      undefined,
-      task.id,
-    );
+    const sender = automaticSender(kind, template, task.id);
+    await chats.continueChat(session, text, sender, delivered, task.id);
+    return true;
   } catch (cause) {
     session.tasks = session.tasks.filter((entry) => entry !== task);
     chats.persistChatSoon(session);
