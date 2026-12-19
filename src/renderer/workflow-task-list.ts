@@ -1,4 +1,9 @@
-import type { WorkflowRecord, WorkflowSnapshot } from "../bridge/index.js";
+import {
+  parseOwner,
+  type SavedEscalation,
+  type WorkflowRecord,
+  type WorkflowSnapshot,
+} from "../bridge/index.js";
 /** "Stage 2, Lane A" for a task of a plan with stages; empty for other plans. */
 export const workflowTaskPlace = (
   task: { stage?: number | undefined; lane?: string | undefined } | undefined,
@@ -25,16 +30,71 @@ export function workflowWaitsForAnswer(
   return snapshot.status === "needs_input" || !!snapshot.decisions?.length || !!snapshot.decision;
 }
 
-/** What a Factory build that waits for an answer waits on. */
+/** What a Factory build that waits for an answer waits on, while its holder is not known. */
 export const WAITING_ON_WORK_OWNER = "Waiting on its Work Owner";
 
+/** Names the views know and an owner address does not carry. */
+export interface WaitingNames {
+  /** A Custom Assistant's name by its id; absent, it is named by what it is. */
+  assistantName?: ((id: string) => string | undefined) | undefined;
+}
+
+/** A local time of day as "14:20"; empty for a time that cannot be read. */
+function clockText(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
 /**
- * What a waiting workflow waits on, in one line: a Factory build's Work Owner or the chat that
- * started it. Neither answers in the workflow's view.
+ * Who holds a waiting item and when it moves on (REQ-4.7), in one line: "Waiting on the Work
+ * Owner, Relay next at 14:20", "Waiting on Relay, you next at 14:50" or "Waiting on you". Relay
+ * comes after a spec's Work Owner and the person after anyone else, as the chain orders them.
  */
-export function workflowWaitingText(origin: WorkflowRecord["origin"]): string {
-  if (origin?.kind === "factory") return WAITING_ON_WORK_OWNER;
-  if (origin?.kind === "chat") return "Waiting on the chat that started it";
+export function holderWaitingText(
+  held: Pick<SavedEscalation, "holder" | "movesAt">,
+  names: WaitingNames = {},
+): string {
+  if (held.holder === null) return "Waiting on you";
+  let owner: ReturnType<typeof parseOwner>;
+  try {
+    owner = parseOwner(held.holder);
+  } catch {
+    return "Waiting for an answer";
+  }
+  const who =
+    owner.kind === "spec"
+      ? "the Work Owner"
+      : owner.kind === "relay"
+        ? "Relay"
+        : owner.kind === "assistant"
+          ? (names.assistantName?.(owner.id) ?? "its Custom Assistant")
+          : "the chat that started it";
+  const at = held.movesAt ? clockText(held.movesAt) : "";
+  return at
+    ? `Waiting on ${who}, ${owner.kind === "spec" ? "Relay" : "you"} next at ${at}`
+    : `Waiting on ${who}`;
+}
+
+/**
+ * What a waiting workflow waits on, in one line: who holds its question now and when it moves on.
+ * With several questions, one at the person comes first, then the one that moves on soonest.
+ * Until a holder is saved it names the workflow's owner, or for an older record what started it.
+ * No view answers the question itself.
+ */
+export function workflowWaitingText(
+  record: Pick<WorkflowRecord, "origin" | "owner" | "escalations">,
+  names: WaitingNames = {},
+): string {
+  const held = record.escalations ?? [];
+  const first =
+    held.find((entry) => entry.holder === null) ??
+    [...held].sort((a, b) => (a.movesAt ?? "").localeCompare(b.movesAt ?? ""))[0];
+  if (first) return holderWaitingText(first, names);
+  if (record.origin?.kind === "factory") return WAITING_ON_WORK_OWNER;
+  if (record.owner) return holderWaitingText({ holder: record.owner, movesAt: null }, names);
+  if (record.origin?.kind === "chat") return "Waiting on the chat that started it";
   return "Waiting for an answer";
 }
 

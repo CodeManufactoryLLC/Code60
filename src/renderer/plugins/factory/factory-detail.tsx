@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, holderWaitingText } from "../../kit.js";
 import type { LineGates } from "./factory-line-gates.js";
 import {
   type FactoryNextPull,
@@ -82,6 +82,9 @@ export function FactoryStageCard({
                   <div className="factory-spec-row-body">
                     {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
                     {spec.detail && <pre className="factory-stage-spec-detail">{spec.detail}</pre>}
+                    {spec.holder && (
+                      <p className="factory-stage-spec-meta">{holderWaitingText(spec.holder)}</p>
+                    )}
                     {spec.buildsWith && (
                       <p className="factory-stage-spec-meta">{spec.buildsWith}</p>
                     )}

@@ -10,13 +10,13 @@ export {
   collectSchedulerLiveAlerts,
   collectSignInAlerts,
   collectWorkflowFailureAlert,
-  collectWorkflowLiveAlerts,
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   factoryAttentionReader,
   NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
+  workflowLiveAlertSync,
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";

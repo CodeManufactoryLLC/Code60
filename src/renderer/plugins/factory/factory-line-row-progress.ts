@@ -1,3 +1,4 @@
+import type { WorkflowRecord } from "../../../bridge/index.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 import { deployProgress } from "./factory-line-progress-deploy.js";
@@ -51,8 +52,20 @@ export function rowProgress(row: LineRow, context: RowProgressContext): LineProg
       ? buildingProgress({}, row.settings, context.now, row.run)
       : undefined;
   const base = stageProgress(row, context);
-  if (row.stalled) return attentionProgress(base, row.item, row.task, context.now);
+  if (row.stalled) return attentionProgress(base, row.item, row.task, context.now, asking(row));
   return base;
+}
+
+/**
+ * The workflow whose question the spec waits on: the one the Factory's item names. Another
+ * workflow of the same spec is not it, so its holder is never shown for this question.
+ */
+function asking(row: LineRow): WorkflowRecord | undefined {
+  const record = row.run ?? row.asking;
+  if (!record || !row.item?.asked) return undefined;
+  return row.item.workflowId === undefined || row.item.workflowId === record.id
+    ? record
+    : undefined;
 }
 
 function stageProgress(row: LineRow, context: RowProgressContext): LineProgress | undefined {
@@ -78,7 +91,9 @@ function stageProgress(row: LineRow, context: RowProgressContext): LineProgress 
     case "factory-deploying":
       return row.item ? deployProgress(row.item, row.settings, context.now) : undefined;
     case "factory-review":
-      return row.item && row.settings ? reviewProgress(row.item, row.settings) : undefined;
+      return row.item && row.settings
+        ? reviewProgress(row.item, row.settings, asking(row))
+        : undefined;
     default:
       return undefined;
   }
