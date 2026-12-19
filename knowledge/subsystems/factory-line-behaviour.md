@@ -48,7 +48,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 - A Factory builds its first queued task as a workflow, in a worktree and on a branch of its own, started from the base branch as GitHub has it at that moment ([Factory GitHub Steps](factory-github-steps.md), `KB-SUB-002`).
 - Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
-- A Factory build does not start in a repository where another kind of workflow is live. Other kinds of workflow are kept to one live workflow per repository.
+- A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
 - A person saves the minutes one build or repair can take, the minutes to wait for checks before and after a merge, the builds of one approved spec, and the reviews of one build.
 - Build minutes count running time, not waiting time. At the limit the build's workflow can allow as many minutes again (its coordinator's decision, or once by a fixed rule when no coordinator answers), recorded in the workflow's events. Otherwise the build pauses and asks. The same holds for a task's retries.
 - Reaching any other limit moves the task to Needs attention.

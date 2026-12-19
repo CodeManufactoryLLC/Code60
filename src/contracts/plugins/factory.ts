@@ -92,6 +92,8 @@ export const factoryReviewStreamSchema = z
   .nullable();
 export type FactoryReviewStream = z.infer<typeof factoryReviewStreamSchema>;
 
+export const FACTORY_WAITING_FOR_SLOT = "Waiting for open Build Slots.";
+
 /**
  * Branches the Factory builds on: `code60/factory-<workflow id>`, one for each build (builds started
  * before that use `code60/factory-<task id>`). Nothing else may use the prefix.

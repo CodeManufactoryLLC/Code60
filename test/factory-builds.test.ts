@@ -806,27 +806,79 @@ describe("Factory builds as workflows", () => {
     });
     expect(await builds.answer?.(randomUUID())).toBeUndefined();
 
-    // A repair waits while another workflow uses the checkout.
+    // A repair waits while another build holds the only slot.
     hold();
     const other = input();
     await builds.start(other);
     expect(await builds.repair({ ...repair, holding: [build.workflowId, other.workflowId] })).toBe(
-      "busy",
+      "capacity",
     );
     await builds.cancel(other.workflowId);
   });
 
-  it("says busy while another workflow uses the checkout, and cancels a build", async () => {
+  it("reports the build limit while another build runs, and cancels a build", async () => {
     const { builds, input, hold } = await setup();
     hold();
     const first = input();
     expect(await builds.start(first)).toBe("started");
     expect(await builds.state(first.workflowId)).toBe("running");
-    expect(await builds.start({ ...input(), holding: [first.workflowId] })).toBe("busy");
+    expect(await builds.start({ ...input(), holding: [first.workflowId] })).toBe("capacity");
     await builds.cancel(first.workflowId);
     await vi.waitFor(async () => expect(await builds.state(first.workflowId)).toBe("cancelled"), {
       timeout: BUILD_WAIT_MS,
     });
+  });
+
+  const startNightly = (
+    workflows: DesktopWorkflows,
+    repo: string,
+    tasks: Parameters<FactoryBuilds["start"]>[0]["tasks"],
+  ) =>
+    workflows.startScheduled({
+      workflowId: randomUUID(),
+      name: "Nightly",
+      repository: repo,
+      baseBranch: "main",
+      provider: "claude",
+      tasks,
+      repairs: 1,
+      retries: 1,
+      autoApprove: false,
+      origin: {
+        kind: "scheduled",
+        automationId: randomUUID(),
+        automationName: "Nightly",
+        executionId: randomUUID(),
+        scheduledFor: null,
+      },
+    });
+
+  it("resumes a repair in its own worktree alongside a scheduled run but keeps new builds queued", async () => {
+    const { workflows, builds, input, hold, repo } = await setup();
+    const build = input();
+    await builds.start(build);
+    await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const original = await workflows.readScheduledState(build.workflowId);
+    hold();
+    const nightly = await startNightly(workflows, repo, build.tasks);
+    expect(await builds.start(input())).toBe("busy");
+    expect(
+      await builds.repair({
+        workflowId: build.workflowId,
+        concurrent: 1,
+        holding: [build.workflowId],
+        tasks: build.tasks.map((task) => ({ ...task, name: "Repair the store" })),
+      }),
+    ).toBe("started");
+    const resumed = await workflows.readScheduledState(build.workflowId);
+    expect(resumed?.worktree).toBe(original?.worktree);
+    expect(resumed?.worktree).not.toBe(nightly.worktree);
+    expect(await builds.state(build.workflowId)).toBe("running");
+    expect(await builds.state(nightly.id)).toBe("running");
+    await builds.cancel(build.workflowId);
+    await builds.cancel(nightly.id);
   });
 
   it(
@@ -841,32 +893,14 @@ describe("Factory builds as workflows", () => {
         expect(await builds.start({ ...build, concurrent, holding: [...holding] })).toBe("started");
         holding.push(build.workflowId);
       }
-      expect(await builds.start({ ...input(), concurrent, holding })).toBe("busy");
+      expect(await builds.start({ ...input(), concurrent, holding })).toBe("capacity");
       const records = await Promise.all(holding.map((id) => workflows.readScheduledState(id)));
       expect(new Set(records.map((record) => record?.worktree)).size).toBe(concurrent);
       const worktrees = git("worktree", "list");
       for (const record of records) expect(worktrees).toContain(record?.worktree ?? "?");
-      // Any other kind of workflow still has the repository to itself, both ways.
-      await expect(
-        workflows.startScheduled({
-          workflowId: randomUUID(),
-          name: "Nightly",
-          repository: repo,
-          baseBranch: "main",
-          provider: "claude",
-          tasks: first.tasks,
-          repairs: 1,
-          retries: 1,
-          autoApprove: false,
-          origin: {
-            kind: "scheduled",
-            automationId: randomUUID(),
-            automationName: "Nightly",
-            executionId: randomUUID(),
-            scheduledFor: null,
-          },
-        }),
-      ).rejects.toBeInstanceOf(WorkflowCheckoutBusyError);
+      await expect(startNightly(workflows, repo, first.tasks)).rejects.toBeInstanceOf(
+        WorkflowCheckoutBusyError,
+      );
       for (const workflowId of holding) {
         await builds.cancel(workflowId);
         await vi.waitFor(async () => expect(await builds.state(workflowId)).toBe("cancelled"), {

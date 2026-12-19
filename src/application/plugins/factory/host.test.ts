@@ -464,7 +464,7 @@ async function building(saved?: Partial<FactorySettings>) {
     /** None unless a test names one. */
     defaultProvider: vi.fn((): string | null => null),
     base: vi.fn(async (_repository: string, _base: string) => FETCHED),
-    start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy"> => {
+    start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy" | "capacity"> => {
       started.push(input);
       states.set(input.workflowId, "running");
       return "started";
@@ -473,7 +473,7 @@ async function building(saved?: Partial<FactorySettings>) {
     cancel: vi.fn(async (id: string) => {
       states.set(id, "cancelled");
     }),
-    repair: vi.fn(async (input: FactoryRepairStart): Promise<"started" | "busy"> => {
+    repair: vi.fn(async (input: FactoryRepairStart): Promise<"started" | "busy" | "capacity"> => {
       repairs.push(input);
       states.set(input.workflowId, "running");
       return "started";
@@ -1302,11 +1302,14 @@ describe("Factory tick", () => {
     await tick();
     expect(await statusOf(task.id)).toBe("factory-queued");
     expect(await item(task.id)).toMatchObject({
-      note: "Waiting: another workflow is using this project's repository, or its builds fill Builds at once.",
+      note: "Build queued. It will start when the other workflow finishes.",
     });
     expect(await item(task.id)).not.toHaveProperty("attempts");
     expect(await item(task.id)).not.toHaveProperty("building");
     expect(await item(task.id)).not.toHaveProperty("workflowId");
+    builds.start.mockResolvedValueOnce("capacity");
+    await tick();
+    expect((await item(task.id))?.note).toBe("Waiting for open Build Slots.");
     // Nothing started, so the schedule does not hold the next try back.
     await tick();
     expect(started).toHaveLength(1);
@@ -2017,11 +2020,16 @@ describe("Factory review and repair", () => {
     expect(await busy.item(busy.task.id)).toMatchObject({
       stage: "repair",
       workflowId: busy.started[0]?.workflowId,
-      note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
+      note: "Repair queued. Code60 will retry when it can confirm the worktree is free.",
     });
     expect(await busy.item(busy.task.id)).not.toHaveProperty("repairing");
+    busy.builds.repair.mockResolvedValueOnce("capacity");
     await busy.tick();
-    expect(busy.builds.repair).toHaveBeenCalledTimes(2);
+    expect((await busy.item(busy.task.id))?.note).toBe("Waiting for open Build Slots.");
+    await busy.tick();
+    expect(await busy.item(busy.task.id)).toMatchObject({ repairing: true });
+    expect((await busy.item(busy.task.id))?.note).toBeUndefined();
+    expect(busy.builds.repair).toHaveBeenCalledTimes(3);
     expect(busy.started).toHaveLength(1);
 
     const broken = await opened();
