@@ -1,4 +1,5 @@
 import {
+  type AgentAddress,
   MAIL_ROUTES,
   MAILBOX_LIMITS,
   type MailGroup,
@@ -9,8 +10,8 @@ import {
 } from "../../bridge/index.js";
 import type { PromptSender } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
-import { agentMail } from "./agent-mail.js";
 import { relayWorkerFrame } from "./frames.js";
+import { agentMailOf } from "./post.js";
 import { mailSender } from "./senders.js";
 
 /**
@@ -21,9 +22,9 @@ import { mailSender } from "./senders.js";
  * ranks and groups the waiting mail into the next turn, and renders that turn as the route did.
  *
  * Order in a conversation, after the person's queued messages: a Debugger brief, Relay's own
- * accepted plan and review feedback, mail other conversations sent (an agent's message or reply
- * alone, other mail as one batch), worker results (together, by originating task), schedule
- * runs, then workflow questions.
+ * accepted plan and review feedback, mail other conversations sent (one batch), worker results
+ * (together, by originating task), schedule runs, then workflow questions and the messages and
+ * replies other agents sent with `code60_send` and `code60_reply`.
  */
 
 /** The routes Relay and Custom Assistants take. */
@@ -36,6 +37,8 @@ export type RelayRoute = Extract<
   | "spec.build-question"
   | "plan.accepted"
   | "review.feedback"
+  | "agent.message"
+  | "agent.reply"
 >;
 
 /** One of Relay's own automatic messages, read from its sender key. */
@@ -45,13 +48,16 @@ export type RelayMail =
   | { route: "relay.brief"; caseIds: string[] }
   | { route: "spec.build-question"; workflowId: string; questionId: string }
   | { route: "plan.accepted"; planId: string; revision: number }
-  | { route: "review.feedback"; reviewId: string; batchId: string };
+  | { route: "review.feedback"; reviewId: string; batchId: string }
+  | { route: "agent.message" | "agent.reply"; recordId: string; from: AgentAddress };
 
 export const WORKER_ROUTES: readonly RelayRoute[] = ["worker.updates", "worker.stall"];
 /** Relay's own accepted plan and review feedback, which wait while Relay is paused. */
 export const OWN_ROUTES: readonly RelayRoute[] = ["plan.accepted", "review.feedback"];
 /** Briefs and workflow questions: held by a person's Stop. */
 export const SYSTEM_ROUTES: readonly RelayRoute[] = ["relay.brief", "spec.build-question"];
+/** Messages and replies other agents sent: held by a person's Stop, never dropped for it. */
+export const AGENT_ROUTES: readonly RelayRoute[] = ["agent.message", "agent.reply"];
 
 /** Mail another conversation sent: after Relay's plan and feedback, before worker results. */
 const OTHER_MAIL_RANK = 50;
@@ -80,6 +86,8 @@ export const relayKeys = {
 /** Which of Relay's routes a message is, from its sender key; undefined for any other mail. */
 export function relayMail(row: Pick<MailRecord, "from" | "key">): RelayMail | undefined {
   if (row.from !== "code60" || !row.key) return undefined;
+  const agent = agentMailOf(row);
+  if (agent) return agent;
   const [kind, ...parts] = row.key.split(":");
   const [a, b, c] = parts;
   switch (kind) {
@@ -122,8 +130,7 @@ const taskOf = (mail: RelayMail | undefined): string | undefined =>
 /**
  * The messages of one conversation's next turn, from its due mail: the highest ranked one, and
  * when its route goes together (worker results) the others of its batch and task, up to the
- * route's limit; an agent's message or reply goes alone, and other mail from other conversations
- * as one batch of its own. `held` names
+ * route's limit; mail from other conversations goes as one batch of its own. `held` names
  * Relay's routes that wait now; `other` says whether mail from other conversations may go.
  */
 export function pickRelayMail(
@@ -137,10 +144,9 @@ export function pickRelayMail(
     .sort((x, y) => rankOf(x.mail, to) - rankOf(y.mail, to) || x.row.seq - y.row.seq);
   const head = candidates[0];
   if (!head) return [];
-  if (!head.mail && agentMail(head.row)) return [head.row.id];
   if (!head.mail)
     return candidates
-      .filter(({ row, mail }) => !mail && !agentMail(row))
+      .filter(({ mail }) => !mail)
       .slice(0, MAILBOX_LIMITS.batch)
       .map(({ row }) => row.id);
   const group: MailGroup = MAIL_ROUTES[head.mail.route].group;
@@ -191,7 +197,10 @@ export function relayTurn(rows: readonly MailRecord[], to: OwnerAddress): RelayT
     mail: head,
     rows: [...rows],
     text,
-    sender: mailSender(head.route, to, { taskId }),
+    sender: mailSender(head.route, to, {
+      taskId,
+      ...("from" in head ? { from: head.from } : {}),
+    }),
     ...(taskId === undefined ? {} : { taskId }),
   };
 }

@@ -3,13 +3,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseMailAddress } from "../bridge/index.js";
+import { parseMailAddress, renderAgentMessage } from "../bridge/index.js";
 import type { Orchestrator, RunEvent, RunView, WorkflowChatDecision } from "../core/index.js";
 import { privateDirectory } from "../platform/index.js";
-import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import {
+  type ChatMail,
+  type ChatSession,
+  ConversationCoordinator,
+} from "./conversation-coordinator.js";
 import { automaticSender } from "./host-messages.js";
-import { agentMailKey } from "./mail/agent-mail.js";
-import type { SpecGateCheck } from "./mail/post.js";
+import { agentMailKey, postAutomatic, type SpecGateCheck } from "./mail/post.js";
 import { Mailbox } from "./mailbox.js";
 import { ChatMailReceivers } from "./mailbox-chat-receiver.js";
 import { openMailboxStore } from "./mailbox-store.js";
@@ -18,6 +21,20 @@ import { SpecChats } from "./spec-chats.js";
 
 const SPEC = "01900000-0000-4000-8000-0000000000a1";
 const OTHER = "01900000-0000-4000-8000-0000000000a2";
+
+/** Posts Relay's message to a Work Owner as `AgentMessages` does (`agent.message`). */
+const relayAsks =
+  (specId: string, text: string, id: string = randomUUID()) =>
+  (mail: Pick<ChatMail, "post">) =>
+    postAutomatic(
+      "agent.message",
+      `spec:${specId}`,
+      {
+        text: renderAgentMessage({ id, from: { type: "relay" }, kind: "request", text }),
+        key: agentMailKey("agent.message", id, { type: "relay" }),
+      },
+      mail,
+    );
 
 type Listener = (event: RunEvent) => void;
 
@@ -415,76 +432,40 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     const h = harness();
     h.running();
     await h.specChats.moved(SPEC, "factory-deploying", "Deploying", "Merged.");
+    await h.specChats.agentMessage(h.chat, relayAsks(SPEC, "Check the deploy."));
     await h.specChats.gateRequest(SPEC, "Write the plan.", {
       specId: SPEC,
       stage: "plan",
       revision: 2,
     });
-    expect(h.mail(["waiting"])).toHaveLength(2);
+    expect(h.mail(["waiting"])).toHaveLength(3);
     await h.specChats.moved(SPEC, "done", "Done", "Shipped.");
     expect(h.chat.archived).toBe(true);
     expect(h.mail(["waiting"])).toEqual([]);
-    expect(h.mail(["settled"])).toHaveLength(2);
+    expect(h.mail(["settled"])).toHaveLength(3);
     await settle(h);
     expect(h.chat.archived).toBe(true);
   });
 
-  it("takes an agent's message alone, after the Work Owner's own items", async () => {
-    const h = harness();
-    h.running();
-    const message = (text: string, id: string) =>
-      h.mailbox.post({
-        from: "relay",
-        to: `spec:${SPEC}`,
-        kind: "request",
-        trust: "data",
-        text: `--- Message from relay ---\n${text}`,
-        key: agentMailKey("message", id),
-      });
-    message("Write the Design step.", "m-1");
-    message("And the Plan step.", "m-2");
-    await h.specChats.moved(SPEC, "factory-review", "In review", "Back in review.");
-    await h.specChats.gateRequest(SPEC, "Write the plan.", {
-      specId: SPEC,
-      stage: "plan",
-      revision: 2,
-    });
-    // A gate request, then the note, then each message as a turn of its own.
-    for (const expected of [
-      "Write the plan.",
-      "Back in review.",
-      "Write the Design step.",
-      "And the Plan step.",
-    ]) {
-      const before = h.sent.length;
-      h.endTurn();
-      await vi.waitFor(() => expect(h.sent).toHaveLength(before + 1));
-      expect(h.sent.at(-1)?.delivered).toMatch(/^--- Mail \(1\) ---/);
-      expect(h.sent.at(-1)?.delivered).toContain(expected);
-    }
-  });
-
-  it("lists the project's Work Owners with the requests each has not replied to", () => {
+  it("posts a message from Relay on and lists the project's Work Owners", async () => {
     const h = harness();
     h.chat.title = "Export command";
-    h.running();
+    const delivered = await h.specChats.agentMessage(
+      h.chat,
+      relayAsks(SPEC, "Write the Design step."),
+    );
+    expect(delivered).toBe("now");
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]?.delivered).toContain("--- Message from relay ---");
+    expect(h.sent[0]?.delivered).toContain("Write the Design step.");
     const listed = h.specChats.list();
     expect(listed.chats).toEqual([
       { specId: SPEC, title: "Export command", chatId: `chat-${SPEC}`, status: "working" },
     ]);
     expect(listed.more).toBe(0);
-    expect(listed.next).toContain("code60_send to spec:<specId>");
-    expect(listed.next).toContain("comes back to you as a turn");
-    const open = [{ messageId: OTHER, kind: "request" as const, ageSeconds: 90 }];
-    const asked: string[] = [];
-    const withOpen = h.specChats.list((specId) => {
-      asked.push(specId);
-      return specId === SPEC ? open : [];
-    });
-    expect(asked).toEqual([SPEC]);
-    expect(withOpen.chats[0]?.open).toEqual(open);
-    // A Work Owner with nothing waiting shows no list at all.
-    expect(h.specChats.list(() => []).chats[0]).not.toHaveProperty("open");
+    // While mail waits, a further message is queued behind it.
+    const queued = await h.specChats.agentMessage(h.chat, relayAsks(SPEC, "And the Plan step."));
+    expect(queued).toBe("queued");
   });
 });
 

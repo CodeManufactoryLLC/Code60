@@ -8,7 +8,6 @@ import { ApplicationHost } from "../src/application/controller.js";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { HostChats } from "../src/application/host-chats.js";
 import { HostMailbox } from "../src/application/host-mailbox.js";
-import { agentMailKey } from "../src/application/mail/agent-mail.js";
 import { postAutomatic } from "../src/application/mail/post.js";
 import { relayKeys } from "../src/application/mail/relay-mail.js";
 import type { MailboxTimers } from "../src/application/mailbox.js";
@@ -24,12 +23,11 @@ import {
   MAILBOX_LIMITS,
   type MailAddress,
   type MailRouteId,
-  renderAgentMessage,
   renderPrompt,
   renderSpecChatBuildQuestion,
 } from "../src/bridge/index.js";
 import { type PromptSender, promptSender } from "../src/contracts/index.js";
-import { agentMessageSender, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { Run } from "../src/core/run.js";
 import { formatRelayBrief } from "../src/debugger/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, type FakeSession } from "./fakes.js";
@@ -348,16 +346,7 @@ describe("project chats and Work Owners through the mailbox (application host, f
     const to = `spec:${specId}` as const;
     await busy(session, provider);
     const note = golden("spec.factory-note", "spec");
-    // Relay's code60_send, as `AgentMessages` posts it: from Relay's own address, as data.
-    const message = {
-      text: renderAgentMessage({
-        id: "m-1",
-        from: { type: "relay" },
-        kind: "request",
-        text: "Please rebase onto main.",
-      }),
-      sender: agentMessageSender({ type: "relay" }, "message"),
-    };
+    const message = golden("agent.message", "spec");
     const decision = golden("spec.decision", "spec");
     // Posted in the reverse of the order they must go in.
     postAutomatic(
@@ -366,14 +355,12 @@ describe("project chats and Work Owners through the mailbox (application host, f
       { text: note.text, key: "note:n-1" },
       controller.mailbox,
     );
-    controller.mailbox.post({
-      from: "relay",
+    postAutomatic(
+      "agent.message",
       to,
-      kind: "request",
-      trust: "data",
-      text: message.text,
-      key: agentMailKey("message", "m-1"),
-    });
+      { text: message.text, key: "agent-message:m-1:relay" },
+      controller.mailbox,
+    );
     controller.mailbox.post({
       from: `workflow:${question.workflowId}`,
       to,
@@ -818,6 +805,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
       post("spec.decision", spec, "decision:d-1"),
       post("spec.gate-request", spec, `gate:${SPEC}:design:1`),
       post("spec.factory-note", spec, "note:n-1"),
+      post("agent.message", spec, "agent-message:m-1:relay"),
       post("worker.updates", spec, "worker:w-1:1:idle"),
       post("worker.stall", chat, "worker:w-2:3:stall-permission"),
       post("schedule.run", chat, `schedule:${"b".repeat(64)}`),

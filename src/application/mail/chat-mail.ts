@@ -1,4 +1,5 @@
 import {
+  type AgentAddress,
   MAIL_ROUTES,
   MAILBOX_LIMITS,
   type MailGroup,
@@ -9,27 +10,29 @@ import {
 } from "../../bridge/index.js";
 import type { PromptSender } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
-import { agentMail, agentTurn } from "./agent-mail.js";
 import { projectWorkerFrame } from "./frames.js";
+import { agentMailOf } from "./post.js";
 import { type ActiveTemplate, mailSender } from "./senders.js";
 
 /**
  * A project chat's and a Work Owner's automatic mail (`chat:<runId>`, `spec:<specId>`) as the
  * routes posted it: read from each row's sender key, ranked and grouped into the next turn, and
  * rendered as that route rendered its turn before the mailbox, with the route's own sender
- * (REQ-2.1 to REQ-3.2). An agent's message or reply goes alone, as a turn of its own; other mail
- * other conversations sent goes as the mailbox's own batch.
+ * (REQ-2.1 to REQ-3.2). Mail other conversations sent goes as the mailbox's own batch.
  *
  * Order after the person's queued messages: an accepted plan, review feedback, a build decision,
- * a workflow question, a gate request, Factory notes, mail from other conversations (agents'
- * messages and replies among it), worker results (together, by originating task), then
- * schedule runs.
+ * a workflow question, a gate request, Factory notes and messages from other agents, mail from other
+ * conversations, worker results (together, by originating task), then schedule runs.
  */
 
-/** One row's route, and the worker run it reports on for worker results. */
+/**
+ * One row's route, the worker run it reports on for worker results, and the stamped sender of a
+ * message between agents.
+ */
 export interface ChatMail {
   route: MailRouteId;
   runId?: string;
+  from?: AgentAddress;
 }
 
 /** How each worker result line starts (`formatWorkerUpdate`); a framed one does not. */
@@ -64,6 +67,8 @@ export function chatMail(row: Pick<MailRecord, "from" | "key">): ChatMail | unde
     if (!runId || what === undefined) return undefined;
     return { route: what.startsWith("stall-") ? "worker.stall" : "worker.updates", runId };
   }
+  const agent = agentMailOf(row);
+  if (agent) return { route: agent.route, from: agent.from };
   if (key.startsWith("migrated:")) {
     const route = key.split(":")[1];
     return route === "plan.accepted" || route === "review.feedback" ? { route } : undefined;
@@ -84,8 +89,7 @@ const own = (row: Pick<MailRecord, "from">, mail: ChatMail | undefined): mail is
 /**
  * The messages of a chat's next turn, from its due mail: the highest ranked one, and when its
  * route goes together (worker results) the others of its batch and task, up to the route's limit;
- * a workflow's question and an agent's message go alone, and other mail from other conversations
- * as one batch. `taskOf` names a
+ * a workflow's question goes alone, and mail from other conversations as one batch. `taskOf` names a
  * worker run's originating task, while the chat still knows it.
  */
 export function pickChatMail(
@@ -100,10 +104,9 @@ export function pickChatMail(
   if (!head) return [];
   // A workflow's question goes alone, as a route's item would.
   if (head.mail && !own(head.row, head.mail)) return [head.row.id];
-  if (!head.mail && agentMail(head.row)) return [head.row.id];
   if (!head.mail)
     return candidates
-      .filter(({ row, mail }) => !mail && !agentMail(row))
+      .filter(({ mail }) => !mail)
       .slice(0, MAILBOX_LIMITS.batch)
       .map(({ row }) => row.id);
   const group: MailGroup = MAIL_ROUTES[head.mail.route].group;
@@ -131,19 +134,16 @@ export interface ChatTurn {
 }
 
 /**
- * The route turn for a batch the mailbox took into a chat's turn: an agent's message as its own
- * turn, or undefined when it is other mail other conversations sent or a workflow's question (the
- * mailbox's batch text then goes, labelled with its senders). Worker results are framed together
- * as `worker.updates.project`; every other route goes alone with its own text. `taskId` is the
- * originating task of the worker results.
+ * The route turn for a batch the mailbox took into a chat's turn, or undefined when it is mail
+ * other conversations sent or a workflow's question (the mailbox's batch text then goes, labelled
+ * with its senders). Worker results are framed together as `worker.updates.project`; every other
+ * route goes alone with its own text. `taskId` is the originating task of the worker results.
  */
 export function chatTurn(
   rows: readonly MailRecord[],
   to: OwnerAddress,
   options: { template?: ActiveTemplate; taskId?: string | undefined } = {},
 ): ChatTurn | undefined {
-  const agent = agentTurn(rows);
-  if (agent) return agent;
   const mails = rows.map((row) => chatMail(row));
   const head = mails[0];
   if (!head || rows.some((row, index) => !own(row, mails[index]))) return undefined;
@@ -170,5 +170,5 @@ export function chatTurn(
           to,
         )
       : (rows[0]?.text ?? "");
-  return { text, sender: mailSender(head.route, to, options) };
+  return { text, sender: mailSender(head.route, to, { ...options, from: head.from }) };
 }

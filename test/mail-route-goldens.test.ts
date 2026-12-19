@@ -15,6 +15,8 @@ import {
   type PromptSender,
   parseOwner,
   promptSender,
+  renderAgentMessage,
+  renderAgentReply,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
@@ -27,6 +29,7 @@ import {
   systemActor,
 } from "../src/contracts/index.js";
 import {
+  agentMessageSender,
   briefSender,
   personActionSender,
   reviewSender,
@@ -48,6 +51,13 @@ import { formatRelayBrief } from "../src/debugger/index.js";
 const TEMPLATES = DEFAULT_PROMPT_TEMPLATES;
 const TASK = "task-1";
 const SPEC = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
+const MESSAGE = "01900000-0000-4000-8000-00000000c0a1";
+const REPLY = "01900000-0000-4000-8000-00000000c0a2";
+/** The stamped sender of each message between agents, which its mail's sender key carries. */
+const AGENT_FROM = {
+  "agent.message": { type: "relay" },
+  "agent.reply": { type: "spec", specId: SPEC },
+} as const;
 
 const update: WorkerUpdate = {
   taskId: TASK,
@@ -212,6 +222,31 @@ function todaysRoutes(): Golden[] {
       sender: automaticSender("spec.factory-note", projectUpdates, undefined),
     },
     {
+      // AgentMessages.send: Relay's code60_send to a Work Owner (Agent Comms Part 4).
+      route: "agent.message",
+      to: `spec:${SPEC}`,
+      text: renderAgentMessage({
+        id: MESSAGE,
+        from: { type: "relay" },
+        kind: "request",
+        text: "Please rebase onto main.",
+      }),
+      sender: agentMessageSender({ type: "relay" }, "message"),
+    },
+    {
+      // AgentMessages.reply: the Work Owner's code60_reply, back to Relay.
+      route: "agent.reply",
+      to: "relay",
+      text: renderAgentReply({
+        id: REPLY,
+        from: { type: "spec", specId: SPEC },
+        kind: "request",
+        text: "Rebased.",
+        answers: MESSAGE,
+      }),
+      sender: agentMessageSender({ type: "spec", specId: SPEC }, "reply"),
+    },
+    {
       // ConversationSchedules.take (no notices) -> ConversationCoordinator.deliverSchedules.
       route: "schedule.run",
       to: "chat:run-1",
@@ -273,9 +308,11 @@ describe("automatic route goldens", () => {
       const route = golden.route as MailRouteId;
       const to = golden.to as OwnerAddress;
       const taskId = route.startsWith("worker.") ? TASK : undefined;
+      const from =
+        route === "agent.message" || route === "agent.reply" ? AGENT_FROM[route] : undefined;
       // An undefined sender is passed on as `origin: undefined`, which `promptSender` reads.
       expect(
-        promptSender(mailSender(route, to, { template, taskId })),
+        promptSender(mailSender(route, to, { template, taskId, from })),
         `${route} to ${to}`,
       ).toEqual(golden.sender);
       const receiver = mailReceiver(route, parseOwner(to).kind);

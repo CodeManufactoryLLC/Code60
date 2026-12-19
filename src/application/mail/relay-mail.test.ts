@@ -110,21 +110,6 @@ describe("Relay's routes in the lasting mailbox", () => {
     ]);
   });
 
-  it("takes an agent's message or reply alone, never joined to other mail, and holds it as other mail", () => {
-    const SPEC = "spec:0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
-    const reply = row("agent:reply:m-1", "reply", SPEC);
-    const mail = [row("a", "first", "workflow:w"), row("b", "second", "chat:c")];
-    expect(pick([reply, ...mail])).toEqual(["reply"]);
-    // Behind older mail it waits its turn, and is not carried with that batch.
-    const later = row("agent:message:m-2", "later", SPEC);
-    expect(pick([...mail, later])).toEqual(["first", "second"]);
-    // Relay's own routes still go first; a person's Stop holds it with other conversations' mail.
-    expect(pick([reply, row(relayKeys.plan("p", 1, "x"), "plan")])).toEqual(["plan"]);
-    expect(pick([reply], { held: () => false, other: false })).toEqual([]);
-    expect(relayMail(reply)).toBeUndefined();
-    expect(relayTurn([reply], "relay")).toBeUndefined();
-  });
-
   it("skips held routes and, when it may not go, other conversations' mail", () => {
     const rows = [
       row(relayKeys.worker("t1", "r1", 1), "worker"),

@@ -1051,7 +1051,7 @@ export class ApplicationHost {
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.chats = new HostChats({
-      mail: () => this.mailbox,
+      mailbox: this.mailbox,
       withProject: (projectId, operation) =>
         this.knownProjects.some((entry) => entry.id === projectId)
           ? this.onDemand.lease(projectId, operation)

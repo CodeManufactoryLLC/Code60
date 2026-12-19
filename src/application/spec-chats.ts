@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type CommsDelivery,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   type SPEC_CHAT_DECISION_REPLIES,
@@ -57,11 +58,10 @@ const tail = (text: string, limit: number): string =>
  * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
- * on the line. Each item is posted to the spec's mailbox, `spec:<specId>`, after the Work Owner is
- * started or reopened (KB-ARCH-009). The mailbox sends what waits at the chat's next free turn,
- * in the order it accepted it; a saved chat without a live session is taken up again for it.
- * Messages and replies other agents send it (`AgentMessages`) reach the same mailbox from their
- * senders.
+ * on the line; Relay messages it. Each item is posted to the spec's mailbox, `spec:<specId>`,
+ * after the Work Owner is started or reopened (KB-ARCH-009). The mailbox sends what waits at the
+ * chat's next free turn, in the order it accepted it; a saved chat without a live session is
+ * taken up again for it.
  */
 export class SpecChats {
   constructor(private readonly ports: SpecChatsPorts) {}
@@ -268,17 +268,24 @@ export class SpecChats {
   }
 
   /**
-   * Whether a message posted to the spec's mailbox now would be the Work Owner's next turn at
-   * once: its chat is live and idle and no other mail waits for it.
+   * Posts a message or a reply another agent sent to the Work Owner's mailbox (`agent.message`,
+   * `agent.reply`), which delivers it at its next free turn behind the decisions its build waits
+   * on. `send` posts it, with the route and sender key `AgentMessages` gives it. Resolves now
+   * when nothing else waits and the Work Owner is free, so the message is its next turn, and
+   * queued when it waits for one. Throws why the mailbox refused it.
    */
-  free(session: ChatSession): boolean {
+  async agentMessage(
+    session: ChatSession,
+    send: (mail: ChatMail) => unknown,
+  ): Promise<CommsDelivery> {
     const run = session.chat?.runs()[0];
-    if (!run || run.status !== "idle" || session.restored || held(session)) return false;
-    try {
-      return this.ports.conversations().chatMail().open(session).length === 0;
-    } catch {
-      return false;
-    }
+    const now =
+      this.ports.conversations().chatMail().open(session).length === 0 &&
+      !!run &&
+      run.status === "idle" &&
+      !session.restored;
+    this.post(send);
+    return now ? "now" : "queued";
   }
 
   /**

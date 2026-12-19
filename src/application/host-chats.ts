@@ -84,6 +84,8 @@ export interface HostChatsPorts {
   helpers: HelperDirectory;
   projects: Projects;
   relay: RelayRuntime;
+  /** The conversations' lasting mailboxes, where messages between agents are posted. */
+  mailbox: Pick<HostMailbox, "post" | "list">;
   /** The schedules each chat owns, by the chat's id. */
   schedules?: ScheduleHub;
   memory: MemoryService;
@@ -98,8 +100,6 @@ export interface HostChatsPorts {
   changes: Pick<HostChatChanges, "landLegacy">;
   closing(): boolean;
   forceClosing(): boolean;
-  /** The lasting mailboxes (KB-ARCH-009) messages between agents are posted to. */
-  mail(): Pick<HostMailbox, "post" | "list">;
   readonly config: Config | undefined;
   readConfig(): Promise<Config>;
   readonly database: ProjectDatabase | undefined;

@@ -8,6 +8,7 @@ import {
   type CommsSendResult,
   type CommsToolArgs,
   formatAddress,
+  isMailAddress,
   type MailAddress,
   parseAddress,
   renderAgentMessage,
@@ -16,7 +17,7 @@ import {
   routeAllows,
   type SpecChatOpenRequest,
 } from "../bridge/index.js";
-import { agentMailKey } from "./mail/agent-mail.js";
+import { type AgentMailRoute, agentMailKey, postAutomatic } from "./mail/post.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
 import type { SpecChats } from "./spec-chats.js";
@@ -55,14 +56,15 @@ export interface AgentMessagesPorts {
     operation: (chats: SpecChats) => Promise<T>,
   ): Promise<T | undefined>;
   /**
-   * The lasting mailboxes (KB-ARCH-009): `post` accepts a message for its receiver's next free
-   * turn or throws why it was refused, such as while the mailbox is not started.
+   * The conversations' lasting mailboxes (KB-ARCH-009), which deliver every message and reply at
+   * its receiver's next free turn. `post` throws why the mailbox refused it.
    */
-  mail(): { post(post: MailPost): MailRecord };
-  relay: {
-    /** Whether the built-in Relay is idle with nothing waiting, so a message is its next turn. */
-    free(): boolean;
+  mail: {
+    post(post: MailPost): MailRecord;
+    list(address: MailAddress): MailRecord[];
   };
+  /** Whether the built-in Relay is idle with nothing waiting, so a message is its next turn. */
+  relayFree(): boolean;
   now?(): number;
   changed?(): void;
 }
@@ -73,11 +75,11 @@ const NOT_YOURS =
 /**
  * Messages between agents (`code60_send`, `code60_reply`). Code60 stamps the sender from its own
  * state, asks the route table before anything else, writes the record and only then posts it to
- * the receiver's lasting mailbox (KB-ARCH-009), from the sender's address: the mailbox delivers it
- * at the receiver's next free turn, tries again, and passes it along the owner chain when it
- * cannot. A message is never delivered without a record. A record is marked delivered once the
- * mailbox holds it; one the mailbox refused (it was not started, or the receiver's project was
- * not open) is posted again by `requeue`, and its key gives back the row a post already made.
+ * the receiver's mailbox (`agent.message`, `agent.reply`), which delivers it at the receiver's
+ * next free turn. A message is never delivered without a record. The mail's sender key names the
+ * record, so a record posted again while its mail is open or delivered is not sent twice; the
+ * record is marked delivered once its mail is, and a record whose mail was withdrawn or spent is
+ * posted again by `requeue`.
  */
 export class AgentMessages {
   private requeueing: Promise<void> | undefined;
@@ -204,7 +206,9 @@ export class AgentMessages {
    */
   openFor(caller: AgentCaller, project?: string): AgentMessageRecord[] {
     const address = addressOf(caller);
-    return address ? this.ports.store().openFor(formatAddress(address), project) : [];
+    if (!address) return [];
+    this.refresh();
+    return this.ports.store().openFor(formatAddress(address), project);
   }
 
   /**
@@ -216,6 +220,7 @@ export class AgentMessages {
     const address = formatAddress({ type: "spec", specId });
     let records: AgentMessageRecord[];
     try {
+      this.refresh();
       records = this.ports.store().openFor(address);
     } catch {
       return [];
@@ -232,8 +237,9 @@ export class AgentMessages {
   }
 
   /**
-   * Posts again every record the mailbox does not hold yet: once the mailbox starts, when a
-   * project opens, and after a send. A record already posted gives back its row.
+   * Posts again every record whose mail no turn took and that no longer waits in a mailbox: after
+   * a restart, when a project opens, and after a delivery that failed. Records whose mail was
+   * delivered are marked so first.
    */
   requeue(): Promise<void> {
     if (this.requeueing) return this.requeueing;
@@ -246,7 +252,9 @@ export class AgentMessages {
 
   private async offerUndelivered(): Promise<void> {
     try {
-      for (const record of this.ports.store().undelivered()) {
+      for (const record of this.refresh()) {
+        // Mail delivered since `refresh` read it counts too, so it is never posted twice.
+        if (this.mailOf(record, true)) continue;
         const to = parseAddress(record.to);
         // A spec deleted since is not given a new Work Owner for a message it cannot use.
         if (to.type === "spec" && !(await this.ports.specExists(record.project, to.specId)))
@@ -259,15 +267,56 @@ export class AgentMessages {
   }
 
   /**
-   * Posts a written record to its receiver's mailbox, starting or reopening a Work Owner first so
-   * the mailbox has a conversation to deliver to. `now` when the receiver was free with nothing
-   * waiting, so the message is its next turn at once; `queued` otherwise. Queued is also the
-   * answer when the mailbox refused it: the record stays undelivered and `requeue` posts it again.
+   * Marks delivered every record whose mail a turn took and ended, and gives back the records
+   * still undelivered. A mailbox that cannot be read marks nothing.
+   */
+  private refresh(): AgentMessageRecord[] {
+    const store = this.ports.store();
+    const undelivered: AgentMessageRecord[] = [];
+    let marked = false;
+    for (const record of store.undelivered()) {
+      const mail = this.mailOf(record, true);
+      if (mail?.state === "delivered") {
+        store.markDelivered(record.id, Date.parse(mail.finishedAt ?? "") || this.now());
+        marked = true;
+      } else undelivered.push(record);
+    }
+    if (marked) this.ports.changed?.();
+    return undelivered;
+  }
+
+  /**
+   * The record's mail, while it waits, is in a turn or (with `delivered`) was delivered;
+   * undefined once it was withdrawn, passed on or never posted.
+   */
+  private mailOf(record: AgentMessageRecord, delivered = false): MailRecord | undefined {
+    if (!isMailAddress(record.to)) return undefined;
+    const key = agentMailKey(routeOf(record), record.id, parseAddress(record.from));
+    let rows: MailRecord[];
+    try {
+      rows = this.ports.mail.list(record.to);
+    } catch {
+      return undefined;
+    }
+    return rows.find(
+      (row) =>
+        row.from === "code60" &&
+        row.key === key &&
+        (row.state === "waiting" ||
+          row.state === "in_turn" ||
+          (delivered && row.state === "delivered")),
+    );
+  }
+
+  /**
+   * Posts a written record to its receiver's mailbox, opening a Work Owner that is closed first.
+   * Queued is also the answer when the mailbox cannot take it now: the record stays undelivered
+   * and `requeue` posts it again.
    */
   private async deliver(record: AgentMessageRecord): Promise<CommsDelivery> {
     const from = parseAddress(record.from);
     const to = parseAddress(record.to);
-    const reply = record.repliesTo !== undefined;
+    const route = routeOf(record);
     const text =
       record.repliesTo === undefined
         ? renderAgentMessage({ id: record.id, from, kind: record.kind, text: record.text })
@@ -278,29 +327,37 @@ export class AgentMessages {
             text: record.text,
             answers: record.repliesTo,
           });
+    const payload = { text, key: agentMailKey(route, record.id, from) };
     try {
-      const free =
-        to.type === "relay"
-          ? this.ports.relay.free()
-          : await this.ports.specChats(record.project, async (chats) =>
-              chats.free(await chats.open(to.specId)),
-            );
-      // A Work Owner whose project is not open has no conversation to deliver to yet.
-      if (free === undefined) return "queued";
-      this.ports.mail().post({
-        // Relay and spec:<specId> are mailbox addresses in the same form.
-        from: formatAddress(from) as MailAddress,
-        to: formatAddress(to) as MailAddress,
-        kind: record.kind,
-        trust: "data",
-        text,
-        key: agentMailKey(reply ? "reply" : "message", record.id),
-      });
-      this.ports.store().markDelivered(record.id, this.now());
-      this.ports.changed?.();
-      return free ? "now" : "queued";
+      if (to.type === "relay") {
+        const now = this.ports.relayFree();
+        post(route, "relay", payload, this.ports.mail);
+        return now ? "now" : "queued";
+      }
+      const delivery = await this.ports.specChats(record.project, async (chats) =>
+        chats.agentMessage(await chats.open(to.specId), (mail) =>
+          post(route, `spec:${to.specId}`, payload, mail),
+        ),
+      );
+      return delivery ?? "queued";
     } catch {
       return "queued";
     }
   }
+}
+
+/** The mail route a record goes by: a reply's own, or a message's. */
+const routeOf = (record: AgentMessageRecord): AgentMailRoute =>
+  record.repliesTo === undefined ? "agent.message" : "agent.reply";
+
+/** Posts a message or reply between agents, each route named as the route table names it. */
+function post(
+  route: AgentMailRoute,
+  to: "relay" | `spec:${string}`,
+  payload: { text: string; key: string },
+  mail: { post(post: MailPost): MailRecord },
+): MailRecord {
+  return route === "agent.reply"
+    ? postAutomatic("agent.reply", to, payload, mail)
+    : postAutomatic("agent.message", to, payload, mail);
 }

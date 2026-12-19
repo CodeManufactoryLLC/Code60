@@ -102,9 +102,9 @@ import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./exec
 import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
-import { agentTurn } from "./mail/agent-mail.js";
 import { postAutomatic } from "./mail/post.js";
 import {
+  AGENT_ROUTES,
   OWN_ROUTES,
   pickRelayMail,
   type RelayMail,
@@ -843,7 +843,7 @@ export class RelayService {
     if (WORKER_ROUTES.includes(route) || OWN_ROUTES.includes(route)) return this.paused;
     if (route === "schedule.run")
       return this.systemHeld || this.schedules?.held === true || !this.schedules;
-    return SYSTEM_ROUTES.includes(route) && this.systemHeld;
+    return (SYSTEM_ROUTES.includes(route) || AGENT_ROUTES.includes(route)) && this.systemHeld;
   }
 
   /**
@@ -877,6 +877,10 @@ export class RelayService {
         return this.feedback.some(
           (item) => item.reviewId === mail.reviewId && item.batchId === mail.batchId,
         );
+      case "agent.message":
+      case "agent.reply":
+        // Its record says whether it was answered; it goes until a turn takes it.
+        return true;
     }
   }
 
@@ -921,10 +925,9 @@ export class RelayService {
   /**
    * Takes the batch the mailbox chose for this conversation's next free turn and sends it as one
    * automatic turn: Relay's own route as that route renders it (worker results under their task,
-   * a brief, a schedule run under a task of its own), an agent's message or reply in its own
-   * wrapper, or other mail other conversations sent, as the mailbox's text from `sender`.
-   * `accepted` is false when the turn did not start; `ended` settles when the turn that carries
-   * the mail is over. A running turn is never cancelled or steered.
+   * a brief, a schedule run under a task of its own), or mail other conversations sent, as the
+   * mailbox's text from `sender`. `accepted` is false when the turn did not start; `ended` settles
+   * when the turn that carries the mail is over. A running turn is never cancelled or steered.
    */
   deliverMail(text: string, sender: PromptSender): Promise<RelayMailTurn> {
     if (this.mailState() !== "free")
@@ -940,16 +943,14 @@ export class RelayService {
       rows = [];
     }
     const turn = rows.length ? relayTurn(rows, this.ownerAddress) : undefined;
-    // An agent's message or reply goes as a turn of its own, as that agent's words.
-    const agent = turn ? undefined : agentTurn(rows);
     return new Promise((accept) => {
       let end: RelayBatch["end"] = () => {};
       const ended = new Promise<Awaited<MailTurn["ended"]>>((resolve) => {
         end = resolve;
       });
       this.batch = {
-        text: turn?.text ?? agent?.text ?? text,
-        sender: turn ? turn.sender : (agent?.sender ?? sender),
+        text: turn?.text ?? text,
+        sender: turn ? turn.sender : sender,
         turn,
         phase: "waiting",
         accept: (accepted, held) =>

@@ -1,17 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  agentMessageSender,
-  mailSender,
-  type Orchestrator,
-  type PromptSender,
-  type RunView,
-} from "../core/index.js";
+import { renderAgentMessage } from "../bridge/index.js";
+import { mailSender, type Orchestrator, type PromptSender, type RunView } from "../core/index.js";
 import {
   type ChatMail,
   type ChatSession,
   ConversationCoordinator,
 } from "./conversation-coordinator.js";
-import { agentMailKey } from "./mail/agent-mail.js";
+import { agentMailKey, postAutomatic } from "./mail/post.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import { hostSpecChats, type SpecChatHost } from "./spec-chat-host.js";
 
@@ -20,14 +15,12 @@ const SPEC = "01900000-0000-4000-8000-0000000000b1";
 /** The Work Owners of one project, over a real coordinator and a fake host of project chats. */
 function harness(options: { starts?: boolean; continues?: boolean; takes?: boolean } = {}) {
   const posts: MailPost[] = [];
-  /** The mail the chat's next turn carries. */
-  const inTurn: MailRecord[] = [];
   const mail = {
     post: (post: MailPost) => {
       posts.push(post);
       return { ...post, id: `mail-${posts.length}` } as MailRecord;
     },
-    open: () => inTurn,
+    open: () => [],
     // The coordinator's own pass may look after a test is done: nothing is due.
     due: () => false,
     kick: () => {},
@@ -78,7 +71,7 @@ function harness(options: { starts?: boolean; continues?: boolean; takes?: boole
     changed,
   };
   const specChats = hostSpecChats(host, () => ports as never);
-  return { coordinator, host, specChats, continued, changed, posts, inTurn };
+  return { coordinator, host, specChats, continued, changed, posts };
 }
 
 /** A Work Owner saved before a restart: it has a transcript but no live session. */
@@ -111,42 +104,31 @@ describe("hostSpecChats", () => {
     expect(coordinator.sessions).toHaveLength(before);
   });
 
-  it("sends an agent's message as a turn of its own, in its wrapper and as that agent's words", async () => {
-    const { specChats, host, inTurn } = harness();
-    const session = await specChats.open(SPEC);
-    const text = "--- Message from relay ---\nAdd a --since requirement.";
-    inTurn.push({
-      id: "mail-1",
-      from: "relay",
-      to: `spec:${SPEC}`,
+  it("posts a message from Relay to the spec's mailbox and sends nothing itself", async () => {
+    const { coordinator, specChats, host, continued, posts } = harness();
+    const session = restored(coordinator);
+    const text = renderAgentMessage({
+      id: "m-1",
+      from: { type: "relay" },
       kind: "request",
-      trust: "data",
-      text,
-      key: agentMailKey("message", "m-1"),
-      acceptedAt: new Date(0).toISOString(),
-      seq: 1,
-      state: "in_turn",
-      tries: 0,
-      repeat: false,
+      text: "Add a --since requirement.",
     });
-    expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(true);
-    expect(host.sendTask).toHaveBeenCalledExactlyOnceWith(
-      session,
-      text,
-      agentMessageSender({ type: "relay" }, "message"),
-      null,
-      undefined,
+    const result = await specChats.agentMessage(session, (mail) =>
+      postAutomatic(
+        "agent.message",
+        `spec:${SPEC}`,
+        { text, key: agentMailKey("agent.message", "m-1", { type: "relay" }) },
+        mail,
+      ),
     );
-    // After a restart the same message may be a repeat: it goes as the mailbox's batch.
-    inTurn[0] = { ...inTurn[0], repeat: true } as MailRecord;
-    await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---");
-    expect(host.sendTask).toHaveBeenLastCalledWith(
-      session,
-      "Mail from Relay\n\n--- Mail (1) ---",
-      mailSender(),
-      null,
-      "--- Mail (1) ---",
-    );
+    expect(result).toBe("queued");
+    expect(posts).toMatchObject([
+      { from: "code60", to: `spec:${SPEC}`, kind: "request", trust: "data" },
+    ]);
+    expect(posts[0]?.text).toContain("Add a --since requirement.");
+    // The mailbox takes the saved chat up for it at its next free turn, not this call.
+    expect(continued).toEqual([]);
+    expect(host.sendTask).not.toHaveBeenCalled();
   });
 
   it("drops the task again when the saved chat cannot be taken up", async () => {

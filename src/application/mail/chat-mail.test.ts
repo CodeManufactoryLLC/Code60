@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROMPT_TEMPLATES, MAILBOX_LIMITS, renderPrompt } from "../../bridge/index.js";
-import { agentMessageSender, specChatSender, workerUpdatesSender } from "../../core/index.js";
+import { specChatSender, workerUpdatesSender } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
 import { chatMail, chatTurn, pickChatMail } from "./chat-mail.js";
 
@@ -31,8 +31,17 @@ describe("chat mail routes", () => {
     expect(chatMail(row("decision:1"))).toEqual({ route: "spec.decision" });
     expect(chatMail(row("gate:s:design:1"))).toEqual({ route: "spec.gate-request" });
     expect(chatMail(row("note:1"))).toEqual({ route: "spec.factory-note" });
-    // An agent's message is that agent's mail, not one of Code60's routes.
-    expect(chatMail(row("agent:message:m-1", "relay"))).toBeUndefined();
+    expect(chatMail(row("agent-message:m-1:relay"))).toEqual({
+      route: "agent.message",
+      from: { type: "relay" },
+    });
+    expect(chatMail(row(`agent-reply:m-2:${SPEC}`))).toEqual({
+      route: "agent.reply",
+      from: { type: "spec", specId: SPEC.slice("spec:".length) },
+    });
+    // An agent key without a stamped sender, or with an address no route knows, is no route's.
+    expect(chatMail(row("agent-message:m-1"))).toBeUndefined();
+    expect(chatMail(row("agent-message:m-1:chat:run-1"))).toBeUndefined();
     expect(chatMail(row(`schedule:${"a".repeat(64)}`))).toEqual({ route: "schedule.run" });
     expect(chatMail(row("plan:p"))).toEqual({ route: "plan.accepted" });
     expect(chatMail(row("feedback:f"))).toEqual({ route: "review.feedback" });
@@ -57,12 +66,11 @@ describe("chat mail routes", () => {
 
   it("picks a Work Owner's items one a turn, by rank, whatever order they came in", () => {
     const note = row("note:1");
-    const message = row("agent:message:m-1", "relay");
-    const reply = row("agent:reply:m-2", "relay");
+    const message = row("agent-message:m-1:relay");
     const gate = row("gate:s:design:1");
     const question = row("question:q", "workflow:w");
     const decision = row("decision:1");
-    const due = [note, message, reply, gate, question, decision];
+    const due = [note, message, gate, question, decision];
     const order: string[] = [];
     const left = [...due];
     while (left.length) {
@@ -74,8 +82,7 @@ describe("chat mail routes", () => {
         1,
       );
     }
-    // Agents' messages wait behind the Work Owner's own items, each alone, in arrival order.
-    expect(order).toEqual([decision.id, question.id, gate.id, note.id, message.id, reply.id]);
+    expect(order).toEqual([decision.id, question.id, gate.id, note.id, message.id]);
     expect(pickChatMail([], SPEC, () => undefined)).toEqual([]);
   });
 
@@ -95,15 +102,6 @@ describe("chat mail routes", () => {
       relay.id,
       assistant.id,
     ]);
-    // An agent's message is never joined to that batch.
-    const message = row("agent:message:m-1", "relay");
-    expect(pickChatMail([relay, message, assistant], CHAT, () => undefined)).toEqual([
-      relay.id,
-      assistant.id,
-    ]);
-    // Once it is the oldest, it goes alone.
-    const later = row("r-2", "relay");
-    expect(pickChatMail([later, message], CHAT, () => undefined)).toEqual([message.id]);
     const many = Array.from({ length: MAILBOX_LIMITS.batch + 2 }, (_, index) =>
       row(`worker:r${index}:1:idle`),
     );
@@ -140,17 +138,6 @@ describe("chat mail routes", () => {
     const feedback = chatTurn([row("feedback:f", "code60", "Fix it")], CHAT);
     expect(feedback?.text).toBe("Fix it");
     expect(feedback?.sender).toBeUndefined();
-    // An agent's message goes as its own turn, in its wrapper and from that agent.
-    const message = row("agent:message:m-1", `spec:${SPEC.slice(5)}`, "--- Message from spec ---");
-    expect(chatTurn([message], CHAT)).toEqual({
-      text: "--- Message from spec ---",
-      sender: agentMessageSender({ type: "spec", specId: SPEC.slice(5) }, "message"),
-    });
-    expect(chatTurn([{ ...message, repeat: true }], CHAT)).toBeUndefined();
-    expect(chatTurn([message, row("x", "relay")], CHAT)).toBeUndefined();
-    // A key that only looks like one, or from a sender that cannot message, is other mail.
-    expect(chatTurn([row("agent:message:m-1", "assistant:x")], CHAT)).toBeUndefined();
-    expect(chatTurn([row("agent:note:m-1", "relay")], CHAT)).toBeUndefined();
     // Mail of other conversations, a workflow's question, two alone routes or mixed groups go
     // as the mailbox's own batch.
     expect(chatTurn([row("x", "relay")], CHAT)).toBeUndefined();

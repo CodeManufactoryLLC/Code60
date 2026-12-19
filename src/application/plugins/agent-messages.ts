@@ -51,8 +51,8 @@ export interface AgentMessageStore {
   insert(message: NewAgentMessage): AgentMessageRecord;
   get(id: string): AgentMessageRecord | undefined;
   /**
-   * Records that the receiver's lasting mailbox holds the message and delivers it from now on. A
-   * notice or a reply needs no answer, so delivery closes it; a request or question stays open. False when it was already delivered
+   * Records that the receiver's turn took the message. A notice or a reply needs no answer, so
+   * delivery closes it; a request or question stays open. False when it was already delivered
    * or does not exist.
    */
   markDelivered(id: string, at: number): boolean;
@@ -66,7 +66,7 @@ export interface AgentMessageStore {
    * first; in one project when `project` is given.
    */
   openFor(address: string, project?: string): AgentMessageRecord[];
-  /** Every record no receiver's mailbox holds yet, in any project, oldest first. */
+  /** Every record no receiver has taken yet, in any project, oldest first. */
   undelivered(): AgentMessageRecord[];
 }
 
