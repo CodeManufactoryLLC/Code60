@@ -4,6 +4,7 @@
  */
 export { CardNode, CardNodeColumn, CardNodeTitle } from "@carbon/charts-react";
 export { AnchoredMenu } from "./anchored-menu.js";
+export { randomId } from "./browser-platform.js";
 export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";
 export { Select, TextInput } from "./carbon/fields.js";

@@ -3,6 +3,9 @@ import {
   NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
+  parseSaveProjectTask,
+  SPEC_LIMITS,
+  type SpecContextItemInput,
 } from "../../../bridge/index.js";
 import {
   addTags,
@@ -132,7 +135,13 @@ describe("project task model", () => {
 
   it("validates drafts and builds create and edit requests", () => {
     // A draft has no status: new tasks start in Spec and edits never move a task.
-    expect(emptyTaskDraft()).toEqual({ name: "", description: "", tags: [] });
+    expect(emptyTaskDraft()).toEqual({
+      name: "",
+      description: "",
+      tags: [],
+      context: [],
+      creationId: expect.any(String),
+    });
     expect(NEW_PROJECT_TASK_STATUS).toBe(PROJECT_TASK_STATUS_LIST[0]?.id);
     expect(taskDraftProblems(emptyTaskDraft())).toEqual({ name: "Enter a single-line name" });
     expect(
@@ -158,6 +167,55 @@ describe("project task model", () => {
       revision: 3,
     });
     expect(taskSaveRequest(draft, identity, task)).not.toHaveProperty("status");
+  });
+
+  it("refuses to map attachments without a valid draft creation ID", () => {
+    const context: SpecContextItemInput[] = [{ kind: "file", path: "README.md" }];
+    const draft = { name: "Docs", description: "", tags: [], context };
+    // @ts-expect-error A draft with attachments must also carry its retry key.
+    expect(() => taskSaveRequest(draft, identity)).toThrow(/creation ID/);
+    expect(() => taskSaveRequest({ ...draft, creationId: "invalid" }, identity)).toThrow();
+  });
+
+  it("keeps ordered inputs and one retry ID per draft, leaving confirmation local", () => {
+    const context: SpecContextItemInput[] = [
+      { kind: "link", url: "https://example.org", label: "Guide" },
+      { kind: "file", path: "docs/guide.md" },
+      { kind: "note", title: "Goal", text: "Keep examples" },
+      { kind: "link", url: "http://example.org" },
+    ];
+    const draft = {
+      ...emptyTaskDraft(),
+      name: "Docs",
+      context,
+      confirmedProjectId: identity.projectId,
+    };
+    const fields = { ...identity, name: "Docs", description: "", tags: [] };
+    expect(taskDraftProblems(draft)).toEqual({});
+    const first = taskSaveRequest(draft, identity);
+    expect(parseSaveProjectTask(first)).toStrictEqual({
+      ...fields,
+      context,
+      creationId: draft.creationId,
+    });
+    expect(taskSaveRequest({ ...draft, name: "Corrected" }, identity).creationId).toBe(
+      first.creationId,
+    );
+    expect(emptyTaskDraft().creationId).not.toBe(first.creationId);
+    expect(taskSaveRequest({ ...draft, context: [] }, identity)).toStrictEqual({
+      ...fields,
+      creationId: first.creationId,
+    });
+    const task = projectTask();
+    expect(taskSaveRequest(draft, identity, task)).toStrictEqual({
+      ...fields,
+      id: task.id,
+      revision: task.revision,
+    });
+    expect(
+      taskDraftProblems({ ...draft, context: Array(SPEC_LIMITS.contextItems + 1).fill(context[0]) })
+        .context,
+    ).toMatch(/at most/);
   });
 
   it("adds typed tags once each and keeps what can't be added in the field", () => {

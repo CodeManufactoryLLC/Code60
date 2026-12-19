@@ -279,6 +279,28 @@ describe("Step requests", () => {
   const labels = (tree: ReactNode) =>
     findAll(tree, (element) => typeof element.props.onClick === "function").map(text);
 
+  it("asks for a fresh read of the selected spec without copying attachments into chat", () => {
+    const attached = { ...spec, context: [note, file, link] };
+    for (const step of ["intent", "requirements", "design", "plan"] as const) {
+      for (const request of [
+        writeRequest(attached, step),
+        reviseStepRequest(attached, step, "Shorter"),
+      ]) {
+        expect(request).toContain(`spec ${spec.id}`);
+        expect(request).toContain(`the ${step} `);
+        expect(request).toContain("Read the spec first");
+        expect(request).toContain(NOTE);
+        expect(request).not.toContain(note.text);
+        expect(request).not.toContain(file.path);
+        expect(request).not.toContain(link.url);
+      }
+    }
+    const full = writeRequest(attached, "rest");
+    expect(full).toContain(`Write the rest of spec ${spec.id}`);
+    expect(full).toContain("Read the spec first");
+    expect(full).toContain(NOTE);
+  });
+
   it("adds the context sentence to Generate and Edit requests only when there is context", () => {
     expect(writeRequest(spec, "requirements")).not.toContain(NOTE);
     expect(reviseStepRequest(spec, "intent", "Shorter")).not.toContain(NOTE);

@@ -4,6 +4,7 @@ import {
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_NAME_MAX,
   PROJECT_TASK_TAG_LIMIT,
+  type SpecContextItemInput,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -14,7 +15,14 @@ import {
   Modal,
 } from "../../kit.js";
 import { type PluginProject, projectLabel } from "../projects.js";
-import { addTags, type TaskDraft, tagColor, taskDraftProblems } from "./project-tasks-model.js";
+import { PendingContext, type PendingEditor } from "./pending-context.js";
+import {
+  addTags,
+  emptyTaskDraft,
+  type TaskDraft,
+  tagColor,
+  taskDraftProblems,
+} from "./project-tasks-model.js";
 
 /**
  * Create or edit one task. A new task always starts in Backlog; moving a task is a separate
@@ -42,7 +50,20 @@ export function ProjectTaskDialog({
   onClose(): void;
 }) {
   const suggestions = useId();
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState<TaskDraft>(() =>
+    editing || initial.creationId
+      ? initial
+      : {
+          ...emptyTaskDraft(),
+          name: initial.name,
+          description: initial.description,
+          tags: initial.tags,
+        },
+  );
+  const [editor, setEditor] = useState<PendingEditor>();
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<SpecContextItemInput>>(new Set());
+  const destination = project?.projects.find((entry) => entry.id === project.value);
+  const blocked = busy || !!editor || !!draft.context?.some((item) => unconfirmed.has(item));
   const [tagText, setTagText] = useState("");
   const [tagProblem, setTagProblem] = useState<string>();
   const [touched, setTouched] = useState<Partial<Record<keyof TaskDraft, boolean>>>({});
@@ -61,6 +82,7 @@ export function ProjectTaskDialog({
     return added.rest ? undefined : next;
   }
   function submit() {
+    if (blocked) return;
     const next = commitTags();
     if (!next || Object.keys(taskDraftProblems(next)).length) {
       setTouched({ name: true, description: true, tags: true });
@@ -91,7 +113,7 @@ export function ProjectTaskDialog({
             type="button"
             variant="primary"
             title="Command or Control with Enter"
-            disabled={busy}
+            disabled={blocked}
             onClick={submit}
           >
             {editing ? "Save" : "Create"}
@@ -105,7 +127,10 @@ export function ProjectTaskDialog({
           labelText="Project"
           value={project.value}
           disabled={busy}
-          onChange={(event) => project.onChoose(event.target.value)}
+          onChange={(event) => {
+            setUnconfirmed(new Set(draft.context?.filter((item) => item.kind === "file")));
+            project.onChoose(event.target.value);
+          }}
         >
           {project.projects.map((entry) => (
             <SelectItem key={entry.id} value={entry.id} text={projectLabel(entry.path)} />
@@ -115,6 +140,7 @@ export function ProjectTaskDialog({
       <CarbonTextInput
         labelText="Name"
         className="project-task-name"
+        disabled={busy}
         value={draft.name}
         maxLength={PROJECT_TASK_NAME_MAX}
         invalid={!!shown("name")}
@@ -128,7 +154,7 @@ export function ProjectTaskDialog({
           className="project-task-tag-input"
           placeholder={atTagLimit ? "Tag limit reached" : "Add a tag and press Enter"}
           value={tagText}
-          disabled={atTagLimit && !tagText}
+          disabled={busy || (atTagLimit && !tagText)}
           list={suggestions}
           autoComplete="off"
           invalid={!!(tagProblem ?? shown("tags"))}
@@ -187,6 +213,7 @@ export function ProjectTaskDialog({
       {!editing && (
         <CarbonTextArea
           labelText="Description"
+          disabled={busy}
           helperText="Starts the spec: its Work Owner writes the intent from it."
           hideLabel={false}
           rows={6}
@@ -196,6 +223,27 @@ export function ProjectTaskDialog({
           invalidText={shown("description")}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           onBlur={() => setTouched({ ...touched, description: true })}
+        />
+      )}
+      {!editing && draft.creationId !== undefined && (
+        <PendingContext
+          items={draft.context}
+          editor={editor}
+          busy={busy}
+          destination={destination && projectLabel(destination.path)}
+          unconfirmed={unconfirmed}
+          onConfirm={(item) =>
+            setUnconfirmed((current) => {
+              const next = new Set(current);
+              next.delete(item);
+              return next;
+            })
+          }
+          onEdit={setEditor}
+          onChange={(context) => {
+            setDraft({ ...draft, context });
+            setEditor(undefined);
+          }}
         />
       )}
     </Modal>

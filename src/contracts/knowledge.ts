@@ -1014,7 +1014,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for the Projects plugin. Specs are in KB-REF-021 and Factory in KB-REF-024.",
+      "Projects and New spec, including pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.",
     tags: ["capabilities", "plugins", "reference"],
     capabilities: ["project-tasks"],
   },
