@@ -32,6 +32,8 @@ import type { ChatSession } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import { prepareUnlessAborted } from "./diff-reads.js";
 import type { Projects } from "./host-project-state.js";
+import type { PortMailRecord } from "./mail/automatic.js";
+import { InterimMail, sessionOwner } from "./mail/interim-plans.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 
@@ -91,9 +93,37 @@ export interface HostReviewsPorts {
   changed(): void;
 }
 
-/** Task acceptance, structured review capture and review feedback delivery for project chats. */
+const RECONNECT = "Reconnect or restart the conversation, then retry feedback";
+
+/** The feedback batch a `review.feedback` message is for, saved with it as JSON. */
+interface FeedbackRef {
+  [key: string]: string;
+  chatId: string;
+  reviewId: string;
+  batchId: string;
+}
+
+/**
+ * Task acceptance, structured review capture and review feedback posted to the mailbox of the
+ * chat that owns the reviewed work (REQ-1.6).
+ */
 export class HostReviews {
-  constructor(private readonly ports: HostReviewsPorts) {}
+  private readonly delivery: InterimMail;
+
+  constructor(private readonly ports: HostReviewsPorts) {
+    this.delivery = InterimMail.for(ports);
+    const mail = this.delivery.mail;
+    mail.registerRecheck("feedback-pending", (args) => {
+      const found = this.batchOf(args);
+      return (
+        found?.batch.state === "pending" && found.review.chatId === (args as FeedbackRef).chatId
+      );
+    });
+    mail.registerBeforeTurn("feedback.delivering", (args) => this.feedbackDelivering(args));
+    mail.registerEffect("feedback.cleared", (args, { outcome, mail: row }) =>
+      this.feedbackCleared(args, outcome, row),
+    );
+  }
 
   reviewStore(project: string): ReviewStore {
     this.ports.projects.assertCurrent(this.ports.projects.current);
@@ -701,13 +731,95 @@ export class HostReviews {
       });
   }
 
+  /** The review and batch a saved ref names. */
+  private batchOf(args: unknown) {
+    const ref = args as FeedbackRef;
+    const store = this.ports.projects.current.state.reviews;
+    const review = store?.list().find((item) => item.id === ref.reviewId);
+    const batch = review?.submissions.find((item) => item.id === ref.batchId);
+    return store && review && batch ? { store, review, batch } : undefined;
+  }
+
+  private chat(chatId: string): ChatSession | undefined {
+    return this.ports.projects.current.state.conversations.sessions.find(
+      (item) => item.chat?.runs()[0]?.id === chatId,
+    );
+  }
+
+  /** Marks a batch failed with the reason, if it still waits or is being delivered. */
+  private async feedbackFailed(store: ReviewStore, ref: FeedbackRef, reason: string) {
+    await store.mutate(ref.reviewId, (current) => {
+      const item = current.submissions.find((item) => item.id === ref.batchId);
+      if (!item || (item.state !== "pending" && item.state !== "delivering")) return;
+      item.error = reason.slice(0, 2_000);
+      item.state = "failed";
+    });
+  }
+
+  /** The `feedback.delivering` hook: the batch is being delivered in the chat's next turn. */
+  private async feedbackDelivering(args: unknown): Promise<void> {
+    const ref = args as FeedbackRef;
+    const found = this.batchOf(ref);
+    if (!found) return;
+    await found.store.mutate(ref.reviewId, (current) => {
+      const item = current.submissions.find((item) => item.id === ref.batchId);
+      if (item?.state === "pending") item.state = "delivering";
+    });
+    const session = this.chat(ref.chatId);
+    if (session)
+      session.reviewTask = {
+        title: found.review.title,
+        turn: found.review.turn,
+        reviewId: found.review.id,
+      };
+  }
+
+  /**
+   * The `feedback.cleared` effect: the batch leaves delivery, delivered (its comments are sent)
+   * or failed with the reason its turn did not go.
+   */
+  private async feedbackCleared(
+    args: unknown,
+    outcome: "delivered" | "failed",
+    mail: PortMailRecord,
+  ): Promise<void> {
+    const ref = args as FeedbackRef;
+    const found = this.batchOf(ref);
+    if (!found) return;
+    if (outcome === "failed") {
+      // The hook named the review for the turn that did not go; it no longer applies.
+      const session = this.chat(ref.chatId);
+      if (session?.reviewTask?.reviewId === ref.reviewId) session.reviewTask = undefined;
+      const failure = this.delivery.box.failure(mail);
+      return this.feedbackFailed(
+        found.store,
+        ref,
+        failure.kind === "unavailable"
+          ? RECONNECT
+          : failure.kind === "not-sent"
+            ? "Feedback was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then retry."
+            : failure.message,
+      );
+    }
+    const session = this.chat(ref.chatId);
+    await found.store.mutate(ref.reviewId, (current) => {
+      const item = current.submissions.find((item) => item.id === ref.batchId);
+      if (item?.state !== "delivering") return;
+      item.state = "delivered";
+      item.deliveredTurn = session?.chat?.runs()[0]?.turns ?? 1;
+      item.deliveredChatId = ref.chatId;
+      for (const comment of current.comments)
+        if (item.commentIds.includes(comment.id)) comment.state = "sent";
+    });
+  }
+
+  /**
+   * Posts each pending feedback batch to the mailbox of the chat that owns the reviewed work
+   * (REQ-1.6), then asks the mailbox to deliver free chats' mail. A batch whose chat is gone
+   * fails at once, as it always has.
+   */
   scheduleFeedback(): void {
     if (this.ports.closing()) return;
-    if (this.ports.projects.current.state.feedbackScheduled) {
-      this.ports.projects.current.state.feedbackChanged = true;
-      return;
-    }
-    this.ports.projects.current.state.feedbackScheduled = true;
     void this.ports
       .exclusive(async () => {
         const store = this.ports.projects.current.state.reviews;
@@ -718,92 +830,39 @@ export class HostReviews {
           const session = this.ports.projects.current.state.conversations.sessions.find(
             (session) => !session.revoked && session.chat?.runs()[0]?.id === review.chatId,
           );
-          const run = session?.chat?.runs()[0];
-          if (
-            session &&
-            run &&
-            (run.status === "running" ||
-              run.status === "waiting" ||
-              run.status === "queued" ||
-              run.stopping ||
-              run.modeChanging ||
-              session.updatesPaused)
-          )
+          const ref: FeedbackRef = {
+            chatId: review.chatId ?? "",
+            reviewId: review.id,
+            batchId: batch.id,
+          };
+          const to = session && sessionOwner(session);
+          if (!to) {
+            await this.feedbackFailed(store, ref, RECONNECT);
             continue;
-          let delivered = false;
+          }
+          const key = `feedback:${review.id}:${batch.id}`;
+          if (this.delivery.box.waiting(to, key)) continue;
+          const taskId = session.tasks.find((task) => task.reviewId === review.id)?.id;
           try {
-            if (!session || !run || run.status !== "idle")
-              throw new Error("Reconnect or restart the conversation, then retry feedback");
-            const text = await store.feedback(review.id, batch.id);
-            await store.mutate(review.id, (current) => {
-              const item = current.submissions.find((item) => item.id === batch.id);
-              if (item) item.state = "delivering";
+            await this.delivery.mail.postAutomatic("review.feedback", to, {
+              text: await store.feedback(review.id, batch.id),
+              ...(taskId === undefined ? {} : { taskId }),
+              key,
+              recheck: { name: "feedback-pending", args: { ...ref } },
+              before: [{ name: "feedback.delivering", args: { ...ref } }],
+              delivered: [{ name: "feedback.cleared", args: { ...ref } }],
+              failed: [{ name: "feedback.cleared", args: { ...ref } }],
             });
-            const { dispatched } = await this.ports.sendTask(
-              session,
-              text,
-              undefined,
-              session.tasks.find((task) => task.reviewId === review.id)?.id ?? null,
-            );
-            delivered = true;
-            session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
-            // Memory preparation can still refuse dispatch; record the receipt only once sent.
-            void dispatched
-              .then((sent) =>
-                this.ports.exclusive(() =>
-                  store.mutate(review.id, (current) => {
-                    const item = current.submissions.find((item) => item.id === batch.id);
-                    if (item?.state !== "delivering") return;
-                    if (!sent) {
-                      item.state = "failed";
-                      item.error =
-                        "Feedback was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then retry.";
-                      return;
-                    }
-                    item.state = "delivered";
-                    item.deliveredTurn = session.chat?.runs()[0]?.turns ?? 1;
-                    item.deliveredChatId = run.id;
-                    for (const comment of current.comments)
-                      if (batch.commentIds.includes(comment.id)) comment.state = "sent";
-                  }),
-                ),
-              )
-              .catch((cause) => {
-                this.ports.projects.current.state.warnings.push(
-                  `Could not save review feedback receipt: ${diagnosticMessage(cause)}`,
-                );
-              })
-              .finally(() => this.ports.changed());
           } catch (cause) {
-            await store.mutate(review.id, (current) => {
-              const item = current.submissions.find((item) => item.id === batch.id);
-              if (item) {
-                item.error =
-                  `${delivered ? "Feedback was delivered but its receipt could not be saved. Check the conversation before retrying. " : ""}${diagnosticMessage(cause)}`.slice(
-                    0,
-                    2_000,
-                  );
-                item.state = "failed";
-              }
-            });
+            await this.feedbackFailed(store, ref, diagnosticMessage(cause));
           }
         }
-        this.ports.changed();
       })
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         this.ports.projects.current.state.warnings.push(
           `Could not deliver review feedback: ${diagnosticMessage(cause)}`,
         );
-        this.ports.changed();
       })
-      .finally(() => {
-        this.ports.projects.current.state.feedbackScheduled = false;
-        // A storage failure may leave a batch pending. Do not spin or automatically
-        // retry a potentially delivered prompt; a fresh user action/idle event schedules work.
-        if (this.ports.projects.current.state.feedbackChanged) {
-          this.ports.projects.current.state.feedbackChanged = false;
-          this.scheduleFeedback();
-        }
-      });
+      .finally(() => this.delivery.deliver());
   }
 }

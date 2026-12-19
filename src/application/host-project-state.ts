@@ -46,10 +46,6 @@ export interface ProjectState {
   gitSetup: GitSetup | undefined;
   gitOperation: boolean;
   gitSetupEpoch: number;
-  feedbackScheduled: boolean;
-  feedbackChanged: boolean;
-  planDeliveryScheduled: boolean;
-  planDeliveryChanged: boolean;
   reviewCaptures: Map<string, boolean>;
   conversations: ConversationCoordinator;
   /** Human replies waiting for each project worker's turn to end, by run ID. */

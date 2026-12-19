@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
 import type { MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
-import type { MailAddress } from "../src/bridge/index.js";
-import { DEFAULT_CONFIG, defaultDeps, type PromptSender, systemActor } from "../src/core/index.js";
+import { type MailAddress, systemActor } from "../src/bridge/index.js";
+import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 
@@ -104,6 +104,11 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   const brief = host.briefRelay(`${HANG} incident brief`);
   expect((await open()).free()).toBe(false);
   expect(await brief).toBe(true);
+  // The brief is in Relay's mailbox: its turn starts at the next pass.
+  await vi.waitFor(
+    () => expect(relaySession().prompts.at(-1)).toContain(`${HANG} incident brief`),
+    wait,
+  );
   relaySession().endTurn("end_turn");
   await relayIdle();
 

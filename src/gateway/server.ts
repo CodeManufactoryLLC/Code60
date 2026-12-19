@@ -826,7 +826,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     relay: {
       ready: () => application.escalation.ready(),
       busy: () => application.escalation.busy(),
-      brief: (text) => application.escalation.brief(text),
+      brief: (text, caseIds) => application.escalation.brief(text, caseIds),
     },
     readEvents: (origin) => readIncidents(origin),
     ownerChainEnded: () =>
@@ -857,6 +857,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
+  application.escalation.conversations().attachBriefs({
+    open: (caseIds) => debuggerService.briefCaseOpen(caseIds),
+    counted: (caseIds) => debuggerService.briefCounted(caseIds),
+  });
   // Workflow questions in Relay and Custom Assistants share the Supervisor's switch and budget.
   application.escalation.conversations().attachSystemTurns({
     open: () => debuggerService.systemTurnsOpen(),

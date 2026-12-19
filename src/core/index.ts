@@ -59,7 +59,6 @@ export {
   defaultableSelections,
   PERSON,
   SYSTEM,
-  systemActor,
 } from "../contracts/index.js";
 export type {
   CodebaseFolderState,

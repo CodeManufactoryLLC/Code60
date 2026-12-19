@@ -320,16 +320,15 @@ describe("automatic route goldens", () => {
     expect(relayWorkerFrame(stall, "relay")).toBe(text("worker.stall", "relay"));
   });
 
-  it("keeps the Relay worker results header in step with relay-service.ts", () => {
-    // The goldens and the Relay frame repeat the header the Relay call site builds inline.
+  it("builds the Relay worker results header only in the route's frame", () => {
+    // relay-service.ts posts each result as `worker.updates`; the frame adds the header.
     const source = readFileSync(
       new URL("../src/application/relay-service.ts", import.meta.url),
       "utf8",
     );
-    const header = relayWorkerFrame(
-      [{ text: "", taskId: ["$", "{taskId}"].join("") }],
-      "relay",
-    ).split("\n")[0];
-    expect(source).toContain(`\`${header}\``);
+    const header = relayWorkerFrame([{ text: "", taskId: "" }], "relay").split("\n")[0] ?? "";
+    expect(header).toMatch(/^Worker results for originating task /);
+    expect(source).not.toContain("Worker results for originating task");
+    expect(source).toContain('postWorker("worker.updates"');
   });
 });

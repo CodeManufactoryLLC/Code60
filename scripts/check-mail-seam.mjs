@@ -141,18 +141,9 @@ export const LEGACY_SENDS = {
     count: 3,
     reason: "automaticSender picks the builder for each project chat kind",
   },
-  "src/application/host-plans.ts": {
-    count: 2,
-    reason: "HostPlans sends an accepted plan (plan.accepted.project)",
-  },
-  "src/application/host-reviews.ts": {
-    count: 1,
-    reason: "HostReviews sends review feedback as a task turn",
-  },
   "src/application/relay-service.ts": {
-    count: 6,
-    reason:
-      "Relay inbox of worker results, systemInbox of briefs (ApplicationAgents.briefRelay, build questions), deliverSchedules, accepted plans and review feedback",
+    count: 2,
+    reason: "Relay's own accepted plans and review feedback (plan.accepted, review.feedback)",
   },
   "src/application/spec-chat-host.ts": {
     count: 5,
