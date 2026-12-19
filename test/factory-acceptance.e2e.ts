@@ -66,6 +66,29 @@ const specProject = (region: Locator, title: string) =>
     `${title}\nProject: ${PROJECT}`,
   );
 
+/** Cross both boundaries. Chromium can send focus to browser controls outside a native dialog. */
+async function expectSpecFocusWrap(dialog: Locator) {
+  const page = dialog.page();
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  expect(
+    await dialog.evaluate((root) => {
+      const stops = Array.from(root.querySelectorAll<HTMLElement>("*")).filter(
+        (element) =>
+          element.tabIndex >= 0 &&
+          !element.matches(":disabled") &&
+          !element.closest("[inert]") &&
+          element.checkVisibility({ visibilityProperty: true }),
+      );
+      return document.hasFocus() && document.activeElement === stops.at(-1);
+    }),
+  ).toBe(true);
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => document.hasFocus())).toBe(true);
+  await expect(close).toBeFocused();
+}
+
 /** Opens a start page and checks the docked navigation shows, as a person finds it. */
 async function startOn(page: Page, start: (typeof STARTS)[number]) {
   await start.open(page);
@@ -88,7 +111,7 @@ async function sidebarRow(page: Page, clicks: Clicks, name: string) {
  * build on the stopped one, are written to the database, which the backend reads again on restart,
  * as Alerts reads its state in alerts.e2e.ts.
  */
-async function seededLine(browser: Parameters<typeof browserApp>[0]) {
+async function seededLine(browser: Parameters<typeof browserApp>[0], extraDone: string[] = []) {
   const fixture = await browserApp(browser);
   const repo = join(fixture.directory, PROJECT);
   await mkdir(repo);
@@ -98,8 +121,14 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
   page.setDefaultTimeout(FACTORY_ACCEPTANCE_ACTION_BUDGET_MS);
   await onboard(page);
   await createDatabase(page, fixture.directory);
+  // Start the project chooser in a session bound to the newly activated database.
+  await expect
+    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
+    .toBe(join(fixture.directory, "projects.sqlite"));
+  await page.reload();
+  await expect(factoryPage(page).getByRole("button", { name: "Open Project" })).toBeVisible();
   await openProject(page, fixture.directory, PROJECT);
-  for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO]) {
+  for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO, ...extraDone]) {
     await openFactory(page);
     await page
       .locator("#panel-factory")
@@ -131,6 +160,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
       [LANDED_LONG_AGO, "done", 40 * DAY],
     ] as const)
       expect(move.run(status, at(ago), repo, title).changes).toBe(1);
+    for (const title of extraDone) expect(move.run("done", at(DAY), repo, title).changes).toBe(1);
     const stopped = database
       .prepare(
         "SELECT id, spec_id AS specId FROM code60_project_tasks WHERE project_path = ? AND name = ?",
@@ -280,6 +310,7 @@ test.describe("Factory acceptance: four questions", () => {
         await expect(close).toBeFocused();
         await close.click();
         await expect(error).toHaveCount(0);
+        await expect(factoryPage(page)).toBeFocused();
         await expect(page.locator("#panel-factory")).toBeVisible();
         await expect(page.locator("#panel-specs")).toBeHidden();
       } finally {
@@ -301,37 +332,139 @@ test.describe("Factory acceptance: four questions", () => {
           reads.push(route);
         else await route.continue();
       });
-      const title = stage(page, STOPPED_STAGE).getByRole("button", { name: STOPPED, exact: true });
+      const building = stage(page, STOPPED_STAGE);
+      const list = page.locator("dialog.factory-stage-modal");
       const dialog = page.getByRole("dialog", { name: "Spec", exact: true });
       const close = dialog.getByRole("button", { name: "Close", exact: true });
       const chats = page.getByRole("tab", { name: "Chats", exact: true });
       const bounds = await chats.boundingBox();
       if (!bounds) throw new Error("Missing Chats navigation");
-      for (const failure of [false, true]) {
-        await title.click();
-        await expect(dialog.getByRole("status")).toHaveText("Reading the spec…");
-        await expect(close).toBeFocused();
-        await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-        await expect(page.locator("#panel-factory")).toBeVisible();
-        await expect(dialog).toBeVisible();
-        await expect(page.locator("#panel-specs")).toBeHidden();
-        await expect.poll(() => reads.length).toBe(1);
-        const read = reads.shift();
-        if (!read) throw new Error("Missing spec read");
-        if (failure) {
-          await read.fulfill({ status: 409, json: { error: "Unavailable" } });
-          await expect(dialog.getByRole("alert")).toContainText("Could not read the spec.");
-          await expect(dialog.getByRole("tab")).toHaveCount(0);
-          await close.click();
-        } else {
-          await page.keyboard.press("Escape");
-          await expect(dialog).toBeHidden();
-          await read.continue();
+      for (const fromList of [false, true]) {
+        if (fromList) {
+          await building.locator(".factory-line-list").click();
+          await list.getByPlaceholder("Search by title").fill("export");
         }
-        await expect(dialog).toBeHidden();
-        await expect(title).toBeFocused();
-        await expect(page.locator("#panel-specs")).toBeHidden();
+        const title = (fromList ? list : building).getByRole("button", {
+          name: STOPPED,
+          exact: true,
+        });
+        for (const failure of [false, true]) {
+          await title.click();
+          await expect(dialog.getByRole("status")).toHaveText("Reading the spec…");
+          await expectSpecFocusWrap(dialog);
+          await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          await expect(page.locator("#panel-factory")).toBeVisible();
+          await expect(dialog).toBeVisible();
+          await expect(page.locator("#panel-specs")).toBeHidden();
+          await expect.poll(() => reads.length).toBe(1);
+          const read = reads.shift();
+          if (!read) throw new Error("Missing spec read");
+          if (failure) {
+            await read.fulfill({ status: 409, json: { error: "Unavailable" } });
+            await expect(dialog.getByRole("alert")).toContainText("Could not read the spec.");
+            await expect(dialog.getByRole("tab")).toHaveCount(0);
+            await close.focus();
+            await expectSpecFocusWrap(dialog);
+          }
+          if (fromList === failure) await page.keyboard.press("Escape");
+          else await close.click();
+          await expect(dialog).toBeHidden();
+          if (!failure) await read.continue();
+          await expect(title).toBeFocused();
+          await expect(page.locator("#panel-specs")).toBeHidden();
+        }
+        if (fromList) {
+          await expect(list.getByPlaceholder("Search by title")).toHaveValue("export");
+          await page.keyboard.press("Escape");
+          await expect(list).toHaveCount(0);
+        }
       }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("returns to the scrolled line and filtered list even when a live move removes the title", async ({
+    browser,
+  }) => {
+    const extra = Array.from({ length: 7 }, (_, i) => `Saved report ${i}`);
+    const { fixture, page } = await seededLine(browser, extra);
+    try {
+      await openFactory(page);
+      await page.setViewportSize({ width: 860, height: 500 });
+      const factory = factoryPage(page);
+      const offset = (view: Locator) => view.evaluate((element) => element.scrollTop);
+      const move = (name: string) =>
+        page.evaluate(async (title) => {
+          const { databaseEpoch } = await window.code60.snapshot();
+          if (databaseEpoch === undefined) throw new Error("No database");
+          const { boards } = await window.code60.pluginCall("tasks", "listAll", { databaseEpoch });
+          const board = boards[0];
+          const task = board?.tasks.find((row) => row.name === title);
+          if (!board || !task) throw new Error("Missing task");
+          await window.code60.pluginCall("tasks", "move", {
+            databaseEpoch,
+            projectId: board.projectId,
+            id: task.id,
+            revision: task.revision,
+            to: "ready",
+          });
+        }, name);
+      const lineTitle = stage(page, STOPPED_STAGE).getByRole("button", {
+        name: STOPPED,
+        exact: true,
+      });
+      await lineTitle.scrollIntoViewIfNeeded();
+      const lineOffset = await offset(factory);
+      expect(lineOffset).toBeGreaterThan(0);
+      const details = page.getByRole("dialog", { name: STOPPED, exact: true });
+      await lineTitle.click();
+      await expectSpecFocusWrap(details);
+      await details.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(lineTitle).toBeFocused();
+      expect(await offset(factory)).toBe(lineOffset);
+      await lineTitle.click();
+      await expect(details).toBeVisible();
+      await move(STOPPED);
+      await expect(
+        page.locator('.factory-line-place[data-stage="factory-building"] .factory-line-open'),
+      ).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(factory).toBeFocused();
+
+      await stage(page, "10 Done").locator(".factory-line-list").click();
+      const list = page.locator("dialog.factory-stage-modal");
+      const search = list.getByPlaceholder("Search by title");
+      await search.fill("saved");
+      const results = list.locator(".factory-stage-specs");
+      const title = results.getByRole("button", { name: LANDED, exact: true });
+      await title.scrollIntoViewIfNeeded();
+      const listOffset = await offset(results);
+      const pageOffset = await offset(factory);
+      expect(listOffset).toBeGreaterThan(0);
+      const spec = page.getByRole("dialog", { name: LANDED, exact: true });
+      await title.click();
+      await expect(spec).toBeVisible();
+      await expectSpecFocusWrap(spec);
+      for (const key of ["Tab", "Shift+Tab", "ControlOrMeta+k"]) {
+        await page.keyboard.press(key);
+        await expect(spec.locator(":focus")).toHaveCount(1);
+      }
+      await page.keyboard.press("Escape");
+      await expect(title).toBeFocused();
+      await expect(search).toHaveValue("saved");
+      await expect(results.locator("button")).toHaveText([...extra, LANDED]);
+      expect(await offset(results)).toBe(listOffset);
+      expect(await offset(factory)).toBe(pageOffset);
+      await title.click();
+      await expect(spec).toBeVisible();
+      await move(LANDED);
+      await expect(results.locator("button")).toHaveText(extra);
+      await spec.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(results).toBeFocused();
+      await expect(search).toHaveValue("saved");
+      await page.keyboard.press("Escape");
+      await expect(list).toHaveCount(0);
     } finally {
       await fixture.close();
     }

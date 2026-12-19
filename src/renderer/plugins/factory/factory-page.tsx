@@ -256,6 +256,7 @@ export function FactoryPage({
   return (
     <main
       ref={page}
+      tabIndex={-1}
       className="specs-page specs-page--scroll factory-page"
       aria-label="Factory"
       data-wallpaper={wallpaper ? "" : undefined}
