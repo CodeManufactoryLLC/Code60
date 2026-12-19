@@ -7,6 +7,7 @@ import {
   mailRoutes,
   mailSeamFailures,
   routeKeys,
+  SEAM_SENDS,
   scanRepository,
   scanSource,
   senderBuilders,
@@ -95,7 +96,7 @@ describe("the mail seam", () => {
       "src/application/mail/deliver.ts": "chat.reply(run.id, text, briefSender());",
       "src/application/new-helper.test.ts": "chats.sendAutomatic(session, text);",
     });
-    const failures = mailSeamFailures(scanRepository(root), [], {});
+    const failures = mailSeamFailures(scanRepository(root), [], {}, {});
     expect(failures).toEqual([
       expect.stringContaining(
         "src/application/new-helper.ts: 1 direct automatic send(s) to a conversation, 0 allowed",
@@ -104,13 +105,20 @@ describe("the mail seam", () => {
     expect(failures[0]).toContain("postAutomatic");
   });
 
-  it("rejects an extra send in a legacy file and asks for a lowered entry once one goes", () => {
-    const legacy = { "src/a.ts": { count: 2, reason: "legacy" } };
-    expect(mailSeamFailures({ "src/a.ts": { sends: 3, routes: [] } }, [], legacy)).toEqual([
+  it("rejects an extra send in a seam file and asks for a lowered entry once one goes", () => {
+    const seam = { "src/a.ts": { count: 2, reason: "seam" } };
+    expect(mailSeamFailures({ "src/a.ts": { sends: 3, routes: [] } }, [], {}, seam)).toEqual([
       expect.stringContaining("3 direct automatic send(s) to a conversation, 2 allowed"),
     ]);
-    expect(mailSeamFailures({ "src/a.ts": { sends: 1, routes: [] } }, [], legacy)).toEqual([
-      expect.stringContaining("LEGACY_SENDS allows 2 direct automatic send(s) but 1 found"),
+    expect(mailSeamFailures({ "src/a.ts": { sends: 1, routes: [] } }, [], {}, seam)).toEqual([
+      expect.stringContaining("SEAM_SENDS allows 2 send(s) but 1 found"),
+    ]);
+  });
+
+  it("fails while any legacy send is listed", () => {
+    const legacy = { "src/a.ts": { count: 1, reason: "legacy" } };
+    expect(mailSeamFailures({ "src/a.ts": { sends: 1, routes: [] } }, [], legacy, {})).toEqual([
+      expect.stringContaining("src/a.ts: LEGACY_SENDS must be empty"),
     ]);
   });
 
@@ -121,7 +129,7 @@ describe("the mail seam", () => {
       "src/application/unknown.ts": 'mail.postAutomatic("nope", to, payload);',
       "src/application/computed.ts": "mail.postAutomatic(route, to, payload);",
     });
-    const failures = mailSeamFailures(scanRepository(root), mailRoutes(root), {});
+    const failures = mailSeamFailures(scanRepository(root), mailRoutes(root), {}, {});
     expect(failures).toHaveLength(2);
     expect(failures).toEqual(
       expect.arrayContaining([
@@ -136,14 +144,24 @@ describe("the mail seam", () => {
   it("allows no route at all until the route table exists", () => {
     const root = tree({ "src/application/early.ts": 'mail.postAutomatic("worker.updates", to);' });
     expect(mailRoutes(root)).toEqual([]);
-    expect(mailSeamFailures(scanRepository(root), mailRoutes(root), {})).toEqual([
+    expect(mailSeamFailures(scanRepository(root), mailRoutes(root), {}, {})).toEqual([
       expect.stringContaining('postAutomatic route "worker.updates" is not in MAIL_ROUTES'),
     ]);
   });
 
-  it("gives every legacy site a reason", () => {
-    for (const [file, site] of Object.entries(LEGACY_SENDS)) {
-      expect(file).toMatch(/^src\//);
+  it("keeps the legacy list empty: every automatic route goes through the mailbox", () => {
+    expect(LEGACY_SENDS).toEqual({});
+    expect(Object.isFrozen(LEGACY_SENDS)).toBe(true);
+  });
+
+  it("lists only sends that are not automatic mail as seams, each with a reason", () => {
+    expect(Object.keys(SEAM_SENDS).sort()).toEqual([
+      "src/application/host-chats.ts",
+      "src/application/spec-chat-host.ts",
+      "src/core/run.ts",
+      "src/core/workflow-engine.ts",
+    ]);
+    for (const [file, site] of Object.entries(SEAM_SENDS)) {
       expect(file.startsWith("src/application/mail/"), file).toBe(false);
       expect(site.reason.trim(), file).not.toBe("");
       expect(Number.isInteger(site.count) && site.count > 0, file).toBe(true);

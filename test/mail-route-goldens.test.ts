@@ -329,6 +329,6 @@ describe("automatic route goldens", () => {
     const header = relayWorkerFrame([{ text: "", taskId: "" }], "relay").split("\n")[0] ?? "";
     expect(header).toMatch(/^Worker results for originating task /);
     expect(source).not.toContain("Worker results for originating task");
-    expect(source).toContain('postWorker("worker.updates"');
+    expect(source).toContain('postAutomatic("worker.updates"');
   });
 });

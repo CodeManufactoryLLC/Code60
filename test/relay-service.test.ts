@@ -19,7 +19,8 @@ import { collectWorkflowLiveAlerts } from "../src/application/alert-producers.js
 import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import { EscalationRouter, ownerDelivery } from "../src/application/escalation-router.js";
-import { type RelayLanes, WORKER_ROUTES } from "../src/application/mail/interim-relay.js";
+import type { HostMailbox } from "../src/application/host-mailbox.js";
+import { relayKeys } from "../src/application/mail/relay-mail.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
@@ -36,6 +37,7 @@ import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
@@ -53,6 +55,8 @@ const relayIdle = () =>
     timeout: UNIT_CONDITION_WAIT_MS,
   });
 let services: RelayService[];
+/** The lasting mailbox each service posts its automatic mail to (`create` attaches it). */
+const mailboxes = new Map<RelayService, HostMailbox>();
 /** Conversation schedules, kept in a scheduler in memory for the whole test. */
 let schedules: ScheduleHub;
 let scheduler: ReturnType<typeof attachMemoryScheduler>["scheduler"];
@@ -118,6 +122,7 @@ function create(
     schedules,
   );
   services.push(service);
+  mailboxes.set(service, attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "state") }));
   return service;
 }
 afterEach(async () => {
@@ -1722,6 +1727,45 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
 });
+it("keeps Relay's waiting mail across a restart and delivers it once, dropping what no longer holds", async () => {
+  // Left in the mailbox's file while Relay is down: a brief on an open case and the result of a
+  // worker whose task ended with the process (workers do not survive a restart).
+  await relay.shutdown(true);
+  const before = required(mailboxes.get(relay));
+  const post = (key: string, text: string) =>
+    before.post({ from: "code60", to: "relay", kind: "notice", trust: "data", text, key });
+  const brief = post(relayKeys.brief(["case-1"], randomUUID()), "Incident brief kept");
+  const stale = post(relayKeys.worker("ended-task", "ended-run", 1), "Result of an ended task");
+  before.close();
+
+  const counted = vi.fn();
+  const start = async () => {
+    relay = create();
+    relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+    internals(relay).briefs.attach({ open: () => true, counted });
+    await connect();
+  };
+  await start();
+  const prompts = () => agents.sessions.flatMap((session) => session.prompts).join("\n");
+  await vi.waitFor(() => expect(counted).toHaveBeenCalledExactlyOnceWith(["case-1"]));
+  await relayIdle();
+  const mailbox = required(mailboxes.get(relay));
+  expect(mailbox.list("relay").map((row) => [row.id, row.state])).toEqual([
+    [brief.id, "delivered"],
+    [stale.id, "settled"],
+  ]);
+  expect(prompts()).toContain("Incident brief kept");
+  expect(prompts()).not.toContain("Result of an ended task");
+
+  // Started again: what was delivered is not sent a second time.
+  await relay.shutdown(true);
+  mailbox.close();
+  const sent = agents.sessions.length;
+  await start();
+  await relayIdle();
+  expect(agents.sessions.slice(sent).flatMap((session) => session.prompts)).toEqual([]);
+  expect(counted).toHaveBeenCalledOnce();
+});
 it("drops a brief whose cases closed when Relay comes to it, and counts a delivered one", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();
@@ -1729,7 +1773,7 @@ it("drops a brief whose cases closed when Relay comes to it, and counts a delive
   // The Debugger's re-check (`debug-case-open`) and effect (`debug.briefCounted`).
   const open = vi.fn((_caseIds: readonly string[]) => current);
   const counted = vi.fn();
-  internals(relay).lanes.owner.attachBriefs({ open, counted });
+  internals(relay).briefs.attach({ open, counted });
   expect(await relay.systemBrief("Incident brief stale", ["case-1"])).toBe(true);
   // Its re-check found the case closed just before the turn: dropped, never counted.
   await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
@@ -1768,6 +1812,7 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const call = vi.fn(async () => ({ outcome: "ok" }));
   assistant.attachIncidents({ call });
   await assistant.sync("claude", {
@@ -1814,6 +1859,13 @@ it("delivers a workflow question to Relay as an automatic turn of its own (REQ-6
   expect(prompt).toContain(question.questionId);
   // It is no incident turn: ordinary tools are not refused.
   expect(await tool("code60_get_context")).toHaveProperty("scope");
+  // Offered again (the router restarted before it saved the delivery): the delivered message
+  // answers at once, is not sent again and not counted again.
+  const prompts = required(agents.sessions[0]).prompts.length;
+  expect(await relay.workflowQuestion(question)).toBe("reachable");
+  await relayIdle();
+  expect(required(agents.sessions[0]).prompts).toHaveLength(prompts);
+  expect(spend).toHaveBeenCalledOnce();
 });
 it("reports a workflow question unreachable when escalation is off, Stop holds Relay or it is gone", async () => {
   let open = false;
@@ -1854,6 +1906,7 @@ it("delivers a workflow question to the Custom Assistant that owns it (REQ-6.2)"
     { id: assistantId, name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const open = vi.fn(() => true);
   const spend = vi.fn(async () => {
     throw new Error("Budget could not be saved");
@@ -2011,6 +2064,7 @@ it("sends an assistant-started workflow's question to that assistant, and alerts
     { id: assistantId, name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   assistant.attachSystemTurns({ open: () => true, spend: vi.fn() });
   await assistant.sync("claude", {
     ...DEFAULT_CONFIG,
@@ -2158,7 +2212,10 @@ it("lets an incident turn answer only the waiting build its brief names (SEC-1.3
   waiting = true;
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
   await relayIdle();
+  const prompts = () => agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(await relay.systemBrief(renderIncidentBrief([brief("spec_attention")]))).toBe(true);
+  // The brief waits in Relay's mailbox for its next free turn.
+  await vi.waitFor(() => expect(prompts()).toContain("spec_attention"));
   await relayIdle();
   await expect(tool("code60_factory_status", app)).rejects.toThrow(refused);
   await expect(tool("code60_answer_workflow", answer)).rejects.toThrow(refused);
@@ -2207,6 +2264,7 @@ it("refuses the Factory tools to a Custom Assistant (SEC-2.4.7)", async () => {
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const call = vi.fn(async () => ({ specs: [] }));
   assistant.attachProjectTools({ list: () => ["/work/app"], call });
   await assistant.sync("claude", {
@@ -2542,14 +2600,23 @@ type RelayInternals = {
   workerReplies: Map<string, unknown>;
   retiring: Set<string>;
   toolHolds: Map<string, number>;
-  lanes: RelayLanes;
+  briefs: {
+    attach(port: {
+      open(ids: readonly string[]): boolean;
+      counted(ids: readonly string[]): void;
+    }): void;
+  };
+  paused: boolean;
+  workerMailOpen(): { runId: string; taskId: string }[];
+  withdrawWorkerMail(): void;
+  postWorker(route: "worker.updates", key: string, text: string): void;
   feedback: { reviewId: string; batchId: string; taskId: string; text: string }[];
   plans: { assignments: Map<string, unknown> };
   pruneTasks(): void;
 };
 const internals = (service: RelayService) => service as unknown as RelayInternals;
 /** Worker results and stall notices still waiting for, or in, a Relay turn. */
-const queuedUpdates = (service: RelayService) => internals(service).lanes.open(WORKER_ROUTES);
+const queuedUpdates = (service: RelayService) => internals(service).workerMailOpen();
 /** Long enough for 1,100 real Relay turns with private checkpoint writes. */
 const MANY_MESSAGES_BUDGET_MS = 60_000;
 it(
@@ -2607,13 +2674,10 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   const entry = required(state.tasks.get(current));
   for (const taskId of ["queued", "feedback", "tool", "finished"]) state.tasks.set(taskId, entry);
   state.toolHolds.set("tool", 1);
-  // Held: worker results wait for the next human request, so this one stays queued.
-  state.lanes.owner.mail.hold("relay", "test", WORKER_ROUTES);
-  await state.lanes.owner.mail.postAutomatic("worker.updates", "relay", {
-    text: "Queued result",
-    taskId: "queued",
-    key: "worker:other:1",
-  });
+  // Paused: worker results wait for the next human request, so this one stays queued.
+  const paused = state.paused;
+  state.paused = true;
+  state.postWorker("worker.updates", relayKeys.worker("queued", "other", 1), "Queued result");
   state.feedback.push({ reviewId: "review", batchId: "batch", taskId: "feedback", text: "Fix" });
   state.pruneTasks();
   expect(state.tasks.has("queued")).toBe(true);
@@ -2621,8 +2685,8 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   expect(state.tasks.has("tool")).toBe(true);
   expect(state.tasks.has("finished")).toBe(false);
   state.toolHolds.delete("tool");
-  state.lanes.clear(WORKER_ROUTES);
-  state.lanes.owner.mail.release("relay", "test");
+  state.withdrawWorkerMail();
+  state.paused = paused;
   state.feedback.length = 0;
   state.pruneTasks();
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));

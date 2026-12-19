@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RelayService } from "../src/application/relay-service.js";
 import { DEFAULT_CONFIG, defaultDeps, TaskLoop } from "../src/core/index.js";
 import { FakeAgents, FakeProcesses } from "./fakes.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // These complete multi-target journeys run real Git and durable journals, not only mocks.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -32,6 +33,7 @@ beforeEach(async () => {
     processes: new FakeProcesses(),
   };
   relay = new RelayService(deps, { XDG_STATE_HOME: join(root, "state") }, vi.fn(), { confirm });
+  attachRelayMailbox(relay, { XDG_STATE_HOME: join(root, "state") });
 });
 afterEach(async () => {
   await relay.shutdown(true);

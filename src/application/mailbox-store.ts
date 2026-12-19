@@ -121,9 +121,10 @@ export interface MailboxStore {
   /**
    * Moves the next due messages of one mailbox into a turn, in acceptance order. It stops at the
    * first message that is not due yet or is spent, so order holds, and gives nothing while an
-   * earlier batch of that mailbox is still in its turn.
+   * earlier batch of that mailbox is still in its turn. With `ids`, the receiver chose the batch:
+   * those of them that wait, are due and are not spent, in acceptance order.
    */
-  takeBatch(to: MailAddress): MailBatch | undefined;
+  takeBatch(to: MailAddress, ids?: readonly string[]): MailBatch | undefined;
   /** The turn that carried the batch ended: its messages are delivered. */
   markDelivered(batchId: string): MailRecord[];
   /**
@@ -131,6 +132,11 @@ export interface MailboxStore {
    * reason recorded and its next try set. Returns the rows; the spent ones have used every try.
    */
   returnBatch(batchId: string, reason: string): MailRecord[];
+  /**
+   * The receiver held the batch back before its turn started (a person's Stop holds that mail):
+   * its messages wait again as they were, with no try counted.
+   */
+  releaseBatch(batchId: string): MailRecord[];
   /**
    * The sender's matter is closed: the message, by id or by sender and key, becomes `settled`
    * wherever it stands, and so do the notices that passed it on. Returns every row that changed.
@@ -287,6 +293,7 @@ function refusedStore(): MailboxStore {
     takeBatch: refuse,
     markDelivered: refuse,
     returnBatch: refuse,
+    releaseBatch: refuse,
     settle: refuse,
     escalate: refuse,
     recover: refuse,
@@ -510,21 +517,31 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
         at: String(row.at),
         reason: String(row.reason),
       })),
-    takeBatch: (to) =>
+    takeBatch: (to, ids) =>
       transaction(() => {
         if (get("SELECT 1 FROM mail WHERE to_addr = ? AND state = 'in_turn' LIMIT 1", to))
           return undefined;
         const now = clock().toISOString();
         const rows: MailRecord[] = [];
-        for (const row of all(
-          "SELECT * FROM mail WHERE to_addr = ? AND state = 'waiting' ORDER BY seq LIMIT ?",
-          to,
-          MAILBOX_LIMITS.batch,
-        ).map(record)) {
-          const due = row.nextTryAt === undefined || row.nextTryAt <= now;
-          if (!due || row.tries >= MAILBOX_LIMITS.tries) break;
-          rows.push(row);
-        }
+        const due = (row: MailRecord) =>
+          (row.nextTryAt === undefined || row.nextTryAt <= now) && row.tries < MAILBOX_LIMITS.tries;
+        if (ids) {
+          const chosen = new Set(ids);
+          for (const row of all(
+            "SELECT * FROM mail WHERE to_addr = ? AND state = 'waiting' ORDER BY seq",
+            to,
+          ).map(record))
+            if (chosen.has(row.id) && due(row) && rows.length < MAILBOX_LIMITS.batch)
+              rows.push(row);
+        } else
+          for (const row of all(
+            "SELECT * FROM mail WHERE to_addr = ? AND state = 'waiting' ORDER BY seq LIMIT ?",
+            to,
+            MAILBOX_LIMITS.batch,
+          ).map(record)) {
+            if (!due(row)) break;
+            rows.push(row);
+          }
         if (rows.length === 0) return undefined;
         const id = randomUUID();
         for (const row of rows)
@@ -563,6 +580,13 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
             row.id,
           );
         }
+        return rows.map((row) => byId(row.id) as MailRecord);
+      }),
+    releaseBatch: (batchId) =>
+      transaction(() => {
+        const rows = byBatch(batchId);
+        for (const row of rows)
+          run("UPDATE mail SET state = 'waiting', batch_id = NULL WHERE id = ?", row.id);
         return rows.map((row) => byId(row.id) as MailRecord);
       }),
     settle: (target) =>

@@ -80,6 +80,8 @@ export interface MailRoute {
 
 /** Ranks shared by every conversation kind that has the route. */
 const RANK = {
+  /** A Debugger brief goes before any other automatic mail to Relay, as it always has. */
+  brief: 5,
   plan: 10,
   feedback: 15,
   decision: 20,
@@ -246,7 +248,7 @@ export const MAIL_ROUTES = {
       relay: {
         promptIds: ["context.incident-brief"],
         sender: { builder: "briefSender", from: "supervisor" },
-        rank: RANK.system,
+        rank: RANK.brief,
       },
     },
   },
