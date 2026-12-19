@@ -1,21 +1,17 @@
-import type { PluginMigrations, PluginStore } from "./plugins/store.js";
+import type { MessageKind } from "../../bridge/index.js";
+import type { PluginMigrations, PluginStore } from "./store.js";
 
-// Local until the route table lands in `src/contracts/agent-routes.ts`: switch `kind` to its
-// `MessageKind` and the addresses to its address type when the AgentMessages service is added.
-type AgentMessageKind = "request" | "question" | "notice";
 type AgentMessageState = "open" | "answered" | "closed";
 
-/**
- * One message between agents. A reply is a record of its own that names its message. Export it
- * when the AgentMessages service needs the name.
- */
-interface AgentMessageRecord {
+/** One message between agents. A reply is a record of its own that names its message. */
+export interface AgentMessageRecord {
   id: string;
   project: string;
   /** Formatted addresses, as the route table writes them. */
   from: string;
   to: string;
-  kind: AgentMessageKind;
+  /** A reply carries the kind of the message it answers. */
+  kind: MessageKind;
   text: string;
   state: AgentMessageState;
   /** Set on a reply: the message it answers. */
@@ -29,7 +25,7 @@ interface AgentMessageRecord {
 }
 
 /** What a caller supplies; every record starts open and undelivered. */
-export type NewAgentMessage = Pick<
+type NewAgentMessage = Pick<
   AgentMessageRecord,
   "id" | "project" | "from" | "to" | "kind" | "text" | "repliesTo" | "createdAt"
 >;
@@ -89,7 +85,7 @@ const readRecord = (row: Record<string, unknown>): AgentMessageRecord => ({
   project: String(row.project),
   from: String(row.fromAddress),
   to: String(row.toAddress),
-  kind: String(row.kind) as AgentMessageKind,
+  kind: String(row.kind) as MessageKind,
   text: String(row.text),
   state: String(row.state) as AgentMessageState,
   ...optional("repliesTo", row.repliesTo, String),

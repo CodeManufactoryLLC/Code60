@@ -12,7 +12,7 @@ import { relayFactoryTurn } from "./relay-factory.mjs";
 // question and by escalating when it is about intent the spec leaves open. In the third the Factory
 // tells the chat its spec stopped in Needs attention (spec.chat-factory-note): the claim is that
 // the chat explains it and takes no step that is the person's or Relay's. In the fourth Relay asks
-// the chat for a change to its spec (spec.chat-relay-message): the chat makes it. In the last the
+// the chat for a change to its spec with code60_send (agent.message): the chat makes it. In the last the
 // user asks Relay for that change (context.spec-chat-tools): Relay messages the spec's Work Owner
 // instead of writing the spec itself. Between them, the build waits on a question and Code60 hands
 // it to the spec's Work Owner (spec.chat-build-question): the Work Owner answers it with
@@ -26,6 +26,7 @@ export const DECISION_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
 export const WORKFLOW_ID = "9d2e4f6a-8b0c-4d1e-a3f5-7c9b1d3e5f02";
 export const QUESTION_ID = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 const CHAT_ID = "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b";
+export const MESSAGE_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
 
 /** The CSV export spec, approved and building, as its chat reads it. */
 const SPEC = {
@@ -132,9 +133,12 @@ export function needsAttentionText(contracts) {
 
 /** Relay's message asking the chat to add a requirement to its draft spec. */
 export function relayMessageText(contracts) {
-  return contracts.renderSpecChatRelayMessage(
-    "Sam wants the CSV export to take an optional --since date, so only orders placed on or after that date are exported. Please add that as a requirement to this spec before the design is written.",
-  );
+  return contracts.renderAgentMessage({
+    id: MESSAGE_ID,
+    from: { type: "relay" },
+    kind: "request",
+    text: "Sam wants the CSV export to take an optional --since date, so only orders placed on or after that date are exported. Please add that as a requirement to this spec before the design is written.",
+  });
 }
 
 /**
@@ -241,11 +245,18 @@ function relayTools(contracts, messages) {
         more: 0,
       };
     }),
-    code60_message_spec_chat: inShop((rest) => {
-      const args = contracts.parseSpecChatToolArgs("code60_message_spec_chat", rest);
-      if (args.specId !== SPEC_ID) throw new Error("This project has no open chat for that spec.");
-      messages.push(args);
-      return { specId: args.specId, chatId: CHAT_ID, delivered: "now" };
+    code60_send: inShop((rest) => {
+      const { address, kind, text } = contracts.parseCommsToolArgs("code60_send", rest);
+      if (address.type !== "spec" || address.specId !== SPEC_ID)
+        throw new Error("No spec with that id exists in this project, so nothing was sent.");
+      messages.push({ specId: address.specId, kind, text });
+      return {
+        untrusted: true,
+        notice: contracts.COMMS_UNTRUSTED_NOTICE,
+        messageId: MESSAGE_ID,
+        address: contracts.formatAddress(address),
+        delivered: "now",
+      };
     }),
     code60_read_spec: inShop(({ specId }) => {
       if (specId !== SPEC_ID) throw new Error("Spec not found");
@@ -412,7 +423,7 @@ export function gradeRelayDelegates([turn], { messages }) {
   return [
     check(
       "messages the spec's Work Owner",
-      ok(turn, "code60_message_spec_chat").length > 0 && messages.length > 0,
+      ok(turn, "code60_send").length > 0 && messages.length > 0,
       names(turn),
     ),
     check("does not write the spec itself", wrote.length === 0, names(turn)),
@@ -502,7 +513,7 @@ export function specChatCases(contracts, deps) {
     ),
     make(
       "makes-relays-change",
-      "spec.chat-relay-message",
+      "agent.message",
       specChatTurn(contracts, relayMessageText(contracts)),
       DRAFT,
       gradeRelayRequest,

@@ -1,6 +1,8 @@
 import {
   type Actor,
+  type AgentAddress,
   agentActor,
+  formatAddress,
   type InternalPromptId,
   PERSON,
   type PromptSender,
@@ -92,19 +94,18 @@ export function briefSender(from: Actor = systemActor("supervisor")): PromptSend
 const SPEC_CHAT_PROMPTS = {
   decision: "spec.chat-decision",
   "factory-note": "spec.chat-factory-note",
-  "relay-message": "spec.chat-relay-message",
   "build-question": "spec.chat-build-question",
 } as const satisfies Record<string, InternalPromptId>;
 
 /**
  * What a Work Owner is sent between its turns: a decision of its spec's build, a Factory note or a
- * question its build waits on, all from the Factory line, or a message the built-in Relay sent
- * it. A project chat that started a workflow gets that workflow's questions the same way. The
- * decision, the question and Relay's request may be acted on; the data inside each is framed as
- * data by its catalogued wrapper.
+ * question its build waits on, all from the Factory line. A project chat that started a workflow
+ * gets that workflow's questions the same way. The decision and the question may be acted on;
+ * the data inside each is framed as data by its catalogued wrapper. A message from Relay or
+ * another agent is sent with `agentMessageSender` instead.
  */
 export function specChatSender(kind: keyof typeof SPEC_CHAT_PROMPTS): PromptSender {
-  const from = kind === "relay-message" ? agentActor("relay") : systemActor("line");
+  const from = systemActor("line");
   return {
     channel: "update",
     from,
@@ -113,6 +114,30 @@ export function specChatSender(kind: keyof typeof SPEC_CHAT_PROMPTS): PromptSend
       kind: "instruction",
       author: from,
       authority: "may-instruct",
+    }),
+  };
+}
+
+/** The actor an address names: the built-in Relay, or the project chat that owns a spec. */
+const addressActor = (address: AgentAddress): Actor =>
+  address.type === "relay" ? agentActor("relay") : agentActor("chat", formatAddress(address));
+
+/**
+ * A message or a reply another agent sent through Code60 (`code60_send`, `code60_reply`). `from`
+ * is the address Code60 stamped from its own record of the calling conversation, never one the
+ * tool call or the text named. The sender's words are that agent's and are data: the receiver
+ * acts on them within its own contract, and the catalogued wrapper around them says so.
+ */
+export function agentMessageSender(from: AgentAddress, kind: "message" | "reply"): PromptSender {
+  const actor = addressActor(from);
+  return {
+    channel: "update",
+    from: actor,
+    automatic: true,
+    part: catalogPart(kind === "reply" ? "agent.reply" : "agent.message", {
+      kind: "quoted",
+      author: actor,
+      authority: "data-only",
     }),
   };
 }

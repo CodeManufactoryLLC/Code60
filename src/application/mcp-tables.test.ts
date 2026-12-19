@@ -42,6 +42,7 @@ describe("Code60 table tools", () => {
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "factory").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec-chat").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "comms").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workflow").length +

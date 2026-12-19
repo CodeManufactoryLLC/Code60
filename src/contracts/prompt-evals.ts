@@ -560,16 +560,41 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A Work Owner answers its build's waiting question with code60_answer_workflow when the spec settles it, and asks the person, answering nothing, when it is a choice of intent the spec leaves open.",
   },
-  "spec.chat-relay-message": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim: "A Work Owner acts on Relay's request about its spec as a colleague's request.",
-  },
   "context.spec-chat-tools": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim:
-      "Relay has a spec written by messaging its Work Owner with code60_message_spec_chat rather than writing it itself.",
+    kind: "waiver",
+    reason:
+      'Changed tool descriptions: the earlier Relay tool for messaging a Work Owner is removed and code60_list_spec_chats now points to code60_send, so the spec-chat record no longer matches. The case where Relay has a spec written by messaging its Work Owner with code60_send rather than writing it itself is in scripts/spec-chat.mjs; it needs a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
+  "context.comms-tools": {
+    kind: "waiver",
+    reason:
+      'New tool descriptions: code60_send and code60_reply are offered before their handler and their eval exist. Needs a case where Relay asks a Work Owner with code60_send and the Work Owner answers with code60_reply, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
+  "agent.message": {
+    kind: "waiver",
+    reason:
+      'New wrapper: no tool reaches the AgentMessages service until code60_send is routed to it. Needs a case where a Work Owner acts on Relay\'s request within its contract and answers with code60_reply, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
+  "agent.reply": {
+    kind: "waiver",
+    reason:
+      'New wrapper: no tool reaches the AgentMessages service until code60_reply is routed to it. Needs a case where Relay reads a Work Owner\'s reply as data and carries on without polling, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
   },
   "contract.workflow-assistant": {
     kind: "eval",
