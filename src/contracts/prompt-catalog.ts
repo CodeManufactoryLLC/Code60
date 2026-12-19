@@ -6,6 +6,7 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { AGENT_MESSAGE_TEMPLATE, AGENT_REPLY_TEMPLATE } from "./agent-prompts.js";
 import {
   CHAT_STATE_EMPTY,
   CHAT_STATE_FOOTER,
@@ -99,6 +100,7 @@ import {
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
 
 export const PROMPT_DOMAINS = [
+  { id: "agent", label: "Agent message" },
   { id: "command", label: "Command" },
   { id: "context", label: "Context" },
   { id: "contract", label: "Contract" },
@@ -136,6 +138,8 @@ export const READONLY_PROMPT_IDS = [
   "context.factory-tools",
   "context.spec-chat-tools",
   "context.comms-tools",
+  "agent.message",
+  "agent.reply",
   "context.memory-tools",
   "context.spec-tools",
   "context.schedule-tools",
@@ -255,6 +259,8 @@ const SCHEMA_REASON = "Strict machine-parsed JSON schema validated by Code60.";
 const RELAY_REASON = "Relay and Custom Assistants stay independent of project databases.";
 const SPEC_REASON =
   "Work Owners follow the spec rules that Code60 enforces: one step at a time (a resync writes each out-of-date step again in order), approved only by the person.";
+const AGENT_MESSAGE_REASON =
+  "Code60 stamps the sender, the kind and the ids itself and marks another agent's text as data, so a message can never pass for the person's or grant a permission.";
 const COMMAND_REASON =
   "Bundled $ command. Save a custom command with the same name on the Commands page to override it.";
 
@@ -539,6 +545,26 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay, Custom Assistants and project chats",
     "Tool descriptions state how messages are addressed, delivered and answered; the route table decides who may message whom, and Code60 enforces it.",
     renderCommsToolText(),
+  ),
+  readOnlyEntry(
+    "agent.message",
+    "agent",
+    "Message from another agent",
+    "Wraps a message one conversation sends another with code60_send, naming the sender's address, the kind and the message id, with the sender's text as data.",
+    "Relay and Work Owners",
+    AGENT_MESSAGE_REASON,
+    AGENT_MESSAGE_TEMPLATE,
+    ["from", "data"],
+  ),
+  readOnlyEntry(
+    "agent.reply",
+    "agent",
+    "Reply from another agent",
+    "Wraps the reply to a message this conversation sent, naming the replier's address and the id and kind of the message it answers, with the reply's text as data.",
+    "Relay and Work Owners",
+    AGENT_MESSAGE_REASON,
+    AGENT_REPLY_TEMPLATE,
+    ["from", "kind", "answers", "data"],
   ),
   readOnlyEntry(
     "context.memory-tools",

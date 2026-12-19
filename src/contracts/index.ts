@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export * from "./agent-prompts.js";
 export * from "./agent-routes.js";
 export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";

@@ -1,5 +1,5 @@
 import type { PromptSender } from "../core/index.js";
-import type { ChatSession } from "./conversation-coordinator.js";
+import type { AgentMessageOrigin, ChatSession } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
 import { type AutomaticKind, automaticSender } from "./host-messages.js";
 import { SpecChats } from "./spec-chats.js";
@@ -8,7 +8,13 @@ import { captureTask } from "./task-context.js";
 /** What the Work Owners take from the project chats that own them. */
 export interface SpecChatHost {
   startChat(session: ChatSession): Promise<void>;
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind): unknown;
+  sendAutomatic(
+    session: ChatSession,
+    text: string,
+    taskId?: string,
+    kind?: AutomaticKind,
+    agent?: AgentMessageOrigin,
+  ): unknown;
   ensureChatHistory(session: ChatSession): Promise<void>;
   saveChat(session: ChatSession): Promise<unknown>;
   persistChatSoon(session: ChatSession): void;
@@ -43,8 +49,8 @@ export function hostSpecChats(chats: SpecChatHost, portsOf: () => Ports): SpecCh
   const specChats: SpecChats = new SpecChats({
     conversations: () => ports.projects.current.state.conversations,
     create: (specId) => ports.exclusive(() => createSpecChat(specChats, chats, ports, specId)),
-    resume: (session, text, kind) =>
-      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind)),
+    resume: (session, text, kind, agent) =>
+      ports.exclusive(() => resumeSpecChat(chats, ports, session, text, kind, agent)),
     save: async (session) => {
       await chats.saveChat(session);
     },
@@ -89,11 +95,12 @@ async function resumeSpecChat(
   session: ChatSession,
   text: string,
   kind: AutomaticKind,
+  agent?: AgentMessageOrigin,
 ): Promise<void> {
   const run = session.run;
   if (!run) throw new Error("This Work Owner has no session to take up.");
   if (session.chat && !session.restored) {
-    await chats.sendAutomatic(session, text, undefined, kind);
+    await chats.sendAutomatic(session, text, undefined, kind, agent);
     return;
   }
   await chats.ensureChatHistory(session);
@@ -109,7 +116,7 @@ async function resumeSpecChat(
     await chats.continueChat(
       session,
       text,
-      automaticSender(kind, template, task.id),
+      automaticSender(template, task.id, kind, agent),
       undefined,
       task.id,
     );

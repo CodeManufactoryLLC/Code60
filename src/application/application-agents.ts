@@ -216,6 +216,13 @@ export class ApplicationAgents {
       ? this.relay.systemBrief(text, current, source)
       : Promise.resolve(false);
   }
+  /**
+   * A message or reply another agent sent the built-in Relay, queued for its next free turn; see
+   * `RelayService.agentMessage`.
+   */
+  messageRelay(...message: Parameters<RelayService["agentMessage"]>): Promise<boolean> {
+    return this.closing ? Promise.resolve(false) : this.relay.agentMessage(...message);
+  }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;
     for (const agent of this.all()) agent.attachKnowledge(knowledge);
