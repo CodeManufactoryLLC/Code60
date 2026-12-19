@@ -1227,7 +1227,7 @@ $product-navigation-width: 10rem;
     .header-counts {
       display:flex;
       align-items:center;
-      margin-inline:auto;
+      margin-inline-start:auto;
       min-inline-size:0;
       overflow-x:auto;
       scrollbar-width:none;
@@ -1265,7 +1265,7 @@ $product-navigation-width: 10rem;
       .cds--header__name .wordmark-badge {font-size:.875rem;}
     }
     // The bell is the last control; the margin keeps it off the window's edge.
-    .product-utilities {display:flex;align-items:center;margin-inline-end:space.$spacing-05;}
+    .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}
     .product-utilities .commands-icon {display:block;inline-size:1rem;block-size:1rem;}
     .product-utilities .alert-bell-trigger {
       position: relative;
