@@ -19,6 +19,7 @@ import {
 import type { FactoryBuildState } from "../factory/builds.js";
 import { specApproved, type TaskSpecPairs } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
+import { prepareContext } from "../specs/context.js";
 import { specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "./store.js";
 
@@ -83,9 +84,21 @@ export class HostProjectTasks {
   save(request: ParsedSaveProjectTask): Promise<ProjectTaskBoard> {
     return this.mutate(request, async (tasks, project, at) => {
       if (request.id === undefined || request.revision === undefined) {
+        if (request.creationId && tasks.taskOfCreation(project, request.creationId))
+          return "announced";
+        const context = request.context?.length
+          ? await prepareContext(this.ports, project, request.context, at)
+          : [];
+        if (context.length) {
+          this.ports.assertDatabase(request.databaseEpoch);
+          if (this.ports.project(request) !== project)
+            throw new Error("The project changed. Confirm the files and try again.");
+        }
         this.pairs.create(
           project,
           {
+            creationId: request.creationId,
+            context,
             name: request.name,
             intent: request.description,
             tags: request.tags,

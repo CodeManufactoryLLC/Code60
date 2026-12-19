@@ -1,9 +1,25 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { type ProjectTaskStatus, parseSaveProjectTask, type Spec } from "../../../bridge/index.js";
+import {
+  type ProjectTaskStatus,
+  parseSaveProjectTask,
+  SPEC_LIMITS,
+  type Spec,
+  type SpecContextItemInput,
+} from "../../../bridge/index.js";
 import type { FactoryBuildState } from "../factory/builds.js";
-import { migratePlugins, PLUGIN_MIGRATIONS, type PluginHostPorts, sqliteStore } from "../index.js";
+import {
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  type PluginHostPorts,
+  readProjectText,
+  sqliteStore,
+} from "../index.js";
 import { TaskSpecPairs } from "../pairs.js";
+import { HostSpecs } from "../specs/host.js";
 import { specStore } from "../specs/store.js";
 import { HostProjectTasks } from "./host.js";
 import { PROJECT_TASK_STAGE_MOVES, projectTaskStore } from "./store.js";
@@ -75,6 +91,7 @@ function host(overrides: Partial<PluginHostPorts> = {}) {
     });
   };
   return {
+    pairs,
     ports,
     tasks,
     store,
@@ -493,5 +510,208 @@ describe("HostProjectTasks.followRuns", () => {
     );
     await expect(refused.followRuns(read, 1)).resolves.toBeUndefined();
     expect(gone.current(gone.task.id).status).toBe("running");
+  });
+});
+
+describe("new task context", () => {
+  const file = { kind: "file", path: "notes.md" } as const;
+  const note = { kind: "note", title: "Scope", text: "Background" } as const;
+  const link = { kind: "link", url: "https://example.invalid/", label: "Source" } as const;
+  const request = (...context: SpecContextItemInput[]) =>
+    parseSaveProjectTask({
+      ...identity,
+      name: "Write docs",
+      description: "",
+      tags: ["docs"],
+      creationId: randomUUID(),
+      context,
+    });
+
+  it("publishes complete revision one once across concurrent submissions and a lost reply", async () => {
+    const read = vi.fn(async () => "first");
+    const { tasks, notices, specs, saved, changed, ports, pairs } = host({ readProjectText: read });
+    const input = request(note, file, link);
+    const verify = () => {
+      const [task] = saved.projectTasks("/repo");
+      expect(task).toMatchObject({ tags: ["docs"], revision: 1 });
+      const spec = specs.get("/repo", task?.specId ?? "");
+      expect(spec).toMatchObject({
+        revision: 1,
+        intent: input.name,
+        context: [
+          { ...note, addedAt: AT, updatedAt: AT },
+          { ...file, text: "first", copiedAt: AT, addedAt: AT },
+          { ...link, addedAt: AT },
+        ],
+      });
+      expect(new Set(spec.context.map((item) => item.id)).size).toBe(3);
+    };
+    notices.tasks.mockImplementation(verify);
+    notices.specs.mockImplementation(verify);
+    await Promise.all([tasks.save(input), tasks.save(input)]);
+    read.mockRejectedValue(new Error("File is now gone"));
+    // Discard both replies and retry through a fresh host after the source disappears.
+    const retry = await new HostProjectTasks(ports, pairs).save(input);
+    expect(retry.tasks).toHaveLength(1);
+    expect(specs.list("/repo")).toHaveLength(1);
+    verify();
+    expect(notices.tasks).toHaveBeenCalledTimes(1);
+    expect(notices.specs).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("reopens the snapshots for editing, refresh and removal through Specs", async () => {
+    let text = "original";
+    const { tasks, ports, pairs } = host({ readProjectText: async () => text });
+    const input = request(note, file, link);
+    const board = await tasks.save(input);
+    const ref = { ...identity, id: board.tasks[0]?.specId ?? "" };
+    const specs = new HostSpecs(ports, pairs);
+    text = "updated";
+    const original = specs.get(ref);
+    expect(original.context[1]).toMatchObject({ text: "original" });
+    const edited = await specs.updateContext({
+      ...ref,
+      revision: 1,
+      itemId: original.context[0]?.id ?? "",
+      changes: { kind: "note", title: "New title" },
+    });
+    const refreshed = await specs.refreshContext({
+      ...ref,
+      revision: edited.revision,
+      itemId: original.context[1]?.id ?? "",
+    });
+    await specs.removeContext({
+      ...ref,
+      revision: refreshed.revision,
+      itemId: original.context[2]?.id ?? "",
+    });
+    await tasks.save(input);
+    expect(specs.get(ref)).toMatchObject({
+      revision: 4,
+      context: [{ title: "New title" }, { text: "updated" }],
+    });
+  });
+
+  it("scopes the retry and identical paths to the selected project and refuses escaping or unreadable files", async ({
+    onTestFinished,
+  }) => {
+    const base = await mkdtemp(join(tmpdir(), "task-context-"));
+    onTestFinished(() => rm(base, { recursive: true, force: true }));
+    const one = join(base, "one");
+    const two = join(base, "two");
+    await mkdir(one);
+    await mkdir(two);
+    await writeFile(join(one, file.path), "first");
+    await symlink(one, join(two, "outside"), "junction");
+    const { tasks, specs, notices } = host({
+      project: ({ projectId }) => (projectId === identity.projectId ? one : two),
+      readProjectText,
+    });
+    const input = request(note, file);
+    const other = { ...input, projectId: randomUUID() };
+    await expect(tasks.save(other)).rejects.toThrow(/Context item 2: There is no file/);
+    await expect(
+      tasks.save({ ...other, context: [{ kind: "file", path: "outside/notes.md" }] }),
+    ).rejects.toThrow(/inside the project/);
+    await writeFile(join(two, file.path), Buffer.from([255]));
+    await expect(tasks.save(other)).rejects.toThrow(/Only text files/);
+    expect(tasks.list(other).tasks).toEqual([]);
+    expect(specs.list(two)).toEqual([]);
+    expect(notices.tasks).not.toHaveBeenCalled();
+    expect(notices.specs).not.toHaveBeenCalled();
+    await writeFile(join(two, file.path), "second");
+    const first = await tasks.save(input);
+    const second = await tasks.save(other);
+    expect(specs.get(one, first.tasks[0]?.specId ?? "").context[1]).toMatchObject({
+      text: "first",
+    });
+    expect(specs.get(two, second.tasks[0]?.specId ?? "").context[1]).toMatchObject({
+      text: "second",
+    });
+  });
+
+  it("checks the selected project again after a read", async () => {
+    let project = "/repo";
+    const { tasks, specs, saved, notices } = host({
+      project: () => project,
+      readProjectText: async () => {
+        project = "/other";
+        return "private";
+      },
+    });
+    await expect(tasks.save(request(file))).rejects.toThrow(/project changed/);
+    expect(saved.projectsWithTasks()).toEqual([]);
+    expect(specs.list("/repo")).toEqual([]);
+    expect(specs.list("/other")).toEqual([]);
+    expect(notices.tasks).not.toHaveBeenCalled();
+    expect(notices.specs).not.toHaveBeenCalled();
+  });
+
+  it("enforces item, count and combined limits including the snapshot at the boundary", async () => {
+    const { contextItem, contextItems, contextTotal } = SPEC_LIMITS;
+    const full = "界".repeat(contextItem);
+    let snapshot = `${full}a`;
+    const { tasks, specs, notices } = host({
+      readProjectText: async (_project, _path, bytes) => {
+        expect(bytes).toBe(Buffer.byteLength(full));
+        return snapshot;
+      },
+    });
+    const files = Array.from({ length: contextTotal / contextItem }, () => file);
+    const links = Array.from({ length: contextItems - files.length }, () => link);
+    expect(() => request(...files, ...links, link)).toThrow(/at most/);
+    expect(() => request({ ...link, url: "file:///private" })).toThrow(/http or https/);
+    expect(() => request({ ...file, path: "../notes.md" })).toThrow(/inside the project/);
+    await expect(tasks.save(request(file))).rejects.toThrow(/Context item 1: This file/);
+    snapshot = full;
+    await expect(tasks.save(request(...files, { ...note, text: "a" }))).rejects.toThrow(
+      /total can be at most/,
+    );
+    expect(tasks.list(identity).tasks).toEqual([]);
+    expect(specs.list("/repo")).toEqual([]);
+    expect(notices.tasks).not.toHaveBeenCalled();
+    expect(notices.specs).not.toHaveBeenCalled();
+    const board = await tasks.save(request(...files, ...links));
+    expect(specs.get("/repo", board.tasks[0]?.specId ?? "").context).toHaveLength(contextItems);
+  });
+
+  it("upgrades existing tasks without changing their saved pair", async () => {
+    const { tasks, store, create, specs } = host();
+    const original = await create("Existing");
+    const before = specs.get("/repo", original.specId);
+    store.exec("ALTER TABLE code60_project_tasks DROP COLUMN creation_id");
+    migratePlugins(store, PLUGIN_MIGRATIONS);
+    expect(tasks.list(identity).tasks).toEqual([original]);
+    expect(specs.get("/repo", original.specId)).toEqual(before);
+    const input = request(note);
+    const board = await tasks.save(input);
+    expect(board.tasks).toHaveLength(2);
+    expect(await tasks.save(input)).toEqual(board);
+  });
+
+  it("rolls back task, board order and retry ID if spec storage fails", async () => {
+    const { tasks, specs, store, notices, create, changed } = host();
+    await create("Existing");
+    const before = tasks.list(identity);
+    notices.tasks.mockClear();
+    notices.specs.mockClear();
+    store.exec(
+      "CREATE TRIGGER fail_spec BEFORE INSERT ON code60_specs BEGIN SELECT RAISE(ABORT, 'Cannot save spec'); END",
+    );
+    const input = request(note, link);
+    await expect(tasks.save(input)).rejects.toThrow("Cannot save spec");
+    expect(tasks.list(identity)).toEqual(before);
+    expect(specs.list("/repo")).toHaveLength(1);
+    expect(notices.tasks).not.toHaveBeenCalled();
+    expect(notices.specs).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    store.exec("DROP TRIGGER fail_spec");
+    const board = await tasks.save(input);
+    expect(await tasks.save(input)).toEqual(board);
+    expect(board.tasks).toHaveLength(2);
+    expect(specs.list("/repo")).toHaveLength(2);
+    expect(notices.tasks).toHaveBeenCalledTimes(1);
+    expect(notices.specs).toHaveBeenCalledTimes(1);
   });
 });
