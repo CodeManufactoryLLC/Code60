@@ -272,8 +272,8 @@ export function InboxRow({
           {alert.title}
         </button>
         {approval ? (
+          // The row's title already says an approval is needed, so only the request shows here.
           <div className="inbox-approval">
-            <span className="inbox-approval-kind">{approvalText(approval.permission).heading}</span>
             <pre className="inbox-approval-request">{approvalText(approval.permission).body}</pre>
           </div>
         ) : (
@@ -281,7 +281,8 @@ export function InboxRow({
         )}
         <span className="inbox-item-meta">
           {sourceLabel(alert.source)}, {formatAlertTime(alert.updatedAt)}
-          {alert.read ? "" : ", Unread"}
+          {/* The row's weight shows it is unread; a screen reader hears it. */}
+          {alert.read ? "" : <span className="sr-only">, Unread</span>}
         </span>
       </div>
       <div className="inbox-item-actions">

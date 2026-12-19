@@ -147,11 +147,6 @@
     gap: space.$spacing-02;
   }
 
-  .inbox-approval-kind {
-    @include type.type-style('label-01');
-    color: var(--cds-text-secondary);
-  }
-
   .inbox-approval-request {
     @include type.type-style('code-01');
     margin: 0;

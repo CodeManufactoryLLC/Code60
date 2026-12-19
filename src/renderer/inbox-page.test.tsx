@@ -91,7 +91,8 @@ describe("InboxPage", () => {
     expect(html).toContain("Needs you");
     expect(html).toContain("For your info");
     expect(html).toContain(">alpha</h3>");
-    expect(html).toContain("Approval needed / execute");
+    // The title says an approval is needed; the request under it is not headed again.
+    expect(html).not.toContain("Approval needed / execute");
     expect(html).toContain("npm test -- --run");
     expect(html).not.toContain("Stored detail is not shown");
     expect(html).toContain(">Allow once</button>");
@@ -130,7 +131,7 @@ describe("InboxPage", () => {
         initialSelected={approvalAlert.id}
       />,
     );
-    expect(html).toContain("Approval needed / script");
+    expect(html).not.toContain("Approval needed / script");
     expect(html).toContain("return await tools.docs__query({})");
     expect(html).not.toContain("npm test -- --run");
     expect(html).toContain(">Allow once</button>");
