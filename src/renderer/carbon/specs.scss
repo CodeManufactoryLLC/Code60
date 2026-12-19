@@ -1544,6 +1544,11 @@ $liquid-glass-shadow:
     }
   }
 
+  // A stage's heading is for screen readers, so its actions sit alone at the row's end.
+  .spec-stage > .spec-section-head {
+    justify-content: flex-end;
+  }
+
   // Edit and Approve (or Next) as one Carbon button set at the end of the heading row.
   .spec-section-actions {
     flex: 0 0 auto;

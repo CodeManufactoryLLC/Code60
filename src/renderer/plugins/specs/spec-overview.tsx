@@ -198,8 +198,8 @@ export function SpecActivity({
 }
 
 /**
- * One stage of an open spec, as its tab shows it: the stage's name with its actions beside it, then
- * what the stage has to show.
+ * One stage of an open spec, as its tab shows it: its actions, then what the stage has to show.
+ * The selected tab beside it already names the stage, so its heading is for screen readers only.
  */
 export function SpecStage({
   stage,
@@ -213,10 +213,10 @@ export function SpecStage({
 }) {
   return (
     <section className="spec-section spec-stage" aria-labelledby={`spec-stage-${stage}`}>
-      <div className="spec-section-head">
-        <h2 id={`spec-stage-${stage}`}>{trajectoryName(stage)}</h2>
-        {actions}
-      </div>
+      <h2 id={`spec-stage-${stage}`} className="sr-only">
+        {trajectoryName(stage)}
+      </h2>
+      {actions && <div className="spec-section-head">{actions}</div>}
       {children}
     </section>
   );

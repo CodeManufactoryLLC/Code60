@@ -436,13 +436,14 @@ describe("spec page parts", () => {
     );
   });
 
-  it("heads a stage with its name and actions, then its content, with no text between", () => {
+  it("names a stage for screen readers only, then shows its actions and content", () => {
     const html = renderToStaticMarkup(
       <SpecStage stage="factory-review" actions={<button type="button">Edit</button>}>
         <p>content</p>
       </SpecStage>,
     );
-    expect(html).toContain('<h2 id="spec-stage-factory-review">In review</h2>');
+    // The selected tab names the stage on screen; the heading only labels the section.
+    expect(html).toContain('<h2 id="spec-stage-factory-review" class="sr-only">In review</h2>');
     expect(html).toContain(">Edit<");
     expect(html).toContain("<p>content</p>");
     expect(html).not.toContain("data-standing");
