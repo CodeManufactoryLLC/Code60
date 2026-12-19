@@ -161,6 +161,57 @@ describe("agent stderr level", () => {
     expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
   });
 
+  it("marks the output of a failed handoff turn as an error", async () => {
+    const saved: RunRecord = {
+      id: "r1",
+      agent: "claude",
+      status: "interrupted",
+      reason: "the owning process is gone",
+      firstPrompt: "Do it",
+      turns: 1,
+      base: "c0ffee",
+      branch: "code60/r1",
+      worktree: "/worktrees/r1",
+      ownerPid: 999,
+      startedAt: "2026-11-02T11:00:00.000Z",
+    };
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => new Error("agent exited with code 1"));
+    const { orchestrator, stderr, store } = await setup(agents, "interactive", saved);
+    orchestrator.start();
+    await orchestrator.handoff("r1", "Summary", "Carry on", "Restore is unavailable.");
+    await orchestrator.settled("r1");
+    const record = await store.read("r1");
+    expect(record.status).toBe("interrupted");
+    expect(record.reason).toMatch(/^the handoff session could not complete/);
+    expect(stderr()).toEqual([expect.objectContaining({ text: CLAUDE_STDERR, level: "error" })]);
+    await orchestrator.shutdown();
+  });
+
+  it("marks the output of a handoff turn cut short by shutdown as diagnostics", async () => {
+    const saved: RunRecord = {
+      id: "r1",
+      agent: "claude",
+      status: "interrupted",
+      reason: "the owning process is gone",
+      firstPrompt: "Do it",
+      turns: 1,
+      base: "c0ffee",
+      branch: "code60/r1",
+      worktree: "/worktrees/r1",
+      ownerPid: 999,
+      startedAt: "2026-11-02T11:00:00.000Z",
+    };
+    const agents = new ClaudeCodeAgents(CLAUDE_STDERR, () => "hang");
+    const { orchestrator, stderr } = await setup(agents, "interactive", saved);
+    orchestrator.start();
+    await orchestrator.handoff("r1", "Summary", "Carry on", "Restore is unavailable.");
+    await expect.poll(() => agents.sessions[0]?.prompts.length).toBe(1);
+    await orchestrator.shutdown();
+    expect(stderr()).toEqual([
+      expect.objectContaining({ text: CLAUDE_STDERR, level: "diagnostic" }),
+    ]);
+  });
+
   it("still redacts credentials and bounds the output at 64 KiB", async () => {
     const key = syntheticSecret("sk", "proj", "Ab9xAb9xAb9xAb9xAb9xAb9x");
     const noisy = `${CLAUDE_STDERR}api_key=${key}\n${"x".repeat(70 * 1024)}`;

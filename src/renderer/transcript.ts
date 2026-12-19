@@ -46,7 +46,12 @@ function stderrLevel(events: readonly RunEvent[], index: number): StderrLevel {
   for (let next = index + 1; next < events.length; next++) {
     const later = events[next];
     if (later?.type !== "status") continue;
-    return later.status === "failed" || later.status === "timed_out" ? "error" : "diagnostic";
+    if (later.status === "failed" || later.status === "timed_out") return "error";
+    // A failed handoff turn ends interrupted; its output is still an error (REQ-1.3).
+    return later.status === "interrupted" &&
+      later.reason?.startsWith("the handoff session could not complete")
+      ? "error"
+      : "diagnostic";
   }
   return "error";
 }
