@@ -106,7 +106,17 @@ const workflowToolSchemas = {
     message,
     task: z.number().int().nonnegative().max(99).optional(),
   }),
-  code60_answer_workflow: z.strictObject({ workflowId: uuid, questionId: uuid, answer: message }),
+  code60_answer_workflow: z
+    .strictObject({
+      workflowId: uuid,
+      questionId: uuid,
+      answer: message.optional(),
+      choice: z.string().trim().min(1).max(256).optional(),
+    })
+    .refine(
+      (value) => value.answer !== undefined || value.choice !== undefined,
+      "Supply answer, choice, or both",
+    ),
 };
 
 export type WorkflowToolArgs<T extends WorkflowTool> = z.output<(typeof workflowToolSchemas)[T]>;
@@ -156,6 +166,12 @@ export interface WorkflowSummary {
   origin: "manual" | "scheduled" | "factory" | "chat";
   createdAt: string;
   endedAt?: string;
+  /**
+   * A completed Factory build's step chosen in answer to its stop question, as recorded: the build
+   * was handed back to the Factory to take it (REQ-3.1). It stays after the Factory took the step;
+   * whether the step is still waiting shows in the Factory's own status.
+   */
+  handedBack?: { choice: string; label: string };
   link: WorkflowToolLink;
 }
 
@@ -192,9 +208,16 @@ export interface WorkflowReadDecision {
   id: string;
   text: string;
   options?: { id: string; name: string }[];
+  /** A stop question's choices: answer with one's id as `choice`. */
+  choices?: { id: string; label: string; detail?: string | undefined }[];
+  /** What the stopped step found. */
+  findings?: string;
   taskIndex: number;
-  /** Permission requests are answered by the person, never by a tool. */
-  kind: "permission" | "question";
+  /**
+   * Permission requests are answered by the person, never by a tool. A `choice` is a stop
+   * question that offers choices; it is answered as a question is.
+   */
+  kind: "permission" | "question" | "choice";
 }
 
 export interface WorkflowReadResult extends WorkflowToolUntrusted {
@@ -438,7 +461,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_answer_workflow" as const,
     title: "Answer a Workflow question",
-    description: `Answer an open question a Workflow task asked. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
+    description: `Answer an open question a Workflow task asked. A question of kind choice lists the steps it offers: name one by its id as choice, with an optional note as answer; a text answer alone takes its first choice. Permission requests are answered by the person, so they are refused here. ${UNTRUSTED}`,
     properties: {
       workflowId: workflowIdInput,
       questionId: {
@@ -446,9 +469,13 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
         format: "uuid",
         description: "A decision id from code60_read_workflow.",
       },
-      answer: textInput(WORKFLOW_TOOL_LIMITS.message, "The answer."),
+      answer: textInput(
+        WORKFLOW_TOOL_LIMITS.message,
+        "The answer; with choice, an optional note for the step chosen.",
+      ),
+      choice: textInput(256, "For a question of kind choice: the id of the choice taken."),
     },
-    required: ["workflowId", "questionId", "answer"],
+    required: ["workflowId", "questionId"],
     readOnly: false,
   },
 ].map((tool) => ({

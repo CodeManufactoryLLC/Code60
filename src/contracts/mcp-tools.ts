@@ -72,7 +72,7 @@ export function splitProjectArgument(args: unknown): {
  * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
  * `SEC-4.5.7`), except the Factory tools and the Work Owner tools, which only the built-in Relay
  * gets because it alone answers for the Factory's result (`SEC-2.3.9`), and a Work Owner's answer
- * to its build's decision, which only project chats get (`SEC-2.3.3`). They differ only in how a call names its
+ * to its build's decision, which only project chats get. They differ only in how a call names its
  * target: a project chat's project tools act on its own project, while Relay and Custom
  * Assistants name a project folder, dispatch workers to an explicit `cwd`, and keep plans that
  * name each task's target.

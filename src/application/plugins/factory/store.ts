@@ -21,13 +21,21 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
     "ALTER TABLE code60_factory ADD COLUMN settings TEXT;" +
       "ALTER TABLE code60_factory ADD COLUMN last_started_at TEXT;" +
       "ALTER TABLE code60_factory_items ADD COLUMN build TEXT",
-    // The line's gates, one row for every project (SEC-2.3.10).
+    // The line's gates, one row for every project.
     "CREATE TABLE IF NOT EXISTS code60_factory_line (" +
       "id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, revision INTEGER NOT NULL, " +
       "pulled_at TEXT, updated_at TEXT NOT NULL)",
   ],
+<<<<<<< HEAD
   // The specs a system gate asked the spec's Work Owner about (SEC-2.3.10). Older readers ignore the
   // column, so it does not raise the format (VER-4.1.3).
+||||||| 849d7568
+  // The specs a system gate asked Relay about (SEC-2.3.10). Older readers ignore the column, so it
+  // does not raise the format (VER-4.1.3).
+=======
+  // The specs a system gate asked Relay about. Older readers ignore the column, so it
+  // does not raise the format (VER-4.1.3).
+>>>>>>> d7ee6daadbc704bb30c816b86d92105368bfe245
   columns: [{ table: "code60_factory_line", name: "asked", type: "TEXT" }],
 };
 
@@ -97,6 +105,7 @@ type Build = Pick<
   | "reviews"
   | "approvedCommit"
   | "findings"
+  | "guidance"
   | "commenting"
   | "repairing"
   | "updating"
@@ -163,6 +172,7 @@ const buildOf = ({
   reviews,
   approvedCommit,
   findings,
+  guidance,
   commenting,
   repairing,
   updating,
@@ -201,6 +211,7 @@ const buildOf = ({
   ...(reviews ? { reviews } : {}),
   ...(approvedCommit ? { approvedCommit } : {}),
   ...(findings ? { findings } : {}),
+  ...(guidance ? { guidance } : {}),
   ...(commenting ? { commenting } : {}),
   ...(repairing ? { repairing } : {}),
   ...(updating ? { updating } : {}),

@@ -226,7 +226,7 @@ describe("session rules on the permission gate (SEC-2.2.7)", () => {
   });
 
   it("is never offered by a gate that did not opt in, and never reaches a headless run", async () => {
-    // Workflows, Factory builds and other gates without the option (SEC-2.3.3).
+    // Workflows, Factory builds and other gates without the option.
     const off = gateSetup([() => "ask"], { sessionRules: false });
     const fake = await session();
     off.gate.bind(fake);

@@ -37,7 +37,12 @@ export function workflowActions(
   if (controllable && (status === "running" || status === "needs_input")) actions.push("pause");
   if (!terminal || record.stopPending) actions.push("stop");
   if (controllable && status !== "pausing") actions.push("steer");
-  if (controllable && (snapshot.decisions ?? []).some((decision) => decision.kind === "question"))
+  if (
+    controllable &&
+    (snapshot.decisions ?? []).some(
+      (decision) => decision.kind === "question" || decision.kind === "choice",
+    )
+  )
     actions.push("answer");
   return actions;
 }

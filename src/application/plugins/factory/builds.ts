@@ -11,7 +11,7 @@ import type {
 /**
  * Where a Factory build stands. `waiting` means the workflow is stopped at a question, which the
  * person answers on the spec's Building stage or Relay answers; the Factory keeps the build and
- * gives no answer itself (SEC-2.3.3, SEC-2.3.9). `missing` means no record of the workflow was
+ * gives no answer itself (SEC-2.3.9). `missing` means no record of the workflow was
  * found.
  */
 export type FactoryBuildState =
@@ -21,6 +21,24 @@ export type FactoryBuildState =
   | "failed"
   | "cancelled"
   | "missing";
+
+/**
+ * What a stop question offers a person: the Factory's choices for the stopped step, by stable id
+ * (`repair`, `again`, `leave`, `ready`), and the findings it holds.
+ */
+export interface FactoryStopOffer {
+  readonly choices: readonly { readonly id: FactoryStopChoice; readonly label: string }[];
+  readonly findings?: string;
+}
+
+/** The choices the Factory offers on a stopped step. */
+type FactoryStopChoice = "repair" | "again" | "leave" | "ready";
+
+/** What a person answered to a stop question: the choice's id and their note, if any. */
+export interface FactoryStopAnswer {
+  readonly choice?: string;
+  readonly note?: string;
+}
 
 /** Everything a build is started with. The Factory takes each value from its own saved state. */
 export interface FactoryBuildStart {
@@ -109,13 +127,21 @@ export interface FactoryBuilds {
   /**
    * A step taken with the completed build's work stopped. The workflow decides: `continue` to take
    * the step again now, `asked` when it waits with a question for a person, `unavailable` when
-   * the workflow cannot decide (it is gone or did not complete). Never throws.
+   * the workflow cannot decide (it is gone or did not complete). With an `offer` the question
+   * gives the person its choices and findings; `answer` reads what they chose. Never throws.
    */
   stopped(
     workflowId: string,
     stage: string,
     reason: string,
+    offer?: FactoryStopOffer,
   ): Promise<"continue" | "asked" | "unavailable">;
+  /**
+   * The choice and note of the answer to the workflow's last question about a stopped step, once
+   * a person answered it; undefined while it waits or when none was recorded, `unreadable` when
+   * the workflow could not be read just now. Never throws.
+   */
+  answer?(workflowId: string): Promise<FactoryStopAnswer | "unreadable" | undefined>;
   cancel(workflowId: string): Promise<void>;
   /**
    * Commits what the ended workflow left in its worktree, pushes the tip of `branch` to `target`
@@ -167,7 +193,7 @@ export interface FactoryBuilds {
   /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
   pull(repository: string, number: number): Promise<FactoryPullRead>;
   /**
-   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (SEC-4.5.12).
+   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it.
    * `refused`: it was not ready, so nothing was sent. Never throws.
    */
   merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
@@ -184,7 +210,7 @@ export interface FactoryBuilds {
   checks(repository: string, commit: string): Promise<FactoryCommitChecks>;
   /**
    * Removes the worktrees and local branches the task's builds left on this computer, once its
-   * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
+   * work is merged. Nothing on GitHub changes (SEC-4.5.11). Never throws.
    */
   tidy(taskId: string): Promise<void>;
 }

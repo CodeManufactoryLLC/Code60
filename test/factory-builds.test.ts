@@ -781,6 +781,42 @@ describe("Factory builds as workflows", () => {
     await workflows.request({ action: "resume", id: build.workflowId });
     expect(await builds.state(build.workflowId)).toBe("completed");
 
+    // The Factory's choices reach the question (here on the merge, whose retry is spent), and
+    // what the person chose comes back.
+    const offer = {
+      choices: [
+        { id: "repair", label: "Repair the findings and allow 3 more reviews" },
+        { id: "leave", label: "Leave the pull request for me" },
+        { id: "ready", label: "Move back to Ready" },
+      ],
+      findings: "- inbox.ts: Counts read alerts.",
+    } as const;
+    const choose = async (answer: string, choice?: string) => {
+      expect(await builds.stopped(build.workflowId, "merge", "At the limit.", offer)).toBe("asked");
+      const question = (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision;
+      expect(question?.text).toContain("- inbox.ts: Counts read alerts.");
+      expect(await builds.answer?.(build.workflowId)).toBeUndefined();
+      await workflows.request({
+        action: "answer",
+        id: build.workflowId,
+        questionId: question?.id ?? "",
+        answer,
+        ...(choice === undefined ? {} : { choice }),
+      });
+      expect(await builds.state(build.workflowId)).toBe("completed");
+      return builds.answer?.(build.workflowId);
+    };
+    // A choice sent with its own label as the text has no note.
+    expect(await choose("Leave the pull request for me", "leave")).toEqual({ choice: "leave" });
+    // Text alone takes the first choice, even when it names another one (REQ-1.6).
+    expect(await choose("ready")).toEqual({ choice: "repair", note: "ready" });
+    // A text-only answer takes the first choice, with the text as its note.
+    expect(await choose("Keep the old counter.")).toEqual({
+      choice: "repair",
+      note: "Keep the old counter.",
+    });
+    expect(await builds.answer?.(randomUUID())).toBeUndefined();
+
     // A repair waits while another workflow uses the checkout.
     hold();
     const other = input();
@@ -1372,7 +1408,7 @@ describe("the state of a Factory build", () => {
     ).state("workflow-1");
   const question = { id: randomUUID(), text: "Workflow time limit of 45 minutes reached." };
 
-  it("waits when its workflow needs input or was paused for a question (SEC-2.3.3)", async () => {
+  it("waits when its workflow needs input or was paused for a question", async () => {
     expect(await stateOf({ snapshot: { status: "needs_input" } })).toBe("waiting");
     expect(await stateOf({ snapshot: { status: "paused", decision: question } })).toBe("waiting");
   });

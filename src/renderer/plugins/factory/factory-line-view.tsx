@@ -310,6 +310,7 @@ export function FactoryLineStage({
                 <li
                   key={`${row.projectId}:${row.specId}`}
                   className="factory-line-spec"
+                  data-spec-id={row.specId}
                   data-waiting={row.stalled ? "" : undefined}
                 >
                   <div className="factory-line-spec-head">

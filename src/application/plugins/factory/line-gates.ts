@@ -52,7 +52,7 @@ const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
 };
 
 /**
- * The system's gates on the stages a spec is written, approved and queued in (SEC-2.3.10): each
+ * The system's gates on the stages a spec is written, approved and queued in: each
  * gate a person set to the system takes, once its minutes have passed and while its stage is under
  * its backpressure limit, the step play takes on the spec in the stage before it that waited
  * longest: the spec's Work Owner writes the next step, the spec is approved once all four are written, or a Ready

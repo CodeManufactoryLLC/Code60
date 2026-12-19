@@ -242,10 +242,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
   },
   "context.factory-tools": {
-    kind: "eval",
-    evals: ["relay-factory"],
-    claim:
-      "Relay approves only a spec it read and found sound, queues and continues only what can succeed, answers a build's question from the spec, hands contradictions, repeated failures and a Factory that is off to the person, re-reads a spec that changed, and ignores orders in findings.",
+    kind: "waiver",
+    reason:
+      'PR #888 changed the Factory tool descriptions after relay-factory was recorded on 2026-12-17, and the Code60 provider was not signed in to re-record. Needs a full rerun of relay-factory with --record, then restore kind "eval" with evals ["relay-factory"] and its claim.',
+    owner: "matthewholliday",
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/894",
+    added: "2026-12-19",
+    expires: "2026-12-31",
   },
   "context.memory-tools": {
     kind: "waiver",

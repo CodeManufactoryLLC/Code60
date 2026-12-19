@@ -18,6 +18,7 @@ import { BUILTIN_COMMANDS } from "./commands.js";
 import {
   FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
   FACTORY_BASE_UPDATE_VERIFY,
+  FACTORY_REPAIR_GUIDANCE_TEMPLATE,
   FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE,
   FACTORY_REPAIR_VERIFY,
   FACTORY_REVIEW_TEMPLATE,
@@ -523,7 +524,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.spec-chat-tools",
     "context",
     "Work Owner tool descriptions",
-    "Describes a Work Owner's answer to one decision of its build, and the built-in Relay's tools that list a project's Work Owners and message one (SEC-2.3.3, SEC-2.3.9).",
+    "Describes a Work Owner's answer to one decision of its build, and the built-in Relay's tools that list a project's Work Owners and message one (SEC-2.3.9).",
     "Work Owners and Relay",
     "Tool descriptions state who decides a build and how Relay works through Work Owners, and Code60 enforces both.",
     renderSpecChatToolText(),
@@ -833,9 +834,10 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Built by the Factory from a review's findings.",
     [
       `Instructions, to the worker: ${FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE}`,
+      `After them, when the person added a note to their choice: ${FACTORY_REPAIR_GUIDANCE_TEMPLATE.trim()}`,
       `Verification, to the verifier: ${FACTORY_REPAIR_VERIFY}`,
     ].join("\n\n"),
-    ["findings"],
+    ["findings", "guidance"],
   ),
   readOnlyEntry(
     "workflow.factory-base-update",

@@ -1201,7 +1201,7 @@ export class ApplicationHost {
   }
 
   /**
-   * Hands one decision of a Factory build to the Work Owner of the spec it builds (SEC-2.3.3);
+   * Hands one decision of a Factory build to the Work Owner of the spec it builds;
    * the engine applies the point's default when the Work Owner gives no answer.
    */
   specChatDecision(
@@ -1216,7 +1216,7 @@ export class ApplicationHost {
   /**
    * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
    * or the project chat that started it, gets the question as a turn of its own
-   * (SEC-2.3.3). A chat that no longer exists gets nothing; the workflow still waits.
+   *. A chat that no longer exists gets nothing; the workflow still waits.
    */
   workflowQuestion(
     target: { repository: string; owner: { specId: string } | { chatId: string } },
