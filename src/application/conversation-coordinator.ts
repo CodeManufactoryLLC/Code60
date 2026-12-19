@@ -19,7 +19,7 @@ import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
-import { postAutomatic } from "./mail/post.js";
+import { postAutomatic, type SpecGateCheck, specGateCheck } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
@@ -63,51 +63,6 @@ type SavedWorkerEntry = TaskContext["workers"][number];
 /** What a saved entry cannot say: which chat generation, project and provider dispatched it. */
 type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 
-/**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
- * questions a workflow it owns waits on (which a project chat that started one gets too), and a
- * Factory line gate's request to write the spec's next step.
- */
-export type SpecChatItemKind =
-  | "decision"
-  | "factory-note"
-  | "relay-message"
-  | "build-question"
-  | "gate-request";
-
-/** The order a Work Owner's items wait in: decisions, questions, gate requests, then the rest. */
-const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
-  decision: 0,
-  "build-question": 1,
-  "gate-request": 2,
-  "factory-note": 3,
-  "relay-message": 3,
-};
-
-/** Puts `item` behind every waiting item that goes before or with it, ahead of the rest. */
-export function queueSpecItem(inbox: SpecChatItem[], item: SpecChatItem): void {
-  const rank = SPEC_ITEM_RANK[item.kind];
-  const after = inbox.findIndex((entry) => SPEC_ITEM_RANK[entry.kind] > rank);
-  if (after < 0) inbox.push(item);
-  else inbox.splice(after, 0, item);
-}
-
-/** One message waiting for a Work Owner's next free turn. */
-export interface SpecChatItem {
-  kind: SpecChatItemKind;
-  text: string;
-  /** For a decision: its id, so the delivery can be tied to the turn it starts. */
-  decision?: string;
-  /**
-   * Asked again just before the item is delivered. False, or a throw, drops it without a turn: a
-   * gate request whose gate is no longer the system's or whose step was written meanwhile, or a
-   * workflow's question that was answered or moved to the next step of its escalation (REQ-4.5).
-   */
-  current?: () => boolean;
-  /** Told once whether the item was sent (true) or dropped as no longer current (false). */
-  sent?: (dispatched: boolean) => void;
-}
-
 /** A decision of a spec's build that waits for its chat's answer. */
 export interface PendingSpecDecision {
   id: string;
@@ -117,7 +72,7 @@ export interface PendingSpecDecision {
   check(reply: unknown): string | undefined;
   /** Settles the decision with the chat's reply, or undefined for the point's default. */
   settle(reply: unknown): void;
-  /** The chat turn the decision was delivered in, once it was. */
+  /** The chat turn the decision was delivered in, once its mail was. */
   turn?: number;
 }
 
@@ -206,7 +161,8 @@ export class ChatSession {
   restored = false;
   selectedAt = 0;
   deliveryPending = false;
-  updatesDelivering = false;
+  /** While a batch of mail is being handed to the chat: nothing else may start a turn. */
+  mailDelivering = false;
   /** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
   opened(projectId: string): ChatOpenedResult | undefined {
     const id = this.run?.id;
@@ -249,11 +205,6 @@ export class ChatSession {
   browserTurn: number | undefined;
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
-  /**
-   * A Work Owner's waiting items in delivery order: decisions, build questions, gate requests,
-   * then Factory notes and Relay messages. Held in memory only, never saved.
-   */
-  specInbox: SpecChatItem[] = [];
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
@@ -300,13 +251,6 @@ interface CoordinationDeps {
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
   ): Promise<boolean>;
-  sendAutomatic?(
-    session: ChatSession,
-    text: string,
-    taskId: string | undefined,
-    /** What the text carries: a Work Owner item. */
-    kind: SpecChatItemKind,
-  ): Promise<{ dispatched: Promise<boolean> }>;
   /**
    * The project's Work Owners. Between turns they settle the decisions a finished turn left
    * unanswered; the chats' mailboxes open a spec's chat and send mail through them.
@@ -316,6 +260,11 @@ interface CoordinationDeps {
   drainQueue?(session: ChatSession): void;
   /** The mailboxes of the project's chats; read when used, since the host builds them later. */
   mail?(): ChatMail | undefined;
+  /**
+   * Whether a Factory line gate's request is still wanted: asked, from the data its mail was saved
+   * with, just before the Work Owner's mail is taken into a turn. Without it, requests stay.
+   */
+  gateCurrent?(check: SpecGateCheck): boolean;
   /** Time for the stall watch; tests pass a fake one. */
   timerClock?: TimerClock;
 }
@@ -349,6 +298,12 @@ export class ConversationCoordinator {
   private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
   private readonly stalls: WorkerStallWatch;
+  /**
+   * Checks asked again just before a waiting message is taken into a turn, by message id: an
+   * offer, such as a Needs attention stop, the router may withdraw meanwhile. In memory only:
+   * after a restart the router offers it again.
+   */
+  private readonly rechecks = new Map<string, () => boolean>();
 
   constructor(private readonly deps: CoordinationDeps) {
     this.stalls = new WorkerStallWatch(deps.timerClock ?? systemTimerClock, (stall) =>
@@ -850,7 +805,7 @@ export class ConversationCoordinator {
       !!this.unposted.get(session)?.length ||
       this.schedulesDue(session) ||
       session.deliveryPending ||
-      session.updatesDelivering ||
+      session.mailDelivering ||
       session.queueDraining ||
       !!this.deps.hasPendingFeedback?.(session)
     );
@@ -1042,8 +997,8 @@ export class ConversationCoordinator {
 
   /**
    * Hands due schedule runs to the chat's mailbox, then, only between the chat's turns and never
-   * overlapping a prompt: a Work Owner's build decisions first, then the chat's mail (worker
-   * results, schedule runs, workflow questions), then its other Work Owner items.
+   * overlapping a prompt, has the mailbox send what waits for the chat: worker results, schedule
+   * runs, workflow questions and a Work Owner's items, in the order the mailbox accepted them.
    */
   private async deliverUpdates(session: ChatSession): Promise<void> {
     this.repostWorkers(session);
@@ -1055,17 +1010,40 @@ export class ConversationCoordinator {
       this.deps.closing() ||
       (session.queue.length > 0 && !session.queueHeld) ||
       session.deliveryPending ||
-      session.updatesDelivering ||
+      session.mailDelivering ||
       session.updatesPaused ||
-      (session.specInbox.length === 0 && !this.deps.mail?.()?.due(session))
+      !this.deps.mail?.()?.due(session)
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    if (session.specInbox[0]?.kind === "decision") return this.deliverSpecItem(session, run.turns);
-    if (this.askMail(session, run.turns)) return;
-    if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
+    this.askMail(session, run.turns);
+  }
+
+  /** The mailboxes of the project's chats, or throws when the project has none. */
+  chatMail(): ChatMail {
+    const mail = this.deps.mail?.();
+    if (!mail) throw new Error("This project's chats cannot take mail");
+    return mail;
+  }
+
+  /**
+   * Whether a Factory line gate's request is still wanted, from the data saved with its mail. A
+   * check that throws counts as no longer wanted; without a check every request stays.
+   */
+  gateCurrent(check: SpecGateCheck): boolean {
+    if (!this.deps.gateCurrent) return true;
+    try {
+      return this.deps.gateCurrent(check) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Has a waiting message ask `current` again just before its turn; false withdraws it. */
+  recheck(id: string, current: () => boolean): void {
+    this.rechecks.set(id, current);
   }
 
   /** The project's Work Owners, for the code that reaches a chat through its project. */
@@ -1090,17 +1068,49 @@ export class ConversationCoordinator {
   }
 
   /**
-   * Whether the chat's mail may take the turn now: nothing is being sent, no human message waits
-   * and no build decision waits, and the chat is idle. A saved chat with no live session is free,
-   * since it is taken up again for its mail. A running turn is never cancelled or steered.
+   * Whether the chat's mail may take the turn now: nothing is being sent, no human message waits,
+   * and the chat is idle. A saved chat with no live session is free, since it is taken up again
+   * for its mail. A running turn is never cancelled or steered. When it is free, the gate requests
+   * waiting for a Work Owner that are no longer wanted are withdrawn first, so they take no turn.
    */
   mailFree(session: ChatSession): boolean {
+    if (!this.chatFree(session)) return false;
+    this.dropStaleMail(session);
+    return true;
+  }
+
+  /**
+   * Withdraws each message waiting for the chat that is no longer wanted: a gate request whose
+   * saved re-check says its step was written or its gate is no longer the system's, or an offer
+   * whose check says so. An offer's check is forgotten once its message is withdrawn or taken.
+   */
+  private dropStaleMail(session: ChatSession): void {
+    const mail = this.deps.mail?.();
+    if (!mail) return;
+    try {
+      for (const row of mail.open(session)) {
+        const offer = this.rechecks.get(row.id);
+        if (row.state !== "waiting") {
+          this.rechecks.delete(row.id);
+          continue;
+        }
+        const check = specGateCheck(row);
+        if ((check && !this.gateCurrent(check)) || (offer && !wanted(offer))) {
+          mail.settle(row.id);
+          this.rechecks.delete(row.id);
+        }
+      }
+    } catch {
+      // A mailbox that cannot be read sends nothing either; it reports its own failure.
+    }
+  }
+
+  private chatFree(session: ChatSession): boolean {
     if (this.deps.closing() || session.revoked || session.rewinding) return false;
     if (!this.sessions.includes(session)) return false;
-    if (session.deliveryPending || session.updatesDelivering) return false;
+    if (session.deliveryPending || session.mailDelivering) return false;
     if (session.queueDraining || session.interrupting) return false;
     if (session.queue.length > 0 && !session.queueHeld) return false;
-    if (session.specInbox.some((item) => item.kind === "decision")) return false;
     if (!session.chat || session.restored) return true;
     if (session.updatesPaused || this.deps.hasPendingFeedback?.(session)) return false;
     const run = session.chat.runs()[0];
@@ -1120,7 +1130,7 @@ export class ConversationCoordinator {
       ended: Promise.resolve({ failed }),
     });
     if (!this.mailFree(session)) return refused(MAIL_NOT_FREE);
-    session.updatesDelivering = true;
+    session.mailDelivering = true;
     session.mailTask = this.mailTask(session);
     // A live session is watched from before the send, so a turn that ends at once is not missed.
     let watch = session.chat && !session.restored ? watchTurn(session.chat) : undefined;
@@ -1144,7 +1154,7 @@ export class ConversationCoordinator {
       watch?.dispose();
       throw cause;
     } finally {
-      session.updatesDelivering = false;
+      session.mailDelivering = false;
       session.mailTask = undefined;
       this.deps.changed();
     }
@@ -1161,52 +1171,12 @@ export class ConversationCoordinator {
     }
     return undefined;
   }
-
-  /**
-   * Sends a Work Owner's next item as one automatic message, in a turn of its own. A decision
-   * remembers the turn it starts, so a turn that ends without answering it lets its default apply
-   * at once. A gate request no longer current is dropped without a turn.
-   */
-  private async deliverSpecItem(session: ChatSession, turns: number): Promise<void> {
-    const item = session.specInbox[0];
-    if (!item || !this.deps.sendAutomatic) return;
-    if (!stillCurrent(item)) {
-      session.specInbox = session.specInbox.filter((entry) => entry !== item);
-      item.sent?.(false);
-      this.deps.changed();
-      return this.deliverUpdates(session);
-    }
-    session.updatesDelivering = true;
-    try {
-      const { dispatched } = await this.deps.sendAutomatic(
-        session,
-        item.text,
-        undefined,
-        item.kind,
-      );
-      if (!(await dispatched)) {
-        this.pause(session);
-        throw new Error("the conversation did not accept the message; it was kept");
-      }
-      session.activity.received();
-      session.specInbox = session.specInbox.filter((entry) => entry !== item);
-      item.sent?.(true);
-      const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
-      if (decision) decision.turn = turns + 1;
-    } catch (error) {
-      session.chatError = `Could not send the spec's update: ${message(error)}`;
-    } finally {
-      session.updatesDelivering = false;
-    }
-    this.deps.changed();
-  }
 }
 
-/** Whether a Work Owner item is still wanted; only a gate request can stop being so. */
-export function stillCurrent(item: SpecChatItem): boolean {
-  if (!item.current) return true;
+/** Whether an offer is still wanted; a check that throws says no. */
+function wanted(current: () => boolean): boolean {
   try {
-    return item.current() === true;
+    return current() === true;
   } catch {
     return false;
   }

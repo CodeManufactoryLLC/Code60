@@ -139,7 +139,7 @@ function todaysRoutes(): Golden[] {
       text: renderPrompt("worker.updates.project", projectUpdates, {
         updates: [update, ended].map(formatWorkerUpdate).join("\n"),
       }),
-      sender: automaticSender("updates", projectUpdates, TASK),
+      sender: automaticSender("worker.updates", projectUpdates, TASK),
     },
     {
       // RelayService.scheduleDelivery, worker results lane.
@@ -158,7 +158,7 @@ function todaysRoutes(): Golden[] {
       text: renderPrompt("worker.updates.project", projectUpdates, {
         updates: formatWorkerUpdate(stalled),
       }),
-      sender: automaticSender("updates", projectUpdates, TASK),
+      sender: automaticSender("worker.updates", projectUpdates, TASK),
     },
     {
       // RelayService.workerStalled: a stall pushed to the worker results lane.
@@ -174,19 +174,19 @@ function todaysRoutes(): Golden[] {
       route: "spec.decision",
       to: `spec:${SPEC}`,
       text: renderSpecChatDecision("question", "decision-1", '{"plan":"..."}'),
-      sender: automaticSender("decision", projectUpdates, undefined),
+      sender: automaticSender("spec.decision", projectUpdates, undefined),
     },
     {
       route: "spec.build-question",
       to: `spec:${SPEC}`,
       text: renderSpecChatBuildQuestion("spec", question),
-      sender: automaticSender("build-question", projectUpdates, undefined),
+      sender: automaticSender("spec.build-question", projectUpdates, undefined),
     },
     {
       route: "spec.build-question",
       to: "chat:run-1",
       text: renderSpecChatBuildQuestion("chat", question),
-      sender: automaticSender("build-question", projectUpdates, undefined),
+      sender: automaticSender("spec.build-question", projectUpdates, undefined),
     },
     {
       // RelayService.workflowQuestion, through the system lane.
@@ -204,26 +204,26 @@ function todaysRoutes(): Golden[] {
         specId: SPEC,
         request: renderSpecWriteStep({ specId: SPEC, title: "Mail routes", step: "design" }),
       }),
-      sender: automaticSender("gate-request", projectUpdates, undefined),
+      sender: automaticSender("spec.gate-request", projectUpdates, undefined),
     },
     {
       route: "spec.factory-note",
       to: `spec:${SPEC}`,
       text: renderSpecChatFactoryNote("Building", "Two tasks merged."),
-      sender: automaticSender("factory-note", projectUpdates, undefined),
+      sender: automaticSender("spec.factory-note", projectUpdates, undefined),
     },
     {
       route: "spec.relay-message",
       to: `spec:${SPEC}`,
       text: renderSpecChatRelayMessage("Please rebase onto main."),
-      sender: automaticSender("relay-message", projectUpdates, undefined),
+      sender: automaticSender("spec.relay-message", projectUpdates, undefined),
     },
     {
       // ConversationSchedules.take (no notices) -> ConversationCoordinator.deliverSchedules.
       route: "schedule.run",
       to: "chat:run-1",
       text: renderScheduleRun([run]),
-      sender: automaticSender("schedules", projectUpdates, undefined),
+      sender: automaticSender("schedule.run", projectUpdates, undefined),
     },
     {
       route: "schedule.run",

@@ -13,6 +13,7 @@ code_refs:
   - src/application/host-mailbox.ts
   - src/application/mailbox-questions.ts
   - src/application/mailbox-chat-receiver.ts
+  - src/application/spec-chats.ts
   - src/application/mailbox-relay-receiver.ts
   - src/application/mailbox-worker-receiver.ts
   - src/application/escalation-router.ts
@@ -87,12 +88,17 @@ The person's step is one Inbox alert per first message ("Message not delivered")
 
 After a restart the router resumes from the holder saved on the workflow record; the sender key keeps a second post to one row. A repeat is harmless: `code60_answer_workflow` refuses an answer to a question that no longer waits.
 
-## 6. In the interface
+## 6. A Work Owner's own items
+
+`SpecChats` opens the spec's Work Owner, then posts its build decisions (`spec.decision`), Factory notes, Relay's messages and a line gate's step requests (`spec.gate-request`) to `spec:<specId>` from `code60` with `postAutomatic`. A decision's key `decision:<id>` withdraws it once it is answered, timed out or stopped. A gate request's key `gate:<specId>:<stage>:<revision>` is its saved re-check: just before a batch is taken, `ConversationCoordinator.mailFree` asks `FactoryLineGates.current` and settles a request whose gate is no longer the system's or whose spec changed. The mailbox sends what waits in acceptance order, so an item that waits behind a running turn shares the next turn with the mail waiting with it.
+
+## 7. In the interface
 
 A chat, Relay, a Custom Assistant or a worker with waiting mail shows **N waiting** above its message field. Selecting it lists each message: sender, kind, accepted time, tries, next try and the first 200 characters. The list is read-only.
 
-## 7. Tests
+## 8. Tests
 
 - `src/application/mailbox-store.test.ts` and `src/application/mailbox.test.ts`: order, limits, batches, turn-end delivery, retries, the chain and restart.
 - `src/application/mailbox-questions.test.ts` and `src/application/workflows.test.ts`: the question route and its settling.
+- `src/application/spec-chats.test.ts` and `test/factory-gate-work-owner.test.ts`: a Work Owner's items through its mailbox.
 - `test/mailbox-workflow-question.test.ts`: the route end to end on a real store file: delivered, delivered again after a restart mid-turn, then passed from a Work Owner to Relay and to the Inbox.
