@@ -72,6 +72,13 @@ export interface SpecChatItem {
   text: string;
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
+  /**
+   * For a workflow's question: asked just before delivery; false drops it as no longer needed,
+   * answered or moved to the next step of its escalation (REQ-4.5).
+   */
+  current?: () => boolean;
+  /** Told once whether the item was sent (true) or dropped as no longer current (false). */
+  sent?: (dispatched: boolean) => void;
 }
 
 /** A decision of a spec's build that waits for its chat's answer. */
@@ -801,6 +808,12 @@ export class ConversationCoordinator {
   private async deliverSpecItem(session: ChatSession, turns: number): Promise<void> {
     const item = session.specInbox[0];
     if (!item || !this.deps.sendAutomatic) return;
+    if (item.current && !stillCurrent(item.current)) {
+      session.specInbox = session.specInbox.filter((entry) => entry !== item);
+      item.sent?.(false);
+      this.deps.changed();
+      return;
+    }
     session.updatesDelivering = true;
     try {
       const { dispatched } = await this.deps.sendAutomatic(
@@ -815,6 +828,7 @@ export class ConversationCoordinator {
       }
       session.activity.received();
       session.specInbox = session.specInbox.filter((entry) => entry !== item);
+      item.sent?.(true);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = turns + 1;
     } catch (error) {
@@ -846,5 +860,14 @@ export class ConversationCoordinator {
       session.updatesDelivering = false;
     }
     this.deps.changed();
+  }
+}
+
+/** A queued item's `current`, where a failing check counts as no longer needed. */
+function stillCurrent(current: () => boolean): boolean {
+  try {
+    return current();
+  } catch {
+    return false;
   }
 }

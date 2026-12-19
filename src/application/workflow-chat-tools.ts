@@ -276,9 +276,9 @@ export class WorkflowChatTools {
       const input = parseWorkflowToolArgs(name, args);
       const record = await this.service.projectWorkflow(identity, input.workflowId);
       // A workflow with a recorded owner is answered by that owner or by the step its open
-      // question has passed to (REQ-6.1, REQ-6.2); a permission request by neither. The saved
-      // holder comes with escalation; until then only the owner may. Older records, and a
-      // question no longer open (the service reports it), keep the Factory build rule.
+      // question has passed to (REQ-6.1, REQ-6.2), as the escalation saved on the record says;
+      // a permission request by neither. Older records, and a question no longer open (the
+      // service reports it), keep the Factory build rule.
       const decision =
         name === "code60_answer_workflow" && record.owner !== undefined && "questionId" in input
           ? record.snapshot?.decisions?.find((item) => item.id === input.questionId)
@@ -287,7 +287,9 @@ export class WorkflowChatTools {
         const authority = mayAnswerWorkflow({
           caller: scope.owner,
           recordedOwner: record.owner,
-          holder: undefined,
+          holder: record.escalations?.find(
+            (entry) => entry.itemId === `${record.id}:${decision.id}`,
+          )?.holder,
           kind: decision.kind,
         });
         if (!authority.allowed) throw new Error(authority.reason);

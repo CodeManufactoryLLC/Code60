@@ -956,6 +956,53 @@ describe("Factory tick", () => {
     expect(plugins.factoryAttention().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
   });
 
+  it("lists a Needs attention stop for the escalation router and saves its escalation on the task", async () => {
+    const { builds, queue, tick, statusOf, item, plugins, wait } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    Object.assign(builds, {
+      health: vi.fn(async () => ({ quietSince: "2026-12-09T00:00:00.000Z", outOfSync: true })),
+    });
+    wait(6);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const [stop] = plugins.factoryEscalations();
+    expect(stop).toMatchObject({
+      taskId: task.id,
+      specId: task.specId,
+      attention: { stage: "Needs attention", note: expect.stringContaining("lost track") },
+    });
+    expect(stop?.escalation).toBeUndefined();
+    const at = "2026-12-09T00:00:00.000Z";
+    const escalation = {
+      itemId: `spec:${task.specId}:attention`,
+      holder: `spec:${task.specId}` as const,
+      since: at,
+      movesAt: "2026-12-09T00:10:00.000Z",
+      delivered: true,
+      history: [{ holder: `spec:${task.specId}` as const, at, why: "start" as const }],
+    };
+    await plugins.saveFactoryEscalation(stop?.project ?? "", task.id, escalation);
+    // Saved with the task, so a restart reads it back; the task keeps its column and note.
+    expect((await item(task.id))?.escalation).toEqual(escalation);
+    expect(plugins.factoryEscalations()[0]?.escalation).toEqual(escalation);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await plugins.saveFactoryEscalation(stop?.project ?? "", task.id, undefined);
+    expect((await item(task.id))?.escalation).toBeUndefined();
+  });
+
+  it("leaves a running build's task as it is when an escalation is saved or removed on it", async () => {
+    const { queue, tick, item, statusOf, plugins } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await item(task.id)).toMatchObject({ building: true });
+    const before = await item(task.id);
+    await plugins.saveFactoryEscalation("/repo", task.id, undefined);
+    // The build is still followed: only the escalation field could change.
+    expect(await item(task.id)).toEqual(before);
+    expect(await statusOf(task.id)).toBe("factory-building");
+  });
+
   it("stops a build that is silent for longer than its time limit, and no sooner", async () => {
     const { builds, queue, tick, statusOf, item, wait } = await building({ maxMinutes: 45 });
     const task = await queue("Inbox alerts");

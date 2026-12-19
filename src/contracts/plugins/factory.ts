@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { escalationSchema } from "../escalation.js";
 import { FACTORY_HELD_STAGES } from "./factory-line.js";
 import type { PluginManifest } from "./plugin.js";
 import {
@@ -462,6 +463,11 @@ export const factoryItemSchema = z.strictObject({
    * coordinator, or a log. Cleared whenever the note changes.
    */
   detail: z.string().max(FACTORY_LIMITS.detail).optional(),
+  /**
+   * Who holds this task's Needs attention stop now, on the chain from its spec's Work Owner to the
+   * person (REQ-4.1). Saved so a restart resumes from the saved holder; absent otherwise.
+   */
+  escalation: escalationSchema.optional(),
   /** The task's name when the Factory was read; not saved with the item. */
   taskName: z.string().max(500).optional(),
   /**

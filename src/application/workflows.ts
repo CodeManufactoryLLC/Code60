@@ -11,7 +11,6 @@ import {
   ownerAddressSchema,
   parseWorkflowRequest,
   planExtension,
-  type SpecChatBuildQuestion,
   type WorkflowActor,
   type WorkflowDraft,
   type WorkflowDraftDefinition,
@@ -36,6 +35,8 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
+  type Escalation,
+  escalationSchema,
   type OwnFile,
   type SessionResourceFactory,
   traced,
@@ -53,26 +54,20 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
+import type { EscalationRecord } from "./escalation-router.js";
 import { deriveOwner, needsDirectory, type OwnerDirectory } from "./owner-migration.js";
 import { workflowDirectoryIdentity } from "./workflow-context.js";
 import { WorkflowDraftRevisionError, WorkflowDraftStore } from "./workflow-drafts.js";
 
 const maximum = 16 * 1024 * 1024;
 const WORKFLOW_HISTORY_LIMIT = 1000;
+/** Questions of one workflow routed at once: as many as a snapshot's open decisions. */
+const WORKFLOW_ESCALATION_LIMIT = 100;
 /** Hands one decision of a Factory build to the Work Owner of the spec it builds. */
 export type SpecCoordinator = (
   target: { repository: string; specId: string; workflowId: string },
   decision: WorkflowChatDecision,
 ) => Promise<unknown>;
-
-/**
- * Hands a question a workflow waits on to the chat that owns the workflow: a Factory build's
- * Work Owner, or the project chat that started it (SEC-2.3.3).
- */
-export type WorkflowQuestionOwner = (
-  target: { repository: string; owner: { specId: string } | { chatId: string } },
-  question: SpecChatBuildQuestion,
-) => Promise<boolean>;
 
 const recordSchema = z.strictObject({
   stopPending: z.boolean().optional(),
@@ -90,6 +85,7 @@ const recordSchema = z.strictObject({
   definition: workflowDraftSchema,
   origin: workflowOriginSchema.optional(),
   owner: ownerAddressSchema.optional(),
+  escalations: z.array(escalationSchema).max(WORKFLOW_ESCALATION_LIMIT).optional(),
   key: z.uuid(),
   createdAt: z.string().max(100),
   snapshot: workflowSnapshotSchema.optional(),
@@ -301,11 +297,8 @@ export class DesktopWorkflows {
   private readonly draftStore: WorkflowDraftStore;
   /** Hands a Factory build's decision to its Work Owner; absent until the host attaches it. */
   private specCoordinator: SpecCoordinator | undefined;
-  private questionOwner: WorkflowQuestionOwner | undefined;
   /** Who Code60's conversations are, for older records' owners; absent until the host attaches it. */
   private ownerDirectory: (() => OwnerDirectory | undefined) | undefined;
-  /** The questions of each live workflow already handed to its owner chat in this process. */
-  private readonly handedOver = new Map<string, Set<string>>();
   /** Older records with no owner to derive: they go to the person (REQ-2.2). */
   private readonly underived = new Set<string>();
 
@@ -447,76 +440,59 @@ export class DesktopWorkflows {
       if (needsDirectory(source) && !directory) continue;
       const owner = deriveOwner(source, directory ?? NO_DIRECTORY);
       if (owner) record.owner = owner;
-      else if (!needsDirectory(source)) this.underived.add(record.id);
+      // A record its saved fields, or the known conversations, cannot name goes to the person
+      // (REQ-2.2), so a question of a chat that is gone still reaches someone.
+      else this.underived.add(record.id);
     }
   }
 
   /**
-   * The host's chats, which get the questions of the workflows they own instead of a person
-   * (SEC-2.3.3).
+   * The questions every loaded workflow waits on, for the escalation router (REQ-3.1): each goes
+   * to the record's saved owner first, never to whoever its origin names (REQ-1.6), and to the
+   * person when the record has none. A permission request is not routed: only the person answers
+   * it. A record whose owner is still to be derived waits until it has one, so it is never sent
+   * to the person by mistake.
    */
-  attachQuestionOwner(owner: WorkflowQuestionOwner): void {
-    this.questionOwner = owner;
-    this.handOverWaitingQuestions();
+  escalationRecords(): EscalationRecord[] {
+    return this.entries.flatMap((record): EscalationRecord[] => {
+      const saved = record.escalations ?? [];
+      const snapshot = record.snapshot;
+      if (!snapshot && saved.length === 0) return [];
+      if (record.owner === undefined && !this.underived.has(record.id)) return [];
+      const live = snapshot && !["completed", "failed", "cancelled"].includes(snapshot.status);
+      const items = live
+        ? (snapshot.decisions ?? []).flatMap((decision) =>
+            // An older record does not say which kind a decision is; treat it as a permission.
+            decision.kind === "question"
+              ? [
+                  {
+                    kind: "question" as const,
+                    itemId: `${record.id}:${decision.id}`,
+                    owner: record.owner ?? null,
+                    repository: record.repository,
+                    question: {
+                      workflowId: record.id,
+                      workflow: record.name,
+                      questionId: decision.id,
+                      task: snapshot.tasks[decision.taskIndex]?.name ?? "",
+                      question: decision.text,
+                    },
+                  },
+                ]
+              : [],
+          )
+        : [];
+      return [{ recordId: record.id, items, saved }];
+    });
   }
 
-  /**
-   * Hands over every question a loaded workflow waits on that its chat has not received yet:
-   * after a restart, and for a chat whose project was not open when the question was asked.
-   */
-  handOverWaitingQuestions(): void {
-    for (const record of this.entries) {
-      if (!record.snapshot) continue;
-      try {
-        this.handOverQuestions(record, record.snapshot);
-      } catch {
-        /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
-      }
-    }
-  }
-
-  /**
-   * Hands each question a workflow newly waits on to the chat that owns it, once per question in
-   * this process (a question its chat could not take yet, such as one in a project that is not
-   * open, is tried again at the next sweep): a Factory build's go to its Work Owner, and a workflow
-   * a project chat started sends its own to that chat. A permission request is never handed over,
-   * and a workflow that no chat owns (a scheduled one) keeps its questions where they are.
-   */
-  private handOverQuestions(record: WorkflowRecord, snapshot: WorkflowSnapshot): void {
-    const owner = this.questionOwner;
-    const origin = record.origin;
-    if (!owner || (origin?.kind !== "factory" && origin?.kind !== "chat")) return;
-    if (["completed", "failed", "cancelled"].includes(snapshot.status)) {
-      this.handedOver.delete(record.id);
-      return;
-    }
-    const handed = this.handedOver.get(record.id) ?? new Set<string>();
-    this.handedOver.set(record.id, handed);
-    for (const decision of snapshot.decisions ?? []) {
-      // An older record does not say which kind a question is; treat it as a permission.
-      if (decision.kind !== "question" || handed.has(decision.id)) continue;
-      // Marked while it is being handed over, and kept only once the chat has it.
-      handed.add(decision.id);
-      const id = decision.id;
-      void owner(
-        {
-          repository: record.repository,
-          owner: origin.kind === "factory" ? { specId: origin.specId } : { chatId: origin.chatId },
-        },
-        {
-          workflowId: record.id,
-          workflow: record.name,
-          questionId: decision.id,
-          task: snapshot.tasks[decision.taskIndex]?.name ?? "",
-          question: decision.text,
-        },
-      ).then(
-        (delivered) => {
-          if (!delivered) handed.delete(id);
-        },
-        () => handed.delete(id),
-      );
-    }
+  /** Saves the router's escalations on a workflow's record, written with its next save. */
+  saveEscalations(workflowId: string, escalations: readonly Escalation[]): void {
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record) return;
+    if (escalations.length === 0) delete record.escalations;
+    else record.escalations = structuredClone([...escalations]);
+    if (!this.closed && this.release) void this.save().catch(() => {});
   }
 
   /** A Factory build's coordinator: its Work Owner, once the host has attached the Work Owners. */
@@ -540,12 +516,6 @@ export class DesktopWorkflows {
   }
 
   private notifyWorkflowObservers(recordId: string, snapshot: WorkflowSnapshot) {
-    const record = this.entries.find((entry) => entry.id === recordId);
-    try {
-      if (record) this.handOverQuestions(record, snapshot);
-    } catch {
-      /* A question that could not be handed over still waits in the workflow (SEC-2.3.9). */
-    }
     const scoped = this.workflowObservers.get(recordId);
     if (scoped) {
       for (const listener of scoped) {

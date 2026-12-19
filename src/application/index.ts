@@ -25,6 +25,11 @@ export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
 export { DebuggerService } from "./debugger.js";
 export { adoptDesktopPath } from "./environment.js";
+export {
+  EscalationRouter,
+  factoryEscalationSource,
+  ownerDelivery,
+} from "./escalation-router.js";
 export { dropRetiredGithubToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";

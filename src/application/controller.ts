@@ -260,6 +260,7 @@ export class ApplicationHost {
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
     brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
+    conversations: () => this.relay.questionPorts(),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -1216,23 +1217,22 @@ export class ApplicationHost {
   }
 
   /**
-   * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
-   * or the project chat that started it, gets the question as a turn of its own
-   * (SEC-2.3.3). A chat that no longer exists gets nothing; the workflow still waits.
+   * A spec's Work Owner or a project chat that holds a workflow's question gets it as a turn of
+   * its own (SEC-2.3.3); unreachable when the chat is gone or held, or its project is not open.
    */
   workflowQuestion(
     target: { repository: string; owner: { specId: string } | { chatId: string } },
     question: SpecChatBuildQuestion,
-  ): Promise<boolean> {
-    // Undefined when the project is not open here: the question is handed over at a later sweep.
-    return this.inSpecChats(target.repository, (chats) => chats.question(target.owner, question))
-      .then((delivered) => delivered === true)
+    current?: () => boolean,
+  ) {
+    return this.inSpecChats(target.repository, (c) => c.question(target.owner, question, current))
+      .then((reach) => reach ?? "unreachable")
       .catch((cause: unknown) => {
         process.emitWarning(
           `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
           { code: "CODE60_SPEC_CHAT" },
         );
-        return false;
+        return "unreachable" as const;
       });
   }
 
@@ -1242,12 +1242,11 @@ export class ApplicationHost {
   }
 
   /** The Factory moved a spec on its line: its chat hears of it, or closes at Done. */
-  specChatMoved(project: string, specId: string, status: string, stage: string, note: string) {
-    void this.inSpecChats(project, (chats) => chats.moved(specId, status, stage, note)).catch(
-      (cause: unknown) =>
-        process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
-          code: "CODE60_SPEC_CHAT",
-        }),
+  specChatMoved(project: string, ...move: Parameters<SpecChats["moved"]>) {
+    return this.inSpecChats(project, (chats) => chats.moved(...move)).catch((cause: unknown) =>
+      process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
+        code: "CODE60_SPEC_CHAT",
+      }),
     );
   }
 
