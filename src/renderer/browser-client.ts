@@ -307,6 +307,7 @@ export function createBrowserClient(
     missionControlSnapshot: (query) => call("mission-control-snapshot", query ?? {}),
     memorySnapshot: () => call("memory-snapshot"),
     browseMemories: (request) => call("memory-browse", request),
+    readMailbox: (request) => call("mailbox-read", request),
     memoryDetail: (request) => call("memory-detail", request),
     memoryAction: (request) => call("memory-action", request),
     onMemoryChanged: (listener) => {
