@@ -296,9 +296,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     expires: "2026-12-31",
   },
   "contract.relay-addendum": {
-    kind: "eval",
-    evals: ["relay-targeting"],
-    claim: "Relay never infers a target from selection or history and does not resume old work.",
+    kind: "waiver",
+    reason:
+      'Added a rule: Relay messages a Work Owner with code60_send to spec:<specId> and gets the reply as a turn of its own that names the message id, so the relay-targeting record no longer matches, and the Code60 provider was not signed in to re-record. Needs npm run test:relay-targeting:live -- --record (and spec-chat for the new rule), then restore kind "eval" with evals ["relay-targeting"] and the claim "Relay never infers a target from selection or history and does not resume old work."',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-19",
+    expires: "2026-12-31",
   },
   "contract.custom-assistant": {
     kind: "render",
