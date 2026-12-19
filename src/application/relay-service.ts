@@ -49,7 +49,6 @@ import {
   isScheduleTool,
   isSignInRequired,
   logErrorCodeSchema,
-  type OwnerAddress,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
@@ -517,11 +516,6 @@ export class RelayService {
     this.systemTurns = turns;
   }
 
-  /** This conversation's owner address: Relay, or this Custom Assistant. */
-  ownerAddress(): OwnerAddress {
-    return this.identity ? formatOwner({ kind: "assistant", id: this.identity.id }) : "relay";
-  }
-
   /**
    * A question a workflow this conversation owns waits on (REQ-6.1, REQ-6.2): starts one
    * automatic turn with it through the system lane Debugger briefs use, as the same catalogued
@@ -535,7 +529,7 @@ export class RelayService {
     question: SpecChatBuildQuestion,
     current?: () => boolean,
   ): Promise<Reachability> {
-    const owner = this.ownerAddress();
+    const owner = this.ownerAddress;
     const allowed = (() => {
       try {
         return this.systemTurns?.open(owner) === true;

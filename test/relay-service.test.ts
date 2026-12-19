@@ -1853,7 +1853,7 @@ it("delivers a workflow question to the Custom Assistant that owns it (REQ-6.2)"
     agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
   });
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
-  expect(assistant.ownerAddress()).toBe(`assistant:${assistantId}`);
+  expect(assistant.ownerAddress).toBe(`assistant:${assistantId}`);
   // An assistant gets no incident turn, but does get its own workflow's questions.
   expect(assistant.systemReady()).toBe(false);
   const question = workflowQuestion("Which parser should stay?");
