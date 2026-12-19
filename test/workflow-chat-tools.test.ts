@@ -319,24 +319,21 @@ describe("Factory builds through the Workflow tools", () => {
     ["code60_answer_workflow", { workflowId, questionId: randomUUID(), answer: "Go on." }],
   ] as const;
 
-  it.each(changes)(
-    "refuses a project chat's %s of a Factory build (SEC-2.3.3)",
-    async (name, args) => {
-      const factory = service({
-        kind: "factory",
-        taskId: randomUUID(),
-        specId: randomUUID(),
-        specRevision: 1,
-      });
-      await expect(factory.tools.call(name, args, scope)).rejects.toThrow(
-        "This workflow is a Factory build.",
-      );
-      await expect(
-        factory.tools.call(name, args, { ...scope, factoryBuilds: "read" }),
-      ).rejects.toThrow("This workflow is a Factory build.");
-      expect(factory.control).not.toHaveBeenCalled();
-    },
-  );
+  it.each(changes)("refuses a project chat's %s of a Factory build", async (name, args) => {
+    const factory = service({
+      kind: "factory",
+      taskId: randomUUID(),
+      specId: randomUUID(),
+      specRevision: 1,
+    });
+    await expect(factory.tools.call(name, args, scope)).rejects.toThrow(
+      "This workflow is a Factory build.",
+    );
+    await expect(
+      factory.tools.call(name, args, { ...scope, factoryBuilds: "read" }),
+    ).rejects.toThrow("This workflow is a Factory build.");
+    expect(factory.control).not.toHaveBeenCalled();
+  });
 
   it.each(changes)(
     "lets Relay take %s on a Factory build, and a chat on its own workflow",
@@ -355,7 +352,7 @@ describe("Factory builds through the Workflow tools", () => {
     },
   );
 
-  it("lets a spec's Work Owner answer only its own build's question (SEC-2.3.3)", async () => {
+  it("lets a spec's Work Owner answer only its own build's question", async () => {
     const specId = randomUUID();
     const build = () => service({ kind: "factory", taskId: randomUUID(), specId, specRevision: 1 });
     const [control, steer, answer] = changes;

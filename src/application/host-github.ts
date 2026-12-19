@@ -243,7 +243,7 @@ export class HostGithub {
     });
   }
 
-  /** The Factory's reads and its merge, for the open project at `directory` (SEC-4.5.12). */
+  /** The Factory's reads and its merge, for the open project at `directory`. */
   async factoryPull(directory: string, number: number): Promise<GithubFactoryPullState> {
     const owner = this.openProject(directory);
     return this.ports.projects.run(owner, () =>

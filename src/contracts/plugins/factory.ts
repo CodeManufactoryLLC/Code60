@@ -150,13 +150,13 @@ export const factorySettingsSchema = z.strictObject({
    * One unless a person raises it: a project's checks may not survive running side by side.
    */
   buildsAtOnce: z.number().int().min(1).max(FACTORY_LIMITS.buildsAtOnce).default(1),
-  /** Allow what agents ask for without a person; otherwise every ask is denied (SEC-2.3.3). */
+  /** Allow what agents ask for without a person; otherwise every ask is denied. */
   autoApprove: z.boolean(),
   /** How many times the reviewer reads one task's pull request before the Factory stops. */
   maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
   /** Extra rules a person gives the reviewer; empty for none. */
   reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
-  /** Merge an approved pull request without a person (SEC-4.5.12); otherwise wait for one. */
+  /** Merge an approved pull request without a person; otherwise wait for one. */
   autoMerge: z.boolean(),
   mergeMethod: z.enum(["squash", "merge", "rebase"]),
   /** Merge only when at least one check ran on the approved commit. */
@@ -373,7 +373,7 @@ export const factoryItemSchema = z.strictObject({
   asked: z.boolean().optional(),
   /**
    * The stage of the line whose gate holds the spec now that the Factory's work before it is done
-   * (SEC-2.3.10): a person's gate waits for play, a system gate for its turn or for room under its
+   *: a person's gate waits for play, a system gate for its turn or for room under its
    * backpressure limit. Absent while nothing holds it.
    */
   heldFor: z.enum(FACTORY_HELD_STAGES).optional(),
@@ -390,7 +390,7 @@ export const factoryItemSchema = z.strictObject({
   merging: z.boolean().optional(),
   /** The Factory asked GitHub to merge, or to queue, this pull request. It never asks twice. */
   mergeAsked: z.boolean().optional(),
-  /** The commit the merge made on the base branch; its checks are "the build" (SEC-4.5.14). */
+  /** The commit the merge made on the base branch; its checks are "the build". */
   mergeCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
@@ -426,7 +426,7 @@ export const factoryItemSchema = z.strictObject({
   baseAt: z.string().max(40).optional(),
   /**
    * When the spec joined its project's merge lane, once Deploying's gate let it through: the
-   * earliest in the lane merges first, one at a time (SEC-4.5.12).
+   * earliest in the lane merges first, one at a time.
    */
   laneAt: z.string().max(40).optional(),
   /** When the Factory saw its pull request merged, which moves the base of every other build. */

@@ -297,7 +297,7 @@ describe("alert producers", () => {
       }),
     ]);
     expect(collectWorkflowFailureAlert(wfId, "Release", needsInput)).toBeNull();
-    // A workflow a chat owns raises none: its owner chat has the question (SEC-2.3.3).
+    // A workflow a chat owns raises none: its owner chat has the question.
     const id = "550e8400-e29b-41d4-a716-446655440024";
     expect(
       collectWorkflowLiveAlerts(wfId, "Release", needsInput, {
