@@ -33,7 +33,6 @@ export {
 export { dropRetiredGithubToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
-export { HelperDirectory } from "./helper-directory.js";
 export {
   collectFactoryIncidents,
   collectRunIncidents,

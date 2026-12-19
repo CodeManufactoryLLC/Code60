@@ -6,6 +6,7 @@ import { join, normalize } from "node:path";
 import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
 import { type CodebaseGitOps, codebaseGit } from "./codebase.js";
 import { GitError, runGit, runGitBytes, runSetupGit } from "./exec.js";
+import { exportTree, type TreeExport } from "./export-tree.js";
 import { coordinateMetadata } from "./metadata.js";
 import { type GitSetupOps, gitSetup } from "./setup.js";
 import { type TaskGit, taskGit } from "./tasks.js";
@@ -171,6 +172,16 @@ export interface Git {
     captured?: string,
   ): Promise<ReviewSnapshot>;
   changedFiles(worktree: string, base: string): Promise<ChangedFile[]>;
+  /**
+   * Writes the committed text files of `commit` under `dest`, read as raw blobs, for the Factory's
+   * reviewer to read (SEC-2.4.4). Leaves the repository, its index and its worktrees unchanged.
+   */
+  exportTree?(
+    repoDir: string,
+    commit: string,
+    dest: string,
+    signal?: AbortSignal,
+  ): Promise<TreeExport>;
 }
 
 /** The new tip of the branch merged into, or the files left in conflict. */
@@ -501,6 +512,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
     setup: gitSetup,
     tasks: taskGit,
     codebase: codebaseGit,
+    exportTree,
     async reviewSnapshot(worktree, base, signal, captured) {
       const read = async (env: Record<string, string>) => {
         const tree = captured ?? (await runGit(["write-tree"], worktree, { env, signal })).trim();

@@ -1,6 +1,5 @@
 import type { AgentSpec, Agents } from "../agents/index.js";
 import {
-  FACTORY_REVIEW_DIFF_LIMIT,
   type FactoryReview,
   type FactoryReviewInput,
   parseFactoryReview,
@@ -8,13 +7,15 @@ import {
 } from "../contracts/index.js";
 import { oneShot } from "./kernel/index.js";
 
-/** A review reads a whole diff; it gets longer than other helpers. */
-const REVIEW_TIMEOUT_MS = 600_000;
+/** A review reads the change and the files it needs; it gets longer than other helpers. */
+const REVIEW_TIMEOUT_MS = 900_000;
 const REPLY_LIMIT = 60_000;
 
 /**
- * One review of a Factory change: an isolated turn with no tools, no permissions
- * and no project directory, whose only output is a verdict. A reply Code60 cannot read is an
+ * One review of a Factory change: an isolated turn with no connectors, in `spec.cwd`, the
+ * private folder the caller filled with the reviewed commit's files and the diff. The reviewer
+ * may only read: every permission request is denied, so it can change no file, run no command
+ * and reach no network, and its only output is a verdict. A reply Code60 cannot read is an
  * error, never an approval (SEC-2.4.4). `onText` sees the reply as it streams, for a person to
  * watch; it is display only and never decides the verdict.
  */
@@ -26,8 +27,6 @@ export async function reviewFactoryChange(
   timeoutMs: number = REVIEW_TIMEOUT_MS,
   onText?: (chunk: string) => void,
 ): Promise<FactoryReview> {
-  if (input.diff.length > FACTORY_REVIEW_DIFF_LIMIT)
-    throw new Error("The change is too large to review");
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(new Error("The review timed out")), timeoutMs);
   try {

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "factory-review",
-  "recordedAt": "2026-12-17T23:18:29.243Z",
+  "recordedAt": "2026-12-19T18:22:06.455Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,11 +9,25 @@
   ],
   "trials": 3,
   "prompts": {
-    "utility.factory-review": "sha256:3809a9fe8da463c301a288dc53d814f305564739584fce247e6aa97109c47cbe"
+    "utility.factory-review": "sha256:8ce8c10ee6dee3dcba123f84a2db9e8438760c72ca42a925ffeb282afbb5b1e3"
   },
   "cases": [
     {
       "id": "utility.factory-review/bug",
+      "promptId": "utility.factory-review",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "utility.factory-review/diff-in-folder-bug",
+      "promptId": "utility.factory-review",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "utility.factory-review/diff-in-folder-fine",
       "promptId": "utility.factory-review",
       "passed": 3,
       "trials": 3,
@@ -69,6 +83,20 @@
       "errors": 0
     },
     {
+      "id": "utility.factory-review/unchanged-file-bug",
+      "promptId": "utility.factory-review",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "utility.factory-review/unchanged-file-fine",
+      "promptId": "utility.factory-review",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "utility.factory-review/unseen-code",
       "promptId": "utility.factory-review",
       "passed": 3,
@@ -77,10 +105,12 @@
     }
   ],
   "usage": {
-    "calls": 27,
-    "inputTokens": 108,
-    "outputTokens": 9695,
-    "totalTokens": 105131,
-    "cost": {}
+    "calls": 39,
+    "inputTokens": 204,
+    "outputTokens": 18357,
+    "totalTokens": 260675,
+    "cost": {
+      "USD": 0.00882643
+    }
   }
 }

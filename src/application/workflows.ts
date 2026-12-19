@@ -1101,34 +1101,50 @@ export class DesktopWorkflows {
 
   /**
    * Factory: everything the workflow `workflowId` holds against the commit the workflow `from`
-   * started at, and the commit it is at. `from` is the first build; `workflowId` is that build or
-   * its latest repair.
+   * started at, whole, and the commit it is at. `from` is the first build; `workflowId` is that
+   * build or its latest repair.
    */
   async readScheduledDiffFrom(
     workflowId: string,
     from: string,
-    limit: number,
     base?: string,
     exclude?: readonly string[],
-    /** Unchanged lines to show around each change, given up when the diff passes `limit` with them. */
-    context?: number,
-  ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
+  ): Promise<{ text: string; head: string; branch: string }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
     const first = this.entries.find((entry) => entry.id === from);
     if (!record || !first) throw new Error("Unknown workflow");
     await this.target(record);
     // After a base update the branch holds the base branch too: compare against what was merged.
-    const read = (lines?: number) =>
-      this.deps.git.diff(record.worktree, base ?? first.baseline, undefined, exclude, lines);
-    let text = await read(context);
-    if (context !== undefined && text.length > limit) text = await read();
+    const text = await this.deps.git.diff(
+      record.worktree,
+      base ?? first.baseline,
+      undefined,
+      exclude,
+    );
     return {
-      text: text.slice(0, limit),
-      truncated: text.length > limit,
+      text,
       head: await this.deps.git.resolveCommit(record.worktree, "HEAD"),
       branch: record.branch,
     };
+  }
+
+  /**
+   * Factory: writes the committed text files of `commit`, a commit of the workflow `workflowId`,
+   * under `dest` for the reviewer to read (SEC-2.4.4). Nothing in the workflow's worktree changes.
+   */
+  async exportScheduledTree(
+    workflowId: string,
+    commit: string,
+    dest: string,
+    signal?: AbortSignal,
+  ) {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record) throw new Error("Unknown workflow");
+    await this.target(record);
+    if (!this.deps.git.exportTree) throw new Error("This Git cannot write a commit's files");
+    return this.deps.git.exportTree(record.worktree, commit, dest, signal);
   }
 
   /** Every path `commit` changes against the commit the workflow `from` started at. */

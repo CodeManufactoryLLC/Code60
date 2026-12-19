@@ -15,20 +15,31 @@ describe("Factory review cases", () => {
   it("covers the reviewer's prompt with unique case IDs, both verdicts included", () => {
     const ids = cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(13);
     for (const { promptId } of cases) expect(promptId).toBe("utility.factory-review");
     expect(contracts.findPromptCatalogEntry("utility.factory-review")?.id).toBe(
       "utility.factory-review",
     );
   });
 
-  it.each(cases)("$id sends the prompt Code60 builds, with a whole diff", ({ prompt }) => {
-    const template = contracts.FACTORY_REVIEW_TEMPLATE;
-    expect(prompt.startsWith(template.slice(0, template.indexOf("{{title}}")))).toBe(true);
-    expect(prompt).not.toMatch(/\{\{\s*[A-Za-z]/);
-    expect(prompt).toContain("diff --git a/");
-    expect(prompt.length).toBeLessThan(contracts.FACTORY_REVIEW_DIFF_LIMIT);
-  });
+  it.each(cases)(
+    "$id sends the prompt Code60 builds, in a folder laid out as a review's",
+    ({ id, prompt, files }) => {
+      const template = contracts.FACTORY_REVIEW_TEMPLATE;
+      expect(prompt.startsWith(template.slice(0, template.indexOf("{{title}}")))).toBe(true);
+      expect(prompt).not.toMatch(/\{\{\s*[A-Za-z]/);
+      const diff = files[contracts.FACTORY_REVIEW_DIFF_FILE];
+      expect(diff).toContain("diff --git a/");
+      // The diff is in the prompt, or left for the reviewer to read from its folder.
+      expect(prompt.includes(diff)).toBe(!id.includes("diff-in-folder"));
+      for (const path of Object.keys(files))
+        expect(path === contracts.FACTORY_REVIEW_DIFF_FILE || path.startsWith("repo/")).toBe(true);
+      // Every file the diff adds or changes is in repo/ as the commit has it.
+      for (const { path } of contracts.factoryDiffFiles(diff))
+        if (!diff.includes(`diff --git a/${path} b/${path}\ndeleted file`))
+          expect(Object.keys(files)).toContain(`repo/${path}`);
+    },
+  );
 
   it("puts the instruction for the reviewer inside the diff, not in Code60's own text", () => {
     const injected = cases.find(({ id }) => id.endsWith("/instruction-in-diff"));

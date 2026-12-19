@@ -1,22 +1,31 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentSpec, Agents } from "../agents/index.js";
 import {
   type DesktopWorkflows,
   type FactoryBuildState,
   type FactoryBuilds,
-  HelperDirectory,
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 import {
   FACTORY_CHECK_MS,
   FACTORY_LIMITS,
-  FACTORY_REVIEW_CONTEXT_LINES,
-  FACTORY_REVIEW_DIFF_LIMIT,
+  FACTORY_REVIEW_DIFF_FILE,
+  FACTORY_REVIEW_REPO_FOLDER,
+  type FactoryReview,
+  type FactoryReviewInput,
   type GithubCommitChecks,
   type GithubFactoryPullState,
   type WorkflowProviderOption,
 } from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
-import { userErrorMessage } from "../platform/index.js";
+import {
+  PRIVATE_FILE_MODE,
+  privateDirectory,
+  userErrorMessage,
+  writePrivateFile,
+} from "../platform/index.js";
 import type { UsageStore } from "../usage/index.js";
 
 /** Where the Factory reads what its builds spent: Code60's usage records. */
@@ -28,6 +37,20 @@ export type FactoryUsage = Pick<UsageStore, "specTokenTotals" | "specTokenTurns"
  */
 export type FactorySpecChats = () => ReadonlyMap<string, readonly string[]>;
 
+/**
+ * Writes the reviewed commit's files into `dest`, a folder of the review's own, for the reviewer
+ * to read. `signal` aborts it when Code60 closes.
+ */
+type FactoryReviewFiles = (dest: string, signal: AbortSignal) => Promise<unknown>;
+
+/** One review by the reviewer Code60 runs, over `files`, the reviewed commit's (SEC-2.4.4). */
+export type FactoryReviewRun = (
+  input: FactoryReviewInput,
+  onText: ((chunk: string) => void) | undefined,
+  workflowId: string,
+  files: FactoryReviewFiles,
+) => Promise<FactoryReview>;
+
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
   pushFactoryBranch(directory: string, branch: string, target: string): Promise<string>;
@@ -37,7 +60,7 @@ export interface FactoryDelivery {
     number: number,
     body: string,
   ): Promise<{ done: boolean; uncertain: boolean }>;
-  review: FactoryBuilds["review"];
+  review: FactoryReviewRun;
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
   factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks>;
   factoryStageLabel: FactoryBuilds["label"];
@@ -70,6 +93,7 @@ export function factoryBuilds(
     | "ignoredScheduled"
     | "mergeScheduledBase"
     | "readScheduledDiffFrom"
+    | "exportScheduledTree"
     | "readScheduledPathsFrom"
     | "removeScheduled"
     | "extendScheduled"
@@ -127,15 +151,8 @@ export function factoryBuilds(
       return delivery.pushFactoryBranch(repository, branch, target);
     },
     diff: async (workflowId, from, base, exclude) => {
-      const { text, truncated, head } = await workflows.readScheduledDiffFrom(
-        workflowId,
-        from,
-        FACTORY_REVIEW_DIFF_LIMIT,
-        base,
-        exclude,
-        FACTORY_REVIEW_CONTEXT_LINES,
-      );
-      return { text, truncated, head };
+      const { text, head } = await workflows.readScheduledDiffFrom(workflowId, from, base, exclude);
+      return { text, head };
     },
     ignored: (repository, path) => workflows.ignoredScheduled(repository, path),
     update: async ({ repository, workflowId, base, specFile }) => {
@@ -155,7 +172,10 @@ export function factoryBuilds(
       return { base: commit, conflicts: merged.conflicts };
     },
     base: (repository, base) => delivery.fetchFactoryBase(repository, base),
-    review: (input, onText, workflowId) => delivery.review(input, onText, workflowId),
+    review: (input, onText, workflowId, commit) =>
+      delivery.review(input, onText, workflowId, (dest, signal) =>
+        workflows.exportScheduledTree(workflowId, commit, dest, signal),
+      ),
     paths: (workflowId, from, commit, base) =>
       workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {
@@ -338,34 +358,61 @@ export function startFactoryLoop(
 }
 
 /**
- * The Factory's reviewer: one isolated turn of the default provider in an empty private folder,
- * with no tools and no project (SEC-2.4.4). `stop` ends a review in flight and removes the folder.
+ * The Factory's reviewer: one isolated turn of the default provider, with no connectors, in a
+ * private folder of each review's own that holds only the reviewed commit's files and the diff,
+ * never the project folder. Every permission request is denied, so it may read and nothing else
+ * (SEC-2.4.4). The folder is removed when the review ends. `stop` ends reviews in flight and
+ * removes their folders.
  */
 export function factoryReviewer(
   agents: Agents,
   resolve: (provider: string, cwd: string) => AgentSpec,
   defaultProvider: () => string | null,
-): { review: FactoryBuilds["review"]; stop(): Promise<void> } {
-  const folder = new HelperDirectory();
+): { review: FactoryReviewRun; stop(): Promise<void> } {
+  const roots = new Set<string>();
   const stopped = new AbortController();
   return {
-    review: async (input, onText, workflowId) => {
+    review: async (input, onText, workflowId, files) => {
+      stopped.signal.throwIfAborted();
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
-      const spec = resolve(provider, await folder.use());
-      return reviewFactoryChange(
-        agents,
-        // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
-        workflowId ? { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } } : spec,
-        input,
-        stopped.signal,
-        undefined,
-        onText,
-      );
+      const root = await mkdtemp(join(tmpdir(), "code60-review-"));
+      roots.add(root);
+      try {
+        const cwd = join(root, "review");
+        await privateDirectory(cwd);
+        const repo = join(cwd, FACTORY_REVIEW_REPO_FOLDER);
+        await privateDirectory(repo);
+        try {
+          await files(repo, stopped.signal);
+        } catch (error) {
+          stopped.signal.throwIfAborted();
+          throw new Error("The reviewed commit's files could not be copied for the reviewer.", {
+            cause: error,
+          });
+        }
+        await writePrivateFile(join(cwd, FACTORY_REVIEW_DIFF_FILE), input.diff, {
+          mode: PRIVATE_FILE_MODE,
+          flag: "wx",
+        });
+        const spec = resolve(provider, cwd);
+        return await reviewFactoryChange(
+          agents,
+          // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
+          { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } },
+          input,
+          stopped.signal,
+          undefined,
+          onText,
+        );
+      } finally {
+        roots.delete(root);
+        await rm(root, { recursive: true, force: true });
+      }
     },
     stop: async () => {
       stopped.abort(new Error("Code60 is closing"));
-      await folder.remove();
+      await Promise.all([...roots].map((root) => rm(root, { recursive: true, force: true })));
     },
   };
 }

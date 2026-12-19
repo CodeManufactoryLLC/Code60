@@ -459,7 +459,7 @@ describe("Factory builds as workflows", () => {
   });
 
   it("runs a build on the Factory's branch and reports how it ended", async () => {
-    const { workflows, builds, input, git } = await setup();
+    const { workflows, builds, input, git, root } = await setup();
     const build = input();
     const repo = build.repository;
     expect(await builds.state(build.workflowId)).toBe("missing");
@@ -500,32 +500,24 @@ describe("Factory builds as workflows", () => {
     expect(health).toMatchObject({ outOfSync: false });
     expect(Date.parse(health?.quietSince ?? "")).not.toBeNaN();
     expect(await workflows.readScheduledHealth(randomUUID())).toBeNull();
-    const whole = await workflows.readScheduledDiffFrom(
-      build.workflowId,
-      build.workflowId,
-      150_000,
-    );
-    expect(whole).toMatchObject({ truncated: false, head: built, branch: build.branch });
+    // The whole diff, whatever its length: the reviewer reads a long one from its folder.
+    const whole = await workflows.readScheduledDiffFrom(build.workflowId, build.workflowId);
+    expect(whole).toMatchObject({ head: built, branch: build.branch });
     expect(whole.text).toContain("+export const unread = 1;");
-    // The reviewer's wider context shows the same change, and is given up when it passes the limit.
-    const wide = await workflows.readScheduledDiffFrom(
-      build.workflowId,
-      build.workflowId,
-      150_000,
-      undefined,
-      undefined,
-      200,
+    await expect(workflows.readScheduledDiffFrom(build.workflowId, randomUUID())).rejects.toThrow(
+      "Unknown workflow",
     );
-    expect(wide).toMatchObject({ truncated: false, head: built });
-    expect(wide.text).toContain("+export const unread = 1;");
-    expect(
-      await workflows.readScheduledDiffFrom(build.workflowId, build.workflowId, 10),
-    ).toMatchObject({
-      truncated: true,
+    // The reviewer's copy of the commit: its committed files, and nothing in the worktree changes.
+    const copy = join(root, "review-copy");
+    expect(await workflows.exportScheduledTree(build.workflowId, built, copy)).toMatchObject({
+      skipped: 0,
     });
-    await expect(
-      workflows.readScheduledDiffFrom(build.workflowId, randomUUID(), 10),
-    ).rejects.toThrow("Unknown workflow");
+    expect(await fs.readFile(join(copy, "inbox.ts"), "utf8")).toBe("export const unread = 1;\n");
+    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    expect(execFileSync("git", ["-C", worktree, "status", "--porcelain"]).toString()).toBe("");
+    await expect(workflows.exportScheduledTree(randomUUID(), built, copy)).rejects.toThrow(
+      "Unknown workflow",
+    );
 
     // A repair starts from the build's branch, and its diff is read against the build's start.
     const repair = {
@@ -540,11 +532,7 @@ describe("Factory builds as workflows", () => {
     const repaired = await workflows.readScheduledState(repair.workflowId);
     await fs.writeFile(join(repaired?.worktree ?? "", "inbox.ts"), "export const unread = 2;\n");
     const fixed = await workflows.commitScheduled(repair.workflowId, "Repair after review 1");
-    const both = await workflows.readScheduledDiffFrom(
-      repair.workflowId,
-      build.workflowId,
-      150_000,
-    );
+    const both = await workflows.readScheduledDiffFrom(repair.workflowId, build.workflowId);
     expect(both.head).toBe(fixed);
     expect(both.text).toContain("+export const unread = 2;");
     expect(both.text).not.toContain("unread = 1;");
