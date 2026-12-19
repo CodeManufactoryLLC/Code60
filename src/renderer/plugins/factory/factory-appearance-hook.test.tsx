@@ -50,7 +50,7 @@ const current = () => hooks.value as FactoryAppearance;
 const storage = (key: string | null) => Object.assign(new Event("storage"), { key });
 
 it("follows changes made in this window and in others, until it lets go", () => {
-  expect(useFactoryAppearance()).toEqual({ transparency: 0, blur: 3 });
+  expect(useFactoryAppearance()).toEqual({ transparency: 0, blur: 3, opacity: 42 });
   const release = hooks.effect?.();
 
   // This window: the event carries the value, so a value storage refused still shows.
@@ -69,14 +69,14 @@ it("follows changes made in this window and in others, until it lets go", () => 
       detail: { key: "code60.somethingElse", value: 1 },
     }),
   );
-  expect(current()).toEqual({ transparency: 35, blur: 9 });
+  expect(current()).toEqual({ transparency: 35, blur: 9, opacity: 42 });
 
   // Another window: the value is read again from storage, for its own keys or a clear.
   data.set("code60.factoryGlassBlur", "14");
   window.dispatchEvent(storage("code60.theme"));
   expect(current().blur).toBe(9);
   window.dispatchEvent(storage("code60.factoryGlassBlur"));
-  expect(current()).toEqual({ transparency: 0, blur: 14 });
+  expect(current()).toEqual({ transparency: 0, blur: 14, opacity: 42 });
   data.set("code60.factoryWallpaperTransparency", "60");
   window.dispatchEvent(storage(null));
   expect(current().transparency).toBe(60);
@@ -108,11 +108,13 @@ function sliders(node: ReactNode): ReactElement<SliderProps>[] {
 
 it("keeps what each slider is moved to", () => {
   hooks.wallpaper = "blob:wallpaper";
-  const [transparency, blur] = sliders(FactoryAppearanceSetting());
+  const [transparency, blur, opacity] = sliders(FactoryAppearanceSetting());
   expect(transparency?.props.labelText).toBe("Background transparency");
   expect(transparency?.props.disabled).toBe(false);
   transparency?.props.onChange?.({ value: 45 });
   blur?.props.onChange?.({ value: 7 });
   expect(data.get("code60.factoryWallpaperTransparency")).toBe("45");
+  opacity?.props.onChange?.({ value: 80 });
   expect(data.get("code60.factoryGlassBlur")).toBe("7");
+  expect(data.get("code60.factoryGlassOpacity")).toBe("80");
 });

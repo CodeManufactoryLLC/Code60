@@ -17,6 +17,9 @@
 
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
+// The product navigation's width, docked or opened over the page.
+$product-navigation-width: 10rem;
+
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
   @include meta.load-css('@carbon/react/scss/components/overflow-menu');
@@ -1456,6 +1459,11 @@
   .carbon-app :is(.cds--modal-content, .cds--dialog-content, .cds--data-table--sticky-header, .cds--header-panel--expanded, .cds--tile-content__below-the-fold) {
     scrollbar-gutter: stable;
   }
+  // Seven short rows need less than Carbon's 16rem navigation.
+  .carbon-app .product-navigation.cds--side-nav--expanded {
+    inline-size: $product-navigation-width;
+    max-inline-size: $product-navigation-width;
+  }
   .carbon-app .product-navigation {
     background:var(--cds-layer-01);
     --nav-step: 1rem; --nav-action-width: 1.5rem; --nav-row-height: 2rem; --nav-action-height:1.5rem;
@@ -1628,7 +1636,7 @@
       display: none;
     }
     .app-workspace[data-navigation-docked] {
-      padding-inline-start: 16rem;
+      padding-inline-start: $product-navigation-width;
     }
     .product-header .cds--header__menu-trigger {
       display: flex;

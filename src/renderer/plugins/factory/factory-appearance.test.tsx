@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   glassBlurDefault,
+  glassOpacityDefault,
   parseAppearanceValue,
   readFactoryAppearance,
   saveGlassBlur,
+  saveGlassOpacity,
   saveWallpaperTransparency,
   wallpaperTransparencyDefault,
 } from "./factory-appearance.js";
@@ -53,27 +55,31 @@ it("starts with the wallpaper as it is and the glass's own blur", () => {
   expect(readFactoryAppearance()).toEqual({
     transparency: wallpaperTransparencyDefault,
     blur: glassBlurDefault,
+    opacity: glassOpacityDefault,
   });
   expect(wallpaperTransparencyDefault).toBe(0);
   expect(glassBlurDefault).toBe(3);
+  // The glass's tint before the setting existed.
+  expect(glassOpacityDefault).toBe(42);
 });
 
 it("keeps each value in range and tells this window", () => {
   const { events } = fakeBrowser();
   saveWallpaperTransparency(140);
   saveGlassBlur(9.4);
-  expect(readFactoryAppearance()).toEqual({ transparency: 100, blur: 9 });
-  expect(events.map((event) => event.value)).toEqual([100, 9]);
+  saveGlassOpacity(-5);
+  expect(readFactoryAppearance()).toEqual({ transparency: 100, blur: 9, opacity: 0 });
+  expect(events.map((event) => event.value)).toEqual([100, 9, 0]);
 });
 
 it("still tells this window when the browser will not keep the value", () => {
   const { events } = fakeBrowser(true);
-  expect(readFactoryAppearance()).toEqual({ transparency: 0, blur: 3 });
+  expect(readFactoryAppearance()).toEqual({ transparency: 0, blur: 3, opacity: 42 });
   saveGlassBlur(12);
   expect(events).toEqual([{ key: "code60.factoryGlassBlur", value: 12 }]);
 });
 
-it("offers both sliders, with transparency off until a wallpaper is chosen", () => {
+it("offers its three sliders, with transparency off until a wallpaper is chosen", () => {
   fakeBrowser();
   const html = renderToStaticMarkup(createElement(FactoryAppearanceSetting));
   expect(html).toContain("Background transparency");
@@ -85,4 +91,6 @@ it("offers both sliders, with transparency off until a wallpaper is chosen", () 
   expect(transparency).toMatch(/disabled=""/);
   expect(blur).not.toMatch(/disabled=""/);
   expect(blur).toMatch(/value="3"/);
+  const opacity = inputs.find((input) => input.includes("Glass opacity, percent"));
+  expect(opacity).toMatch(/value="42"/);
 });

@@ -1,7 +1,9 @@
 import { Slider } from "@carbon/react";
 import {
   glassBlurMax,
+  glassOpacityMax,
   saveGlassBlur,
+  saveGlassOpacity,
   saveWallpaperTransparency,
   useFactoryAppearance,
   wallpaperTransparencyMax,
@@ -9,11 +11,11 @@ import {
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
 
 /**
- * Settings → Appearance: how far the Factory wallpaper fades into the theme's background, and how
- * much the Factory's glass blurs what lies behind it.
+ * Settings → Appearance: how far the Factory wallpaper fades into the theme's background, how
+ * much the Factory's glass blurs what lies behind it, and how solid the glass is.
  */
 export function FactoryAppearanceSetting() {
-  const { transparency, blur } = useFactoryAppearance();
+  const { transparency, blur, opacity } = useFactoryAppearance();
   const wallpaper = useFactoryWallpaper();
   return (
     <>
@@ -48,6 +50,22 @@ export function FactoryAppearanceSetting() {
         />
         <p className="factory-appearance-note">
           How much the Factory's stage headers and spec cards blur what lies behind them.
+        </p>
+      </div>
+      <div className="settings-row factory-appearance-setting">
+        <Slider
+          labelText="Glass opacity"
+          min={0}
+          max={glassOpacityMax}
+          step={1}
+          value={opacity}
+          formatLabel={(value) => `${value}%`}
+          ariaLabelInput="Glass opacity, percent"
+          onChange={({ value }) => saveGlassOpacity(value)}
+        />
+        <p className="factory-appearance-note">
+          How solid the Factory's stage headers and spec cards are: 0% is clear glass, 100% hides
+          what lies behind them.
         </p>
       </div>
     </>
