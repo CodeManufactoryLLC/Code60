@@ -8,7 +8,6 @@ import {
   renderSpecGateRequest,
   renderSpecWriteStep,
   SPEC_STEP_LABELS,
-  type SpecStep,
   systemActor,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
@@ -26,19 +25,25 @@ import {
 } from "./line.js";
 
 /**
- * Has the spec's Work Owner write one step of it, as an automatic turn of its own, queued behind
- * its current turn and never shown as a person's message. `current` is asked again just before
- * the Work Owner gets the request, and the request is dropped once it says the step no longer
- * needs writing. Resolves true once the request was queued for the Work Owner, false when it was
- * not (the gate then asks again at its next period).
+ * A gate's request to write a spec's next step, as data: the spec at `revision`, asked by the
+ * gate of `stage`. It is still wanted while that gate is the system's and the spec is unchanged
+ * (`FactoryLineGates.current`), which the Work Owner's mailbox asks again before its turn.
  */
-export type SpecStepWriter = (request: {
+export interface SpecStepAsk {
   /** The spec's project folder. */
   project: string;
   specId: string;
-  text: string;
-  current: () => boolean;
-}) => Promise<boolean>;
+  stage: FactoryLineStage;
+  revision: number;
+}
+
+/**
+ * Has the spec's Work Owner write one step of it, as an automatic message, delivered after its
+ * current turn and never shown as a person's message; the request is dropped once
+ * `FactoryLineGates.current` says it is no longer wanted. Resolves true once the request was
+ * posted for the Work Owner, false when it was not (the gate then asks again at its next period).
+ */
+export type SpecStepWriter = (request: SpecStepAsk & { text: string }) => Promise<boolean>;
 
 /** The stages a system gate pulls into by writing, approving or queueing a spec. */
 const SPEC_GATES = ["requirements", "design", "plan", "ready", "factory-queued"] as const;
@@ -180,7 +185,8 @@ export class FactoryLineGates {
           contextItems: full.context.length,
         }),
       }),
-      current: () => this.stillToWrite(stage, spec.project, full.id, step),
+      stage,
+      revision: full.revision,
     });
     if (!taken) return false;
     const { ports } = this.hosts;
@@ -197,19 +203,19 @@ export class FactoryLineGates {
   }
 
   /**
-   * Whether `step` is still the spec's next step to write and the gate is still the system's, read
-   * again from the database when the Work Owner is about to get the request.
+   * Whether a gate's request to write a spec's step is still wanted, read again from the database
+   * when the Work Owner is about to get it: the stage's gate is still the system's, and the spec is
+   * at the revision it was asked at with a step left to write. Writing the step, or a person's
+   * edit, changes the revision.
    */
-  private stillToWrite(
-    stage: FactoryLineStage,
-    project: string,
-    specId: string,
-    step: SpecStep,
-  ): boolean {
+  current(ask: Omit<SpecStepAsk, "stage"> & { stage: string }): boolean {
+    const stage = ask.stage as FactoryLineStage;
+    if (!Object.hasOwn(WRITING_GATES, stage)) return false;
     try {
       const storage = this.hosts.ports.storage();
       if (factoryLineStore(storage).read().settings[stage].control !== "system") return false;
-      return lineStepToWrite(specStore(storage).get(project, specId).steps) === step;
+      const spec = specStore(storage).get(ask.project, ask.specId);
+      return spec.revision === ask.revision && lineStepToWrite(spec.steps) !== undefined;
     } catch {
       // The spec, or the database, is gone.
       return false;

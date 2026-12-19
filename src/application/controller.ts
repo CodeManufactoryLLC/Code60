@@ -85,6 +85,7 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
+import { HostMailbox } from "./host-mailbox.js";
 import { deliveredTextOf, keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
@@ -95,6 +96,8 @@ import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
+import { MailUpgrade, mailUpgradePath } from "./mail/upgrade.js";
+import { mailWorkflowQuestion, type QuestionHolder } from "./mailbox-questions.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
@@ -221,10 +224,6 @@ export class ApplicationHost {
       gitSetup: undefined,
       gitOperation: false,
       gitSetupEpoch: 0,
-      feedbackScheduled: false,
-      feedbackChanged: false,
-      planDeliveryScheduled: false,
-      planDeliveryChanged: false,
       reviewCaptures: new Map(),
       conversations: this.createConversations(),
       launchEpoch: 0,
@@ -286,6 +285,8 @@ export class ApplicationHost {
   readonly changes: HostChatChanges;
   /** Commands and prompt template edits saved in the database. */
   readonly library: HostLibrary;
+  /** Conversation mailboxes: lasting mail, delivered between turns. The gateway starts it. */
+  readonly mailbox: HostMailbox;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
   /** Provider setup, primary selection and the orchestration connection test. */
@@ -408,24 +409,13 @@ export class ApplicationHost {
   }
 
   private createConversations(): ConversationCoordinator {
-    return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId, kind) =>
-        this.exclusive(async () => {
-          if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendAutomatic(session, text, taskId, kind);
-        }),
-      hasPendingFeedback: (session) =>
-        (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
-        (this.reviews
-          ?.list()
-          .some(
-            (review) =>
-              review.chatId === session.chat?.runs()[0]?.id &&
-              review.submissions.some(
-                (batch) => batch.state === "pending" || batch.state === "delivering",
-              ),
-          ) ??
-          false),
+    const conversations: ConversationCoordinator = new ConversationCoordinator({
+      // The gate's project is the one whose chats these are, in whichever scope it is asked.
+      gateCurrent: (check) => {
+        const owner = this.projectHost.all().find((p) => p.state.conversations === conversations);
+        const project = owner?.state.workspace?.dir;
+        return !!project && this.plugins.specGateCurrent({ ...check, project });
+      },
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
@@ -436,13 +426,15 @@ export class ApplicationHost {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
-      idle: (session) => this.chats.specChats.idle(session),
+      mail: () => this.mailbox.chats,
+      specChats: () => this.chats.specChats,
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
         return session.chat.reply(run.id, text, origin, deliveredText);
       },
     });
+    return conversations;
   }
 
   private get reviews(): ReviewStore | undefined {
@@ -670,6 +662,12 @@ export class ApplicationHost {
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
     );
+    this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => {
+      // Plans and feedback follow their messages: taken into a turn, delivered or passed on.
+      this.planning.mailChanged();
+      this.reviewing.mailChanged();
+      this.changed();
+    });
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -797,6 +795,7 @@ export class ApplicationHost {
       poller: { snapshot: () => this.poller.snapshot() },
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
+      mailbox: this.mailbox,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
       providerMutation: () => this.providers.providerMutation,
@@ -857,6 +856,7 @@ export class ApplicationHost {
       exclusive: (operation) => this.exclusive(operation),
       changed: () => this.changed(),
     });
+    const upgrade = new MailUpgrade(mailUpgradePath(env));
     this.reviewing = new HostReviews({
       deps: this.deps,
       projects: this.projectHost,
@@ -869,8 +869,8 @@ export class ApplicationHost {
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
-      sendTask: (session, text, origin, taskId) =>
-        this.chats.sendTask(session, text, origin, taskId),
+      mail: () => this.mailbox.chats,
+      upgrade,
       activePrompts: () => this.activePrompts(),
       changed: () => this.changed(),
     });
@@ -881,8 +881,8 @@ export class ApplicationHost {
       chatOwner: (id) => this.snapshots.chatOwner(id),
       openPlanStore: (root, chatId) => this.chats.openPlanStore(root, chatId),
       exclusive: (operation) => this.exclusive(operation),
-      sendTask: (session, text, origin, taskId) =>
-        this.chats.sendTask(session, text, origin, taskId),
+      mail: () => this.mailbox.chats,
+      upgrade,
       activePrompts: () => this.activePrompts(),
       scheduleFeedback: () => this.reviewing.scheduleFeedback(),
       changed: () => this.changed(),
@@ -1215,28 +1215,19 @@ export class ApplicationHost {
     ).catch(() => undefined);
   }
 
-  /**
-   * The chat holding a workflow's question gets it as a turn of its own, if open and not held.
-   */
+  /** A workflow's question for the chat holding it, posted to its mailbox (KB-ARCH-009). */
   workflowQuestion(
-    target: { repository: string; owner: { specId: string } | { chatId: string } },
+    target: { repository: string; owner: QuestionHolder },
     question: SpecChatBuildQuestion,
     current?: () => boolean,
   ) {
-    return this.inSpecChats(target.repository, (c) => c.question(target.owner, question, current))
-      .then((reach) => reach ?? "unreachable")
-      .catch((cause: unknown) => {
-        process.emitWarning(
-          `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
-          { code: "CODE60_SPEC_CHAT" },
-        );
-        return "unreachable" as const;
-      });
+    const open = this.inSpecChats(target.repository, (c) => c.takesQuestion(target.owner));
+    return mailWorkflowQuestion(open, this.mailbox, target.owner, question, current);
   }
 
   /** A line gate's step request for a spec's Work Owner, never Relay; false: ask again later. */
   readonly specChatGateRequest: Parameters<HostPlugins["attachSpecWriter"]>[0] = (r) =>
-    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r.current))
+    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r))
       .then((taken) => taken === true)
       .catch(() => false);
 
@@ -1911,11 +1902,16 @@ export class ApplicationHost {
             createHash("sha256").update(database.path).digest("hex"),
           ),
           dir,
+          // Queued feedback waits in the chat's lasting mailbox, so it is kept on load.
+          { keepWaiting: true },
         );
       } catch (cause) {
         this.warnings.push(`Reviews unavailable: ${message(cause)}`);
       }
       await this.chats.syncProjectChat(false, !restoring);
+      // Accepted plans and queued feedback saved before this start go to their mailboxes.
+      this.planning.schedulePlans();
+      this.reviewing.scheduleFeedback();
     });
     return owner;
   }
@@ -2203,9 +2199,10 @@ export class ApplicationHost {
       this.codebase.close(),
       this.helpers.remove(),
       this.search.clearSearch(),
-      this.shutdownAgents(force),
+      this.shutdownOwners(force),
     ]);
     await this.runs.settleQueueWrites();
+    this.mailbox.close();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
@@ -2226,10 +2223,6 @@ export class ApplicationHost {
     ];
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
-  }
-
-  private async shutdownAgents(force: boolean): Promise<void> {
-    return this.shutdownOwners(force);
   }
 
   private requireWorkspace(): Workspace {

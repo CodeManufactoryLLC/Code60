@@ -51,8 +51,7 @@ import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
-import type { AutomaticKind } from "./host-messages.js";
-import { automaticSender, chatContextOf } from "./host-messages.js";
+import { chatContextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
@@ -301,17 +300,12 @@ export class HostChats {
     session.historyLoaded = true;
   }
 
-  /** Sends schedule runs or the workers' updates to the chat, recorded as Code60's, not typed. */
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind) {
-    const template = this.ports.activePrompts()["worker.updates.project"];
-    return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
-  }
-
   async sendTask(
     session: ChatSession,
     text: string,
     origin?: "automatic" | PromptSender,
     taskId: string | null | undefined = session.taskId,
+    deliveredText?: string,
   ): Promise<{ dispatched: Promise<boolean> }> {
     const task = session.tasks.find((task) => task.id === taskId);
     if (task && task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
@@ -328,7 +322,7 @@ export class HostChats {
           session,
           text,
           origin,
-          undefined,
+          deliveredText,
           taskId ?? null,
         ),
       };

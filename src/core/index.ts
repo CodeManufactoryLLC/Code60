@@ -112,6 +112,8 @@ export type { SessionSelection } from "./run.js";
 export * from "./schedule-watch.js";
 export {
   briefSender,
+  MAIL_SENDER_ID,
+  mailSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,

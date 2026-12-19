@@ -6483,6 +6483,9 @@ describe("orchestrated workers over ACP", {
   }
 
   async function setup(maxParallel = 4, provider = "claude") {
+    // Worker results reach the chat through its mailbox, which the gateway starts.
+    controller.mailbox.attachReceivers(controller.runs);
+    controller.mailbox.start();
     agents.script = (text, current) => {
       if (text.includes("HANG")) return "hang";
       if (!text.includes("--- ")) current.update({ type: "message", text: `done: ${text}` });

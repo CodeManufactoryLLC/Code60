@@ -46,6 +46,11 @@ export {
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
+export { workOwnerItem } from "./mail/post.js";
+export {
+  questionMailItem,
+  settleMovedQuestionMail,
+} from "./mailbox-questions.js";
 export type { OAuthCallbackPort } from "./mcp-authentication.js";
 export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-store.js";

@@ -1,20 +1,24 @@
-import { assembleOperatingContract, renderChatRules } from "../bridge/index.js";
+import {
+  assembleOperatingContract,
+  type MailRouteId,
+  mailReceiver,
+  renderChatRules,
+} from "../bridge/index.js";
 import {
   authoredPart,
   catalogPart,
   createHelperLedger,
   type DescribedText,
+  mailSender,
   measuredPart,
   type PromptSender,
   privateRecordFs,
   readDeliveredText,
   recordHelperTurns,
   SYSTEM,
-  scheduleRunSender,
-  specChatSender,
-  workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
+import { routeSender } from "./mail/senders.js";
 
 type RecordFs = Parameters<typeof readDeliveredText>[0];
 type Agents = Parameters<typeof recordHelperTurns>[0];
@@ -25,36 +29,21 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
  */
 
 /**
- * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
- * Work Owner's build decision, Factory note or message from Relay, or a question a workflow the
- * chat owns waits on.
+ * The sender of an automatic prompt to a project chat or Work Owner: the one the route table
+ * names for the route (`MAIL_ROUTES`), with `template` as the active template of the route's
+ * prompt; or, for `mailbox`, the mailbox's own sender of a batch of mail. Throws for a route
+ * sent as a person's own request, which has no automatic sender.
  */
-export type AutomaticKind =
-  | "updates"
-  | "schedules"
-  | "decision"
-  | "factory-note"
-  | "relay-message"
-  | "build-question"
-  | "gate-request";
-
-/** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
-  kind: AutomaticKind | undefined,
+  route: MailRouteId | "mailbox",
   template: string | undefined,
   taskId: string | undefined,
 ): PromptSender {
-  if (
-    kind === "decision" ||
-    kind === "factory-note" ||
-    kind === "relay-message" ||
-    kind === "build-question" ||
-    kind === "gate-request"
-  )
-    return specChatSender(kind);
-  return kind === "schedules"
-    ? scheduleRunSender()
-    : workerUpdatesSender("worker.updates.project", template, taskId);
+  if (route === "mailbox") return mailSender();
+  const kind = mailReceiver(route, "chat") ? "chat" : "spec";
+  const sender = routeSender(route, kind, { template: () => template, taskId });
+  if (!sender) throw new Error(`Route ${route} is sent as a person's own request`);
+  return sender;
 }
 
 /**

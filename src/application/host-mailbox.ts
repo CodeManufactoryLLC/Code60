@@ -1,0 +1,395 @@
+import { dirname } from "node:path";
+import {
+  type AlertTarget,
+  isMailAddress,
+  isOwnerAddress,
+  MAILBOX_PREVIEW_CHARACTERS,
+  type MailAddress,
+  type MailSender,
+  type MailState,
+  nextStep,
+  parseMailAddress,
+  type WaitingMail,
+} from "../bridge/index.js";
+import { mailSender } from "../core/index.js";
+import { code60Paths, diagnosticMessage, privateDirectorySync } from "../platform/index.js";
+import type { AlertInput } from "./alerts.js";
+import type { ApplicationAgents } from "./application-agents.js";
+import type { Projects } from "./host-project-state.js";
+import type { HostRuns } from "./host-runs.js";
+import {
+  MAILBOX_STORE_ALERT,
+  Mailbox,
+  type MailboxOptions,
+  type MailboxPorts,
+  type MailReceiverResult,
+} from "./mailbox.js";
+import { ChatMailReceivers, PROJECT_NOT_OPEN } from "./mailbox-chat-receiver.js";
+import { relayMailReceiver, type SystemTurns } from "./mailbox-relay-receiver.js";
+import {
+  type MailPost,
+  type MailRecord,
+  MailRefusedError,
+  openMailboxStore,
+} from "./mailbox-store.js";
+import { type WorkerMailDeps, workerMailReceiver } from "./mailbox-worker-receiver.js";
+
+/** The Inbox as the mailbox reaches it; the gateway attaches it before the mailbox starts. */
+export interface MailboxAlerts {
+  publish(input: AlertInput): void;
+  /** Removes the alert with this dedupe key. */
+  clear(dedupeKey: string): void;
+}
+
+type Relay = Pick<
+  ApplicationAgents,
+  "summaries" | "snapshots" | "mailTarget" | "workerMail" | "attachMail"
+>;
+
+/** The project workers as their mailboxes reach them: their reply queues and the hooks slot. */
+type ProjectWorkers = Pick<HostRuns, "workerMessages" | "workerMail">;
+
+const NOT_STARTED = "The mailbox has not started";
+
+/**
+ * The conversation mailboxes of this backend: opens the store, builds the delivery scheduler and
+ * tells it what stands behind each address. Senders post here; receiver adapters kick it at each
+ * turn end and tell it when a conversation ends for good.
+ */
+export class HostMailbox {
+  private service: Mailbox | undefined;
+  private alerts: MailboxAlerts | undefined;
+  /** Why the mailbox cannot be used, when its file could not be opened. */
+  private failure: string | undefined;
+  private workers: ProjectWorkers | undefined;
+  private systemTurns: SystemTurns | undefined;
+  private spent: MailboxPorts["spent"] = async () => "default";
+  /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
+  readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
+
+  constructor(
+    private readonly env: Readonly<Record<string, string | undefined>>,
+    private readonly projects: Pick<Projects, "all" | "run">,
+    private readonly relay: Relay,
+    private readonly options: MailboxOptions = {},
+    /** Tells the host that what waits in some mailbox changed, so the snapshot is sent again. */
+    private readonly changed: () => void = () => {},
+  ) {
+    this.chats = new ChatMailReceivers({
+      projects: () => this.projects.all(),
+      run: (project, operation) => this.projects.run(project, operation),
+      list: (address, states) => this.list(address, states),
+      post: (post) => this.post(post),
+      settle: (target) => this.settle(target),
+      kick: (address) => this.kick(address),
+      closed: (address) => this.closed(address),
+      label: (sender) => this.label(sender),
+      ...(options.now ? { now: options.now } : {}),
+    });
+  }
+
+  attachAlerts(alerts: MailboxAlerts): void {
+    this.alerts = alerts;
+  }
+
+  /**
+   * Asked first about a message whose tries are spent or whose conversation ended: `handled` when
+   * a router that owns its item (the EscalationRouter, for a workflow's question) moves it on
+   * itself, and `default` for the mailbox's own chain.
+   */
+  attachSpent(spent: MailboxPorts["spent"]): void {
+    this.spent = spent;
+  }
+
+  /**
+   * Connects Relay, the Custom Assistants and the workers to their mailboxes: each tells the
+   * mailbox when a turn of its ends, so waiting mail goes at that free turn, and when it ends for
+   * good, so its mail is passed on. `systemTurns` says when Code60 may start no turn of its own in
+   * Relay or an assistant; without it mail turns are not limited.
+   */
+  attachReceivers(workers: ProjectWorkers, systemTurns?: SystemTurns): void {
+    this.workers = workers;
+    this.systemTurns = systemTurns;
+    const worker = {
+      turnEnded: (runId: string) => this.kickText(`worker:${runId}`),
+      finished: (runId: string) => this.closedText(`worker:${runId}`),
+    };
+    workers.workerMail = worker;
+    this.relay.attachMail({
+      turnEnded: (address) => this.kick(address),
+      closed: (address) => this.closedText(address),
+      worker,
+    });
+  }
+
+  /**
+   * Opens the store and looks at every mailbox with waiting mail; mail a turn was carrying when
+   * Code60 stopped waits again as a repeat. A store that cannot be used raises one Inbox alert and
+   * every post then throws the reason.
+   */
+  start(): void {
+    if (this.service || this.failure) return;
+    const path = code60Paths(this.env).mailbox;
+    try {
+      privateDirectorySync(dirname(path));
+      const store = openMailboxStore(path, {
+        exists: (address) => this.exists(address),
+        ...(this.options.now ? { now: this.options.now } : {}),
+      });
+      this.service = new Mailbox(store, this.ports(), this.options);
+      this.service.start();
+      // Senders that waited for the mailbox look again now that it takes mail.
+      this.changed();
+    } catch (cause) {
+      this.failure = `The mailbox could not be opened: ${diagnosticMessage(cause)}`;
+      this.alerts?.publish({
+        dedupeKey: MAILBOX_STORE_ALERT,
+        source: "mailbox",
+        severity: "error",
+        title: "Messages between conversations are off",
+        detail: this.failure,
+        target: { kind: "page", id: "inbox" },
+      });
+    }
+  }
+
+  /** Accepts a message for a conversation, or throws the reason it was refused. */
+  post(post: MailPost): MailRecord {
+    return this.require().post(post);
+  }
+
+  /** The sender's matter is closed: its message is settled wherever it stands. */
+  settle(target: string | { from: string; key: string }): MailRecord[] {
+    return this.require().settle(target);
+  }
+
+  list(address: MailAddress, states?: readonly MailState[]): MailRecord[] {
+    return this.service?.list(address, states) ?? [];
+  }
+
+  /** A receiver's turn ended, or it became reachable: its waiting mail is looked at again. */
+  kick(address: MailAddress): void {
+    this.service?.kick(address);
+  }
+
+  /** Every message one sender posted that is not settled yet; throws while the mailbox is off. */
+  sent(from: MailSender): MailRecord[] {
+    return this.require().sent(from);
+  }
+
+  private kickText(address: string): void {
+    if (isMailAddress(address)) this.kick(address);
+  }
+
+  /** The mailbox records a failure to pass mail on; the rows stay waiting for the next look. */
+  private closedText(address: string): void {
+    if (isMailAddress(address)) void this.closed(address).catch(() => {});
+  }
+
+  /** A conversation was deleted or ended for good: its waiting mail is passed on at once. */
+  closed(address: MailAddress): Promise<void> {
+    return this.service?.closed(address) ?? Promise.resolve();
+  }
+
+  close(): void {
+    this.service?.close();
+    this.service = undefined;
+    this.failure ??= "The mailbox is closed";
+  }
+
+  private require(): Mailbox {
+    if (this.failure) throw new MailRefusedError("invalid", this.failure);
+    if (!this.service) throw new MailRefusedError("invalid", NOT_STARTED);
+    return this.service;
+  }
+
+  private ports(): MailboxPorts {
+    return {
+      receiver: (address) => this.receiver(address),
+      // The EscalationRouter takes a workflow's question back and posts to the next holder
+      // itself; any other mail moves along the owner chain below, one holder at a time.
+      spent: (message) => this.spent(message),
+      next: (address) => this.next(address),
+      alert: (input) => this.alerts?.publish(input),
+      clearAlert: (key) => this.alerts?.clear(key),
+      changed: () => this.changed(),
+      label: (address) => this.label(address),
+      target: (address) => this.target(address),
+    };
+  }
+
+  /**
+   * What stands behind an address: a project chat or Work Owner, Relay or a Custom Assistant, or
+   * a worker of any of them. Until `attachReceivers` ran, mail for Relay, assistants and workers
+   * is kept and held like mail for a busy receiver, with no try counted.
+   */
+  private async receiver(address: MailAddress): Promise<MailReceiverResult> {
+    const parsed = parseMailAddress(address);
+    if (parsed.kind === "chat" || parsed.kind === "spec")
+      return this.chats.receiver(address, parsed);
+    if (!this.workers) return "unwired";
+    if (parsed.kind === "worker")
+      return workerMailReceiver(
+        { worker: (runId) => this.workerTarget(runId), sender: mailSender() },
+        address,
+      );
+    return relayMailReceiver(
+      {
+        target: (to) => this.relay.mailTarget(to),
+        sender: mailSender(),
+        systemTurns: this.systemTurns,
+      },
+      address,
+    );
+  }
+
+  /**
+   * The reply queues that hold a worker: Relay's or an assistant's, or those of the open project
+   * whose chat dispatched it, used in that project's scope. A worker no open owner knows is tried
+   * again: its project may not be loaded yet, and a worker that finished closes its own mailbox.
+   */
+  private workerTarget(runId: string): ReturnType<WorkerMailDeps["worker"]> {
+    const agent = this.relay.workerMail(runId);
+    if (agent) return agent;
+    const workers = this.workers;
+    const owner = this.projects
+      .all()
+      .find((project) => !project.closed && project.state.conversations.worker(runId));
+    if (!workers || !owner) return { unreachable: PROJECT_NOT_OPEN };
+    const messages = workers.workerMessages;
+    return {
+      mailState: (id) => this.projects.run(owner, () => messages.mailState(id)),
+      deliverMail: (id, text, sender) =>
+        this.projects.run(owner, () => messages.deliverMail(id, text, sender)),
+    };
+  }
+
+  private sessions() {
+    return this.projects
+      .all()
+      .flatMap((owner) =>
+        owner.closed
+          ? []
+          : owner.state.conversations.sessions.map((session) => ({ owner, session })),
+      );
+  }
+
+  private chat(runId: string) {
+    return this.sessions().find(({ session }) => session.run?.id === runId)?.session;
+  }
+
+  private specChat(specId: string) {
+    return this.sessions().find(({ session }) => session.spec?.id === specId)?.session;
+  }
+
+  /** The conversation that dispatched a worker, when it is still open here. */
+  private dispatcher(runId: string): MailAddress | undefined {
+    for (const { owner, session } of this.sessions()) {
+      const worker = owner.state.conversations.worker(runId);
+      if (worker?.generation !== session.chatGeneration) continue;
+      if (session.spec?.id) return `spec:${session.spec.id}`;
+      if (session.run?.id) return `chat:${session.run.id}`;
+    }
+    const agent = this.relay.snapshots(true).find((chat) => chat.workers?.includes(runId));
+    if (!agent) return undefined;
+    return agent.customAgentId ? `assistant:${agent.customAgentId}` : "relay";
+  }
+
+  private assistant(id: string) {
+    return this.relay.summaries().find((agent) => agent.id === id && !agent.archived);
+  }
+
+  /** Whether a conversation stands behind an address, so it has a mailbox. */
+  private exists(address: MailAddress): boolean {
+    const parsed = parseMailAddress(address);
+    switch (parsed.kind) {
+      case "relay":
+        return true;
+      case "assistant":
+        return this.assistant(parsed.id) !== undefined;
+      case "chat":
+        return this.chat(parsed.runId) !== undefined;
+      case "spec":
+        return this.specChat(parsed.specId) !== undefined;
+      case "worker":
+        return this.dispatcher(parsed.runId) !== undefined;
+      case "workflow":
+      case "code60":
+        return false;
+    }
+  }
+
+  /**
+   * The next owner in line, null for the person: the owner chain's `nextStep`, and for a worker
+   * the conversation that dispatched it.
+   */
+  private next(address: MailAddress): MailAddress | null {
+    const parsed = parseMailAddress(address);
+    if (parsed.kind === "worker") return this.dispatcher(parsed.runId) ?? null;
+    return isOwnerAddress(address) ? nextStep(address) : null;
+  }
+
+  private label(address: MailSender): string {
+    const parsed = parseMailAddress(address);
+    switch (parsed.kind) {
+      case "relay":
+        return "Relay";
+      case "assistant":
+        return this.assistant(parsed.id)?.name ?? "Custom Assistant";
+      case "chat":
+        return this.chat(parsed.runId)?.title?.trim() || "Project chat";
+      case "spec":
+        return this.specChat(parsed.specId)?.title?.trim() || "Work Owner";
+      case "worker":
+        return "Worker";
+      case "workflow":
+        return "Workflow";
+      case "code60":
+        return "Code60";
+    }
+  }
+
+  private target(address: MailAddress): AlertTarget | undefined {
+    const parsed = parseMailAddress(address);
+    switch (parsed.kind) {
+      case "relay":
+        return { kind: "relay" };
+      case "assistant":
+        return this.assistant(parsed.id) ? { kind: "custom-agent", id: parsed.id } : undefined;
+      case "chat":
+        return this.chat(parsed.runId) ? { kind: "conversation", id: parsed.runId } : undefined;
+      case "spec": {
+        const runId = this.specChat(parsed.specId)?.run?.id;
+        return runId ? { kind: "conversation", id: runId } : undefined;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * How many messages each conversation's mailbox holds that are waiting or in a turn, for the
+   * snapshot. A mailbox that cannot be read counts as empty: the snapshot must still be built.
+   */
+  waiting(): ReadonlyMap<string, number> {
+    try {
+      return this.service?.counts() ?? new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** What waits for one conversation, oldest first, as the person is shown it. */
+  read(address: MailAddress): WaitingMail[] {
+    return this.list(address, ["waiting", "in_turn"]).map((row) => ({
+      id: row.id,
+      sender: this.label(row.from),
+      kind: row.kind,
+      acceptedAt: row.acceptedAt,
+      tries: row.tries,
+      ...(row.nextTryAt ? { nextTryAt: row.nextTryAt } : {}),
+      inTurn: row.state === "in_turn",
+      text: [...row.text].slice(0, MAILBOX_PREVIEW_CHARACTERS).join(""),
+    }));
+  }
+}

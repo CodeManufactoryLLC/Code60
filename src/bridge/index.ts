@@ -63,6 +63,7 @@ export {
   isCodebaseSearchTool,
   isKnowledgeRelativePath,
   isKnowledgeTool,
+  isOwnerAddress,
   isProjectTool,
   type KeyConflict,
   type KeyPlatform,
@@ -92,6 +93,7 @@ export {
   type MessagePart,
   mailReceiver,
   mcpToolsForRole,
+  nextStep,
   type OwnerAddress,
   ownerAddressSchema,
   type PageDefinition,
@@ -168,6 +170,7 @@ export * from "./github.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./logs.js";
+export * from "./mailbox.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
 export * from "./plans.js";
@@ -229,20 +232,32 @@ import {
 export {
   asSentence,
   CONVERSATION_KINDS,
+  isMailAddress,
   isRelaySpecChatTool,
   isSignInRequired,
   isSpecChatDecisionTool,
+  MAILBOX_LIMITS,
+  MAILBOX_STORE_FORMAT,
+  type MailAddress,
+  type MailEscalationCause,
+  type MailMessage,
+  type MailSender,
+  type MailState,
+  mailMessageSchema,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
   type ProjectSearchQuery,
   type ProjectSearchResult,
   type ProjectSearchSource,
+  parseMailAddress,
   parseProjectSearchIdentity,
   parseProjectSearchOpen,
   parseProjectSearchPage,
   parseProjectSearchQuery,
   parseSpecChatToolArgs,
+  renderMailBatch,
+  renderMailEscalation,
   renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
@@ -402,6 +417,8 @@ export interface DesktopRun extends ListedRun {
   queueHeld?: boolean;
   replies?: { count: number; lastTurn: number };
   historyIncomplete?: boolean;
+  /** Messages waiting for this worker; absent when none do. */
+  mailbox?: import("./mailbox.js").MailboxSummary;
   /** Application-owned Relay workers are never implicitly bound to the selected project. */
   relay?: {
     conversationId: string;
@@ -768,6 +785,10 @@ export interface ApplicationClient {
   browseMemories(
     request: import("../contracts/index.js").MemoryBrowse,
   ): Promise<import("../contracts/index.js").MemoryPage>;
+  /** What waits in one conversation's mailbox, oldest first. Read-only. */
+  readMailbox?(
+    request: import("./mailbox.js").MailboxReadRequest,
+  ): Promise<import("./mailbox.js").WaitingMail[]>;
   memoryDetail(request: { id: string }): Promise<import("../contracts/index.js").MemoryDetail>;
   memoryAction(request: import("../contracts/index.js").MemoryAction): Promise<boolean>;
   onMemoryChanged(listener: () => void): () => void;
@@ -1032,6 +1053,8 @@ export interface OrchestrationChat {
   events: SequencedEvent[];
   /** Worker updates waiting to be sent automatically between the chat's turns. */
   updates: { paused: boolean; pending: number };
+  /** Messages from other conversations waiting for this one; absent when none do. */
+  mailbox?: import("./mailbox.js").MailboxSummary;
   /** User messages waiting to be sent one per turn, oldest first; absent when none are queued. */
   queued?: QueuedMessage[];
   /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
