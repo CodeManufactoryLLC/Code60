@@ -3,7 +3,7 @@ import { z } from "zod";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
-export const HEARTBEAT_STATE_FORMAT = 3;
+export const HEARTBEAT_STATE_FORMAT = 4;
 export const HEARTBEAT_HISTORY_LIMIT = 50;
 export const HEARTBEAT_FINDING_LIMIT = 32;
 export const HEARTBEAT_STATE_MAX_BYTES = 512 * 1024;
@@ -308,7 +308,11 @@ export const heartbeatPolicySchema = z.strictObject({
   autoStopVerifiedOrphans: z.boolean(),
   autoClearVerifiedLeftoverBlock: z.boolean(),
   autoPruneCleanWorktrees: z.boolean(),
-  cleanWorktreeMinAgeHours: z.number().int().min(1).max(720),
+  cleanWorktreeMinAgeMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(720 * 60),
   autoHealSidecars: z.boolean(),
   lowDiskGuard: z.boolean(),
   /**
@@ -321,11 +325,11 @@ export type HeartbeatPolicy = z.infer<typeof heartbeatPolicySchema>;
 
 export const DEFAULT_HEARTBEAT_POLICY: Readonly<HeartbeatPolicy> = {
   enabled: true,
-  intervalMinutes: 15,
+  intervalMinutes: 5,
   autoStopVerifiedOrphans: true,
   autoClearVerifiedLeftoverBlock: true,
   autoPruneCleanWorktrees: true,
-  cleanWorktreeMinAgeHours: 24,
+  cleanWorktreeMinAgeMinutes: 1,
   autoHealSidecars: true,
   lowDiskGuard: true,
   autoRetryFailedWork: false,

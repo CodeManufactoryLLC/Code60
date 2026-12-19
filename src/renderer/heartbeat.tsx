@@ -118,11 +118,14 @@ const INTERVAL_DROPDOWN_ITEMS = HEARTBEAT_INTERVAL_OPTIONS.map((minutes) => ({
 }));
 
 const WORKTREE_AGE_OPTIONS = [
-  { id: 1, label: "1 hour" },
-  { id: 6, label: "6 hours" },
-  { id: 24, label: "24 hours (default)" },
-  { id: 72, label: "3 days (72 hours)" },
-  { id: 168, label: "7 days (168 hours)" },
+  { id: 1, label: "1 minute (default)" },
+  { id: 5, label: "5 minutes" },
+  { id: 15, label: "15 minutes" },
+  { id: 1 * 60, label: "1 hour" },
+  { id: 6 * 60, label: "6 hours" },
+  { id: 24 * 60, label: "24 hours" },
+  { id: 72 * 60, label: "3 days (72 hours)" },
+  { id: 168 * 60, label: "7 days (168 hours)" },
 ] as const;
 
 function formatTimestamp(iso: string | null | undefined): string {
@@ -889,7 +892,7 @@ export function HeartbeatPage({
                 itemToString={(item) => item?.label ?? ""}
                 selectedItem={
                   INTERVAL_DROPDOWN_ITEMS.find((i) => i.id === policy.intervalMinutes) ??
-                  INTERVAL_DROPDOWN_ITEMS[1]
+                  INTERVAL_DROPDOWN_ITEMS[0]
                 }
                 onChange={({ selectedItem }) => {
                   if (selectedItem) void updatePolicy({ intervalMinutes: selectedItem.id });
@@ -915,12 +918,14 @@ export function HeartbeatPage({
                 items={[...WORKTREE_AGE_OPTIONS]}
                 itemToString={(item) => item?.label ?? ""}
                 selectedItem={
-                  WORKTREE_AGE_OPTIONS.find((i) => i.id === policy.cleanWorktreeMinAgeHours) ??
-                  WORKTREE_AGE_OPTIONS[2]
+                  WORKTREE_AGE_OPTIONS.find((i) => i.id === policy.cleanWorktreeMinAgeMinutes) ?? {
+                    id: policy.cleanWorktreeMinAgeMinutes,
+                    label: `${policy.cleanWorktreeMinAgeMinutes} minutes`,
+                  }
                 }
                 onChange={({ selectedItem }) => {
                   if (selectedItem) {
-                    void updatePolicy({ cleanWorktreeMinAgeHours: selectedItem.id });
+                    void updatePolicy({ cleanWorktreeMinAgeMinutes: selectedItem.id });
                   }
                 }}
               />

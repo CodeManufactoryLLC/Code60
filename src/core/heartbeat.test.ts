@@ -535,7 +535,7 @@ describe("core heartbeat engine", () => {
     const common = join(root, ".git");
     const nowMs = Date.parse("2026-11-27T12:00:00.000Z");
     const oldEnd = "2026-11-25T10:00:00.000Z";
-    const freshEnd = "2026-11-27T11:30:00.000Z";
+    const freshEnd = "2026-11-27T11:59:00.001Z";
 
     const wtCleanOld = join(root, "wt-clean-old");
     const wtDirtyOld = join(root, "wt-dirty-old");
@@ -586,6 +586,7 @@ describe("core heartbeat engine", () => {
     await workspace.store.save({
       ...baseRecord,
       id: "run-clean-old",
+      endedAt: "2026-11-27T11:59:00.000Z",
       branch: "code60/run-clean-old",
       worktree: wtCleanOld,
     });
@@ -631,7 +632,7 @@ describe("core heartbeat engine", () => {
       {
         mode: "maintain",
         autoPruneCleanWorktrees: true,
-        minAgeHours: 24,
+        minAgeMinutes: 1,
         pinnedWorktrees: new Set([wtPinned]),
       },
     );

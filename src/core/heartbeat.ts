@@ -28,7 +28,7 @@ const OWN_BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const STALE_TEMP_AGE_MS = 60 * 60_000;
 const TEMP_INDEX_PREFIX = "code60-index-";
 const PRIVATE_TMP_SUFFIX = ".tmp";
-const HOUR_MS = 60 * 60_000;
+const MINUTE_MS = 60_000;
 
 export type HeartbeatMode = "maintain" | "inspect";
 
@@ -326,7 +326,7 @@ export async function cleanStaleTempArtifacts(
 export interface WorktreePruneOptions {
   mode: HeartbeatMode;
   autoPruneCleanWorktrees: boolean;
-  minAgeHours: number;
+  minAgeMinutes: number;
   pinnedWorktrees?: ReadonlySet<string>;
   pinnedRunIds?: ReadonlySet<string>;
   log?: LogSink;
@@ -363,7 +363,7 @@ async function isPinnedWorktree(
  * Audits `code60/*` worktrees in a repository and applies the 7-guard safety checklist
  * for clean worktree removal:
  * 1. Branch matches `^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$`.
- * 2. Matching terminal RunRecord with age >= `minAgeHours`.
+ * 2. Matching terminal RunRecord with age >= `minAgeMinutes`.
  * 3. `recordedAgentAlive()` is false: no group, or a stranger that reused the ID.
  * 4. Not pinned by any active review, checkpoint, workflow, or scheduled execution.
  * 5. `changedFiles(worktree, base)` is empty OR `record.discardedAt` is already set.
@@ -384,7 +384,7 @@ export async function auditAndPruneWorktrees(
   const label = basename(workspace.repo.topLevel) || "repository";
   const targetHash = heartbeatTargetHash(workspace.repo.topLevel);
   const nowMs = deps.clock.now().getTime();
-  const minAgeMs = Math.max(1, options.minAgeHours) * HOUR_MS;
+  const minAgeMs = Math.max(1, options.minAgeMinutes) * MINUTE_MS;
   const [worktrees, records] = await Promise.all([
     deps.git.listWorktrees(workspace.repo.topLevel, { sizes: false }),
     workspace.store.list(),

@@ -572,7 +572,7 @@ describe("MissionControlPage", () => {
         autoStopVerifiedOrphans: true,
         autoClearVerifiedLeftoverBlock: true,
         autoPruneCleanWorktrees: true,
-        cleanWorktreeMinAgeHours: 24,
+        cleanWorktreeMinAgeMinutes: 1,
         autoHealSidecars: true,
         lowDiskGuard: true,
         autoRetryFailedWork: false,
