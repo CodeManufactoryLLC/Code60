@@ -601,7 +601,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     test: "test/spec-prompts.test.ts",
     marker: "spec.gate-request",
     claim:
-      "Names the gate that sent the request and the spec's project folder around eval-covered text; no behavior of its own.",
+      "Names the gate that sent the request, addresses the spec's Work Owner and gives the spec's project folder around eval-covered text; no behavior of its own.",
   },
   "spec.write-rest": {
     kind: "eval",

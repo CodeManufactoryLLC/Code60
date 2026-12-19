@@ -89,7 +89,7 @@ describe("draftProgress", () => {
     expect(progressFull(progress)).toBe(true);
   });
 
-  it("shows the step Relay was asked to write as at work", () => {
+  it("shows the step the Work Owner was asked to write as at work", () => {
     const empty = { status: "empty" } as const;
     const progress = draftProgress(
       { intent: { status: "draft" }, requirements: empty, design: empty, plan: empty },

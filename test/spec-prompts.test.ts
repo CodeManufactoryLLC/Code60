@@ -127,7 +127,7 @@ describe("spec assistant prompts", () => {
       `${block}\n\n${request}${renderAssistantRules({ spec: { id: specId } })}`,
     );
     expect(block).toBe(
-      "--- Factory line ---\nThe Factory line's Plan gate sent this request by itself, because a person handed that gate to the system. No person sent it, and nobody is looking at the spec now. The spec is in the project at /repo/$&.",
+      "--- Factory line ---\nThe Factory line's Plan gate sent this request by itself, because a person handed that gate to the system. It comes to you as this spec's Work Owner. No person sent it, and nobody is looking at the spec now. The spec is in the project at /repo/$&.",
     );
     expect(builtIn("spec.gate-request")).toContain(SPEC_GATE_REQUEST_TEMPLATE);
     expect(PROMPT_EVAL_COVERAGE["spec.gate-request"]).toMatchObject({ kind: "render" });

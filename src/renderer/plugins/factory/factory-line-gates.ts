@@ -42,8 +42,8 @@ export function playTarget(row: Pick<LineRow, "advance"> & { stage: FactoryLineS
 }
 
 /**
- * What a card says while a system gate holds its spec: the gate had Relay write a step, and the
- * spec has not changed since. `title` is its hover text.
+ * What a card says while a system gate holds its spec: the gate asked the spec's Work Owner to
+ * write a step, and the spec has not changed since. `title` is its hover text.
  */
 export function gateAskWords(ask: Pick<FactoryGateAsk, "stage" | "step">): {
   text: string;
@@ -52,7 +52,7 @@ export function gateAskWords(ask: Pick<FactoryGateAsk, "stage" | "step">): {
   const step = SPEC_STEP_LABELS[ask.step].toLowerCase();
   return {
     text: "Waits for a change",
-    title: `The ${trajectoryName(ask.stage)} gate asked Relay to write the ${step}, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask Relay now.`,
+    title: `The ${trajectoryName(ask.stage)} gate asked the spec's Work Owner to write the ${step}, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask the Work Owner now.`,
   };
 }
 
