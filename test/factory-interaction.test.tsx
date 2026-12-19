@@ -1579,6 +1579,70 @@ describe("Actions and New spec on the line", () => {
     expect(line.specs.open).not.toHaveBeenCalled();
   });
 
+  it("wraps Tab at visible spec controls and leaves nested dialogs in charge", async () => {
+    const line = lineSetup();
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    line.render();
+    await settle();
+    line.render();
+
+    // The hook harness has no DOM. The browser journey checks native focus and inertness.
+    let focused: Control | undefined;
+    class Control {
+      tabIndex = 0;
+      visible = true;
+      disabled = false;
+      parent: object = dialog;
+      closest(selector: string) {
+        return selector === "dialog" ? this.parent : null;
+      }
+      matches(selector: string) {
+        return selector === ":disabled" && this.disabled;
+      }
+      checkVisibility() {
+        return this.visible;
+      }
+      focus() {
+        focused = this;
+      }
+    }
+    const controls: Control[] = [];
+    const dialog = { querySelectorAll: () => controls };
+    const first = new Control();
+    const last = new Control();
+    const hidden = new Control();
+    hidden.visible = false;
+    const disabled = new Control();
+    disabled.disabled = true;
+    controls.push(hidden, first, last, disabled);
+    const tab = (target: Control, shiftKey = false) => {
+      target.focus();
+      const preventDefault = vi.fn();
+      call(line.find(Modal)?.onKeyDown, {
+        key: "Tab",
+        currentTarget: { querySelector: () => dialog },
+        target,
+        shiftKey,
+        preventDefault,
+      });
+      return preventDefault;
+    };
+    vi.stubGlobal("Element", Control);
+    try {
+      expect(tab(first, true)).toHaveBeenCalledOnce();
+      expect(focused).toBe(last);
+      expect(tab(last)).toHaveBeenCalledOnce();
+      expect(focused).toBe(first);
+      expect(tab(first)).not.toHaveBeenCalled();
+      last.parent = {};
+      expect(tab(last)).not.toHaveBeenCalled();
+      expect(focused).toBe(last);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ignores a dismissed read that finishes after the next spec opens", async () => {
     const line = lineSetup();
     const finish = line.delayRead();
