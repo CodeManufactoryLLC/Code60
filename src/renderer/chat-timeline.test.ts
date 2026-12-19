@@ -255,6 +255,19 @@ describe("chat timeline order", () => {
     expect(replies.join("")).not.toContain("Budget");
   });
 
+  it("replaces an in-progress compaction with a single cancelled notice", () => {
+    const events = [
+      prompt(1, "Fill the context"),
+      event({ type: "compaction", compactionId: "c1", status: "in_progress" }),
+      event({ type: "compaction", compactionId: "c1", status: "cancelled" }),
+      end(1),
+    ];
+    const { items } = chatTimeline({ events, status: "idle" });
+    expect(items.filter((item) => item.kind === "note")).toMatchObject([
+      { block: { type: "compaction", text: "Context compaction was cancelled", tone: "warning" } },
+    ]);
+  });
+
   it("gives a reused turn number its own identity", () => {
     const events = [prompt(1, "Before handoff"), end(1), prompt(1, "After handoff")];
     expect(shape(chatTimeline({ events, status: "idle" }).items)).toEqual([
