@@ -463,7 +463,10 @@ describe("harness mode IPC", () => {
     };
     for (const parse of [parseAction, parseOrchestrationChatAction]) {
       expect(parse(value)).toEqual(value);
+      const toggle = { ...value, change: { ...value.change, kind: "boolean", value: "false" } };
+      expect(parse(toggle)).toEqual(toggle);
       for (const invalid of [
+        { ...value, change: { ...value.change, kind: "unknown" } },
         { ...value, id: "../outside" },
         { ...value, command: "shell" },
         { ...value, change: { ...value.change, source: "unknown" } },

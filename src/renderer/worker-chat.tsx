@@ -18,6 +18,7 @@ import {
   limitNoticeText,
   limitStop,
   liveStatus,
+  sessionChoice,
   sessionStatus,
 } from "./chat-presentation.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
@@ -224,10 +225,11 @@ export function WorkerChat({
       notices,
     }),
   ];
+  const sessionState = run.view?.sessionState ?? run.record.sessionState;
   const promptControls = (
     <SessionInfo
       harness={run.record.agent}
-      state={run.view?.sessionState ?? run.record.sessionState}
+      state={sessionState}
       sessionId={id}
       active={active}
       ended={ended}
@@ -241,7 +243,7 @@ export function WorkerChat({
             }
       }
       onMode={(change) => {
-        void act({ type: "set-mode", id, change });
+        void act({ type: "set-mode", id, change: sessionChoice(sessionState, change) });
       }}
     />
   );

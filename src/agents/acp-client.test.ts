@@ -83,8 +83,8 @@ function fakeAgent(
   authElicitation = false,
   protocolVersion = 1,
   authState = "unknown",
-  /** Per-method answer: never respond, or respond with this JSON-RPC error. */
-  answers: Record<string, "hang" | { code: number; message: string }> = {},
+  /** Per-method answer: hang, return a result, or return a JSON-RPC error. */
+  answers: Record<string, "hang" | { result: unknown } | { code: number; message: string }> = {},
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -137,7 +137,8 @@ function fakeAgent(
       const answer = answers[method];
       if (answer === "hang") continue;
       if (answer !== undefined) {
-        await writer.write({ jsonrpc: "2.0", id: request.id, error: answer } as Rpc);
+        const reply = "result" in answer ? answer : { error: answer };
+        await writer.write({ jsonrpc: "2.0", id: request.id, ...reply });
         continue;
       }
       if (method === "session/prompt" && promptError !== undefined) {
@@ -548,6 +549,118 @@ describe("ACP provider error text for the person (SEC-3.1.5)", () => {
   });
 });
 
+describe("ACP session settings", () => {
+  const toggle = { id: "fast", name: "Fast mode", type: "boolean", currentValue: true };
+  const change = { source: "config", configId: toggle.id, value: "false" } as const;
+  const settingAgent = (
+    option: Record<string, unknown> = toggle,
+    returned: Record<string, unknown> = { ...option, currentValue: false },
+  ) =>
+    fakeAgent({}, undefined, false, 1, "unknown", {
+      "session/new": { result: { sessionId: "new-session", configOptions: [option] } },
+      "session/set_config_option": {
+        result: { configOptions: [returned] },
+      },
+    });
+
+  it.each([false, true])("sends boolean %s and applies the returned settings", async (value) => {
+    const agent = settingAgent(
+      { ...toggle, currentValue: !value },
+      { ...toggle, currentValue: value },
+    );
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      expect(session.sessionState.settings?.controls[0]?.currentValue).toBe(String(!value));
+      await session.setMode({ ...change, kind: "boolean", value: String(value) });
+      expect(
+        agent.received
+          .filter((request) => request.method === "session/set_config_option")
+          .map((request) => request.params),
+      ).toEqual([{ sessionId: "new-session", configId: toggle.id, type: "boolean", value }]);
+      expect(session.sessionState.settings?.controls[0]?.currentValue).toBe(String(value));
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+
+  const select = {
+    ...toggle,
+    type: "select" as const,
+    currentValue: "true",
+    options: [
+      { name: "Yes", value: "true" },
+      { name: "No", value: "false" },
+    ],
+  };
+
+  it("refuses stale toggles but accepts a fresh select choice with the same id and values", async () => {
+    const agent = settingAgent(toggle, { ...select, currentValue: "false" });
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      const stale = { ...change, kind: "boolean" } as const;
+      await expect(session.setMode({ ...change, kind: "select" })).rejects.toThrow(
+        "This session option is no longer available",
+      );
+      await agent.toolUpdate({ sessionUpdate: "config_option_update", configOptions: [select] });
+      await vi.waitFor(() =>
+        expect(session.sessionState.settings?.controls[0]?.options).toEqual(select.options),
+      );
+      await expect(session.setMode(stale)).rejects.toThrow(
+        "This session option is no longer available",
+      );
+      await expect(session.setMode(change)).rejects.toThrow(
+        "This session option is no longer available",
+      );
+      expect(agent.seen).not.toContain("session/set_config_option");
+      await session.setMode({ ...change, kind: "select" });
+      expect(agent.received.at(-1)?.params).toEqual({
+        sessionId: "new-session",
+        configId: toggle.id,
+        value: "false",
+      });
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+
+  it("keeps boolean-looking select values as strings", async () => {
+    const agent = settingAgent(select, { ...select, currentValue: "false" });
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      await session.setMode(change);
+      expect(agent.received.at(-1)?.params).toEqual({
+        sessionId: "new-session",
+        configId: toggle.id,
+        value: "false",
+      });
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+
+  it("refuses busy and removed toggles without sending a config request", async () => {
+    const agent = settingAgent();
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      const turn = session.prompt("work");
+      await expect(session.setMode(change)).rejects.toThrow("the session is busy");
+      await turn;
+      await agent.toolUpdate({ sessionUpdate: "config_option_update", configOptions: [] });
+      await vi.waitFor(() => expect(session.sessionState.settings).toBeNull());
+      await expect(session.setMode(change)).rejects.toThrow(
+        "This session option is no longer available",
+      );
+      expect(agent.seen).not.toContain("session/set_config_option");
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+});
+
 describe("ACP session restoration", () => {
   it("does not echo provider errors containing private prompts into operational failures", async () => {
     const privatePrompt = "a private task with sensitive repository content";
@@ -574,7 +687,9 @@ describe("ACP session restoration", () => {
       {
         protocolVersion: ACP_PROTOCOL_VERSION,
         clientInfo: { name: "code60", version: "0.2.3-test" },
-        clientCapabilities: { session: { notices: {}, compaction: {} } },
+        clientCapabilities: {
+          session: { notices: {}, compaction: {}, configOptions: { boolean: {} } },
+        },
       },
     );
     session.close();
