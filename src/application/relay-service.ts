@@ -2352,7 +2352,7 @@ export class RelayService {
       initialSettings: current.length
         ? current
         : (this.modelDefaults?.selections(run.agent, "orchestrator") ?? []),
-      noteText: freshSessionNote(usage.used),
+      noteText: freshSessionNote(),
     });
     // Read after the switch, so the carried conversation ends with the note that explains it.
     await this.writer?.flush();
