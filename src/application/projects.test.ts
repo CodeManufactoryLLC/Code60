@@ -535,6 +535,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
         .prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%' ORDER BY key")
         .all(),
     ).toEqual([
+      { key: "plugin:agent-messages:schema", value: "1" },
       { key: "plugin:factory:schema", value: "3" },
       { key: "plugin:specs:schema", value: "1" },
       { key: "plugin:task-specs:schema", value: "1" },
