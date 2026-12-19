@@ -125,7 +125,7 @@ describe("project tools Relay calls in a project", () => {
     ).rejects.toThrow("code60_set_schedule is not a project tool");
   });
 
-  it("runs Relay's Factory tools in the project scope, and never a project chat's (SEC-2.3.9)", async () => {
+  it("runs Relay's Factory tools in the project scope, and never a project chat's (SEC-2.4.7)", async () => {
     const { tools, factoryTool, call } = harness("/repo");
     await tools.callProjectTool("code60_factory_status", {}, undefined, "relay");
     expect(factoryTool).toHaveBeenCalledWith(

@@ -47,13 +47,13 @@ export interface WorkflowToolScope {
   projectId: string;
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
-   * Relay may (SEC-2.3.9); a project chat only reads one, except that a spec's Work Owner may
-   * answer its own build's question (SEC-2.3.3).
+   * Relay may (SEC-2.4.7); a project chat only reads one, except that a spec's Work Owner may
+   * answer its own build's question.
    */
   factoryBuilds?: "control" | "read";
   /**
    * The spec of the calling chat when it is that spec's Work Owner, taken from the session
-   * Code60 keeps. It may answer a question its own build waits on (SEC-2.3.3).
+   * Code60 keeps. It may answer a question its own build waits on.
    */
   specId?: string;
   /**
@@ -114,6 +114,9 @@ function summary(record: WorkflowRecord): WorkflowSummary {
     origin: record.origin?.kind ?? "manual",
     createdAt: record.createdAt,
     ...(ended && record.updatedAt ? { endedAt: record.updatedAt } : {}),
+    ...(record.origin?.kind === "factory" && snapshot?.status === "completed" && snapshot.handedBack
+      ? { handedBack: { choice: snapshot.handedBack.choice, label: snapshot.handedBack.label } }
+      : {}),
     link: workflowLink(record),
   };
 }
@@ -171,6 +174,8 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
           id: decision.id,
           text: cut(decision.text, limit, flag),
           ...(decision.options ? { options: decision.options } : {}),
+          ...(decision.choices ? { choices: decision.choices } : {}),
+          ...(decision.findings ? { findings: cut(decision.findings, limit, flag) } : {}),
           taskIndex: decision.taskIndex,
           kind: decision.kind ?? "permission",
         })),
@@ -404,7 +409,13 @@ export class WorkflowChatTools {
           await this.service.control(
             identity,
             input.workflowId,
-            { action: "answer", questionId: input.questionId, answer: input.answer },
+            {
+              action: "answer",
+              questionId: input.questionId,
+              // A choice without a note answers with its own id, which records no note.
+              answer: input.answer ?? input.choice ?? "",
+              ...(input.choice === undefined ? {} : { choice: input.choice }),
+            },
             actor,
           ),
           "Answer passed to the task.",

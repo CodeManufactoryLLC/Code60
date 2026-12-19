@@ -84,7 +84,7 @@ export interface IncidentBrief {
   link?: string;
   question?: string;
   /**
-   * The spec a spec case is about, by stored ids (`SEC-1.3.8`, amended 2026-12-16), so Relay can
+   * The spec a spec case is about, by stored ids (`SEC-1.3.8`), so Relay can
    * find its build. Never a path or a title.
    */
   spec?: { id: string; projectId: string };

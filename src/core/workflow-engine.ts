@@ -252,6 +252,76 @@ const COORDINATOR_TURN_MINUTES = 10;
 const UNATTENDED_QUESTIONS = 3;
 /** How much of a failure reason a question to the person repeats. */
 const RETRY_REASON_LENGTH = 4_096;
+/** Characters of a stopped step's findings a stop question shows. */
+const FINDINGS_LENGTH = 16_000;
+/** Choices one stop question offers at most. */
+const STOP_CHOICES = 32;
+/** Characters a stop question's choice id or label may have; a button's label stays short. */
+const CHOICE_LENGTH = 256;
+
+/** One thing the caller can do with a stopped delivery step, as a stop question offers it. */
+interface DeliveryChoice {
+  readonly id: string;
+  /** Says what the choice does, as its button. */
+  readonly label: string;
+  /** More about the choice, shown as its hover text. */
+  readonly detail?: string | undefined;
+}
+
+/** What a stop question offers the person: choices, the step's findings and why it stopped. */
+export interface DeliveryOffer {
+  readonly choices: readonly DeliveryChoice[];
+  readonly findings?: string;
+  /** One plain sentence: what stopped and why. The stop reason when absent. */
+  readonly why?: string;
+}
+
+/** Checks an offer and trims it to what a question holds. */
+function stopOffer(offer: DeliveryOffer): {
+  choices: { id: string; label: string; detail?: string }[];
+  findings?: string;
+  why?: string;
+} {
+  const choices = offer.choices.map((choice) => {
+    const id = choice.id.trim();
+    const label = choice.label.trim();
+    const detail = choice.detail?.trim();
+    if (!id || !label) throw new Error("A stop question's choice needs an id and a label.");
+    if (id.length > CHOICE_LENGTH || label.length > CHOICE_LENGTH)
+      throw new Error(
+        `A stop question's choice id and label are ${CHOICE_LENGTH} characters at most.`,
+      );
+    return { id, label, ...(detail ? { detail: detail.slice(0, RETRY_REASON_LENGTH) } : {}) };
+  });
+  if (choices.length === 0 || choices.length > STOP_CHOICES)
+    throw new Error(`A stop question offers 1 to ${STOP_CHOICES} choices.`);
+  if (new Set(choices.map((choice) => choice.id)).size !== choices.length)
+    throw new Error("A stop question's choices need distinct ids.");
+  const findings = offer.findings?.trim().slice(0, FINDINGS_LENGTH);
+  const why = offer.why?.trim().slice(0, RETRY_REASON_LENGTH);
+  return { choices, ...(findings ? { findings } : {}), ...(why ? { why } : {}) };
+}
+
+/**
+ * The choice and note an answer to a delivery question records. A text answer with no choice
+ * takes the first choice, if the question offers any, with the text as its note (REQ-1.6). A
+ * choice sent with only its own id or label as the text has no note.
+ */
+function pickOf(
+  choices: readonly DeliveryChoice[],
+  answer: string,
+  choice: string | undefined,
+): { choice?: string; note?: string } {
+  const text = answer.trim();
+  const picked =
+    choice === undefined ? choices[0] : choices.find((offered) => offered.id === choice);
+  const bare =
+    choice !== undefined && picked !== undefined && (text === picked.id || text === picked.label);
+  return {
+    ...(picked ? { choice: picked.id } : {}),
+    ...(text && !bare ? { note: text } : {}),
+  };
+}
 /** Times in a row the record of one workflow step is written before the failure is reported. */
 const SAVE_ATTEMPTS = 3;
 /** Times the run itself may take one stopped delivery step again before the person is asked. */
@@ -1329,7 +1399,12 @@ export class WorkflowEngine {
    * The person lets a held workflow go on. At its time limit that allows as much time again as
    * the plan set; after a provider failure the task is simply tried again.
    */
-  private release(r: StoredRun, answer: string, actor?: WorkflowActor): void {
+  private release(
+    r: StoredRun,
+    answer: string,
+    actor?: WorkflowActor,
+    pick: { choice?: string; note?: string } = {},
+  ): void {
     const hold = r.hold;
     if (!hold) return;
     if (hold.kind === "time") {
@@ -1337,8 +1412,15 @@ export class WorkflowEngine {
       this.budgets.get(r.id)?.clear();
       this.budgets.delete(r.id);
     }
-    this.apply(r, { type: "released", answer });
-    this.note(r, "answered", { question: hold.question, answer, ...by(actor) });
+    this.apply(r, { type: "released", answer, ...pick });
+    const recorded = r.lastAnswer;
+    this.note(r, "answered", {
+      question: hold.question,
+      answer,
+      ...(recorded?.choice === undefined ? {} : { choice: recorded.choice }),
+      ...(recorded?.note === undefined ? {} : { note: recorded.note }),
+      ...by(actor),
+    });
   }
 
   // ----- Delivery: what is done with a completed run's work -----
@@ -1387,10 +1469,22 @@ export class WorkflowEngine {
    * taken again (`grant`), a bounded number of times; otherwise the run waits with a question
    * for the person, whose answer or resume lets the step be taken again. `continue` means: take
    * it again now; `asked` means: the run waits.
+   *
+   * With an `offer` the question is the person's decision: it begins "Your decision:" with the
+   * offer's `why`, lists the `findings` under it and offers the `choices`; the answer is read
+   * with `deliveryAnswer`. Without one, any answer or a resume takes the step again. Only an
+   * `asked` stop has an answer to read: `continue` means the run itself chose to take the step
+   * again, and `deliveryAnswer` still holds the answer to an earlier question, if any.
    */
-  async deliveryStopped(id: string, stage: string, reason: string): Promise<"continue" | "asked"> {
+  async deliveryStopped(
+    id: string,
+    stage: string,
+    reason: string,
+    offer?: DeliveryOffer,
+  ): Promise<"continue" | "asked"> {
     const r = this.getRun(id);
     if (this.closing) throw new Error("Workflow engine is stopping.");
+    const offered = offer === undefined ? undefined : stopOffer(offer);
     if (r.hold?.kind === "delivery") return "asked";
     if (r.status !== "completed") throw new Error("The workflow has not completed.");
     const tries = r.deliveryTries?.[stage] ?? 0;
@@ -1423,17 +1517,45 @@ export class WorkflowEngine {
       }
       advice = granted.text;
     }
-    const question: Question = {
-      id: randomUUID(),
-      text: [
-        `After the build, the step "${stage}" stopped: ${why}`,
-        ...(advice === undefined ? [] : [`The coordinator says: ${advice}`]),
-        "Answer or resume to take this step again, or stop the workflow.",
-      ].join(" "),
-    };
+    const suggestion = advice?.trim() ? [`Suggestion: ${advice.trim()}`] : [];
+    const question: Question = offered
+      ? {
+          id: randomUUID(),
+          text: [
+            `Your decision: ${offered.why ?? why}`,
+            ...(offered.findings === undefined ? [] : [offered.findings]),
+            ...suggestion,
+          ].join("\n\n"),
+          choices: offered.choices,
+          ...(offered.findings === undefined ? {} : { findings: offered.findings }),
+        }
+      : {
+          id: randomUUID(),
+          text: [
+            `After the build, the step "${stage}" stopped: ${why}`,
+            ...suggestion,
+            "Answer or resume to take this step again, or stop the workflow.",
+          ].join(" "),
+        };
     this.apply(r, { type: "delivery_held", question });
     await this.save(r, "needs_input", question);
     return "asked";
+  }
+
+  /**
+   * The answer to the run's last delivery question, once it was answered or resumed past: the
+   * choice taken (the first one when the person only wrote text or resumed) and the note given.
+   * A question without choices gives its text answer as the note. Undefined while the question
+   * waits, before any was asked, and for a run saved before answers were recorded.
+   */
+  deliveryAnswer(id: string): { choice?: string; note?: string } | undefined {
+    const r = this.getRun(id);
+    const answer = r.hold?.kind === "delivery" ? undefined : r.deliveryAnswer;
+    if (!answer) return undefined;
+    return {
+      ...(answer.choice === undefined ? {} : { choice: answer.choice }),
+      ...(answer.note === undefined ? {} : { note: answer.note }),
+    };
   }
 
   private getRun(id: string): StoredRun {
@@ -1627,19 +1749,20 @@ export class WorkflowEngine {
     const at = currentIndex(r);
     const current = r.slots[at];
     // A held permission ask offers options; only the person answers it (REQ-3.7).
-    const decisions = r.slots.flatMap((slot, taskIndex) =>
-      slot.question
-        ? [
-            {
-              ...slot.question,
-              taskIndex,
-              kind:
-                slot.questionKind === "permission" || slot.question.options
-                  ? ("permission" as const)
-                  : ("question" as const),
-            },
-          ]
-        : [],
+    const decisions: NonNullable<WorkflowSnapshot["decisions"]> = r.slots.flatMap(
+      (slot, taskIndex) =>
+        slot.question
+          ? [
+              {
+                ...slot.question,
+                taskIndex,
+                kind:
+                  slot.questionKind === "permission" || slot.question.options
+                    ? ("permission" as const)
+                    : ("question" as const),
+              },
+            ]
+          : [],
     );
     const barrier = over ? undefined : r.barrier?.question;
     if (barrier) {
@@ -1654,7 +1777,12 @@ export class WorkflowEngine {
     const held = over ? undefined : r.hold?.question;
     if (held) {
       // The question belongs to the workflow; it is shown with the task it stopped at.
-      decisions.push({ ...held, taskIndex: at < 0 ? r.slots.length - 1 : at, kind: "question" });
+      // A stop question offers choices; it is never a permission (REQ-1.7).
+      decisions.push({
+        ...held,
+        taskIndex: at < 0 ? r.slots.length - 1 : at,
+        kind: held.choices ? "choice" : "question",
+      });
     }
     const pause = over
       ? undefined
@@ -1695,6 +1823,16 @@ export class WorkflowEngine {
       attempts: [...r.attempts],
       ...(limits.length > 0 ? { limits } : {}),
       ...(r.delivery?.length ? { delivery: r.delivery } : {}),
+      // The step a person or assistant chose for the caller to take, while nothing else waits.
+      ...(r.status === "completed" && !r.hold && r.deliveryAnswer?.choice !== undefined
+        ? {
+            handedBack: {
+              choice: r.deliveryAnswer.choice,
+              label: r.deliveryAnswer.label ?? r.deliveryAnswer.choice,
+              ...(r.deliveryAnswer.note === undefined ? {} : { note: r.deliveryAnswer.note }),
+            },
+          }
+        : {}),
       ...(r.status === "completed" && lastAccepted
         ? { result: lastAccepted.result, verdict: lastAccepted.verdict }
         : {}),
@@ -1767,19 +1905,46 @@ export class WorkflowEngine {
     }
   }
 
-  answer(id: string, questionId: string, answer: string, actor?: WorkflowActor): WorkflowSnapshot {
+  /**
+   * Answers a question the workflow waits on. `choice` is one of the choices a stop question
+   * offers; with it, `answer` is the note. A text answer to a question with choices takes the
+   * first choice and keeps the text as its note (REQ-1.6).
+   */
+  answer(
+    id: string,
+    questionId: string,
+    answer: string,
+    actor?: WorkflowActor,
+    choice?: string,
+  ): WorkflowSnapshot {
     const r = this.getRun(id);
-    if (r.lastAnswer?.id === questionId && r.lastAnswer.answer === answer) {
+    if (
+      r.lastAnswer?.id === questionId &&
+      r.lastAnswer.answer === answer &&
+      (choice === undefined || r.lastAnswer.choice === choice)
+    ) {
       return this.status(id);
     }
     if (!isTerminal(r.status) && r.hold?.question.id === questionId) {
       if (r.status !== "paused") throw new Error("Workflow is still pausing.");
+      const choices = r.hold.question.choices;
+      if (choice !== undefined && !choices?.some((offered) => offered.id === choice))
+        throw new Error(
+          choices ? "Select one of the offered choices." : "This question offers no choices.",
+        );
       // The answer lets the workflow go on.
-      this.release(r, answer, actor);
+      // Only a delivery question's answer is read back (`deliveryAnswer`); others keep their text.
+      this.release(
+        r,
+        answer,
+        actor,
+        r.hold.kind === "delivery" ? pickOf(choices ?? [], answer, choice) : {},
+      );
       return isTerminal(r.status) ? this.status(id) : this.resume(id, actor);
     }
     const barrier = r.barrier?.question;
     if (!isTerminal(r.status) && r.barrier && barrier?.id === questionId) {
+      if (choice !== undefined) throw new Error("This question offers no choices.");
       this.apply(r, { type: "barrier_answered", answer });
       this.note(r, "answered", { question: barrier, answer, ...by(actor) });
       this.wake(r);
@@ -1791,6 +1956,7 @@ export class WorkflowEngine {
     if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
+    if (choice !== undefined) throw new Error("This question offers no choices.");
     if (q.options && !q.options.some((opt) => opt.id === answer)) {
       throw new Error("Select one of the offered option IDs.");
     }
@@ -3048,7 +3214,7 @@ export class WorkflowEngine {
       return;
     }
     if (r.plan.unattended) {
-      // Nobody can answer, so the agent decides; the run never waits (SEC-2.3.3). An agent that
+      // Nobody can answer, so the agent decides; the run never waits. An agent that
       // keeps asking after it was told to decide is ending its attempts, not making progress.
       const next = this.apply(r, { type: "decided_unattended", slot, limit: UNATTENDED_QUESTIONS });
       if (next === "spent") {

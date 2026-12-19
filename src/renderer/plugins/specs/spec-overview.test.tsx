@@ -212,7 +212,7 @@ describe("specActivity", () => {
     expect(specActivity(undefined)).toEqual([]);
   });
 
-  it("words the stage labels the Factory set or took off (SEC-4.5.16)", () => {
+  it("words the stage labels the Factory set or took off (KB-SUB-002)", () => {
     expect(
       specActivity(
         item({

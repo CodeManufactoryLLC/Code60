@@ -17,7 +17,7 @@ export interface WorkflowAnswerRequest {
   holder: OwnerAddress | null | undefined;
   /**
    * The kind of the decision being answered. An older record does not say which kind a decision
-   * is, so anything but `question` counts as a permission request.
+   * is, so anything but `question` or `choice` counts as a permission request.
    */
   kind: string | undefined;
 }
@@ -30,7 +30,8 @@ export type WorkflowAnswerAuthority = { allowed: true } | { allowed: false; reas
  * never answered by a conversation, whoever it is.
  */
 export function mayAnswerWorkflow(request: WorkflowAnswerRequest): WorkflowAnswerAuthority {
-  if (request.kind !== "question") return { allowed: false, reason: WORKFLOW_PERMISSION_REFUSAL };
+  if (request.kind !== "question" && request.kind !== "choice")
+    return { allowed: false, reason: WORKFLOW_PERMISSION_REFUSAL };
   if (request.recordedOwner !== undefined && request.caller === request.recordedOwner)
     return { allowed: true };
   if (request.holder != null && request.caller === request.holder) return { allowed: true };

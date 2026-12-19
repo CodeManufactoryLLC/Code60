@@ -550,6 +550,7 @@ export {
 } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 export {
+  type DeliveryOffer,
   traced,
   type WorkflowChatCoordinator,
   type WorkflowChatDecision,

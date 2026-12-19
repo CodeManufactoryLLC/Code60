@@ -57,7 +57,7 @@ const ATTEMPTS = 2;
 /**
  * Runs Factory builds as workflows. Every value comes from the Factory's saved
  * state; the origin marks the record so the engine denies what a build may not do instead of asking
- * (SEC-2.3.3).
+ *.
  */
 export function factoryBuilds(
   workflows: Pick<
@@ -75,6 +75,7 @@ export function factoryBuilds(
     | "extendScheduled"
     | "reportScheduled"
     | "stoppedScheduled"
+    | "deliveryAnswerScheduled"
     | "factorySpecWorkflows"
   >,
   defaultProvider: () => string | null,
@@ -144,7 +145,7 @@ export function factoryBuilds(
         merged = await workflows.mergeScheduledBase(workflowId, commit, specFile);
       } catch (error) {
         // The branch is as it was. The message stays fixed for the workflow; Git's own words,
-        // redacted and bounded, go beside it to the person only (SEC-4.5.17).
+        // redacted and bounded, go beside it to the person only (KB-SUB-002).
         const detail = userErrorMessage(error);
         throw Object.assign(
           new Error(`Git could not merge the branch ${base.slice(0, 100)} into the build.`),
@@ -288,8 +289,12 @@ export function factoryBuilds(
     report: async (workflowId, stage, note) => {
       await workflows.reportScheduled(workflowId, stage, note).catch(() => {});
     },
-    stopped: (workflowId, stage, reason) =>
-      workflows.stoppedScheduled(workflowId, stage, reason).catch(() => "unavailable" as const),
+    stopped: (workflowId, stage, reason, offer) =>
+      workflows
+        .stoppedScheduled(workflowId, stage, reason, offer)
+        .catch(() => "unavailable" as const),
+    answer: (workflowId) =>
+      workflows.deliveryAnswerScheduled(workflowId).catch(() => "unreadable" as const),
   };
 }
 
@@ -334,7 +339,7 @@ export function startFactoryLoop(
 
 /**
  * The Factory's reviewer: one isolated turn of the default provider in an empty private folder,
- * with no tools and no project (SEC-2.3.6). `stop` ends a review in flight and removes the folder.
+ * with no tools and no project (SEC-2.4.4). `stop` ends a review in flight and removes the folder.
  */
 export function factoryReviewer(
   agents: Agents,

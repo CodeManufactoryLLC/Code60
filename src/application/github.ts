@@ -890,7 +890,7 @@ export class GithubService {
 
   /**
    * The Factory's stage label on an issue or pull request of the project's own repository
-   * (SEC-4.5.16): only a label from the fixed set, and only removals of the others in it. Only the
+   * (KB-SUB-002): only a label from the fixed set, and only removals of the others in it. Only the
    * Factory of that project reaches this; no page request and no agent tool does. A failure is a
    * `GithubError`; one marked `uncertain` may have changed the labels.
    */
@@ -943,7 +943,7 @@ export class GithubService {
   }
 
   /**
-   * The Factory's merge (SEC-4.5.12), without a confirmation in the page. It reads the pull
+   * The Factory's merge, without a confirmation in the page. It reads the pull
    * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
    * at exactly `head`, with every check on that commit complete and successful. It then merges
    * once, or adds the pull request to its merge queue once where the base branch has one; GitHub

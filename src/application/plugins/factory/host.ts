@@ -63,6 +63,7 @@ import type {
   FactoryCommitChecks,
   FactoryPullRead,
   FactorySpecFile,
+  FactoryStopOffer,
 } from "./builds.js";
 import {
   type FactoryLineStore,
@@ -103,7 +104,7 @@ export interface FactoryNotices {
    */
   opened(): void;
   /**
-   * The Factory moved a spec on its line: its chat hears of it (SEC-2.3.3). `stage` is the
+   * The Factory moved a spec on its line: its chat hears of it. `stage` is the
    * stage's name and `note` what the Factory recorded.
    */
   moved?(project: string, specId: string, status: string, stage: string, note: string): void;
@@ -118,7 +119,7 @@ const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
 /**
  * The failure's own words that a step's error carries beside its fixed message, such as Git's
- * output for a failed push, already redacted and bounded (SEC-4.5.11, SEC-4.5.17). Saved for the
+ * output for a failed push, already redacted and bounded (SEC-4.5.11, KB-SUB-002). Saved for the
  * person on the task only; the note, which a workflow's coordinator reads, stays fixed.
  */
 const detailOf = (error: unknown): { detail?: string } => {
@@ -172,7 +173,7 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
 /**
  * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
  * the workflow is kept; the question goes to the spec's Work Owner, which answers it or
- * asks the person, and Relay may answer it too (SEC-2.3.3, SEC-2.3.9).
+ * asks the person, and Relay may answer it too (SEC-2.4.7).
  */
 const WAITING = {
   build: "The build is waiting on a question. Its Work Owner has it.",
@@ -206,6 +207,15 @@ const STEP_NAMES: Record<NonNullable<FactoryItem["stoppedAt"]>, string> = {
   merge: "merge",
   deploy: "checks after the merge",
 };
+
+/** The labels of the choices a stop question offers (REQ-1.2, REQ-1.3); their ids stay stable. */
+const STOP_CHOICES = {
+  repair: (reviews: number) => `Repair the findings and allow ${plural(reviews, "more review")}`,
+  leavePull: "Leave the pull request for me",
+  again: "Take the step again",
+  leave: "Leave it for me",
+  ready: "Move back to Ready",
+} as const;
 
 /** How long after a merge was accepted the pull request may still read as open and unqueued. */
 const MERGE_SETTLE_MS = 120_000;
@@ -241,16 +251,16 @@ const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
   item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
 
 /**
- * Who takes a step of the Factory page: a person, the built-in Relay's tool (SEC-2.3.9), or the
- * line's system gate a person set (SEC-2.3.10).
+ * Who takes a step of the Factory page: a person, the built-in Relay's tool (SEC-2.4.7), or the
+ * line's system gate a person set.
  */
 export type FactoryActor = "person" | "relay" | "line";
 
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
- * page reaches `setEnabled` and `saveSettings` (SEC-2.3.1); `queue`, `resume` and `pullNow` are
- * also reached by the built-in Relay's Factory tools (SEC-2.3.2, SEC-2.3.9). `requeue` is reached
+ * page reaches `setEnabled` and `saveSettings` (SEC-2.4.1); `queue`, `resume` and `pullNow` are
+ * also reached by the built-in Relay's Factory tools (KB-SUB-001, SEC-2.4.7). `requeue` is reached
  * only by the Debugger's catalog repair for a spec's case.
  */
 export class HostFactory {
@@ -445,9 +455,9 @@ export class HostFactory {
       );
       // A Pull now does not outlast the Factory being turned off.
       if (!request.enabled) this.pullNowAsked.delete(project);
-      // A stopped review's text is dropped with its verdict (SEC-2.3.7).
+      // A stopped review's text is dropped with its verdict (SEC-2.4.5).
       if (!request.enabled) this.reviewStreams.dropProject(project);
-      // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.3.7).
+      // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.4.5).
       if (!request.enabled)
         for (const item of factory
           .items(project)
@@ -468,6 +478,8 @@ export class HostFactory {
               ...rest,
               building: false,
               asked: false,
+              stoppedAt: undefined,
+              guidance: undefined,
               note: "Stopped: the Factory was turned off.",
             },
             at,
@@ -511,7 +523,7 @@ export class HostFactory {
   /**
    * One step for each open project whose Factory is on: follow the build in progress, or start
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
-   * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
+   * that is off and a task a person moved out of Building all stop here (SEC-2.4.5).
    */
   async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     this.open(loadedPaths);
@@ -586,7 +598,7 @@ export class HostFactory {
     const state = this.factory().state(project);
     if (!state.enabled) return;
     // Up to Builds at once, each until its review ends. A merge and its build need no worktree
-    // work (SEC-2.3.4).
+    // work (SEC-2.4.3).
     if (this.liveBuilds(project) >= state.settings.buildsAtOnce) return;
     await this.startNext(project, builds);
   }
@@ -706,7 +718,7 @@ export class HostFactory {
    * Reads the pull request of each spec on GitHub, whatever the spec's stage, until it is merged:
    * at every step while the Factory works on the spec, otherwise every few minutes, and a few per
    * step, longest unread first. The merge step is left out, because it reads its pull request
-   * itself right before it asks for anything (SEC-4.5.12). Reading sends nothing.
+   * itself right before it asks for anything. Reading sends nothing.
    */
   private async trackPulls(project: string, builds: FactoryBuilds): Promise<void> {
     const tasks = new Map(
@@ -748,9 +760,9 @@ export class HostFactory {
   /**
    * Acts on what GitHub says about a spec's pull request. A merge, by anyone and in any stage of a
    * spec the Factory holds, ends its work on the spec except for the checks of the merge commit
-   * (SEC-4.5.14): a build or repair in progress is stopped and the spec goes to Deploying. A close
+   *: a build or repair in progress is stopped and the spec goes to Deploying. A close
    * ends a review or a repair in Needs attention. A spec a person took out of the Factory's
-   * statuses only has the state recorded (SEC-2.3.7).
+   * statuses only has the state recorded (SEC-2.4.5).
    */
   private async pullRead(
     project: string,
@@ -782,6 +794,8 @@ export class HostFactory {
     const ended: Partial<FactoryItem> = {
       stage: undefined,
       asked: false,
+      stoppedAt: undefined,
+      guidance: undefined,
       repairing: false,
       commenting: false,
       updating: false,
@@ -839,7 +853,7 @@ export class HostFactory {
 
   /**
    * Makes the stage label on each spec's linked issue and on its Factory pull request match the
-   * spec's stage (SEC-4.5.16): one label from the fixed set, and none of the others; none at all
+   * spec's stage (KB-SUB-002): one label from the fixed set, and none of the others; none at all
    * once the spec leaves the Factory's stages. A spec the Factory never staged is left alone. A
    * failure waits longer after each try and gives up on that stage after the last; it never
    * moves the spec or stops its build, and it is recorded with what the Factory sent.
@@ -923,6 +937,8 @@ export class HostFactory {
       await this.cancel(item);
       await this.change(project, item.taskId, null, {
         asked: false,
+        stoppedAt: undefined,
+        guidance: undefined,
         note: "Stopped: the task was moved out of Building.",
       });
       return;
@@ -935,7 +951,7 @@ export class HostFactory {
       return;
     }
     // The workflow itself measures its running time against the saved limit and asks for more
-    // when it is reached (SEC-2.3.4), so time spent waiting for a person counts toward nothing.
+    // when it is reached (SEC-2.4.3), so time spent waiting for a person counts toward nothing.
     if (await this.waits(project, item, state, WAITING.build)) return;
     const note = STOPPED[state];
     if (note) await this.change(project, item.taskId, "factory-attention", { note });
@@ -984,8 +1000,8 @@ export class HostFactory {
   /**
    * Sends a finished build out, one change per step: first the push, then the pull request. The
    * step before it checked that the Factory is on and the task is still in Building, so a person
-   * can stop between the two (SEC-2.3.7). Each change is recorded on the task (SEC-2.3.8), and the
-   * branch, the base and the commit come from saved state alone (SEC-2.3.5).
+   * can stop between the two (SEC-2.4.5). Each change is recorded on the task (SEC-2.4.6), and the
+   * branch, the base and the commit come from saved state alone (SEC-2.4.2).
    */
   private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
     const branch = buildBranch(item);
@@ -993,7 +1009,7 @@ export class HostFactory {
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
     if (!item.commit) {
-      // Nothing leaves Code60 until In review's gate lets the spec in (SEC-2.3.10).
+      // Nothing leaves Code60 until In review's gate lets the spec in.
       if (!(await this.gate(project, item, "factory-review", "Built."))) return;
       const specFile = await this.specFileFor(project, item, builds);
       let commit: string;
@@ -1089,6 +1105,8 @@ export class HostFactory {
       merging: false,
       // A spec that needs a person leaves the merge lane, and joins at its end once it goes on.
       laneAt: undefined,
+      // A person's guidance goes only with the repair they chose.
+      guidance: undefined,
       ...patch,
       note: note.slice(0, FACTORY_LIMITS.note),
     };
@@ -1099,23 +1117,65 @@ export class HostFactory {
     const next = held?.workflowId && builds ? await this.continuation(project, held) : undefined;
     const decided =
       next && held?.workflowId && builds
-        ? await builds.stopped(held.workflowId, STEP_NAMES[held.stoppedAt ?? "build"], note)
+        ? await builds.stopped(
+            held.workflowId,
+            STEP_NAMES[held.stoppedAt ?? "build"],
+            note,
+            this.offer(project, held),
+          )
         : "unavailable";
-    if (!next || decided === "unavailable") {
+    if (!next || !held || decided === "unavailable") {
       await this.change(project, taskId, "factory-attention", ended);
       return;
     }
-    // The step is set up to be taken again; while the workflow waits, nothing takes it.
+    if (decided === "asked") {
+      // The step is set up to be taken again, but nothing takes it while the workflow waits. It
+      // keeps where it stopped and its reviews allowed until the person's choice (`asking`).
+      const { extraReviews: _more, ...prepared } = next.patch;
+      await this.change(project, taskId, next.status, {
+        ...ended,
+        ...prepared,
+        stoppedAt: held.stoppedAt,
+        asked: true,
+        note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
+      });
+      return;
+    }
     await this.change(project, taskId, next.status, {
       ...ended,
       ...next.patch,
-      ...(decided === "asked"
-        ? {
-            asked: true,
-            note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
-          }
-        : { note: `${next.note} Before: ${note}`.slice(0, FACTORY_LIMITS.note) }),
+      note: `${next.note} Before: ${note}`.slice(0, FACTORY_LIMITS.note),
     });
+  }
+
+  /**
+   * What the question about a step `item` stopped at offers the person: at the review limit with
+   * findings held, repair them with as many reviews again, leave the pull request or go back to
+   * Ready (REQ-1.2); at any other step, take it again, leave it or go back to Ready (REQ-1.3).
+   */
+  private offer(project: string, item: FactoryItem): FactoryStopOffer {
+    const limit = this.factory().state(project).settings.maxReviews;
+    const { findings } = item;
+    if (
+      item.stoppedAt === "review" &&
+      findings !== undefined &&
+      (item.reviews ?? 0) >= limit + (item.extraReviews ?? 0)
+    )
+      return {
+        choices: [
+          { id: "repair", label: STOP_CHOICES.repair(limit) },
+          { id: "leave", label: STOP_CHOICES.leavePull },
+          { id: "ready", label: STOP_CHOICES.ready },
+        ],
+        findings,
+      };
+    return {
+      choices: [
+        { id: "again", label: STOP_CHOICES.again },
+        { id: "leave", label: STOP_CHOICES.leave },
+        { id: "ready", label: STOP_CHOICES.ready },
+      ],
+    };
   }
 
   /**
@@ -1131,12 +1191,7 @@ export class HostFactory {
     if (!item.asked) return false;
     const state = item.workflowId ? await builds.state(item.workflowId) : "missing";
     if (state === "waiting") return true;
-    if (state === "completed")
-      await this.change(project, item.taskId, null, {
-        building: item.building,
-        asked: false,
-        note: "You answered: the step is taken again.",
-      });
+    if (state === "completed") await this.answered(project, item, builds);
     else
       await this.change(project, item.taskId, "factory-attention", {
         asked: false,
@@ -1148,8 +1203,114 @@ export class HostFactory {
   }
 
   /**
+   * Does what the person chose for the step their build's workflow asked about (REQ-1.4): take
+   * it again (the repair first where findings are held, with their note as its guidance), leave
+   * it in Needs attention with the pull request open, or move the spec back to Ready. An answer
+   * without a choice takes the step again. The note says which choice was taken (REQ-3.3).
+   */
+  private async answered(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
+    const read = item.workflowId ? await builds.answer?.(item.workflowId) : undefined;
+    // An answer that cannot be read now is read again at the next check, never guessed.
+    if (read === "unreadable") return;
+    const answer = read;
+    // A person may have moved the spec while the answer was read: only one still waiting moves.
+    const waiting = (fresh: FactoryItem) => fresh.asked === true;
+    const stopped = item.stoppedAt ?? stoppedAt(item) ?? "build";
+    const step = STEP_NAMES[stopped];
+    const atReview = stopped === "review";
+    if (answer?.choice === "ready") {
+      await this.ports.write(this.epoch, async () => {
+        // Only a spec the Factory still waits on for this answer moves; a person may have moved it.
+        const task = this.task(project, item.taskId);
+        const fresh = this.factory().itemOfTask(project, item.taskId);
+        if (!task || !isFactoryStatus(task.status) || !fresh?.asked) return;
+        await this.release(
+          project,
+          task.id,
+          "You chose: Move back to Ready. The Factory stopped its work on this spec.",
+        );
+        const spec = this.specOf(project, item.specId);
+        this.tasks().placeProjectTask(
+          project,
+          {
+            id: task.id,
+            revision: task.revision,
+            status: spec && approved(spec) ? "ready" : "spec",
+            index: 0,
+          },
+          this.ports.now(),
+        );
+        this.notices.tasks();
+      });
+      return;
+    }
+    if (answer?.choice === "leave") {
+      await this.change(
+        project,
+        item.taskId,
+        "factory-attention",
+        {
+          stage: undefined,
+          repairing: false,
+          commenting: false,
+          merging: false,
+          laneAt: undefined,
+          asked: false,
+          stoppedAt: stopped,
+          note: atReview
+            ? "You chose to handle the pull request yourself. It stays open; Continue lets the Factory go on."
+            : `You chose to handle the ${step} yourself. Continue lets the Factory take it again.`,
+        },
+        waiting,
+      );
+      return;
+    }
+    const next = await this.continuation(project, { ...item, stoppedAt: stopped });
+    if (!next) {
+      await this.change(
+        project,
+        item.taskId,
+        "factory-attention",
+        {
+          stage: undefined,
+          repairing: false,
+          asked: false,
+          stoppedAt: stopped,
+          note: "You answered, but there is nothing left to go on with. Move the spec back to Ready and queue it again.",
+        },
+        waiting,
+      );
+      return;
+    }
+    const repairs = next.patch.stage === "repair" && !item.updating;
+    const guidance = repairs ? answer?.note?.trim().slice(0, FACTORY_LIMITS.note) : undefined;
+    const more = (next.patch.extraReviews ?? 0) - (item.extraReviews ?? 0);
+    const note =
+      answer?.choice === "repair"
+        ? `You chose: repair the findings${more > 0 ? ` and allow ${plural(more, "more review")}` : ""}. The repair starts now.`
+        : answer?.choice === "again"
+          ? repairs
+            ? `You chose: take the ${step} again. The repair of the findings starts first.`
+            : `You chose: take the ${step} again. It is taken now.`
+          : "You answered: the step is taken again.";
+    await this.change(
+      project,
+      item.taskId,
+      next.status,
+      {
+        ...next.patch,
+        asked: false,
+        stoppedAt: undefined,
+        guidance: guidance || undefined,
+        note,
+      },
+      waiting,
+    );
+  }
+
+  /**
    * One step for a task whose pull request is open: a review, the start of a repair, or the
-   * push of a finished repair. Moving the task out of In review is Stop (SEC-2.3.7).
+   * push of a finished repair. Moving the task out of In review is Stop (SEC-2.4.5).
    */
   private async reviewStep(
     project: string,
@@ -1162,6 +1323,8 @@ export class HostFactory {
       await this.change(project, item.taskId, null, {
         stage: undefined,
         asked: false,
+        stoppedAt: undefined,
+        guidance: undefined,
         repairing: false,
         updating: false,
         commenting: false,
@@ -1181,7 +1344,7 @@ export class HostFactory {
 
   /**
    * Has the reviewer read the pushed commit against the build's starting point. Only that
-   * reviewer's answer for exactly that commit counts (SEC-2.3.6): a change Code60 could not read
+   * reviewer's answer for exactly that commit counts (SEC-2.4.4): a change Code60 could not read
    * whole, a changed branch and an unreadable answer all end in Needs attention, never approval.
    */
   private async review(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
@@ -1217,7 +1380,7 @@ export class HostFactory {
     const stream = this.reviewStreams.open(project, taskId, this.epoch);
     try {
       // The spec's file is left out only at a commit where the Factory wrote it itself: the
-      // reviewer already has the spec, and the file is Code60's text, not the build's (SEC-2.3.11).
+      // reviewer already has the spec, and the file is Code60's text, not the build's (KB-SUB-002).
       const own = item.specFileCommit !== undefined && item.specFileCommit === commit;
       const diff = await builds.diff(
         item.workflowId,
@@ -1333,7 +1496,7 @@ export class HostFactory {
     }
     const repair = item.updating
       ? renderFactoryBaseUpdate(settings.baseBranch, item.findings.split("\n"))
-      : renderFactoryRepair(item.findings);
+      : renderFactoryRepair(item.findings, item.guidance);
     // Saved before the repair starts, so a restart in between finds the claim.
     await this.change(project, taskId, "factory-review", {
       repairing: true,
@@ -1353,11 +1516,13 @@ export class HostFactory {
         concurrent: settings.buildsAtOnce,
         holding: this.holdingWorkflows(project),
       });
+      // A person's guidance goes with this repair only, so it is kept until the repair started.
       if (outcome === "busy")
         await this.change(project, taskId, "factory-review", {
           repairing: false,
           note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
         });
+      else await this.change(project, taskId, null, { guidance: undefined });
     } catch (error) {
       // A repair that runs despite the error is followed, not flagged; an unreadable state
       // counts as not running.
@@ -1368,6 +1533,7 @@ export class HostFactory {
       if (running)
         await this.change(project, taskId, "factory-review", {
           repairing: true,
+          guidance: undefined,
           note: `Repair running; its record could not be saved: ${message(error)}`.slice(
             0,
             FACTORY_LIMITS.note,
@@ -1445,7 +1611,7 @@ export class HostFactory {
 
   /**
    * Brings the branch of an approved pull request up to its base branch, when GitHub says the two
-   * no longer merge (SEC-4.5.17). The base branch is read from GitHub and merged into the build's
+   * no longer merge (KB-SUB-002). The base branch is read from GitHub and merged into the build's
    * branch on this computer. A clean merge is pushed at the next step; files Git could not
    * combine become a repair in the build's own workflow first. Either way the reviewer reads the
    * new commit before anything is merged, and the number of updates of one build is limited.
@@ -1535,7 +1701,7 @@ export class HostFactory {
       baseCommit: updated.base,
       baseAt: this.ports.now(),
       // Only an update that left conflicts counts toward the three a build is allowed; one that
-      // merged cleanly because other specs merged first has a limit of its own (SEC-4.5.17).
+      // merged cleanly because other specs merged first has a limit of its own (KB-SUB-002).
       ...(findings === "" ? { cleanUpdates: clean + 1 } : { updates: done + 1 }),
       // The reviewer reads the new commit, on top of the reviews a person allowed.
       extraReviews: (item.extraReviews ?? 0) + 1,
@@ -1549,9 +1715,9 @@ export class HostFactory {
   }
 
   /**
-   * One step toward the merge of an approved pull request (SEC-4.5.12). The Factory merges only
+   * One step toward the merge of an approved pull request. The Factory merges only
    * when its setting says so, the pull request is still at the commit the reviewer approved, no
-   * protected path changed (SEC-4.5.13) and every check on that commit passed. It asks GitHub at
+   * protected path changed (KB-SUB-002) and every check on that commit passed. It asks GitHub at
    * most once, and whatever it cannot tell ends in Needs attention. A merge a person makes is
    * followed in the same way.
    */
@@ -1635,7 +1801,7 @@ export class HostFactory {
       );
       return;
     }
-    // Deploying's gate stands for merging without a person (SEC-4.5.12): a person's gate waits for
+    // Deploying's gate stands for merging without a person: a person's gate waits for
     // play, or for a person to merge on GitHub, which the Factory then follows.
     if (
       !(await this.gate(
@@ -1647,7 +1813,7 @@ export class HostFactory {
     )
       return;
     // Past the gate, the spec joins its project's merge lane: one merges at a time, first come
-    // first, so builds that ran side by side land one after another (SEC-4.5.12).
+    // first, so builds that ran side by side land one after another.
     const laneAt = item.laneAt ?? at;
     if (!item.laneAt) await this.change(project, taskId, null, { laneAt });
     const ahead = this.laneAhead(project, taskId, laneAt);
@@ -1658,13 +1824,13 @@ export class HostFactory {
     }
     // At the head of the lane, and only there, a pull request is brought up to its base: when it
     // no longer merges, or when another spec merged since its branch took the base, so the
-    // reviewer and the checks see the combined code (SEC-4.5.17).
+    // reviewer and the checks see the combined code (KB-SUB-002).
     if (stale || this.baseMoved(project, item)) {
       await this.updateBase(project, { ...item, laneAt }, builds, state);
       return;
     }
     let held: string | undefined;
-    // Only where a person asked to merge changes to protected paths themself (SEC-4.5.13).
+    // Only where a person asked to merge changes to protected paths themself (KB-SUB-002).
     if (settings.holdProtectedPaths)
       try {
         const paths = await builds.paths(
@@ -1752,7 +1918,7 @@ export class HostFactory {
   }
 
   /**
-   * Reads the checks of the merge commit until they end (SEC-4.5.14). The Factory only reads
+   * Reads the checks of the merge commit until they end. The Factory only reads
    * here: a failed build moves the task to Needs attention and nothing is reverted or pushed.
    */
   private async followBuild(
@@ -1836,7 +2002,7 @@ export class HostFactory {
     // A request to pull now counts for this one pull, whether or not it starts a build.
     const asked = this.pullNowAsked.delete(project);
     // Without a person's Pull now, Building's gate decides: only a system gate pulls, once its
-    // minutes have passed and while Building is under its backpressure limit (SEC-2.3.10).
+    // minutes have passed and while Building is under its backpressure limit.
     const line = this.lineStore().read();
     const gate = line.settings["factory-building"];
     if (
@@ -1855,7 +2021,7 @@ export class HostFactory {
       if (!item) continue;
       const spec = this.specOf(project, item.specId);
       if (!spec || !approved(spec) || spec.revision !== item.approvedRevision) {
-        // The spec changed while nothing was watching: it needs a person again (SEC-2.3.2).
+        // The spec changed while nothing was watching: it needs a person again (KB-SUB-001).
         await this.change(project, task.id, NEW_PROJECT_TASK_STATUS, {
           approvedRevision: undefined,
           note: "The spec changed after it was queued. Approve it and queue it again.",
@@ -1899,7 +2065,7 @@ export class HostFactory {
         continue;
       }
       // Every build starts from the base branch as GitHub has it now, never from a local branch
-      // that nothing keeps current (SEC-4.5.17). Until GitHub can be read the task waits in
+      // that nothing keeps current (KB-SUB-002). Until GitHub can be read the task waits in
       // Queued, and no build is counted.
       let baseCommit: string;
       try {
@@ -1910,7 +2076,7 @@ export class HostFactory {
             0,
             FACTORY_LIMITS.note,
           );
-        // Git's own words go beside the fixed note, for the person only (SEC-4.5.17).
+        // Git's own words go beside the fixed note, for the person only (KB-SUB-002).
         const detail = detailOf(error);
         if (note !== item.note || detail.detail !== item.detail)
           await this.change(project, task.id, null, { note, ...detail });
@@ -2026,7 +2192,7 @@ export class HostFactory {
   }
 
   /**
-   * Whether the line's gate of `stage` lets the Factory move the spec on now (SEC-2.3.10). A person
+   * Whether the line's gate of `stage` lets the Factory move the spec on now. A person
    * let it through with play, or the gate is the system's, its minutes since its last pull have
    * passed and the stage is under its backpressure limit. Otherwise the spec waits where it is,
    * with `done` and why it waits as its note, and is held for that stage.
@@ -2103,7 +2269,7 @@ export class HostFactory {
     return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()), asked: held };
   }
 
-  /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.3.1). */
+  /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.4.1). */
   saveLine(request: SaveFactoryLine): Promise<FactoryLine> {
     return this.ports.write(request.databaseEpoch, async () => {
       this.lineStore().save(request.settings, request.revision, this.ports.now());
@@ -2113,7 +2279,7 @@ export class HostFactory {
   }
 
   /**
-   * A person lets a spec that a gate holds go on with play (SEC-2.3.10): the Factory takes the
+   * A person lets a spec that a gate holds go on with play: the Factory takes the
    * held step at its next check, which this asks for at once, with every check it makes on its own, past the gate's minutes
    * and backpressure limit.
    */
@@ -2135,17 +2301,21 @@ export class HostFactory {
     );
   }
 
-  /** Saves what changed about a task's build and moves the task; `null` leaves it where it is. */
+  /**
+   * Saves what changed about a task's build and moves the task; `null` leaves it where it is.
+   * With `only`, nothing changes unless the item, read inside the write, still passes it.
+   */
   private change(
     project: string,
     taskId: string,
     status: ProjectTaskStatus | null,
     patch: Partial<FactoryItem>,
+    only?: (item: FactoryItem) => boolean,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {
       const factory = this.factory();
       const item = factory.itemOfTask(project, taskId);
-      if (!item) return;
+      if (!item || (only && !only(item))) return;
       const at = this.ports.now();
       const building = status === "factory-building";
       // A task that goes to Needs attention keeps where it stopped, for `resume`; a task that
@@ -2160,6 +2330,8 @@ export class HostFactory {
       const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
       // The words behind a note belong to that note alone.
       if ("note" in patch && !("detail" in patch)) delete saved.detail;
+      // A person's guidance belongs to the findings it was given for.
+      if ("findings" in patch && !("guidance" in patch)) delete saved.guidance;
       factory.saveItem(project, saved, at);
       // What is done with a finished build is recorded on its workflow, which is its one record.
       const delivering = saved.commit !== undefined || saved.stage !== undefined;
@@ -2209,14 +2381,14 @@ export class HostFactory {
   }
 
   /**
-   * A person adds a Ready task to the end of Queued (SEC-2.3.2). The spec revision they approved
+   * A person adds a Ready task to the end of Queued (KB-SUB-001). The spec revision they approved
    * is saved with it: a later change takes the task out of the queue. A project whose Factory is
    * off keeps its queue until it is turned on.
    */
   /**
    * A person lets the project's Factory pull from its queue at its next check, which this asks
    * for at once, skipping the minutes between builds. Nothing is moved here: the loop starts the first queued task with the
-   * checks of any pull (SEC-2.3.2). Refused while the Factory is off, its project is closed, a
+   * checks of any pull (KB-SUB-001). Refused while the Factory is off, its project is closed, a
    * build or its review runs, or nothing is queued.
    */
   pullNow(request: FactoryIdentity): Factory {
@@ -2248,7 +2420,7 @@ export class HostFactory {
    * What the reviewer has written so far in the running review of one task, for a person to
    * watch. Null unless the project is open, its Factory is on and the task is in In review with
    * its review running; a stream whose task was stopped or moved is dropped here, like its verdict
-   * (SEC-2.3.7).
+   * (SEC-2.4.5).
    */
   reviewStream(request: FactoryTaskRequest): FactoryReviewStream {
     this.ports.assertDatabase(request.databaseEpoch);
@@ -2290,7 +2462,7 @@ export class HostFactory {
     return factoryStageTokens(turns, this.tasks().stageMoves(project, task.id));
   }
 
-  /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
+  /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.4.7). */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.soon(this.queueTask(request, by));
   }
@@ -2331,8 +2503,8 @@ export class HostFactory {
   /**
    * The Debugger's one Factory repair, which Relay or a person starts for a spec's case: queue a
    * spec in Needs attention again, as Back to Ready and Add to Factory queue do, at the revision a
-   * person approved and with no new approval (SEC-2.3.2). The spec comes only from the case, and
-   * the build counts toward its limit (SEC-2.3.4). Resolves with the reason when the spec may not
+   * person approved and with no new approval (KB-SUB-001). The spec comes only from the case, and
+   * the build counts toward its limit (SEC-2.4.3). Resolves with the reason when the spec may not
    * be queued again, and changes nothing then.
    */
   requeue(specId: string, epoch: number | undefined): Promise<string | undefined> {
@@ -2382,7 +2554,7 @@ export class HostFactory {
         taskId: task.id,
         specId: spec.id,
         approvedRevision: spec.revision,
-        // Builds of this revision still count toward the limit (SEC-2.3.4).
+        // Builds of this revision still count toward the limit (SEC-2.4.3).
         ...(linked?.builtRevision === spec.revision
           ? {
               builtRevision: linked.builtRevision,
@@ -2390,7 +2562,7 @@ export class HostFactory {
               ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
             }
           : {}),
-        // What was sent for the task stays on record (SEC-2.3.8), and so do its earlier builds.
+        // What was sent for the task stays on record (SEC-2.4.6), and so do its earlier builds.
         ...(linked?.sent ? { sent: linked.sent } : {}),
         ...(linked?.workflowIds ? { workflowIds: linked.workflowIds } : {}),
         ...(note ? { note } : {}),
@@ -2566,6 +2738,7 @@ export class HostFactory {
       approvedRevision: _approved,
       stoppedAt: _stopped,
       detail: _detail,
+      guidance: _guidance,
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());
@@ -2623,7 +2796,7 @@ export class HostFactory {
 
   /**
    * The spec as a file for the build's pull request, when the project keeps specs in its
-   * repository (SEC-2.3.11). Only the revision the build was made from is written: when the spec
+   * repository (KB-SUB-002). Only the revision the build was made from is written: when the spec
    * changed since, the branch keeps the file it has and the build's page says so.
    */
   private async specFileFor(

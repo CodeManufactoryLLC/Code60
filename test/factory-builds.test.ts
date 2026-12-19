@@ -415,7 +415,7 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
-  it("starts a build from exactly the commit fetched from GitHub, never the local branch (SEC-4.5.17)", async () => {
+  it("starts a build from exactly the commit fetched from GitHub, never the local branch (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const local = git("rev-parse", "HEAD");
     await fs.writeFile(join(repo, "README.md"), "# Base, as GitHub has it\n");
@@ -593,7 +593,7 @@ describe("Factory builds as workflows", () => {
     expect(await workflows.removeScheduled(build.taskId)).toBe(0);
   });
 
-  it("merges a moved base branch into the build's branch, and has a repair of the same run resolve it (SEC-4.5.17)", async () => {
+  it("merges a moved base branch into the build's branch, and has a repair of the same run resolve it (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const build = input();
     const done = () =>
@@ -658,7 +658,7 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
-  it("commits the spec file at each push and writes it again after a base update, so its conflict never reaches a repair (SEC-2.3.11)", async () => {
+  it("commits the spec file at each push and writes it again after a base update, so its conflict never reaches a repair (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const build = input();
     await builds.start(build);
@@ -780,6 +780,42 @@ describe("Factory builds as workflows", () => {
     // The person answers on the workflow, as for any question of a workflow.
     await workflows.request({ action: "resume", id: build.workflowId });
     expect(await builds.state(build.workflowId)).toBe("completed");
+
+    // The Factory's choices reach the question (here on the merge, whose retry is spent), and
+    // what the person chose comes back.
+    const offer = {
+      choices: [
+        { id: "repair", label: "Repair the findings and allow 3 more reviews" },
+        { id: "leave", label: "Leave the pull request for me" },
+        { id: "ready", label: "Move back to Ready" },
+      ],
+      findings: "- inbox.ts: Counts read alerts.",
+    } as const;
+    const choose = async (answer: string, choice?: string) => {
+      expect(await builds.stopped(build.workflowId, "merge", "At the limit.", offer)).toBe("asked");
+      const question = (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision;
+      expect(question?.text).toContain("- inbox.ts: Counts read alerts.");
+      expect(await builds.answer?.(build.workflowId)).toBeUndefined();
+      await workflows.request({
+        action: "answer",
+        id: build.workflowId,
+        questionId: question?.id ?? "",
+        answer,
+        ...(choice === undefined ? {} : { choice }),
+      });
+      expect(await builds.state(build.workflowId)).toBe("completed");
+      return builds.answer?.(build.workflowId);
+    };
+    // A choice sent with its own label as the text has no note.
+    expect(await choose("Leave the pull request for me", "leave")).toEqual({ choice: "leave" });
+    // Text alone takes the first choice, even when it names another one (REQ-1.6).
+    expect(await choose("ready")).toEqual({ choice: "repair", note: "ready" });
+    // A text-only answer takes the first choice, with the text as its note.
+    expect(await choose("Keep the old counter.")).toEqual({
+      choice: "repair",
+      note: "Keep the old counter.",
+    });
+    expect(await builds.answer?.(randomUUID())).toBeUndefined();
 
     // A repair waits while another workflow uses the checkout.
     hold();
@@ -1372,7 +1408,7 @@ describe("the state of a Factory build", () => {
     ).state("workflow-1");
   const question = { id: randomUUID(), text: "Workflow time limit of 45 minutes reached." };
 
-  it("waits when its workflow needs input or was paused for a question (SEC-2.3.3)", async () => {
+  it("waits when its workflow needs input or was paused for a question", async () => {
     expect(await stateOf({ snapshot: { status: "needs_input" } })).toBe("waiting");
     expect(await stateOf({ snapshot: { status: "paused", decision: question } })).toBe("waiting");
   });

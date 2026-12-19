@@ -18,7 +18,7 @@ import {
 
 /** Minutes each step holds an item before it moves on (REQ-4.7). The person has no limit. */
 export const ESCALATION_LIMITS = {
-  /** A spec's Work Owner: matches the 10-minute decision window of SEC-2.3.3. */
+  /** A spec's Work Owner: matches the 10-minute decision window of KB-SUB-001. */
   workOwnerMinutes: 10,
   /** The chat run that started the work. */
   chatMinutes: 10,

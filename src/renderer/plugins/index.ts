@@ -1,7 +1,7 @@
 /** First-party plugin views; the rest of the renderer imports them only here. */
 export { factoryApi } from "./factory/factory-api.js";
 export { FactoryAppearanceSetting } from "./factory/factory-appearance-setting.js";
-export { FactoryPage } from "./factory/factory-page.js";
+export { type FactoryFocus, FactoryPage } from "./factory/factory-page.js";
 export { FactoryWallpaperSetting } from "./factory/factory-wallpaper-setting.js";
 // The project filter and picker, which pages outside the plugins also list projects with.
 export {
@@ -14,7 +14,13 @@ export {
   selectedPluginProject,
   storedProjectId,
 } from "./projects.js";
-export { lineRuns, specWork, taskSpecs, workflowSpec } from "./spec-work.js";
+export {
+  lineRuns,
+  specWork,
+  taskSpecs,
+  workflowFactoryItem,
+  workflowSpec,
+} from "./spec-work.js";
 export { specsApi } from "./specs/specs-api.js";
 export { type SpecChat, SpecsPage } from "./specs/specs-page.js";
 export type { ProjectChat, ProjectChatsApi } from "./tasks/project-chats.js";

@@ -209,7 +209,7 @@ export class HostPlugins {
 
   /**
    * The Debugger's repair for a spec in Needs attention: queue it again at the revision a person
-   * approved (SEC-2.3.2). Resolves with the reason when it may not be queued again.
+   * approved (KB-SUB-001). Resolves with the reason when it may not be queued again.
    */
   factoryRequeue(specId: string, databaseEpoch: number | undefined): Promise<string | undefined> {
     return this.#factory.requeue(specId, databaseEpoch);
@@ -265,7 +265,7 @@ export class HostPlugins {
   }
 
   /**
-   * The built-in Relay's Factory tool call (SEC-2.3.9), in the known project `scope` names. Only
+   * The built-in Relay's Factory tool call (SEC-2.4.7), in the known project `scope` names. Only
    * the built-in Relay is offered these tools; the caller refuses everyone else.
    */
   async factoryTool(name: FactoryTool, args: unknown, scope: FactoryToolScope): Promise<unknown> {

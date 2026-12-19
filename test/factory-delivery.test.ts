@@ -87,7 +87,7 @@ describe("Factory delivery through the application", () => {
     expect(git.pushFactoryBranch).not.toHaveBeenCalled();
   });
 
-  it("fetches the base branch with the sign-in for the open project only, keeping Git's words beside the fixed message (SEC-4.5.17)", async () => {
+  it("fetches the base branch with the sign-in for the open project only, keeping Git's words beside the fixed message (KB-SUB-002)", async () => {
     const { page, git, service } = facade();
     expect(await page.fetchFactoryBase("/repo", "main")).toBe(COMMIT);
     expect(git.fetchFactoryBase).toHaveBeenCalledExactlyOnceWith("/repo", "main", SIGNED_IN);
@@ -139,7 +139,7 @@ describe("Factory delivery through the application", () => {
     expect(Buffer.byteLength(detail)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
   });
 
-  it("reads and merges only for an open project (SEC-4.5.12)", async () => {
+  it("reads and merges only for an open project", async () => {
     const { page, service, run } = facade();
     const merge = { number: 12, head: COMMIT, method: "squash", requireChecks: true } as const;
     expect(await page.factoryPull("/repo", 12)).toBe(STATE);
@@ -158,7 +158,7 @@ describe("Factory delivery through the application", () => {
     expect(closed.service.factoryMerge).not.toHaveBeenCalled();
   });
 
-  it("sends nothing for a project that is not open (SEC-2.3.7)", async () => {
+  it("sends nothing for a project that is not open (SEC-2.4.5)", async () => {
     for (const { page, git, service } of [facade(false)]) {
       await expect(page.pushFactoryBranch("/repo", BRANCH)).rejects.toThrow("no longer open");
       await expect(page.openFactoryPullRequest("/repo", PULL)).rejects.toThrow("no longer open");
@@ -217,7 +217,7 @@ describe("Factory delivery through the application", () => {
     );
   });
 
-  it("labels only for an open project (SEC-4.5.16)", async () => {
+  it("labels only for an open project (KB-SUB-002)", async () => {
     const { page, service, run } = facade();
     await page.factoryStageLabel("/repo", 5, "code60:building");
     expect(service.factoryStageLabel).toHaveBeenCalledExactlyOnceWith(
@@ -245,7 +245,7 @@ describe("Factory delivery as the Factory sees it", () => {
   const workflows = {} as Parameters<typeof factoryBuilds>[0];
   const pull = { repository: "acme/widgets", number: 12 };
 
-  it("fetches the base branch, then merges it into the build, with Git's words only as detail (SEC-4.5.17)", async () => {
+  it("fetches the base branch, then merges it into the build, with Git's words only as detail (KB-SUB-002)", async () => {
     const order: string[] = [];
     const merged = { commit: COMMIT, merged: true, conflicts: ["src/inbox.ts"] };
     const mergeScheduledBase = vi.fn(async (id: string, base: string) => {

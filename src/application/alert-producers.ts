@@ -331,7 +331,7 @@ type WorkflowQuestionHolder = (questionId: string) => OwnerAddress | null | unde
 /**
  * The Inbox alert for a workflow that waits on a question (REQ-6.3). It is raised only once the
  * question is at the person, whoever owns the workflow, and never while an earlier step of the
- * chain holds it (SEC-2.3.3). A permission request, and a wait that names no question, is put to
+ * chain holds it. A permission request, and a wait that names no question, is put to
  * nobody else, so it is at the person from the start of the wait. A question the router has not placed yet
  * raises none: the router places it and the alerts are read again.
  */
@@ -354,7 +354,9 @@ export function collectWorkflowLiveAlerts(
   // A question at the person alerts even while other tasks of the workflow still run. An older
   // record does not say which kind a decision is; treat it as a permission.
   const atPerson = open.filter((decision) =>
-    decision.kind === "question" ? holderOf(decision.id) === null : waits,
+    decision.kind === "question" || decision.kind === "choice"
+      ? holderOf(decision.id) === null
+      : waits,
   );
   if (atPerson.length === 0 && !(waits && open.length === 0)) return [];
   // The question the workflow shows first, when the person holds it; else the first they hold.

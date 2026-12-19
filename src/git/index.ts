@@ -128,7 +128,7 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<void>;
   /**
-   * The Factory's fetch (SEC-4.5.17): reads the tip of the branch `base` of the GitHub repository
+   * The Factory's fetch (SEC-4.5.11): reads the tip of the branch `base` of the GitHub repository
    * `to` into the project's own objects and returns that commit. It signs in as the push does,
    * from an empty repository of its own, and changes no branch and no working tree.
    */
@@ -139,7 +139,7 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<string>;
   /**
-   * The Factory's base update (SEC-4.5.17): merges the commit `base` into the `code60/factory-*`
+   * The Factory's base update (SEC-4.5.11): merges the commit `base` into the `code60/factory-*`
    * branch checked out in `worktree`. Where Git cannot combine a file, the merge is committed as
    * Git left it, with conflict markers, and those files are listed for a repair to resolve.
    */

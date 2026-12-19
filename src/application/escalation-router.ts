@@ -200,7 +200,7 @@ const defaultEvery = (run: () => void, ms: number) => {
  * along its one chain with `step()`, sends it once to each new holder, saves the result on the
  * workflow record so a restart resumes from the saved holder, and drops it once it is settled.
  * A `code60_decide_workflow` decision is not one of these items: it keeps its own path and fixed
- * default (SEC-2.3.3).
+ * default (KB-SUB-001).
  */
 export class EscalationRouter {
   private readonly now: () => Date;

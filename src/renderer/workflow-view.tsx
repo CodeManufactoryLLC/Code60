@@ -12,7 +12,10 @@ import { observeServiceStatusPolling } from "./service-status-polling.js";
 import {
   advanceWorkflowClock,
   emptyWorkflowClock,
+  needsFactoryItem,
+  type ReadWorkflowFactoryItem,
   retainWorkflowActivity,
+  type WorkflowFactoryItem,
 } from "./workflow-activity.js";
 import { WorkflowPlayer } from "./workflow-player.js";
 import { workflowRoleSummary } from "./workflow-roles.js";
@@ -27,13 +30,22 @@ export function WorkflowView({
   workflowId,
   active,
   paused,
+  factoryItem,
+  onOpenFactorySpec,
 }: {
   api: ApplicationClient;
   workflowId: string;
   active: boolean;
   paused: boolean;
+  /** Reads a Factory build's item, so an answered stop question shows as handed back. */
+  factoryItem?: ReadWorkflowFactoryItem | undefined;
+  /** Opens a spec's row on the Factory line. */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const [list, setList] = useState<WorkflowList | null>(null);
+  const [item, setItem] = useState<WorkflowFactoryItem>();
+  const readItem = useRef(factoryItem);
+  readItem.current = factoryItem;
   const [detail, setDetail] = useState<WorkflowRead | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -54,6 +66,7 @@ export function WorkflowView({
     retained.current = { events: [], trimmed: false, clock: emptyWorkflowClock };
     setActivity(retained.current);
     setDetail(null);
+    setItem(undefined);
     setActionError("");
   }, [workflowId]);
 
@@ -71,6 +84,12 @@ export function WorkflowView({
         const next = (await api.workflow({ action: "read", id: workflowId })) as WorkflowRead;
         if (!owns()) return;
         setDetail(next);
+        // Without its Factory item, an answered Factory build shows Completed.
+        let shown: WorkflowFactoryItem | undefined;
+        if (needsFactoryItem(next.record) && readItem.current)
+          shown = await readItem.current(next.record).catch(() => undefined);
+        if (!owns()) return;
+        setItem(shown);
         const snapshot = next.record.snapshot;
         if (snapshot) {
           for (
@@ -186,6 +205,8 @@ export function WorkflowView({
           activity={activity}
           busy={busy}
           act={act}
+          factoryItem={item}
+          onOpenFactorySpec={onOpenFactorySpec}
         />
       )}
     </div>

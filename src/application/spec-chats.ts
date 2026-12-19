@@ -49,8 +49,8 @@ const tail = (text: string, limit: number): string =>
   text.length > limit ? `…${text.slice(text.length - limit + 1)}` : text;
 
 /**
- * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.3.3,
- * SEC-2.3.9). The Work Owner is a project chat bound to its spec: the Factory sends it each
+ * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
+ * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
  * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a
  * saved chat without a live session is taken up again for them.
@@ -222,7 +222,7 @@ export class SpecChats {
   }
 
   /**
-   * A question a workflow waits on, for the chat that owns the workflow (SEC-2.3.3): a spec's
+   * A question a workflow waits on, for the chat that owns the workflow: a spec's
    * build goes to its spec's Work Owner, started or reopened as need be; a workflow a
    * project chat started goes to that chat. Unreachable when that chat no longer exists or a
    * hold keeps it from a turn (REQ-4.4); reachable only once the question's turn is sent, so a

@@ -60,12 +60,12 @@ export const FACTORY_LIMITS = {
   maxAttempts: 10,
   /**
    * Times the Factory merges the base branch into one build's branch and leaves conflicts, before
-   * it asks a person (SEC-4.5.17).
+   * it asks a person (KB-SUB-002).
    */
   baseUpdates: 3,
   /** Times it does so without conflicts, before it asks a person: other builds merged first. */
   cleanUpdates: 10,
-  /** Builds of one project that may run at once (SEC-2.3.4). */
+  /** Builds of one project that may run at once (SEC-2.4.3). */
   buildsAtOnce: 5,
   /** Files of one base update that conflict, as listed in its repair task. */
   conflictFiles: 100,
@@ -102,7 +102,7 @@ export const FACTORY_BRANCH_PREFIX = "code60/factory-";
 
 /**
  * The one label for each stage that the Factory puts on a spec's linked issue and on its own pull
- * request (SEC-4.5.16). It changes only labels in this fixed set, and never one outside it.
+ * request (KB-SUB-002). It changes only labels in this fixed set, and never one outside it.
  */
 export const FACTORY_STAGE_LABELS = {
   "factory-queued": "code60:queued",
@@ -131,7 +131,7 @@ export const FACTORY_PULL_READS_PER_STEP = 5;
 /** Minutes between two reads of a pull request whose spec the Factory is not working on. */
 export const FACTORY_PULL_IDLE_MINUTES = 5;
 
-/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.3.1). */
+/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.4.1). */
 /** Where a project keeps its specs: in Code60's database only, or also in its repository. */
 export const FACTORY_SPEC_STORAGE = ["database", "repository"] as const;
 
@@ -142,30 +142,30 @@ export const factorySettingsSchema = z.strictObject({
   checkCommand: z.string().trim().max(FACTORY_LIMITS.check),
   /** Minutes between the start of one build and the start of the next. */
   everyMinutes: z.number().int().min(1).max(FACTORY_LIMITS.everyMinutes),
-  /** Minutes one build may take before the Factory stops it (SEC-2.3.4). */
+  /** Minutes one build may take before the Factory stops it (SEC-2.4.3). */
   maxMinutes: z.number().int().min(1).max(FACTORY_LIMITS.maxMinutes),
-  /** How many times the Factory builds one task before it refuses (SEC-2.3.4). */
+  /** How many times the Factory builds one task before it refuses (SEC-2.4.3). */
   maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts),
   /**
-   * How many of the project's specs may build at once, each in its own worktree (SEC-2.3.4).
+   * How many of the project's specs may build at once, each in its own worktree (SEC-2.4.3).
    * One unless a person raises it: a project's checks may not survive running side by side.
    */
   buildsAtOnce: z.number().int().min(1).max(FACTORY_LIMITS.buildsAtOnce).default(1),
-  /** Allow what agents ask for without a person; otherwise every ask is denied (SEC-2.3.3). */
+  /** Allow what agents ask for without a person; otherwise every ask is denied. */
   autoApprove: z.boolean(),
   /** How many times the reviewer reads one task's pull request before the Factory stops. */
   maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
   /** Extra rules a person gives the reviewer; empty for none. */
   reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
-  /** Merge an approved pull request without a person (SEC-4.5.12); otherwise wait for one. */
+  /** Merge an approved pull request without a person; otherwise wait for one. */
   autoMerge: z.boolean(),
   mergeMethod: z.enum(["squash", "merge", "rebase"]),
   /** Merge only when at least one check ran on the approved commit. */
   requireChecks: z.boolean(),
-  /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (SEC-4.5.13). */
+  /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (KB-SUB-002). */
   protectedPaths: z.string().trim().max(FACTORY_LIMITS.protectedPaths),
   /**
-   * Leave a pull request that changes a protected path for a person to merge (SEC-4.5.13).
+   * Leave a pull request that changes a protected path for a person to merge (KB-SUB-002).
    * Off unless a person turns it on: the Factory then merges such a pull request like any other
    * the reviewer approved.
    */
@@ -173,7 +173,7 @@ export const factorySettingsSchema = z.strictObject({
   /**
    * Where the project keeps its specs. `database`: in Code60 only. `repository`: also as a file in
    * each pull request, which the Factory writes from the spec revision it built just before each
-   * push (SEC-2.3.11). Database unless a person chooses the repository.
+   * push (KB-SUB-002). Database unless a person chooses the repository.
    */
   specStorage: z.enum(FACTORY_SPEC_STORAGE).default("database"),
   /** The provider every build runs with unless its spec names one; absent for Code60's default. */
@@ -198,7 +198,7 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   specStorage: "database",
 };
 
-/** Paths the Factory never merges a change to on its own; no setting removes them (SEC-4.5.13). */
+/** Paths the Factory never merges a change to on its own; no setting removes them (KB-SUB-002). */
 export const FACTORY_PROTECTED_PATHS = [
   ".github/**",
   "CODEOWNERS",
@@ -274,7 +274,7 @@ export function parseFactoryReview(reply: string): FactoryReview {
   return review.findings.length ? { ...review, decision: "changes" } : review;
 }
 
-/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
+/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.4.6). */
 const factorySentSchema = z.strictObject({
   kind: z.enum(["push", "pull-request", "comment", "merge", "label"]),
   /** The commit sent; absent when a push failed before the commit was known. */
@@ -343,7 +343,7 @@ export const factoryItemSchema = z.strictObject({
     .optional(),
   /**
    * The pushed commit when the Factory wrote the spec's file itself just before pushing it
-   * (SEC-2.3.11), so the reviewer may leave that one file out of what it reads. Absent when the
+   * (KB-SUB-002), so the reviewer may leave that one file out of what it reads. Absent when the
    * pushed commit holds no file of Code60's own.
    */
   specFileCommit: z
@@ -374,7 +374,7 @@ export const factoryItemSchema = z.strictObject({
   asked: z.boolean().optional(),
   /**
    * The stage of the line whose gate holds the spec now that the Factory's work before it is done
-   * (SEC-2.3.10): a person's gate waits for play, a system gate for its turn or for room under its
+   *: a person's gate waits for play, a system gate for its turn or for room under its
    * backpressure limit. Absent while nothing holds it.
    */
   heldFor: z.enum(FACTORY_HELD_STAGES).optional(),
@@ -391,7 +391,7 @@ export const factoryItemSchema = z.strictObject({
   merging: z.boolean().optional(),
   /** The Factory asked GitHub to merge, or to queue, this pull request. It never asks twice. */
   mergeAsked: z.boolean().optional(),
-  /** The commit the merge made on the base branch; its checks are "the build" (SEC-4.5.14). */
+  /** The commit the merge made on the base branch; its checks are "the build". */
   mergeCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
@@ -402,32 +402,37 @@ export const factoryItemSchema = z.strictObject({
   headBranch: z.string().max(FACTORY_LIMITS.branch).optional(),
   /** How many reviews the reviewer finished for this build. */
   reviews: counter.optional(),
-  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.3.6). */
+  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.4.4). */
   approvedCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
     .optional(),
   /** What the last review asked for, as the reviewer wrote it: untrusted text. */
   findings: z.string().max(FACTORY_LIMITS.findingsText).optional(),
+  /**
+   * The note a person added to the choice that starts the next repair of `findings`, passed to
+   * that repair as their guidance, then dropped once it starts: untrusted text.
+   */
+  guidance: z.string().max(FACTORY_LIMITS.note).optional(),
   /** True from just before the findings are posted as a comment until the answer is saved. */
   commenting: z.boolean().optional(),
   /** True while a repair workflow runs. */
   repairing: z.boolean().optional(),
   /**
-   * True while the Factory brings the task's branch up to its base branch (SEC-4.5.17): from just
+   * True while the Factory brings the task's branch up to its base branch (KB-SUB-002): from just
    * before the base branch is merged in until the result is pushed. The repair that runs
    * meanwhile resolves the conflicts of that merge instead of a review's findings.
    */
   updating: z.boolean().optional(),
   /** How many times merging the base branch into this build's branch left conflicts. */
   updates: counter.optional(),
-  /** How many times it merged cleanly: another build merged first (SEC-4.5.17). */
+  /** How many times it merged cleanly: another build merged first (KB-SUB-002). */
   cleanUpdates: counter.optional(),
   /** When the build's branch last took its base branch: its start, or its last base update. */
   baseAt: z.string().max(40).optional(),
   /**
    * When the spec joined its project's merge lane, once Deploying's gate let it through: the
-   * earliest in the lane merges first, one at a time (SEC-4.5.12).
+   * earliest in the lane merges first, one at a time.
    */
   laneAt: z.string().max(40).optional(),
   /** When the Factory saw its pull request merged, which moves the base of every other build. */
@@ -441,7 +446,7 @@ export const factoryItemSchema = z.strictObject({
     .regex(/^[0-9a-f]{40,64}$/)
     .optional(),
   /**
-   * The stage labels on the spec's issue and pull request (SEC-4.5.16): what they last matched, as
+   * The stage labels on the spec's issue and pull request (KB-SUB-002): what they last matched, as
    * the label, the issue and the pull request in one key, and the key that failed, how many
    * tries failed and when the next may start.
    */
@@ -620,13 +625,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. When a spec is approved, Add to Factory queue on the Factory line or the Projects list queues it last. On its schedule the Factory reads the base branch from GitHub and builds the first queued spec from that exact commit on a branch of its own, up to Builds at once side by side (1 by default, at most 5), each in its own worktree, with the provider it was queued with, else the Factory's Build with setting, else Code60's default provider; while GitHub cannot be read the spec waits in Queued. It pushes it, opens a pull request and has a reviewer read it and repairs its findings. Each of the line's ten stages has a gate, shared by every project, that a person or the system controls: the system moves one spec in every few minutes (Relay writes the next step, the Factory approves, queues, starts a build, sends it to review, merges it, marks it Done), while a person's gate holds the spec until play is pressed on it. With Deploying's gate the system's, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. It reads each spec's pull request in every stage until it is merged: a merge by anyone stops the spec's build or repair and follows the merge commit's checks to Done, and a close ends a review or repair in Needs attention. A project's approved pull requests merge one at a time, in the order they passed Deploying's gate. At its turn, if the base branch moved (another spec merged, or it conflicts or is behind), the Factory merges the base branch into the build's branch (never a rebase), has a repair resolve conflicts, pushes, and has the reviewer read the new commit: up to 3 times per build with conflicts, 10 without. It labels the spec's GitHub issue and pull request with the stage (code60:queued, code60:building, code60:in-review, code60:deploying, code60:needs-attention, code60:done). Repairs are more tasks of the build's workflow. When a later step stops, that workflow retries it (up to three times) or asks you there; the rest goes to Needs attention, each an Inbox alert and a Debugger case that open the spec, where Continue retries the step without rebuilding. A build or repair that cannot go on (retries, minutes, provider, a stage check) waits with a question for one holder at a time: the spec's Work Owner, then Relay (a Debugger case), then you (an Inbox alert); the spec keeps its stage and an answer lets it go on; waiting counts toward no limit.",
+      "Build a project's approved specs unattended. Add to Factory queue (Factory line or Projects list) queues an approved spec last. On its schedule the Factory builds the first queued spec from the base branch's current commit on GitHub, on a branch of its own, up to Builds at once side by side (1 by default, at most 5), each in its own worktree, with the provider it was queued with, else the Factory's Build with setting, else Code60's default provider; while GitHub cannot be read the spec waits in Queued. It pushes, opens a pull request, has it reviewed and repairs the findings. Each of the line's ten stages has a gate, shared by every project, that a person or the system controls: the system moves one spec in every few minutes (Relay writes the next step, the Factory approves, queues, starts a build, sends it to review, merges it, marks it Done), while a person's gate holds the spec until play is pressed on it. With Deploying's gate the system's, it merges an approved pull request once its checks pass and follows the merge's checks to Done. Until a spec's pull request merges, it reads it in every stage: a merge by anyone stops its build or repair and follows the merge's checks to Done; a close ends a review or repair in Needs attention. A project's approved pull requests merge one at a time, in the order they passed Deploying's gate. At its turn, if the base branch moved (another spec merged, or it conflicts or is behind), the Factory merges it into the build's branch (never a rebase), has a repair resolve conflicts, pushes and has the new commit reviewed: up to 3 times per build with conflicts, 10 without. It labels the spec's GitHub issue and pull request with the stage (code60: then queued, building, in-review, deploying, needs-attention or done). Repairs are more tasks of the build's workflow. When a later step stops, that workflow retries it (up to three times) or asks you there with choices (at the review limit, repair with as many reviews again, else take the step again; leave it to you; back to Ready), a note reaching the repair as guidance; the rest goes to Needs attention, each an Inbox alert and a Debugger case that open the spec, where Continue retries the step without rebuilding. A build or repair that cannot go on (retries, minutes, provider, a stage check) waits with a question for one holder at a time: the spec's Work Owner, then Relay (a Debugger case), then you (an Inbox alert); the spec keeps its stage and an answer lets it go on; waiting counts toward no limit.",
     access:
       "Always on; Sidebar → Factory, or the Code60 wordmark in the header once a database is connected, opens on Line: a board of Carbon diagram cards across the page, each at most 24rem wide, one per stage of a spec's trajectory, numbered 1 Intent, 2 Requirements, 3 Design, 4 Plan, 5 Ready, 6 Queued, 7 Building, 8 In review, 9 Deploying, 10 Done, in two rows, left to right, the same numbers a spec's tabs have; a draft sits on the first step still to write, or on Plan once all four are written and it waits for approval; a spec that needs attention stays on the stage where it stopped, marked Needs attention, and a spec run by hand sits on Building; each card's gate sits at its upper right: a person icon for a human-controlled gate or a robot icon for a system-controlled one, which opens the gate's settings (Human or System; for System, pull a spec every so many minutes, 5 by default; and, apart from that, Backpressure with a limit of specs; Intent's gate stays a person's); each card's title shows its count of specs, as (5/7) with its limit while backpressure is on, in red past it; each card lists every project's specs newest first as rounded cards titled with their title (hover names the project), each title opens the spec, its pull request's number opens it on GitHub after you confirm the address, each with play at its upper right, the spec's one next step (write the next step, which opens the spec and has Relay write it; Approve spec; Add to Factory queue; Pull now for a project's first queued spec; Continue for one that needs attention; Send to review, Merge or Mark done for a spec a person's gate holds), which first asks for confirmation when it would pull a spec into a stage at its backpressure limit, off with the reason as its hover text while the Factory works on the spec, another spec is ahead of it, or it is done, each spec from Queued on naming under its title the provider that builds it (hover says why), each card's Actions as on the Projects list, each card's estimate of tokens spent on it (its spec chat, the workers that chat dispatched, builds, repairs and reviews; read every 15 seconds), which opens a dialog with them by the stage each turn began in (reviews: In review; spec writing: Draft) and their total, Watch on each spec from Building on (opens a dialog with the live view of the workflow that built it: its tasks and activity, and the Factory's review, repair, merge and check steps after the build; while the spec's review runs, the reviewer's text so far streams above it as plain text, its latest 20,000 characters, kept in memory only until the review ends or stops), and New spec on Intent's + button (asks for the project, then opens the new spec); Queued's card counts down to the soonest next pull, or shows Waiting while a spec builds, By hand while Building's gate is a person's, Full while Building is at its backpressure limit, Closed while the project is not open, or Off while its Factory is off; Building's Pull now button asks for confirmation (warning first when Building is at its backpressure limit), then has each Factory with a queued spec pull at its next check without waiting for Building's gate (off while nothing queued can start, its hover text saying why); Sidebar → Projects → a project → Settings shows that project's Factory, or New Factory (Project, Build, Review, Merge) when it has none, which turns it on; there a timer counts down to its next pull from the queue (the first of its checks, every 30 seconds, after Building's gate's minutes), or says why it pulls nothing (off, project closed, build or review still running); its switch and settings with Save come next; Stages lists each stage (Draft for specs being written or approved but not queued, then Queued, Building, In review, Deploying, Needs attention, Done) as a flowchart of cards (down arrows through the pipeline, arrows across to Needs attention from Building, In review and Deploying) with each spec as a collapsed row showing its title, which opens to show its note, the provider that builds it and why (its build's, else the one it was queued with, else the default) and its pull request, Open spec (the spec on the Specs page, with its build, pull request and activity) and Open Workflow (the spec's Building tab); a Ready spec's Actions on the Line or the Projects list → Add to Factory queue, which asks which provider builds it (the Factory's own or a connected one) when more than one is connected; Build with in a project's Factory settings picks the Factory's own; Back to Ready takes a spec out of the queue or stops its build",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in, and never builds from a local branch. It changes only its own code60: stage labels; a label it cannot set is tried up to four times and never stops a build. Deploying's gate is a person's by default (the system's where a person had turned merging on before), so merging waits for Merge; it never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person only where a setting says so. Permissions a build asks for are denied unless a setting allows all. A system gate pulls at most one spec every 1 to 1,440 minutes; backpressure limits run from 1 to 999 specs; at most 10,080 minutes per build, 10 builds per spec. Gates take effect only for open projects, and A system gate asks an idle Relay to write a step once per spec change; an unchanged spec shows Waits for a change. Only a person saves the gates or lets a held spec through. A spec can be queued while the project's Factory is off; it waits until the Factory is on. A spec can be queued only with a connected provider; while the provider it names is not connected it waits in Queued, uncounted, and the next spec may build first. The reviewer always uses Code60's default provider. Only the Factory moves a spec out of Queued, except Back to Ready, which also stops a build. A spec written again after it was queued goes back to Draft, to be approved and queued again. No agent can turn it on or change its settings or limits. Relay alone answers for its result: it may approve a fully written spec, queue an approved one (with a connected provider when you ask it for one), continue or move back to Ready a stopped one, pull now and answer a waiting build's question, with the same checks as the page, and the spec's note says when Relay acted. Custom Assistants and project chats cannot. With Retry failed work on, the Debugger's repair may also queue a stopped spec again. A spec's tokens are Usage's estimates, kept 90 days; reviews from before Code60 recorded which build they read are not counted, and turns from before Code60 kept a spec's stages count in Building.",
+      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in, and never builds from a local branch. It changes only its own code60: stage labels; a label it cannot set is tried up to four times and never stops a build. Deploying's gate is a person's by default (the system's where a person had turned merging on before), so merging waits for Merge; it never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person only where a setting says so. Permissions a build asks for are denied unless a setting allows all. A system gate pulls at most one spec every 1 to 1,440 minutes; backpressure limits run from 1 to 999 specs; at most 10,080 minutes per build, 10 builds per spec. Gates act only for open projects. A system gate asks an idle Relay to write a step once per spec change; an unchanged spec shows Waits for a change. Only a person saves the gates or lets a held spec through. A spec queued while its Factory is off waits until it is on. A spec can be queued only with a connected provider; while the provider it names is not connected it waits in Queued, uncounted, and the next spec may build first. The reviewer always uses Code60's default provider. Only the Factory moves a spec out of Queued, except Back to Ready, which also stops a build. A spec rewritten after it was queued goes back to Draft, to be approved and queued again. No agent can turn it on or change its settings or limits. Relay alone answers for its result: it may approve a fully written spec, queue an approved one (with a connected provider when you ask it for one), continue or move back to Ready a stopped one, pull now and answer a waiting build's question, with the same checks as the page, and the spec's note says when Relay acted. Custom Assistants and project chats cannot. With Retry failed work on, the Debugger's repair may also queue a stopped spec again. A spec's tokens are Usage's estimates, kept 90 days; reviews from before Code60 recorded which build they read are not counted, and turns from before Code60 kept a spec's stages count in Building.",
     confirmation: "None.",
     status: "experimental",
   },

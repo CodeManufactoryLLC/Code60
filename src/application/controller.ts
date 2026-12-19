@@ -1204,7 +1204,7 @@ export class ApplicationHost {
   }
 
   /**
-   * Hands one decision of a Factory build to the Work Owner of the spec it builds (SEC-2.3.3);
+   * Hands one decision of a Factory build to the Work Owner of the spec it builds;
    * the engine applies the point's default when the Work Owner gives no answer.
    */
   specChatDecision(
@@ -1218,7 +1218,7 @@ export class ApplicationHost {
 
   /**
    * A spec's Work Owner or a project chat that holds a workflow's question gets it as a turn of
-   * its own (SEC-2.3.3); unreachable when the chat is gone or held, or its project is not open.
+   * its own; unreachable when the chat is gone or held, or its project is not open.
    */
   workflowQuestion(
     target: { repository: string; owner: { specId: string } | { chatId: string } },

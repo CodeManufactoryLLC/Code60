@@ -1166,6 +1166,44 @@ it("routes each question a Workflow waits on to its recorded owner once, saved o
   router.stop();
 });
 
+it("routes a stop question with choices to the workflow's recorded owner", async () => {
+  const f = await fixture();
+  const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
+  const router = new EscalationRouter(
+    {
+      records: () => f.service.escalationRecords(),
+      save: (workflowId, saved) => f.service.saveEscalations(workflowId, saved),
+    },
+    deliver,
+    { every: () => () => {} },
+  );
+  f.service.subscribeChanges(() => router.sweep());
+  router.start();
+  const record = await f.start({ askAtLimits: true });
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  });
+  const offer = {
+    choices: [{ id: "repair", label: "Repair the findings" }],
+    why: "Checks failed.",
+  };
+  expect(await f.service.stoppedScheduled(record.id, "review", "Checks failed.", offer)).toBe(
+    "asked",
+  );
+  router.sweep();
+  await waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
+  const [holder, routed] = deliver.mock.calls[0] ?? [];
+  expect(holder).toBe(OWNER);
+  expect(routed).toMatchObject({
+    kind: "question",
+    question: { workflowId: record.id, question: "Your decision: Checks failed." },
+  });
+  router.stop();
+});
+
 it("sends a question whose owner cannot be reached to the person at once (REQ-4.4)", async () => {
   const f = await fixture();
   // The chat's project is not open here, so the chat is unreachable.

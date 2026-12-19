@@ -23,7 +23,11 @@ import {
   type PermissionHandler,
   type StopReason,
 } from "../agents/index.js";
-import { renderGlobalRules, workflowStageProblems } from "../contracts/index.js";
+import {
+  renderGlobalRules,
+  workflowSnapshotSchema,
+  workflowStageProblems,
+} from "../contracts/index.js";
 import { createGit } from "../git/index.js";
 import { PERMISSION_BITS, PRIVATE_DIRECTORY_MODE } from "../platform/index.js";
 import { checkoutLocks } from "./kernel/index.js";
@@ -647,7 +651,7 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId)).toMatchObject({ result: "signed in", attempts: [] });
   });
 
-  it("pauses and asks when a provider needs sign-in in a run nobody attends, too (SEC-2.3.3)", async () => {
+  it("pauses and asks when a provider needs sign-in in a run nobody attends, too", async () => {
     let starts = 0;
     const agents: Agents = {
       async start() {
@@ -764,7 +768,7 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId).decision).toBeUndefined();
   });
 
-  it("denies instead of asking when nobody attends the workflow (SEC-2.3.3)", async () => {
+  it("denies instead of asking when nobody attends the workflow", async () => {
     const answers: string[] = [];
     const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
       if (prompt.startsWith("Implement")) {
@@ -802,7 +806,7 @@ describe("WorkflowEngine", () => {
     expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
   });
 
-  it("has the agent decide its own question when nobody attends the workflow (SEC-2.3.3)", async () => {
+  it("has the agent decide its own question when nobody attends the workflow", async () => {
     const prompts: string[] = [];
     const { agents } = createStubAgents(async ({ prompt, emit }) => {
       prompts.push(prompt);
@@ -2629,7 +2633,7 @@ describe("WorkflowEngine", () => {
           expect(held).toMatchObject({
             status: "paused",
             decision: {
-              text: 'After the build, the step "pull request" stopped: GitHub refused. The coordinator says: GitHub needs a new sign-in. Answer or resume to take this step again, or stop the workflow.',
+              text: 'After the build, the step "pull request" stopped: GitHub refused. Suggestion: GitHub needs a new sign-in. Answer or resume to take this step again, or stop the workflow.',
             },
           });
           // Asked again while it waits, it still waits with the same question.
@@ -2642,6 +2646,36 @@ describe("WorkflowEngine", () => {
           expect(answered.status).toBe("completed");
           expect(answered.decision).toBeUndefined();
           expect(answered.result).toBeDefined();
+        });
+
+        it("asks the person's decision with the step's findings and the run's suggestion", async () => {
+          const { agents } = team({
+            limit: () => ({ kind: "limit", decision: "ask", reason: "Fix the test first." }),
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("delivery-offer", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const offer = {
+            why: "The review asked for changes three times.",
+            findings: "- A test is missing.\n- The name is unclear.",
+            choices: [
+              { id: "repair", label: "Repair and review again" },
+              { id: "merge", label: "Merge as it is", detail: "The findings stay open." },
+            ],
+          };
+          expect(await engine.deliveryStopped(run.runId, "review", "Review limit.", offer)).toBe(
+            "asked",
+          );
+          const decision = engine.status(run.runId).decision;
+          expect(decision?.text).toBe(
+            [
+              "Your decision: The review asked for changes three times.",
+              "- A test is missing.\n- The name is unclear.",
+              "Suggestion: Fix the test first.",
+            ].join("\n\n"),
+          );
+          expect(decision?.text).not.toMatch(/coordinator/i);
+          expect(decision).toMatchObject({ choices: offer.choices, findings: offer.findings });
         });
 
         it("works on tasks added to a completed run in the same checkout, and completes again", async () => {
@@ -3254,7 +3288,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("asks for more retries in a run nobody attends, too (SEC-2.3.3)", async () => {
+    it("asks for more retries in a run nobody attends, too", async () => {
       const { agents } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -3346,6 +3380,11 @@ describe("WorkflowEngine", () => {
         "Keep going.",
         "Resumed.",
       ]);
+      // A time limit's answer records only its text, as before stop questions had choices.
+      expect(events.filter((e) => e.kind === "answered").map((e) => e.detail.note)).toEqual([
+        undefined,
+        undefined,
+      ]);
     });
 
     it("takes a stopped delivery step again once by its own rule, then asks the person; a resume or a stop ends the wait", async () => {
@@ -3404,6 +3443,151 @@ describe("WorkflowEngine", () => {
         { limit: "delivery", stage: "merge", by: "supervisor" },
       ]);
       expect(events.filter((e) => e.kind === "delivery")).toHaveLength(3);
+    });
+
+    it("offers a stopped step's choices and records the person's choice and note", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Implement"))
+          return emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
+        accept(emit);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "delivery-choice",
+        askAtLimits: true,
+        tasks: [{ name: "Build", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.deliveryAnswer(run.runId)).toBeUndefined();
+      const choices = [
+        { id: "repair", label: "Repair and review again" },
+        { id: "merge", label: "Merge as it is", detail: "The findings stay open." },
+      ];
+      const offer = { choices, findings: "  - A test is missing.  " };
+      await expect(
+        engine.deliveryStopped(run.runId, "review", "Limit.", { choices: [] }),
+      ).rejects.toThrow("A stop question offers 1 to 32 choices.");
+      await expect(
+        engine.deliveryStopped(run.runId, "review", "Limit.", {
+          choices: [choices[0] ?? { id: "", label: "" }, { id: "repair", label: "Again" }],
+        }),
+      ).rejects.toThrow("A stop question's choices need distinct ids.");
+      await expect(
+        engine.deliveryStopped(run.runId, "review", "Limit.", {
+          choices: [{ id: "long", label: "x".repeat(257) }],
+        }),
+      ).rejects.toThrow("A stop question's choice id and label are 256 characters at most.");
+      expect(engine.status(run.runId).status).toBe("completed");
+
+      // Without a `why`, the stop reason says what stopped.
+      expect(await engine.deliveryStopped(run.runId, "review", "Review limit.", offer)).toBe(
+        "asked",
+      );
+      const held = engine.status(run.runId);
+      expect(held.decision?.text).toBe("Your decision: Review limit.\n\n- A test is missing.");
+      // A stop question is a choice, never a permission (REQ-1.7).
+      expect(held.decisions).toMatchObject([{ kind: "choice", choices, taskIndex: 0 }]);
+      // The snapshot the app shows and the tools read accepts the choice decision.
+      expect(workflowSnapshotSchema.parse(held).decisions).toMatchObject([{ kind: "choice" }]);
+      expect(engine.deliveryAnswer(run.runId)).toBeUndefined();
+      // Nothing is handed back while the question waits.
+      expect(held.handedBack).toBeUndefined();
+      const questionId = held.decision?.id ?? "";
+      expect(() => engine?.answer(run.runId, questionId, "go", undefined, "push")).toThrow(
+        "Select one of the offered choices.",
+      );
+      // A button with no note sends its own label as the text: no note is recorded.
+      expect(
+        engine.answer(run.runId, questionId, "Merge as it is", undefined, "merge").status,
+      ).toBe("completed");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "merge" });
+      // The snapshot names the step chosen in words, for the Handed back status (REQ-3.1).
+      const handed = engine.status(run.runId);
+      expect(handed.handedBack).toEqual({ choice: "merge", label: "Merge as it is" });
+      expect(workflowSnapshotSchema.parse(handed).handedBack).toEqual(handed.handedBack);
+      // The same answer sent again is not an error.
+      expect(
+        engine.answer(run.runId, questionId, "Merge as it is", undefined, "merge").status,
+      ).toBe("completed");
+      // Sent again with another choice, it is too late.
+      expect(() =>
+        engine?.answer(run.runId, questionId, "Merge as it is", undefined, "repair"),
+      ).toThrow("This decision is no longer pending.");
+
+      // A text answer takes the first choice and keeps the text as its note (REQ-1.6).
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      const second = engine.status(run.runId).decision?.id ?? "";
+      engine.answer(run.runId, second, "Keep the change small.");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({
+        choice: "repair",
+        note: "Keep the change small.",
+      });
+
+      // A text answer that names another choice still takes the first, with the text as its note.
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "merge");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "repair", note: "merge" });
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Merge as it is");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({
+        choice: "repair",
+        note: "Merge as it is",
+      });
+
+      // A choice with a note.
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      const third = engine.status(run.runId).decision?.id ?? "";
+      engine.answer(run.runId, third, "The test can wait.", undefined, "merge");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({
+        choice: "merge",
+        note: "The test can wait.",
+      });
+      expect(engine.status(run.runId).handedBack).toEqual({
+        choice: "merge",
+        label: "Merge as it is",
+        note: "The test can wait.",
+      });
+
+      // A resume takes the first choice, with no note.
+      await engine.deliveryStopped(run.runId, "review", "Review limit.", offer);
+      expect(engine.resume(run.runId).status).toBe("completed");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ choice: "repair" });
+
+      // A question without choices takes a text answer as before; its text is the note.
+      await engine.deliveryStopped(run.runId, "push", "No network.");
+      const plain = engine.status(run.runId);
+      expect(plain.decisions).toMatchObject([{ kind: "question" }]);
+      expect(() =>
+        engine?.answer(run.runId, plain.decision?.id ?? "", "go", undefined, "repair"),
+      ).toThrow("This question offers no choices.");
+      engine.answer(run.runId, plain.decision?.id ?? "", "Try again.");
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ note: "Try again." });
+      // An answer without a choice hands no step back.
+      expect(engine.status(run.runId).handedBack).toBeUndefined();
+
+      const events = await engine.events(run.runId, 0);
+      expect(
+        events
+          .filter((e) => e.kind === "answered")
+          .map(({ detail }) => ({ choice: detail.choice, note: detail.note })),
+      ).toEqual([
+        { choice: "merge", note: undefined },
+        { choice: "repair", note: "Keep the change small." },
+        { choice: "repair", note: "merge" },
+        { choice: "repair", note: "Merge as it is" },
+        { choice: "merge", note: "The test can wait." },
+        { choice: "repair", note: undefined },
+        { choice: undefined, note: "Try again." },
+      ]);
+
+      // The recorded answer survives a restart.
+      await engine.close();
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      expect(engine.deliveryAnswer(run.runId)).toEqual({ note: "Try again." });
     });
 
     it("allows more time once by its own rule without stopping the work, then asks the person", async () => {
@@ -3467,7 +3651,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("pauses a run nobody attends at its time limit, too (SEC-2.3.3, SEC-2.3.4)", async () => {
+    it("pauses a run nobody attends at its time limit, too (SEC-2.4.3)", async () => {
       const { agents, started } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({

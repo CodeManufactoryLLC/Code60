@@ -191,6 +191,8 @@ describe("interactive run memory hooks", () => {
       n.text.startsWith("Memory preparation failed"),
     );
     expect(failure?.detail).toBe("Ship the fix");
+    // The reason is shown, so the person is not left guessing which step failed.
+    expect(failure?.text).toContain("(handoff unavailable)");
     // Shown where it happened, not folded into the previous turn's steps.
     expect(failure?.tone).toBe("warning");
     expect(agents.sessions.flatMap((s) => s.prompts)).toEqual([]);
@@ -199,6 +201,32 @@ describe("interactive run memory hooks", () => {
     expect(memory.dispose).toHaveBeenCalled();
   });
 
+  it("tells memory when a fresh session without a summary replaces the current one", async () => {
+    const memory: RunMemory = {
+      restore: vi.fn(),
+      sessionReplaced: vi.fn(),
+      event: () => {},
+      prepare: async () => ({ context: "", rollover: false, used: [] }),
+      dispose: vi.fn(),
+    };
+    const { orch } = await start(memory);
+    await orch.switchProvider("r1", {
+      provider: "fixture",
+      command: ["fixture"],
+      noteText: "Started a fresh session.",
+    });
+    expect(memory.sessionReplaced).toHaveBeenCalledTimes(1);
+    await orch.switchProvider("r1", {
+      provider: "fixture",
+      command: ["fixture"],
+      noteText: "Switched provider.",
+      handoffSummary: "Earlier work",
+    });
+    // A summary is counted by restore instead.
+    expect(memory.sessionReplaced).toHaveBeenCalledTimes(1);
+    expect(memory.restore).toHaveBeenCalledWith("Earlier work");
+    await orch.shutdown();
+  });
   it("prefixes recalled evidence, reports warnings and used IDs, and survives capture errors", async () => {
     const memory: RunMemory = {
       event: (event) => {
