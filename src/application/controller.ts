@@ -85,6 +85,7 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
+import { HostMailbox } from "./host-mailbox.js";
 import { deliveredTextOf, keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
@@ -284,6 +285,8 @@ export class ApplicationHost {
   readonly changes: HostChatChanges;
   /** Commands and prompt template edits saved in the database. */
   readonly library: HostLibrary;
+  /** Conversation mailboxes: lasting mail, delivered between turns. The gateway starts it. */
+  readonly mailbox: HostMailbox;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
   /** Provider setup, primary selection and the orchestration connection test. */
@@ -669,6 +672,7 @@ export class ApplicationHost {
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
     );
+    this.mailbox = new HostMailbox(env, this.projectHost, this.relay);
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -2200,9 +2204,10 @@ export class ApplicationHost {
       this.codebase.close(),
       this.helpers.remove(),
       this.search.clearSearch(),
-      this.shutdownAgents(force),
+      this.shutdownOwners(force),
     ]);
     await this.runs.settleQueueWrites();
+    this.mailbox.close();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
@@ -2223,10 +2228,6 @@ export class ApplicationHost {
     ];
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
-  }
-
-  private async shutdownAgents(force: boolean): Promise<void> {
-    return this.shutdownOwners(force);
   }
 
   private requireWorkspace(): Workspace {

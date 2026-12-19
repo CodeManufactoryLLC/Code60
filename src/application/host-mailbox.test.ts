@@ -1,0 +1,208 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { MailAddress } from "../bridge/index.js";
+import { code60Paths } from "../platform/index.js";
+import type { AlertInput } from "./alerts.js";
+import { HostMailbox } from "./host-mailbox.js";
+import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
+import { escalationKey, MAIL_PERSON, type MailPost } from "./mailbox-store.js";
+import { sqliteAvailable } from "./projects.js";
+
+const SPEC_ID = randomUUID();
+const SPEC: MailAddress = `spec:${SPEC_ID}`;
+const CHAT: MailAddress = "chat:run-chat";
+const WORKER: MailAddress = "worker:run-worker";
+const RELAY_WORKER: MailAddress = "worker:run-relay-worker";
+const ASSISTANT: MailAddress = "assistant:helper";
+const WORKFLOW = `workflow:${randomUUID()}` as const;
+
+type Arguments = ConstructorParameters<typeof HostMailbox>;
+
+let root: string;
+let env: Record<string, string>;
+let alerts: AlertInput[];
+let cleared: string[];
+let hosts: HostMailbox[];
+
+/** One open project with a project chat that dispatched a worker, and a spec's Work Owner. */
+const projects = {
+  all: () => [
+    {
+      closed: false,
+      state: {
+        conversations: {
+          sessions: [
+            { run: { id: "run-chat" }, title: " Fix the build ", chatGeneration: 1 },
+            { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
+          ],
+          worker: (id: string) => (id === "run-worker" ? { generation: 1 } : undefined),
+        },
+      },
+    },
+  ],
+} as unknown as Arguments[1];
+
+const relay = {
+  summaries: () => [
+    { id: "helper", name: "Helper", archived: false },
+    { id: "old", name: "Old", archived: true },
+  ],
+  snapshots: () => [
+    { kind: "relay", workers: ["run-relay-worker"] },
+    { kind: "relay", customAgentId: "helper", workers: [] },
+  ],
+} as unknown as Arguments[2];
+
+const host = () => {
+  const mailbox = new HostMailbox(env, projects, relay);
+  mailbox.attachAlerts({
+    publish: (input) => alerts.push(input),
+    clear: (key) => cleared.push(key),
+  });
+  hosts.push(mailbox);
+  return mailbox;
+};
+
+const post = (to: MailAddress, overrides: Partial<MailPost> = {}): MailPost => ({
+  from: WORKFLOW,
+  to,
+  kind: "question",
+  trust: "act",
+  text: "Which branch?",
+  ...overrides,
+});
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "code60-host-mailbox-"));
+  env = {
+    HOME: root,
+    XDG_STATE_HOME: join(root, "state"),
+    XDG_CONFIG_HOME: join(root, "config"),
+    XDG_DATA_HOME: join(root, "data"),
+  };
+  alerts = [];
+  cleared = [];
+  hosts = [];
+});
+
+afterEach(async () => {
+  for (const mailbox of hosts) mailbox.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+// Node.js 22.12 needs a flag for node:sqlite; the desktop app runs on Electron's newer Node.js.
+describe.skipIf(!sqliteAvailable())("host mailbox", () => {
+  it("accepts mail only once started, and only for conversations that exist", () => {
+    const mailbox = host();
+    expect(() => mailbox.post(post("relay"))).toThrow("The mailbox has not started");
+    mailbox.start();
+    expect(cleared).toEqual([MAILBOX_STORE_ALERT]);
+
+    for (const address of [
+      "relay",
+      ASSISTANT,
+      CHAT,
+      SPEC,
+      WORKER,
+      RELAY_WORKER,
+    ] satisfies MailAddress[])
+      expect(mailbox.post(post(address)).state).toBe("waiting");
+    for (const address of [
+      "assistant:old",
+      "assistant:nobody",
+      "chat:run-other",
+      `spec:${randomUUID()}`,
+      "worker:run-other",
+    ] satisfies MailAddress[])
+      expect(() => mailbox.post(post(address))).toThrow(`There is no mailbox at ${address}`);
+  });
+
+  it("holds mail without counting a try while no receiver adapter exists, across a restart", async () => {
+    const first = host();
+    first.start();
+    const sent = first.post(post(CHAT));
+    first.kick(CHAT);
+    first.close();
+    expect(() => first.post(post(CHAT))).toThrow("The mailbox is closed");
+
+    const second = host();
+    second.start();
+    expect(second.list(CHAT)).toMatchObject([{ id: sent.id, state: "waiting", tries: 0 }]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("passes an ended conversation's mail to the next owner in line", async () => {
+    const mailbox = host();
+    mailbox.start();
+
+    // A Work Owner's mail goes to Relay.
+    const toSpec = mailbox.post(post(SPEC));
+    await mailbox.closed(SPEC);
+    expect(mailbox.list(SPEC)).toMatchObject([{ state: "escalated", escalatedTo: "relay" }]);
+    expect(mailbox.list("relay")).toMatchObject([{ key: escalationKey(toSpec.id) }]);
+
+    // A worker's mail goes to the conversation that dispatched it.
+    mailbox.post(post(WORKER));
+    mailbox.post(post(RELAY_WORKER));
+    await mailbox.closed(WORKER);
+    await mailbox.closed(RELAY_WORKER);
+    expect(mailbox.list(WORKER)).toMatchObject([{ state: "escalated", escalatedTo: CHAT }]);
+    expect(mailbox.list(RELAY_WORKER)).toMatchObject([{ escalatedTo: "relay" }]);
+    expect(alerts).toEqual([]);
+
+    // A project chat's, a Custom Assistant's and Relay's go to the person.
+    const toChat = mailbox.post(post(CHAT, { from: "relay", kind: "request" }));
+    const toAssistant = mailbox.post(post(ASSISTANT));
+    await mailbox.closed(CHAT);
+    await mailbox.closed(ASSISTANT);
+    await mailbox.closed("relay");
+    expect(mailbox.list(CHAT, ["waiting"])).toEqual([]);
+    expect(mailbox.list("relay").every((row) => row.escalatedTo === MAIL_PERSON)).toBe(true);
+    expect(alerts.slice(0, 3)).toEqual([
+      // The notice that reached the chat from its worker names the worker's message.
+      expect.objectContaining({ title: "Message not delivered: Worker" }),
+      {
+        dedupeKey: mailAlertKey(toChat.id),
+        source: "mailbox",
+        severity: "warning",
+        title: "Message not delivered: Fix the build",
+        detail: "From Relay, request. That conversation has ended.",
+        target: { kind: "conversation", id: "run-chat" },
+      },
+      {
+        dedupeKey: mailAlertKey(toAssistant.id),
+        source: "mailbox",
+        severity: "warning",
+        title: "Message not delivered: Helper",
+        detail: "From Workflow, question. That conversation has ended.",
+        target: { kind: "custom-agent", id: "helper" },
+      },
+    ]);
+    expect(alerts.find((alert) => alert.dedupeKey === mailAlertKey(toSpec.id))).toMatchObject({
+      title: "Message not delivered: Work Owner",
+      target: { kind: "conversation", id: "run-owner" },
+    });
+
+    mailbox.settle(toChat.id);
+    expect(cleared).toContain(mailAlertKey(toChat.id));
+  });
+
+  it("raises one alert and refuses mail when the mailbox file cannot be opened", async () => {
+    const path = code60Paths(env).mailbox;
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "not a database", { mode: 0o600 });
+    const mailbox = host();
+    mailbox.start();
+    mailbox.start();
+
+    expect(alerts).toMatchObject([
+      { dedupeKey: MAILBOX_STORE_ALERT, source: "mailbox", severity: "error" },
+    ]);
+    expect(() => mailbox.post(post("relay"))).toThrow("The mailbox could not be opened");
+    expect(mailbox.list("relay")).toEqual([]);
+    await mailbox.closed("relay");
+  });
+});

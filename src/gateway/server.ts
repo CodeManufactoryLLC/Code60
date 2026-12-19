@@ -470,6 +470,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );
+  application.mailbox.attachAlerts({
+    publish: (input) => void alerts.publish(input).catch(() => {}),
+    // Mailbox alert keys end in a fixed-length id, so the key is a prefix of itself alone.
+    clear: (key) => void alerts.syncSource(key, []).catch(() => {}),
+  });
   readOpenProjectPaths = () => {
     return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
@@ -1860,6 +1865,8 @@ export async function startGateway(options: GatewayOptions = {}) {
         Boolean(options.container) || (env.CODE60_DEV_CONTAINER === "1" && !lanPublisher),
     });
     await application.restore({ prepareDefaultDatabase: true });
+    // Mail that waited across the restart is looked at once the conversations are back.
+    application.mailbox.start();
     resolveAppReady();
     await workflows
       .reconcileOnStartup()
