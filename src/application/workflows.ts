@@ -163,8 +163,12 @@ export interface WorkflowProviderPorts {
 }
 
 export class WorkflowCheckoutBusyError extends Error {
-  constructor() {
-    super("A workflow is already active or uncertain for this checkout");
+  constructor(readonly reason: "busy" | "capacity" = "busy") {
+    super(
+      reason === "capacity"
+        ? "The project has reached its build limit"
+        : "A workflow is already active or uncertain for this checkout",
+    );
     this.name = "WorkflowCheckoutBusyError";
   }
 }
@@ -337,11 +341,9 @@ export class DesktopWorkflows {
   }
 
   /**
-   * The live workflows of a repository a start or repair must count, or undefined when they
-   * refuse it: a repository runs one workflow at a time, except Factory builds, which run side
-   * by side up to `concurrent` while no other kind of workflow is live there. Of the live Factory
-   * workflows only those in `holding`, when given, take a place: the Factory decides which of its
-   * specs still build. Every live one is returned, since each still takes room on disk.
+   * Returns all live workflows for disk accounting or throws if a start or repair must wait.
+   * Only Factory runs in `holding` count toward the build limit when the Factory supplies it.
+   * Repairs can share a repository with other kinds of workflow in separate worktrees.
    */
   private repositoryRoom(
     identity: string,
@@ -349,16 +351,28 @@ export class DesktopWorkflows {
     concurrent: number | undefined,
     except?: WorkflowRecord,
     holding?: readonly string[],
-  ): WorkflowRecord[] | undefined {
+  ): WorkflowRecord[] {
     const live = this.entries.filter(
       (record) => record !== except && record.repositoryIdentity === identity && !ended(record),
     );
-    if (live.some((record) => record.origin?.kind !== "factory")) return undefined;
+    // Only a Factory repair reuses an existing worktree, verified by target() before extension.
+    // A new run still needs exclusive access relative to other kinds of workflow.
+    const repair = factory && except;
+    for (const other of live) {
+      if (repair && (!other.worktreeIdentity || other.worktreeIdentity === repair.worktreeIdentity))
+        throw new WorkflowCheckoutBusyError();
+      if (!repair && other.origin?.kind !== "factory") throw new WorkflowCheckoutBusyError();
+    }
     const limit = factory
       ? Math.min(Math.max(Math.trunc(concurrent ?? 1), 1), WORKFLOW_REPOSITORY_LIMIT)
       : 1;
-    const taken = factory && holding ? live.filter((record) => holding.includes(record.id)) : live;
-    if (taken.length >= limit) return undefined;
+    const taken = factory
+      ? live.filter(
+          (record) =>
+            record.origin?.kind === "factory" && (!holding || holding.includes(record.id)),
+        )
+      : live;
+    if (taken.length >= limit) throw new WorkflowCheckoutBusyError(factory ? "capacity" : "busy");
     return live;
   }
 
@@ -727,7 +741,6 @@ export class DesktopWorkflows {
         undefined,
         input.holding,
       );
-      if (!live) throw new WorkflowCheckoutBusyError();
       await this.preflight(path, live.length);
       const baseline = await this.scheduledBaseline(path, input.baseBranch, input.baseCommit);
       this.providers.resolve(input.provider, path);
@@ -896,7 +909,7 @@ export class DesktopWorkflows {
 
   /**
    * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
-   * repair of what a review found. Refused while another kind of workflow uses the repository, or
+   * repair of what a review found. Refused while worktree isolation is uncertain or
    * `concurrent` other Factory builds of it already take a place (`holding`, as for a start).
    */
   async extendScheduled(
@@ -907,19 +920,17 @@ export class DesktopWorkflows {
   ): Promise<WorkflowRecord> {
     return this.queueAction(async () => {
       await this.load();
+      await this.syncActiveFromEngine();
       const record = this.entries.find((entry) => entry.id === workflowId);
       if (!record?.snapshot || record.snapshot.status !== "completed")
         throw new Error("The workflow has not completed");
-      if (
-        !this.repositoryRoom(
-          record.repositoryIdentity,
-          record.origin?.kind === "factory",
-          concurrent,
-          record,
-          holding,
-        )
-      )
-        throw new WorkflowCheckoutBusyError();
+      this.repositoryRoom(
+        record.repositoryIdentity,
+        record.origin?.kind === "factory",
+        concurrent,
+        record,
+        holding,
+      );
       await this.target(record);
       const runId = record.snapshot.runId;
       const engine = await this.loadedEngine();

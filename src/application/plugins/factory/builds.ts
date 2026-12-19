@@ -105,10 +105,10 @@ export interface FactoryBuilds {
   /** Code60's default provider, which a build runs with when it names none; null for none. */
   defaultProvider?(): string | null;
   /**
-   * `busy` when another kind of workflow is using the project's repository, or `concurrent`
+   * `busy` when another kind of workflow is using the project's repository, or `capacity` when `concurrent`
    * builds of it already run. Throws when it cannot start.
    */
-  start(input: FactoryBuildStart): Promise<"started" | "busy">;
+  start(input: FactoryBuildStart): Promise<"started" | "busy" | "capacity">;
   state(workflowId: string): Promise<FactoryBuildState>;
   /**
    * Whether Code60 still follows the workflow's run, and since when nothing about it changed
@@ -118,10 +118,10 @@ export interface FactoryBuilds {
   health?(workflowId: string): Promise<{ quietSince: string; outOfSync: boolean } | undefined>;
   /**
    * Gives the completed build `workflowId` more tasks, worked on in the same run and checkout: the
-   * repair of what a review found. `busy` when another workflow is using the project's checkout.
+   * repair of what a review found. `busy` when worktree isolation is uncertain, `capacity` at the build limit.
    * Throws when it cannot start.
    */
-  repair(input: FactoryRepairStart): Promise<"started" | "busy">;
+  repair(input: FactoryRepairStart): Promise<"started" | "busy" | "capacity">;
   /** Records a step taken with the build's work on its workflow, for its page. Never throws. */
   report(workflowId: string, stage: string, note: string): Promise<void>;
   /**

@@ -12,6 +12,7 @@ import {
   FACTORY_PULL_READS_PER_STEP,
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
+  FACTORY_WAITING_FOR_SLOT,
   FACTORY_WORKFLOW_HISTORY,
   type Factory,
   type FactoryCheckRun,
@@ -1516,12 +1517,15 @@ export class HostFactory {
         holding: this.holdingWorkflows(project),
       });
       // A person's guidance goes with this repair only, so it is kept until the repair started.
-      if (outcome === "busy")
+      if (outcome !== "started")
         await this.change(project, taskId, "factory-review", {
           repairing: false,
-          note: "Waiting to repair: another workflow is using this project's repository, or its builds fill Builds at once.",
+          note:
+            outcome === "capacity"
+              ? FACTORY_WAITING_FOR_SLOT
+              : "Repair queued. Code60 will retry when it can confirm the worktree is free.",
         });
-      else await this.change(project, taskId, null, { guidance: undefined });
+      else await this.change(project, taskId, null, { guidance: undefined, note: undefined });
     } catch (error) {
       // A repair that runs despite the error is followed, not flagged; an unreadable state
       // counts as not running.
@@ -2160,7 +2164,7 @@ export class HostFactory {
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
         });
-        if (outcome === "busy") {
+        if (outcome !== "started") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
             // A build that never started built nothing.
@@ -2171,7 +2175,10 @@ export class HostFactory {
             // A build that never started is no first build.
             firstStartedAt: attempts === 0 ? undefined : item.firstStartedAt,
             building: false,
-            note: "Waiting: another workflow is using this project's repository, or its builds fill Builds at once.",
+            note:
+              outcome === "capacity"
+                ? FACTORY_WAITING_FOR_SLOT
+                : "Build queued. It will start when the other workflow finishes.",
           });
           return;
         }

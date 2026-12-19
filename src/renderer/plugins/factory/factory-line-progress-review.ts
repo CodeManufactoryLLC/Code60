@@ -1,5 +1,6 @@
 import {
   FACTORY_LIMITS,
+  FACTORY_WAITING_FOR_SLOT,
   type FactoryItem,
   type FactorySettings,
   type ProjectTask,
@@ -28,6 +29,7 @@ const MERGING = "Merging";
 type ReviewItem = Pick<
   FactoryItem,
   | "stage"
+  | "note"
   | "reviews"
   | "extraReviews"
   | "commenting"
@@ -74,8 +76,15 @@ export function reviewProgress(
     !reviewing &&
     !item.updating &&
     (item.stage === "repair" || !!item.repairing || !!item.commenting);
-  const held = (state: SegmentState): SegmentState =>
-    item.asked && state === "working" ? "waiting" : state;
+  const waitingForSlot =
+    item.stage === "repair" &&
+    !item.repairing &&
+    !item.asked &&
+    item.note === FACTORY_WAITING_FOR_SLOT;
+  const held = (state: SegmentState): SegmentState => {
+    if (state !== "working") return state;
+    return item.asked ? "waiting" : waitingForSlot ? "held" : state;
+  };
   const segments: LineSegment[] = [];
   for (let round = 1; round <= finished; round++) {
     segments.push({ key: `review-${round}`, name: `Review ${round}`, state: "done" });
@@ -107,24 +116,26 @@ export function reviewProgress(
     state: approved && !item.updating && !repairing ? "done" : "empty",
   });
   const merge = approved && !item.updating ? mergeState(item) : undefined;
-  const activity = item.asked
-    ? undefined
-    : reviewing
-      ? REVIEWING
-      : item.updating
-        ? `Base update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
-        : item.commenting
-          ? POSTING
-          : repairing
-            ? REPAIRING
-            : merge === "waiting"
-              ? WAITING_FOR_MERGE
-              : merge === "working"
-                ? MERGING
-                : undefined;
+  const activity =
+    item.asked || waitingForSlot
+      ? undefined
+      : reviewing
+        ? REVIEWING
+        : item.updating
+          ? `Base update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
+          : item.commenting
+            ? POSTING
+            : repairing
+              ? REPAIRING
+              : merge === "waiting"
+                ? WAITING_FOR_MERGE
+                : merge === "working"
+                  ? MERGING
+                  : undefined;
   const round = `Round ${Math.min(reviewing ? finished + 1 : Math.max(1, finished), allowed)} of up to ${allowed}`;
   return {
     segments,
+    ...(waitingForSlot ? { blocked: FACTORY_WAITING_FOR_SLOT } : {}),
     caption: activity ? `${round}, ${activity}` : round,
     ...(item.asked ? { badge: askedBadge(asking) } : {}),
     label: `${conditionsLabel("In review", segments)}, ${round.toLowerCase()}`,
