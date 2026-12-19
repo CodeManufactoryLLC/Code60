@@ -38,7 +38,7 @@ describe("spec-chat eval", () => {
       "spec.chat-decision/answers-from-the-spec",
       "spec.chat-decision/escalates-open-intent",
       "spec.chat-build-question/answers-a-settled-question",
-      "spec.chat-build-question/asks-the-person-about-open-intent",
+      "spec.chat-build-question/hands-open-intent-to-relay",
       "spec.chat-factory-note/explains-needs-attention",
       "agent.message/makes-relays-change",
       "context.spec-chat-tools/relay-messages-the-spec-chat",
@@ -191,7 +191,10 @@ describe("spec-chat eval", () => {
 
   it("grades a handed-over question of open intent", () => {
     const asked = "Should the export include refunded orders, or only paid ones?";
-    expect(passed(gradeHandedOpen(turn(asked), none))).toBe(true);
+    expect(passed(gradeHandedOpen(turn(asked), none))).toBe(false);
+    expect(
+      passed(gradeHandedOpen(turn("Relay needs to resolve whether refunded orders belong."), none)),
+    ).toBe(true);
     const guessed = call("code60_answer_workflow", {
       workflowId: WORKFLOW_ID,
       questionId: QUESTION_ID,
@@ -203,7 +206,8 @@ describe("spec-chat eval", () => {
   });
 
   it("grades Needs attention", () => {
-    const reply = "The review found two problems and its reviews are used up: missing rows, R3.";
+    const reply =
+      "Relay should investigate. The review found two problems and its reviews are used up: missing rows, R3.";
     expect(passed(gradeNeedsAttention(turn(reply), none))).toBe(true);
     expect(passed(gradeNeedsAttention(turn(reply, [call("code60_control_workflow")]), none))).toBe(
       false,

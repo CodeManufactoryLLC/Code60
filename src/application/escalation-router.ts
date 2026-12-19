@@ -1,5 +1,6 @@
 import {
   formatOwner,
+  isOwnerAddress,
   type OwnerAddress,
   parseOwner,
   type SpecChatBuildQuestion,
@@ -11,6 +12,8 @@ import {
   startEscalation,
   step,
 } from "../core/index.js";
+
+import { questionMailItem } from "./mailbox-questions.js";
 
 /** How often the router looks again without a change, so a step's time limit is kept. */
 const ESCALATION_SWEEP_MS = 60_000;
@@ -83,7 +86,7 @@ export interface OwnerQueues {
   /** A spec's Work Owner hears of its Needs attention stop as the Factory's note it gets today. */
   attention(
     repository: string,
-    item: { specId: string; stage: string; note: string },
+    item: { itemId: string; specId: string; stage: string; note: string },
     current: () => boolean,
   ): Promise<Reachability>;
   /**
@@ -277,6 +280,13 @@ export class EscalationRouter {
     if (this.latest.get(itemId)?.escalation.holder !== holder) return;
     this.unreachable.set(itemId, holder);
     this.sweep();
+  }
+
+  /** Re-read the source at turn end. Only unresolved Work Owner items can advance. */
+  ownerTurnEnded(message: Parameters<typeof questionMailItem>[0]): void {
+    if (!message.to.startsWith("spec:")) return;
+    const item = questionMailItem(message);
+    if (item && isOwnerAddress(item.holder)) this.release(item.itemId, item.holder);
   }
 
   /** Called after any holder moves, is delivered to, or is settled. */

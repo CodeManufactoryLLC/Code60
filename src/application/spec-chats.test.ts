@@ -411,9 +411,18 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     const h = harness();
     const run = h.running();
     let wanted = true;
+    const stopId = `spec:${SPEC}:attention:123`;
     await expect(
-      h.specChats.moved(SPEC, "factory-attention", "Needs attention", "Push failed.", () => wanted),
+      h.specChats.moved(
+        SPEC,
+        "factory-attention",
+        "Needs attention",
+        "Push failed.",
+        () => wanted,
+        stopId,
+      ),
     ).resolves.toBe("reachable");
+    expect(h.mail(["waiting"])[0]?.key).toBe(`note:${stopId}`);
     await h.specChats.moved(SPEC, "factory-review", "In review", "Back in review.");
     expect(h.mail(["waiting"])).toHaveLength(2);
     // The stop was settled while the turn ran: only the later note is sent.

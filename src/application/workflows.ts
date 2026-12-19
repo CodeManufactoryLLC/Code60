@@ -703,6 +703,11 @@ export class DesktopWorkflows {
     return this.entries.find((entry) => entry.id === recordId)?.origin;
   }
 
+  deliveryRetries(recordId: string, stage: string): number | undefined {
+    const runId = this.workflowSnapshot(recordId)?.runId;
+    return runId ? this.engine?.deliveryRetries(runId, stage) : undefined;
+  }
+
   /** The last snapshot saved for a workflow, or undefined when it has none or is gone. */
   workflowSnapshot(recordId: string): WorkflowSnapshot | undefined {
     return this.entries.find((entry) => entry.id === recordId)?.snapshot;

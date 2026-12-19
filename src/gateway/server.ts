@@ -552,9 +552,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           ? Promise.resolve(debuggerService.relayReach(origin.specId))
           : application.escalation.conversations().workflowQuestion(address, question, current);
       },
-      attention: (repository, { specId, stage, note }, current) =>
+      attention: (repository, { itemId, specId, stage, note }, current) =>
         application
-          .specChatMoved(repository, specId, "factory-attention", stage, note, current)
+          .specChatMoved(repository, specId, "factory-attention", stage, note, current, itemId)
           .then((reach) => reach ?? "unreachable"),
       // The Supervisor's Factory case is how Relay hears of a stop, under the same limits.
       relayCase: (specId) => debuggerService.relayReach(specId),
@@ -582,9 +582,14 @@ export async function startGateway(options: GatewayOptions = {}) {
   }) => {
     escalations.sweep();
     const chain = factoryChain();
+    const withRetries = (spec: (typeof lists.attention)[number]) => {
+      if (!spec.workflowId || !spec.step) return spec;
+      const retries = workflows.deliveryRetries(spec.workflowId, spec.step);
+      return retries === undefined ? spec : { ...spec, retries };
+    };
     return collectFactoryIncidents(
-      lists.attention,
-      lists.waiting,
+      lists.attention.map(withRetries),
+      lists.waiting.map(withRetries),
       new Date().toISOString(),
       (specId) => factoryChainStep(chain, specId, "question"),
       (specId) => factoryChainStep(chain, specId, "attention"),
@@ -605,14 +610,18 @@ export async function startGateway(options: GatewayOptions = {}) {
       /* The mailbox is off or not started yet: the next move settles it. */
     }
   };
+  // On turn completion the router re-reads the source. Answered questions and cleared
+  // stops disappear. Only a blocker still held by this Work Owner advances to Relay.
+  application.mailbox.attachDelivered((message) => escalations.ownerTurnEnded(message));
   application.mailbox.attachSpent(async (message) => {
+    const item = questionMailItem(message);
+    if (item && isOwnerAddress(item.holder)) {
+      escalations.release(item.itemId, item.holder);
+      return "handled";
+    }
     // A Work Owner's own item is withdrawn, never passed to Relay: a decision's default applies,
     // a line gate asks again later, and a note or Relay message is the Work Owner's only.
-    if (workOwnerItem(message)) return "handled";
-    const item = questionMailItem(message);
-    if (!item || !isOwnerAddress(item.holder)) return "default";
-    escalations.release(item.itemId, item.holder);
-    return "handled";
+    return workOwnerItem(message) ? "handled" : "default";
   });
   // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
   workflows.attachOwnerDirectory(() => application.ownerDirectory());
@@ -1055,13 +1064,17 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
           const factoryLists = readFactoryAttention(current.databaseEpoch);
           if (factoryLists) {
-            // Only Needs attention alerts: a waiting build's workflow already asks for input.
+            // A stop belongs in the Inbox only after Relay's step, like a workflow question.
+            const report = factoryIncidents(factoryLists);
+            const chain = factoryChain();
             await alerts.syncSource(
               ALERT_PREFIXES.factory,
-              collectFactoryAlerts(factoryLists.attention),
+              collectFactoryAlerts(
+                factoryLists.attention.filter(
+                  (spec) => factoryChainStep(chain, spec.specId, "attention") === "person",
+                ),
+              ),
             );
-            // Not awaited, like the run incidents below.
-            const report = factoryIncidents(factoryLists);
             void debuggerService
               .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
               .catch(devTelemetry().swallowed("gateway.factory_incidents"));

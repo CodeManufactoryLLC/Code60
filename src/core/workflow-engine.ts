@@ -1558,6 +1558,12 @@ export class WorkflowEngine {
     };
   }
 
+  /** Extra attempts granted for this delivery stage, including earlier attempts after restart. */
+  deliveryRetries(id: string, stage: string): number | undefined {
+    const run = this.runs.get(id);
+    return run ? (run.deliveryTries?.[stage] ?? 0) : undefined;
+  }
+
   private getRun(id: string): StoredRun {
     const r = this.runs.get(id);
     if (!r) throw new Error("Unknown workflow.");
@@ -3213,7 +3219,9 @@ export class WorkflowEngine {
       });
       return;
     }
-    if (r.plan.unattended) {
+    // Factory builds have a Work Owner and Relay. An unresolved choice belongs on
+    // their chain even when nobody is watching the build. Standalone jobs decide locally.
+    if (r.plan.unattended && !this.chatFor(r)) {
       // Nobody can answer, so the agent decides; the run never waits. An agent that
       // keeps asking after it was told to decide is ending its attempts, not making progress.
       const next = this.apply(r, { type: "decided_unattended", slot, limit: UNATTENDED_QUESTIONS });

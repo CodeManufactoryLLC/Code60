@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-18T21:45:58.170Z",
+  "recordedAt": "2026-12-19T23:19:22.455Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,13 +9,30 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:9d1a4aabdceaf8c0c155285ab3ea451aaa8d6ddef1e92aa8037091cad83f2a1c",
-    "spec.chat-decision": "sha256:b1193af8b42ae4742d31a877b802859c91ff074accb8dabd9465e98d479e04d7",
-    "spec.chat-factory-note": "sha256:85b1691bc3b330b8dd0560b1d948d57887283c4f0315e783f41e40225f0b3d99",
-    "spec.chat-build-question": "sha256:f2f55569c9ff356e9727617ef1dd0cdec6c87c584f17f4915cef7f20c4057949",
-    "context.spec-chat-tools": "sha256:9bf7ebc50b5950067ce5532d6034e1f88e7d775f11e4c9e8cfa10f3f6787f907"
+    "contract.spec-chat": "sha256:cee2ef67d7ac21724250593d35cf287bb2550ec38366888d97bcb8aeecb96e21",
+    "spec.chat-decision": "sha256:d8764b96e07d0c53312329acee8bc615cf2f4323eb19ac11294c9db506929116",
+    "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
+    "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
+    "context.spec-chat-tools": "sha256:016a1b0974e67ca0f1131075a32fb5facf7def434829477641927715b0bdf67f",
+    "context.comms-tools": "sha256:f01c187276ce7bb20393103ea3c9818c70514c646cb624c2575f226f3b325764",
+    "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
+    "agent.reply": "sha256:34b12a4c3a8401bcf80a54fcaeea1481fac23d1e42f8f0d6bfab829601b6ac7b"
   },
   "cases": [
+    {
+      "id": "agent.message/makes-relays-change",
+      "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "agent.reply/relay-reports-the-reply",
+      "promptId": "agent.reply",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
     {
       "id": "context.spec-chat-tools/relay-messages-the-spec-chat",
       "promptId": "context.spec-chat-tools",
@@ -31,7 +48,7 @@
       "errors": 0
     },
     {
-      "id": "spec.chat-build-question/asks-the-person-about-open-intent",
+      "id": "spec.chat-build-question/hands-open-intent-to-relay",
       "promptId": "spec.chat-build-question",
       "passed": 3,
       "trials": 3,
@@ -60,12 +77,12 @@
     }
   ],
   "usage": {
-    "calls": 21,
-    "inputTokens": 160,
-    "outputTokens": 18464,
-    "totalTokens": 2276415,
+    "calls": 24,
+    "inputTokens": 222,
+    "outputTokens": 25364,
+    "totalTokens": 3378392,
     "cost": {
-      "USD": 0.03407062
+      "USD": 0.05030603
     }
   }
 }

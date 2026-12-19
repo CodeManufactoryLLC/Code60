@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { dispatchOrigin } from "../src/application/host-chat-tools.js";
@@ -39,6 +39,13 @@ const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+/** A timeout may close the workflow before a late fixture write. Never write into cwd. */
+function fixtureWorktree(record: WorkflowRecord | null): string {
+  if (!record?.worktree || !isAbsolute(record.worktree))
+    throw new Error("Missing Factory test worktree");
+  return record.worktree;
+}
 
 /** A Factory build makes a worktree and runs two agent turns before it settles. */
 const BUILD_WAIT_MS = 10_000;
@@ -323,7 +330,7 @@ async function factoryLine(spending?: SpecSpending) {
   /** What the agents would have left in the build's worktree. */
   const change = async (workflowId: string, text: string) => {
     const record = await workflows.readScheduledState(workflowId);
-    await fs.writeFile(join(record?.worktree ?? "", "inbox.ts"), text);
+    await fs.writeFile(join(fixtureWorktree(record), "inbox.ts"), text);
   };
   /** Builds the queued spec, pushes it and opens its pull request: it waits for its review. */
   const open = async (taskId: string) => {
@@ -484,7 +491,7 @@ describe("Factory builds as workflows", () => {
 
     // A plain workflow leaves its changes uncommitted: the Factory commits them before it pushes.
     await expect(workflows.commitScheduled(randomUUID(), "x")).rejects.toThrow("has not ended");
-    await fs.writeFile(join(record?.worktree ?? "", "inbox.ts"), "export const unread = 1;\n");
+    await fs.writeFile(join(fixtureWorktree(record), "inbox.ts"), "export const unread = 1;\n");
     const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
     expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(built);
     expect(git("log", "-1", "--format=%s", built)).toBe("Inbox alerts");
@@ -513,7 +520,7 @@ describe("Factory builds as workflows", () => {
       skipped: 0,
     });
     expect(await fs.readFile(join(copy, "inbox.ts"), "utf8")).toBe("export const unread = 1;\n");
-    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    const worktree = fixtureWorktree(await workflows.readScheduledState(build.workflowId));
     expect(execFileSync("git", ["-C", worktree, "status", "--porcelain"]).toString()).toBe("");
     await expect(workflows.exportScheduledTree(randomUUID(), built, copy)).rejects.toThrow(
       "Unknown workflow",
@@ -530,15 +537,15 @@ describe("Factory builds as workflows", () => {
       timeout: BUILD_WAIT_MS,
     });
     const repaired = await workflows.readScheduledState(repair.workflowId);
-    await fs.writeFile(join(repaired?.worktree ?? "", "inbox.ts"), "export const unread = 2;\n");
+    await fs.writeFile(join(fixtureWorktree(repaired), "inbox.ts"), "export const unread = 2;\n");
     const fixed = await workflows.commitScheduled(repair.workflowId, "Repair after review 1");
     const both = await workflows.readScheduledDiffFrom(repair.workflowId, build.workflowId);
     expect(both.head).toBe(fixed);
     expect(both.text).toContain("+export const unread = 2;");
     expect(both.text).not.toContain("unread = 1;");
     // The paths a merge is judged by come from Git, between the build's start and the commit.
-    await fs.mkdir(join(repaired?.worktree ?? "", ".github"));
-    await fs.writeFile(join(repaired?.worktree ?? "", ".github", "ci.yml"), "on: push\n");
+    await fs.mkdir(join(fixtureWorktree(repaired), ".github"));
+    await fs.writeFile(join(fixtureWorktree(repaired), ".github", "ci.yml"), "on: push\n");
     const guarded = await workflows.commitScheduled(repair.workflowId, "Repair after review 2");
     expect(await builds.paths(repair.workflowId, build.workflowId, fixed)).toEqual(["inbox.ts"]);
     expect((await builds.paths(repair.workflowId, build.workflowId, guarded)).sort()).toEqual([
@@ -590,7 +597,7 @@ describe("Factory builds as workflows", () => {
       });
     await builds.start(build);
     await done();
-    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    const worktree = fixtureWorktree(await workflows.readScheduledState(build.workflowId));
     await fs.writeFile(join(worktree, "README.md"), "# Built\n");
     await fs.writeFile(join(worktree, "inbox.ts"), "export const unread = 1;\n");
     const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
@@ -653,7 +660,7 @@ describe("Factory builds as workflows", () => {
     await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
     });
-    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    const worktree = fixtureWorktree(await workflows.readScheduledState(build.workflowId));
     const specFile = { path: ".code60/specs/s.md", text: "# Spec, revision 7\n" };
     expect(await builds.ignored(repo, specFile.path)).toBe(false);
     await fs.writeFile(join(worktree, "inbox.ts"), "export const unread = 1;\n");
@@ -715,7 +722,7 @@ describe("Factory builds as workflows", () => {
     await builds.start(build);
     await done();
     const first = await workflows.readScheduledState(build.workflowId);
-    await fs.writeFile(join(first?.worktree ?? "", "inbox.ts"), "export const unread = 1;\n");
+    await fs.writeFile(join(fixtureWorktree(first), "inbox.ts"), "export const unread = 1;\n");
     const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
 
     // The repair is one more task of the same run, in the same worktree and on the same branch.
@@ -736,7 +743,7 @@ describe("Factory builds as workflows", () => {
       "Fix what the review found 1",
     ]);
     expect(repaired?.worktree).toBe(first?.worktree);
-    await fs.writeFile(join(first?.worktree ?? "", "inbox.ts"), "export const unread = 2;\n");
+    await fs.writeFile(join(fixtureWorktree(first), "inbox.ts"), "export const unread = 2;\n");
     const fixed = await workflows.commitScheduled(build.workflowId, "Repair after review 1");
     expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(fixed);
     expect(git("rev-parse", `${fixed}~1`)).toBe(built);

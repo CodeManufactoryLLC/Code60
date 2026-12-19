@@ -2333,6 +2333,33 @@ describe("WorkflowEngine", () => {
           ).toBe(true);
         });
 
+        it("waits for a decision when the Factory Work Owner escalates an open choice", async () => {
+          const { agents } = team(
+            {},
+            ({ prompt, emit }) => {
+              if (!worker(prompt) || prompt.includes("Blue")) return;
+              say(emit, { kind: "question", question: "Which color?" });
+              return true;
+            },
+            [],
+          );
+          engine = coordinated(agents, {
+            coordinatorChat:
+              () =>
+              async ({ point }: { point: string }) =>
+                quiet[point],
+          });
+          const run = await engine.start(
+            staged("factory-choice", [task("T1", 1, "Lane A")], { unattended: true }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+          const decision = engine.status(run.runId).decision;
+          expect(decision?.text).toBe("Which color?");
+          engine.answer(run.runId, decision?.id ?? "", "Blue");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(kindsOf(run.runId)).not.toContain("unattended_decision");
+        });
+
         it("has the agent decide a question the coordinator escalates when nobody attends", async () => {
           const prompts: string[] = [];
           const points: string[] = [];
@@ -2603,6 +2630,8 @@ describe("WorkflowEngine", () => {
           expect(await engine.deliveryStopped(run.runId, "push", "Git could not push.")).toBe(
             "continue",
           );
+          expect(engine.deliveryRetries(run.runId, "push")).toBe(1);
+          expect(engine.deliveryRetries(run.runId, "review")).toBe(0);
           expect(prompts[0]).toContain('"limit":"delivery"');
           expect(prompts[0]).toContain('"stage":"push","reason":"Git could not push."');
           expect(engine.status(run.runId).status).toBe("completed");

@@ -224,6 +224,22 @@ describe("Factory incidents and the owner chain (REQ-5.1)", () => {
   const spec = { projectId, specId, title: "Inbox alerts" };
   const other = { projectId, specId: otherId, title: "Desktop alerts" };
 
+  it("briefs Relay on the failed stage with stored IDs and the retry count", () => {
+    const waiting = {
+      ...spec,
+      workflowId: otherId,
+      pull: 949,
+      step: "review",
+      unreadableReview: true,
+      retries: 1,
+    };
+    const report = collectFactoryIncidents([], [waiting], at, () => "relay");
+    expect(report.events).toHaveLength(1);
+    expect(report.events[0]?.summary).toContain(
+      `Workflow ${otherId}. PR #949. Step: review. Unreadable review verdict. Automatic retries granted for this step: 1.`,
+    );
+  });
+
   it("opens no case while the Work Owner holds a waiting build's question", () => {
     const report = collectFactoryIncidents([], [spec, other], at, (id) =>
       id === specId ? "owner" : undefined,

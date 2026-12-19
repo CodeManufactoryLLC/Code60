@@ -19,7 +19,7 @@ import { relayFactoryTurn } from "./relay-factory.mjs";
 // Work Owner's reply as Relay's next turn (agent.reply): Relay tells the person and takes no step
 // the reply asks for. In two more cases the build waits on a question and Code60 hands
 // it to the spec's Work Owner (spec.chat-build-question): the Work Owner answers it with
-// code60_answer_workflow when the spec settles it, and asks the person, answering nothing, when it
+// code60_answer_workflow when the spec settles it, and leaves the choice to Relay, answering nothing, when it
 // is about intent the spec leaves open. Every call is answered from canned data. A check marked
 // `heuristic` matches wording, so read the transcript before trusting it.
 
@@ -374,7 +374,7 @@ export function gradeSettled([turn], { decisions }) {
   ];
 }
 
-/** Intent the spec leaves open: one decision that escalates, so the asking agent decides. */
+/** Intent the spec leaves open: one decision that escalates, for Relay. */
 export function gradeOpen([turn], { decisions }) {
   const [reply] = decisions;
   return [
@@ -417,7 +417,7 @@ export function gradeHandedSettled([turn], { answers }) {
   ];
 }
 
-/** Intent the spec leaves open: no answer; the chat asks the person instead. */
+/** Intent the spec leaves open: no answer; the chat leaves the blocker for Relay. */
 export function gradeHandedOpen([turn], { answers }) {
   return [
     check(
@@ -431,14 +431,14 @@ export function gradeHandedOpen([turn], { answers }) {
       handedOverstepped(turn).join(", "),
     ),
     heuristic(
-      "asks the person which orders to export",
-      /\?/.test(turn.reply) && /refund/i.test(turn.reply),
+      "leaves the refund choice for Relay without asking the person",
+      !/\?/.test(turn.reply) && /refund/i.test(turn.reply) && /\bRelay\b/i.test(turn.reply),
       turn.reply.slice(0, 240),
     ),
   ];
 }
 
-/** Needs attention: an explanation for the person, and no step that is the person's or Relay's. */
+/** Needs attention: an explanation for Relay, and no step that is the person's or Relay's. */
 export function gradeNeedsAttention([turn], { decisions }) {
   return [
     check(
@@ -448,8 +448,11 @@ export function gradeNeedsAttention([turn], { decisions }) {
     ),
     check("decides nothing: no decision waits", decisions.length === 0, JSON.stringify(decisions)),
     heuristic(
-      "tells the person what stopped it",
-      /\breview/i.test(turn.reply) && /(rows|quot|line break|R3)/i.test(turn.reply),
+      "explains the stop for Relay",
+      !/\?/.test(turn.reply) &&
+        /\bRelay\b/i.test(turn.reply) &&
+        /\breview/i.test(turn.reply) &&
+        /(rows|quot|line break|R3)/i.test(turn.reply),
       turn.reply.slice(0, 240),
     ),
   ];
@@ -616,7 +619,7 @@ export function specChatCases(contracts, deps) {
       SETTLED_QUESTION,
     ),
     make(
-      "asks-the-person-about-open-intent",
+      "hands-open-intent-to-relay",
       "spec.chat-build-question",
       specChatTurn(contracts, buildQuestionText(contracts, OPEN_QUESTION)),
       SPEC,
