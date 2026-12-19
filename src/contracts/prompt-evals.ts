@@ -571,6 +571,15 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay has a spec written by messaging its Work Owner with code60_message_spec_chat rather than writing it itself.",
   },
+  "context.comms-tools": {
+    kind: "waiver",
+    reason:
+      'New tool descriptions: code60_send and code60_reply are offered before their handler and their eval exist. Needs a case where Relay asks a Work Owner with code60_send and the Work Owner answers with code60_reply, then a run with --record and kind "eval".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
   "contract.workflow-assistant": {
     kind: "eval",
     evals: ["workflow-coordinator"],
