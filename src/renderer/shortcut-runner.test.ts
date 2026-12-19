@@ -40,6 +40,14 @@ describe("shortcutScopes", () => {
     expect(shortcutScopes(null, "home")).toEqual(["page:home", "global"]);
   });
 
+  it("adds chat shortcuts inside the embedded Work Owner", () => {
+    const composer = {
+      closest: (selector: string) => (selector === ".specs-chat" ? {} : null),
+      getRootNode: () => ({}),
+    } as unknown as Element;
+    expect(shortcutScopes(composer, "specs")).toEqual(["chat", "page:specs", "global"]);
+  });
+
   it("adds the chat scope inside the Ask drawer on any page", () => {
     const inDrawer = {
       closest: (selector: string) => (selector === "#ask-drawer" ? {} : null),

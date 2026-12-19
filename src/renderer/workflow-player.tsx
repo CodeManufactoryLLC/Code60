@@ -9,7 +9,7 @@ import {
   type WorkflowRequest,
   workflowActions,
 } from "../bridge/index.js";
-import { useAskPage, useAskStore } from "./ask-store.js";
+import { useAskPage } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { formatDateTime } from "./date-format.js";
@@ -17,7 +17,7 @@ import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
-import { useOpenChat, useOpenPage } from "./open-page.js";
+import { useOpenChat, useOpenPage, useOpenWorkflow } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
@@ -411,8 +411,7 @@ export function WorkflowPlayer({
   onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const openPage = useOpenPage();
-  // The Ask drawer shows a Factory build's Work Owner, else Relay told which workflow this is.
-  const ask = useAskStore();
+  const openWorkflow = useOpenWorkflow();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const snapshot = record.snapshot;
@@ -589,14 +588,21 @@ export function WorkflowPlayer({
       {waiting && (
         <p role="status" className="workflow-waiting">
           {workflowWaitingText(record)}
-          {record.origin?.kind === "factory" && ask && (
+          {record.origin?.kind === "factory" && openWorkflow && (
             <AppButton
               variant="quiet"
               type="button"
-              onClick={() => {
-                // The drawer shows the page's own chat: this build's spec's Work Owner.
-                ask.choose(undefined);
-                ask.setOpen(true);
+              onClick={(event) => {
+                const owner = event.currentTarget
+                  .closest(".specs-workspace")
+                  ?.querySelector<HTMLElement>(".specs-chat");
+                if (owner)
+                  (
+                    owner.querySelector<HTMLElement>(
+                      "textarea:not([disabled]), .specs-chat-start button",
+                    ) ?? owner
+                  ).focus();
+                else openWorkflow({ workflowId: record.id });
               }}
             >
               Open Work Owner

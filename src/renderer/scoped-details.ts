@@ -95,8 +95,7 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
 }
 
 /**
- * The details a window watches: its shown chat's, plus those of a chat shown beside the page (the
- * Ask drawer's), which it watches on every page while connected.
+ * Watch each visible conversation once, including the embedded Work Owner and Relay drawer.
  */
 export function requestedDetails(
   state: DesktopState | undefined,
@@ -105,13 +104,16 @@ export function requestedDetails(
   shown?: ShownChat,
   lastProject?: string,
   everyProject = false,
-  beside?: OrchestrationChat,
+  ...beside: (OrchestrationChat | undefined)[]
 ): DetailScope[] {
   const scopes = shownDetails(state, workerId, active, shown, lastProject, everyProject);
-  const extra = beside && conversationScope(beside, state?.snapshot.databaseEpoch);
-  if (!extra) return scopes;
-  const key = detailScopeKey(extra);
-  return scopes.some((scope) => detailScopeKey(scope) === key) ? scopes : [...scopes, extra];
+  for (const chat of beside) {
+    const extra = chat && conversationScope(chat, state?.snapshot.databaseEpoch);
+    if (!extra) continue;
+    const key = detailScopeKey(extra);
+    if (!scopes.some((scope) => detailScopeKey(scope) === key)) scopes.push(extra);
+  }
+  return scopes;
 }
 
 function shownDetails(
@@ -277,8 +279,8 @@ export function useScopedDetails(
   lastProject?: string,
   /** Watch every loaded project, for a page that lists all of their details. */
   everyProject = false,
-  /** A chat shown beside the page, such as the Ask drawer's. */
-  beside?: OrchestrationChat,
+  /** Additional visible chats, independent of the selection in Chats. */
+  ...beside: (OrchestrationChat | undefined)[]
 ) {
   const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
@@ -290,7 +292,7 @@ export function useScopedDetails(
       shown,
       lastProject,
       everyProject,
-      connected ? beside : undefined,
+      ...(connected ? beside : []),
     ),
   );
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));

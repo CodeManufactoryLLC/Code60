@@ -13,9 +13,8 @@ vi.mock("react", async (original) => {
 });
 
 import { signInRequiredMessage, type WorkflowRecord } from "../src/bridge/index.js";
-import { AskStore, AskStoreContext } from "../src/renderer/ask-store.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
-import { OpenPageContext } from "../src/renderer/open-page.js";
+import { OpenPageContext, OpenWorkflowContext } from "../src/renderer/open-page.js";
 import { emptyWorkflowClock } from "../src/renderer/workflow-activity.js";
 import { WorkflowPlayer } from "../src/renderer/workflow-player.js";
 import { elements } from "./support/hook-harness.js";
@@ -25,12 +24,12 @@ const harness = () => {
   return runtime.current;
 };
 const context = OpenPageContext as unknown as { _currentValue: unknown };
-const askContext = AskStoreContext as unknown as { _currentValue: unknown };
+const workflowContext = OpenWorkflowContext as unknown as { _currentValue: unknown };
 
 afterEach(() => {
   harness().unmount();
   context._currentValue = undefined;
-  askContext._currentValue = undefined;
+  workflowContext._currentValue = undefined;
 });
 
 it("opens the Providers page from a workflow that failed for want of sign-in", () => {
@@ -79,9 +78,8 @@ it("opens the Providers page from a workflow that failed for want of sign-in", (
 it("sends the person to a Factory build's Work Owner, not to an answer, while it waits", () => {
   const openPage = vi.fn();
   context._currentValue = openPage;
-  const store = new AskStore();
-  store.choose("relay-conversation");
-  askContext._currentValue = store;
+  const openWorkflow = vi.fn();
+  workflowContext._currentValue = openWorkflow;
   const question = {
     id: "550e8400-e29b-41d4-a716-446655440031",
     text: `${signInRequiredMessage("claude")} Answer or resume to try again, or stop the workflow.`,
@@ -130,9 +128,13 @@ it("sends the person to a Factory build's Work Owner, not to an answer, while it
   const children = (node: (typeof tree)[number]) => (node.props as { children?: unknown }).children;
   expect(tree.some((node) => children(node) === "Open Providers")).toBe(false);
   const button = tree.find((node) => children(node) === "Open Work Owner")?.props as {
-    onClick(): void;
+    onClick(event: unknown): void;
   };
-  button.onClick();
-  // The drawer opens on the page's own chat: the spec's Work Owner.
-  expect(store.snapshot()).toMatchObject({ open: true, chat: undefined });
+  const focus = vi.fn();
+  const panel = { querySelector: () => ({ focus }) };
+  button.onClick({ currentTarget: { closest: () => ({ querySelector: () => panel }) } });
+  expect(focus).toHaveBeenCalledOnce();
+  expect(openWorkflow).not.toHaveBeenCalled();
+  button.onClick({ currentTarget: { closest: () => null } });
+  expect(openWorkflow).toHaveBeenCalledWith({ workflowId: record.id });
 });

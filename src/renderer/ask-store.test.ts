@@ -28,18 +28,6 @@ describe("AskStore", () => {
     expect(store.snapshot().page).toBeUndefined();
   });
 
-  it("keeps the person's choice of chat until another page shows or goes", () => {
-    const store = new AskStore();
-    const first = store.offer(page("a"));
-    store.choose("relay");
-    expect(store.snapshot().chat).toBe("relay");
-    store.offer(page("b"));
-    expect(store.snapshot().chat).toBeUndefined();
-    store.choose("spec-run");
-    first();
-    expect(store.snapshot().chat).toBeUndefined();
-  });
-
   it("never opens the drawer for an offer", () => {
     const store = new AskStore();
     store.offer(page("a"));

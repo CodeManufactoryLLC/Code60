@@ -85,7 +85,7 @@ A spec's Work Owner is the one project chat that follows the spec from its first
 
 - **Build decisions:** The build asks the spec's Work Owner to brief stages, answer worker questions, check stages, and decide on task failures and limits. With no answer within 10 minutes, the build takes the default answer. The build resolves merge conflicts on its own.
 - **Factory notes:** The Work Owner hears when its spec moves on the line, for example to a pull request, a review or a merge. At **Done** the Work Owner closes as read-only history, and **Needs attention** opens it again.
-- **Where to find it:** On a spec's page, and on the workflow that builds it, the Ask drawer shows the spec's Work Owner. Its menu switches to **Relay** or another Work Owner, and **Start Work Owner** starts one for a spec without one.
+- Open the spec to chat with its Work Owner beside the steps, or below them on narrow screens. If the spec has no chat yet, choose **Start Work Owner**. **Ask** opens **Relay** in the right sidebar.
 - **Spec work:** Writing a step, **Edit** and **Generate full spec** on the Specs page go to the spec's Work Owner. **New chat** for a spec with a Work Owner opens that Work Owner.
 
 ### Who gets a build's question?

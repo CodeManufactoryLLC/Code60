@@ -32,7 +32,7 @@ const knownProjects = [
 ];
 
 const context = (relay: OrchestrationChat | undefined, ...others: OrchestrationChat[]) => {
-  const ask = { setOpen: vi.fn(), choose: vi.fn() };
+  const ask = { setOpen: vi.fn() };
   const api = {
     orchestrationChatAction: vi.fn(async () => ({})),
     openProject: vi.fn(async () => "instance-2"),
@@ -45,6 +45,7 @@ const context = (relay: OrchestrationChat | undefined, ...others: OrchestrationC
       state: {
         snapshot: {
           chats: [...(relay ? [relay] : []), ...others],
+          database: "/db",
           knownProjects,
           databaseEpoch: 7,
         },
@@ -81,7 +82,7 @@ describe("the Specs page's one assistant", () => {
     expect(specChat(context(relayChat()).context, true).status("/repo", undefined)).toBe("ready");
   });
 
-  it("starts the spec's Work Owner in its project, then shows it in the drawer", async () => {
+  it("starts the spec's Work Owner in its project, without opening Relay", async () => {
     const shown = context(relayChat());
     await specChat(shown.context, true).start("/repo", SPEC);
     expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
@@ -89,16 +90,15 @@ describe("the Specs page's one assistant", () => {
       projectId: "instance-1",
       spec: { id: SPEC },
     });
-    expect(shown.ask.choose).toHaveBeenCalledWith(undefined);
-    expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
+    expect(shown.ask.setOpen).not.toHaveBeenCalled();
   });
 
-  it("only opens the drawer when the spec's Work Owner runs, or for a new spec", async () => {
+  it("opens the drawer only for a new spec", async () => {
     const running = context(relayChat(), ownChat());
     await specChat(running.context, true).start("/repo", SPEC);
     await specChat(running.context, true).start("/repo", undefined);
     expect(running.api.orchestrationChatAction).not.toHaveBeenCalled();
-    expect(running.ask.setOpen).toHaveBeenCalledTimes(2);
+    expect(running.ask.setOpen).toHaveBeenCalledTimes(1);
   });
 
   it("opens a spec's project that is not loaded, then starts its chat there", async () => {
@@ -110,7 +110,7 @@ describe("the Specs page's one assistant", () => {
       projectId: "instance-2",
       spec: { id: SPEC },
     });
-    expect(closed.ask.setOpen).toHaveBeenCalledWith(true);
+    expect(closed.ask.setOpen).not.toHaveBeenCalled();
   });
 
   it("starts a spec's Work Owner in its loaded project without opening it again", async () => {
@@ -141,12 +141,13 @@ describe("the Specs page's one assistant", () => {
       id: "spec-run",
       text: "Write the design.",
     });
-    expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
+    expect(shown.ask.setOpen).not.toHaveBeenCalled();
   });
 
   it("sends a new spec's request to Relay with the page", async () => {
     const shown = context(relayChat());
     await specChat(shown.context, true).send("/repo", undefined, "Write a spec.");
+    expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
     expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
       type: "send",
       id: "relay-run",
@@ -164,9 +165,22 @@ describe("the Specs page's one assistant", () => {
     ).rejects.toThrow("Relay is not ready.");
   });
 
-  it("renders nothing in the page: the spec shows in the drawer", () => {
-    const shown = context(relayChat());
-    const bar = specChat(shown.context, true).bar("/repo", SPEC, { title: "T" });
-    expect(renderToStaticMarkup(<>{bar}</>)).toBe("");
+  it("offers to start the Work Owner only on a saved spec without one", () => {
+    const chat = specChat(context(relayChat()).context, true);
+    expect(renderToStaticMarkup(chat.bar("/repo", SPEC, { title: "T" }))).toContain(
+      "Start Work Owner",
+    );
+    expect(renderToStaticMarkup(chat.bar("/repo", undefined, { title: undefined }))).toBe("");
+  });
+
+  it("embeds the saved spec's writable chat without Relay's page tag", () => {
+    const chat = specChat(context(relayChat(), ownChat()).context, true);
+    const html = renderToStaticMarkup(chat.bar("/repo", SPEC, { title: "T" }));
+    expect(html).toContain('data-chat-id="spec-run"');
+    expect(html).not.toContain('data-chat-id="relay-run"');
+    expect(html).not.toContain('aria-label="Remove Spec: T"');
+    const box = html.slice(html.indexOf("<textarea"), html.indexOf("</textarea>"));
+    expect(box).toContain('aria-label="Message"');
+    expect(box).not.toContain("disabled");
   });
 });

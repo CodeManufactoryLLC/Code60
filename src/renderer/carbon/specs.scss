@@ -1083,6 +1083,58 @@ $liquid-glass-shadow:
     gap: space.$spacing-05;
   }
 
+  // Keep the header and spec at their usual reading width. Use the rest for the Work Owner.
+  #panel-specs { container: spec-workspace / inline-size; }
+
+  #panel-specs > .specs-workspace {
+    padding-inline-end: 0;
+    flex-direction: row;
+    gap: space.$spacing-07;
+    overflow: hidden;
+
+    > .specs-main {
+      max-inline-size: var(--page-content-max);
+      min-block-size: 0;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+  }
+
+  .specs-chat {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+    flex: 0 0 clamp(20rem, 24%, 26rem);
+    margin-block-end: space.$spacing-05;
+    background: var(--cds-layer-01);
+    --cds-chat-prompt-background: var(--cds-field-01);
+
+    > .orchestration-chat-page {
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+  }
+
+  @container spec-workspace (max-width: 60rem) {
+    #panel-specs > .specs-workspace {
+      flex-direction: column;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+
+      > .specs-main {
+        flex: none;
+        overflow: visible;
+      }
+    }
+
+    .specs-chat {
+      flex: none;
+      block-size: max(24rem, 70dvh);
+    }
+  }
+
   .specs-chat-start {
     display: flex;
     flex-direction: column;

@@ -7,7 +7,7 @@ export interface AskPage {
   label: string;
   /** Sent with each message, so the assistant knows what "this" means. */
   page: ChatPage;
-  /** The spec whose chat the drawer shows for this page, such as the spec a build builds. */
+  /** The spec whose Work Owner remains visible while its build is shown. */
   specId?: string | undefined;
 }
 
@@ -15,18 +15,11 @@ export interface AskState {
   open: boolean;
   /** The page the person is looking at, while that page offers one. */
   page: AskPage | undefined;
-  /**
-   * The chat the person picked in the drawer's menu: Relay or a spec's Work Owner, by its
-   * conversation ID. Undefined shows the page's own chat: the spec's Work Owner on a spec, else
-   * Relay.
-   */
-  chat?: string | undefined;
 }
 
 /**
  * The Ask drawer's state, shared by the header, the shortcut, the drawer and the pages. A page
- * offers what the person is looking at, and the latest offer shows: the drawer shows the spec's
- * chat on a spec and Relay elsewhere, until the person picks another chat from its menu.
+ * offers what the person is looking at, and the latest offer supplies Relay's context.
  */
 export class AskStore {
   private state: AskState = { open: false, page: undefined };
@@ -51,22 +44,16 @@ export class AskStore {
     this.setOpen(!this.state.open);
   }
 
-  /** Shows `chat` in the drawer, or with undefined the page's own chat, until the page changes. */
-  choose(chat: string | undefined): void {
-    if (chat !== this.state.chat) this.update({ chat });
-  }
-
   /** Offers a page until the returned function withdraws it. The latest offer shows. */
   offer(page: AskPage): () => void {
     const id = this.nextOffer++;
     this.offers.push({ id, page });
-    // Another page shows its own chat again.
-    this.update({ page, chat: undefined });
+    this.update({ page });
     return () => {
       const index = this.offers.findIndex((entry) => entry.id === id);
       if (index < 0) return;
       this.offers.splice(index, 1);
-      this.update({ page: this.offers.at(-1)?.page, chat: undefined });
+      this.update({ page: this.offers.at(-1)?.page });
     };
   }
 
