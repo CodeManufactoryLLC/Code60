@@ -12,6 +12,7 @@ import {
 } from "./conversation-coordinator.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
 import {
+  agentMailKey,
   postAutomatic,
   type SpecGateCheck,
   specDecisionKey,
@@ -812,7 +813,8 @@ describe.skipIf(!sqliteAvailable())("Work Owner gate requests in the mailbox", (
       specGateKey({ specId: SPEC, stage: "design", revision: 1 }),
       specDecisionKey("d-1"),
       specItemKey("note", "n-1"),
-      specItemKey("relay-message", "r-1"),
+      agentMailKey("agent.message", "m-1", { type: "relay" }),
+      agentMailKey("agent.reply", "m-2", { type: "relay" }),
     ])
       expect(workOwnerItem({ from: "code60", to: TO, key })).toBe(true);
     // Worker results, another sender's mail, or a project chat's mail are not.

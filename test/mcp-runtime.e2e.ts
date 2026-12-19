@@ -50,7 +50,7 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
         .click();
       await page.getByRole("menuitem", { name: action, exact: true }).click();
     };
-    await serverAction("Enable server");
+    await serverAction("Enable");
     await expect(page.locator(".mcp-workspace").getByRole("table")).toContainText("Yes");
     expect(JSON.parse(await readFile(userFile, "utf8")).servers.fixture.enabled).toBe(true);
     await expect(stat(evidence)).rejects.toThrow();
@@ -166,7 +166,7 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
     } finally {
       await configuration.close();
     }
-    await serverAction("Disable server");
+    await serverAction("Disable");
     await expect(page.locator(".mcp-workspace").getByRole("table")).toContainText("No");
     await page.getByRole("tab", { name: "Project", exact: true }).click();
     // Add a disabled project override; approval is explicit and source identity remains canonical.

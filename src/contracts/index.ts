@@ -1,7 +1,10 @@
 import { z } from "zod";
 
+export * from "./agent-prompts.js";
+export * from "./agent-routes.js";
 export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";
+export * from "./comms-tools.js";
 export * from "./dev-telemetry.js";
 export * from "./factory-prompts.js";
 export * from "./factory-tools.js";

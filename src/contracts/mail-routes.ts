@@ -24,12 +24,7 @@ export type MailRouteKind = "request" | "question" | "notice" | "result";
 export type MailRouteTrust = "act" | "data";
 
 /** The Work Owner item kinds `specChatSender` knows. */
-export type SpecChatSenderKind =
-  | "decision"
-  | "factory-note"
-  | "relay-message"
-  | "build-question"
-  | "gate-request";
+export type SpecChatSenderKind = "decision" | "factory-note" | "build-question" | "gate-request";
 
 /**
  * Which builder makes the turn's `PromptSender`, and with what. `template: true` passes the
@@ -47,6 +42,11 @@ export type MailSenderSpec =
   | { builder: "reviewSender"; promptId: InternalPromptId }
   | { builder: "briefSender"; from: "supervisor" }
   | { builder: "specChatSender"; kind: SpecChatSenderKind }
+  /**
+   * A message or reply one agent sent another (`code60_send`, `code60_reply`): the sender is the
+   * address Code60 stamped for the calling conversation, saved in the mail's sender key.
+   */
+  | { builder: "agentMessageSender"; role: "message" | "reply" }
   | { builder: "person" };
 
 /** How one route reaches one kind of conversation. */
@@ -112,6 +112,16 @@ const specItem = (
   promptId: InternalPromptId,
   rank: number,
 ): MailReceiver => ({ promptIds: [promptId], sender: { builder: "specChatSender", kind }, rank });
+
+const agentItem = (
+  promptId: InternalPromptId,
+  role: "message" | "reply",
+  rank: number,
+): MailReceiver => ({
+  promptIds: [promptId],
+  sender: { builder: "agentMessageSender", role },
+  rank,
+});
 
 const schedules: MailReceiver = {
   promptIds: ["task.schedule-run", "task.schedule-changed"],
@@ -199,12 +209,27 @@ export const MAIL_ROUTES = {
     group: { mode: "alone" },
     receivers: { spec: specItem("factory-note", "spec.chat-factory-note", RANK.note) },
   },
-  /** Relay's message to a Work Owner; Agent Comms Part 4 replaces it with `code60_send`. */
-  "spec.relay-message": {
+  /**
+   * A message one agent sent another with `code60_send` (Agent Comms Part 4). The text is the
+   * catalogued `agent.message` wrapper around the sender's words, which are data. The receivers
+   * are those Part 4's route table (`AGENT_ROUTES`) opens: Relay to a Work Owner, which takes it
+   * with its Factory notes.
+   */
+  "agent.message": {
     kind: "request",
-    trust: "act",
+    trust: "data",
     group: { mode: "alone" },
-    receivers: { spec: specItem("relay-message", "spec.chat-relay-message", RANK.note) },
+    receivers: { spec: agentItem("agent.message", "message", RANK.note) },
+  },
+  /**
+   * The reply to a message (`code60_reply`), for the message's sender: Relay, after its other
+   * lanes and held by a person's Stop.
+   */
+  "agent.reply": {
+    kind: "result",
+    trust: "data",
+    group: { mode: "alone" },
+    receivers: { relay: agentItem("agent.reply", "reply", RANK.system) },
   },
   /**
    * Runs of schedules the conversation owns that came due. One post carries every due run with

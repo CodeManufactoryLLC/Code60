@@ -187,13 +187,14 @@ describe("Factory token counts", () => {
       ),
     );
     const buttons = tree.filter((node) => node.props.className === "factory-line-tokens");
-    expect(buttons.map(text)).toEqual(["12.4K tokens", "0 tokens"]);
+    // A spec that has spent none shows no count: "0 tokens" on every draft says nothing.
+    expect(buttons.map(text)).toEqual(["12.4K tokens"]);
     expect(buttons[0]?.props).toMatchObject({
       "aria-label": "12,430 tokens spent on Login. Show by stage",
       "aria-haspopup": "dialog",
     });
-    call(buttons[1]?.props.onClick);
-    expect(onOpen).toHaveBeenCalledWith(other);
+    call(buttons[0]?.props.onClick);
+    expect(onOpen).toHaveBeenCalledWith(row);
     harness().unmount();
     // Before the first read, the line shows no totals.
     const plain = elements(

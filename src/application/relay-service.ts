@@ -104,6 +104,7 @@ import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
 import { postAutomatic } from "./mail/post.js";
 import {
+  AGENT_ROUTES,
   OWN_ROUTES,
   pickRelayMail,
   type RelayMail,
@@ -842,7 +843,7 @@ export class RelayService {
     if (WORKER_ROUTES.includes(route) || OWN_ROUTES.includes(route)) return this.paused;
     if (route === "schedule.run")
       return this.systemHeld || this.schedules?.held === true || !this.schedules;
-    return SYSTEM_ROUTES.includes(route) && this.systemHeld;
+    return (SYSTEM_ROUTES.includes(route) || AGENT_ROUTES.includes(route)) && this.systemHeld;
   }
 
   /**
@@ -876,6 +877,10 @@ export class RelayService {
         return this.feedback.some(
           (item) => item.reviewId === mail.reviewId && item.batchId === mail.batchId,
         );
+      case "agent.message":
+      case "agent.reply":
+        // Its record says whether it was answered; it goes until a turn takes it.
+        return true;
     }
   }
 

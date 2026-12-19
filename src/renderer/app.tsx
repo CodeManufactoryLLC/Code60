@@ -761,7 +761,6 @@ export function App({
           openReview={openReview}
           openRelay={() => openRelay()}
           requestedSpec={requestedSpec}
-          onOpenWorkflow={openWorkflow}
           chatHistoryOpen={chatHistoryOpen}
           onChatHistoryOpenChange={setChatHistoryOpen}
           act={act}

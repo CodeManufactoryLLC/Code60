@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
+  type CommsDelivery,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
-  renderSpecChatRelayMessage,
   type SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
   type SpecChatDecisionResult,
   type SpecChatListResult,
-  type SpecChatMessageResult,
+  type SpecChatOpenRequest,
   type SpecChatSummary,
   type SpecChatToolArgs,
 } from "../bridge/index.js";
@@ -267,29 +267,25 @@ export class SpecChats {
     return true;
   }
 
-  /** `code60_message_spec_chat`: Relay's message to a spec's Work Owner, started if it has none. */
-  async message(
-    args: SpecChatToolArgs<"code60_message_spec_chat">,
-  ): Promise<SpecChatMessageResult> {
-    const session = await this.open(args.specId);
+  /**
+   * Posts a message or a reply another agent sent to the Work Owner's mailbox (`agent.message`,
+   * `agent.reply`), which delivers it at its next free turn behind the decisions its build waits
+   * on. `send` posts it, with the route and sender key `AgentMessages` gives it. Resolves now
+   * when nothing else waits and the Work Owner is free, so the message is its next turn, and
+   * queued when it waits for one. Throws why the mailbox refused it.
+   */
+  async agentMessage(
+    session: ChatSession,
+    send: (mail: ChatMail) => unknown,
+  ): Promise<CommsDelivery> {
     const run = session.chat?.runs()[0];
     const now =
       this.ports.conversations().chatMail().open(session).length === 0 &&
       !!run &&
       run.status === "idle" &&
       !session.restored;
-    const text = renderSpecChatRelayMessage(args.text);
-    const key = specItemKey("relay-message", randomUUID());
-    this.post((mail) =>
-      postAutomatic("spec.relay-message", `spec:${args.specId}`, { text, key }, mail),
-    );
-    return {
-      untrusted: true,
-      notice: SPEC_CHAT_UNTRUSTED_NOTICE,
-      chatId: session.run?.id ?? "",
-      delivered: now ? "now" : "queued",
-      next: "Read the Work Owner's reply later with code60_list_spec_chats.",
-    };
+    this.post(send);
+    return now ? "now" : "queued";
   }
 
   /**
@@ -330,8 +326,11 @@ export class SpecChats {
     }
   }
 
-  /** `code60_list_spec_chats`: the project's Work Owners, newest first. */
-  list(): SpecChatListResult {
+  /**
+   * `code60_list_spec_chats`: the project's Work Owners, newest first. `open` gives the requests
+   * and questions sent to a spec's Work Owner that still wait for its reply.
+   */
+  list(open?: (specId: string) => SpecChatOpenRequest[]): SpecChatListResult {
     const chats = this.ports
       .conversations()
       .sessions.filter((session) => session.spec?.id && session.run)
@@ -340,9 +339,9 @@ export class SpecChats {
     return {
       untrusted: true,
       notice: SPEC_CHAT_UNTRUSTED_NOTICE,
-      chats: shown.map((session) => summary(session)),
+      chats: shown.map((session) => summary(session, open)),
       more: chats.length - shown.length,
-      next: "Message a Work Owner with code60_message_spec_chat; read the spec's build with code60_factory_status.",
+      next: "Message a Work Owner with code60_send to spec:<specId>; its reply comes back to you as a turn of its own. Read the spec's build with code60_factory_status.",
     };
   }
 
@@ -401,11 +400,15 @@ function held(session: ChatSession): boolean {
 }
 
 /** One Work Owner as `code60_list_spec_chats` shows it. */
-function summary(session: ChatSession): SpecChatSummary {
+function summary(
+  session: ChatSession,
+  open?: (specId: string) => SpecChatOpenRequest[],
+): SpecChatSummary {
   const run = session.run;
   const working = !!run && ACTIVE_STATUSES.has(run.status) && run.status !== "idle";
   const reply = lastReply(session);
   const state = session.workingState?.snapshot();
+  const waiting = session.spec?.id ? (open?.(session.spec.id) ?? []) : [];
   return {
     specId: session.spec?.id ?? "",
     ...(session.title ? { title: session.title } : {}),
@@ -414,6 +417,7 @@ function summary(session: ChatSession): SpecChatSummary {
     ...(session.archived ? { closed: true as const } : {}),
     ...(reply ? { lastReply: tail(reply, SPEC_CHAT_LIMITS.reply) } : {}),
     ...(state ? { state: tail(state, SPEC_CHAT_LIMITS.state) } : {}),
+    ...(waiting.length ? { open: waiting } : {}),
   };
 }
 

@@ -16,7 +16,6 @@ export type FactoryShown = "checking" | "detail" | "new" | { error: string };
 /** The project's Factory, as its Projects page passes it in. */
 export interface ProjectFactoryProps {
   api: FactoryApi;
-  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
 }
 
 /**
@@ -29,7 +28,6 @@ export function ProjectSettings({
   project,
   open,
   revision,
-  onOpenSpec,
 }: {
   factory: ProjectFactoryProps;
   identity: PluginProjectRequest;
@@ -38,8 +36,6 @@ export function ProjectSettings({
   open: boolean;
   /** Changes whenever the Factory or a spec changes, in any window. */
   revision: string;
-  /** Opens a spec of the project on the Specs page; absent where the page offers none. */
-  onOpenSpec?: ((specId: string) => void) | undefined;
 }) {
   const [shown, setShown] = useState<FactoryShown>("checking");
   const [wizard, setWizard] = useState(false);
@@ -79,14 +75,7 @@ export function ProjectSettings({
         </AppButton>
       )}
       {shown === "detail" && (
-        <ProjectFactory
-          api={factory.api}
-          identity={identity}
-          open={open}
-          revision={revision}
-          onOpenSpec={onOpenSpec}
-          onOpenWorkflow={factory.onOpenWorkflow}
-        />
+        <ProjectFactory api={factory.api} identity={identity} open={open} revision={revision} />
       )}
       {wizard && (
         <ProjectFactoryWizard

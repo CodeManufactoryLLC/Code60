@@ -23,14 +23,18 @@ export interface TableView {
   order: string[];
   widths: Record<string, number>;
 }
-export type ViewDefaults = Pick<TableView, "lines" | "density" | "fit"> & { charts?: boolean };
+export type ViewDefaults = Pick<TableView, "lines" | "density" | "fit"> & {
+  charts?: boolean;
+  /** Columns a table keeps hidden until the person shows them, such as ids and paths. */
+  hidden?: readonly string[] | undefined;
+};
 export function defaultView(defaults: ViewDefaults): TableView {
   return {
     lines: { ...defaults.lines },
     density: defaults.density,
     fit: defaults.fit,
     charts: defaults.charts ?? true,
-    hidden: [],
+    hidden: [...(defaults.hidden ?? [])],
     order: [],
     widths: {},
   };
@@ -60,7 +64,7 @@ export function parseView(value: string | null, defaults: ViewDefaults): TableVi
       charts: typeof data.charts === "boolean" ? data.charts : fallback.charts,
       hidden: Array.isArray(data.hidden)
         ? data.hidden.filter((id): id is string => typeof id === "string")
-        : [],
+        : fallback.hidden,
       order: Array.isArray(data.order)
         ? [...new Set(data.order.filter((id): id is string => typeof id === "string"))]
         : [],

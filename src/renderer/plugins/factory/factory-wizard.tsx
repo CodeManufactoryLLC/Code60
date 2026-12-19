@@ -21,7 +21,7 @@ export const WIZARD_STEPS: readonly string[] = [
 
 /**
  * New Factory for a project with none yet: its project, then its Build, Review and Merge
- * settings. Create Factory saves the settings and turns the Factory on.
+ * settings. Create saves the settings and turns the Factory on.
  */
 export function FactoryWizard({
   project,
@@ -75,7 +75,7 @@ export function FactoryWizard({
             {step > 0 ? "Back" : "Cancel"}
           </AppButton>
           <AppButton variant="primary" disabled={busy} onClick={next}>
-            {last ? "Create Factory" : "Next"}
+            {last ? "Create" : "Next"}
           </AppButton>
         </>
       }

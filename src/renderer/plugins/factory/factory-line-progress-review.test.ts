@@ -40,7 +40,7 @@ describe("reviewProgress", () => {
     const progress = reviewProgress({ stage: "review" }, settings);
     expect(keys(progress)).toEqual(["review-1", "approved"]);
     expect(states(progress)).toBe("w.");
-    expect(progress.caption).toBe("Round 1 of up to 3 · Reviewing");
+    expect(progress.caption).toBe("Round 1 of up to 3, Reviewing");
     expect(progress.label).toBe("In review: 0 of 2 done, round 1 of up to 3");
   });
 
@@ -48,10 +48,10 @@ describe("reviewProgress", () => {
     const progress = reviewProgress({ stage: "repair", reviews: 1, repairing: true }, settings);
     expect(keys(progress)).toEqual(["review-1", "repair-1", "approved"]);
     expect(states(progress)).toBe("dw.");
-    expect(progress.caption).toBe("Round 1 of up to 3 · Repairing");
+    expect(progress.caption).toBe("Round 1 of up to 3, Repairing");
     const posting = reviewProgress({ stage: "review", reviews: 1, commenting: true }, settings);
     expect(states(posting)).toBe("dw.");
-    expect(posting.caption).toBe("Round 1 of up to 3 · Posting findings");
+    expect(posting.caption).toBe("Round 1 of up to 3, Posting findings");
   });
 
   it("counts earlier rounds' repairs as done once the next review runs", () => {
@@ -65,12 +65,12 @@ describe("reviewProgress", () => {
       "approved",
     ]);
     expect(states(progress)).toBe("ddddw.");
-    expect(progress.caption).toBe("Round 3 of up to 3 · Reviewing");
+    expect(progress.caption).toBe("Round 3 of up to 3, Reviewing");
   });
 
   it("adds the reviews a person allowed on top of the limit to the budget", () => {
     const progress = reviewProgress({ stage: "review", reviews: 3, extraReviews: 2 }, settings);
-    expect(progress.caption).toBe("Round 4 of up to 5 · Reviewing");
+    expect(progress.caption).toBe("Round 4 of up to 5, Reviewing");
   });
 
   it("is full once the reviewer approved, so play may merge", () => {
@@ -80,16 +80,16 @@ describe("reviewProgress", () => {
     );
     expect(keys(held)).toEqual(["review-1", "approved"]);
     expect(progressFull(held)).toBe(true);
-    expect(held.caption).toBe("Round 1 of up to 3 · Waiting for merge");
+    expect(held.caption).toBe("Round 1 of up to 3, Waiting for merge");
     const merging = reviewProgress({ stage: "merge", reviews: 1, merging: true }, settings);
-    expect(merging.caption).toBe("Round 1 of up to 3 · Merging");
+    expect(merging.caption).toBe("Round 1 of up to 3, Merging");
   });
 
   it("holds Approved while the branch is brought up to its base", () => {
     const progress = reviewProgress({ stage: "merge", reviews: 1, updating: true }, settings);
     expect(keys(progress)).toEqual(["review-1", "base", "approved"]);
     expect(states(progress)).toBe("dw.");
-    expect(progress.caption).toBe("Round 1 of up to 3 · Base update 1 of 3");
+    expect(progress.caption).toBe("Round 1 of up to 3, Base update 1 of 3");
     const updated = reviewProgress({ stage: "merge", reviews: 1, updates: 1 }, settings);
     expect(states(updated)).toBe("ddd");
   });
@@ -164,7 +164,7 @@ describe("rowProgress", () => {
   it("draws In review once the item and settings are read", () => {
     const item = { stage: "review" } as FactoryItem;
     expect(rowProgress(row({ stage: "factory-review", item, settings }), context)?.caption).toBe(
-      "Round 1 of up to 3 · Reviewing",
+      "Round 1 of up to 3, Reviewing",
     );
     expect(rowProgress(row({ stage: "factory-review", item }), context)).toBeUndefined();
   });

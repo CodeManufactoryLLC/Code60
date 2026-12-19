@@ -46,6 +46,7 @@ export const TOOL_KIND_PROMPTS = {
   workflow: "context.workflow-tools",
   factory: "context.factory-tools",
   "spec-chat": "context.spec-chat-tools",
+  comms: "context.comms-tools",
 } as const;
 
 /**

@@ -94,7 +94,7 @@ export function ProjectTaskDialog({
             disabled={busy}
             onClick={submit}
           >
-            {editing ? "Save" : "Create spec"}
+            {editing ? "Save" : "Create"}
           </AppButton>
         </>
       }

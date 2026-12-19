@@ -210,7 +210,7 @@ describe("orchestrator chat flows", () => {
     const failed = setup({ error: "Session crashed" }, "failed");
     click(
       elements(failed.render().transcript.noticeActions?.(notice("failure"))).find(
-        (node) => node.props.children === "Retry connection",
+        (node) => node.props.children === "Retry",
       ),
     );
     expect(failed.action).toHaveBeenCalledWith({ type: "restart", id: "chat" });

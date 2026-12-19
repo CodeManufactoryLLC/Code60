@@ -631,6 +631,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     ).toBeVisible();
     const promptPanel = page.locator("#panel-prompts");
     await expect(promptPanel.locator(".prompt-system-toggle span:first-of-type")).toHaveText([
+      "Agent message",
       "Command",
       "Context",
       "Contract",

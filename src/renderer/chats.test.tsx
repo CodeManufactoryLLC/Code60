@@ -230,7 +230,7 @@ describe("embedded worker chat", () => {
     expect(html).toContain("Loading…");
     expect(html).toMatch(/data-tone="error"[^>]*role="alert"/);
     expect(html).toContain("Could not read history");
-    expect(html).toContain(">Retry reads</button>");
+    expect(html).toContain(">Retry</button>");
     expect(html).not.toContain("chat-worker-label");
   });
   it.each([true, false])(

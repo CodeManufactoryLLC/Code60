@@ -48,9 +48,11 @@ import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
+import { hostAgentMessages } from "./host-agent-messages.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
+import type { HostMailbox } from "./host-mailbox.js";
 import { chatContextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
@@ -82,6 +84,8 @@ export interface HostChatsPorts {
   helpers: HelperDirectory;
   projects: Projects;
   relay: RelayRuntime;
+  /** The conversations' lasting mailboxes, where messages between agents are posted. */
+  mailbox: Pick<HostMailbox, "post" | "list">;
   /** The schedules each chat owns, by the chat's id. */
   schedules?: ScheduleHub;
   memory: MemoryService;
@@ -162,6 +166,7 @@ export class HostChats {
   });
   /** The project's Work Owners: one per spec, from its writing to its merge. */
   readonly specChats = hostSpecChats(this, () => this.ports);
+  readonly agentMessages = hostAgentMessages(this.specChats, () => this.ports);
 
   readonly titles = new ChatTitles({
     agents: () => this.ports.deps.agents,

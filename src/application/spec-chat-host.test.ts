@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { renderAgentMessage } from "../bridge/index.js";
 import { mailSender, type Orchestrator, type PromptSender, type RunView } from "../core/index.js";
 import {
   type ChatMail,
   type ChatSession,
   ConversationCoordinator,
 } from "./conversation-coordinator.js";
+import { agentMailKey, postAutomatic } from "./mail/post.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import { hostSpecChats, type SpecChatHost } from "./spec-chat-host.js";
 
@@ -102,13 +104,26 @@ describe("hostSpecChats", () => {
     expect(coordinator.sessions).toHaveLength(before);
   });
 
-  it("posts Relay's message to the spec's mailbox and sends nothing itself", async () => {
+  it("posts a message from Relay to the spec's mailbox and sends nothing itself", async () => {
     const { coordinator, specChats, host, continued, posts } = harness();
-    restored(coordinator);
-    const result = await specChats.message({ specId: SPEC, text: "Add a --since requirement." });
-    expect(result.delivered).toBe("queued");
+    const session = restored(coordinator);
+    const text = renderAgentMessage({
+      id: "m-1",
+      from: { type: "relay" },
+      kind: "request",
+      text: "Add a --since requirement.",
+    });
+    const result = await specChats.agentMessage(session, (mail) =>
+      postAutomatic(
+        "agent.message",
+        `spec:${SPEC}`,
+        { text, key: agentMailKey("agent.message", "m-1", { type: "relay" }) },
+        mail,
+      ),
+    );
+    expect(result).toBe("queued");
     expect(posts).toMatchObject([
-      { from: "code60", to: `spec:${SPEC}`, kind: "request", trust: "act" },
+      { from: "code60", to: `spec:${SPEC}`, kind: "request", trust: "data" },
     ]);
     expect(posts[0]?.text).toContain("Add a --since requirement.");
     // The mailbox takes the saved chat up for it at its next free turn, not this call.

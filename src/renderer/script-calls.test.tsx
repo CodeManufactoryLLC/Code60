@@ -49,7 +49,7 @@ describe("a script's tool calls", () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toMatchObject({
       type: "toolCall",
-      step: { title: "code60_execute", meta: "other / completed" },
+      step: { title: "code60_execute", meta: "", kind: "other" },
       calls: [
         { key: "s1:0", server: "docs", tool: "search", status: "ok" },
         { key: "s1:1", server: "tracker", tool: "read-page", status: "error" },
@@ -97,7 +97,7 @@ describe("a script's tool calls", () => {
     expect(blocks.map((block) => [block.type, block.step, block.mcp, block.calls])).toEqual([
       [
         "toolCall",
-        { title: "code60_execute", meta: "other / in_progress" },
+        { title: "code60_execute", meta: "in progress", kind: "other" },
         { server: "code60_script" },
         undefined,
       ],

@@ -17,6 +17,7 @@ code_refs:
   - src/application/mailbox-relay-receiver.ts
   - src/application/mail/relay-mail.ts
   - src/application/mail/chat-mail.ts
+  - src/application/agent-messages.ts
   - src/application/mailbox-worker-receiver.ts
   - src/application/escalation-router.ts
   - src/application/workflows.ts
@@ -33,7 +34,7 @@ tags:
 
 # Conversation Mailboxes
 
-Every conversation has one lasting mailbox. A part of Code60 posts a message to it; the mailbox delivers the message at the conversation's next free turn and keeps it until a turn that carried it has ended. One route uses it today: the question a workflow waits on. Every other route (worker updates, timer wakes, incident briefs, Factory line requests, a build's decision points) is unchanged, and no agent tool posts mail.
+Every conversation has one lasting mailbox. A part of Code60 posts a message to it; the mailbox delivers the message at the conversation's next free turn and keeps it until a turn that carried it has ended. Every automatic message goes through it (`MAIL_ROUTES` in `src/contracts/mail-routes.ts`), and so do messages one agent sends another.
 
 ## 1. Addresses and messages
 
@@ -92,11 +93,11 @@ After a restart the router resumes from the holder saved on the workflow record;
 
 ## 6. A Work Owner's own items
 
-`SpecChats` opens the spec's Work Owner, then posts its build decisions (`spec.decision`), Factory notes, Relay's messages and a line gate's step requests (`spec.gate-request`) to `spec:<specId>` from `code60` with `postAutomatic`. A decision's key `decision:<id>` withdraws it once it is answered, timed out or stopped. A gate request's key `gate:<specId>:<stage>:<revision>` is its saved re-check: just before a batch is taken, `ConversationCoordinator.mailFree` asks `FactoryLineGates.current` and settles a request whose gate is no longer the system's or whose spec changed. The chat's receiver picks each turn (`src/application/mail/chat-mail.ts`, read from the sender keys): plan, feedback, decision, question, gate request, notes and Relay messages, one a turn, then other mail, worker results by task and schedule runs. A route's turn has its own text and sender.
+`SpecChats` opens the spec's Work Owner, then posts its build decisions (`spec.decision`), Factory notes and a line gate's step requests (`spec.gate-request`) to `spec:<specId>` from `code60` with `postAutomatic`. So does a message another agent sent it (`agent.message`, KB-ARCH-008). A decision's key `decision:<id>` withdraws it once it is answered, timed out or stopped. A gate request's key `gate:<specId>:<stage>:<revision>` is its saved re-check: just before a batch is taken, `ConversationCoordinator.mailFree` asks `FactoryLineGates.current` and settles a request whose gate is no longer the system's or whose spec changed. The chat's receiver picks each turn (`src/application/mail/chat-mail.ts`, read from the sender keys): plan, feedback, decision, question, gate request, notes and messages from other agents, one a turn, then other mail, worker results by task and schedule runs. A route's turn has its own text and sender.
 
 ## 7. Relay's and Custom Assistants' own mail
 
-Relay and each Custom Assistant post every automatic message of theirs to their own mailbox (`relay`, `assistant:<id>`) from `code60` with `postAutomatic`: worker results and stall notices, schedule runs, Debugger briefs, workflow questions, and their own accepted plan and review feedback. The sender key names the route and what it is about (`src/application/mail/relay-mail.ts`), so the route and its re-check last a restart with the row. Their receiver chooses each turn's mail (`RelayService.mailChoice`): it settles its own messages that no longer hold (a worker result whose task ended in this process, a brief whose cases closed, a plan or feedback that no longer waits, a question that moved on), then takes a brief first, then the plan and feedback, other conversations' mail (one batch), worker results of one task, schedule runs and questions, skipping what a pause, a Stop or the scheduler's hold keeps waiting. Its own routes go as they rendered before, with their own senders; a schedule run is read again when its turn starts. While a Stop holds the conversation, only mail from other conversations takes a try; Relay's own waits. Relay's own message whose tries are spent ends with it, never in the Inbox.
+Relay and each Custom Assistant post every automatic message of theirs to their own mailbox (`relay`, `assistant:<id>`) from `code60` with `postAutomatic`: worker results and stall notices, schedule runs, Debugger briefs, workflow questions, and their own accepted plan and review feedback. The sender key names the route and what it is about (`src/application/mail/relay-mail.ts`), so the route and its re-check last a restart with the row. Their receiver chooses each turn's mail (`RelayService.mailChoice`): it settles its own messages that no longer hold (a worker result whose task ended in this process, a brief whose cases closed, a plan or feedback that no longer waits, a question that moved on), then takes a brief first, then the plan and feedback, other conversations' mail (one batch), worker results of one task, schedule runs, questions and replies from other agents, skipping what a pause, a Stop or the scheduler's hold keeps waiting. Its own routes go as they rendered before, with their own senders; a schedule run is read again when its turn starts. While a Stop holds the conversation, only mail from other conversations takes a try; Relay's own waits. Relay's own message whose tries are spent ends with it, never in the Inbox.
 
 ## 8. In the interface
 

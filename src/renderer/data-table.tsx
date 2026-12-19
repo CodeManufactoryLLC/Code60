@@ -153,6 +153,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   columns: allColumns,
   settingsColumns,
   defaultCharts = true,
+  defaultHidden,
   display,
   initialSort,
   initialDescending = false,
@@ -186,6 +187,8 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   columns: { key: Key; title: string; width: number; filter?: FilterKind }[];
   settingsColumns?: SettingsColumn[];
   defaultCharts?: boolean;
+  /** Columns hidden until the person shows them in the table's settings. */
+  defaultHidden?: readonly string[];
   onAdd?(): void;
   addLabel?: string;
   addDisabled?: boolean;
@@ -217,7 +220,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   const search = useRef<HTMLInputElement>(null);
   const ownView = useTableView(
     tableId,
-    { lines: defaultLines, density: defaultDensity, fit: defaultFit },
+    { lines: defaultLines, density: defaultDensity, fit: defaultFit, hidden: defaultHidden },
     !viewState,
   );
   const [view, setView, storageError] = viewState ?? ownView;
@@ -706,6 +709,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
               density: defaultDensity,
               fit: defaultFit,
               charts: defaultCharts,
+              hidden: defaultHidden,
             }}
             view={view}
             onApply={setView}

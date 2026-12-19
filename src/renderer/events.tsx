@@ -22,6 +22,9 @@ export interface EventRow {
   details: string;
 }
 
+/** The session, raw ACP update and tool call id stay hidden until shown in the table's settings. */
+const DEFAULT_HIDDEN = ["session", "update", "toolCallId"];
+
 const columns = [
   { key: "at", title: "Time", width: 180, filter: "date" },
   { key: "project", title: "Project", width: 140, filter: "category" },
@@ -123,6 +126,7 @@ export function EventsPage({
       <TranscriptNotice data={data} />
       {known && (
         <DataTable
+          defaultHidden={DEFAULT_HIDDEN}
           tableId="events"
           workspace={workspace}
           pageActionBar={choose}

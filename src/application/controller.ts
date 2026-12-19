@@ -976,6 +976,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specChats: () => this.chats.specChats,
+      agentMessages: () => this.chats.agentMessages,
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
@@ -1050,6 +1051,7 @@ export class ApplicationHost {
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.chats = new HostChats({
+      mailbox: this.mailbox,
       withProject: (projectId, operation) =>
         this.knownProjects.some((entry) => entry.id === projectId)
           ? this.onDemand.lease(projectId, operation)
@@ -1909,6 +1911,7 @@ export class ApplicationHost {
       this.planning.schedulePlans();
       this.reviewing.scheduleFeedback();
     });
+    void this.chats.agentMessages.requeue();
     return owner;
   }
 

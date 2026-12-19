@@ -69,7 +69,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 - Relay answers for every project's Factory from an approved spec to Done. Its tools read a line, approve a written spec, and take the page's steps: Add To Factory Queue, Continue, Back to Ready and Pull now.
 - Each step names the spec by id and the revision Relay read, and is refused when the spec changed since. The Factory records on the task what Relay did.
-- Relay works through each spec's chat first (`code60_list_spec_chats`, `code60_message_spec_chat`, messages of at most 8,000 characters) and keeps its own steps as the fallback for a stuck Work Owner.
+- Relay works through each spec's chat first (`code60_list_spec_chats` with each Work Owner's open requests, `code60_send` to `spec:<specId>`, messages of at most 8,000 characters; the Work Owner answers with `code60_reply`) and keeps its own steps as the fallback for a stuck Work Owner.
 - Relay can answer a build's waiting question, and is woken for one by an incident turn (`KB-SUB-003`). It is the fallback after the Work Owner, never beside it: the Debugger case that briefs Relay about a question or a stop opens only once the Work Owner's step has ended.
 
 ## 6. Going on after a stop

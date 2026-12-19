@@ -62,7 +62,7 @@ describe("Keyboard Shortcuts settings", () => {
     for (const text of [
       "Import",
       "Export",
-      "Reset All Shortcuts",
+      "Reset all",
       "Record keys",
       "Open command palette",
       "⌘K",

@@ -348,9 +348,7 @@ export function BrowserApp() {
         {error && (
           <ErrorNotice
             message={error}
-            action={
-              busy ? undefined : { label: "Retry connection", onClick: () => void bootstrap() }
-            }
+            action={busy ? undefined : { label: "Retry", onClick: () => void bootstrap() }}
           />
         )}
       </main>

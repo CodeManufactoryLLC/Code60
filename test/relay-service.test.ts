@@ -20,6 +20,7 @@ import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import { EscalationRouter, ownerDelivery } from "../src/application/escalation-router.js";
 import type { HostMailbox } from "../src/application/host-mailbox.js";
+import { agentMailKey, postAutomatic } from "../src/application/mail/post.js";
 import { relayKeys } from "../src/application/mail/relay-mail.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
@@ -27,12 +28,18 @@ import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
 import {
   CHAT_STATE_EMPTY,
+  mailReceiver,
   type Plan,
   RELAY_HISTORY_PAGE_SIZE,
   type WorkflowSnapshot,
 } from "../src/bridge/index.js";
 import { emptySessionState, renderIncidentBrief } from "../src/contracts/index.js";
-import { DEFAULT_CONFIG, defaultDeps, type Escalation } from "../src/core/index.js";
+import {
+  agentMessageSender,
+  DEFAULT_CONFIG,
+  defaultDeps,
+  type Escalation,
+} from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -1801,6 +1808,73 @@ it("drops a brief whose cases closed when Relay comes to it, and counts a delive
   expect(prompts).not.toContain("Incident brief stale");
   expect(prompts).toContain("Incident brief current");
 });
+it("holds a reply for Relay's next free turn, through a running turn and a person's Cancel", async () => {
+  const from = { type: "spec", specId: randomUUID() } as const;
+  const sender = agentMessageSender(from, "reply");
+  const mailbox = required(mailboxes.get(relay));
+  // AgentMessages posts a reply to Relay's mailbox by its route, keyed by its record.
+  const reply = (text: string) =>
+    postAutomatic(
+      "agent.reply",
+      "relay",
+      { text, key: agentMailKey("agent.reply", randomUUID(), from) },
+      mailbox,
+    );
+  const state = (id: string) => mailbox.list("relay").find((row) => row.id === id)?.state;
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  // A session captures its script when it is created, so set it before connecting.
+  agents.script = (text) => (text.includes("Long request") ? "hang" : "end_turn");
+  // A reply that arrives before Relay is connected waits for it, with no try counted.
+  const early = reply("Reply before connect");
+  await connect();
+  await vi.waitFor(() => expect(state(early.id)).toBe("delivered"));
+  expect(mailbox.list("relay").find((row) => row.id === early.id)?.tries).toBe(0);
+  await relayIdle();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Long request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  const during = reply("Reply during a turn");
+  // A brief is refused while Relay works, as before; the reply keeps waiting.
+  expect(await relay.systemBrief("Incident brief busy")).toBe(false);
+  // The running turn is neither cancelled nor steered.
+  await flush();
+  expect(agents.sessions[0]?.cancels).toBe(0);
+  expect(relay.snapshot().run?.status).toBe("running");
+  expect(state(during.id)).toBe("waiting");
+  // A person's Cancel holds the lane; their next Send goes first, then the reply.
+  await relay.action({ type: "cancel", id });
+  await relayIdle();
+  expect(relay.systemReady()).toBe(false);
+  expect(state(during.id)).toBe("waiting");
+  await relay.action({ type: "send", id, text: "Carry on" });
+  await vi.waitFor(() => expect(state(during.id)).toBe("delivered"));
+  await relayIdle();
+  const prompts = relay
+    .snapshot()
+    .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  expect(prompts.map((event) => event.text)).toEqual([
+    "Reply before connect",
+    "Long request",
+    "Carry on",
+    "Reply during a turn",
+  ]);
+  // Automatic activity from the stamped sender, never a person's message.
+  expect(prompts.map((event) => event.origin)).toEqual([
+    "automatic",
+    undefined,
+    undefined,
+    "automatic",
+  ]);
+  expect(prompts[3]?.message).toMatchObject({
+    channel: "update",
+    from: sender.from,
+    parts: expect.arrayContaining([
+      expect.objectContaining({ promptId: "agent.reply", authority: "data-only" }),
+    ]),
+  });
+  // A reply starts no incident turn, so Relay's tools are not narrowed by it.
+  expect(prompts.some((event) => event.text.includes("Incident brief"))).toBe(false);
+});
 it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();
@@ -1835,6 +1909,9 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   expect(assistant.systemReady()).toBe(false);
   expect(await assistant.systemBrief("Incident brief")).toBe(false);
+  // Only the built-in Relay has an address, so no route sends an assistant agent messages.
+  expect(mailReceiver("agent.message", "assistant")).toBeUndefined();
+  expect(mailReceiver("agent.reply", "assistant")).toBeUndefined();
   const env = agents.specs
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));

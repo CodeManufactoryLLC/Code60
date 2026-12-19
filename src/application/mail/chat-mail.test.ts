@@ -31,7 +31,17 @@ describe("chat mail routes", () => {
     expect(chatMail(row("decision:1"))).toEqual({ route: "spec.decision" });
     expect(chatMail(row("gate:s:design:1"))).toEqual({ route: "spec.gate-request" });
     expect(chatMail(row("note:1"))).toEqual({ route: "spec.factory-note" });
-    expect(chatMail(row("relay-message:1"))).toEqual({ route: "spec.relay-message" });
+    expect(chatMail(row("agent-message:m-1:relay"))).toEqual({
+      route: "agent.message",
+      from: { type: "relay" },
+    });
+    expect(chatMail(row(`agent-reply:m-2:${SPEC}`))).toEqual({
+      route: "agent.reply",
+      from: { type: "spec", specId: SPEC.slice("spec:".length) },
+    });
+    // An agent key without a stamped sender, or with an address no route knows, is no route's.
+    expect(chatMail(row("agent-message:m-1"))).toBeUndefined();
+    expect(chatMail(row("agent-message:m-1:chat:run-1"))).toBeUndefined();
     expect(chatMail(row(`schedule:${"a".repeat(64)}`))).toEqual({ route: "schedule.run" });
     expect(chatMail(row("plan:p"))).toEqual({ route: "plan.accepted" });
     expect(chatMail(row("feedback:f"))).toEqual({ route: "review.feedback" });
@@ -56,7 +66,7 @@ describe("chat mail routes", () => {
 
   it("picks a Work Owner's items one a turn, by rank, whatever order they came in", () => {
     const note = row("note:1");
-    const message = row("relay-message:1");
+    const message = row("agent-message:m-1:relay");
     const gate = row("gate:s:design:1");
     const question = row("question:q", "workflow:w");
     const decision = row("decision:1");

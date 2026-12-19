@@ -145,7 +145,7 @@ export function KeyboardShortcutsSettings() {
           },
           {
             id: "reset-all",
-            label: "Reset All Shortcuts",
+            label: "Reset all",
             danger: true,
             disabled: disabled || keymap.user.bindings.length === 0,
             ...(keymap.user.bindings.length === 0 ? { reason: "No shortcuts are changed." } : {}),
@@ -402,7 +402,7 @@ export function KeyboardShortcutsSettings() {
                   save(emptyUserKeymap, "All shortcuts are back to their defaults.");
                 }}
               >
-                Reset All Shortcuts
+                Reset all
               </Button>
             </>
           }

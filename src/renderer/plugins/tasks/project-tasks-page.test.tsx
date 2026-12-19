@@ -119,7 +119,7 @@ describe("Project task dialog and list", () => {
         onClose={vi.fn()}
       />,
     );
-    for (const text of ["New spec", "Name", "Tags", "Description", "Cancel", "Create spec"])
+    for (const text of ["New spec", "Name", "Tags", "Description", "Cancel", "Create"])
       expect(create).toContain(text);
     // A new task's description starts its spec.
     expect(create).toContain("Starts the spec: its Work Owner");

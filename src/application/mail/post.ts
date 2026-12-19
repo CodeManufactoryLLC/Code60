@@ -1,8 +1,11 @@
 import {
+  type AgentAddress,
+  formatAddress,
   MAIL_ROUTES,
   type MailRouteId,
   mailReceiver,
   type OwnerAddress,
+  parseAddress,
   parseOwner,
 } from "../../bridge/index.js";
 import type { MailPost, MailRecord } from "../mailbox-store.js";
@@ -72,16 +75,53 @@ export function specDecisionOf(row: Pick<MailRecord, "from" | "key">): string | 
   return row.key.slice(DECISION_KEY.length) || undefined;
 }
 
-/** The key prefixes of a Work Owner's own items, which mean something only to that Work Owner. */
-const WORK_OWNER_KEYS = [GATE_KEY, DECISION_KEY, "note:", "relay-message:"];
+/** The routes of a message or reply between agents (`code60_send`, `code60_reply`). */
+export type AgentMailRoute = "agent.message" | "agent.reply";
 
-/** A sender key for a Factory note or Relay message, so it can be withdrawn later. */
-export const specItemKey = (kind: "note" | "relay-message", id: string): string => `${kind}:${id}`;
+const AGENT_KEYS: Record<AgentMailRoute, string> = {
+  "agent.message": "agent-message:",
+  "agent.reply": "agent-reply:",
+};
+
+/**
+ * The sender key a message between agents is posted with: its record's id, which a repeated post
+ * of the same record finds again, and the address Code60 stamped as its sender, which the turn is
+ * recorded from.
+ */
+export const agentMailKey = (route: AgentMailRoute, recordId: string, from: AgentAddress): string =>
+  `${AGENT_KEYS[route]}${recordId}:${formatAddress(from)}`;
+
+/** The message between agents a mail row carries; undefined for any other mail. */
+export function agentMailOf(
+  row: Pick<MailRecord, "from" | "key">,
+): { route: AgentMailRoute; recordId: string; from: AgentAddress } | undefined {
+  if (row.from !== "code60" || !row.key) return undefined;
+  for (const route of Object.keys(AGENT_KEYS) as AgentMailRoute[]) {
+    const prefix = AGENT_KEYS[route];
+    if (!row.key.startsWith(prefix)) continue;
+    const rest = row.key.slice(prefix.length);
+    const split = rest.indexOf(":");
+    if (split <= 0) return undefined;
+    try {
+      return { route, recordId: rest.slice(0, split), from: parseAddress(rest.slice(split + 1)) };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The key prefixes of a Work Owner's own items, which mean something only to that Work Owner. */
+const WORK_OWNER_KEYS = [GATE_KEY, DECISION_KEY, "note:", ...Object.values(AGENT_KEYS)];
+
+/** A sender key for a Factory note, so it can be withdrawn later. */
+export const specItemKey = (kind: "note", id: string): string => `${kind}:${id}`;
 
 /**
  * Whether mail is one of a Work Owner's own items: a build decision, a gate request, a Factory
- * note or a Relay message to it. Such mail is withdrawn, never passed to Relay or the person,
- * when the Work Owner cannot take it: the build's default applies, the gate asks again later.
+ * note, or a message or reply another agent sent it. Such mail is withdrawn, never passed to
+ * Relay or the person, when the Work Owner cannot take it: the build's default applies, the gate
+ * asks again later, and a message's record is offered again (`AgentMessages.requeue`).
  */
 export function workOwnerItem(row: Pick<MailRecord, "from" | "to" | "key">): boolean {
   return (

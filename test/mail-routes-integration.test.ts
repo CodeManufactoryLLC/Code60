@@ -346,7 +346,7 @@ describe("project chats and Work Owners through the mailbox (application host, f
     const to = `spec:${specId}` as const;
     await busy(session, provider);
     const note = golden("spec.factory-note", "spec");
-    const message = golden("spec.relay-message", "spec");
+    const message = golden("agent.message", "spec");
     const decision = golden("spec.decision", "spec");
     // Posted in the reverse of the order they must go in.
     postAutomatic(
@@ -356,9 +356,9 @@ describe("project chats and Work Owners through the mailbox (application host, f
       controller.mailbox,
     );
     postAutomatic(
-      "spec.relay-message",
+      "agent.message",
       to,
-      { text: message.text, key: "relay-message:r-1" },
+      { text: message.text, key: "agent-message:m-1:relay" },
       controller.mailbox,
     );
     controller.mailbox.post({
@@ -805,7 +805,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
       post("spec.decision", spec, "decision:d-1"),
       post("spec.gate-request", spec, `gate:${SPEC}:design:1`),
       post("spec.factory-note", spec, "note:n-1"),
-      post("spec.relay-message", spec, "relay-message:r-1"),
+      post("agent.message", spec, "agent-message:m-1:relay"),
       post("worker.updates", spec, "worker:w-1:1:idle"),
       post("worker.stall", chat, "worker:w-2:3:stall-permission"),
       post("schedule.run", chat, `schedule:${"b".repeat(64)}`),

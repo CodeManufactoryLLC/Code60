@@ -454,7 +454,7 @@ describe("MissionControlPage", () => {
     expect(html).toContain("Turn ended");
     expect(html).toContain("Turn end_turn");
     expect(html).toContain("Read file · running");
-    expect(html).toContain("claude · relay");
+    expect(html).toContain("claude, relay");
     // Newest event (Turn end_turn) appears before older event (Read file).
     expect(html.indexOf("Turn end_turn")).toBeLessThan(html.indexOf("Read file · running"));
   });

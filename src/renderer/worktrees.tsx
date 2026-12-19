@@ -113,6 +113,9 @@ export function findWorktree(
   return row ? { worktree: row, owner: row.owner } : undefined;
 }
 
+/** The repository usually repeats the project, so it stays hidden until shown. */
+const DEFAULT_HIDDEN = ["repository"];
+
 const columns = [
   { key: "project", title: "Project", width: 160 },
   { key: "path", title: "Worktree", width: 360 },
@@ -202,6 +205,7 @@ export function WorktreesPage({
       )}
       {table && (
         <DataTable
+          defaultHidden={DEFAULT_HIDDEN}
           tableId="worktrees"
           workspace={workspace}
           pageActionBar={filter}

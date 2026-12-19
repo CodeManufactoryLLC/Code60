@@ -618,7 +618,6 @@ describe("one project at a time", () => {
       projectId === app ? [{ id: "chat-1", title: "Chat 1" }] : undefined,
     );
     const openChat = vi.fn();
-    const onOpenWorkflow = vi.fn();
     const open = vi.fn();
     /** A loaded known project, under a runtime ID equal to its stored one. */
     const loaded = (id: string, path: string, active: boolean) => ({
@@ -650,7 +649,7 @@ describe("one project at a time", () => {
             active: shown,
             focus,
             specs: { open },
-            ...(options.factory ? { factory: { api: factoryApi, onOpenWorkflow } } : {}),
+            ...(options.factory ? { factory: { api: factoryApi } } : {}),
             ...(options.github ? { github: github as unknown as ProjectGithubApi } : {}),
             ...(options.chats ? { chats: { list: chatList, open: openChat } } : {}),
             onOpenProject() {},
@@ -691,7 +690,6 @@ describe("one project at a time", () => {
       github,
       chatList,
       openChat,
-      onOpenWorkflow,
       open,
       render,
       load,
@@ -821,7 +819,7 @@ describe("one project at a time", () => {
     await page.load();
     expect(page.selected()).toBe("Issues");
     expect(page.github.read).toHaveBeenLastCalledWith({ projectIds: [app], databaseEpoch: 1 });
-    // Retry reads again.
+    // Retry again.
     call(page.find(ProjectIssues), "onRetry");
     await page.load();
     expect(page.github.read).toHaveBeenCalledTimes(3);
@@ -918,10 +916,8 @@ describe("one project at a time", () => {
       project: { id: api, path: "/code/api" },
       open: true,
       revision: "2:0",
-      factory: { api: page.factoryApi, onOpenWorkflow: page.onOpenWorkflow },
+      factory: { api: page.factoryApi },
     });
-    call(page.find(ProjectSettings), "onOpenSpec", "spec-9");
-    expect(page.open).toHaveBeenCalledWith({ project: api, specId: "spec-9" });
     // A Factory change passes a new revision, so the Factory reads again.
     page.raise();
     page.render();
