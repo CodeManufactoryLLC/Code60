@@ -55,6 +55,28 @@ describe("kernel contract: oneShot (K1 + K2, deny-all K3)", () => {
     ).resolves.toBe("deny");
   });
 
+  it("keeps session notices out of the streamed and returned reply", async () => {
+    const { agents, controller, overflows, options } = setup((_text, session) => {
+      session.update({ type: "message", text: "Hello " });
+      session.update({
+        type: "notice",
+        severity: "warning",
+        title: "Budget",
+        description: "90% full",
+      });
+      session.update({ type: "message", text: "you" });
+      return "end_turn";
+    });
+    const chunks: string[] = [];
+    const result = await oneShot(agents, spec, "Title this", controller.signal, {
+      ...options,
+      onText: (chunk) => chunks.push(chunk),
+    });
+    expect(result.text).toBe("Hello you");
+    expect(chunks).toEqual(["Hello ", "you"]);
+    expect(overflows).toEqual([]);
+  });
+
   it("records what a helper was sent and what it answered, when a ledger is attached", async () => {
     const directory = await mkdtemp(join(tmpdir(), "helper-ledger-"));
     try {

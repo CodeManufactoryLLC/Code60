@@ -350,7 +350,9 @@ describe("session notices", () => {
   });
 
   it("reads an unknown severity as info and drops a notice without a title", () => {
-    expect(mapUpdate(notice({ severity: "critical" }), new Map())).toMatchObject({
+    expect(mapUpdate(notice({ severity: "critical" }), new Map())).toEqual({
+      type: "notice",
+      title: "Budget",
       severity: "info",
     });
     expect(mapUpdate(notice({ title: "  " }), new Map())).toBeUndefined();
@@ -358,18 +360,14 @@ describe("session notices", () => {
   });
 
   it("clips untrusted notice text and keeps markup as plain text", () => {
-    const mapped = mapUpdate(
-      notice({
-        title: `<img src=x onerror=alert(1)>${"t".repeat(AGENT_NOTICE_LIMITS.title)}`,
-        description: "d".repeat(AGENT_NOTICE_LIMITS.description + 10),
-      }),
-      new Map(),
-    );
-    expect(mapped).toMatchObject({ type: "notice" });
-    if (mapped?.type !== "notice") return;
-    expect(mapped.title.startsWith("<img src=x onerror=alert(1)>")).toBe(true);
-    expect(mapped.title).toHaveLength(AGENT_NOTICE_LIMITS.title);
-    expect(mapped.description).toHaveLength(AGENT_NOTICE_LIMITS.description);
+    const title = `<img src=x onerror=alert(1)>${"t".repeat(AGENT_NOTICE_LIMITS.title)}`;
+    const description = "d".repeat(AGENT_NOTICE_LIMITS.description);
+    expect(mapUpdate(notice({ title, description: `${description}extra` }), new Map())).toEqual({
+      type: "notice",
+      severity: "warning",
+      title: title.slice(0, AGENT_NOTICE_LIMITS.title),
+      description,
+    });
   });
 });
 
@@ -417,21 +415,39 @@ describe("context compaction", () => {
       error: "model refused",
     });
     expect(
-      mapUpdate(update({ status: "failed", summary: null, error: null }), new Map(), compactions),
-    ).toEqual({ type: "compaction", compactionId: "c1", status: "failed" });
+      mapUpdate(update({ status: "failed", error: null }), new Map(), compactions),
+    ).toStrictEqual({ type: "compaction", compactionId: "c1", status: "failed", summary: "draft" });
+    expect(mapUpdate(update({ status: "failed", summary: null }), new Map(), compactions)).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "failed",
+    });
   });
 
   it("starts an in-progress compaction from a first-seen summary chunk", () => {
-    expect(mapUpdate(chunk("hello", "c2"), new Map(), new Map())).toEqual({
+    const compactions = new Map();
+    expect(mapUpdate(chunk("hello", "c2"), new Map(), compactions)).toEqual({
       type: "compaction",
       compactionId: "c2",
       status: "in_progress",
       summary: "hello",
     });
+    const tail = "!".repeat(AGENT_NOTICE_LIMITS.summary - "hello".length);
+    expect(mapUpdate(chunk(`${tail}extra`, "c2"), new Map(), compactions)).toBeUndefined();
+    expect(
+      mapUpdate(update({ compactionId: "c2", status: "completed" }), new Map(), compactions),
+    ).toEqual({
+      type: "compaction",
+      compactionId: "c2",
+      status: "completed",
+      summary: `hello${tail}`,
+    });
   });
 
   it("reads an unknown status as in progress", () => {
-    expect(mapUpdate(update({ status: "paused" }), new Map(), new Map())).toMatchObject({
+    expect(mapUpdate(update({ status: "paused" }), new Map(), new Map())).toEqual({
+      type: "compaction",
+      compactionId: "c1",
       status: "in_progress",
     });
   });
