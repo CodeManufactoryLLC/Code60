@@ -254,15 +254,27 @@ export class HostProjectTasks {
   }
 
   private mutate(
-    identity: ProjectTaskIdentity,
-    write: (tasks: ProjectTaskStore, project: string, at: string) => Promise<void | "announced">,
+    identity: ProjectTaskIdentity & { creationId?: string | undefined },
+    write: (
+      tasks: ProjectTaskStore,
+      project: string,
+      at: string,
+    ) => Promise<void> | Promise<"announced" | undefined>,
   ): Promise<ProjectTaskBoard> {
     return this.ports.write(identity.databaseEpoch, async () => {
       const tasks = this.tasks();
       const project = this.ports.project(identity);
-      if ((await write(tasks, project, this.ports.now())) === "announced")
-        return this.board(tasks, project);
-      return this.published(tasks, project);
+      if ((await write(tasks, project, this.ports.now())) !== "announced")
+        return this.published(tasks, project);
+      const board = this.board(tasks, project);
+      // Both the first save and a replay resolve to the committed pair within this write.
+      if (identity.creationId) {
+        const task = tasks.taskOfCreation(project, identity.creationId);
+        if (!task)
+          throw new Error("Could not confirm the saved spec. Check Projects before retrying.");
+        board.creation = { id: identity.creationId, taskId: task.id };
+      }
+      return board;
     });
   }
 

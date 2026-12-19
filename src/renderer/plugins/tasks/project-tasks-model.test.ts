@@ -202,7 +202,10 @@ describe("project task model", () => {
       first.creationId,
     );
     expect(emptyTaskDraft().creationId).not.toBe(first.creationId);
-    expect(taskSaveRequest({ ...draft, context: [] }, identity)).toStrictEqual(fields);
+    expect(taskSaveRequest({ ...draft, context: [] }, identity)).toStrictEqual({
+      ...fields,
+      creationId: first.creationId,
+    });
     const task = projectTask();
     expect(taskSaveRequest(draft, identity, task)).toStrictEqual({
       ...fields,

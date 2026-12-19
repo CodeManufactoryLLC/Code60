@@ -7,7 +7,6 @@ import {
   onboard,
   openNavigation,
   openProject,
-  openSettingsPage,
   openSystemPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
@@ -23,6 +22,135 @@ const projectsTab = async (page: Page) => {
   return page.getByRole("main", { name: "Projects", exact: true });
 };
 const specsPage = (page: Page) => page.getByRole("main", { name: "Specs", exact: true });
+
+test("browser: removing the last note after a lost reply reopens the committed spec", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "retry-project");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "retry-project");
+    const projects = await projectsTab(page);
+    await projects.getByRole("button", { name: "New spec", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New spec" });
+    const action = (name: string) => editor.getByRole("button", { name, exact: true });
+    await editor.getByLabel("Name", { exact: true }).fill("Lost reply");
+    await action("Add note").click();
+    await editor.getByLabel("Title", { exact: true }).fill("Original note");
+    await editor.getByLabel("Text", { exact: true }).fill("Saved before the reply was lost.");
+    await action("Add").click();
+
+    // Let the real host commit, then drop only its first save response.
+    const attempts: { creationId?: string; context?: unknown[] }[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { operation, value } = route.request().postDataJSON();
+      if (operation === "plugin-call" && value.plugin === "tasks" && value.method === "save") {
+        attempts.push(value.input);
+        if (attempts.length === 1) {
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          await route.abort("failed");
+          return;
+        }
+      }
+      await route.continue();
+    });
+    await action("Create").click();
+    await expect(
+      editor.getByRole("alert").filter({ hasText: "Could not save the spec" }),
+    ).toBeVisible();
+    await action("Remove Original note").click();
+    await expect(editor.getByRole("list", { name: "Pending context" })).toHaveCount(0);
+    await action("Create").click();
+    await expect(editor).toHaveCount(0);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.creationId).toBeTruthy();
+    expect(attempts[1]?.creationId).toBe(attempts[0]?.creationId);
+    expect(attempts[1]).not.toHaveProperty("context");
+    const specs = specsPage(page);
+    await specs.locator("#spec-tab-context").click();
+    await expect(
+      specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem"),
+    ).toHaveText([/Original note/]);
+    await page
+      .getByRole("navigation", { name: "Spec location" })
+      .getByRole("link", { name: "retry-project" })
+      .click();
+    await expect(projects.getByRole("row").filter({ hasText: "Lost reply" })).toHaveCount(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: New spec keeps an unreadable file draft and retries once with all context", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "context-project");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    await writeFile(join(repo, "guide.md"), "Project background");
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "context-project");
+    const projects = await projectsTab(page);
+    await projects.getByRole("button", { name: "New spec", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New spec" });
+    const action = (name: string) => editor.getByRole("button", { name, exact: true });
+    const field = (name: string) => editor.getByLabel(name, { exact: true });
+    await field("Name").fill("Review guide");
+    await field("Description").fill("Check the examples.");
+    await field("Tags").fill("docs");
+    await field("Tags").press("Enter");
+    await action("Add note").click();
+    await field("Title").fill("Scope");
+    await field("Text").fill("Review all examples");
+    await action("Add").click();
+    await action("Add file").click();
+    await field("Path in the project folder").fill("definitely-absent-7942.md");
+    await action("Add").click();
+    await action("Add link").click();
+    await field("Address").fill("https://example.org/guide");
+    await action("Add").click();
+    await action("Create").click();
+    await expect(editor.getByRole("alert").filter({ hasText: "Context item 2" })).toContainText(
+      "There is no file",
+    );
+    await expect(projects.getByText("No specs yet.", { exact: true })).toBeVisible();
+    await expect(field("Name")).toHaveValue("Review guide");
+    await expect(field("Description")).toHaveValue("Check the examples.");
+    await expect(editor.getByRole("list", { name: "Tags on this spec" })).toContainText("docs");
+    await expect(
+      editor.getByRole("list", { name: "Pending context" }).getByRole("listitem"),
+    ).toHaveCount(3);
+    await action("Edit definitely-absent-7942.md").click();
+    await field("Path in the project folder").fill("guide.md");
+    await action("Apply changes").click();
+    await field("Name").press("Control+Enter");
+    await expect(editor).toHaveCount(0);
+    const specs = specsPage(page);
+    await specs.locator("#spec-tab-context").click();
+    const rows = specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem");
+    await expect(rows).toHaveCount(3);
+    await expect(rows).toContainText(["Scope", "guide.md", "https://example.org/guide"]);
+    await page
+      .getByRole("navigation", { name: "Spec location" })
+      .getByRole("link", { name: "context-project" })
+      .click();
+    await expect(projects.getByRole("row").filter({ hasText: "Review guide" })).toHaveCount(1);
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("browser: Projects lists tasks that each have a spec, made, renamed and deleted together", async ({
   browser,
@@ -67,6 +195,32 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     // Create a task with tags added by Enter and by comma; the editor has no status field.
     await page.getByRole("button", { name: "New spec", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
+    const action = (name: string) => editor.getByRole("button", { name, exact: true });
+    await action("Add note").press("Enter");
+    await editor.getByLabel("Title", { exact: true }).fill("Scope");
+    await editor.getByLabel("Text", { exact: true }).fill("Draft notes");
+    await editor.getByLabel("Text", { exact: true }).press("Control+Enter");
+    await expect(action("Create")).toBeDisabled();
+    await action("Add").press("Enter");
+    await action("Edit Scope").click();
+    await expect(editor.getByLabel("Text", { exact: true })).toHaveValue("Draft notes");
+    await editor.getByLabel("Title", { exact: true }).fill("Goals");
+    await action("Apply changes").click();
+    await action("Add link").click();
+    await editor.getByLabel("Address", { exact: true }).fill("invalid");
+    await expect(action("Add")).toBeDisabled();
+    await expect(
+      editor.getByRole("alert").filter({ hasText: "Could not use this link" }),
+    ).toContainText("http");
+    await editor.getByLabel("Address", { exact: true }).fill("https://example.org");
+    await action("Add").click();
+    await action("Remove Goals").press("Space");
+    await expect(
+      editor.getByRole("list", { name: "Pending context" }).getByRole("listitem"),
+    ).toHaveCount(1);
+    await action("Cancel").click();
+    await page.getByRole("button", { name: "New spec", exact: true }).click();
+    await expect(editor.getByRole("list", { name: "Pending context" })).toHaveCount(0);
     await editor.getByLabel("Name", { exact: true }).fill("Write docs");
     await editor.getByLabel("Description", { exact: true }).fill("Explain the Factory queue.");
     await expect(editor.getByLabel("Column", { exact: true })).toHaveCount(0);
@@ -312,6 +466,23 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await expect(editor).toBeVisible();
+    const project = editor.getByLabel("Project", { exact: true });
+    await project.selectOption({ label: "factory-one" });
+    const action = (name: string) => editor.getByRole("button", { name, exact: true });
+    for (const path of ["README.md", "docs.md"]) {
+      await action("Add file").click();
+      await editor.getByLabel("Path in the project folder").fill(path);
+      await action("Add in factory-one").click();
+    }
+    await project.selectOption({ label: "factory-two" });
+    await expect(action("Create")).toBeDisabled();
+    await action("Confirm README.md in factory-two").press("Enter");
+    await expect(action("Create")).toBeDisabled();
+    await action("Edit docs.md").click();
+    await editor.getByLabel("Path in the project folder").fill("guide.md");
+    await action("Apply changes in factory-two").click();
+    await expect(action("Create")).toBeEnabled();
+    await expect(action("Remove guide.md")).toBeVisible();
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toHaveCount(0);
     await main

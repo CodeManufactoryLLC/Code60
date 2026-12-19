@@ -229,7 +229,9 @@ export function taskSaveRequest(
     tags: draft.tags,
   };
   if (existing) return { ...fields, id: existing.id, revision: existing.revision };
-  if (!draft.context?.length) return fields;
+  // Removing the last attachment after a lost reply must still recover the committed pair.
+  if (!draft.context?.length)
+    return draft.creationId === undefined ? fields : { ...fields, creationId: draft.creationId };
   return parseSaveProjectTask({ ...fields, context: draft.context, creationId: draft.creationId });
 }
 
