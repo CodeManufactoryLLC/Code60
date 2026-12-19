@@ -74,6 +74,13 @@ function specModal(opening: Opening, close: () => void, title: string, body: Rea
   );
 }
 
+// Removing a focused detail can leave focus on the body while the dialog stays open.
+function focusCloseOnError(content: HTMLDivElement | null) {
+  const dialog = content?.closest("dialog:modal");
+  if (dialog && (document.activeElement === document.body || document.activeElement === dialog))
+    dialog.querySelector<HTMLElement>(".cds--modal-close")?.focus({ preventScroll: true });
+}
+
 export function unavailableSpec({ opening, setOpening }: FactorySpecSelection) {
   return (
     opening &&
@@ -81,7 +88,9 @@ export function unavailableSpec({ opening, setOpening }: FactorySpecSelection) {
       opening,
       () => setOpening(undefined),
       "Spec",
-      <ErrorNotice message="Could not read the spec. The project or database is no longer available." />,
+      <div ref={focusCloseOnError}>
+        <ErrorNotice message="Could not read the spec. The project or database is no longer available." />
+      </div>,
     )
   );
 }
@@ -162,7 +171,7 @@ export function useFactorySpecDialog({
     opening,
     close,
     spec?.title ?? "Spec",
-    <div className="specs-details">
+    <div className="specs-details" ref={error ? focusCloseOnError : undefined}>
       {error ? (
         <ErrorNotice message={error} />
       ) : spec ? (
