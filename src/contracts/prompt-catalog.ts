@@ -79,7 +79,6 @@ import {
   SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_DECISION_TEMPLATE,
   SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
-  SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
   SPEC_CHAT_TEMPLATE,
   SPEC_CONTEXT_NOTE,
   SPEC_GATE_REQUEST_TEMPLATE,
@@ -181,7 +180,6 @@ export const READONLY_PROMPT_IDS = [
   "spec.gate-request",
   "spec.chat-decision",
   "spec.chat-factory-note",
-  "spec.chat-relay-message",
   "spec.chat-build-question",
 ] as const;
 
@@ -1019,16 +1017,6 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The workflow tool and the ids the text names are Code60's own, and the Work Owner must use them as written.",
     `${SPEC_CHAT_BUILD_QUESTION_TEMPLATE}\n\n{{settled}} is, for a spec's Work Owner:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.spec}\n\nand for a project chat that started the workflow:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.chat}`,
     ["data", "settled"],
-  ),
-  readOnlyEntry(
-    "spec.chat-relay-message",
-    "spec",
-    "Relay message to a Work Owner",
-    "Wraps a message the built-in Relay sends to a spec's Work Owner with code60_message_spec_chat, so the Work Owner knows who sent it.",
-    "Work Owners",
-    SPEC_REASON,
-    SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
-    ["message"],
   ),
   readOnlyEntry(
     "spec.write-rest",

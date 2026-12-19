@@ -94,19 +94,18 @@ export function briefSender(from: Actor = systemActor("supervisor")): PromptSend
 const SPEC_CHAT_PROMPTS = {
   decision: "spec.chat-decision",
   "factory-note": "spec.chat-factory-note",
-  "relay-message": "spec.chat-relay-message",
   "build-question": "spec.chat-build-question",
 } as const satisfies Record<string, InternalPromptId>;
 
 /**
  * What a Work Owner is sent between its turns: a decision of its spec's build, a Factory note or a
- * question its build waits on, all from the Factory line, or a message the built-in Relay sent
- * it. A project chat that started a workflow gets that workflow's questions the same way. The
- * decision, the question and Relay's request may be acted on; the data inside each is framed as
- * data by its catalogued wrapper.
+ * question its build waits on, all from the Factory line. A project chat that started a workflow
+ * gets that workflow's questions the same way. The decision and the question may be acted on;
+ * the data inside each is framed as data by its catalogued wrapper. A message from Relay or
+ * another agent is sent with `agentMessageSender` instead.
  */
 export function specChatSender(kind: keyof typeof SPEC_CHAT_PROMPTS): PromptSender {
-  const from = kind === "relay-message" ? agentActor("relay") : systemActor("line");
+  const from = systemActor("line");
   return {
     channel: "update",
     from,

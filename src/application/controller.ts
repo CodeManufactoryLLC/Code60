@@ -979,6 +979,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specChats: () => this.chats.specChats,
+      agentMessages: () => this.chats.agentMessages,
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
@@ -999,7 +1000,7 @@ export class ApplicationHost {
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
       projectId: async (folder) => (await knownAt(folder))?.id,
-      call: async (name, args, { project, chat, signal }) => {
+      call: async (name, args, { project, chat, signal, caller }) => {
         const known = await knownAt(project);
         if (!known)
           throw new Error(
@@ -1010,7 +1011,7 @@ export class ApplicationHost {
           const owner = this.projectHost.find(path);
           if (!owner) throw new Error("This project could not be opened");
           return this.projectHost.run(owner, () =>
-            this.chatTools.callProjectTool(name, args, chat, signal),
+            this.chatTools.callProjectTool(name, args, chat, signal, caller),
           );
         });
       },

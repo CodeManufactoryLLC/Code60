@@ -10,6 +10,7 @@ import {
 } from "./comms-tools.js";
 import { isProjectTool, MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 import { findPromptCatalogEntry } from "./prompt-catalog.js";
+import { isRelaySpecChatTool } from "./spec-chat-tools.js";
 import { TOOL_KIND_PROMPTS } from "./tool-text.js";
 
 const specId = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
@@ -27,7 +28,7 @@ describe("the messaging tools (REQ-1.1, REQ-1.2)", () => {
       expect(isCommsTool(tool.name)).toBe(true);
       expect(MCP_TOOL_DEFINITIONS).toContain(tool);
     }
-    expect(isCommsTool("code60_message_spec_chat")).toBe(false);
+    expect(isCommsTool("code60_list_spec_chats")).toBe(false);
   });
 
   it("take an address, a kind and a text to send, and a message id and a text to reply", () => {
@@ -75,10 +76,18 @@ describe("who is offered the messaging tools (REQ-1.1, REQ-1.2, REQ-3.6)", () =>
     for (const name of COMMS_TOOLS) expect(isProjectTool(name)).toBe(true);
   });
 
-  it("does not remove the earlier Relay message tool yet", () => {
-    expect(mcpToolsForRole("relay").map((tool) => tool.name)).toContain("code60_message_spec_chat");
-    expect(mcpToolsForRole("project").map((tool) => tool.name)).not.toContain(
-      "code60_message_spec_chat",
+  it("leaves Relay the list of Work Owners, which points to code60_send (REQ-6.2)", () => {
+    // That the earlier Relay message tool is in no role is checked in test/spec-chat-tools.test.ts.
+    expect(MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(isRelaySpecChatTool)).toEqual([
+      "code60_list_spec_chats",
+    ]);
+    const relay = mcpToolsForRole("relay");
+    const list = relay.find((tool) => tool.name === "code60_list_spec_chats");
+    expect(list?.description).toContain("code60_send to spec:<specId>");
+    expect(list?.description).toContain("comes back to you later as a turn of its own");
+    expect(list?.description).toContain("message id, kind and age");
+    expect(mcpToolsForRole("assistant").map((tool) => tool.name)).not.toContain(
+      "code60_list_spec_chats",
     );
   });
 });
