@@ -1725,6 +1725,8 @@ export class Run {
             reason: `the handoff session could not complete: ${message(failure)}`,
           },
           { turn, completedAt },
+          // The handoff turn failed or timed out, so its output is an error (REQ-1.3).
+          cause === undefined || cause === "timeout",
         );
       }
       return this.end(
@@ -1854,6 +1856,7 @@ export class Run {
   private async end(
     turnOutcome: Outcome,
     timing?: { turn: number; completedAt: string },
+    turnFailed = false,
   ): Promise<void> {
     if (this.ending) return this.finished;
     let outcome = finalOutcome(turnOutcome, this.record.lastStopReason);
@@ -1880,7 +1883,7 @@ export class Run {
         };
       }
       // Chosen after the cleanup check, so a cleanup failure still counts as an error.
-      const failed = outcome.status === "failed" || outcome.status === "timed_out";
+      const failed = turnFailed || outcome.status === "failed" || outcome.status === "timed_out";
       this.emitStderr(session.stderrTail(), failed ? "error" : "diagnostic");
     }
     if (outcome.status === "interrupted") delete this.record.endedAt;

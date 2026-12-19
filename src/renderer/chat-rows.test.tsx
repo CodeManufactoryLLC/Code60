@@ -345,6 +345,16 @@ describe("agent stderr", () => {
     expect(level([status("finished"), stderr()])).toBe("error");
   });
 
+  it("keeps older output of a failed handoff turn as an error", () => {
+    const interrupted = (reason: string) =>
+      event({ type: "status", status: "interrupted", reason });
+    expect(
+      level([stderr(), interrupted("the handoff session could not complete: agent exited")]),
+    ).toBe("error");
+    expect(level([stderr(), interrupted("the owning process is gone")])).toBe("diagnostic");
+    expect(level([stderr(), status("interrupted")])).toBe("diagnostic");
+  });
+
   const render = (block: Block, target?: number) =>
     renderToStaticMarkup(
       <ChatTranscript
