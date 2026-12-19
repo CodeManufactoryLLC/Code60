@@ -47,6 +47,10 @@ function stderrLevel(events: readonly RunEvent[], index: number): StderrLevel {
     const later = events[next];
     if (later?.type !== "status") continue;
     if (later.status === "failed" || later.status === "timed_out") return "error";
+    // Accepted limit: an older event from a turn that failed while a pause was pending is
+    // followed by "paused" and shows as Diagnostics. Nothing recorded tells it apart (the
+    // pause's turnCutShort is also true for an ordinary cancel to pause), and only workflow
+    // runs pause; chats never do. Newer runs record the level, so this applies to old events only.
     // A failed handoff turn ends interrupted; its output is still an error (REQ-1.3).
     return later.status === "interrupted" &&
       later.reason?.startsWith("the handoff session could not complete")

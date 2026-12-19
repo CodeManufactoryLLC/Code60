@@ -355,6 +355,14 @@ describe("agent stderr", () => {
     expect(level([stderr(), status("interrupted")])).toBe("diagnostic");
   });
 
+  it("shows older output followed by a pause as diagnostics, an accepted limit", () => {
+    // A turn that failed while a pause was pending cannot be told apart from an ordinary
+    // pause in older events; newer runs record level "error" for it.
+    const paused = status("paused");
+    expect(level([stderr(), paused])).toBe("diagnostic");
+    expect(level([stderr("error"), paused])).toBe("error");
+  });
+
   const render = (block: Block, target?: number) =>
     renderToStaticMarkup(
       <ChatTranscript
