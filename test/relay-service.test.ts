@@ -2029,7 +2029,7 @@ it("starts a fresh session on the same provider once its context passes the limi
   // The recent conversation, the note and the working state carry over; nothing else is lost.
   expect(sent).toContain("--- Previous conversation");
   expect(sent).toContain("Big task");
-  expect(sent).toContain("Started a fresh Relay session: the conversation reached 250,000 tokens");
+  expect(sent).toContain("Conversation Compacted");
   expect(sent).toContain(CHAT_STATE_EMPTY);
   await relayIdle();
   expect(agents.sessions).toHaveLength(before + 1);
