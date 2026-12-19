@@ -160,6 +160,21 @@ describe("poller", () => {
     expect(reads("history")).toBe(2);
   });
 
+  it("refreshes only the header inventory for an unwatched project until the app hides", async () => {
+    const { time, poller, reads, state } = setup();
+    const hidden = { visible: false, worktrees: false };
+    poller.context(false, { ...hidden, headerWorktrees: true });
+    await vi.waitFor(() => expect(reads("worktrees")).toBe(1));
+    await time.advance(30000);
+    expect(reads("worktrees")).toBe(2);
+    expect(state("history").status).toBe("hidden");
+    expect(state("files").status).toBe("hidden");
+    poller.context(false, hidden);
+    await time.advance(30000);
+    expect(reads("worktrees")).toBe(2);
+    poller.stop();
+  });
+
   it("scans worktrees when their tab becomes visible and stops when hidden", async () => {
     const { time, poller, reads } = setup();
     poller.context(false, { visible: true, worktrees: true });

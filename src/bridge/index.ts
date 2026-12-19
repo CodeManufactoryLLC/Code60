@@ -604,6 +604,8 @@ export interface Snapshot {
   detailRevisions?: Record<string, number>;
   /** Every project the database knows, loaded or not, with its stored ID. */
   knownProjects?: import("./projects.js").KnownProject[];
+  /** Distinct Git worktrees across open projects, null until all inventories are available. */
+  openWorktreeCount?: number | null;
   databaseEpoch?: number;
   agentSetup?: AgentSetupSnapshot;
   modelDefaults?: import("./model-defaults.js").ModelDefaultsRecord;

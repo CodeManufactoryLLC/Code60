@@ -1572,6 +1572,42 @@ describe("retained project runtimes", {
     }
   });
 
+  it("counts distinct Git checkouts without opening Worktrees or subscribing to project details", async () => {
+    await prepareRelay();
+    const realGit = defaultDeps().git;
+    Object.assign(git, { repoInfo: realGit.repoInfo, listWorktrees: realGit.listWorktrees });
+    const primary = join(directory, "primary");
+    const linked = join(directory, "external");
+    const other = join(directory, "second");
+    for (const folder of [primary, other]) {
+      await fs.mkdir(folder);
+      execFileSync("git", ["init", "-q", folder]);
+      execFileSync("git", [
+        "-C",
+        folder,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "initial",
+      ]);
+    }
+    execFileSync("git", ["-C", primary, "worktree", "add", "-q", "--detach", linked]);
+    await openProject(primary);
+    const second = await openProject(other);
+    controller.polling.setVisibility({ visible: true, worktrees: false });
+    const count = () => controller.snapshot(false, true).openWorktreeCount;
+    await vi.waitFor(() => expect(count()).toBe(3), { timeout: UNIT_CONDITION_WAIT_MS });
+    await openProject(linked);
+    await vi.waitFor(() => expect(count()).toBe(3), { timeout: UNIT_CONDITION_WAIT_MS });
+    await controller.unloadProject(second);
+    expect(count()).toBe(2);
+  });
+
   it("reads the worktrees of every project a view watches while Worktrees shows", async () => {
     await prepareRelay();
     const a = await project("wt-a");

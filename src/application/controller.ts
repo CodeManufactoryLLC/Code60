@@ -1116,6 +1116,7 @@ export class ApplicationHost {
       hasActiveWork: () => this.hasActiveWork,
       active: () => this.active,
       watched: (owner) => this.onDemand.watched(owner),
+      loadedOnDemand: (owner) => this.onDemand.has(owner),
       get database() {
         return host.database;
       },

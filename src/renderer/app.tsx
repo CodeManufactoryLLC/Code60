@@ -676,6 +676,7 @@ export function App({
         {!splash && (
           <PageTabBar
             appVersion={snapshot?.versions.code60}
+            worktreeCount={snapshot?.openWorktreeCount}
             alerts={{
               items: alerts.items,
               unreadCount: alerts.unreadCount,

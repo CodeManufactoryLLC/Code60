@@ -1224,6 +1224,31 @@ $product-navigation-width: 10rem;
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     .sidebar-history button:disabled {opacity:.4;}
+    .header-worktrees {
+      position:absolute;
+      inset-inline-start:50%;
+      translate:-50% 0;
+      display:flex;
+      align-items:center;
+      gap:space.$spacing-03;
+      color:var(--cds-text-secondary);
+      font-size:.875rem;
+      font-variant-numeric:tabular-nums;
+      white-space:nowrap;
+      @media(max-width:48rem) {
+        span {position:absolute;clip-path:inset(50%);}
+      }
+      @media(max-width:22rem) {
+        gap:space.$spacing-02;
+        font-size:.75rem;
+      }
+    }
+    @media(max-width:32rem) {
+      // Keep the home link as the compact 60 badge beside the history controls.
+      .cds--header__name {padding-inline:.25rem;}
+      .cds--header__name > span {font-size:0;}
+      .cds--header__name .wordmark-badge {font-size:.875rem;}
+    }
     // The bell is the last control; the margin keeps it off the window's edge.
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}
     .product-utilities .commands-icon {display:block;inline-size:1rem;block-size:1rem;}

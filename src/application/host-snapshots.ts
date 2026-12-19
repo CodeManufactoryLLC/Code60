@@ -145,6 +145,17 @@ export class HostSnapshots {
     return count;
   }
 
+  /** Two open folders can share a Git repository and list the same checkouts. */
+  private openWorktreeCount(): number | null {
+    const paths = new Set<string>();
+    for (const owner of this.ports.projects.all()) {
+      if (!owner.state.workspace?.repo || this.ports.loadedOnDemand(owner)) continue;
+      if (!owner.state.worktrees) return null;
+      for (const tree of owner.state.worktrees.worktrees) paths.add(tree.path);
+    }
+    return paths.size;
+  }
+
   /** Live workers and listed worktrees across Relay and every loaded project. */
   workload(): { liveWorkers: number; worktrees: number } {
     let liveWorkers = this.ports.relay.workerSnapshot(true)?.liveIds.length ?? 0;
@@ -555,6 +566,7 @@ export class HostSnapshots {
       databaseError: this.ports.databaseError(),
       databaseEpoch: this.ports.projects.databaseEpoch,
       knownProjects: this.knownProjectEntries(known),
+      openWorktreeCount: this.openWorktreeCount(),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
       ...(this.ports.database() ? { pluginRevisions: this.ports.plugins().revisions() } : {}),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
