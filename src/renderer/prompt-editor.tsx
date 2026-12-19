@@ -49,6 +49,7 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
     context: false,
     contract: true,
     handoff: true,
+    mailbox: false,
     memory: true,
     plan: true,
     review: true,

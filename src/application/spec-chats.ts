@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   type CommsDelivery,
-  renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   type SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
-  type SpecChatBuildQuestion,
   type SpecChatDecisionResult,
   type SpecChatListResult,
   type SpecChatOpenRequest,
@@ -33,13 +31,18 @@ export interface SpecChatsPorts {
   conversations(): ConversationCoordinator;
   /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
-  /** Takes up a saved chat that has no live session, with `text` as its next turn. */
+  /**
+   * Takes up a saved chat that has no live session, with `text` as its next turn. A batch of mail
+   * is sent to a live session as well, with `delivered` as the text the agent is sent; false then
+   * means the chat did not take it.
+   */
   resume(
     session: ChatSession,
     text: string,
-    kind: SpecChatItemKind,
+    kind: SpecChatItemKind | "mailbox",
     agent?: AgentMessageOrigin,
-  ): Promise<void>;
+    delivered?: string,
+  ): Promise<unknown>;
   /** Saves the chat, such as after it was closed or reopened. */
   save(session: ChatSession): Promise<void>;
   changed(): void;
@@ -230,28 +233,17 @@ export class SpecChats {
   }
 
   /**
-   * A question a workflow waits on, for the chat that owns the workflow: a spec's
-   * build goes to its spec's Work Owner, started or reopened as need be; a workflow a
-   * project chat started goes to that chat. Unreachable when that chat no longer exists or a
-   * hold keeps it from a turn (REQ-4.4); reachable only once the question's turn is sent, so a
-   * question still queued at a restart is offered again; busy when `current`, asked again just
-   * before, said it is no longer needed (REQ-4.5).
+   * Whether the chat that holds a workflow's question can take it now: a spec's build goes to its
+   * spec's Work Owner, started or reopened as need be; a workflow a project chat started goes to
+   * that chat. False when that chat no longer exists or a hold keeps it from a turn (REQ-4.4).
+   * The question itself goes through the chat's mailbox.
    */
-  async question(
-    owner: { specId: string } | { chatId: string },
-    question: SpecChatBuildQuestion,
-    current: () => boolean = () => true,
-  ): Promise<Reachability> {
+  async takesQuestion(owner: { specId: string } | { chatId: string }): Promise<boolean> {
     const session =
       "specId" in owner
         ? await this.open(owner.specId)
         : this.ports.conversations().sessions.find((entry) => entry.run?.id === owner.chatId);
-    if (!session || held(session)) return "unreachable";
-    return this.offer(session, {
-      kind: "build-question",
-      text: renderSpecChatBuildQuestion("specId" in owner ? "spec" : "chat", question),
-      current,
-    });
+    return session !== undefined && !held(session);
   }
 
   /** Queues an item and resolves once it is sent (reachable) or dropped as not current (busy). */
@@ -291,6 +283,26 @@ export class SpecChats {
       session.specInbox.length === 0 && !!run && run.status === "idle" && !session.restored;
     await this.push(session, { kind: "agent-message", ...message });
     return now ? "now" : "queued";
+  }
+
+  /**
+   * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
+   * transcript shows, the batch alone is what the agent is sent. A saved chat with no live session
+   * is taken up again for it, as for any other item. False when the chat did not take the turn.
+   */
+  async mail(session: ChatSession, label: string, batch: string): Promise<boolean> {
+    const saved = !session.chat || session.restored;
+    const taken = await this.ports.resume(
+      session,
+      `${label}\n\n${batch}`,
+      "mailbox",
+      undefined,
+      batch,
+    );
+    if (taken === false) return false;
+    if (saved) session.updatesPaused = false;
+    this.ports.changed();
+    return true;
   }
 
   /**

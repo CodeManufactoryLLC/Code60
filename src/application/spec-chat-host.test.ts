@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Orchestrator, PromptSender, RunView } from "../core/index.js";
+import { mailSender, type Orchestrator, type PromptSender, type RunView } from "../core/index.js";
 import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import { hostSpecChats, type SpecChatHost } from "./spec-chat-host.js";
 
 const SPEC = "01900000-0000-4000-8000-0000000000b1";
 
 /** The Work Owners of one project, over a real coordinator and a fake host of project chats. */
-function harness(options: { starts?: boolean; continues?: boolean } = {}) {
+function harness(options: { starts?: boolean; continues?: boolean; takes?: boolean } = {}) {
   const coordinator = new ConversationCoordinator({
     directory: () => "/project",
     view: () => undefined,
@@ -20,19 +20,25 @@ function harness(options: { starts?: boolean; continues?: boolean } = {}) {
     const run = { id: `run-${session.spec?.id}`, status: "idle", turns: 3 } as RunView;
     session.chat = { runs: () => [run] } as Orchestrator;
   };
-  const continued: { text: string; origin: PromptSender; taskId: string }[] = [];
+  const continued: {
+    text: string;
+    origin: PromptSender;
+    taskId: string;
+    delivered: string | undefined;
+  }[] = [];
   const host = {
     startChat: vi.fn(async (session: ChatSession) => {
       if (options.starts === false) session.chatError = "No provider is ready.";
       else live(session);
     }),
     sendAutomatic: vi.fn(),
+    sendTask: vi.fn(async () => ({ dispatched: Promise.resolve(options.takes !== false) })),
     ensureChatHistory: vi.fn(async () => {}),
     saveChat: vi.fn(async () => {}),
     persistChatSoon: vi.fn(),
-    continueChat: vi.fn(async (session: ChatSession, text, origin, _delivered, taskId) => {
+    continueChat: vi.fn(async (session: ChatSession, text, origin, delivered, taskId) => {
       if (options.continues === false) throw new Error("The provider refused the turn.");
-      continued.push({ text, origin, taskId });
+      continued.push({ text, origin, taskId, delivered });
       session.restored = false;
       live(session);
     }),
@@ -109,6 +115,39 @@ describe("hostSpecChats", () => {
     ).rejects.toThrow("The provider refused the turn.");
     expect(session.tasks).toEqual([]);
     expect(host.persistChatSoon).toHaveBeenCalledWith(session);
+  });
+
+  it("sends a live chat its mail as an automatic turn, with the batch alone as what the agent gets", async () => {
+    const { specChats, host } = harness();
+    const session = await specChats.open(SPEC);
+    expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(true);
+    expect(host.sendAutomatic).not.toHaveBeenCalled();
+    expect(host.sendTask).toHaveBeenCalledExactlyOnceWith(
+      session,
+      "Mail from Relay\n\n--- Mail (1) ---",
+      mailSender(),
+      null,
+      "--- Mail (1) ---",
+    );
+  });
+
+  it("says so when a live chat does not take its mail", async () => {
+    const { specChats } = harness({ takes: false });
+    const session = await specChats.open(SPEC);
+    expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(false);
+  });
+
+  it("takes up a saved chat for its mail, under a task named by the mail's label", async () => {
+    const { coordinator, specChats, continued } = harness();
+    const session = restored(coordinator);
+    session.updatesPaused = true;
+    expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(true);
+    expect(continued).toMatchObject([
+      { text: "Mail from Relay\n\n--- Mail (1) ---", origin: mailSender() },
+    ]);
+    expect(continued[0]?.delivered).toBe("--- Mail (1) ---");
+    expect(session.tasks.map((task) => task.title)).toEqual(["Mail from Relay"]);
+    expect(session.updatesPaused).toBe(false);
   });
 
   it("opens the chat a spec has for New chat, unarchived, and none for a spec without one", async () => {

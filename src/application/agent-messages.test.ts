@@ -82,7 +82,10 @@ function harness(store = database()) {
       take(session, text, kind, agent);
       return { dispatched: Promise.resolve(true) };
     },
-    idle: (session) => specChats?.idle(session),
+    specChats: () => {
+      if (!specChats) throw new Error("The Work Owners are not built yet");
+      return specChats;
+    },
   });
   const live = (session: ChatSession, specId: string) => {
     const run = { id: `chat-${specId}`, status: "idle", turns: 2, stopping: false } as RunView;
