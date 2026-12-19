@@ -67,7 +67,7 @@ import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import type { ApplicationTerminals } from "./terminals.js";
-import { WorkerMessages } from "./worker-messages.js";
+import { type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 /** What project runs and batches read from the application host that owns them. */
 export interface HostRunsPorts {
@@ -208,10 +208,14 @@ export class HostRuns {
     exclusive: (_runId, operation) => this.ports.exclusive(operation),
     orchestrator: (runId) => this.liveBatch(runId),
     send: (runId, text) => this.sendReply(runId, text),
+    sendMail: (runId, text, sender) => this.sendReply(runId, text, sender),
+    mail: () => this.workerMail,
     save: () => this.saveWorkerQueues(),
     changed: () => this.ports.changed(),
     closing: () => this.ports.closing(),
   });
+  /** Set by the mailbox wiring: told when a project worker's turn ends or it finishes. */
+  workerMail: WorkerMailHooks | undefined;
   private readonly queueFiles = new Map<string, QueueFile>();
 
   private queueFile(): QueueFile | undefined {
@@ -265,7 +269,7 @@ export class HostRuns {
   }
 
   /** A human reply to an idle project worker. Call inside the action queue. */
-  private async sendReply(id: string, text: string): Promise<void> {
+  private async sendReply(id: string, text: string, sender?: PromptSender): Promise<void> {
     this.ports.requireWorkspace();
     if (!this.ports.projects.current.state.history.some((run) => run.record.id === id))
       throw new Error("Unknown run in this workspace");
@@ -277,7 +281,7 @@ export class HostRuns {
       this.ports.projects.current.state.history.find((run) => run.record.id === id)?.record.agent ??
         "",
     );
-    orchestrator.reply(id, text);
+    orchestrator.reply(id, text, sender);
   }
 
   /** Recorded events plus live events not yet written to the event log. */
@@ -342,7 +346,7 @@ export class HostRuns {
       }
     }
     this.ports.projects.current.state.conversations.trackWorker(event);
-    if (event.type === "status" && event.status === "idle") this.workerMessages.drain(event.runId);
+    this.workerMessages.event(event.runId, event);
     if (
       event.type === "turnEnd" ||
       (event.type === "status" &&

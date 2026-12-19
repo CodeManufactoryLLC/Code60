@@ -157,7 +157,7 @@ describe("chat message queue", () => {
     h.coordinator.stop();
   });
 
-  it("sends queued messages ahead of pending worker updates", async () => {
+  it("sends queued messages ahead of the chat's mail", async () => {
     vi.useFakeTimers();
     const run = { id: "chat", status: "idle", stopping: false } as RunView;
     const deliver = vi.fn(() => Promise.resolve(true));
@@ -191,34 +191,26 @@ describe("chat message queue", () => {
     await vi.advanceTimersByTimeAsync(50);
     // The queue still had a message when the chat went idle, so it took the turn.
     expect(drainQueue).toHaveBeenCalledTimes(2);
-    expect(deliver).not.toHaveBeenCalled();
+    expect(coordinator.mailFree(session)).toBe(false);
     run.status = "idle";
+    // The queue is empty: the chat's mail (the worker's result) may take the next turn.
+    expect(coordinator.mailFree(session)).toBe(true);
     coordinator.scheduleUpdates();
     await vi.advanceTimersByTimeAsync(50);
     expect(drainQueue).toHaveBeenCalledTimes(2);
-    expect(deliver).toHaveBeenCalledOnce();
+    expect(deliver).not.toHaveBeenCalled();
     coordinator.stop();
     vi.useRealTimers();
   });
 
-  it("lets a held queue wait without blocking worker updates", async () => {
-    vi.useFakeTimers();
+  it("lets a held queue wait without blocking the chat's mail", () => {
     const h = harness();
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
     holdQueue(h.session);
-    h.coordinator.register("worker", h.session, "/project", "claude");
-    h.session.inbox.push({
-      runId: "worker",
-      provider: "claude",
-      status: "idle",
-      turn: 1,
-      excerpt: "",
-    });
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.session.inbox).toHaveLength(0);
+    // Worker results and schedule runs come by the chat's mailbox, which may take the turn.
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
     expect(h.session.queue).toHaveLength(1);
     h.coordinator.stop();
-    vi.useRealTimers();
   });
 
   it("restores saved and restarted queues held, keeping a failure's error", () => {

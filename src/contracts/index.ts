@@ -6,6 +6,7 @@ export * from "./dev-telemetry.js";
 export * from "./factory-prompts.js";
 export * from "./factory-tools.js";
 export * from "./logs.js";
+export * from "./mailbox.js";
 export * from "./memory.js";
 export * from "./memory-tools.js";
 export * from "./mission-control.js";

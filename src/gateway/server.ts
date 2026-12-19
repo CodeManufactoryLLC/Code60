@@ -46,10 +46,12 @@ import {
   ownerDelivery,
   prepareCodexEnvironment,
   providerAgents,
+  questionMailItem,
   runOwnerResolver,
   type SchedulerExecutionEntry,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
+  settleMovedQuestionMail,
   takeEnvironmentKey,
   WorkflowChatTools,
   workflowLiveAlertSync,
@@ -66,6 +68,7 @@ import {
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  isOwnerAddress,
   lanDeviceForgetSchema,
   lanDeviceForgottenMessage,
   lanDeviceRequestSchema,
@@ -478,6 +481,13 @@ export async function startGateway(options: GatewayOptions = {}) {
       ragModelRoot: options.modelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url)),
     },
   );
+  application.mailbox.attachAlerts({
+    publish: (input) => void alerts.publish(input).catch(() => {}),
+    // Mailbox alert keys end in a fixed-length id, so the key is a prefix of itself alone.
+    clear: (key) => void alerts.syncSource(key, []).catch(() => {}),
+  });
+  // Relay, the Custom Assistants and the workers get their mail at their own free turns.
+  application.mailbox.attachReceivers(application.runs);
   readOpenProjectPaths = () => {
     return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
@@ -581,6 +591,25 @@ export async function startGateway(options: GatewayOptions = {}) {
   };
   // Before `start` the router does nothing, so no question moves on while startup is running.
   workflows.subscribeChanges(() => escalations.sweep());
+  // A workflow's question mail is kept only at its holder now (REQ-4.3); a question whose mail
+  // tries are spent goes back to the router, which moves it to the next step (REQ-4.4).
+  const settleQuestionMail = () => {
+    try {
+      settleMovedQuestionMail(
+        application.mailbox,
+        workflows.escalationRecords(),
+        (itemId) => escalations.holderOf(itemId)?.holder,
+      );
+    } catch {
+      /* The mailbox is off or not started yet: the next move settles it. */
+    }
+  };
+  application.mailbox.attachSpent(async (message) => {
+    const item = questionMailItem(message);
+    if (!item || !isOwnerAddress(item.holder)) return "default";
+    escalations.release(item.itemId, item.holder);
+    return "handled";
+  });
   // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
   workflows.attachOwnerDirectory(() => application.ownerDirectory());
   // So are worker runs saved before owners existed, as their records are read.
@@ -797,7 +826,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     relay: {
       ready: () => application.escalation.ready(),
       busy: () => application.escalation.busy(),
-      brief: (text) => application.escalation.brief(text),
+      brief: (text, caseIds) => application.escalation.brief(text, caseIds),
     },
     readEvents: (origin) => readIncidents(origin),
     ownerChainEnded: () =>
@@ -828,6 +857,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
+  application.escalation.conversations().attachBriefs({
+    open: (caseIds) => debuggerService.briefCaseOpen(caseIds),
+    counted: (caseIds) => debuggerService.briefCounted(caseIds),
+  });
   // Workflow questions in Relay and Custom Assistants share the Supervisor's switch and budget.
   application.escalation.conversations().attachSystemTurns({
     open: () => debuggerService.systemTurnsOpen(),
@@ -1108,6 +1141,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   const disposers = [
     escalations.onChange(() => workflowAlerts.moved()),
+    escalations.onChange(settleQuestionMail),
     application.subscribe((snapshot) => {
       syncApplicationAlerts(snapshot);
       debuggerService.relayChanged();
@@ -1965,12 +1999,15 @@ export async function startGateway(options: GatewayOptions = {}) {
         Boolean(options.container) || (env.CODE60_DEV_CONTAINER === "1" && !lanPublisher),
     });
     await application.restore({ prepareDefaultDatabase: true });
+    // Mail that waited across the restart is looked at once the conversations are back.
+    application.mailbox.start();
     resolveAppReady();
     await workflows
       .reconcileOnStartup()
       .catch(devTelemetry().swallowed("gateway.workflow_reconcile"));
     await debuggerService.start();
     escalations.start();
+    settleQuestionMail();
     workflowAlerts.started();
     await heartbeat.start();
     missionControl.start();

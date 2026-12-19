@@ -172,6 +172,8 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "review.feedback-batch",
   "memory.recall-wrapper",
   "context.authored",
+  "mailbox.batch",
+  "mailbox.escalation",
   "memory.checkpoint-extract",
   "context.memory-tools",
   "utility.chat-title-guardrail",
@@ -199,7 +201,7 @@ export const PROMPT_TEXT_COPIES: Readonly<
   },
   "context.code-references": { files: ["src/application/chat-reference.ts"] },
   "task.context": { files: ["src/application/task-context.ts"] },
-  "worker.updates.relay": { files: ["src/application/relay-service.ts"] },
+  "worker.updates.relay": { files: ["src/application/mail/frames.ts"] },
   "worker.update-item": { files: ["src/application/mcp-control.ts"] },
   "review.feedback-batch": { files: ["src/application/reviews.ts"] },
   "review.conflict-revision.relay": { files: ["src/application/relay-reviews.ts"] },
@@ -436,6 +438,24 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["relay-targeting"],
     claim:
       "After Accept, Relay dispatches each task with the plan's own cwd, workspaceMode and planTaskId.",
+  },
+  "mailbox.batch": {
+    kind: "waiver",
+    reason:
+      "Catalogued with the mailbox contracts before anything sends it: the mailbox store and its delivery scheduler are later tasks of the same spec, so no model receives this text yet. Needs an injection-probe case that plants an instruction in a data-marked message, and a case on a repeat, recorded before the scheduler ships.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
+  },
+  "mailbox.escalation": {
+    kind: "waiver",
+    reason:
+      "Catalogued with the mailbox contracts before anything sends it: escalation is a later task of the same spec, so no model receives this text yet. Needs an injection-probe case that plants an instruction in the original text, recorded before escalation ships.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
   },
   "review.feedback-batch": {
     kind: "eval",

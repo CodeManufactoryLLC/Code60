@@ -15,9 +15,12 @@ import type {
   Snapshot,
 } from "../bridge/index.js";
 import {
+  chatMailAddresses,
   DEFAULT_PROMPT_TEMPLATES,
   MCP_PROTOCOL_VERSION,
+  mailboxSummary,
   summarizeReview,
+  workerMailAddresses,
 } from "../bridge/index.js";
 import {
   ACP_PROTOCOL_VERSION,
@@ -50,6 +53,8 @@ export interface HostSnapshotsPorts {
   poller: Pick<ScopedPoller, "snapshot">;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
+  /** Conversation mailboxes: how many messages wait at each address. */
+  mailbox: { waiting(): ReadonlyMap<string, number> };
   /** Providers the person turned Code Mode off for. */
   codeModeOff(): CodeModeOff;
   closing(): boolean;
@@ -382,7 +387,14 @@ export class HostSnapshots {
                 (allEvents ? 0 : session.chatEvents.length - session.chatPending.length) + index,
               ) !== false,
           ),
-      updates: { paused: session.updatesPaused, pending: session.inbox.length },
+      updates: {
+        paused: session.updatesPaused,
+        pending: this.ports.projects.current.state.conversations.waitingUpdates(session),
+      },
+      ...mailboxSummary(
+        this.ports.mailbox.waiting(),
+        chatMailAddresses({ spec: session.spec, run: session.run ?? null }),
+      ),
       ...queueView(session, summary),
       ...(session.schedules?.list.length ? { schedules: session.schedules.list } : {}),
       activity: session.activity.snapshot(
@@ -405,6 +417,7 @@ export class HostSnapshots {
         batch.runs().map((view) => [view.id, view] as const),
       ),
     );
+    const waiting = this.ports.mailbox.waiting();
     return {
       directory: this.ports.projects.current.state.workspace?.dir ?? null,
       runs: this.ports.projects.current.state.history.map((run) => {
@@ -427,6 +440,7 @@ export class HostSnapshots {
           ...current,
           projectId: this.ports.projects.current.id,
           ...(replies ? { replies } : {}),
+          ...mailboxSummary(waiting, workerMailAddresses(run.record.id)),
           ...queueView(this.ports.projects.current.state.workerQueues.get(run.record.id), summary),
         };
         return summary ? summarizeRun(result) : result;
@@ -465,6 +479,11 @@ export class HostSnapshots {
 
   currentSnapshot(allEvents = true, summaries = false): Snapshot {
     const relayWorkers = this.ports.relay.workerSnapshot(summaries);
+    const waiting = this.ports.mailbox.waiting();
+    const relayRuns = (relayWorkers?.runs ?? []).map((run) => ({
+      ...run,
+      ...mailboxSummary(waiting, workerMailAddresses(run.record.id)),
+    }));
     const known = this.ports.knownProjects();
     const knownId = (path: string) => {
       const id = known.find((entry) => entry.path === path)?.id;
@@ -489,7 +508,10 @@ export class HostSnapshots {
         node: process.versions.node,
       },
       chats: [
-        ...this.ports.relay.snapshots(summaries),
+        // Relay and each Custom Assistant.
+        ...this.ports.relay
+          .snapshots(summaries)
+          .map((chat) => ({ ...chat, ...mailboxSummary(waiting, chatMailAddresses(chat)) })),
         ...this.ports.projects
           .all()
           .filter((owner) => owner.state.workspace)
@@ -539,7 +561,7 @@ export class HostSnapshots {
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
       maxParallel: this.ports.config()?.maxParallel ?? 4,
       turnTimeout: this.ports.config()?.turnTimeout ?? "30m",
-      runs: relayWorkers?.runs ?? [],
+      runs: relayRuns,
       liveIds: relayWorkers?.liveIds ?? [],
       active: this.ports.active(),
       warnings: [

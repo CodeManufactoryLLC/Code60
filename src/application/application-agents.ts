@@ -4,6 +4,7 @@ import {
   type CustomAgentRequest,
   type CustomAgentResponse,
   type DetailScope,
+  type MailAddress,
   type OwnerAddress,
   parseCustomAgentRequest,
   parseRelayHistoryRead,
@@ -14,14 +15,26 @@ import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import { InterimRelayMail, type RelayBriefPort } from "./mail/interim-relay.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { RelayService, type SystemTurns } from "./relay-service.js";
+import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
 type Request<K extends keyof RelayService> = RelayService[K] extends (r: infer R) => unknown
   ? R
   : never;
+
+/** What the mailbox wiring is told about Relay, the Custom Assistants and their workers. */
+export interface AgentMailHooks {
+  /** A turn of that conversation ended and it is idle: its mailbox is looked at again. */
+  turnEnded?(address: MailAddress): void;
+  /** That conversation ended for good (an assistant was archived): its mailbox is closed. */
+  closed?(address: MailAddress): void;
+  /** The same for the workers Relay and the assistants dispatched. */
+  worker?: WorkerMailHooks;
+}
 
 /** Routes by captured owner, never by the UI's selection. Only snapshot() is presentation. */
 export class ApplicationAgents {
@@ -38,6 +51,7 @@ export class ApplicationAgents {
   private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
   private systemTurns: SystemTurns | undefined;
   private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
+  private mailHooks: AgentMailHooks | undefined;
   private closing = false;
   private providerTransition = false;
   private pendingSends = 0;
@@ -60,6 +74,8 @@ export class ApplicationAgents {
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
     private readonly scheduleHub?: ScheduleHub,
+    /** Relay's and every Custom Assistant's automatic mail; interim until #911 is bound. */
+    private readonly mail: InterimRelayMail = new InterimRelayMail(),
   ) {
     // A run of an assistant's schedule that comes due while it is closed opens it.
     if (scheduleHub)
@@ -80,8 +96,10 @@ export class ApplicationAgents {
       codebase,
       codebaseSessionResources,
       scheduleHub,
+      mail,
     );
     this.selected = this.relay;
+    this.wireMail(this.relay, "relay");
   }
   private assistantRuntime(definition: CustomAgent, root: string): RelayService {
     const runtime = new RelayService(
@@ -98,12 +116,66 @@ export class ApplicationAgents {
       this.codebase,
       this.codebaseSessionResources,
       this.scheduleHub,
+      this.mail,
     );
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+    this.wireMail(runtime, `assistant:${definition.id}`);
     if (this.systemTurns) runtime.attachSystemTurns(this.systemTurns);
     return runtime;
+  }
+
+  private wireMail(agent: RelayService, address: MailAddress): void {
+    agent.attachMail({
+      turnEnded: () => this.mailHooks?.turnEnded?.(address),
+      worker: {
+        turnEnded: (runId) => this.mailHooks?.worker?.turnEnded?.(runId),
+        finished: (runId) => this.mailHooks?.worker?.finished?.(runId),
+      },
+    });
+  }
+
+  /** Attaches the mailbox wiring's hooks for Relay, every Custom Assistant and their workers. */
+  attachMail(hooks: AgentMailHooks): void {
+    this.mailHooks = hooks;
+  }
+
+  /**
+   * The conversation behind `relay` or `assistant:<id>`, for its mailbox. An assistant that is
+   * not open is opened in the background, as for a run of its schedules. `gone` is an assistant
+   * that was archived or no longer exists; `unreachable` one that cannot be used right now.
+   */
+  async mailTarget(
+    address: MailAddress,
+  ): Promise<Pick<RelayService, "mailState" | "deliverMail"> | "gone" | { unreachable: string }> {
+    if (this.closing) return { unreachable: "Code60 is stopping" };
+    if (address === "relay")
+      return this.suspended.has(this.relay)
+        ? { unreachable: "Relay is being changed" }
+        : this.relay;
+    const id = address.startsWith("assistant:") ? address.slice("assistant:".length) : "";
+    if (!id) return "gone";
+    const open = this.agents.get(id);
+    if (open)
+      return this.suspended.has(open) ? { unreachable: "The assistant is being changed" } : open;
+    try {
+      await this.load();
+      if ((await this.store?.get(id))?.archived !== false) return "gone";
+    } catch {
+      return this.store ? "gone" : { unreachable: "Custom Assistants could not be read" };
+    }
+    await this.wake(id);
+    return this.agents.get(id) ?? { unreachable: "The assistant could not be opened" };
+  }
+
+  /** The reply queue of the Relay or assistant worker with this run, for its mailbox. */
+  workerMail(runId: string): WorkerMessages | undefined {
+    for (const agent of this.all()) {
+      const messages = agent.workerMail(runId);
+      if (messages) return messages;
+    }
+    return undefined;
   }
 
   /**
@@ -243,11 +315,18 @@ export class ApplicationAgents {
       ? Promise.resolve(false)
       : this.relay.reconnectIfDown();
   }
-  /** An automatic brief for the built-in Relay's system lane; see `RelayService.systemBrief`. */
-  briefRelay(text: string, current?: () => boolean): Promise<boolean> {
+  /**
+   * Posts the Debugger's brief on `caseIds` to the built-in Relay (`relay.brief`), with the
+   * re-check `debug-case-open` and the effect `debug.briefCounted`; see `RelayService.systemBrief`.
+   */
+  briefRelay(text: string, caseIds: readonly string[] = []): Promise<boolean> {
     return this.incidentRelayReady()
-      ? this.relay.systemBrief(text, current)
+      ? this.relay.systemBrief(text, caseIds)
       : Promise.resolve(false);
+  }
+  /** The Debugger's re-check and count for the briefs `briefRelay` posts. */
+  attachBriefs(briefs: RelayBriefPort): void {
+    this.mail.attachBriefs(briefs);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;
@@ -324,8 +403,11 @@ export class ApplicationAgents {
             agent = await store.save(request, request.id, request.revision);
           else await store.archive(request.id, request.revision, request.type === "archive");
           // An archived assistant runs no schedules; restoring it does not bring them back.
-          if (request.type === "archive")
+          if (request.type === "archive") {
             await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
+            // Its waiting mail is passed along its chain instead of being left behind.
+            this.mailHooks?.closed?.(`assistant:${request.id}`);
+          }
         } finally {
           if (runtime) this.suspended.delete(runtime);
         }
@@ -451,4 +533,7 @@ export class ApplicationAgents {
 /** What `briefRelay` takes: the brief and whether it still stands. */
 export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;
 /** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
-export type QuestionPorts = Pick<ApplicationAgents, "workflowQuestion" | "attachSystemTurns">;
+export type QuestionPorts = Pick<
+  ApplicationAgents,
+  "workflowQuestion" | "attachSystemTurns" | "attachBriefs"
+>;

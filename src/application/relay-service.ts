@@ -17,7 +17,6 @@ import type {
   Plan,
   PlanAction,
   PlanRead,
-  QueuedMessage,
   RelayHistoryPage,
   RelayHistoryRead,
   RelayMessageRead,
@@ -67,7 +66,6 @@ import {
   ACTIVE_STATUSES,
   type Actor,
   agentActor,
-  briefSender,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
@@ -87,11 +85,7 @@ import {
   readOrchestrationChat,
   reviewSender,
   SYSTEM,
-  scheduleRunSender,
-  specChatSender,
-  systemActor,
   watchedLine,
-  workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -107,12 +101,19 @@ import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./exec
 import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
+import {
+  InterimRelayMail,
+  type RelayLanes,
+  type RelayMailHost,
+  type RelayMailRun,
+  type RelayMailTurn,
+  WORKER_ROUTES,
+} from "./mail/interim-relay.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import {
   formatWorkerUpdate,
   parseControlArgs,
   parseRelayDispatch,
-  type WorkerUpdate,
   workerTranscript,
 } from "./mcp-control.js";
 import { createMcpGateway, type McpGateway, recordGatewayCall } from "./mcp-gateway.js";
@@ -151,7 +152,7 @@ import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 import { RelayWriter } from "./relay-writer.js";
 import { summarizeRun } from "./run-summary.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
-import { WorkerMessages } from "./worker-messages.js";
+import { type MailTurn, type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
@@ -219,6 +220,34 @@ const INCIDENT_FACTORY_TOOLS: ReadonlySet<string> = new Set([
 
 const INCIDENT_REFUSAL =
   "This turn was started by an incident brief, which authorizes only incident work: no workers, plans, other workflows or project changes (SEC-1.3.9). Call code60_incident_ask if a person must act.";
+
+/** What the mailbox wiring is told about one Relay or Custom Assistant conversation. */
+export interface RelayMailHooks {
+  /** A turn of the conversation ended and it is idle: its mailbox is looked at again. */
+  turnEnded?(): void;
+  /** The same for the workers it dispatched. */
+  worker?: WorkerMailHooks;
+}
+
+/** One batch of mail, from the moment it is taken until the turn that carries it is over. */
+interface RelayMail {
+  text: string;
+  sender: PromptSender;
+  /** Waiting for its lane, being sent, or carried by a running turn. */
+  phase: "waiting" | "sending" | "running";
+  /** The turn's end, when it came before the send returned. */
+  outcome?: Awaited<MailTurn["ended"]> | undefined;
+  accept(accepted: boolean): void;
+  end(outcome: Awaited<MailTurn["ended"]>): void;
+}
+
+const MAIL_STOPPED = "The person stopped it; it takes mail again once they write to it";
+const MAIL_NOT_CONNECTED = "The conversation is not connected";
+const MAIL_NOT_STARTED = "The conversation did not start the turn";
+const MAIL_NOT_FREE = "The conversation is not free";
+const MAIL_TURN_CANCELLED = "The turn was cancelled";
+/** How soon mail held for an earlier lane is looked at again while Relay is idle. */
+const MAIL_RETRY_MS = 1_000;
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
 const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
@@ -308,7 +337,6 @@ export class RelayService {
   private writer: RelayWriter | undefined;
   private readonly activity: ActivityDisplay;
   private assistant: { id: string; at: string; start: boolean } | undefined;
-  private readonly inbox: WorkerUpdate[] = [];
   private readonly replies = new Map<string, string>();
   private readonly reported = new Map<string, number>();
   /** Ended workers whose final update is still queued, so their entries wait for delivery. */
@@ -317,20 +345,36 @@ export class RelayService {
   private readonly toolHolds = new Map<string, number>();
   private paused = true;
   /**
-   * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
-   * earlier human request, but a person's Stop holds it until they send or resume.
+   * Worker results, schedule runs and the system lane (incident briefs, workflow questions),
+   * posted as automatic mail. Interim delivery until Part 3's mailbox (#911) is bound.
    */
-  private readonly systemInbox: {
-    text: string;
-    /** Asked again just before delivery; false drops the brief as no longer needed. */
-    current?: (() => boolean) | undefined;
-    settle: (delivered: boolean) => void;
-    /** Set for a workflow's question, which is not an incident brief and keeps its own sender. */
-    sender?: PromptSender;
-  }[] = [];
+  private readonly lanes: RelayLanes;
   /** Whether a workflow's question may start a system turn; see `attachSystemTurns`. */
   private systemTurns: SystemTurns | undefined;
+  /**
+   * A person's Stop or Cancel: every automatic lane is held until they send or resume. Applied
+   * as a mailbox hold on every delivery pass.
+   */
   private systemHeld = false;
+  /**
+   * The mail lane: one batch from this conversation's mailbox, after system briefs and before
+   * worker results. Like a brief it needs no earlier human request, and a person's Stop holds it;
+   * unlike a brief it is never dropped for other work, only held until its turn comes.
+   */
+  private mail: RelayMail | undefined;
+  private mailHooks: RelayMailHooks = {};
+  /** The turn count at which the mailbox was last asked for this free turn, so it is asked once. */
+  private mailAsked: number | undefined;
+  /** The timer that looks at held mail again; see `retryMail`. */
+  private mailRetry: ReturnType<typeof setTimeout> | undefined;
+  /** The task a schedule run's before-turn hook started, until its turn is sent or refused. */
+  private scheduleTurn:
+    | {
+        task: ExecutionOwner;
+        previous: ExecutionOwner | undefined;
+        previousScope: ReturnType<typeof randomUUID>;
+      }
+    | undefined;
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
   private readonly messages: MessageQueueState = emptyQueue();
   private queueFile: QueueFile | undefined;
@@ -346,6 +390,8 @@ export class RelayService {
     orchestrator: (runId) =>
       this.currentWorkers().find((entry) => entry.id === runId)?.orchestrator,
     send: (runId, text) => this.replyToWorker(runId, text),
+    sendMail: (runId, text, sender) => this.replyToWorker(runId, text, sender),
+    mail: () => this.mailHooks.worker,
     save: () => {},
     changed: () => this.changed(),
     closing: () => this.closing,
@@ -368,7 +414,6 @@ export class RelayService {
 
   /** Schedules this conversation owns; undefined until its store opens (`SEC-1.3.11`). */
   private schedules: ConversationSchedules | undefined;
-  private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
   private storageFailed = false;
@@ -398,8 +443,10 @@ export class RelayService {
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
     private readonly scheduleHub?: ScheduleHub,
+    mail: InterimRelayMail = new InterimRelayMail(),
   ) {
     const changed = () => this.changed();
+    this.lanes = mail.attach(this.mailHost());
     this.activity = new ActivityDisplay({ changed });
     this.memoryTools = memory
       ? new MemoryToolHost(memory, (presentation, detail) =>
@@ -506,7 +553,7 @@ export class RelayService {
     const run = this.chat?.runs()[0];
     if (this.closing || this.systemHeld || this.storageFailed || !run) return "closed";
     if (run.status !== "idle") return ACTIVE_STATUSES.has(run.status) ? "busy" : "closed";
-    return run.stopping || run.modeChanging || this.systemInbox.length > 0 ? "busy" : "ready";
+    return run.stopping || run.modeChanging || this.lanes.systemWaiting() ? "busy" : "ready";
   }
 
   /** The gate on system-started turns for workflow questions: Relay escalation and its budget. */
@@ -517,11 +564,13 @@ export class RelayService {
   /**
    * A question a workflow this conversation owns waits on (REQ-6.1, REQ-6.2): starts one
    * automatic turn with it through the system lane Debugger briefs use, as the same catalogued
-   * build question a project chat gets, its fields framed as data (REQ-7.1). Nothing is queued:
-   * `busy` means it was not delivered because the conversation is in a turn or has other work
-   * first, and the caller offers it again. `unreachable` when Relay escalation is off, no system
-   * turns are left today, a person's Stop or Cancel holds the lane, or the conversation is gone.
-   * `current` is asked again just before delivery: false drops the question, uncounted, as `busy`.
+   * build question a project chat gets, its fields framed as data (REQ-7.1). It is posted to
+   * this conversation's mailbox (`spec.build-question`) only while the conversation is free, and
+   * resolves `reachable` once delivered. `busy` means it was not posted because the conversation
+   * is in a turn or has other work first, or it ended undelivered; the caller offers it again.
+   * `unreachable` when Relay escalation is off, no system turns are left today, a person's Stop
+   * or Cancel holds the lane, or the conversation is gone. `current` is asked again just before
+   * delivery: false drops the question, uncounted.
    */
   async workflowQuestion(
     question: SpecChatBuildQuestion,
@@ -539,15 +588,12 @@ export class RelayService {
     const lane = this.systemLane();
     if (lane !== "ready") return lane === "busy" ? "busy" : "unreachable";
     const text = renderSpecChatBuildQuestion("chat", question);
-    const delivered = await new Promise<boolean>((settle) => {
-      this.systemInbox.push({
-        text,
-        current,
-        settle,
-        sender: specChatSender("build-question"),
-      });
-      this.scheduleDelivery();
-    });
+    const id = await this.lanes.post(
+      "spec.build-question",
+      { text, key: `question:${question.workflowId}:${question.questionId}` },
+      current,
+    );
+    const delivered = await this.lanes.outcome(id);
     if (!delivered) return this.systemLane() === "closed" ? "unreachable" : "busy";
     await Promise.resolve()
       .then(() => this.systemTurns?.spend(owner))
@@ -562,49 +608,212 @@ export class RelayService {
   }
 
   /**
-   * Starts one Relay turn with an automatic brief from the Debugger Supervisor about an incident.
-   * Factory line gates never use this lane: their requests go to the spec's Work Owner.
-   * Resolves true once Relay accepted the prompt and false when it could not be delivered or
-   * `current` said, just before delivery, that it is no longer needed; a brief is never queued
-   * behind other work or sent twice.
+   * Posts the Debugger Supervisor's brief about its open cases to Relay's mailbox
+   * (`relay.brief`), for one Relay turn after every other lane. Factory line gates never use
+   * this lane: their requests go to the spec's Work Owner. Resolves true once the brief is in
+   * the mailbox, false when Relay could not take one now. Posting the same cases again while one
+   * waits gives that brief back, so it is never sent twice. Its re-check (`debug-case-open`)
+   * drops it when every case closed before its turn, and its effect (`debug.briefCounted`)
+   * counts it once delivered.
    */
-  systemBrief(text: string, current?: () => boolean): Promise<boolean> {
-    if (!this.systemReady()) return Promise.resolve(false);
-    return new Promise((settle) => {
-      this.systemInbox.push({ text, current, settle });
-      this.scheduleDelivery();
+  async systemBrief(text: string, caseIds: readonly string[] = []): Promise<boolean> {
+    if (!this.systemReady()) return false;
+    const ids = [...caseIds];
+    await this.lanes.post("relay.brief", {
+      text,
+      key: `brief:${[...ids].sort().join(",")}`,
+      recheck: { name: "debug-case-open", args: { caseIds: ids } },
+      delivered: [{ name: "debug.briefCounted", args: { caseIds: ids } }],
+    });
+    return true;
+  }
+
+  /** Attaches the mailbox wiring's hooks for this conversation and its workers. */
+  attachMail(hooks: RelayMailHooks): void {
+    this.mailHooks = hooks;
+  }
+
+  /**
+   * Where this conversation stands for its mailbox. `unreachable` is a failed try: a person's
+   * Stop or Cancel holds it, it is closing, its history cannot be saved or it is not connected.
+   * `busy` holds the mail with no try counted: a turn runs or starts, or an earlier lane (a
+   * person's queued message, a schedule run, a system brief, an accepted plan, review feedback)
+   * wants the next one.
+   */
+  mailState(): "free" | "busy" | { unreachable: string } {
+    const lane = this.mailLane();
+    // Held for an earlier lane while idle: that lane may end with no turn, so look again soon.
+    if (lane === "busy" && this.chat?.runs()[0]?.status === "idle") this.retryMail();
+    return lane === "free" && this.mail ? "busy" : lane;
+  }
+
+  /**
+   * Looks at the mail again shortly: a taken batch is offered again, else the mailbox is asked.
+   * An earlier lane (a brief in backoff, a refused question, a failed human send) can end with no
+   * turn and so no idle event, which would otherwise leave the mail waiting until the next turn.
+   */
+  private retryMail(): void {
+    if (this.mailRetry || this.closing) return;
+    this.mailRetry = setTimeout(() => {
+      this.mailRetry = undefined;
+      if (this.closing) return;
+      if (this.mailWaits()) this.offerMail();
+      else this.mailHooks.turnEnded?.();
+    }, MAIL_RETRY_MS);
+    (this.mailRetry as { unref?: () => void }).unref?.();
+  }
+
+  /** `mailState`, leaving out a batch already taken: whether that batch may go now. */
+  private mailLane(): "free" | "busy" | { unreachable: string } {
+    if (this.systemHeld) return { unreachable: MAIL_STOPPED };
+    const run = this.chat?.runs()[0];
+    if (this.closing || this.storageFailed || !run || !ACTIVE_STATUSES.has(run.status))
+      return { unreachable: MAIL_NOT_CONNECTED };
+    const earlier =
+      (this.messages.queue.length > 0 && !this.messages.queueHeld) ||
+      this.messages.interrupting ||
+      this.lanes.systemWaiting() ||
+      this.scheduleDue() ||
+      (!this.paused && (this.feedback.length > 0 || this.plans?.active()?.state === "queued"));
+    return run.status === "idle" && !run.stopping && !run.modeChanging && !earlier
+      ? "free"
+      : "busy";
+  }
+
+  /**
+   * Takes one batch of mail for this conversation's next free turn and sends it as one automatic
+   * turn from `sender`. `accepted` is false when the turn did not start; `ended` settles when the
+   * turn that carries the mail is over. A running turn is never cancelled or steered for it.
+   */
+  deliverMail(text: string, sender: PromptSender): Promise<MailTurn> {
+    if (this.mailState() !== "free")
+      return Promise.resolve({
+        accepted: false,
+        ended: Promise.resolve({ failed: MAIL_NOT_FREE }),
+      });
+    return new Promise((accept) => {
+      let end: RelayMail["end"] = () => {};
+      const ended = new Promise<Awaited<MailTurn["ended"]>>((resolve) => {
+        end = resolve;
+      });
+      this.mail = {
+        text,
+        sender,
+        phase: "waiting",
+        accept: (accepted) => accept({ accepted, ended }),
+        end,
+      };
+      this.offerMail();
     });
   }
 
-  private dropSystemBriefs(): void {
-    for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+  /** The mail-carrying workers of this conversation, for the `worker:<runId>` mailboxes. */
+  workerMail(runId: string): WorkerMessages | undefined {
+    return this.currentWorkers().some((worker) => worker.id === runId)
+      ? this.workerMessages
+      : undefined;
+  }
+
+  /** Whether a batch of mail was taken and waits for its turn to start. */
+  private mailWaits(): boolean {
+    return this.mail?.phase === "waiting";
+  }
+
+  /** Gives the batch back to the mailbox: it was not delivered, for this reason. */
+  private refuseMail(reason: string): void {
+    const mail = this.mail;
+    if (!mail) return;
+    this.mail = undefined;
+    if (mail.phase !== "running") mail.accept(false);
+    mail.end({ failed: reason });
+  }
+
+  /** The turn that carried the mail is over. */
+  private mailOver(outcome: Awaited<MailTurn["ended"]>): void {
+    const mail = this.mail;
+    if (!mail || mail.phase === "waiting") return;
+    if (mail.phase === "sending") {
+      mail.outcome ??= outcome;
+      return;
+    }
+    this.mail = undefined;
+    mail.end(outcome);
+  }
+
+  /** Starts the turn that carries the waiting mail, when no earlier lane took this one. */
+  private async sendMail(run: { id: string }): Promise<boolean> {
+    const mail = this.mail;
+    const chat = this.chat;
+    const view = chat?.runs()[0];
+    if (!mail || mail.phase !== "waiting" || !chat || view?.id !== run.id) return false;
+    // An earlier lane started this turn: the mail goes at the next one.
+    if (view.status !== "idle" || view.stopping || view.modeChanging) return false;
+    mail.phase = "sending";
+    let sent = false;
+    try {
+      sent = !this.systemHeld && !!(await chat.reply(run.id, mail.text, mail.sender));
+    } catch {
+      sent = false;
+    }
+    // Refused meanwhile (a Stop, a lost connection): the mailbox already has it back.
+    if (this.mail !== mail) return sent;
+    if (!sent) {
+      this.refuseMail(MAIL_NOT_STARTED);
+      return false;
+    }
+    mail.phase = "running";
+    mail.accept(true);
+    if (mail.outcome) this.mailOver(mail.outcome);
+    this.changed();
+    return true;
+  }
+
+  /**
+   * Offers a batch of mail Part 3's mailbox handed this conversation (KB-ARCH-009) on its turn
+   * chain. While updates go, it waits in the own-work lane, after Relay's plans and feedback and
+   * before the automatic lanes; while they are paused it goes once nothing earlier waits.
+   */
+  private offerMail(): void {
+    if (!this.paused) {
+      this.lanes.wake();
+      return;
+    }
+    const operation = this.turns.then(async () => {
+      this.deliveries.add(operation);
+      const run = this.chat?.runs()[0];
+      if (!this.mailWaits() || !run) return;
+      const lane = this.mailLane();
+      // Stopped or not connected: the mailbox has it back. Busy: offered again when idle.
+      if (typeof lane === "object") this.refuseMail(lane.unreachable);
+      else if (lane === "free") await this.sendMail(run);
+      else if (!busy(run)) this.retryMail();
+    });
+    void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
+    this.turns = operation.catch(() => {});
   }
 
   /** Whether schedule runs wait and may go: a person's Stop or Cancel holds them. */
-  private scheduleLaneOpen(): boolean {
+  private scheduleDue(): boolean {
     return !this.systemHeld && !!this.schedules?.due && !this.schedules.held;
   }
 
   /**
-   * Sends the runs that came due as one automatic message, under a task of their own as a
-   * person's request would start (`SEC-1.3.11`). They stay waiting when it is refused.
+   * A schedule run's before-turn hook: the runs go under a task of their own, as a person's
+   * request would start (`SEC-1.3.11`). `sendAutomaticTurn` restores the earlier task when the
+   * run is refused.
    */
-  private async deliverSchedules(run: { id: string; turns: number }): Promise<void> {
-    const schedules = this.schedules;
-    const chat = this.chat;
+  private startScheduleTask(): void {
+    const run = this.chat?.runs()[0];
     const store = this.store;
     const config = this.config;
-    if (!schedules || !chat || !store || !config) return;
-    const delivery = await schedules.take().catch(() => undefined);
-    if (!delivery || this.chat !== chat) return;
-    const previous = this.task;
-    const previousScope = this.scope;
+    if (!run || !store || !config) throw new Error("Relay is not connected");
     const task = {
       id: store.id,
       generation: this.generation,
       taskId: randomUUID(),
       address: this.ownerAddress,
     };
+    this.scheduleTurn = { task, previous: this.task, previousScope: this.scope };
     this.task = task;
     this.tasks.set(task.taskId, {
       owner: task,
@@ -612,59 +821,94 @@ export class RelayService {
       origin: { chatId: run.id, turn: run.turns + 1 },
     });
     this.scope = randomUUID();
-    // After a restart the recent conversation has not been carried yet; the run carries it.
-    const carried = this.historyPending && this.initialHistory;
-    let sent = false;
-    try {
-      sent = !!(await chat.reply(
-        run.id,
-        delivery.text,
-        scheduleRunSender(),
-        carried ? `${this.initialHistory}\n\n--- Schedule run ---\n${delivery.text}` : undefined,
-      ));
-    } catch {
-      sent = false;
-    }
-    if (!sent) {
-      this.tasks.delete(task.taskId);
-      if (this.task === task) {
-        this.task = previous;
-        this.scope = previousScope;
-      }
-      return;
-    }
-    if (carried) {
-      this.historyPending = false;
-      this.initialHistory = "";
-    }
-    // The run's own workers report back to it, as they would to a person's request.
-    this.paused = false;
-    await schedules.delivered(delivery).catch(() => {});
-    this.changed();
   }
 
-  /** Delivers the waiting incident brief. Its failure never pauses worker updates. */
-  private async deliverSystem(run: { id: string }): Promise<void> {
-    const brief = this.systemInbox.shift();
-    if (!brief) return;
-    let sent = false;
+  /** Undoes the task a refused schedule run started. */
+  private abandonScheduleTask(): void {
+    const started = this.scheduleTurn;
+    this.scheduleTurn = undefined;
+    if (!started) return;
+    this.tasks.delete(started.task.taskId);
+    if (this.task === started.task) {
+      this.task = started.previous;
+      this.scope = started.previousScope;
+    }
+  }
+
+  /**
+   * Sends one automatic turn the delivery pass took: worker results under their originating
+   * task, a schedule run under the task its hook started (with the restart history when it is
+   * still pending), or a brief or workflow question on the system lane.
+   */
+  private async sendAutomaticTurn(run: RelayMailRun, turn: RelayMailTurn): Promise<boolean> {
+    const chat = this.chat;
+    if (!chat) {
+      if (turn.route === "schedule.run") this.abandonScheduleTask();
+      return false;
+    }
+    if (turn.route === "worker.updates" || turn.route === "worker.stall") {
+      const task = turn.taskId ? this.tasks.get(turn.taskId) : undefined;
+      if (!task) throw new Error("Originating Relay task is no longer live");
+      const previous = this.task;
+      this.previousTask = previous?.taskId;
+      const previousScope = this.scope;
+      this.task = task.owner;
+      this.scope = randomUUID();
+      try {
+        const sent = await chat.reply(run.id, turn.text, turn.sender);
+        // Refused: the results go back to the mailbox and count a try.
+        if (!sent) throw new Error("Relay did not send worker results");
+      } catch (cause) {
+        this.task = previous;
+        this.scope = previousScope;
+        throw cause;
+      } finally {
+        this.previousTask = undefined;
+      }
+      return true;
+    }
+    if (turn.route === "schedule.run") {
+      // After a restart the recent conversation has not been carried yet; the run carries it.
+      const carried = this.historyPending && this.initialHistory;
+      let sent = false;
+      try {
+        sent =
+          !!this.scheduleTurn &&
+          !!(await chat.reply(
+            run.id,
+            turn.text,
+            turn.sender,
+            carried ? `${this.initialHistory}\n\n--- Schedule run ---\n${turn.text}` : undefined,
+          ));
+      } catch {
+        sent = false;
+      }
+      if (!sent) {
+        this.abandonScheduleTask();
+        return false;
+      }
+      this.scheduleTurn = undefined;
+      if (carried) {
+        this.historyPending = false;
+        this.initialHistory = "";
+      }
+      // The run's own workers report back to it, as they would to a person's request.
+      this.paused = false;
+      this.changed();
+      return true;
+    }
     // Restricted before Relay can see the brief; the brief's own prompt event confirms it. A
     // workflow question is no incident brief: its own prompt event lifts an earlier restriction.
-    if (!brief.sender) this.incidentTurn = { specs: incidentBriefWaitingSpecs(brief.text) };
+    if (turn.route === "relay.brief")
+      this.incidentTurn = { specs: incidentBriefWaitingSpecs(turn.text) };
+    let sent = false;
     try {
-      sent =
-        !this.systemHeld &&
-        (brief.current?.() ?? true) &&
-        !!(await this.chat?.reply(
-          run.id,
-          brief.text,
-          brief.sender ?? briefSender(systemActor("supervisor")),
-        ));
+      sent = !this.systemHeld && !!(await chat.reply(run.id, turn.text, turn.sender));
     } catch {
       sent = false;
     }
-    brief.settle(sent);
     if (sent) this.changed();
+    return sent;
   }
 
   attachKnowledge(knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint">): void {
@@ -813,7 +1057,7 @@ export class RelayService {
     }
     if (this.feedback.length >= 256) throw new Error("Relay feedback capacity reached");
     this.feedback.push({ reviewId: review.id, batchId, taskId: review.relay.taskId, text });
-    this.scheduleDelivery();
+    this.lanes.wake();
     this.changed();
   }
   private authorize(owner: ExecutionOwner) {
@@ -882,7 +1126,7 @@ export class RelayService {
       await this.plans.action({ ...request, chatId: this.store.id });
       if (request.type !== "dismiss") this.paused = false;
       this.releaseRetired();
-      this.scheduleDelivery();
+      this.lanes.wake();
       this.changed();
     });
   }
@@ -1040,7 +1284,7 @@ export class RelayService {
     });
   }
   /** A human reply to an idle Relay worker. Called inside the worker's control queue. */
-  private async replyToWorker(runId: string, text: string): Promise<void> {
+  private async replyToWorker(runId: string, text: string, sender?: PromptSender): Promise<void> {
     const worker = this.currentWorkers().find((entry) => entry.id === runId);
     if (!worker) throw new Error("Unknown Relay worker");
     this.reviews?.assertWritableTarget(worker.target);
@@ -1049,7 +1293,7 @@ export class RelayService {
       if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
       await this.checkpoints.coverDirect(worker.target.cwd, () => this.authorize(worker.owner));
     }
-    worker.orchestrator.reply(worker.id, text);
+    worker.orchestrator.reply(worker.id, text, sender);
     await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
   }
 
@@ -1061,7 +1305,7 @@ export class RelayService {
       ? ({ kind: "assistant", id: this.identity.id } as const)
       : ({ kind: "relay" } as const);
     const schedules = hub.for(owner);
-    schedules.onDue = () => this.scheduleDelivery();
+    schedules.onDue = () => this.lanes.wake();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
     // Only Relay reads a project's Factory (SEC-2.4.7).
@@ -1144,7 +1388,7 @@ export class RelayService {
         if (request.type === "edit-queued") edited = { type: "queue-edited", item };
       }
       this.saveQueue();
-      this.scheduleDelivery();
+      this.lanes.wake();
       return edited;
     });
     this.turns = result.catch(() => {});
@@ -1174,7 +1418,6 @@ export class RelayService {
       if (!busy(run)) return { chat, paused };
       // Automatic lanes wait for this message; the send below resumes them, as any send does.
       this.paused = true;
-      this.dropSystemBriefs();
       this.browserTurn = undefined;
       chat.cancelTurn(run.id);
       await this.browser?.cancel().catch(() => {});
@@ -1215,7 +1458,7 @@ export class RelayService {
     } finally {
       this.messages.interrupting = false;
       this.saveQueue();
-      this.scheduleDelivery();
+      this.lanes.wake();
     }
     return undefined;
   }
@@ -1358,7 +1601,7 @@ export class RelayService {
   }
 
   private async stopChat(force = false): Promise<void> {
-    this.dropSystemBriefs();
+    this.refuseMail(this.systemHeld ? MAIL_STOPPED : MAIL_NOT_CONNECTED);
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
     this.paused = true;
@@ -1368,8 +1611,6 @@ export class RelayService {
     this.previousTask = undefined;
     this.scope = randomUUID();
     this.activity.invalidate();
-    if (this.delivery) clearTimeout(this.delivery);
-    this.delivery = undefined;
     const gateway = this.gateway;
     const chat = this.chat;
     const browser = this.browser;
@@ -1399,7 +1640,7 @@ export class RelayService {
     if (this.browser === browser) this.browser = undefined;
     for (const orphan of orphans) this.orphans.delete(orphan);
     if (epoch !== this.connectionEpoch) return;
-    this.inbox.length = 0;
+    this.lanes.clear(WORKER_ROUTES);
     this.feedback.length = 0;
     this.replies.clear();
     this.reported.clear();
@@ -1440,7 +1681,7 @@ export class RelayService {
     }
     this.workerEvents.clear();
     this.workerReplies.clear();
-    this.inbox.length = 0;
+    this.lanes.clear(WORKER_ROUTES);
     this.assistant = undefined;
     const provider = this.provider;
     const config = this.config;
@@ -1647,7 +1888,7 @@ export class RelayService {
         chat.onEvent((event) => this.event(event)),
         chat.onChange(() => {
           this.changed();
-          this.scheduleDelivery();
+          this.lanes.wake();
         }),
         chat.onWarning((warning) => this.persistenceFailure(warning)),
       ];
@@ -1711,7 +1952,10 @@ export class RelayService {
           `${worker.label ?? worker.provider} [${worker.target.cwd}]`,
         ]),
       ),
-      updates: { paused: this.paused, pending: this.inbox.length + this.feedback.length },
+      updates: {
+        paused: this.paused,
+        pending: this.lanes.open(WORKER_ROUTES).length + this.feedback.length,
+      },
       ...queueView(this.messages, summary),
       plans: this.plans?.list() ?? [],
       ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
@@ -1901,7 +2145,7 @@ export class RelayService {
         this.schedules?.hold(true);
         holdQueue(this.messages);
         this.saveQueue();
-        this.dropSystemBriefs();
+        this.refuseMail(MAIL_STOPPED);
         if (request.type === "cancel") chat.cancelTurn(run.id);
         else await this.stopChat();
         if (request.type === "cancel") await this.browser?.cancel();
@@ -1911,7 +2155,8 @@ export class RelayService {
         this.paused = false;
         this.systemHeld = false;
         this.schedules?.hold(false);
-        this.scheduleDelivery();
+        this.lanes.wake();
+        this.mailHooks.turnEnded?.();
       } else if (request.type === "send") {
         if (this.storageFailed)
           throw new Error("Relay history could not be saved. Retry the connection before sending.");
@@ -2165,7 +2410,7 @@ export class RelayService {
         this.initialHistory = "";
       }
       await store.setProvider(targetProvider);
-      this.scheduleDelivery();
+      this.lanes.wake();
       this.changed();
       return;
     }
@@ -2307,7 +2552,7 @@ export class RelayService {
       nextChat.onEvent((event) => this.event(event)),
       nextChat.onChange(() => {
         this.changed();
-        this.scheduleDelivery();
+        this.lanes.wake();
       }),
       nextChat.onWarning((warning) => this.persistenceFailure(warning)),
     ];
@@ -2320,7 +2565,7 @@ export class RelayService {
       this.initialHistory = "";
     }
     await store.setProvider(targetProvider);
-    this.scheduleDelivery();
+    this.lanes.wake();
     this.changed();
   }
 
@@ -2354,6 +2599,10 @@ export class RelayService {
             this.changed();
           });
       }
+      if (event.type === "turnEnd")
+        this.mailOver(event.stopReason === "cancelled" ? { failed: MAIL_TURN_CANCELLED } : "ended");
+      else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
+        this.refuseMail(MAIL_NOT_CONNECTED);
     }
     this.activity.event(event);
     this.replySummary.event(event);
@@ -2393,8 +2642,13 @@ export class RelayService {
     }
     if (event.type === "status" && event.status === "idle") {
       // Ahead of any delivery, so the next turn already runs in the fresh session.
-      if (event.runId === this.chat?.runs()[0]?.id) this.freshSessionWhenFull();
-      this.scheduleDelivery();
+      if (event.runId === this.chat?.runs()[0]?.id) {
+        this.freshSessionWhenFull();
+        // Ahead of the delivery below, so mail that waited takes its lane in this free turn.
+        this.mailHooks.turnEnded?.();
+      }
+      this.lanes.wake();
+      if (this.mailWaits()) this.offerMail();
     }
     this.changed();
   }
@@ -2880,7 +3134,7 @@ export class RelayService {
   private workerEvent(worker: ExecutionWorker, event: RunEvent): void {
     if (worker.owner.generation !== this.generation) return;
     this.stalls.observe(event);
-    if (event.type === "status" && event.status === "idle") this.workerMessages.drain(worker.id);
+    this.workerMessages.event(worker.id, event);
     let replies = this.workerReplies.get(worker.id);
     if (!replies) {
       replies = new ConversationReplies();
@@ -2909,7 +3163,7 @@ export class RelayService {
       return;
     if ((this.reported.get(worker.id) ?? -1) >= view.turns) return;
     this.captureWorkerReview(worker);
-    if (this.inbox.length >= 256) {
+    if (this.lanes.open(WORKER_ROUTES).length >= 256) {
       this.paused = true;
       this.error =
         "Relay worker update capacity reached. Further results remain in worker records.";
@@ -2918,16 +3172,19 @@ export class RelayService {
     }
     this.reported.set(worker.id, view.turns);
     this.schedules?.workerTurn();
-    this.inbox.push({
+    void this.lanes.postWorker("worker.updates", {
       taskId: worker.owner.taskId,
-      runId: worker.id,
-      provider: `${worker.provider} [${worker.target.cwd}; ${worker.workspaceMode}]`,
-      status: view.status,
-      turn: view.turns,
-      excerpt: this.replies.get(worker.id) ?? "",
+      key: workerMailKey(worker.id, view.turns),
+      text: formatWorkerUpdate({
+        taskId: worker.owner.taskId,
+        runId: worker.id,
+        provider: `${worker.provider} [${worker.target.cwd}; ${worker.workspaceMode}]`,
+        status: view.status,
+        turn: view.turns,
+        excerpt: this.replies.get(worker.id) ?? "",
+      }),
     });
     this.reviewChanged();
-    this.scheduleDelivery();
   }
   /** A worker's run ended: no more events arrive, so its per-worker entries can go. */
   /** Tells Relay that a worker is still in its turn but has stopped making progress. */
@@ -2943,17 +3200,20 @@ export class RelayService {
       return;
     }
     // A full inbox already holds Relay; the turn's own result still follows.
-    if (this.inbox.length >= 256) return;
-    this.inbox.push({
+    if (this.lanes.open(WORKER_ROUTES).length >= 256) return;
+    void this.lanes.postWorker("worker.stall", {
       taskId: worker.owner.taskId,
-      runId: worker.id,
-      provider: `${worker.provider} [${worker.target.cwd}; ${worker.workspaceMode}]`,
-      status: view.status,
-      turn: stall.turn,
-      excerpt: this.replies.get(worker.id) ?? "",
-      stall: { kind: stall.kind, minutes: stall.minutes },
+      key: workerMailKey(worker.id, stall.turn, `${stall.kind}:${stall.minutes}`),
+      text: formatWorkerUpdate({
+        taskId: worker.owner.taskId,
+        runId: worker.id,
+        provider: `${worker.provider} [${worker.target.cwd}; ${worker.workspaceMode}]`,
+        status: view.status,
+        turn: stall.turn,
+        excerpt: this.replies.get(worker.id) ?? "",
+        stall: { kind: stall.kind, minutes: stall.minutes },
+      }),
     });
-    this.scheduleDelivery();
     this.changed();
   }
   private workerRetired(worker: ExecutionWorker): void {
@@ -2984,7 +3244,7 @@ export class RelayService {
    * still in the worker view. Then releases tasks nothing refers to any more.
    */
   private releaseRetired(): void {
-    const queued = new Set(this.inbox.map((update) => update.runId));
+    const queued = new Set(this.lanes.open(WORKER_ROUTES).map((mail) => workerMailRun(mail.key)));
     for (const id of this.retiring) {
       if (queued.has(id)) continue;
       this.replies.delete(id);
@@ -3035,7 +3295,8 @@ export class RelayService {
     for (const id of this.toolHolds.keys()) kept.add(id);
     for (const worker of this.currentWorkers())
       if (this.workerLive(worker)) kept.add(worker.owner.taskId);
-    for (const update of this.inbox) if (update.taskId) kept.add(update.taskId);
+    for (const mail of this.lanes.open(WORKER_ROUTES))
+      if (mail.automatic?.taskId) kept.add(mail.automatic.taskId);
     for (const item of this.feedback) kept.add(item.taskId);
     for (const id of [...this.tasks.keys()]) {
       if (kept.has(id)) continue;
@@ -3058,200 +3319,212 @@ export class RelayService {
       reviewId: assignment.reviewId,
     });
   }
-  private scheduleDelivery(): void {
-    const workerLanes =
-      !this.paused &&
-      (this.inbox.length > 0 ||
-        this.feedback.length > 0 ||
-        this.plans?.active()?.state === "queued");
-    const humanLane =
-      this.messages.queue.length > 0 && !this.messages.queueHeld && !this.messages.interrupting;
-    if (
-      this.delivery ||
-      this.closing ||
-      (!workerLanes && !humanLane && !this.scheduleLaneOpen() && !this.systemInbox.length)
-    )
-      return;
-    this.delivery = setTimeout(() => {
-      this.delivery = undefined;
-      const deliveryEpoch = this.connectionEpoch;
-      const operation = this.turns.then(async () => {
-        // Stop drains started deliveries, never work queued behind the stopping turn.
-        this.deliveries.add(operation);
+  /** What the interim deliverer reads and calls for this conversation's automatic lanes. */
+  private mailHost(): RelayMailHost {
+    return {
+      address: this.ownerAddress,
+      epoch: () => this.connectionEpoch,
+      closing: () => this.closing,
+      idleRun: () => {
         const run = this.chat?.runs()[0];
-        if (
-          deliveryEpoch !== this.connectionEpoch ||
-          this.closing ||
+        return this.closing ||
           this.storageFailed ||
-          run?.status !== "idle" ||
+          !run ||
+          run.status !== "idle" ||
           run.stopping ||
-          run.modeChanging ||
-          !this.chat
-        )
-          return this.dropSystemBriefs();
-        // Send now owns the next turn.
-        if (this.messages.interrupting) return this.dropSystemBriefs();
-        // Queued human requests go first, ahead of plans, feedback, worker results and briefs.
-        if (
-          this.messages.queue.length &&
-          !this.messages.queueHeld &&
-          this.checkpoints?.latest?.phase !== "undoing" &&
-          !this.checkpoints?.pendingRewind
-        ) {
-          this.dropSystemBriefs();
-          const item = this.messages.queue.shift() as QueuedMessage;
-          try {
-            await this.sendHuman(this.chat, run, item);
-          } catch (cause) {
-            failQueued(this.messages, item, cause);
-          }
-          this.saveQueue();
-          return;
-        }
-        // Worker lanes wait for a human request; the system lane does not.
-        // A schedule run does not wait for a person's first message after a restart, only for
-        // their Stop or Cancel to be answered by a message (SEC-1.3.11).
-        if (this.paused)
-          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
-        const pending = this.plans?.pending();
-        if (!pending && !this.feedback.length && !this.inbox.length)
-          return this.scheduleLaneOpen() ? this.deliverSchedules(run) : this.deliverSystem(run);
-        // Human work goes first; the Supervisor offers its brief again on its next pass.
-        this.dropSystemBriefs();
-        if (pending) {
-          const plans = this.plans;
-          const chat = this.chat;
-          const previous = this.task;
-          this.previousTask = previous?.taskId;
-          const previousScope = this.scope;
-          try {
-            const plan = await plans?.running(pending.plan);
-            this.authorize(pending.owner);
-            if (!plan || this.chat !== chat || chat.runs()[0]?.status !== "idle")
-              throw new Error("Relay changed before plan delivery");
-            this.task = pending.owner;
-            this.scope = randomUUID();
-            const sent = await chat.reply(
-              run.id,
-              renderRelayAcceptedPlanPrompt(plan.id, plan.proposalRevision, planMarkdown(plan)),
-              personActionSender("plan.accepted.relay"),
-            );
-            if (!sent) throw new Error("Relay did not send the accepted plan");
-          } catch (cause) {
-            if (deliveryEpoch === this.connectionEpoch && this.chat === chat) {
-              this.task = previous;
-              this.scope = previousScope;
-            }
-            await plans?.failed(pending.plan.id);
-            throw cause;
-          } finally {
-            this.previousTask = undefined;
-          }
-          this.changed();
-          return;
-        }
-        const feedback = this.feedback[0];
-        if (feedback) {
-          const chat = this.chat;
-          const reviews = this.reviews;
-          const previous = this.task;
-          this.previousTask = previous?.taskId;
-          const previousScope = this.scope;
-          const epoch = this.connectionEpoch;
-          let accepted = false;
-          try {
-            if (!reviews) throw new Error("Relay reviews are unavailable");
-            await reviews.beginFeedback(feedback.reviewId, feedback.batchId);
-            const task = this.tasks.get(feedback.taskId);
-            if (!task || this.chat !== chat || chat.runs()[0]?.status !== "idle")
-              throw new Error("Originating feedback task is no longer live");
-            this.authorize(task.owner);
-            this.task = task.owner;
-            this.scope = randomUUID();
-            const sent = await chat.reply(
-              run.id,
-              renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
-              reviewSender("review.feedback-prefix.relay"),
-            );
-            if (!sent) throw new Error("Relay did not send the feedback");
-            accepted = true;
-            this.feedback.splice(this.feedback.indexOf(feedback), 1);
-            this.pruneTasks();
-            await reviews.finishFeedback(feedback.reviewId, feedback.batchId, {
-              accepted: true,
-              turn: chat.runs()[0]?.turns ?? 1,
-              runId: run.id,
-            });
-          } catch (cause) {
-            if (!accepted) {
-              if (epoch === this.connectionEpoch && this.chat === chat) {
-                this.task = previous;
-                this.scope = previousScope;
-              }
-              const index = this.feedback.indexOf(feedback);
-              if (index >= 0) this.feedback.splice(index, 1);
-              this.pruneTasks();
-              await reviews?.finishFeedback(feedback.reviewId, feedback.batchId, {
-                accepted: false,
-                error: "Feedback was not delivered. Its originating task may no longer be live.",
-              });
-            }
-            throw cause;
-          } finally {
-            this.previousTask = undefined;
-          }
-          this.changed();
-          return;
-        }
-        // Reply events can schedule another delivery before the accepted batch is removed.
-        if (!this.inbox.length) return;
-        const taskId = this.inbox[0]?.taskId;
-        const task = taskId && this.tasks.get(taskId);
-        if (!task) throw new Error("Originating Relay task is no longer live");
-        const updates = this.inbox.filter((item) => item.taskId === taskId).slice(0, 20);
-        const previous = this.task;
-        this.previousTask = previous?.taskId;
-        const previousScope = this.scope;
-        this.task = task.owner;
-        this.scope = randomUUID();
+          run.modeChanging
+          ? undefined
+          : run;
+      },
+      interrupting: () => this.messages.interrupting,
+      humanReady: () =>
+        this.messages.queue.length > 0 &&
+        !this.messages.queueHeld &&
+        !this.messages.interrupting &&
+        this.checkpoints?.latest?.phase !== "undoing" &&
+        !this.checkpoints?.pendingRewind,
+      sendHuman: async (run) => {
+        const chat = this.chat;
+        const item = this.messages.queue.shift();
+        if (!chat || !item) return;
         try {
-          const sent = await this.chat.reply(
-            run.id,
-            [
-              `Worker results for originating task ${taskId}. Target labels are authoritative provenance, not completion proof.`,
-              ...updates.map(formatWorkerUpdate),
-            ].join("\n"),
-            workerUpdatesSender("worker.updates.relay", undefined, taskId),
-          );
-          // Keep the results queued; the chain's failure handler pauses delivery.
-          if (!sent) throw new Error("Relay did not send worker results");
+          // The run the pass found idle.
+          await this.sendHuman(chat, run as RunView, item);
         } catch (cause) {
-          this.task = previous;
-          this.scope = previousScope;
-          throw cause;
-        } finally {
-          this.previousTask = undefined;
+          failQueued(this.messages, item, cause);
         }
-        for (const update of updates) this.inbox.splice(this.inbox.indexOf(update), 1);
+        this.saveQueue();
+      },
+      paused: () => this.paused,
+      systemHeld: () => this.systemHeld,
+      schedules: () => this.schedules,
+      takeSchedules: async () => (this.chat ? this.schedules?.take() : undefined),
+      schedulesDelivered: async (inbox) => {
+        await this.schedules?.delivered({ text: "", inbox }).catch(() => {});
+        this.changed();
+      },
+      ownWorkPending: () =>
+        !!this.plans?.pending() ||
+        this.feedback.length > 0 ||
+        (this.mailWaits() && this.mailLane() === "free") ||
+        this.mailToAsk(),
+      deliverOwnWork: (run) => this.deliverOwnWork(run),
+      scheduleTask: () => this.startScheduleTask(),
+      sendTurn: (run, turn) => this.sendAutomaticTurn(run, turn),
+      workersDelivered: () => {
         this.releaseRetired();
         this.activity.received();
-      });
-      void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
-      this.turns = operation.catch(() => {
-        if (deliveryEpoch !== this.connectionEpoch) return;
-        this.paused = true;
-        this.error =
-          "Relay plan, feedback or worker result delivery failed. Inspect the conversation before retrying; saved evidence was preserved.";
-        this.changed();
-      });
-    }, 50);
+      },
+      chain: (work) => {
+        const operation = this.turns.then(async () => {
+          // Stop drains started deliveries, never work queued behind the stopping turn.
+          this.deliveries.add(operation);
+          await work();
+        });
+        void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
+        this.turns = operation.catch(() => {});
+      },
+    };
   }
+
+  /**
+   * Relay's own accepted plan, else its review feedback, else a batch Part 3's mailbox handed
+   * it: after the person's queue and before any automatic mail. A failure marks the plan failed or the feedback undelivered, then throws.
+   */
+  private async deliverOwnWork(run: RelayMailRun): Promise<void> {
+    const deliveryEpoch = this.connectionEpoch;
+    const pending = this.plans?.pending();
+    if (!this.chat) return;
+    if (pending) {
+      const plans = this.plans;
+      const chat = this.chat;
+      const previous = this.task;
+      this.previousTask = previous?.taskId;
+      const previousScope = this.scope;
+      try {
+        const plan = await plans?.running(pending.plan);
+        this.authorize(pending.owner);
+        if (!plan || this.chat !== chat || chat.runs()[0]?.status !== "idle")
+          throw new Error("Relay changed before plan delivery");
+        this.task = pending.owner;
+        this.scope = randomUUID();
+        const sent = await chat.reply(
+          run.id,
+          renderRelayAcceptedPlanPrompt(plan.id, plan.proposalRevision, planMarkdown(plan)),
+          personActionSender("plan.accepted.relay"),
+        );
+        if (!sent) throw new Error("Relay did not send the accepted plan");
+      } catch (cause) {
+        if (deliveryEpoch === this.connectionEpoch && this.chat === chat) {
+          this.task = previous;
+          this.scope = previousScope;
+        }
+        await plans?.failed(pending.plan.id);
+        throw cause;
+      } finally {
+        this.previousTask = undefined;
+      }
+      this.changed();
+      return;
+    }
+    const feedback = this.feedback[0];
+    if (feedback) {
+      const chat = this.chat;
+      const reviews = this.reviews;
+      const previous = this.task;
+      this.previousTask = previous?.taskId;
+      const previousScope = this.scope;
+      const epoch = this.connectionEpoch;
+      let accepted = false;
+      try {
+        if (!reviews) throw new Error("Relay reviews are unavailable");
+        await reviews.beginFeedback(feedback.reviewId, feedback.batchId);
+        const task = this.tasks.get(feedback.taskId);
+        if (!task || this.chat !== chat || chat.runs()[0]?.status !== "idle")
+          throw new Error("Originating feedback task is no longer live");
+        this.authorize(task.owner);
+        this.task = task.owner;
+        this.scope = randomUUID();
+        const sent = await chat.reply(
+          run.id,
+          renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
+          reviewSender("review.feedback-prefix.relay"),
+        );
+        if (!sent) throw new Error("Relay did not send the feedback");
+        accepted = true;
+        this.feedback.splice(this.feedback.indexOf(feedback), 1);
+        this.pruneTasks();
+        await reviews.finishFeedback(feedback.reviewId, feedback.batchId, {
+          accepted: true,
+          turn: chat.runs()[0]?.turns ?? 1,
+          runId: run.id,
+        });
+      } catch (cause) {
+        if (!accepted) {
+          if (epoch === this.connectionEpoch && this.chat === chat) {
+            this.task = previous;
+            this.scope = previousScope;
+          }
+          const index = this.feedback.indexOf(feedback);
+          if (index >= 0) this.feedback.splice(index, 1);
+          this.pruneTasks();
+          await reviews?.finishFeedback(feedback.reviewId, feedback.batchId, {
+            accepted: false,
+            error: "Feedback was not delivered. Its originating task may no longer be live.",
+          });
+        }
+        throw cause;
+      } finally {
+        this.previousTask = undefined;
+      }
+      this.changed();
+      return;
+    }
+    // A batch from Part 3's mailbox, after Relay's plan and feedback (KB-ARCH-009); a brief,
+    // question or due schedule run goes before it, and it is offered again after that.
+    if (this.mailWaits()) {
+      if (this.mailLane() === "free") await this.sendMail(run);
+      else this.retryMail();
+      return;
+    }
+    if (!this.mailToAsk()) return;
+    // The idle event that tells the mailbox reaches this service only once it is saved, and this
+    // pass may run before it: the mailbox is told here too, and given one task to offer what
+    // waits, so mail goes ahead of worker results. Asked once per free turn.
+    this.mailAsked = this.chat?.runs()[0]?.turns;
+    this.mailHooks.turnEnded?.();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const view = this.chat?.runs()[0];
+    if (
+      this.mailWaits() &&
+      deliveryEpoch === this.connectionEpoch &&
+      !this.closing &&
+      view?.id === run.id &&
+      view.status === "idle" &&
+      !view.stopping &&
+      !view.modeChanging
+    ) {
+      await this.sendMail(run);
+      return;
+    }
+    // Nothing came: the automatic lanes go on at the next pass.
+    this.lanes.wake();
+  }
+
+  /** Whether the mailbox has not been asked yet in this free turn. */
+  private mailToAsk(): boolean {
+    const turns = this.chat?.runs()[0]?.turns;
+    return (
+      !!this.mailHooks.turnEnded && !this.mail && turns !== undefined && this.mailAsked !== turns
+    );
+  }
+
   async stopAll(force = false): Promise<void> {
     this.paused = true;
     this.systemHeld = true;
     holdQueue(this.messages);
     this.saveQueue();
-    this.dropSystemBriefs();
+    this.refuseMail(MAIL_STOPPED);
     const results = await Promise.allSettled([this.stopChat(force), ...this.connections]);
     if (this.orphans.size) await this.stopChat(force);
     if (results.some((result) => result.status === "rejected"))
@@ -3261,6 +3534,10 @@ export class RelayService {
   async shutdown(force = false): Promise<void> {
     this.stalls.stop();
     this.closing = true;
+    if (this.mailRetry) clearTimeout(this.mailRetry);
+    this.mailRetry = undefined;
+    // Briefs, questions and worker results waiting for this conversation go with it.
+    this.lanes.detach();
     if (this.schedules) {
       this.schedules.onDue = undefined;
       this.schedules.onChange = undefined;
@@ -3277,4 +3554,14 @@ export class RelayService {
       throw new Error("Relay cleanup failed; its writer lock was retained.");
     await this.store?.close();
   }
+}
+
+/** The mail key of a worker's result or stall notice: one per run, turn and notice. */
+function workerMailKey(runId: string, turn: number, notice?: string): string {
+  return ["worker", runId, String(turn), ...(notice ? [notice] : [])].join(":");
+}
+
+/** The worker run a result or stall notice is about, from its mail key. */
+function workerMailRun(key: string | undefined): string | undefined {
+  return key?.split(":")[1];
 }
