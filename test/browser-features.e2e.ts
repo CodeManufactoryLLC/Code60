@@ -636,6 +636,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Context",
       "Contract",
       "Handoff",
+      "Mailbox",
       "Memory",
       "Plan",
       "Review",
