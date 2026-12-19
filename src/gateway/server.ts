@@ -560,17 +560,23 @@ export async function startGateway(options: GatewayOptions = {}) {
       factory: () => application.plugins.factoryEscalations(),
       holderOf: (itemId) => escalations.holderOf(itemId),
     });
-  /** The Factory's cases as they stand now: a waiting build has none at its Work Owner's step. */
+  /**
+   * The Factory's cases as they stand now: a waiting build, and a Needs attention stop, has none
+   * at its Work Owner's step. The router looks first, so a stop that just happened is with its
+   * Work Owner before its case could open.
+   */
   const factoryIncidents = (lists: {
     attention: Parameters<typeof collectFactoryIncidents>[0];
     waiting: Parameters<typeof collectFactoryIncidents>[1];
   }) => {
+    escalations.sweep();
     const chain = factoryChain();
     return collectFactoryIncidents(
       lists.attention,
       lists.waiting,
       new Date().toISOString(),
       (specId) => factoryChainStep(chain, specId, "question"),
+      (specId) => factoryChainStep(chain, specId, "attention"),
     );
   };
   // Before `start` the router does nothing, so no question moves on while startup is running.

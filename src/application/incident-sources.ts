@@ -177,9 +177,10 @@ export interface FactoryChainItem {
 
 /**
  * Every open item of a Factory spec the escalation router follows: each question a spec's build
- * workflow waits on, and each Needs attention stop. The holder is the router's; before the router
- * has placed an item it is the one saved with the record, and failing that the item's owner,
- * which is where every chain starts. A source that cannot be read now adds nothing.
+ * workflow waits on, and each Needs attention stop that has an escalation. The holder is the
+ * router's; before the router has placed an item it is the one saved with the record, and failing
+ * that, for a question, its owner, which is where every chain starts. A source that cannot be
+ * read now adds nothing.
  */
 export function factoryChainItems(ports: {
   /** The workflows' escalation records, as the router reads them. */
@@ -221,12 +222,12 @@ export function factoryChainItems(ports: {
   for (const task of read(ports.factory)) {
     if (!task.attention) continue;
     const itemId = attentionItemId(task.specId, task.attention.since);
-    items.push({
-      specId: task.specId,
-      itemId,
-      kind: "attention",
-      holder: holder(itemId, task.escalation ? [task.escalation] : [], `spec:${task.specId}`),
-    });
+    // A stop the router has not placed (an older task, or a router that is not running) is on no
+    // chain yet: nobody was told, so it is not listed and its case opens as before (REQ-4.6).
+    const placed =
+      ports.holderOf(itemId) ?? (task.escalation?.itemId === itemId ? task.escalation : undefined);
+    if (placed)
+      items.push({ specId: task.specId, itemId, kind: "attention", holder: placed.holder });
   }
   return items;
 }
@@ -267,14 +268,21 @@ export function factoryChainStep(
  * brief Relay about it (REQ-5.1); a case left from an earlier stop of that spec is over. The case
  * opens once the question is at Relay's step or the person's. A build whose question is on no
  * chain (undefined) keeps its case as before, since nobody else was told.
+ *
+ * `attentionStep` says the same for a Needs attention stop, which goes to the spec's Work Owner
+ * first too (REQ-3.1): no case while it is `owner`, so neither Relay nor a repair acts on a stop
+ * the Work Owner holds (REQ-4.3). A stop with no escalation (undefined) keeps its case as before,
+ * so nothing waits unseen (REQ-4.6).
  */
 export function collectFactoryIncidents(
   attention: readonly FactoryAttention[],
   waiting: readonly FactoryAttention[],
   observedAt: string,
   questionStep: (specId: string) => FactoryChainStep | undefined = () => undefined,
+  attentionStep: (specId: string) => FactoryChainStep | undefined = () => undefined,
 ): IncidentReport {
   const told = waiting.filter((spec) => questionStep(spec.specId) !== "owner");
+  const stopped = attention.filter((spec) => attentionStep(spec.specId) !== "owner");
   const event = (
     spec: FactoryAttention,
     fixed: Pick<IncidentEvent, "code" | "title" | "summary" | "howToFix">,
@@ -287,7 +295,7 @@ export function collectFactoryIncidents(
   });
   return {
     events: [
-      ...attention.map((spec) =>
+      ...stopped.map((spec) =>
         event(spec, {
           code: "factory_attention",
           title: `Spec needs attention: ${spec.title}`,
@@ -309,7 +317,7 @@ export function collectFactoryIncidents(
     ],
     settled: {
       resolved: [],
-      subjects: new Set([...attention, ...told].map((spec) => spec.specId)),
+      subjects: new Set([...stopped, ...told].map((spec) => spec.specId)),
     },
   };
 }
