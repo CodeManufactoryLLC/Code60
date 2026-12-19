@@ -235,11 +235,13 @@ export function FactoryPage({
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   // The person's wallpaper, chosen in Settings → Appearance, in place of the page's grid.
   const wallpaper = useFactoryWallpaper();
-  // How far the wallpaper fades into the theme's background, and how much the glass blurs.
-  const { transparency, blur } = useFactoryAppearance();
+  // How far the wallpaper fades into the theme's background, how much the glass blurs, and how
+  // solid its tint is.
+  const { transparency, blur, opacity } = useFactoryAppearance();
   const look = {
     "--factory-wallpaper-transparency": `${transparency}%`,
     "--factory-glass-blur": `${blur}px`,
+    "--factory-glass-opacity": `${opacity}%`,
     ...(wallpaper ? { "--factory-wallpaper": `url("${wallpaper}")` } : {}),
   } as CSSProperties;
   // Stage headers and spec cards are liquid glass: each bends what lies behind its edge.

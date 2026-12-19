@@ -92,7 +92,7 @@ describe("Project task details", () => {
     expect(html.indexOf(">Open spec<")).toBeLessThan(html.indexOf(">Edit<"));
     expect(html).toContain(">Edit</button>");
     expect(html).toContain('aria-label="Close spec details"');
-    expect(html).toContain('data-tooltip="Close"');
+    expect(html).not.toContain("data-tooltip");
     expect(details(task())).not.toContain("Open spec");
   });
 

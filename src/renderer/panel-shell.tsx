@@ -230,7 +230,6 @@ export function PanelShell({
                 type="button"
                 className="icon-button file-tab-close"
                 aria-label="Close current tab"
-                data-tooltip="Close tab"
                 disabled={disabled}
                 onClick={() => act({ type: "close", id: selected.id })}
               >

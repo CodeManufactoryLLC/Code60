@@ -13,7 +13,6 @@ export function DetailsCloseButton({ onClose }: { onClose(): void }) {
       type="button"
       className="icon-button"
       aria-label="Close spec details"
-      data-tooltip="Close"
       onClick={onClose}
     >
       <Icon name="close" />

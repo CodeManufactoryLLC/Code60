@@ -1741,15 +1741,20 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               const inspector = document.querySelector(
                 '.file-panel[data-minimized="false"]:not([inert])',
               );
+              // Stacked in a narrow window, the chat body scrolls and keeps its scrollbar's
+              // space free, so its contents end where that space starts.
+              const body = document.querySelector<HTMLElement>(".chat-workspace-body");
+              const gutter = body ? body.offsetWidth - body.clientWidth : 0;
+              const contentWidth = column.width - gutter;
               const left =
-                historyRail && historyRail.width > 0 && historyRail.width < column.width - 2
+                historyRail && historyRail.width > 0 && historyRail.width < contentWidth - 2
                   ? historyRail.right
                   : column.left;
               const top =
-                historyRail && historyRail.width >= column.width - 2
+                historyRail && historyRail.width >= contentWidth - 2
                   ? historyRail.bottom
                   : header.bottom;
-              const right = inspector?.getBoundingClientRect().left ?? window.innerWidth;
+              const right = inspector?.getBoundingClientRect().left ?? window.innerWidth - gutter;
               return [
                 box.left - left,
                 box.top - top,
@@ -2354,14 +2359,15 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // The header centers the backend status glyph (auto-approve lives in Settings now), and the
-    // provider logo sits to the left of Model inside the chat box.
-    await expect(page.locator(".product-header-center .backend-status")).toBeVisible();
+    // The navigation centers the backend status glyph above the version (auto-approve lives in
+    // Settings now), and the provider logo sits to the left of Model inside the chat box.
+    await openNavigation(page);
+    await expect(page.locator(".product-navigation-status .backend-status")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "auto-approve", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Code60 auto-approval" })).toHaveCount(0);
     const composerLayout = await page.evaluate(() => {
-      const header = document.querySelector(".product-header")?.getBoundingClientRect();
-      const center = document.querySelector(".product-header-center")?.getBoundingClientRect();
+      const header = document.querySelector("#navigation-sidebar")?.getBoundingClientRect();
+      const center = document.querySelector(".product-navigation-status")?.getBoundingClientRect();
       const controls = document.querySelector(
         ".orchestration-chat-page:not([hidden]) .chat-prompt-controls",
       );

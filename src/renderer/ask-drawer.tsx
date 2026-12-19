@@ -137,6 +137,7 @@ function AskDrawerFrame({
           kind="ghost"
           size="sm"
           hasIconOnly
+          className="close-button"
           iconDescription="Close"
           tooltipPosition="bottom"
           tooltipAlignment="end"

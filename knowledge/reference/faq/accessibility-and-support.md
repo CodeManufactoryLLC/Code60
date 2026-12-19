@@ -36,7 +36,7 @@ Code60 includes broad keyboard, screen-reader, contrast, and motion accessibilit
 - **Custom shortcuts:** **Settings → Keyboard Shortcuts** changes, removes, or resets any app shortcut and imports or exports them as JSON. `Mod+/` or `?` lists every shortcut, and `Mod` means `Cmd` on macOS and `Ctrl` elsewhere.
 - **Screen readers and status cues:** Controls include accessible labels, Accessible Rich Internet Applications (ARIA) states, and polite or alert status announcements. Status indicators include text labels alongside color.
 - **Themes, text, and system preferences:** **Settings → Appearance** offers **Light**, **Dark**, and **System** themes, a customizable accent color, and optional signal colors. **Settings → Text** adjusts the interface text size. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
-- **Factory page look:** **Settings → Appearance → Factory page** sets the wallpaper, background transparency and glass blur. With `prefers-reduced-transparency`, the glass turns solid.
+- **Factory page look:** **Settings → Appearance → Factory page** sets the wallpaper, background transparency, glass blur and glass opacity. With `prefers-reduced-transparency`, the glass turns solid.
 - **Navigation sidebar:** In a window 1056 pixels or wider, the sidebar stays beside the page. **Hide sidebar**, next to Back and Forward, hides or shows it.
 - **Current compliance status:** Code60 makes no formal Web Content Accessibility Guidelines (WCAG) compliance claim today. Full accessibility readiness sits under the `v0.12.0` milestone in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 

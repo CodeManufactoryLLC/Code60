@@ -293,7 +293,9 @@ export function Tooltips() {
       hide();
       // A tooltip appearing mid-drag or mid-press would disturb the interaction.
       if (!target || target.matches(":disabled") || (event as PointerEvent).buttons) return;
-      const text = target.dataset.tooltip ?? target.getAttribute("aria-label");
+      // A close button says what it does by its mark; its name is for screen readers only.
+      const label = target.getAttribute("aria-label");
+      const text = target.dataset.tooltip ?? (label && /^Close\b/.test(label) ? null : label);
       if (!text) return;
       scrollMoved = captureTooltipScroll(target);
       const reveal = () => {

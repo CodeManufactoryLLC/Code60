@@ -33,9 +33,8 @@ import {
 } from "./navigation.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { NAVIGATION_DOCK_BUTTON_ID } from "./navigation-dock.js";
-import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
-import { primaryItems, topLevelIcons } from "./page-icons.js";
+import { primaryItems } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -62,7 +61,7 @@ function useWindowControlsOverlay(): boolean {
 }
 
 /**
- * The backend connection at the top center of the header: a small green dot while connected, so
+ * The backend connection at the foot of the navigation: a small green dot while connected, so
  * the healthy state stays quiet, and a red cross while reconnecting. The words appear on hover
  * and reach screen readers.
  */
@@ -79,7 +78,7 @@ export function escapeClosesNavigation(event: unknown, open: boolean | undefined
   return type === "keydown" && defaultPrevented !== true;
 }
 
-/** Where each header dot leads: the page that shows and controls that service. */
+/** Where each status dot leads: the page that shows and controls that service. */
 export const statusDestinations = {
   backend: "system-manager",
   scheduler: "system-manager",
@@ -350,14 +349,6 @@ export function PageTabBar({
             </AppButton>
           )}
         </HistoryControls>
-        {connected !== undefined && (
-          <div className="product-header-center">
-            <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
-            {services.map((dot) => (
-              <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
-            ))}
-          </div>
-        )}
         <div className="product-utilities">
           {ask && (
             <Button
@@ -371,7 +362,6 @@ export function PageTabBar({
               aria-label="Ask"
             >
               <Icon name="chat" className="commands-icon" />
-              <span className="commands-label">Ask</span>
               {askShortcut && <kbd className="commands-kbd">{askShortcut}</kbd>}
             </Button>
           )}
@@ -385,12 +375,18 @@ export function PageTabBar({
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
-            <span className="commands-label">Commands</span>
             {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
             {commandsShortcut && <kbd className="commands-kbd">{commandsShortcut}</kbd>}
           </Button>
-          <Button size="md" kind="ghost" aria-haspopup="dialog" onClick={() => setUtilities(true)}>
-            Workspace
+          <Button
+            size="md"
+            kind="ghost"
+            aria-haspopup="dialog"
+            onClick={() => setUtilities(true)}
+            title="Workspace"
+            aria-label="Workspace"
+          >
+            <Icon name="settings--adjust" className="commands-icon" />
           </Button>
           {alerts && (
             <AlertBellButton
@@ -443,6 +439,15 @@ export function PageTabBar({
             database={database}
           />
         </div>
+        {/* The backend and service marks sit at the foot of the navigation, above the version. */}
+        {connected !== undefined && (
+          <div className="product-navigation-status">
+            <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
+            {services.map((dot) => (
+              <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
+            ))}
+          </div>
+        )}
         {appVersion && (
           <div className="product-navigation-version" role="note" aria-label="Code60 version">
             {appVersion.startsWith("v") ? appVersion : `v${appVersion}`}
@@ -598,7 +603,6 @@ function PageTabList({
   function link(item: SidebarItem) {
     const label = sidebarLabels[item] ?? pageDefinitions[item].label;
     const selected = selectedRow === item;
-    const icon = pageDefinitions[item].icon;
     return (
       <div className="page-tab" data-nav-active={selected}>
         <AppButton
@@ -619,13 +623,6 @@ function PageTabList({
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >
-          {icon && item !== "chat" && <NavigationIcon name={icon} />}
-          {item in topLevelIcons && (
-            <Icon
-              className="carbon-icon page-tab-icon"
-              name={topLevelIcons[item as keyof typeof topLevelIcons]}
-            />
-          )}
           <span className="page-tab-label">{label}</span>
         </AppButton>
       </div>

@@ -170,7 +170,7 @@ describe("database connection navigation", () => {
     expect(html.split("</header>")[0]).not.toContain("auto-approve");
     expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
-    expect(html).toContain(">Workspace</button>");
+    expect(html).toContain('aria-label="Workspace"');
   });
   it("docks the navigation in a desktop-sized window, with Hide sidebar and no menu button", () => {
     const docked = (hidden: boolean) =>
@@ -241,9 +241,9 @@ describe("database connection navigation", () => {
       expect(html.includes('class="backend-status-dot"')).toBe(connected);
     }
     const header = headerWithKeymap("other");
-    // In the header the dot is a button that leads to Services; the words stay a live region.
+    // In the navigation the dot is a button that leads to Services; the words stay a live region.
     expect(header).toMatch(
-      /class="product-header-center"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
+      /class="product-navigation-status"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
     );
     expect(header).toContain(
       '<span role="status" class="sr-only">Backend connected</span><span class="sr-only">. Open Services</span></button>',
@@ -253,11 +253,9 @@ describe("database connection navigation", () => {
     );
     expect(reconnecting).toContain('data-tooltip="Reconnecting… Open Services."');
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
-    // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
+    // The brand carries the wordmark badge, and Commands shows its shortcut beside its icon.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
-    expect(header).toMatch(
-      /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+Shift\+P<\/kbd>/,
-    );
+    expect(header).toMatch(/<\/svg><kbd class="commands-kbd">Ctrl\+Shift\+P<\/kbd>/);
   });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
     for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {
@@ -354,17 +352,17 @@ describe("database connection navigation", () => {
     expect(headerWithKeymap("mac")).not.toContain('aria-label="Ask"');
     const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
     expect(closed).toMatch(/aria-expanded="false"[^>]*title="Ask \(⌘K\)"[^>]*aria-label="Ask"/);
-    expect(closed).toContain(
-      '<span class="commands-label">Ask</span><kbd class="commands-kbd">⌘K</kbd>',
-    );
+    expect(closed).toContain('</svg><kbd class="commands-kbd">⌘K</kbd>');
     expect(closed).not.toContain('aria-controls="ask-drawer"');
     const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });
     expect(open).toContain('aria-expanded="true" aria-controls="ask-drawer"');
   });
-  it("puts a Carbon icon left of each primary page", () => {
+  it("shows each primary page as its label alone, with no icon", () => {
     const html = navigation(null);
-    // Seven primary pages.
-    expect(html.match(/page-tab-icon/g)).toHaveLength(7);
+    expect(html).not.toContain("page-tab-icon");
+    expect(html.match(/<button[^>]*role="tab"[^>]*><span class="page-tab-label">/g)).toHaveLength(
+      7,
+    );
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(

@@ -8,7 +8,7 @@ import type {
 import { useTicker } from "./ticker.js";
 
 /**
- * The header's service dots: one per background service that can stop while the backend
+ * The navigation's service dots: one per background service that can stop while the backend
  * connection stays open. `idle` is a service the user turned off; `unknown` has no reading yet.
  */
 type ServiceDotState = "up" | "degraded" | "down" | "idle" | "unknown";
