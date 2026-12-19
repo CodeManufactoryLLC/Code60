@@ -34,7 +34,6 @@ import {
   parseRelayMessageRead,
   parseRelayReview,
   parseTerminalOpen,
-  renderPrompt,
   type TerminalSessionInfo,
 } from "../bridge/index.js";
 import {
@@ -421,10 +420,7 @@ export class ApplicationHost {
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
       changed: () => this.changed(),
-      formatUpdates: (updates) =>
-        renderPrompt("worker.updates.project", this.activePrompts()["worker.updates.project"], {
-          updates: updates.map(formatWorkerUpdate).join("\n"),
-        }),
+      formatUpdates: (updates) => updates.map(formatWorkerUpdate).join("\n"),
       drainQueue: (session) => this.chats.messages.drain(session),
       mail: () => this.mailbox.chats,
       specChats: () => this.chats.specChats,

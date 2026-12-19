@@ -24,6 +24,8 @@ import type {
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { type EscalationDelivery, EscalationRouter } from "./escalation-router.js";
+import { HostMailbox } from "./host-mailbox.js";
+import { Mailbox } from "./mailbox.js";
 import {
   DesktopWorkflows,
   WORKFLOW_FREE_BYTES,
@@ -333,6 +335,43 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   await waitFor(() =>
     expect(git(f.repo, "branch", "--format=%(refname:short)")).not.toContain("-lane-"),
   );
+});
+
+it("keeps a workflow's coordinator, worker and verifier turns in the engine, never the mailbox (REQ-1.8)", async () => {
+  const posts = [
+    vi.spyOn(Mailbox.prototype, "post"),
+    vi.spyOn(Mailbox.prototype, "kick"),
+    vi.spyOn(HostMailbox.prototype, "post"),
+  ];
+  const f = await fixture();
+  const staged = {
+    ...f.draft.tasks[0],
+    id: "T1",
+    stage: 1,
+    lane: "Lane A",
+  } as WorkflowDraft["tasks"][number];
+  const record = await f.start({ tasks: [staged] });
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+    // The verifier's verdict accepted the worker's task.
+    expect(read.record.snapshot?.tasks[0]?.state).toBe("accepted");
+  }, STAGED_RUN_WAIT_MS);
+  // The coordinator's turns, the worker's and the verifier's all went to the engine's sessions.
+  expect(f.coordinatorPoints).toEqual(["stage_start", "stage_barrier"]);
+  expect(f.startedSpecs.length).toBeGreaterThanOrEqual(2);
+  for (const spy of posts) expect(spy).not.toHaveBeenCalled();
+  // And the code that runs workflows has no way into the mailbox or its routes.
+  const sources = [
+    new URL("./workflows.ts", import.meta.url),
+    new URL("../core/workflow-engine.ts", import.meta.url),
+    new URL("../core/workflow-machine.ts", import.meta.url),
+  ].map((url) => readFileSync(url, "utf8"));
+  for (const source of sources)
+    expect(source).not.toMatch(/mailbox|postAutomatic|mail-routes|\/mail\//);
+  for (const spy of posts) spy.mockRestore();
 });
 
 it("runs the verifier on its own provider and refuses a role's provider that is not ready", async () => {

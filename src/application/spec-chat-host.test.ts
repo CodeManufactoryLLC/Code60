@@ -19,6 +19,9 @@ function harness(options: { starts?: boolean; continues?: boolean; takes?: boole
       return { ...post, id: `mail-${posts.length}` } as MailRecord;
     },
     open: () => [],
+    // The coordinator's own pass may look after a test is done: nothing is due.
+    due: () => false,
+    kick: () => {},
   } as unknown as ChatMail;
   const coordinator = new ConversationCoordinator({
     directory: () => "/project",

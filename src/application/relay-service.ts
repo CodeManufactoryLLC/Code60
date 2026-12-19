@@ -344,6 +344,13 @@ export class RelayService {
     string,
     { owner: ExecutionOwner; config: Config; origin?: { chatId: string; turn: number } }
   >();
+  /**
+   * Every task this process began, released or not. Worker results for a task outside it were
+   * posted by an earlier process: they are delivered after a restart without their task (REQ-3.4).
+   */
+  private readonly knownTasks = new Set<string>();
+  /** Set once a connection started in this process; then a Stop or reconnect ends every result. */
+  private connectedOnce = false;
   /** The task a delivery or send restores as current if it fails, so it is not released. */
   private previousTask: string | undefined;
   /** Tasks this connection released, so checkpoints still count every task it began. */
@@ -847,7 +854,8 @@ export class RelayService {
     switch (mail.route) {
       case "worker.updates":
       case "worker.stall":
-        return this.tasks.has(mail.taskId);
+        // A task of an earlier process is gone with it; its results still go, without it.
+        return this.tasks.has(mail.taskId) || !this.knownTasks.has(mail.taskId);
       case "schedule.run":
         // Read again when its turn starts; once no run is due it goes, and comes back when one is.
         return this.schedules?.due ?? true;
@@ -1078,6 +1086,7 @@ export class RelayService {
     };
     this.scheduleTurn = { task, previous: this.task, previousScope: this.scope };
     this.task = task;
+    this.knownTasks.add(task.taskId);
     this.tasks.set(task.taskId, {
       owner: task,
       config: structuredClone(config),
@@ -1111,7 +1120,14 @@ export class RelayService {
     if (mail.route === "review.feedback") return this.sendFeedbackTurn(run, turn);
     if (mail.route === "worker.updates" || mail.route === "worker.stall") {
       const task = this.tasks.get(mail.taskId);
-      if (!task) throw new Error("Originating Relay task is no longer live");
+      if (!task && this.knownTasks.has(mail.taskId))
+        throw new Error("Originating Relay task is no longer live");
+      if (!task) {
+        // Posted before a restart: its task is gone, so the results go under the current one.
+        if (!(await chat.reply(run.id, turn.text, turn.sender)))
+          throw new Error("Relay did not send worker results");
+        return true;
+      }
       const previous = this.task;
       this.previousTask = previous?.taskId;
       const previousScope = this.scope;
@@ -2151,6 +2167,7 @@ export class RelayService {
       );
       if (!current()) return await retire();
       this.chat = chat;
+      this.connectedOnce = true;
       const id = chat.runs()[0]?.id;
       if (!id) throw new Error("Relay connection has no session");
       await store.beginGeneration(id);
@@ -2523,6 +2540,7 @@ export class RelayService {
       taskId: randomUUID(),
       address: this.ownerAddress,
     };
+    this.knownTasks.add(this.task.taskId);
     this.tasks.set(this.task.taskId, {
       owner: this.task,
       config: structuredClone(this.config),
@@ -3708,11 +3726,19 @@ export class RelayService {
     ];
   }
 
-  /** Withdraws the waiting worker results of tasks that ended (a reconnect, a stop). */
+  /**
+   * Withdraws the waiting worker results of tasks that ended (a reconnect, a stop). Results an
+   * earlier process posted wait through the first connection after the restart, and are
+   * withdrawn like any other by a later Stop or reconnect.
+   */
   private withdrawWorkerMail(): void {
     this.unposted.length = 0;
-    for (const { row } of this.ownOpen(WORKER_ROUTES))
-      if (row.state === "waiting") this.settleOwn(row.id);
+    for (const { row, mail } of this.ownOpen(WORKER_ROUTES))
+      if (
+        row.state === "waiting" &&
+        (this.connectedOnce || ("taskId" in mail && this.knownTasks.has(mail.taskId)))
+      )
+        this.settleOwn(row.id);
   }
 
   /** A plan or feedback that could not be posted: reported, and posted again at the next pass. */

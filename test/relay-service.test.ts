@@ -1727,15 +1727,15 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
 });
-it("keeps Relay's waiting mail across a restart and delivers it once, dropping what no longer holds", async () => {
+it("keeps Relay's waiting mail across a restart and delivers it once, worker results without their task", async () => {
   // Left in the mailbox's file while Relay is down: a brief on an open case and the result of a
-  // worker whose task ended with the process (workers do not survive a restart).
+  // worker whose task ended with the process (workers do not survive a restart, REQ-3.4).
   await relay.shutdown(true);
   const before = required(mailboxes.get(relay));
   const post = (key: string, text: string) =>
     before.post({ from: "code60", to: "relay", kind: "notice", trust: "data", text, key });
   const brief = post(relayKeys.brief(["case-1"], randomUUID()), "Incident brief kept");
-  const stale = post(relayKeys.worker("ended-task", "ended-run", 1), "Result of an ended task");
+  const result = post(relayKeys.worker("ended-task", "ended-run", 1), "Result of an ended task");
   before.close();
 
   const counted = vi.fn();
@@ -1748,14 +1748,27 @@ it("keeps Relay's waiting mail across a restart and delivers it once, dropping w
   await start();
   const prompts = () => agents.sessions.flatMap((session) => session.prompts).join("\n");
   await vi.waitFor(() => expect(counted).toHaveBeenCalledExactlyOnceWith(["case-1"]));
-  await relayIdle();
   const mailbox = required(mailboxes.get(relay));
+  await relayIdle();
+  // Kept, not dropped: worker results wait while Relay is paused after its start, as before.
   expect(mailbox.list("relay").map((row) => [row.id, row.state])).toEqual([
     [brief.id, "delivered"],
-    [stale.id, "settled"],
+    [result.id, "waiting"],
   ]);
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Go on" });
+  await vi.waitFor(
+    () =>
+      expect(mailbox.list("relay").find((row) => row.id === result.id)?.state).toBe("delivered"),
+    {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    },
+  );
+  await relayIdle();
   expect(prompts()).toContain("Incident brief kept");
-  expect(prompts()).not.toContain("Result of an ended task");
+  // Under the task the earlier process named, as the route framed it before the restart.
+  expect(prompts()).toContain(
+    "Worker results for originating task ended-task. Target labels are authoritative provenance, not completion proof.\nResult of an ended task",
+  );
 
   // Started again: what was delivered is not sent a second time.
   await relay.shutdown(true);
@@ -2594,6 +2607,7 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
 });
 type RelayInternals = {
   tasks: Map<string, unknown>;
+  knownTasks: Set<string>;
   releasedTasks: number;
   replies: Map<string, string>;
   reported: Map<string, number>;
@@ -2672,7 +2686,11 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   const current = String((await tool("code60_get_context")).taskId);
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   const entry = required(state.tasks.get(current));
-  for (const taskId of ["queued", "feedback", "tool", "finished"]) state.tasks.set(taskId, entry);
+  // Tasks this process began: their worker results are withdrawn with them.
+  for (const taskId of ["queued", "feedback", "tool", "finished"]) {
+    state.tasks.set(taskId, entry);
+    state.knownTasks.add(taskId);
+  }
   state.toolHolds.set("tool", 1);
   // Paused: worker results wait for the next human request, so this one stays queued.
   const paused = state.paused;
