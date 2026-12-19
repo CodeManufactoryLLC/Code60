@@ -39,7 +39,10 @@ export {
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
+  factoryChainItems,
+  factoryChainStep,
   INCIDENT_ORIGINS,
+  joinFactoryChain,
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";

@@ -245,6 +245,33 @@ describe("EscalationRouter", () => {
     second.router.stop();
   });
 
+  it("moves an item on at once when its holder is released after delivery (REQ-4.4)", async () => {
+    const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
+    const h = harness(deliver);
+    h.state.items = [item("q1")];
+    h.router.start();
+    await settled();
+    const changes = vi.fn();
+    h.router.onChange(changes);
+    // Releasing a holder that does not hold the item, or an item that is not open, does nothing.
+    h.router.release(`${WORKFLOW}:q1`, "relay");
+    h.router.release(`${WORKFLOW}:gone`, SPEC);
+    expect(h.router.holderOf(`${WORKFLOW}:q1`)).toMatchObject({ holder: SPEC, delivered: true });
+    expect(changes).not.toHaveBeenCalled();
+    h.router.release(`${WORKFLOW}:q1`, SPEC);
+    expect(h.router.holderOf(`${WORKFLOW}:q1`)).toMatchObject({ holder: "relay" });
+    await settled();
+    h.router.release(`${WORKFLOW}:q1`, "relay");
+    expect(h.router.holderOf(`${WORKFLOW}:q1`)).toMatchObject({ holder: null, movesAt: null });
+    expect(h.state.saved[0]?.history.map((entry) => entry.why)).toEqual([
+      "start",
+      "unreachable",
+      "unreachable",
+    ]);
+    expect(deliver.mock.calls.map((call) => call[0])).toEqual([SPEC, "relay"]);
+    h.router.stop();
+  });
+
   it("starts an item with no recorded owner at the person and does nothing before start", async () => {
     const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
     const h = harness(deliver);
@@ -309,7 +336,8 @@ describe("ownerDelivery", () => {
       current,
     );
     await expect(deliver("relay", stop, current)).resolves.toBe("unreachable");
-    expect(q.relayCase).toHaveBeenCalledTimes(1);
+    // Relay's limits are read for that spec's case (REQ-5.2).
+    expect(q.relayCase.mock.calls).toEqual([[SPEC_ID]]);
     // Another spec's Work Owner never gets it.
     await expect(deliver("spec:11111111-2222-4333-8444-555555555555", stop, current)).resolves.toBe(
       "unreachable",

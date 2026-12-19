@@ -32,11 +32,14 @@ import {
   dropRetiredGithubToken,
   EscalationRouter,
   factoryAttentionReader,
+  factoryChainItems,
+  factoryChainStep,
   factoryEscalationSource,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
   INCIDENT_ORIGINS,
+  joinFactoryChain,
   MissionControlService,
   NO_FINISHED_TURNS,
   openProjectDatabase,
@@ -530,16 +533,46 @@ export async function startGateway(options: GatewayOptions = {}) {
     ],
     ownerDelivery({
       chat: (target, question, current) => application.workflowQuestion(target, question, current),
-      conversation: (address, question, current) =>
-        application.escalation.conversations().workflowQuestion(address, question, current),
+      // Relay hears of a Factory build's question, after its Work Owner's step, through the
+      // Supervisor's case for the spec: the brief is the delivery, under Relay's limits (REQ-5.2).
+      conversation: (address, question, current) => {
+        const origin = workflows.workflowOrigin(question.workflowId);
+        return address === "relay" && origin?.kind === "factory"
+          ? Promise.resolve(debuggerService.relayReach(origin.specId))
+          : application.escalation.conversations().workflowQuestion(address, question, current);
+      },
       attention: (repository, { specId, stage, note }, current) =>
         application
           .specChatMoved(repository, specId, "factory-attention", stage, note, current)
           .then((reach) => reach ?? "unreachable"),
-      // The Supervisor's Factory case is how Relay hears of a stop today; it shares this gate.
-      relayCase: () => (debuggerService.systemTurnsOpen() ? "reachable" : "unreachable"),
+      // The Supervisor's Factory case is how Relay hears of a stop, under the same limits.
+      relayCase: (specId) => debuggerService.relayReach(specId),
     }),
   );
+  /** Every Factory spec's open items on their owner chains, with who holds each now. */
+  const factoryChain = () =>
+    factoryChainItems({
+      workflows: () => workflows.escalationRecords(),
+      specOf: (workflowId) => {
+        const origin = workflows.workflowOrigin(workflowId);
+        return origin?.kind === "factory" ? origin.specId : undefined;
+      },
+      factory: () => application.plugins.factoryEscalations(),
+      holderOf: (itemId) => escalations.holderOf(itemId),
+    });
+  /** The Factory's cases as they stand now: a waiting build has none at its Work Owner's step. */
+  const factoryIncidents = (lists: {
+    attention: Parameters<typeof collectFactoryIncidents>[0];
+    waiting: Parameters<typeof collectFactoryIncidents>[1];
+  }) => {
+    const chain = factoryChain();
+    return collectFactoryIncidents(
+      lists.attention,
+      lists.waiting,
+      new Date().toISOString(),
+      (specId) => factoryChainStep(chain, specId, "question"),
+    );
+  };
   // Before `start` the router does nothing, so no question moves on while startup is running.
   workflows.subscribeChanges(() => escalations.sweep());
   // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
@@ -763,6 +796,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       brief: (text) => application.escalation.brief(text),
     },
     readEvents: (origin) => readIncidents(origin),
+    ownerChainEnded: () =>
+      new Set(
+        factoryChain()
+          .filter((item) => item.holder === null)
+          .map((item) => item.specId),
+      ),
     runDirectRepair: async (repairId, subject) => {
       // The spec comes only from the case: Relay names a case, never a spec or a column.
       if (repairId === "requeue-spec" && subject.kind === "spec" && subject.id) {
@@ -790,6 +829,26 @@ export async function startGateway(options: GatewayOptions = {}) {
     open: () => debuggerService.systemTurnsOpen(),
     spend: () => debuggerService.spendSystemTurn(),
   });
+  // The router and the Supervisor read one answer for a Factory spec: a question that moved to
+  // Relay's step or the person's opens or moves its case now, and a case that reached a person
+  // ends Relay's step of the chain (REQ-5.1, REQ-5.2).
+  joinFactoryChain({
+    router: escalations,
+    supervisor: debuggerService,
+    chain: factoryChain,
+    incidents: () => {
+      try {
+        return factoryIncidents({
+          attention: application.plugins.factoryAttention(),
+          waiting: application.plugins.factoryWaiting(),
+        });
+      } catch {
+        // No database can be read: the cases stay as they are.
+        return undefined;
+      }
+    },
+    failed: devTelemetry().swallowed("gateway.factory_incidents"),
+  });
   const supervisorStartedAt = new Date().toISOString();
   let lastFailedRunsKey = "";
   /** The scheduler's failures as it reports them now, or undefined while it cannot be asked. */
@@ -811,11 +870,10 @@ export async function startGateway(options: GatewayOptions = {}) {
       return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
     if (origin === INCIDENT_ORIGINS.factory) {
       try {
-        return collectFactoryIncidents(
-          application.plugins.factoryAttention(),
-          application.plugins.factoryWaiting(),
-          new Date().toISOString(),
-        );
+        return factoryIncidents({
+          attention: application.plugins.factoryAttention(),
+          waiting: application.plugins.factoryWaiting(),
+        });
       } catch {
         // No database can be read: the cases stay as they are.
         return undefined;
@@ -962,11 +1020,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               collectFactoryAlerts(factoryLists.attention),
             );
             // Not awaited, like the run incidents below.
-            const report = collectFactoryIncidents(
-              factoryLists.attention,
-              factoryLists.waiting,
-              new Date().toISOString(),
-            );
+            const report = factoryIncidents(factoryLists);
             void debuggerService
               .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
               .catch(devTelemetry().swallowed("gateway.factory_incidents"));

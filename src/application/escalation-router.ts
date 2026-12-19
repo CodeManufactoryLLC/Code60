@@ -88,9 +88,10 @@ export interface OwnerQueues {
   ): Promise<Reachability>;
   /**
    * Relay takes a Needs attention stop through the Supervisor's case for it, the path it uses
-   * today: unreachable while Relay escalation is off or today's turns are spent.
+   * today: unreachable while Relay escalation is off, today's turns are spent, a person's Stop
+   * holds Relay or the case's briefs are used up (REQ-5.2).
    */
-  relayCase(): Reachability;
+  relayCase(specId: string): Reachability;
 }
 
 /**
@@ -104,7 +105,7 @@ export function ownerDelivery(queues: OwnerQueues): EscalationDelivery {
     if (item.kind === "attention") {
       if (owner.kind === "spec" && owner.specId === item.specId)
         return queues.attention(item.repository, item, current);
-      return owner.kind === "relay" ? queues.relayCase() : "unreachable";
+      return owner.kind === "relay" ? queues.relayCase(item.specId) : "unreachable";
     }
     if (owner.kind === "relay" || owner.kind === "assistant")
       return queues.conversation(holder, item.question, current);
@@ -265,6 +266,17 @@ export class EscalationRouter {
     return [...this.latest.values()]
       .filter((entry) => entry.recordId === recordId)
       .map((entry) => structuredClone(entry.escalation));
+  }
+
+  /**
+   * A holder that was sent an item can no longer take it (a limit reached after delivery, or it
+   * passed the item on itself): the item moves to the next step now (REQ-4.4). Nothing happens
+   * when that holder no longer holds the item.
+   */
+  release(itemId: string, holder: OwnerAddress): void {
+    if (this.latest.get(itemId)?.escalation.holder !== holder) return;
+    this.unreachable.set(itemId, holder);
+    this.sweep();
   }
 
   /** Called after any holder moves, is delivered to, or is settled. */
