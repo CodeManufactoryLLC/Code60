@@ -27,6 +27,55 @@ const id = "01900000-0000-4000-8000-000000000002";
 const identity = { projectId, databaseEpoch: 3 };
 
 describe("project task contracts", () => {
+  it("keeps legacy and issue creates unchanged and rejects create-only fields on edits", () => {
+    const create = { ...identity, name: "New", description: "", tags: [] };
+    const issue = { ...create, issue: { number: 3 } };
+    expect(parseSaveProjectTask(create)).toStrictEqual(create);
+    expect(parseSaveProjectTask(issue)).toStrictEqual(issue);
+    expect(() => parseSaveProjectTask({ ...create, creationId: "invalid" })).toThrow();
+    const edit = { ...create, id, revision: 1 };
+    expect(() => parseSaveProjectTask({ ...edit, creationId: id })).toThrow(/Only a new spec/);
+    expect(() => parseSaveProjectTask({ ...edit, context: [] })).toThrow(/Only a new spec/);
+  });
+
+  it("requires a valid creation ID whenever context is nonempty", () => {
+    const request = { ...identity, name: "New", context: [{ kind: "file", path: "README.md" }] };
+    expect(() => parseSaveProjectTask(request)).toThrow(/creation ID/);
+    expect(() => parseSaveProjectTask({ ...request, creationId: "invalid" })).toThrow();
+    expect(parseSaveProjectTask({ ...request, creationId: id }).creationId).toBe(id);
+    expect(parseSaveProjectTask({ ...request, context: [] }).creationId).toBeUndefined();
+  });
+
+  it("rejects snapshots, saved metadata, invalid paths and non-web links", () => {
+    const file = { kind: "file", path: "README.md" };
+    for (const item of [
+      { ...file, text: "forged" },
+      { ...file, copiedAt: "2026-12-01T00:00:00.000Z" },
+      { ...file, id },
+      { ...file, path: "../outside" },
+      { kind: "note", title: "Goal", text: "Details", addedAt: "2026-12-01T00:00:00.000Z" },
+      { kind: "link", url: "file:///outside" },
+    ]) {
+      expect(() =>
+        parseSaveProjectTask({ ...identity, name: "New", creationId: id, context: [file, item] }),
+      ).toThrow();
+    }
+  });
+
+  it("checks input count, item and combined note limits before file capture", () => {
+    const parse = (context: unknown[]) =>
+      parseSaveProjectTask({ ...identity, name: "New", creationId: id, context });
+    const link = { kind: "link", url: "https://example.org" };
+    const links = Array(SPEC_LIMITS.contextItems).fill(link);
+    expect(parse(links).context).toEqual(links);
+    expect(() => parse([...links, link])).toThrow(/context items/);
+    const note = { kind: "note", title: "Note", text: "x".repeat(SPEC_LIMITS.contextItem) };
+    expect(() => parse([{ ...note, text: `${note.text}x` }])).toThrow();
+    const notes = Array(SPEC_LIMITS.contextTotal / SPEC_LIMITS.contextItem).fill(note);
+    expect(parse(notes).context).toEqual(notes);
+    expect(() => parse([...notes, { ...note, text: "x" }])).toThrow(/total/);
+  });
+
   it("gives every task one of the fixed statuses, new tasks starting in Spec", () => {
     expect(PROJECT_TASK_STATUS_LIST).toEqual([
       { id: "spec", name: "Draft" },

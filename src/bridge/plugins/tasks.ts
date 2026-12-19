@@ -8,6 +8,8 @@ import {
   projectTaskBoardSchema,
   projectTaskFieldsSchema,
   projectTaskIssueSchema,
+  specContextItemInputSchema,
+  specContextProblems,
 } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
 import { pluginProjectFields } from "./project.js";
@@ -18,6 +20,11 @@ const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const identitySchema = z.strictObject(pluginProjectFields);
 /** A read of every known project's tasks names only the database it expects. */
 const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
+// File text only becomes available on the host, which must recheck the completed snapshots.
+const contextSchema = z.array(specContextItemInputSchema).superRefine((items, ctx) => {
+  const problem = specContextProblems(items);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+});
 const saveSchema = z
   .strictObject({
     ...pluginProjectFields,
@@ -26,6 +33,9 @@ const saveSchema = z
     revision: revision.optional(),
     /** Make spec: the issue a new task is made from. An edit keeps the saved link. */
     issue: projectTaskIssueSchema.optional(),
+    context: contextSchema.optional(),
+    /** Project-scoped retry key, distinct from the id used to edit a saved task. */
+    creationId: id.optional(),
   })
   .refine(
     (value) => (value.id === undefined) === (value.revision === undefined),
@@ -34,6 +44,15 @@ const saveSchema = z
   .refine(
     (value) => value.id === undefined || value.issue === undefined,
     "Only a new spec can be linked to an issue",
+  )
+  .refine(
+    (value) =>
+      value.id === undefined || (value.context === undefined && value.creationId === undefined),
+    "Only a new spec can include context or a creation ID",
+  )
+  .refine(
+    (value) => !value.context?.length || value.creationId !== undefined,
+    "A new spec with context needs a creation ID",
   );
 /** A move a person makes: Back to Ready or Mark done (`PROJECT_TASK_MOVES`). */
 const moveSchema = z.strictObject({
