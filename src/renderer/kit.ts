@@ -36,6 +36,7 @@ export { parseView } from "./table-view.js";
 export { defaultTextStyles, type TextStyles } from "./typography.js";
 export { type OpenWebLink, pullRequestUrl, webLink } from "./web-link.js";
 export {
+  holderWaitingText,
   WAITING_ON_WORK_OWNER,
   workflowWaitingText,
   workflowWaitsForAnswer,
