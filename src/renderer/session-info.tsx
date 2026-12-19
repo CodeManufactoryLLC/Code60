@@ -1,4 +1,4 @@
-import { Menu, MenuItem, MenuItemRadioGroup } from "@carbon/react";
+import { Menu, MenuItem, MenuItemRadioGroup, MenuItemSelectable } from "@carbon/react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { defaultableSelections } from "../bridge/index.js";
 import type { ModeChange, SessionState } from "../core/index.js";
@@ -214,7 +214,7 @@ export function SessionOptionPicker({
   onSave,
   saveLabel,
 }: {
-  controls: NonNullable<SessionState["modes"]>["controls"];
+  controls: NonNullable<SessionState["settings"]>["controls"];
   source: ModeChange["source"];
   confirmed: boolean;
   label: string;
@@ -346,30 +346,56 @@ export function SessionOptionPicker({
             }
           }}
         >
-          {controls.map((control, controlIndex) => (
-            <MenuItemRadioGroup
-              key={control.id}
-              label={control.name}
-              items={control.options.map((option) => option.value)}
-              selectedItem={confirmed ? control.currentValue : null}
-              itemToString={(value) => {
-                const at = control.options.findIndex((option) => option.value === value);
-                const option = control.options[at];
-                const label = option
-                  ? [option.group, option.name].filter(Boolean).join(" / ")
-                  : String(value);
-                // Number keys choose options in shown order, across every group of the menu.
-                const before = controls
-                  .slice(0, controlIndex)
-                  .reduce((count, previous) => count + previous.options.length, 0);
-                return at < 0 ? label : numberedLabel(label, before + at);
-              }}
-              onChange={(value) => {
-                close();
-                onMode({ source, configId: control.id, value: String(value) });
-              }}
-            />
-          ))}
+          {controls.map((control, controlIndex) => {
+            // Number keys count enabled rows, including one row per toggle.
+            const before = controls
+              .slice(0, controlIndex)
+              .reduce(
+                (count, previous) =>
+                  count +
+                  (previous.kind === "boolean" ? Number(confirmed) : previous.options.length),
+                0,
+              );
+            if (control.kind === "boolean") {
+              const checked = control.currentValue === "true";
+              return (
+                <MenuItemSelectable
+                  key={control.id}
+                  label={confirmed ? numberedLabel(control.name, before) : control.name}
+                  selected={checked}
+                  disabled={!enabled || !confirmed}
+                  onChange={() => {
+                    close();
+                    onMode({
+                      source: "config",
+                      configId: control.id,
+                      value: checked ? "false" : "true",
+                    });
+                  }}
+                />
+              );
+            }
+            return (
+              <MenuItemRadioGroup
+                key={control.id}
+                label={control.name}
+                items={control.options.map((option) => option.value)}
+                selectedItem={confirmed ? control.currentValue : null}
+                itemToString={(value) => {
+                  const at = control.options.findIndex((option) => option.value === value);
+                  const option = control.options[at];
+                  const label = option
+                    ? [option.group, option.name].filter(Boolean).join(" / ")
+                    : String(value);
+                  return at < 0 ? label : numberedLabel(label, before + at);
+                }}
+                onChange={(value) => {
+                  close();
+                  onMode({ source, configId: control.id, value: String(value) });
+                }}
+              />
+            );
+          })}
           {onSave && (
             <MenuItem
               label={saveLabel ?? "Save default"}

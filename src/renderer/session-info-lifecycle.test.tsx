@@ -1,4 +1,12 @@
-import type { DependencyList, EffectCallback } from "react";
+import { Menu, MenuItemSelectable } from "@carbon/react";
+import {
+  Children,
+  type ComponentProps,
+  type DependencyList,
+  type EffectCallback,
+  isValidElement,
+} from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SessionState } from "../core/index.js";
 import { SessionOptionPicker } from "./session-info.js";
@@ -133,4 +141,75 @@ it("keeps an open mode menu across equivalent pushed snapshots, but not capabili
   expect(hooks.dependencies?.every((value, index) => Object.is(value, before?.[index]))).toBe(
     false,
   );
+});
+
+function openSettings(currentValue: string, confirmed = true) {
+  const onMode = vi.fn();
+  const focus = vi.fn();
+  const querySelectorAll = vi.fn(() => [{ focus: vi.fn() }, { focus }]);
+  hooks.open = true;
+  hooks.refs = [null, { querySelectorAll }];
+  const tree = SessionOptionPicker({
+    controls: [
+      { id: "model", name: "Model", currentValue: "a", options: [{ value: "a", name: "A" }] },
+      {
+        id: "fast",
+        name: "Fast mode",
+        kind: "boolean",
+        currentValue,
+        options: [
+          { value: "true", name: "On" },
+          { value: "false", name: "Off" },
+        ],
+      },
+    ],
+    source: "config",
+    confirmed,
+    label: "Model",
+    menuLabel: "Model settings",
+    selected: "A",
+    tip: "Model: A",
+    ended: false,
+    editable: true,
+    changing: false,
+    sessionId: "session",
+    onMode,
+  });
+  const menu = Children.toArray(tree.props.children).find(
+    (child) => isValidElement(child) && child.type === Menu,
+  );
+  if (!isValidElement<ComponentProps<typeof Menu>>(menu)) throw new Error("Missing menu");
+  const rows = Children.toArray(menu.props.children);
+  expect(rows).toHaveLength(2);
+  const toggle = rows[1];
+  if (!isValidElement<ComponentProps<typeof MenuItemSelectable>>(toggle))
+    throw new Error("Missing toggle");
+  expect(toggle.type).toBe(MenuItemSelectable);
+  return { menu, toggle, onMode, focus, querySelectorAll };
+}
+
+it("disables a toggle until its current value is confirmed", () => {
+  const { toggle } = openSettings("true", false);
+  expect(renderToStaticMarkup(toggle)).toContain('aria-disabled="true"');
+});
+
+it.each([
+  ["true", "false"],
+  ["false", "true"],
+])("navigates to a %s boolean setting and sends its inverse", (currentValue, value) => {
+  const { menu, toggle, onMode, focus, querySelectorAll } = openSettings(currentValue);
+  expect(toggle.props.disabled).toBe(false);
+  const html = renderToStaticMarkup(toggle);
+  expect(html).toContain('role="menuitemcheckbox"');
+  expect(html).toContain(`aria-checked="${currentValue}"`);
+  expect(html).toContain("Fast mode");
+  menu.props.onKeyDownCapture?.({
+    key: "End",
+    preventDefault() {},
+    stopPropagation() {},
+  } as React.KeyboardEvent<HTMLUListElement>);
+  expect(querySelectorAll).toHaveBeenCalledWith('[role^="menuitem"]');
+  expect(focus).toHaveBeenCalledOnce();
+  toggle.props.onChange?.(!toggle.props.selected);
+  expect(onMode).toHaveBeenCalledExactlyOnceWith({ source: "config", configId: "fast", value });
 });
