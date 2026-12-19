@@ -96,6 +96,8 @@ function harness() {
     projects: () => [project],
     run: (_project, operation) => operation(),
     list: (address, states) => mailbox.list(address, states),
+    post: (post) => mailbox.post(post),
+    settle: (target) => mailbox.settle(target),
     kick: (address) => mailbox.kick(address),
     closed: (address) => mailbox.closed(address),
     label: (sender: MailSender) => LABELS[sender] ?? sender,
@@ -198,7 +200,7 @@ function harness() {
 }
 
 describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail receivers", () => {
-  it("takes a free turn in the order decisions, mail, other items, worker updates", async () => {
+  it("takes a free turn in the order decisions, mail (worker results with it), other items", async () => {
     const h = harness();
     h.chat.spec = { id: SPEC_ID };
     h.busy();
@@ -206,14 +208,16 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
       { kind: "decision", text: "Decide the merge order." },
       { kind: "factory-note", text: "The spec moved to Build." },
     ];
-    h.chat.inbox.push({
-      runId: "worker-1",
-      provider: "fake",
-      status: "idle",
-      turn: 1,
-      excerpt: "",
-    });
     const mail = h.post(SPEC);
+    // A worker's result is posted to the Work Owner's mailbox behind it.
+    h.coordinator.register("worker-1", h.chat, "/project", "fake");
+    h.coordinator.trackWorker({
+      type: "status",
+      runId: "worker-1",
+      at: "2026-12-19",
+      status: "finished",
+      reason: "the agent exited while idle",
+    });
     await h.mailbox.settled();
     // The chat is in a turn: nothing is sent, nothing is cancelled and no try is counted.
     expect(h.log).toEqual([]);
@@ -225,11 +229,14 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
     await vi.waitFor(() => expect(h.lanes()).toEqual(["decision", "mailbox"]));
     h.endTurn();
     await vi.waitFor(() => expect(h.lanes()).toEqual(["decision", "mailbox", "factory-note"]));
-    h.endTurn();
-    await vi.waitFor(() =>
-      expect(h.lanes()).toEqual(["decision", "mailbox", "factory-note", "updates"]),
-    );
+    // One batch carried Relay's message and the worker's result, shown as data.
+    expect(h.log[1]?.delivered).toContain("Hello");
+    expect(h.log[1]?.delivered).toContain('"runId":"worker-1"');
     expect(h.mailbox.get(mail.id)?.state).toBe("delivered");
+    expect(h.mailbox.list(SPEC, ["delivered"]).map((row) => [row.from, row.kind])).toEqual([
+      ["relay", "request"],
+      ["code60", "result"],
+    ]);
   });
 
   it("lets a waiting human message go first", async () => {

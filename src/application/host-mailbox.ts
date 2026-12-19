@@ -79,6 +79,8 @@ export class HostMailbox {
       projects: () => this.projects.all(),
       run: (project, operation) => this.projects.run(project, operation),
       list: (address, states) => this.list(address, states),
+      post: (post) => this.post(post),
+      settle: (target) => this.settle(target),
       kick: (address) => this.kick(address),
       closed: (address) => this.closed(address),
       label: (sender) => this.label(sender),

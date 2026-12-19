@@ -7,7 +7,7 @@ import {
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { MailReceiverResult } from "./mailbox.js";
-import type { MailRecord } from "./mailbox-store.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 
 /** A parsed `chat:<runId>` or `spec:<specId>` address. */
 type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" | "spec" }>;
@@ -28,7 +28,9 @@ export interface ChatMailPorts<Project extends ChatMailProject = ChatMailProject
   projects(): Project[];
   /** Runs an operation in one project's scope. */
   run<T>(project: Project, operation: () => T): T;
-  list(address: MailAddress, states: readonly MailRecord["state"][]): MailRecord[];
+  list(address: MailAddress, states?: readonly MailRecord["state"][]): MailRecord[];
+  post(post: MailPost): MailRecord;
+  settle(target: string | { from: string; key: string }): unknown;
   kick(address: MailAddress): void;
   closed(address: MailAddress): Promise<void>;
   /** What the person calls a sender. */
@@ -106,6 +108,24 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
       // the mailbox reports its own failure when it is next asked to send.
       return false;
     }
+  }
+
+  post(post: MailPost): MailRecord {
+    return this.ports.post(post);
+  }
+
+  open(session: ChatSession): MailRecord[] {
+    return chatMailAddresses(session).flatMap((address) =>
+      this.ports.list(address, ["waiting", "in_turn"]),
+    );
+  }
+
+  list(address: MailAddress, states?: readonly MailRecord["state"][]): MailRecord[] {
+    return this.ports.list(address, states);
+  }
+
+  settle(target: string | { from: string; key: string }): void {
+    this.ports.settle(target);
   }
 
   kick(session: ChatSession): void {

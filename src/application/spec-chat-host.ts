@@ -13,7 +13,7 @@ export interface SpecChatHost {
     session: ChatSession,
     text: string,
     origin: PromptSender,
-    taskId: null,
+    taskId: string | null,
     deliveredText: string | undefined,
   ): Promise<{ dispatched: Promise<boolean> }>;
   ensureChatHistory(session: ChatSession): Promise<void>;
@@ -109,7 +109,9 @@ async function resumeSpecChat(
       return true;
     }
     const sender = automaticSender(kind, template, undefined);
-    return (await chats.sendTask(session, text, sender, null, delivered)).dispatched;
+    // Worker results in the batch keep their originating task (`ChatSession.mailTask`).
+    const taskId = session.mailTask ?? null;
+    return (await chats.sendTask(session, text, sender, taskId, delivered)).dispatched;
   }
   await chats.ensureChatHistory(session);
   const task = captureTask(

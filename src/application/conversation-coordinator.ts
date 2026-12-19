@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   type ChatIntegration,
   type ChatOpenedResult,
+  isOwnerAddress,
   MCP_CONTROL_LIMITS,
+  type OwnerAddress,
   type QueuedMessage,
   type SavedChat,
   type SequencedEvent,
@@ -16,7 +18,10 @@ import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { ConversationReplies } from "./conversation-replies.js";
-import type { ConversationSchedules } from "./conversation-schedules.js";
+import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
+import { postAutomatic } from "./mail/post.js";
+import { chatMailAddresses } from "./mailbox-chat-receiver.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
@@ -57,9 +62,6 @@ export interface Worker {
 type SavedWorkerEntry = TaskContext["workers"][number];
 /** What a saved entry cannot say: which chat generation, project and provider dispatched it. */
 type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
-
-/** Automatic updates sent to the chat in one prompt, at most. */
-const UPDATE_BATCH = 20;
 
 /**
  * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
@@ -136,6 +138,14 @@ export interface ChatMail {
   kick(session: ChatSession): void;
   /** The chat ended for good: its waiting mail is passed on instead of being discarded. */
   closed(session: ChatSession): void;
+  /** Stores an automatic message in its receiver's mailbox, or throws why it was refused. */
+  post(post: MailPost): MailRecord;
+  /** The chat's open mail (waiting or in a turn) at each of its addresses, in acceptance order. */
+  open(session: ChatSession): MailRecord[];
+  /** One mailbox's messages in acceptance order, finished ones included until pruned. */
+  list(address: OwnerAddress, states?: readonly MailRecord["state"][]): MailRecord[];
+  /** Withdraws a message wherever it stands. */
+  settle(target: string | { from: string; key: string }): void;
 }
 
 const MAIL_NOT_FREE = "The chat was not free for its mail";
@@ -162,6 +172,16 @@ function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose()
   void ended.then(() => dispose());
   return { ended, dispose: () => dispose() };
 }
+
+/** A worker result or stall notice whose post the mailbox refused for now. */
+interface UnpostedWorker {
+  route: "worker.updates" | "worker.stall";
+  update: WorkerUpdate;
+  what: string;
+}
+
+/** Worker results kept per chat while the mailbox refuses them, at most. */
+const UNPOSTED_LIMIT = 256;
 
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
@@ -229,7 +249,6 @@ export class ChatSession {
   browserTurn: number | undefined;
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
-  inbox: WorkerUpdate[] = [];
   /**
    * A Work Owner's waiting items in delivery order: decisions, build questions, gate requests,
    * then Factory notes and Relay messages. Held in memory only, never saved.
@@ -238,6 +257,11 @@ export class ChatSession {
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
+  /**
+   * While a batch of mail is being sent: the task of the worker results it carries (the oldest
+   * one's), so the turn runs under that task, as a worker's update always did.
+   */
+  mailTask: string | undefined;
   /** The turn count at which the chat's mailbox was last asked to send, so it is asked once. */
   mailAsked: number | undefined;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
@@ -267,6 +291,7 @@ interface CoordinationDeps {
   view(id: string): RunView | undefined;
   closing(): boolean;
   changed(): void;
+  /** Renders worker results with the active `worker.updates.project` template. */
   formatUpdates(updates: WorkerUpdate[]): string;
   /** Resolves whether the prompt was dispatched; state errors throw synchronously. */
   deliver(
@@ -279,10 +304,8 @@ interface CoordinationDeps {
     session: ChatSession,
     text: string,
     taskId: string | undefined,
-    /**
-     * What the text carries: worker results, runs of the chat's own schedules, or Work Owner items.
-     */
-    kind: "updates" | "schedules" | SpecChatItemKind,
+    /** What the text carries: a Work Owner item. */
+    kind: SpecChatItemKind,
   ): Promise<{ dispatched: Promise<boolean> }>;
   /**
    * The project's Work Owners. Between turns they settle the decisions a finished turn left
@@ -315,6 +338,15 @@ export class ConversationCoordinator {
    */
   private readonly resuming = new Map<string, number>();
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Schedules whose due runs are being handed to the mailbox, so they are taken once. */
+  private readonly posting = new WeakSet<ConversationSchedules>();
+  /** The schedule message each chat's schedules have in a mailbox, until it is delivered. */
+  private readonly scheduleMail = new WeakMap<
+    ConversationSchedules,
+    { to: OwnerAddress; key: string; delivery: ScheduleDelivery }
+  >();
+  /** Worker results the mailbox refused for now, posted again at the next pass. */
+  private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
   private readonly stalls: WorkerStallWatch;
 
@@ -352,6 +384,8 @@ export class ConversationCoordinator {
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // Its schedules go to the new session, so their waiting run is withdrawn, not passed on.
+      this.withdrawScheduleMail(previous);
       // The replaced chat is gone for good: mail still waiting for it is passed on.
       this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
@@ -378,6 +412,168 @@ export class ConversationCoordinator {
   /** Whether a run of the chat's schedules waits and may go: a person's Stop holds them. */
   private schedulesDue(session: ChatSession): boolean {
     return !!session.schedules?.due && !session.schedules.held;
+  }
+
+  /**
+   * The mailbox address of the chat that owns a worker or schedule: a Work Owner's `spec:<id>`,
+   * which opens its chat again, or else `chat:<runId>`.
+   */
+  private mailAddress(session: ChatSession): OwnerAddress | undefined {
+    return chatMailAddresses(session).find(isOwnerAddress);
+  }
+
+  /** The key of one worker result or stall notice: posting it again gives the first back. */
+  private static workerKey(runId: string, turn: number, what: string): string {
+    return `worker:${runId}:${turn}:${what}`;
+  }
+
+  /**
+   * Posts one worker result or stall notice to the chat's mailbox, rendered as before. The
+   * mailbox delivers it at the chat's next free turn and retries or passes it on (KB-ARCH-009).
+   */
+  private postWorker(
+    route: "worker.updates" | "worker.stall",
+    session: ChatSession,
+    update: WorkerUpdate,
+    what: string,
+  ): void {
+    if (this.tryPostWorker({ route, update, what }, session)) return;
+    // Refused (the mailbox has not started yet, is off or full): kept, and posted again on the
+    // next pass, so a result is never lost because it ended at the wrong moment.
+    const kept = this.unposted.get(session) ?? [];
+    kept.push({ route, update, what });
+    if (kept.length > UNPOSTED_LIMIT) kept.shift();
+    this.unposted.set(session, kept);
+  }
+
+  private tryPostWorker(entry: UnpostedWorker, session: ChatSession): boolean {
+    const mail = this.deps.mail?.();
+    const to = this.mailAddress(session);
+    if (!mail || !to) return false;
+    const { update, what } = entry;
+    const text = this.deps.formatUpdates([update]);
+    const key = ConversationCoordinator.workerKey(update.runId, update.turn, what);
+    try {
+      if (entry.route === "worker.stall") postAutomatic("worker.stall", to, { text, key }, mail);
+      else postAutomatic("worker.updates", to, { text, key }, mail);
+      return true;
+    } catch (cause) {
+      process.emitWarning(`Could not post a worker result yet: ${message(cause)}`, {
+        code: "CODE60_MAILBOX",
+      });
+      return false;
+    }
+  }
+
+  /** Posts the worker results a refused post kept, oldest first, stopping at the first refusal. */
+  private repostWorkers(session: ChatSession): void {
+    const kept = this.unposted.get(session);
+    while (kept?.length) {
+      const head = kept[0];
+      if (!head || !this.tryPostWorker(head, session)) return;
+      kept.shift();
+    }
+    this.unposted.delete(session);
+  }
+
+  /** The key of a schedule delivery: its runs with how many merged, so a later merge is new. */
+  private static scheduleKey(delivery: ScheduleDelivery): string {
+    const runs = delivery.inbox.runs
+      .map((run) => `${run.scheduleId}@${run.dueAt}#${run.merged}`)
+      .join(",");
+    return `schedule:${createHash("sha256").update(runs).digest("hex")}`;
+  }
+
+  /**
+   * Hands the runs of the chat's schedules that came due to its mailbox as one `schedule.run`
+   * message. The scheduler keeps them until the mailbox has delivered that message (KB-ARCH-009),
+   * and is told only then, so runs coming due meanwhile merge there as before, and a restart
+   * before it heard finds the delivered row by its key instead of posting again. A Stop, a
+   * replaced chat or a rewind withdraws a message still waiting; the scheduler offers it again.
+   */
+  private async postSchedules(session: ChatSession): Promise<void> {
+    const schedules = session.schedules;
+    const mail = this.deps.mail?.();
+    const to = this.mailAddress(session);
+    if (!schedules || !mail || !to || this.posting.has(schedules)) return;
+    this.posting.add(schedules);
+    try {
+      const sent = this.scheduleMail.get(schedules);
+      if (sent) {
+        const row = mail.list(sent.to).findLast((entry) => entry.key === sent.key);
+        if (row?.state === "delivered") {
+          this.scheduleMail.delete(schedules);
+          await schedules.delivered(sent.delivery);
+        } else if (row?.state === "waiting" || row?.state === "in_turn") {
+          if (row.state === "waiting" && (schedules.held || sent.to !== to)) {
+            mail.settle(row.id);
+            this.scheduleMail.delete(schedules);
+          }
+          return;
+        } else this.scheduleMail.delete(schedules);
+      }
+      if (!this.schedulesDue(session)) return;
+      const delivery = await schedules.take();
+      if (!delivery) return;
+      const key = ConversationCoordinator.scheduleKey(delivery);
+      if (mail.list(to, ["delivered"]).some((entry) => entry.key === key)) {
+        // Delivered before a restart, and the scheduler had not heard yet.
+        await schedules.delivered(delivery);
+        return;
+      }
+      postAutomatic("schedule.run", to, { text: delivery.text, key }, mail);
+      this.scheduleMail.set(schedules, { to, key, delivery });
+    } catch (cause) {
+      // The runs stay with the scheduler and are offered again at the next pass.
+      process.emitWarning(`Could not post schedule runs: ${message(cause)}`, {
+        code: "CODE60_MAILBOX",
+      });
+    } finally {
+      this.posting.delete(schedules);
+    }
+  }
+
+  /** Withdraws a schedule message still waiting for the chat; its runs stay with the scheduler. */
+  private withdrawScheduleMail(session: ChatSession): void {
+    const schedules = session.schedules;
+    const sent = schedules && this.scheduleMail.get(schedules);
+    if (!schedules || !sent) return;
+    try {
+      const mail = this.deps.mail?.();
+      const row = mail?.list(sent.to, ["waiting"]).find((entry) => entry.key === sent.key);
+      if (!row) return;
+      mail?.settle(row.id);
+      this.scheduleMail.delete(schedules);
+    } catch {
+      // The mailbox is off; nothing of it can be delivered either.
+    }
+  }
+
+  /** Worker results and stall notices still open in the chat's mailbox. */
+  waitingUpdates(session: ChatSession): number {
+    return this.openWorkerMail(session).length;
+  }
+
+  private openWorkerMail(session: ChatSession, runId?: string) {
+    const prefix = runId === undefined ? "worker:" : `worker:${runId}:`;
+    try {
+      return (this.deps.mail?.()?.open(session) ?? []).filter(
+        (row) => row.from === "code60" && row.key?.startsWith(prefix),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  /** Withdraws the chat's open worker results: the workers are no longer its own (rewind). */
+  private withdrawWorkerMail(session: ChatSession): void {
+    const mail = this.deps.mail?.();
+    for (const row of this.openWorkerMail(session))
+      try {
+        mail?.settle(row.id);
+      } catch {
+        // The mailbox is off; nothing of it can be delivered either.
+      }
   }
 
   assertCurrent(session: ChatSession): void {
@@ -512,7 +708,7 @@ export class ConversationCoordinator {
       const status = this.deps.view(id)?.status;
       if (status && ACTIVE_STATUSES.has(status)) continue;
       const session = this.sessions.find((item) => item.chatGeneration === worker.generation);
-      if (!session || session.inbox.some((update) => update.runId === id)) continue;
+      if (!session || this.openWorkerMail(session, id).length > 0) continue;
       const plan = session.plans?.active();
       if (
         plan &&
@@ -649,7 +845,9 @@ export class ConversationCoordinator {
   hasPendingDelivery(session: ChatSession): boolean {
     return (
       session.queue.length > 0 ||
-      session.inbox.length > 0 ||
+      !!this.deps.mail?.()?.due(session) ||
+      this.openWorkerMail(session).length > 0 ||
+      !!this.unposted.get(session)?.length ||
       this.schedulesDue(session) ||
       session.deliveryPending ||
       session.updatesDelivering ||
@@ -669,7 +867,7 @@ export class ConversationCoordinator {
     session.revoked = true;
     session.activity.invalidate();
     session.workerScope = randomUUID();
-    session.inbox = [];
+    this.unposted.delete(session);
     session.dispatches.clear();
   }
   /**
@@ -723,7 +921,10 @@ export class ConversationCoordinator {
       }
     // Released workers lose their ownership too: no saved task entry grants it any more.
     for (const task of session.tasks) for (const entry of task.workers) this.origins.delete(entry);
-    session.inbox = [];
+    this.withdrawWorkerMail(session);
+    this.unposted.delete(session);
+    // A rewind may end schedules (`retain`): their waiting run is offered again if still due.
+    this.withdrawScheduleMail(session);
     session.dispatches.clear();
     session.workerScope = randomUUID();
   }
@@ -741,7 +942,7 @@ export class ConversationCoordinator {
       this.stalls.forget(stall.runId);
       return;
     }
-    session.inbox.push({
+    const update: WorkerUpdate = {
       ...(worker.taskId ? { taskId: worker.taskId } : {}),
       runId: stall.runId,
       provider: worker.provider,
@@ -749,7 +950,8 @@ export class ConversationCoordinator {
       turn: stall.turn,
       excerpt: worker.reply,
       stall: { kind: stall.kind, minutes: stall.minutes },
-    });
+    };
+    this.postWorker("worker.stall", session, update, `stall-${stall.kind}`);
     this.scheduleUpdates();
   }
 
@@ -757,10 +959,8 @@ export class ConversationCoordinator {
     this.stalls.stop();
     if (this.updateTimer !== undefined) clearTimeout(this.updateTimer);
     this.updateTimer = undefined;
-    for (const session of this.sessions) {
-      session.inbox = [];
-      session.activity.invalidate();
-    }
+    // Mail stays in the mailboxes: what waits is delivered after the next start.
+    for (const session of this.sessions) session.activity.invalidate();
   }
 
   /** Queues one update per ended or failed worker turn; streamed chunks never wake the chat. */
@@ -808,7 +1008,7 @@ export class ConversationCoordinator {
       return;
     }
     worker.reportedTurn = turn;
-    session.inbox.push({
+    const update: WorkerUpdate = {
       ...(worker.taskId ? { taskId: worker.taskId } : {}),
       runId: event.runId,
       provider: worker.provider,
@@ -817,7 +1017,10 @@ export class ConversationCoordinator {
       ...(view?.lastStopReason === undefined ? {} : { stopReason: view.lastStopReason }),
       ...(ended && event.reason !== undefined ? { reason: event.reason } : {}),
       excerpt: worker.reply,
-    });
+    };
+    this.postWorker("worker.updates", session, update, event.status);
+    if (ended) this.releaseEnded();
+    // The person's queue goes first; the chat's mail follows at its next free turn.
     this.scheduleUpdates();
   }
 
@@ -837,54 +1040,32 @@ export class ConversationCoordinator {
     }, 50);
   }
 
-  /** Sends queued worker updates only between the chat's turns, never overlapping a prompt. */
+  /**
+   * Hands due schedule runs to the chat's mailbox, then, only between the chat's turns and never
+   * overlapping a prompt: a Work Owner's build decisions first, then the chat's mail (worker
+   * results, schedule runs, workflow questions), then its other Work Owner items.
+   */
   private async deliverUpdates(session: ChatSession): Promise<void> {
+    this.repostWorkers(session);
+    await this.postSchedules(session);
+    // Workers whose results the mailbox delivered since may be released now.
+    this.releaseEnded();
     if (this.deps.hasPendingFeedback?.(session)) return;
     if (
       this.deps.closing() ||
       (session.queue.length > 0 && !session.queueHeld) ||
       session.deliveryPending ||
       session.updatesDelivering ||
-      (session.updatesPaused && !(session.inbox.length === 0 && this.schedulesDue(session))) ||
-      (session.inbox.length === 0 &&
-        !this.schedulesDue(session) &&
-        session.specInbox.length === 0 &&
-        !this.deps.mail?.()?.due(session))
+      session.updatesPaused ||
+      (session.specInbox.length === 0 && !this.deps.mail?.()?.due(session))
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // A Work Owner's build waits on its decisions, so they go first; then the chat's mail, then
-    // its other items, then worker updates, then schedule runs at the next free turn.
     if (session.specInbox[0]?.kind === "decision") return this.deliverSpecItem(session, run.turns);
     if (this.askMail(session, run.turns)) return;
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
-    if (session.inbox.length === 0) return this.deliverSchedules(session);
-    const taskId = session.inbox[0]?.taskId;
-    const updates = session.inbox
-      .filter((update) => update.taskId === taskId)
-      .slice(0, UPDATE_BATCH);
-    session.updatesDelivering = true;
-    try {
-      const text = this.deps.formatUpdates(updates);
-      const dispatched = this.deps.sendAutomatic
-        ? (await this.deps.sendAutomatic(session, text, taskId, "updates")).dispatched
-        : this.send(session, text, "automatic", undefined, taskId ?? null);
-      // Keep the batch queued (and pause updates) when memory preparation refused dispatch.
-      if (!(await dispatched)) {
-        this.pause(session);
-        throw new Error("the conversation did not accept the message; updates were kept");
-      }
-      session.activity.received();
-      session.inbox = session.inbox.filter((update) => !updates.includes(update));
-      this.releaseEnded();
-    } catch (error) {
-      session.chatError = `Could not send worker updates: ${message(error)}`;
-    } finally {
-      session.updatesDelivering = false;
-    }
-    this.deps.changed();
   }
 
   /** The project's Work Owners, for the code that reaches a chat through its project. */
@@ -940,6 +1121,7 @@ export class ConversationCoordinator {
     });
     if (!this.mailFree(session)) return refused(MAIL_NOT_FREE);
     session.updatesDelivering = true;
+    session.mailTask = this.mailTask(session);
     // A live session is watched from before the send, so a turn that ends at once is not missed.
     let watch = session.chat && !session.restored ? watchTurn(session.chat) : undefined;
     try {
@@ -963,8 +1145,21 @@ export class ConversationCoordinator {
       throw cause;
     } finally {
       session.updatesDelivering = false;
+      session.mailTask = undefined;
       this.deps.changed();
     }
+  }
+
+  /** The task of the oldest worker result in the batch the chat's mailbox took into a turn. */
+  private mailTask(session: ChatSession): string | undefined {
+    const rows = this.openWorkerMail(session).sort((a, b) => a.seq - b.seq);
+    for (const row of rows) {
+      if (row.state !== "in_turn") continue;
+      const runId = row.key?.split(":")[1];
+      const taskId = runId ? this.worker(runId)?.taskId : undefined;
+      if (taskId && session.tasks.some((task) => task.id === taskId)) return taskId;
+    }
+    return undefined;
   }
 
   /**
@@ -1000,29 +1195,6 @@ export class ConversationCoordinator {
       if (decision) decision.turn = turns + 1;
     } catch (error) {
       session.chatError = `Could not send the spec's update: ${message(error)}`;
-    } finally {
-      session.updatesDelivering = false;
-    }
-    this.deps.changed();
-  }
-
-  /** Sends the runs of the chat's schedules that came due as one automatic message. */
-  private async deliverSchedules(session: ChatSession): Promise<void> {
-    const schedules = session.schedules;
-    if (!schedules) return;
-    session.updatesDelivering = true;
-    try {
-      const delivery = await schedules.take();
-      if (!delivery) return;
-      const dispatched = this.deps.sendAutomatic
-        ? (await this.deps.sendAutomatic(session, delivery.text, undefined, "schedules")).dispatched
-        : this.send(session, delivery.text, "automatic", undefined, null);
-      if (!(await dispatched))
-        throw new Error("the conversation did not accept the message; the runs were kept");
-      session.activity.received();
-      await schedules.delivered(delivery);
-    } catch (error) {
-      session.chatError = `Could not send schedule runs: ${message(error)}`;
     } finally {
       session.updatesDelivering = false;
     }
