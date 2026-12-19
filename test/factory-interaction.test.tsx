@@ -975,7 +975,8 @@ describe("Factory line", () => {
     const providerOf = (stage: string) =>
       read.groups.find((group) => group.stage === stage)?.rows[0]?.provider;
     expect(providerOf("factory-building")).toEqual({ name: "Codex", from: "build" });
-    expect(providerOf("factory-queued")).toEqual({ name: "Claude Code", from: "default" });
+    // Code60's default, as every spec without its own builds: no card names it.
+    expect(providerOf("factory-queued")).toBeUndefined();
     // Draft and Ready name none: the provider is chosen when a spec is queued.
     expect(providerOf("ready")).toBeUndefined();
   });

@@ -1468,7 +1468,7 @@ export class HealthCheckService {
         const summary =
           status === "healthy"
             ? "Within limits."
-            : `Workers: ${activeWorkers}/${maxParallel} active · Worktrees: ${worktreeCount} · Logs: ${formatMiB(logsSize.bytes)} / 20 MiB · Checkpoints: ${formatMiB(checkpointsSize.bytes)} / 256 MiB.`;
+            : `Workers: ${activeWorkers}/${maxParallel} active, Worktrees: ${worktreeCount}, Logs: ${formatMiB(logsSize.bytes)} / 20 MiB, Checkpoints: ${formatMiB(checkpointsSize.bytes)} / 256 MiB.`;
         return { status, summary };
       }
 

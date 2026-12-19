@@ -708,7 +708,7 @@ describe("Spec context", () => {
     ])
       expect(html).toContain(name);
     expect(html).toContain("48 characters");
-    expect(html).toContain("1,234 characters · Copied ");
+    expect(html).toContain("1,234 characters, Copied ");
     for (const name of ["Support call notes", "docs/alerts.md", "Alert guidelines"])
       expect(html).toContain(`aria-label="Actions for ${name}"`);
   });

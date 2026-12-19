@@ -6,7 +6,7 @@ import {
   type Factory,
   type ProjectTask,
 } from "../../../bridge/index.js";
-import { factoryLine, type LineGroup } from "./factory-line.js";
+import { factoryLine, type LineGroup, withProviders } from "./factory-line.js";
 import { FactoryLineStage } from "./factory-line-view.js";
 
 /** Opens no web link: these tests do not follow a pull request to GitHub. */
@@ -252,5 +252,34 @@ describe("Factory line Next marker", () => {
     );
     expect(html).toContain(">First<");
     expect(html).not.toContain("Next to build");
+  });
+});
+
+describe("Factory line providers", () => {
+  const providers = [
+    { id: "claude", name: "Claude Code", ready: true },
+    { id: "codex", name: "Codex", ready: true },
+  ];
+  const named = (stage: string, item: Factory["items"][number], factory: Partial<Factory> = {}) => {
+    const groups = factoryLine(line({ app: [task("Login", stage, 0)] }), projects);
+    const factories = new Map([
+      ["app", { ...on, providers, defaultProvider: "claude", ...factory, items: [item] }],
+    ]);
+    return rowsOf(withProviders(groups, factories), stage)[0]?.provider?.name;
+  };
+  const item = { taskId: "Login-task", specId: "Login-spec" };
+
+  it("names no provider when a spec builds with the Factory's usual one", () => {
+    expect(named("factory-queued", item)).toBeUndefined();
+    expect(named("factory-building", { ...item, builtWith: "claude" })).toBeUndefined();
+    const setting = { settings: { ...settings, provider: "codex" } };
+    expect(named("factory-building", { ...item, builtWith: "codex" }, setting)).toBeUndefined();
+  });
+
+  it("names the provider a spec chose, or a build started with, when it differs", () => {
+    expect(named("factory-queued", { ...item, provider: "codex" })).toBe("Codex");
+    expect(named("factory-building", { ...item, builtWith: "codex" })).toBe("Codex");
+    // A queued spec goes by what it would start with now, not by its last build.
+    expect(named("factory-queued", { ...item, builtWith: "codex" })).toBeUndefined();
   });
 });

@@ -363,7 +363,10 @@ export function FactoryLineStage({
                   {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                   {(tokens || onWatch || onActions) && (
                     <div className="factory-line-spec-foot">
-                      {tokens && tokenButtonOf(row, tokens)}
+                      {/* No count until a spec has spent some: "0 tokens" on every draft says nothing. */}
+                      {tokens &&
+                        (tokens.spent.get(row.specId) ?? 0) > 0 &&
+                        tokenButtonOf(row, tokens)}
                       <span className="factory-line-spec-controls">
                         {onWatch && hasStream(row.task.status, row) && (
                           <AppButton

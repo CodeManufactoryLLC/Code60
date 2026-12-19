@@ -139,7 +139,7 @@ function SearchResultItem({
                 onClick={() => void session.open(match)}
               >
                 {matchRole(match) || kindLabels[match.kind]}
-                {match.at && <time dateTime={match.at}> · {formatDateTime(match.at)}</time>}
+                {match.at && <time dateTime={match.at}>, {formatDateTime(match.at)}</time>}
               </button>
               <MatchText source={match} query={query} full={expanded} />
             </li>
@@ -149,7 +149,7 @@ function SearchResultItem({
         <p className="search-result-snippet">
           {result.at && (
             <time className="search-result-date" dateTime={result.at}>
-              {formatDateTime(result.at)} ·{" "}
+              {formatDateTime(result.at)},{" "}
             </time>
           )}
           {result.kind === "file" && result.path && expanded && (

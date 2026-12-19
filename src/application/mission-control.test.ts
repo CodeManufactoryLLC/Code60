@@ -328,7 +328,7 @@ describe("MissionControlService", () => {
     expect(snap.events[0]?.surface).toBe("relay");
     expect(snap.events[1]?.summary.length).toBeLessThanOrEqual(240);
     expect(snap.events[1]?.summary).not.toContain("\n");
-    expect(snap.events[2]?.summary).toBe("Read file · running");
+    expect(snap.events[2]?.summary).toBe("Read file, running");
 
     const acpSeries = snap.series.find((s) => s.id === "event-acp-payloads");
     expect(acpSeries?.total).toBe(1);

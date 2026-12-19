@@ -45,7 +45,7 @@ export function SpecWorkflow({
   ].filter(Boolean);
   return (
     <div className="spec-workflow">
-      {facts.length > 0 && <p className="spec-workflow-facts">{facts.join(" · ")}</p>}
+      {facts.length > 0 && <p className="spec-workflow-facts">{facts.join(", ")}</p>}
       {view}
     </div>
   );

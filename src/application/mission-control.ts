@@ -126,13 +126,13 @@ function buildEventSummary(
   if (kind === "tool_call") {
     const title = sanitizeSingleLine(meta?.toolName ?? meta?.toolKind, 120);
     const status = sanitizeSingleLine(meta?.status, 40);
-    if (title && status) return `${title} · ${status}`;
+    if (title && status) return `${title}, ${status}`;
     if (title) return title;
   }
   if (kind === "acp_payload") {
     const updateType = sanitizeSingleLine(meta?.updateType, 80);
     if (updateType && typeof meta?.sizeBytes === "number" && Number.isFinite(meta.sizeBytes)) {
-      return `${updateType} · ${Math.max(0, Math.round(meta.sizeBytes)).toLocaleString("en-US")} B`;
+      return `${updateType}, ${Math.max(0, Math.round(meta.sizeBytes)).toLocaleString("en-US")} B`;
     }
     if (updateType) return updateType;
   }
