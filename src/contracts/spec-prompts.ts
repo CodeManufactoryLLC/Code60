@@ -271,14 +271,14 @@ export const SPEC_CONTEXT_NOTE =
   "The spec has context attached; read it in code60_read_spec's reply.";
 
 /**
- * Put before a step request that a system gate of the Factory line sends the built-in Relay on its
- * own (spec.gate-request), in place of the page block a person's message carries: it
- * names the gate, says no person sent it, and gives the spec's project folder. The request and
- * the spec assistant rules follow it.
+ * Put before a step request that a system gate of the Factory line sends the spec's Work Owner on
+ * its own (spec.gate-request), in place of the page block a person's message carries: it names the
+ * gate, says no person sent it, addresses the Work Owner and gives the spec's project folder. The
+ * request and the spec assistant rules follow it.
  */
 export const SPEC_GATE_REQUEST_TEMPLATE = [
   "--- Factory line ---",
-  "The Factory line's {{gate}} gate sent this request by itself, because a person handed that gate to the system. No person sent it, and nobody is looking at the spec now. The spec is in the project at {{project}}.",
+  "The Factory line's {{gate}} gate sent this request by itself, because a person handed that gate to the system. It comes to you as this spec's Work Owner. No person sent it, and nobody is looking at the spec now. The spec is in the project at {{project}}.",
 ].join("\n");
 
 /** Replaces each `{{field}}` once, in one pass, so inserted text is never read as a field. */

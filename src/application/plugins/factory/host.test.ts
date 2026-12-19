@@ -4276,24 +4276,33 @@ describe("The line's gates", () => {
     expect(saved.steps.intent.approvedBy).toEqual({ kind: "system", role: "line" });
   });
 
-  /** Relay's system lane as the gateway attaches it: `taken` says whether Relay took each request. */
-  const relayWriter = (context: Pick<ReturnType<typeof host>, "plugins">, taken = true) => {
-    const writer = vi.fn(async (_request: { text: string; current: () => boolean }) => taken);
+  /**
+   * The spec's Work Owner as the gateway attaches it: `taken` says whether the request was queued
+   * for the Work Owner.
+   */
+  const ownerWriter = (context: Pick<ReturnType<typeof host>, "plugins">, taken = true) => {
+    const writer = vi.fn(
+      async (_request: { project: string; specId: string; text: string; current: () => boolean }) =>
+        taken,
+    );
     context.plugins.attachSpecWriter(writer);
     return writer;
   };
 
-  it("has Relay write a spec's next step once that step's gate is the system's, marked as the gate's", async () => {
+  it("has the spec's Work Owner write its next step once that step's gate is the system's, marked as the gate's", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     // The new spec waits on Requirements: Design's gate pulls it in by writing them.
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system" } });
     await context.tick();
     expect(writer).toHaveBeenCalledOnce();
     const request = writer.mock.calls[0]?.[0];
+    // Addressed to the spec's Work Owner in its project, never to Relay.
+    expect(request?.project).toBe("/repo");
+    expect(request?.specId).toBe(task.specId);
     expect(request?.text).toMatch(
-      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
+      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. It comes to you as this spec's Work Owner\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
     );
     expect(request?.text).toContain(`Write the requirements for spec ${task.specId}`);
     expect(request?.text).toContain(`The spec is ${task.specId}.`);
@@ -4302,13 +4311,13 @@ describe("The line's gates", () => {
     expect(request?.current()).toBe(true);
     context.wait(10);
     await context.tick();
-    // Relay is not asked for the same step again while it writes it.
+    // The Work Owner is not asked for the same step again while it writes it.
     expect(writer).toHaveBeenCalledOnce();
   });
 
-  it("drops a request whose step was written, or whose gate went back to a person, before Relay got it", async () => {
+  it("drops a request whose step was written, or whose gate went back to a person, before the Work Owner got it", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system" } });
     await context.tick();
@@ -4318,7 +4327,7 @@ describe("The line's gates", () => {
     expect(current?.()).toBe(false);
     await gates(context, { design: { control: "system" } });
     expect(current?.()).toBe(true);
-    // A person pressed play, and the requirements were written before Relay came to the request.
+    // A person pressed play, and the requirements were written before the Work Owner came to it.
     const spec = (await context.tool("code60_read_spec", { specId: task.specId })).spec;
     await context.tool("code60_update_spec", {
       specId: task.specId,
@@ -4330,14 +4339,14 @@ describe("The line's gates", () => {
     expect(current?.()).toBe(false);
   });
 
-  it("asks about a spec Relay declined or left unchanged only after the spec changes, across a restart", async () => {
+  it("asks about a spec its Work Owner declined or left unchanged only after the spec changes, across a restart", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system", everyMinutes: 1 } });
     await context.tick();
     expect(writer).toHaveBeenCalledOnce();
-    // Relay's turn ended without writing the requirements: a night of ticks asks nothing more.
+    // The Work Owner's turn ended without writing the requirements: a night of ticks asks nothing more.
     for (let hour = 0; hour < 16; hour++) {
       context.wait(60);
       await context.tick();
@@ -4356,7 +4365,7 @@ describe("The line's gates", () => {
     ]);
     // A restarted backend reads the record from the database and does not ask either.
     const restarted = new HostPlugins(context.ports);
-    const again = relayWriter({ plugins: restarted });
+    const again = ownerWriter({ plugins: restarted });
     context.wait(60);
     await restarted.factoryTick(["/repo"], identity.databaseEpoch);
     expect(again).not.toHaveBeenCalled();
@@ -4378,17 +4387,17 @@ describe("The line's gates", () => {
     expect((await context.plugins.invoke("factory", "line", all)).asked).toHaveLength(1);
   });
 
-  it("asks again at a later tick when Relay did not take the request", async () => {
+  it("asks again at a later tick when the Work Owner could not take the request", async () => {
     const context = await building();
-    // Relay was busy, held by a person's Stop, or the step was written first.
-    const writer = relayWriter(context, false);
+    // The project was not open, the Work Owner could not start, or the step was written first.
+    const writer = ownerWriter(context, false);
     await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system", everyMinutes: 1 } });
     await context.tick();
     context.wait(2);
     await context.tick();
     expect(writer).toHaveBeenCalledTimes(2);
-    // A request Relay did not take moved nothing, so the gate's period did not start.
+    // A request the Work Owner did not take moved nothing, so the gate's period did not start.
     const { pulledAt } = await context.plugins.invoke("factory", "line", all);
     expect(pulledAt.design).toBeUndefined();
   });

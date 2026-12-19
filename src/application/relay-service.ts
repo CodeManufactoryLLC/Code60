@@ -301,8 +301,6 @@ export class RelayService {
     /** Asked again just before delivery; false drops the brief as no longer needed. */
     current?: (() => boolean) | undefined;
     settle: (delivered: boolean) => void;
-    /** The part of Code60 the brief comes from: the Debugger Supervisor or the Factory line. */
-    source: "supervisor" | "line";
   }[] = [];
   private systemHeld = false;
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
@@ -487,19 +485,16 @@ export class RelayService {
   }
 
   /**
-   * Starts one Relay turn with an automatic brief: an incident's, or a Factory line gate's request.
+   * Starts one Relay turn with an automatic brief from the Debugger Supervisor about an incident.
+   * Factory line gates never use this lane: their requests go to the spec's Work Owner.
    * Resolves true once Relay accepted the prompt and false when it could not be delivered or
    * `current` said, just before delivery, that it is no longer needed; a brief is never queued
    * behind other work or sent twice.
    */
-  systemBrief(
-    text: string,
-    current?: () => boolean,
-    source: "supervisor" | "line" = "supervisor",
-  ): Promise<boolean> {
+  systemBrief(text: string, current?: () => boolean): Promise<boolean> {
     if (!this.systemReady()) return Promise.resolve(false);
     return new Promise((settle) => {
-      this.systemInbox.push({ text, current, settle, source });
+      this.systemInbox.push({ text, current, settle });
       this.scheduleDelivery();
     });
   }
@@ -577,7 +572,7 @@ export class RelayService {
       sent =
         !this.systemHeld &&
         (brief.current?.() ?? true) &&
-        !!(await this.chat?.reply(run.id, brief.text, briefSender(systemActor(brief.source))));
+        !!(await this.chat?.reply(run.id, brief.text, briefSender(systemActor("supervisor"))));
     } catch {
       sent = false;
     }

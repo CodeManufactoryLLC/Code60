@@ -330,6 +330,15 @@ describe("A gate's settings", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("names the spec's Work Owner, not Relay, as the writer a system gate asks", () => {
+    const { render } = dialog({ stage: "design", gate: gate({ control: "system" }) });
+    const words = text(render());
+    expect(words).toContain(
+      "The Work Owner of the spec that waited longest writes its requirements.",
+    );
+    expect(words).not.toContain("Relay");
+  });
+
   it("says why a save failed and stays open", async () => {
     const onSave = vi.fn(async () => {
       throw new Error("The line's gates changed. Reload and try again.");

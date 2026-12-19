@@ -15,11 +15,13 @@ import {
   type SpecChatToolArgs,
 } from "../bridge/index.js";
 import { ACTIVE_STATUSES, type WorkflowChatDecision } from "../core/index.js";
-import type {
-  ChatSession,
-  ConversationCoordinator,
-  SpecChatItem,
-  SpecChatItemKind,
+import {
+  type ChatSession,
+  type ConversationCoordinator,
+  queueSpecItem,
+  type SpecChatItem,
+  type SpecChatItemKind,
+  stillCurrent,
 } from "./conversation-coordinator.js";
 
 /**
@@ -227,6 +229,19 @@ export class SpecChats {
     return true;
   }
 
+  /**
+   * A Factory line gate's request to write the spec's next step (spec.gate-request, already
+   * rendered), for the spec's Work Owner, started or reopened as play does. It waits for the next
+   * free turn, after decisions and build questions, and `current` is asked again just before that
+   * turn; a request no longer current is dropped without one. False, so the gate asks no one and
+   * tries again later, when `current` is already false; true once the request is queued or sent.
+   */
+  async gateRequest(specId: string, text: string, current: () => boolean): Promise<boolean> {
+    if (!stillCurrent({ kind: "gate-request", text, current })) return false;
+    const session = await this.open(specId);
+    return this.push(session, { kind: "gate-request", text, current });
+  }
+
   /** `code60_message_spec_chat`: Relay's message to a spec's Work Owner, started if it has none. */
   async message(
     args: SpecChatToolArgs<"code60_message_spec_chat">,
@@ -264,24 +279,26 @@ export class SpecChats {
     };
   }
 
-  /** Queues an item, decisions ahead of the rest, and has it delivered at the next free turn. */
-  private async push(session: ChatSession, item: SpecChatItem): Promise<void> {
+  /**
+   * Queues an item in its place (decisions, questions, gate requests, then the rest) and has it
+   * delivered at the next free turn. Nothing here cancels, steers or interrupts a running turn.
+   * False when the item was dropped instead: a gate request no longer current.
+   */
+  private async push(session: ChatSession, item: SpecChatItem): Promise<boolean> {
     if (!session.chat || session.restored) {
       // A saved chat with no live session is taken up again with this item as its turn.
+      if (!stillCurrent(item)) return false;
       await this.ports.resume(session, item.text, item.kind);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
       session.updatesPaused = false;
       this.ports.changed();
-      return;
+      return true;
     }
-    if (item.kind === "decision") {
-      const after = session.specInbox.findIndex((entry) => entry.kind !== "decision");
-      if (after < 0) session.specInbox.push(item);
-      else session.specInbox.splice(after, 0, item);
-    } else session.specInbox.push(item);
+    queueSpecItem(session.specInbox, item);
     this.ports.conversations().scheduleUpdates();
     this.ports.changed();
+    return true;
   }
 }
 

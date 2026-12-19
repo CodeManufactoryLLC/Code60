@@ -702,7 +702,7 @@ describe("Factory line", () => {
     ).toEqual([undefined]);
   });
 
-  it("marks a spec a system gate asked Relay about while it stays at that revision", () => {
+  it("marks a spec a system gate asked its Work Owner about while it stays at that revision", () => {
     const steps = {
       intent: { status: "draft" as const },
       requirements: { status: "empty" as const },
@@ -755,8 +755,9 @@ describe("Factory line", () => {
     );
     const note = card.find((node) => text(node) === "Waits for a change");
     expect(note?.props.title).toBe(
-      "The Design gate asked Relay to write the requirements, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask Relay now.",
+      "The Design gate asked the spec's Work Owner to write the requirements, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask the Work Owner now.",
     );
+    expect(note?.props.title).not.toContain("Relay");
     harness().unmount();
   });
 

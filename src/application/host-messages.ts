@@ -35,7 +35,8 @@ export type AutomaticKind =
   | "decision"
   | "factory-note"
   | "relay-message"
-  | "build-question";
+  | "build-question"
+  | "gate-request";
 
 /** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
@@ -47,7 +48,8 @@ export function automaticSender(
     kind === "decision" ||
     kind === "factory-note" ||
     kind === "relay-message" ||
-    kind === "build-question"
+    kind === "build-question" ||
+    kind === "gate-request"
   )
     return specChatSender(kind);
   return kind === "schedules"
