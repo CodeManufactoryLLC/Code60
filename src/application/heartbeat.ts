@@ -162,23 +162,36 @@ function healthCheckFixHint(check: HealthCheckItem): string {
 }
 
 /** A policy saved before the retry switch existed reads with that switch off. */
-const withRetrySwitch = (policy: unknown): unknown =>
-  policy && typeof policy === "object" && !Array.isArray(policy)
-    ? { autoRetryFailedWork: false, ...policy }
-    : policy;
+function migratePolicy(policy: unknown, format: number): unknown {
+  if (!policy || typeof policy !== "object" || Array.isArray(policy)) return policy;
+  const { cleanWorktreeMinAgeHours: hours, ...rest } = policy as Record<string, unknown>;
+  // Older stores have no explicit marker for defaults. Keep customized timing pairs intact.
+  const defaults = hours === 24 && rest.intervalMinutes === 15;
+  return {
+    ...(format < 3 ? { autoRetryFailedWork: false } : {}),
+    ...rest,
+    intervalMinutes: defaults ? DEFAULT_HEARTBEAT_POLICY.intervalMinutes : rest.intervalMinutes,
+    cleanWorktreeMinAgeMinutes: defaults
+      ? DEFAULT_HEARTBEAT_POLICY.cleanWorktreeMinAgeMinutes
+      : typeof hours === "number" && Number.isInteger(hours)
+        ? hours * 60
+        : undefined,
+  };
+}
 
 function migrateLegacyState(raw: unknown, now: Date): HeartbeatPersistedState | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const candidate = raw as Record<string, unknown>;
-  // Format 2 lacked only the retry switch: everything else, run history included, is kept.
-  if (candidate.format === 2)
+  if (candidate.format === 2 || candidate.format === 3)
     return heartbeatPersistedStateSchema.parse({
       ...candidate,
       format: HEARTBEAT_STATE_FORMAT,
-      policy: withRetrySwitch(candidate.policy),
+      policy: migratePolicy(candidate.policy, candidate.format),
     });
   if (candidate.format !== 1) return null;
-  const parsedPolicy = heartbeatPolicySchema.safeParse(withRetrySwitch(candidate.policy));
+  const parsedPolicy = heartbeatPolicySchema.safeParse(
+    migratePolicy(candidate.policy, candidate.format),
+  );
   const anchor =
     typeof candidate.anchor === "string" && !Number.isNaN(Date.parse(candidate.anchor))
       ? candidate.anchor
@@ -1207,7 +1220,7 @@ export class HeartbeatService {
             const res = await auditAndPruneWorktrees(this.ports.deps, repo, this.ports.env, {
               mode,
               autoPruneCleanWorktrees: policy.autoPruneCleanWorktrees,
-              minAgeHours: policy.cleanWorktreeMinAgeHours,
+              minAgeMinutes: policy.cleanWorktreeMinAgeMinutes,
               pinnedWorktrees: pinned.worktrees,
               pinnedRunIds: pinned.runIds,
               ...(this.ports.log ? { log: this.ports.log, operationId } : {}),
@@ -1239,7 +1252,7 @@ export class HeartbeatService {
             status: "passed",
             summary:
               dirtyRetained > 0
-                ? `No clean worktrees past ${policy.cleanWorktreeMinAgeHours}h to prune; preserved ${dirtyRetained} worktree${dirtyRetained === 1 ? "" : "s"} with edits.`
+                ? `No clean worktrees past ${policy.cleanWorktreeMinAgeMinutes} min to prune; preserved ${dirtyRetained} worktree${dirtyRetained === 1 ? "" : "s"} with edits.`
                 : `No eligible code60/* worktrees to prune across ${repos.length} repo${repos.length === 1 ? "" : "s"}.`,
             findings,
           };

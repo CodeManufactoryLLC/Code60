@@ -16,11 +16,11 @@ describe("heartbeat bridge validation", () => {
     expect(
       parseHeartbeatRequest({
         action: "updatePolicy",
-        policy: { ...DEFAULT_HEARTBEAT_POLICY, intervalMinutes: 5, cleanWorktreeMinAgeHours: 48 },
+        policy: { ...DEFAULT_HEARTBEAT_POLICY, intervalMinutes: 5, cleanWorktreeMinAgeMinutes: 48 },
       }),
     ).toEqual({
       action: "updatePolicy",
-      policy: { ...DEFAULT_HEARTBEAT_POLICY, intervalMinutes: 5, cleanWorktreeMinAgeHours: 48 },
+      policy: { ...DEFAULT_HEARTBEAT_POLICY, intervalMinutes: 5, cleanWorktreeMinAgeMinutes: 48 },
     });
   });
 
@@ -36,7 +36,7 @@ describe("heartbeat bridge validation", () => {
     expect(() =>
       parseHeartbeatRequest({
         action: "updatePolicy",
-        policy: { ...DEFAULT_HEARTBEAT_POLICY, cleanWorktreeMinAgeHours: 0 },
+        policy: { ...DEFAULT_HEARTBEAT_POLICY, cleanWorktreeMinAgeMinutes: 0 },
       }),
     ).toThrow();
   });

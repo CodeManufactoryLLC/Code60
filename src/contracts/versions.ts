@@ -297,7 +297,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [source("src/contracts/heartbeat.ts", "HEARTBEAT_STATE_FORMAT")],
-    mismatch: "State in another format fails validation.",
+    mismatch: "Formats 1–3 migrate to minute-based retention. Unknown formats fail validation.",
   },
   {
     id: "debugger-state",
