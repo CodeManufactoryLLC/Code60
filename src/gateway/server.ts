@@ -613,11 +613,9 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => application.specChatIds(),
     ),
   );
-  // The line's system gates have Relay write a spec's next step in its system lane: only while
-  // Relay is idle, never queued behind a person's work, and shown as automatic, not as theirs.
-  application.plugins.attachSpecWriter(({ text, current }) =>
-    application.escalation.brief(text, current, "line"),
-  );
+  // The line's system gates have the spec's Work Owner write its next step, queued behind its
+  // current turn and shown as automatic, not as a person's. Relay never writes gate steps.
+  application.plugins.attachSpecWriter((request) => application.specChatGateRequest(request));
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {

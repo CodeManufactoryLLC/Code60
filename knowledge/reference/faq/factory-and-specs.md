@@ -45,7 +45,7 @@ Each of the line's ten stages has one gate, which every project shares. A gate d
 - **Human or System:** The icon at the upper right of a stage card opens its gate. A **Human** gate waits for a person to press play. A **System** gate moves one spec every 1 to 1,440 minutes, 5 by default, starting with the spec that waited longest.
 - **Defaults:** A person writes, approves, queues and merges each spec, and the system builds, reviews and finishes it. Intent's gate always stays a person's. Building's gate replaces **Minutes between builds**, and Deploying's gate replaces **Merge pull requests without asking**.
 - **Backpressure:** A separate switch sets the most specs a stage may hold, from 1 to 999. A **System** gate never moves a spec past that limit, and a person who does so sees a warning first.
-- **Writing steps:** A **System** gate on Requirements, Design or Plan asks an idle **Relay** to write the next step. It asks once for each change to the spec, and until the spec changes, its card says **Waits for a change**.
+- **Writing steps:** A **System** gate on Requirements, Design or Plan asks the spec's **Work Owner** to write the next step, in its next free turn. It asks once for each change to the spec, and until the spec changes, its card says **Waits for a change**.
 - **People only:** Only a person saves the gates or lets a spec through a **Human** gate.
 
 ### Can Relay run the Factory?

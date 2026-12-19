@@ -62,7 +62,7 @@ export interface LineRow {
   /** The first queued spec of a project whose Factory is read and on: the one it builds next. */
   next?: true | undefined;
   /**
-   * A system gate had Relay write a step of the spec, and the spec has not changed since, so the
+   * A system gate had the spec's Work Owner write a step of it, and the spec has not changed since, so the
    * gate does not ask again until it does.
    */
   asked?: FactoryGateAsk | undefined;
@@ -100,7 +100,7 @@ export interface LineSources {
   factories?: ReadonlyMap<string, Factory> | undefined;
   /** The line's gates: Building's decides when the next pull comes. */
   gates?: LineGates | undefined;
-  /** The specs a system gate asked Relay about, as the line's read lists them. */
+  /** The specs a system gate asked their Work Owners about, as the line's read lists them. */
   asked?: readonly FactoryGateAsk[] | undefined;
 }
 

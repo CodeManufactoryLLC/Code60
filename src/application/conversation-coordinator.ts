@@ -61,10 +61,33 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 const UPDATE_BATCH = 20;
 
 /**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, and
- * the questions a workflow it owns waits on (which a project chat that started one gets too).
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
+ * questions a workflow it owns waits on (which a project chat that started one gets too), and a
+ * Factory line gate's request to write the spec's next step.
  */
-export type SpecChatItemKind = "decision" | "factory-note" | "relay-message" | "build-question";
+export type SpecChatItemKind =
+  | "decision"
+  | "factory-note"
+  | "relay-message"
+  | "build-question"
+  | "gate-request";
+
+/** The order a Work Owner's items wait in: decisions, questions, gate requests, then the rest. */
+const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
+  decision: 0,
+  "build-question": 1,
+  "gate-request": 2,
+  "factory-note": 3,
+  "relay-message": 3,
+};
+
+/** Puts `item` behind every waiting item that goes before or with it, ahead of the rest. */
+export function queueSpecItem(inbox: SpecChatItem[], item: SpecChatItem): void {
+  const rank = SPEC_ITEM_RANK[item.kind];
+  const after = inbox.findIndex((entry) => SPEC_ITEM_RANK[entry.kind] > rank);
+  if (after < 0) inbox.push(item);
+  else inbox.splice(after, 0, item);
+}
 
 /** One message waiting for a Work Owner's next free turn. */
 export interface SpecChatItem {
@@ -73,8 +96,9 @@ export interface SpecChatItem {
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
   /**
-   * For a workflow's question: asked just before delivery; false drops it as no longer needed,
-   * answered or moved to the next step of its escalation (REQ-4.5).
+   * Asked again just before the item is delivered. False, or a throw, drops it without a turn: a
+   * gate request whose gate is no longer the system's or whose step was written meanwhile, or a
+   * workflow's question that was answered or moved to the next step of its escalation (REQ-4.5).
    */
   current?: () => boolean;
   /** Told once whether the item was sent (true) or dropped as no longer current (false). */
@@ -161,7 +185,10 @@ export class ChatSession {
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
   inbox: WorkerUpdate[] = [];
-  /** A Work Owner's decisions, Factory notes and Relay messages, decisions first. */
+  /**
+   * A Work Owner's waiting items in delivery order: decisions, build questions, gate requests,
+   * then Factory notes and Relay messages. Held in memory only, never saved.
+   */
   specInbox: SpecChatItem[] = [];
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
@@ -802,17 +829,18 @@ export class ConversationCoordinator {
   }
 
   /**
-   * Sends a Work Owner's next item as one automatic message. A decision remembers the turn it
-   * starts, so a turn that ends without answering it lets its default apply at once.
+   * Sends a Work Owner's next item as one automatic message, in a turn of its own. A decision
+   * remembers the turn it starts, so a turn that ends without answering it lets its default apply
+   * at once. A gate request no longer current is dropped without a turn.
    */
   private async deliverSpecItem(session: ChatSession, turns: number): Promise<void> {
     const item = session.specInbox[0];
     if (!item || !this.deps.sendAutomatic) return;
-    if (item.current && !stillCurrent(item.current)) {
+    if (!stillCurrent(item)) {
       session.specInbox = session.specInbox.filter((entry) => entry !== item);
       item.sent?.(false);
       this.deps.changed();
-      return;
+      return this.deliverUpdates(session);
     }
     session.updatesDelivering = true;
     try {
@@ -863,10 +891,11 @@ export class ConversationCoordinator {
   }
 }
 
-/** A queued item's `current`, where a failing check counts as no longer needed. */
-function stillCurrent(current: () => boolean): boolean {
+/** Whether a Work Owner item is still wanted; only a gate request can stop being so. */
+export function stillCurrent(item: SpecChatItem): boolean {
+  if (!item.current) return true;
   try {
-    return current();
+    return item.current() === true;
   } catch {
     return false;
   }

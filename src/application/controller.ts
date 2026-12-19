@@ -251,7 +251,7 @@ export class ApplicationHost {
   readonly health: HostHealth;
   /** Host inspection and bounded self-healing for the Heartbeat service. */
   readonly heartbeat: HostHeartbeat;
-  /** The Supervisor's link to Relay: its incident tools and its system lane (also line gates'). */
+  /** The Supervisor's link to Relay: its incident tools and its system lane. */
   readonly escalation = {
     attach: (tools: Parameters<ApplicationAgents["attachIncidents"]>[0]): void => {
       this.relay.attachIncidents(tools);
@@ -336,7 +336,6 @@ export class ApplicationHost {
   private summaryListeners = new Set<(snapshot: Snapshot) => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
-  private queuedActions = 0;
   private closing = false;
   private forceClosing = false;
   private database: ProjectDatabase | undefined;
@@ -1217,8 +1216,7 @@ export class ApplicationHost {
   }
 
   /**
-   * A spec's Work Owner or a project chat that holds a workflow's question gets it as a turn of
-   * its own; unreachable when the chat is gone or held, or its project is not open.
+   * The chat holding a workflow's question gets it as a turn of its own, if open and not held.
    */
   workflowQuestion(
     target: { repository: string; owner: { specId: string } | { chatId: string } },
@@ -1235,6 +1233,12 @@ export class ApplicationHost {
         return "unreachable" as const;
       });
   }
+
+  /** A line gate's step request for a spec's Work Owner, never Relay; false: ask again later. */
+  readonly specChatGateRequest: Parameters<HostPlugins["attachSpecWriter"]>[0] = (r) =>
+    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r.current))
+      .then((taken) => taken === true)
+      .catch(() => false);
 
   /** The text one prompt delivered, by the hash its envelope names. */
   deliveredText(sha256: string): Promise<string | null> {
@@ -1438,10 +1442,7 @@ export class ApplicationHost {
   }
 
   private queueAction<T>(operation: () => Promise<T>): Promise<T> {
-    this.queuedActions++;
-    const result = this.queue.then(operation).finally(() => {
-      this.queuedActions--;
-    });
+    const result = this.queue.then(operation);
     this.queue = result.catch(() => {});
     return result;
   }

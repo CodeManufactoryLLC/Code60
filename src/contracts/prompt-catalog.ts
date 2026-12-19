@@ -943,7 +943,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.gate-request",
     "spec",
     "Factory line gate request",
-    "Sent to the built-in Relay in place of the page block when a system gate of the Factory line has it write a spec's next step: names the gate, says no person sent it, and gives the spec's project folder.",
+    "Sent to the spec's Work Owner in place of the page block when a system gate of the Factory line has it write the spec's next step in its next free turn: names the gate, says no person sent it, addresses the Work Owner, and gives the spec's project folder.",
     "System → Specs",
     SPEC_REASON,
     `${SPEC_GATE_REQUEST_TEMPLATE}\n\n{{request}} is the write step request. The spec assistant rules follow it.`,

@@ -1730,15 +1730,15 @@ it("drops a brief that is no longer current when Relay comes to it", async () =>
   await connect();
   let current = false;
   const check = vi.fn(() => current);
-  expect(await relay.systemBrief("Gate request stale", check)).toBe(false);
+  expect(await relay.systemBrief("Incident brief stale", check)).toBe(false);
   expect(check).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
   current = true;
-  expect(await relay.systemBrief("Gate request current", check)).toBe(true);
+  expect(await relay.systemBrief("Incident brief current", check)).toBe(true);
   await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
-  expect(prompts).not.toContain("Gate request stale");
-  expect(prompts).toContain("Gate request current");
+  expect(prompts).not.toContain("Incident brief stale");
+  expect(prompts).toContain("Incident brief current");
 });
 it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });

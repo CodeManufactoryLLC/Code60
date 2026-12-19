@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Orchestrator, RunView, WorkflowChatDecision } from "../core/index.js";
 import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { automaticSender } from "./host-messages.js";
 import { SpecChats } from "./spec-chats.js";
 
 const SPEC = "01900000-0000-4000-8000-0000000000a1";
@@ -316,11 +317,12 @@ describe("Work Owners", () => {
     };
     // A note goes first and the chat is in its turn: the question waits in the queue.
     void h.specChats.moved(SPEC, "factory-building", "Building", "Started.");
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
     let reached: string | undefined;
     void h.specChats.question({ specId: SPEC }, question).then((reach) => {
       reached = reach;
     });
-    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    await vi.waitFor(() => expect(h.chat.specInbox).toHaveLength(1));
     expect(h.sent[0]).toMatchObject({ kind: "factory-note" });
     expect(reached).toBeUndefined();
     h.endTurn();
@@ -343,5 +345,143 @@ describe("Work Owners", () => {
       { specId: SPEC, title: "Export command", chatId: `chat-${SPEC}`, status: "working" },
     ]);
     expect(listed.more).toBe(0);
+  });
+});
+
+describe("Factory line gate requests to a Work Owner", () => {
+  const REQUEST = "--- Factory line ---\nWrite the Design step of the spec, then stop.";
+
+  it("starts a Work Owner for a spec that has none and sends the request as the line's", async () => {
+    const h = harness();
+    await expect(h.specChats.gateRequest(OTHER, REQUEST, () => true)).resolves.toBe(true);
+    expect(h.created).toEqual([OTHER]);
+    const other = h.specChats.find(OTHER);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatchObject({ session: other, kind: "gate-request", text: REQUEST });
+    // Shown as automatic activity from the Factory line, never as a person's message.
+    const sender = automaticSender("gate-request", undefined, undefined);
+    expect(sender).toMatchObject({ automatic: true, from: { kind: "system", role: "line" } });
+    expect(sender.part?.promptId).toBe("spec.gate-request");
+  });
+
+  it("reopens a closed Work Owner rather than starting another", async () => {
+    const h = harness();
+    h.chat.archived = true;
+    await expect(h.specChats.gateRequest(SPEC, REQUEST, () => true)).resolves.toBe(true);
+    expect(h.chat.archived).toBe(false);
+    expect(h.saved).toHaveBeenCalledWith(h.chat);
+    expect(h.created).toEqual([]);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]).toMatchObject({ session: h.chat, kind: "gate-request" });
+  });
+
+  it("waits behind a running turn without touching it, then takes a turn of its own", async () => {
+    const h = harness();
+    const run = h.runs.get(h.chat);
+    if (run) run.status = "running";
+    await h.specChats.moved(SPEC, "factory-review", "In review", "Pull request #4 opened.");
+    await expect(h.specChats.gateRequest(SPEC, REQUEST, () => true)).resolves.toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    // Queued for the next free turn: nothing was sent into, or stopped, the running turn.
+    expect(h.sent).toEqual([]);
+    expect(run).toMatchObject({ status: "running", turns: 2, stopping: false });
+    expect(h.chat.specInbox.map((item) => item.kind)).toEqual(["gate-request", "factory-note"]);
+    h.endTurn();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    // One item per turn: the note was not batched into the gate's turn.
+    expect(h.sent[0]).toMatchObject({ kind: "gate-request", text: REQUEST });
+    expect(h.chat.specInbox.map((item) => item.kind)).toEqual(["factory-note"]);
+    h.endTurn();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]?.kind).toBe("factory-note");
+  });
+
+  it("drops a request no longer current, or whose check throws, without a turn", async () => {
+    const h = harness();
+    const run = h.runs.get(h.chat);
+    if (run) run.status = "running";
+    let current = true;
+    await h.specChats.gateRequest(SPEC, REQUEST, () => current);
+    let gone = false;
+    await h.specChats.gateRequest(SPEC, `${REQUEST} (2)`, () => {
+      if (gone) throw new Error("the database is gone");
+      return true;
+    });
+    await h.specChats.moved(SPEC, "factory-review", "In review", "");
+    expect(h.chat.specInbox).toHaveLength(3);
+    // The step was written, or the gate turned to a person, while the turn ran.
+    current = false;
+    gone = true;
+    h.endTurn();
+    // Both requests go without a turn; the note behind them is sent.
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]?.kind).toBe("factory-note");
+    expect(h.chat.specInbox).toEqual([]);
+    expect(run?.turns).toBe(3);
+  });
+
+  it("asks no one when the request is already not current", async () => {
+    const h = harness();
+    await expect(h.specChats.gateRequest(OTHER, REQUEST, () => false)).resolves.toBe(false);
+    expect(h.created).toEqual([]);
+    expect(h.sent).toEqual([]);
+  });
+
+  it("takes up a saved Work Owner for a current request, and not for a stale one", async () => {
+    const h = harness();
+    h.chat.restored = true;
+    await expect(h.specChats.gateRequest(SPEC, REQUEST, () => true)).resolves.toBe(true);
+    expect(h.resumed).toEqual([{ session: h.chat, text: REQUEST, kind: "gate-request" }]);
+    h.chat.restored = true;
+    await expect(h.specChats.gateRequest(SPEC, REQUEST, () => false)).resolves.toBe(false);
+    expect(h.resumed).toHaveLength(1);
+    // The step is written while a closed Work Owner is being reopened: nothing is sent.
+    h.chat.restored = true;
+    h.chat.archived = true;
+    let current = true;
+    h.saved.mockImplementationOnce(async () => {
+      current = false;
+    });
+    await expect(h.specChats.gateRequest(SPEC, REQUEST, () => current)).resolves.toBe(false);
+    expect(h.chat.archived).toBe(false);
+    expect(h.resumed).toHaveLength(1);
+  });
+
+  it("keeps decisions and build questions ahead of gate requests", async () => {
+    const h = harness();
+    const run = h.runs.get(h.chat);
+    if (run) run.status = "running";
+    await h.specChats.moved(SPEC, "factory-review", "In review", "");
+    await h.specChats.gateRequest(SPEC, REQUEST, () => true);
+    // A build question resolves only once it is sent.
+    const asked = h.specChats.question(
+      { specId: SPEC },
+      {
+        workflowId: "workflow-1",
+        workflow: "Build export",
+        questionId: "question-1",
+        task: "CSV writer",
+        question: "Which delimiter?",
+      },
+    );
+    const answer = h.specChats.decide(SPEC, decision("question"), "workflow-1");
+    await vi.waitFor(() => expect(h.chat.specInbox).toHaveLength(4));
+    expect(h.chat.specInbox.map((item) => item.kind)).toEqual([
+      "decision",
+      "build-question",
+      "gate-request",
+      "factory-note",
+    ]);
+    h.endTurn();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.sent[0]?.kind).toBe("decision");
+    h.endTurn();
+    await expect(answer).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+    expect(h.sent[1]?.kind).toBe("build-question");
+    await expect(asked).resolves.toBe("reachable");
+    h.endTurn();
+    await vi.waitFor(() => expect(h.sent).toHaveLength(3));
+    expect(h.sent[2]?.kind).toBe("gate-request");
   });
 });
