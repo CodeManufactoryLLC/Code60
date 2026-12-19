@@ -1741,15 +1741,20 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               const inspector = document.querySelector(
                 '.file-panel[data-minimized="false"]:not([inert])',
               );
+              // Stacked in a narrow window, the chat body scrolls and keeps its scrollbar's
+              // space free, so its contents end where that space starts.
+              const body = document.querySelector<HTMLElement>(".chat-workspace-body");
+              const gutter = body ? body.offsetWidth - body.clientWidth : 0;
+              const contentWidth = column.width - gutter;
               const left =
-                historyRail && historyRail.width > 0 && historyRail.width < column.width - 2
+                historyRail && historyRail.width > 0 && historyRail.width < contentWidth - 2
                   ? historyRail.right
                   : column.left;
               const top =
-                historyRail && historyRail.width >= column.width - 2
+                historyRail && historyRail.width >= contentWidth - 2
                   ? historyRail.bottom
                   : header.bottom;
-              const right = inspector?.getBoundingClientRect().left ?? window.innerWidth;
+              const right = inspector?.getBoundingClientRect().left ?? window.innerWidth - gutter;
               return [
                 box.left - left,
                 box.top - top,
