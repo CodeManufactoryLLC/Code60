@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OWNER_ID_PATTERN, OWNER_UUID_PATTERN, type OwnerAddress } from "./owner.js";
 
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
@@ -16,15 +17,14 @@ z.config({ jitless: true });
  * - `spec:<specId>`: that spec's Work Owner.
  * - `worker:<runId>`: a worker.
  *
- * The first four are the owner addresses of Agent Comms Part 2 (`OwnerAddress`), written in the
- * same form; once Part 2 is merged, build them from its contract instead of repeating the pattern
- * here.
+ * The first four are the owner addresses (`OwnerAddress`, `src/contracts/owner.ts`), built from
+ * the same id patterns.
  *
  * Two more forms name a sender that is not a conversation: `workflow:<id>` and `code60`. They can
  * send mail but have no mailbox, so they are never a `to` address.
  */
-const ID = "[A-Za-z0-9][A-Za-z0-9._-]{0,127}";
-const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const ID = OWNER_ID_PATTERN;
+const UUID = OWNER_UUID_PATTERN;
 const ADDRESS_PATTERN = new RegExp(
   `^(?:relay|assistant:${ID}|chat:${ID}|spec:${UUID}|worker:${ID})$`,
 );
@@ -33,12 +33,7 @@ const SENDER_ONLY_PATTERN = new RegExp(`^(?:code60|workflow:${UUID})$`);
 const ADDRESS_LIMIT = 140;
 
 /** A conversation that has a mailbox. */
-export type MailAddress =
-  | "relay"
-  | `assistant:${string}`
-  | `chat:${string}`
-  | `spec:${string}`
-  | `worker:${string}`;
+export type MailAddress = OwnerAddress | `worker:${string}`;
 
 /** Who a message is from: a conversation, a workflow, or Code60 itself. */
 export type MailSender = MailAddress | `workflow:${string}` | "code60";

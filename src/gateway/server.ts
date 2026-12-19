@@ -55,6 +55,7 @@ import {
   takeEnvironmentKey,
   WorkflowChatTools,
   workflowLiveAlertSync,
+  workOwnerItem,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -605,6 +606,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
   };
   application.mailbox.attachSpent(async (message) => {
+    // A Work Owner's own item is withdrawn, never passed to Relay: a decision's default applies,
+    // a line gate asks again later, and a note or Relay message is the Work Owner's only.
+    if (workOwnerItem(message)) return "handled";
     const item = questionMailItem(message);
     if (!item || !isOwnerAddress(item.holder)) return "default";
     escalations.release(item.itemId, item.holder);
@@ -826,7 +830,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     relay: {
       ready: () => application.escalation.ready(),
       busy: () => application.escalation.busy(),
-      brief: (text) => application.escalation.brief(text),
+      brief: (text, caseIds) => application.escalation.brief(text, caseIds),
     },
     readEvents: (origin) => readIncidents(origin),
     ownerChainEnded: () =>
@@ -857,6 +861,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
+  application.escalation.conversations().attachBriefs({
+    open: (caseIds) => debuggerService.briefCaseOpen(caseIds),
+    counted: (caseIds) => debuggerService.briefCounted(caseIds),
+  });
   // Workflow questions in Relay and Custom Assistants share the Supervisor's switch and budget.
   application.escalation.conversations().attachSystemTurns({
     open: () => debuggerService.systemTurnsOpen(),
@@ -1997,6 +2005,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     await application.restore({ prepareDefaultDatabase: true });
     // Mail that waited across the restart is looked at once the conversations are back.
     application.mailbox.start();
+    // Messages between agents the mailbox did not hold before the restart are posted now.
+    void application.chats.agentMessages.requeue();
     resolveAppReady();
     await workflows
       .reconcileOnStartup()

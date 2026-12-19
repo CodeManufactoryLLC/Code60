@@ -1,12 +1,37 @@
 import { describe, expect, it, vi } from "vitest";
-import { mailSender, type Orchestrator, type PromptSender, type RunView } from "../core/index.js";
-import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import {
+  agentMessageSender,
+  mailSender,
+  type Orchestrator,
+  type PromptSender,
+  type RunView,
+} from "../core/index.js";
+import {
+  type ChatMail,
+  type ChatSession,
+  ConversationCoordinator,
+} from "./conversation-coordinator.js";
+import { agentMailKey } from "./mail/agent-mail.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 import { hostSpecChats, type SpecChatHost } from "./spec-chat-host.js";
 
 const SPEC = "01900000-0000-4000-8000-0000000000b1";
 
 /** The Work Owners of one project, over a real coordinator and a fake host of project chats. */
 function harness(options: { starts?: boolean; continues?: boolean; takes?: boolean } = {}) {
+  const posts: MailPost[] = [];
+  /** The mail the chat's next turn carries. */
+  const inTurn: MailRecord[] = [];
+  const mail = {
+    post: (post: MailPost) => {
+      posts.push(post);
+      return { ...post, id: `mail-${posts.length}` } as MailRecord;
+    },
+    open: () => inTurn,
+    // The coordinator's own pass may look after a test is done: nothing is due.
+    due: () => false,
+    kick: () => {},
+  } as unknown as ChatMail;
   const coordinator = new ConversationCoordinator({
     directory: () => "/project",
     view: () => undefined,
@@ -14,7 +39,7 @@ function harness(options: { starts?: boolean; continues?: boolean; takes?: boole
     changed: () => {},
     formatUpdates: JSON.stringify,
     deliver: () => Promise.resolve(true),
-    sendAutomatic: async () => ({ dispatched: Promise.resolve(true) }),
+    mail: () => mail,
   });
   const live = (session: ChatSession) => {
     const run = { id: `run-${session.spec?.id}`, status: "idle", turns: 3 } as RunView;
@@ -31,7 +56,6 @@ function harness(options: { starts?: boolean; continues?: boolean; takes?: boole
       if (options.starts === false) session.chatError = "No provider is ready.";
       else live(session);
     }),
-    sendAutomatic: vi.fn(),
     sendTask: vi.fn(async () => ({ dispatched: Promise.resolve(options.takes !== false) })),
     ensureChatHistory: vi.fn(async () => {}),
     saveChat: vi.fn(async () => {}),
@@ -54,7 +78,7 @@ function harness(options: { starts?: boolean; continues?: boolean; takes?: boole
     changed,
   };
   const specChats = hostSpecChats(host, () => ports as never);
-  return { coordinator, host, specChats, continued, changed };
+  return { coordinator, host, specChats, continued, changed, posts, inTurn };
 }
 
 /** A Work Owner saved before a restart: it has a transcript but no live session. */
@@ -87,32 +111,50 @@ describe("hostSpecChats", () => {
     expect(coordinator.sessions).toHaveLength(before);
   });
 
-  it("takes up a saved chat with Relay's message as its next turn, under a task of its own", async () => {
-    const { coordinator, specChats, host, continued } = harness();
-    const session = restored(coordinator);
-    const delivered = await specChats.agentMessage(session, {
-      text: "Add a --since requirement.",
-      agent: { from: { type: "relay" }, reply: false },
+  it("sends an agent's message as a turn of its own, in its wrapper and as that agent's words", async () => {
+    const { specChats, host, inTurn } = harness();
+    const session = await specChats.open(SPEC);
+    const text = "--- Message from relay ---\nAdd a --since requirement.";
+    inTurn.push({
+      id: "mail-1",
+      from: "relay",
+      to: `spec:${SPEC}`,
+      kind: "request",
+      trust: "data",
+      text,
+      key: agentMailKey("message", "m-1"),
+      acceptedAt: new Date(0).toISOString(),
+      seq: 1,
+      state: "in_turn",
+      tries: 0,
+      repeat: false,
     });
-    expect(delivered).toBe("queued");
-    expect(host.ensureChatHistory).toHaveBeenCalledWith(session);
-    expect(host.saveChat).toHaveBeenCalledWith(session);
-    expect(continued).toHaveLength(1);
-    expect(continued[0]?.text).toContain("Add a --since requirement.");
-    expect(continued[0]?.origin.part?.promptId).toBe("agent.message");
-    expect(session.tasks.map((task) => [task.id, task.turn])).toEqual([[continued[0]?.taskId, 5]]);
-    expect(session.tasks[0]?.title).not.toMatch(/^---/);
+    expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(true);
+    expect(host.sendTask).toHaveBeenCalledExactlyOnceWith(
+      session,
+      text,
+      agentMessageSender({ type: "relay" }, "message"),
+      null,
+      undefined,
+    );
+    // After a restart the same message may be a repeat: it goes as the mailbox's batch.
+    inTurn[0] = { ...inTurn[0], repeat: true } as MailRecord;
+    await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---");
+    expect(host.sendTask).toHaveBeenLastCalledWith(
+      session,
+      "Mail from Relay\n\n--- Mail (1) ---",
+      mailSender(),
+      null,
+      "--- Mail (1) ---",
+    );
   });
 
   it("drops the task again when the saved chat cannot be taken up", async () => {
     const { coordinator, specChats, host } = harness({ continues: false });
     const session = restored(coordinator);
-    await expect(
-      specChats.agentMessage(session, {
-        text: "Look into it.",
-        agent: { from: { type: "relay" }, reply: false },
-      }),
-    ).rejects.toThrow("The provider refused the turn.");
+    await expect(specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).rejects.toThrow(
+      "The provider refused the turn.",
+    );
     expect(session.tasks).toEqual([]);
     expect(host.persistChatSoon).toHaveBeenCalledWith(session);
   });
@@ -121,7 +163,6 @@ describe("hostSpecChats", () => {
     const { specChats, host } = harness();
     const session = await specChats.open(SPEC);
     expect(await specChats.mail(session, "Mail from Relay", "--- Mail (1) ---")).toBe(true);
-    expect(host.sendAutomatic).not.toHaveBeenCalled();
     expect(host.sendTask).toHaveBeenCalledExactlyOnceWith(
       session,
       "Mail from Relay\n\n--- Mail (1) ---",
@@ -146,7 +187,7 @@ describe("hostSpecChats", () => {
       { text: "Mail from Relay\n\n--- Mail (1) ---", origin: mailSender() },
     ]);
     expect(continued[0]?.delivered).toBe("--- Mail (1) ---");
-    expect(session.tasks.map((task) => task.title)).toEqual(["Mail from Relay"]);
+    expect(session.tasks.map((task) => [task.title, task.turn])).toEqual([["Mail from Relay", 5]]);
     expect(session.updatesPaused).toBe(false);
   });
 

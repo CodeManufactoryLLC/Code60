@@ -84,14 +84,16 @@ export interface DebuggerPorts {
   heartbeatPolicy?(): HeartbeatPolicy;
   updateHeartbeatPolicy?(policy: HeartbeatPolicy): Promise<HeartbeatSnapshot>;
   /**
-   * Rung 3: the built-in Relay. `brief` starts one Relay turn with the given automatic prompt
-   * and resolves true once Relay accepted it, false when it could not be delivered.
+   * Rung 3: the built-in Relay. `brief` posts the brief on `caseIds` to Relay's mailbox
+   * (`relay.brief`) and resolves true once it is posted, false when Relay could not take one.
+   * The mailbox re-checks the cases with `briefCaseOpen` just before the turn, dropping a stale
+   * brief, and counts a delivered one with `briefCounted` (effect `debug.briefCounted`).
    */
   relay?: {
     ready(): boolean;
     /** Whether Relay is connected and only busy, so a brief can wait for its next free turn. */
     busy?(): boolean;
-    brief(text: string): Promise<boolean>;
+    brief(text: string, caseIds: readonly string[]): Promise<boolean>;
   };
   /**
    * Asks the reporter behind an event origin (the scheduler, the run list, one workflow) what it
@@ -419,18 +421,45 @@ export class DebuggerService {
       .filter((item) => item.state === "open" && caseIds.includes(item.id))
       .map((item) => incidentBrief({ ...item, owner: "relay" }, autonomy, this.now()));
     if (!briefs.length) return;
-    let delivered = false;
-    try {
-      delivered = await relay.brief(formatRelayBrief(briefs));
-    } catch {
-      delivered = false;
-    }
-    if (!delivered) return;
-    this.state = recordRelayBrief(
-      this.state,
-      briefs.map((brief) => brief.id),
-      this.now(),
-    );
+    // Counted by the brief's effect once delivered (`briefCounted`); a dropped one is offered
+    // again on a later pass.
+    await relay
+      .brief(
+        formatRelayBrief(briefs),
+        briefs.map((brief) => brief.id),
+      )
+      .catch(() => false);
+  }
+
+  /** Cases of a brief that are still open and still wait at Relay's brief step. */
+  private briefable(caseIds: readonly string[]): string[] {
+    return this.state.cases
+      .filter(
+        (item) =>
+          item.state === "open" &&
+          item.owner === "relay" &&
+          item.next?.action === "brief_relay" &&
+          caseIds.includes(item.id),
+      )
+      .map((item) => item.id);
+  }
+
+  /**
+   * The re-check `debug-case-open`: whether any case a brief is about is still open and still
+   * waits for Relay's brief. A brief that waited while the ladder handed its cases to a person,
+   * or closed them, is dropped.
+   */
+  briefCaseOpen(caseIds: readonly string[]): boolean {
+    return !this.stopped && this.briefable(caseIds).length > 0;
+  }
+
+  /** The effect `debug.briefCounted`: a brief on these cases reached Relay. */
+  async briefCounted(caseIds: readonly string[]): Promise<void> {
+    if (this.stopped) return;
+    await this.load();
+    const counted = this.briefable(caseIds);
+    if (!counted.length) return;
+    this.state = recordRelayBrief(this.state, counted, this.now());
     await this.persist();
     this.emit();
   }

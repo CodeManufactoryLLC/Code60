@@ -19,6 +19,9 @@ import { collectWorkflowLiveAlerts } from "../src/application/alert-producers.js
 import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import { EscalationRouter, ownerDelivery } from "../src/application/escalation-router.js";
+import type { HostMailbox } from "../src/application/host-mailbox.js";
+import { agentMailKey } from "../src/application/mail/agent-mail.js";
+import { relayKeys } from "../src/application/mail/relay-mail.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
@@ -29,7 +32,11 @@ import {
   RELAY_HISTORY_PAGE_SIZE,
   type WorkflowSnapshot,
 } from "../src/bridge/index.js";
-import { emptySessionState, renderIncidentBrief } from "../src/contracts/index.js";
+import {
+  emptySessionState,
+  renderAgentReply,
+  renderIncidentBrief,
+} from "../src/contracts/index.js";
 import {
   agentMessageSender,
   DEFAULT_CONFIG,
@@ -40,6 +47,7 @@ import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
@@ -57,6 +65,8 @@ const relayIdle = () =>
     timeout: UNIT_CONDITION_WAIT_MS,
   });
 let services: RelayService[];
+/** The lasting mailbox each service posts its automatic mail to (`create` attaches it). */
+const mailboxes = new Map<RelayService, HostMailbox>();
 /** Conversation schedules, kept in a scheduler in memory for the whole test. */
 let schedules: ScheduleHub;
 let scheduler: ReturnType<typeof attachMemoryScheduler>["scheduler"];
@@ -122,6 +132,7 @@ function create(
     schedules,
   );
   services.push(service);
+  mailboxes.set(service, attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "state") }));
   return service;
 }
 afterEach(async () => {
@@ -322,8 +333,6 @@ it("does not await a worker update queued behind the native Undo confirmation", 
       result = value;
     });
   await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
-  // biome-ignore lint/complexity/useLiteralKeys: Observe the real conversation queue, without dispatching a private action.
-  const blocked = relay["turns"];
   let releaseCleanup = () => {};
   const cleanupGate = new Promise<void>((resolve) => {
     releaseCleanup = resolve;
@@ -332,10 +341,8 @@ it("does not await a worker update queued behind the native Undo confirmation", 
   const running = relay["deliveries"];
   const wrapped: Promise<unknown>[] = [];
   try {
-    await vi.waitFor(() => {
-      // biome-ignore lint/complexity/useLiteralKeys: The worker timer must queue its actual automatic delivery behind Undo.
-      expect(relay["turns"]).not.toBe(blocked);
-    });
+    // The worker's result waits in Relay's mailbox while Undo holds the conversation queue.
+    await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(1));
     for (const operation of running) {
       running.delete(operation);
       const entry = Promise.race([operation, cleanupGate]);
@@ -1683,7 +1690,7 @@ it("reconnects for Maintenance only when Relay is down and no person stopped it"
   expect(await relay.reconnectIfDown()).toBe(false);
   expect(relay.snapshot().run).toBeNull();
 });
-it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
+it("posts an incident brief only while Relay is free, once, and holds it after Stop", async () => {
   const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
   // Without incident tools attached, Relay is not a rung on the ladder.
   expect(relay.systemReady()).toBe(false);
@@ -1693,17 +1700,17 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   await connect();
   expect(relay.systemReady()).toBe(true);
   expect(relay.systemBusy()).toBe(false);
-  // No human request was ever sent: the system lane needs none.
-  const first = relay.systemBrief("Incident brief one");
-  expect(relay.systemReady()).toBe(false);
-  // Busy, not unreachable: a later brief can still reach it (#807).
+  // No human request was ever sent: the system lane needs none. True once it is in the mailbox.
+  expect(await relay.systemBrief("Incident brief one")).toBe(true);
+  // Busy, not unreachable, while it waits: a later brief can still reach it (#807).
   expect(relay.systemBusy()).toBe(true);
   expect(await relay.systemBrief("Incident brief two")).toBe(false);
-  expect(await first).toBe(true);
+  await vi.waitFor(() =>
+    expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
+      expect.stringContaining("Incident brief one"),
+    ]),
+  );
   await relayIdle();
-  expect(agents.sessions[0]?.prompts.filter((text) => text.includes("Incident brief"))).toEqual([
-    expect.stringContaining("Incident brief one"),
-  ]);
   expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
     outcome: "ok",
     name: "code60_incident_probe",
@@ -1730,70 +1737,124 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
 });
-it("drops a brief that is no longer current when Relay comes to it", async () => {
+it("keeps Relay's waiting mail across a restart and delivers it once, worker results without their task", async () => {
+  // Left in the mailbox's file while Relay is down: a brief on an open case and the result of a
+  // worker whose task ended with the process (workers do not survive a restart, REQ-3.4).
+  await relay.shutdown(true);
+  const before = required(mailboxes.get(relay));
+  const post = (key: string, text: string) =>
+    before.post({ from: "code60", to: "relay", kind: "notice", trust: "data", text, key });
+  const brief = post(relayKeys.brief(["case-1"], randomUUID()), "Incident brief kept");
+  const result = post(relayKeys.worker("ended-task", "ended-run", 1), "Result of an ended task");
+  before.close();
+
+  const counted = vi.fn();
+  const start = async () => {
+    relay = create();
+    relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+    internals(relay).briefs.attach({ open: () => true, counted });
+    await connect();
+  };
+  await start();
+  const prompts = () => agents.sessions.flatMap((session) => session.prompts).join("\n");
+  await vi.waitFor(() => expect(counted).toHaveBeenCalledExactlyOnceWith(["case-1"]));
+  const mailbox = required(mailboxes.get(relay));
+  await relayIdle();
+  // Kept, not dropped: worker results wait while Relay is paused after its start, as before.
+  expect(mailbox.list("relay").map((row) => [row.id, row.state])).toEqual([
+    [brief.id, "delivered"],
+    [result.id, "waiting"],
+  ]);
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Go on" });
+  await vi.waitFor(
+    () =>
+      expect(mailbox.list("relay").find((row) => row.id === result.id)?.state).toBe("delivered"),
+    {
+      timeout: UNIT_CONDITION_WAIT_MS,
+    },
+  );
+  await relayIdle();
+  expect(prompts()).toContain("Incident brief kept");
+  // Under the task the earlier process named, as the route framed it before the restart.
+  expect(prompts()).toContain(
+    "Worker results for originating task ended-task. Target labels are authoritative provenance, not completion proof.\nResult of an ended task",
+  );
+
+  // Started again: what was delivered is not sent a second time.
+  await relay.shutdown(true);
+  mailbox.close();
+  const sent = agents.sessions.length;
+  await start();
+  await relayIdle();
+  expect(agents.sessions.slice(sent).flatMap((session) => session.prompts)).toEqual([]);
+  expect(counted).toHaveBeenCalledOnce();
+});
+it("drops a brief whose cases closed when Relay comes to it, and counts a delivered one", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();
   let current = false;
-  const check = vi.fn(() => current);
-  expect(await relay.systemBrief("Incident brief stale", check)).toBe(false);
-  expect(check).toHaveBeenCalledOnce();
+  // The Debugger's re-check (`debug-case-open`) and effect (`debug.briefCounted`).
+  const open = vi.fn((_caseIds: readonly string[]) => current);
+  const counted = vi.fn();
+  internals(relay).briefs.attach({ open, counted });
+  expect(await relay.systemBrief("Incident brief stale", ["case-1"])).toBe(true);
+  // Its re-check found the case closed just before the turn: dropped, never counted.
   await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
+  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledWith(["case-1"]);
+  expect(counted).not.toHaveBeenCalled();
   current = true;
-  expect(await relay.systemBrief("Incident brief current", check)).toBe(true);
+  expect(await relay.systemBrief("Incident brief current", ["case-1"])).toBe(true);
+  await vi.waitFor(() => expect(counted).toHaveBeenCalledExactlyOnceWith(["case-1"]));
   await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief stale");
   expect(prompts).toContain("Incident brief current");
 });
-it("holds an agent message for Relay's next free turn, through a running turn and a person's Cancel", async () => {
-  const sender = agentMessageSender({ type: "spec", specId: randomUUID() }, "reply");
+it("takes an agent's reply from its mailbox at Relay's next free turn, never into a running turn", async () => {
+  const from = { type: "spec" as const, specId: randomUUID() };
+  const sender = agentMessageSender(from, "reply");
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   // A session captures its script when it is created, so set it before connecting.
   agents.script = (text) => (text.includes("Long request") ? "hang" : "end_turn");
-  // A message that arrives before Relay is connected waits for it.
-  const early = relay.agentMessage("Reply before connect", sender);
   await connect();
-  expect(await early).toBe(true);
   await relayIdle();
   const id = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id, text: "Long request" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
-  let taken = false;
-  const during = relay.agentMessage("Reply during a turn", sender).then((sent) => {
-    taken = sent;
-    return sent;
+  const text = renderAgentReply({
+    id: randomUUID(),
+    from,
+    kind: "question",
+    text: "Design is written.",
+    answers: randomUUID(),
   });
-  // A brief is refused while Relay works, as before; the message keeps waiting.
-  expect(await relay.systemBrief("Incident brief busy")).toBe(false);
-  // The running turn is neither cancelled nor steered.
+  const mailbox = required(mailboxes.get(relay));
+  const row = mailbox.post({
+    from: `spec:${from.specId}`,
+    to: "relay",
+    kind: "question",
+    trust: "data",
+    text,
+    key: agentMailKey("reply", "r-1"),
+  });
+  // The running turn is neither cancelled nor steered, and the reply waits.
   await flush();
   expect(agents.sessions[0]?.cancels).toBe(0);
   expect(relay.snapshot().run?.status).toBe("running");
-  expect(taken).toBe(false);
-  // A person's Cancel holds the lane; their next Send goes first, then the message.
-  await relay.action({ type: "cancel", id });
-  await relayIdle();
-  expect(relay.systemReady()).toBe(false);
-  await relay.action({ type: "send", id, text: "Carry on" });
-  expect(await during).toBe(true);
+  expect(mailbox.list("relay").find((entry) => entry.id === row.id)?.state).toBe("waiting");
+  agents.sessions[0]?.endTurn("end_turn");
+  await vi.waitFor(() =>
+    expect(mailbox.list("relay").find((entry) => entry.id === row.id)?.state).toBe("delivered"),
+  );
   await relayIdle();
   const prompts = relay
     .snapshot()
     .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
-  expect(prompts.map((event) => event.text)).toEqual([
-    "Reply before connect",
-    "Long request",
-    "Carry on",
-    "Reply during a turn",
-  ]);
-  // Automatic activity from the stamped sender, never a person's message.
-  expect(prompts.map((event) => event.origin)).toEqual([
-    "automatic",
-    undefined,
-    undefined,
-    "automatic",
-  ]);
-  expect(prompts[3]?.message).toMatchObject({
+  expect(prompts.map((event) => event.text)).toEqual(["Long request", text]);
+  // Automatic activity from the agent that replied, in its own wrapper, never a person's message.
+  expect(prompts[1]?.origin).toBe("automatic");
+  expect(prompts[1]?.message).toMatchObject({
     channel: "update",
     from: sender.from,
     parts: expect.arrayContaining([
@@ -1827,6 +1888,7 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const call = vi.fn(async () => ({ outcome: "ok" }));
   assistant.attachIncidents({ call });
   await assistant.sync("claude", {
@@ -1836,10 +1898,6 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   expect(assistant.systemReady()).toBe(false);
   expect(await assistant.systemBrief("Incident brief")).toBe(false);
-  // Only the built-in Relay has an address, so only it is sent agent messages.
-  expect(
-    await assistant.agentMessage("Reply", agentMessageSender({ type: "relay" }, "reply")),
-  ).toBe(false);
   const env = agents.specs
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
@@ -1877,6 +1935,13 @@ it("delivers a workflow question to Relay as an automatic turn of its own (REQ-6
   expect(prompt).toContain(question.questionId);
   // It is no incident turn: ordinary tools are not refused.
   expect(await tool("code60_get_context")).toHaveProperty("scope");
+  // Offered again (the router restarted before it saved the delivery): the delivered message
+  // answers at once, is not sent again and not counted again.
+  const prompts = required(agents.sessions[0]).prompts.length;
+  expect(await relay.workflowQuestion(question)).toBe("reachable");
+  await relayIdle();
+  expect(required(agents.sessions[0]).prompts).toHaveLength(prompts);
+  expect(spend).toHaveBeenCalledOnce();
 });
 it("reports a workflow question unreachable when escalation is off, Stop holds Relay or it is gone", async () => {
   let open = false;
@@ -1917,6 +1982,7 @@ it("delivers a workflow question to the Custom Assistant that owns it (REQ-6.2)"
     { id: assistantId, name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const open = vi.fn(() => true);
   const spend = vi.fn(async () => {
     throw new Error("Budget could not be saved");
@@ -2074,6 +2140,7 @@ it("sends an assistant-started workflow's question to that assistant, and alerts
     { id: assistantId, name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   assistant.attachSystemTurns({ open: () => true, spend: vi.fn() });
   await assistant.sync("claude", {
     ...DEFAULT_CONFIG,
@@ -2221,7 +2288,10 @@ it("lets an incident turn answer only the waiting build its brief names (SEC-1.3
   waiting = true;
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
   await relayIdle();
+  const prompts = () => agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(await relay.systemBrief(renderIncidentBrief([brief("spec_attention")]))).toBe(true);
+  // The brief waits in Relay's mailbox for its next free turn.
+  await vi.waitFor(() => expect(prompts()).toContain("spec_attention"));
   await relayIdle();
   await expect(tool("code60_factory_status", app)).rejects.toThrow(refused);
   await expect(tool("code60_answer_workflow", answer)).rejects.toThrow(refused);
@@ -2270,6 +2340,7 @@ it("refuses the Factory tools to a Custom Assistant (SEC-2.4.7)", async () => {
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
   services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const call = vi.fn(async () => ({ specs: [] }));
   assistant.attachProjectTools({ list: () => ["/work/app"], call });
   await assistant.sync("claude", {
@@ -2435,7 +2506,7 @@ it("queues human requests during a Relay turn and sends them in order, each with
   expect(relay.snapshot()).not.toHaveProperty("queued");
 });
 
-it("holds the Relay queue after Stop, drops incident briefs for queued requests, and resumes", async () => {
+it("holds the Relay queue after Stop, sends queued requests before an incident brief, and resumes", async () => {
   relay.attachIncidents({ call: vi.fn(async () => ({})) });
   const id = await busyRelay();
   await relay.action({ type: "send", id, text: "HANG held" });
@@ -2451,10 +2522,14 @@ it("holds the Relay queue after Stop, drops incident briefs for queued requests,
   await relay.action({ type: "send", id, text: "next request" });
   relayAgent().endTurn("end_turn");
   await relayIdle();
-  expect(await relay.systemBrief("Incident brief")).toBe(false);
+  // The brief waits in the mailbox behind the person's request, then gets its own turn.
+  expect(await relay.systemBrief("Incident brief")).toBe(true);
   await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
   expect(relayAgent().prompts[2]).toContain("next request");
-  expect(relayAgent().prompts.join("\n")).not.toContain("Incident brief");
+  expect(relayAgent().prompts[2]).not.toContain("Incident brief");
+  relayAgent().endTurn("end_turn");
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(4));
+  expect(relayAgent().prompts[3]).toContain("Incident brief");
 });
 
 it("Send now cancels the Relay turn, sends next, and the queue follows", async () => {
@@ -2595,18 +2670,30 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
 });
 type RelayInternals = {
   tasks: Map<string, unknown>;
+  knownTasks: Set<string>;
   releasedTasks: number;
   replies: Map<string, string>;
   reported: Map<string, number>;
   workerReplies: Map<string, unknown>;
   retiring: Set<string>;
   toolHolds: Map<string, number>;
-  inbox: { taskId?: string; runId: string }[];
+  briefs: {
+    attach(port: {
+      open(ids: readonly string[]): boolean;
+      counted(ids: readonly string[]): void;
+    }): void;
+  };
+  paused: boolean;
+  workerMailOpen(): { runId: string; taskId: string }[];
+  withdrawWorkerMail(): void;
+  postWorker(route: "worker.updates", key: string, text: string): void;
   feedback: { reviewId: string; batchId: string; taskId: string; text: string }[];
   plans: { assignments: Map<string, unknown> };
   pruneTasks(): void;
 };
 const internals = (service: RelayService) => service as unknown as RelayInternals;
+/** Worker results and stall notices still waiting for, or in, a Relay turn. */
+const queuedUpdates = (service: RelayService) => internals(service).workerMailOpen();
 /** Long enough for 1,100 real Relay turns with private checkpoint writes. */
 const MANY_MESSAGES_BUDGET_MS = 60_000;
 it(
@@ -2662,9 +2749,16 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   const current = String((await tool("code60_get_context")).taskId);
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   const entry = required(state.tasks.get(current));
-  for (const taskId of ["queued", "feedback", "tool", "finished"]) state.tasks.set(taskId, entry);
+  // Tasks this process began: their worker results are withdrawn with them.
+  for (const taskId of ["queued", "feedback", "tool", "finished"]) {
+    state.tasks.set(taskId, entry);
+    state.knownTasks.add(taskId);
+  }
   state.toolHolds.set("tool", 1);
-  state.inbox.push({ taskId: "queued", runId: "other" });
+  // Paused: worker results wait for the next human request, so this one stays queued.
+  const paused = state.paused;
+  state.paused = true;
+  state.postWorker("worker.updates", relayKeys.worker("queued", "other", 1), "Queued result");
   state.feedback.push({ reviewId: "review", batchId: "batch", taskId: "feedback", text: "Fix" });
   state.pruneTasks();
   expect(state.tasks.has("queued")).toBe(true);
@@ -2672,14 +2766,15 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   expect(state.tasks.has("tool")).toBe(true);
   expect(state.tasks.has("finished")).toBe(false);
   state.toolHolds.delete("tool");
-  state.inbox.length = 0;
+  state.withdrawWorkerMail();
+  state.paused = paused;
   state.feedback.length = 0;
   state.pruneTasks();
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   // The live worker's task still authorizes follow-ups from a later request.
   agents.sessions[1]?.endTurn("end_turn");
   await relayIdle();
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   const later = await tool("code60_get_context");
   expect(
     await tool("code60_send_agent", { scope: later.scope, runId: worker.runId, prompt: "More" }),
@@ -2716,7 +2811,7 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
   await tool("code60_stop_agent", { scope: next, runId });
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
   await relayIdle();
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   expect(state.replies.has(runId)).toBe(false);
   expect(state.reported.has(runId)).toBe(false);
   // The worker is still in the worker view, which now counts its replies from the event window.
@@ -2809,7 +2904,7 @@ it("releases a retired plan worker's assignment and task while it stays in the w
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
   expect(state.plans.assignments.has(runId)).toBe(true);
   await tool("code60_stop_agent", { scope, runId });
-  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   await vi.waitFor(() => expect(state.retiring.size).toBe(0));
   await relayIdle();
   // Release case: the assignment goes although the worker is still listed for this connection.
@@ -2859,7 +2954,7 @@ it(
       await vi.waitFor(
         () => {
           expect(state.reported.get(String(runId))).toBe(1);
-          expect(state.inbox).toHaveLength(0);
+          expect(queuedUpdates(relay)).toHaveLength(0);
           expect(relay.snapshot().run?.status).toBe("idle");
         },
         { interval: 1, timeout: UNIT_CONDITION_WAIT_MS },

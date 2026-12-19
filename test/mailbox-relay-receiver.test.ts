@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,10 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
 import type { MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
-import type { MailAddress } from "../src/bridge/index.js";
-import { DEFAULT_CONFIG, defaultDeps, type PromptSender, systemActor } from "../src/core/index.js";
+import { type MailAddress, systemActor } from "../src/bridge/index.js";
+import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 // The mailbox receiver of Relay and the Custom Assistants, against their real conversations.
 
@@ -21,6 +23,8 @@ const sender: PromptSender = { channel: "update", from: systemActor("line"), aut
 const MAIL = "--- Mail (1) ---\nfrom spec:build: the base branch moved";
 /** A turn whose text holds this stays open until the test ends it. */
 const HANG = "HANG";
+/** Another sender of mail to Relay: a workflow. */
+const BUILD = randomUUID();
 
 const wait = { timeout: UNIT_CONDITION_WAIT_MS };
 const relaySession = () => agents.sessions[0]!;
@@ -77,8 +81,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it("delivers Relay's mail between turns, after a waiting brief, as automatic activity", async () => {
-  host.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+it("delivers Relay's mail between turns, as automatic activity", async () => {
   const turnEnded = vi.fn();
   host.attachMail({ turnEnded });
   await send(`${HANG} first`);
@@ -100,12 +103,6 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   await relayIdle();
   await vi.waitFor(() => expect(turnEnded.mock.calls.length).toBeGreaterThan(told), wait);
   expect(turnEnded).toHaveBeenLastCalledWith("relay");
-  // A system brief that waits goes first; the mail is held for the turn after it.
-  const brief = host.briefRelay(`${HANG} incident brief`);
-  expect((await open()).free()).toBe(false);
-  expect(await brief).toBe(true);
-  relaySession().endTurn("end_turn");
-  await relayIdle();
 
   const receiver = await open();
   expect(receiver.free()).toBe(true);
@@ -113,7 +110,6 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   expect(turn.accepted).toBe(true);
   expect(relaySession().prompts.map((text) => text.split("\n").at(-1))).toEqual([
     `${HANG} first`,
-    `${HANG} incident brief`,
     `from spec:build: the base branch moved ${HANG}`,
   ]);
   // Delivered only when the turn that carries it is over; one batch per turn until then.
@@ -136,7 +132,9 @@ it("delivers Relay's mail between turns, after a waiting brief, as automatic act
   expect(relaySession().cancels).toBe(0);
 });
 
-it("sends Relay's mail ahead of worker results", async () => {
+it("sends a waiting Debugger brief before other mail, and other mail before worker results, from the lasting mailbox", async () => {
+  host.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  const mailbox = attachRelayMailbox(host, { XDG_STATE_HOME: join(root, "state") });
   await send("First task");
   await relayIdle();
   const context = await tool("code60_get_context");
@@ -150,25 +148,38 @@ it("sends Relay's mail ahead of worker results", async () => {
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
   await send(`${HANG} second`);
   await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
-  // The worker's result waits for Relay's turn to end, and so does the mail.
+  // In Relay's turn the worker's result and another conversation's mail wait in its mailbox.
   agents.sessions[1]?.endTurn("end_turn");
-  let mail: string | undefined = MAIL;
-  host.attachMail({
-    // The mailbox looks again when the turn ends, as the wiring's kick does.
-    turnEnded: () => {
-      void receiverOf("relay").then((receiver) => {
-        if (!mail || typeof receiver === "string" || !("free" in receiver) || !receiver.free())
-          return;
-        void receiver.deliver(mail);
-        mail = undefined;
-      });
-    },
+  await vi.waitFor(
+    () => expect(mailbox.read("relay").some((row) => row.kind === "result")).toBe(true),
+    wait,
+  );
+  mailbox.post({
+    from: `workflow:${BUILD}`,
+    to: "relay",
+    kind: "notice",
+    trust: "data",
+    text: "the base branch moved",
   });
   const before = relaySession().prompts.length;
   relaySession().endTurn("end_turn");
   await vi.waitFor(() => expect(relaySession().prompts).toHaveLength(before + 2), wait);
-  expect(relaySession().prompts[before]).toContain(MAIL);
+  expect(relaySession().prompts[before]).toContain("the base branch moved");
   expect(relaySession().prompts[before + 1]).toContain(`originating task ${worker.taskId}`);
+  await relayIdle();
+
+  // A brief posted beside other mail goes first, before the mail that was there before it.
+  mailbox.post({
+    from: `workflow:${BUILD}`,
+    to: "relay",
+    kind: "notice",
+    trust: "data",
+    text: "the checks passed",
+  });
+  expect(await host.briefRelay("Incident brief first")).toBe(true);
+  await vi.waitFor(() => expect(relaySession().prompts).toHaveLength(before + 4), wait);
+  expect(relaySession().prompts[before + 2]).toContain("Incident brief first");
+  expect(relaySession().prompts[before + 3]).toContain("the checks passed");
   await relayIdle();
   await tool("code60_stop_agent", {
     scope: (await tool("code60_get_context")).scope,

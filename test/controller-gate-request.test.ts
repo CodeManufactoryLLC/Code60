@@ -47,12 +47,12 @@ it("hands a gate's request to nobody when the spec's project is not open here, a
   // biome-ignore lint/complexity/useLiteralKeys: Watch Relay's system lane without a production accessor.
   const relay = vi.spyOn(controller["relay"], "briefRelay");
   const brief = vi.spyOn(controller.escalation, "brief");
-  const current = vi.fn(() => true);
   const taken = await controller.specChatGateRequest({
     project: join(tmpdir(), "code60-not-open-project"),
     specId: "spec-1",
     text: "Write the requirements",
-    current,
+    stage: "design",
+    revision: 1,
   });
   // False, so the line records no ask and its gate tries again at its next period.
   expect(taken).toBe(false);
@@ -71,7 +71,8 @@ it("resolves false instead of throwing when the Work Owner cannot be reached", a
     project: "/repo",
     specId: "spec-1",
     text: "Write the requirements",
-    current: () => true,
+    stage: "design",
+    revision: 1,
   });
   expect(taken).toBe(false);
   expect(relay).not.toHaveBeenCalled();

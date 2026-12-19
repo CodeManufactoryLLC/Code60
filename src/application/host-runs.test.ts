@@ -12,6 +12,7 @@ import {
   replaceHistory,
   settleHistory,
 } from "./host-runs.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 import { captureTask } from "./task-context.js";
 
 type State = Pick<ProjectState, "batches" | "history" | "events" | "pending" | "replies">;
@@ -270,6 +271,20 @@ describe("restarting a released chat worker", () => {
   function releasedWorker() {
     const view = { id: "worker", status: "running", turns: 1, stopping: false } as RunView;
     const chat = { id: "chat", status: "idle", stopping: false } as RunView;
+    // What the coordinator posts to the chat's mailbox, kept open until the test clears it.
+    const mailed: MailPost[] = [];
+    const mail = {
+      due: () => false,
+      kick: () => {},
+      closed: () => {},
+      post: (post: MailPost) => {
+        mailed.push(post);
+        return post as MailRecord;
+      },
+      open: () => mailed as MailRecord[],
+      list: () => [],
+      settle: () => {},
+    };
     const coordinator = new ConversationCoordinator({
       directory: () => "/project",
       view: (id) => (id === "worker" ? view : undefined),
@@ -277,6 +292,7 @@ describe("restarting a released chat worker", () => {
       changed: () => {},
       formatUpdates: JSON.stringify,
       deliver: () => Promise.resolve(true),
+      mail: () => mail,
     });
     const session = coordinator.current;
     session.chat = { runs: () => [chat] } as Orchestrator;
@@ -299,10 +315,11 @@ describe("restarting a released chat worker", () => {
     runs.publishEvent(prompt(1));
     view.status = "finished";
     runs.publishEvent(status(1));
-    session.inbox = [];
+    // Its update was delivered: nothing open refers to it.
+    mailed.length = 0;
     coordinator.releaseEnded();
     expect(coordinator.workers.has("worker")).toBe(false);
-    return { coordinator, session, task, view, runs, status, prompt };
+    return { coordinator, session, task, view, runs, status, prompt, mailed };
   }
 
   it("registers it again on handoff, so the new run's turns reach the chat's task and inbox", async () => {
@@ -329,8 +346,8 @@ describe("restarting a released chat worker", () => {
     expect(h.task.workers.map((entry) => entry.turn)).toEqual([1, 2]);
     h.view.status = "finished";
     h.runs.publishEvent(h.status(2));
-    expect(h.session.inbox.map((update) => [update.runId, update.turn, update.taskId])).toEqual([
-      ["worker", 2, h.task.id],
+    expect(h.mailed.map((post) => [post.to, post.key, JSON.parse(post.text)[0].taskId])).toEqual([
+      ["chat:chat", "worker:worker:2:finished", h.task.id],
     ]);
     h.coordinator.stop();
   });

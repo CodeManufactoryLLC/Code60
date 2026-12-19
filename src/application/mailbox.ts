@@ -39,7 +39,15 @@ export interface MailReceiver {
   deliver(text: string): Promise<{
     accepted: boolean;
     ended: Promise<"ended" | { failed: string }>;
+    /** Not accepted because the receiver holds this mail now: it waits with no try counted. */
+    held?: boolean;
   }>;
+  /**
+   * The receiver's own choice of the waiting, due messages to carry in its next turn, in the order
+   * it wants them (Relay's routes rank and group its mail). Empty means none may go now: they
+   * wait, and no try is counted. Without it, every due message goes in acceptance order.
+   */
+  pick?(due: readonly MailRecord[]): readonly string[];
 }
 
 /**
@@ -48,7 +56,12 @@ export interface MailReceiver {
  * `gone` for a conversation that ended for good; or `unwired` while no adapter serves that kind of
  * conversation, which holds the mail like a busy receiver and counts no try.
  */
-export type MailReceiverResult = MailReceiver | { unreachable: string } | "gone" | "unwired";
+export type MailReceiverResult =
+  | MailReceiver
+  /** `ids`: only those messages take the failed try; the others wait with none counted. */
+  | { unreachable: string; ids?: readonly string[] }
+  | "gone"
+  | "unwired";
 
 export interface MailboxPorts {
   receiver(address: MailAddress): Promise<MailReceiverResult>;
@@ -58,6 +71,11 @@ export interface MailboxPorts {
    * has not; `default` runs the chain below.
    */
   spent(message: MailRecord): Promise<"handled" | "default">;
+  /**
+   * Whether the receiver at an address chooses its own batches (`MailReceiver.pick`), so mail
+   * behind a head in backoff may still go. Others are looked up only once their head is due.
+   */
+  picks?(address: MailAddress): boolean;
   /** The next owner in line after an address; null is the person. */
   next(address: MailAddress): MailAddress | null;
   alert(input: AlertInput): void;
@@ -259,9 +277,17 @@ export class Mailbox {
         await this.escalate(head, this.undelivered(head));
         continue;
       }
+      // A spent message behind the head (a receiver that picks its mail) is passed on too.
+      const spent = this.store
+        .list(address, ["waiting"])
+        .find((row) => row.tries >= MAILBOX_LIMITS.tries);
+      if (spent) {
+        await this.escalate(spent, this.undelivered(spent));
+        continue;
+      }
       const wait = head.nextTryAt ? Date.parse(head.nextTryAt) - this.now().getTime() : 0;
-      if (wait > 0) {
-        this.wake(address, wait);
+      if (wait > 0 && (!this.ports.picks?.(address) || !this.anyDue(address))) {
+        this.wakeNext(address);
         return;
       }
       const receiver = await this.ports
@@ -273,30 +299,50 @@ export class Mailbox {
         continue;
       }
       if ("unreachable" in receiver) {
-        if (!this.fail(address, receiver.unreachable)) return;
+        if (
+          !this.fail(address, receiver.unreachable, "ids" in receiver ? receiver.ids : undefined)
+        ) {
+          this.wakeNext(address);
+          return;
+        }
         continue;
       }
       // Busy is not a failed try: the mail waits, and the receiver's turn end kicks again.
       if (!receiver.free()) return;
-      const batch = this.store.takeBatch(address);
-      if (!batch) return;
+      const ids = receiver.pick?.(this.due(address));
+      // Only a receiver that picks may skip a head that is not due yet.
+      const batch =
+        ids?.length === 0 || (!ids && wait > 0) ? undefined : this.store.takeBatch(address, ids);
+      if (!batch) {
+        this.wakeNext(address);
+        return;
+      }
       this.ports.changed(address);
       const outcome = await this.send(receiver, renderMailBatch(batch.rows));
       // Stopped during the turn: the rows stay in it and are sent again, as repeats, after start.
       if (this.stopped) return;
+      if (outcome === "held") {
+        // Held back by the receiver: it kicks the mailbox again once it lets the mail go.
+        this.store.releaseBatch(batch.id);
+        this.ports.changed(address);
+        return;
+      }
       if (outcome === "ended") this.store.markDelivered(batch.id);
       else this.store.returnBatch(batch.id, outcome.failed);
       this.ports.changed(address);
     }
   }
 
-  private async send(receiver: MailReceiver, text: string): Promise<"ended" | { failed: string }> {
+  private async send(
+    receiver: MailReceiver,
+    text: string,
+  ): Promise<"ended" | "held" | { failed: string }> {
     try {
       const turn = await receiver.deliver(text);
       if (!turn.accepted) {
         // Nothing waits on a turn that never started.
         turn.ended.catch(() => {});
-        return { failed: REFUSED_TURN };
+        return turn.held ? "held" : { failed: REFUSED_TURN };
       }
       return await turn.ended;
     } catch (cause) {
@@ -304,9 +350,38 @@ export class Mailbox {
     }
   }
 
-  /** Counts one failed try for the mail that was due. False when nothing was due. */
-  private fail(address: MailAddress, reason: string): boolean {
-    const batch = this.store.takeBatch(address);
+  /** The waiting messages of one mailbox that are due now and not spent, in acceptance order. */
+  private due(address: MailAddress): MailRecord[] {
+    const now = this.now().toISOString();
+    return this.store
+      .list(address, ["waiting"])
+      .filter(
+        (row) =>
+          (row.nextTryAt === undefined || row.nextTryAt <= now) && row.tries < MAILBOX_LIMITS.tries,
+      );
+  }
+
+  private anyDue(address: MailAddress): boolean {
+    return this.due(address).length > 0;
+  }
+
+  /** Wakes the mailbox when its earliest waiting message in backoff becomes due. */
+  private wakeNext(address: MailAddress): void {
+    const now = this.now().getTime();
+    const next = this.store
+      .list(address, ["waiting"])
+      .map((row) => (row.nextTryAt ? Date.parse(row.nextTryAt) : Number.NaN))
+      .filter((at) => at > now)
+      .sort((a, b) => a - b)[0];
+    if (next !== undefined) this.wake(address, next - now);
+  }
+
+  /**
+   * Counts one failed try for the mail that was due, or only for `ids`. False when nothing was
+   * due.
+   */
+  private fail(address: MailAddress, reason: string, ids?: readonly string[]): boolean {
+    const batch = this.store.takeBatch(address, ids);
     if (!batch) return false;
     this.store.returnBatch(batch.id, reason);
     this.ports.changed(address);

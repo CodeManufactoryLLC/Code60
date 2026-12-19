@@ -75,6 +75,11 @@ export class ReviewStore {
       create?: boolean;
       read?: typeof readJson;
       liveSubmissions?: ReadonlySet<string>;
+      /**
+       * Keeps pending and delivering feedback as it was saved: a project chat's feedback waits in
+       * its lasting mailbox, and its route decides once it sees the message.
+       */
+      keepWaiting?: boolean;
     } = {},
   ): Promise<ReviewStore> {
     if (options.recordId !== undefined)
@@ -110,6 +115,7 @@ export class ReviewStore {
       // Never replay a possibly delivered prompt after a crash or app restart.
       for (const batch of review.submissions)
         if (
+          !options.keepWaiting &&
           (batch.state === "pending" || batch.state === "delivering") &&
           !options.liveSubmissions?.has(batch.id)
         ) {

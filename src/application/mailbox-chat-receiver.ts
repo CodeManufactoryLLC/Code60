@@ -6,8 +6,9 @@ import {
   type parseMailAddress,
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { pickChatMail } from "./mail/chat-mail.js";
 import type { MailReceiverResult } from "./mailbox.js";
-import type { MailRecord } from "./mailbox-store.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 
 /** A parsed `chat:<runId>` or `spec:<specId>` address. */
 type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" | "spec" }>;
@@ -18,7 +19,7 @@ export interface ChatMailProject {
   state: {
     conversations: Pick<
       ConversationCoordinator,
-      "sessions" | "mailFree" | "deliverMail" | "specChats"
+      "sessions" | "mailFree" | "deliverMail" | "specChats" | "worker"
     >;
   };
 }
@@ -28,7 +29,9 @@ export interface ChatMailPorts<Project extends ChatMailProject = ChatMailProject
   projects(): Project[];
   /** Runs an operation in one project's scope. */
   run<T>(project: Project, operation: () => T): T;
-  list(address: MailAddress, states: readonly MailRecord["state"][]): MailRecord[];
+  list(address: MailAddress, states?: readonly MailRecord["state"][]): MailRecord[];
+  post(post: MailPost): MailRecord;
+  settle(target: string | { from: string; key: string }): unknown;
   kick(address: MailAddress): void;
   closed(address: MailAddress): Promise<void>;
   /** What the person calls a sender. */
@@ -82,6 +85,13 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
         : found.session;
     return {
       free: () => !project.closed && conversations.mailFree(session),
+      // The chat's routes rank and group its mail (REQ-3.1, REQ-3.2), even while it piles up.
+      pick: (due) =>
+        pickChatMail(
+          due,
+          parsed.kind === "spec" ? `spec:${parsed.specId}` : `chat:${parsed.runId}`,
+          (runId) => conversations.worker(runId)?.taskId ?? undefined,
+        ),
       deliver: (text) =>
         conversations.deliverMail(session, () =>
           this.ports.run(project, () =>
@@ -94,18 +104,41 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
   due(session: ChatSession): boolean {
     const now = (this.ports.now?.() ?? new Date()).getTime();
     try {
-      return chatMailAddresses(session).some((address) => {
-        const head = this.ports.list(address, ["waiting"])[0];
-        if (!head) return false;
-        // A spent message is passed on by the same look, which frees the mail behind it.
-        if (head.tries >= MAILBOX_LIMITS.tries) return true;
-        return !head.nextTryAt || Date.parse(head.nextTryAt) <= now;
-      });
+      // Any due message, not only the oldest: the chat picks past one in backoff. A spent
+      // message is passed on by the same look.
+      return chatMailAddresses(session).some((address) =>
+        this.ports
+          .list(address, ["waiting"])
+          .some(
+            (row) =>
+              row.tries >= MAILBOX_LIMITS.tries ||
+              !row.nextTryAt ||
+              Date.parse(row.nextTryAt) <= now,
+          ),
+      );
     } catch {
       // A mailbox that cannot be read holds nothing back: the chat's other updates go on, and
       // the mailbox reports its own failure when it is next asked to send.
       return false;
     }
+  }
+
+  post(post: MailPost): MailRecord {
+    return this.ports.post(post);
+  }
+
+  open(session: ChatSession): MailRecord[] {
+    return chatMailAddresses(session).flatMap((address) =>
+      this.ports.list(address, ["waiting", "in_turn"]),
+    );
+  }
+
+  list(address: MailAddress, states?: readonly MailRecord["state"][]): MailRecord[] {
+    return this.ports.list(address, states);
+  }
+
+  settle(target: string | { from: string; key: string }): void {
+    this.ports.settle(target);
   }
 
   kick(session: ChatSession): void {

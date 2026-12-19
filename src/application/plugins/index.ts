@@ -191,6 +191,11 @@ export class HostPlugins {
     this.#writer = writer;
   }
 
+  /** Whether a line gate's request to write a spec's step, saved as data, is still wanted. */
+  specGateCurrent(ask: Parameters<FactoryLineGates["current"]>[0]): boolean {
+    return this.#lineGates.current(ask);
+  }
+
   /** The application host's Work Owners, which hear when the Factory moves their spec. */
   attachSpecChatNotes(moved: NonNullable<FactoryNotices["moved"]>): void {
     this.#specMoved = moved;

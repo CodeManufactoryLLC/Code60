@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostAgentMessages } from "./host-agent-messages.js";
+import type { MailPost } from "./mailbox-store.js";
 import { specStore } from "./plugins/index.js";
 import { openProjectDatabase, type ProjectDatabase } from "./projects.js";
 import type { SpecChats } from "./spec-chats.js";
@@ -49,17 +50,18 @@ describe("hostAgentMessages", () => {
     const owner = { state: { workspace: open ? { dir: root } : undefined } };
     const scopes: unknown[] = [];
     const session = {};
-    const taken: { text: string; from: unknown }[] = [];
     const specChats = {
       open: vi.fn(async () => session),
-      agentMessage: vi.fn(async (_session: unknown, message: { text: string; agent: unknown }) => {
-        taken.push({ text: message.text, from: message.agent });
-        return "queued" as const;
-      }),
+      free: vi.fn(() => false),
     };
-    const relay = {
-      incidentRelayReady: vi.fn(() => true),
-      messageRelay: vi.fn(async () => true),
+    const relay = { incidentRelayReady: vi.fn(() => true) };
+    const posts: MailPost[] = [];
+    const mail = {
+      post: (post: MailPost) => {
+        posts.push(post);
+        return { ...post, id: `mail-${posts.length}` };
+      },
+      list: () => [],
     };
     const ports = {
       database,
@@ -71,11 +73,12 @@ describe("hostAgentMessages", () => {
         },
       },
       relay,
+      mail: () => mail,
       closing: () => false,
       changed: vi.fn(),
     } as unknown as Ports;
     const messages = hostAgentMessages(specChats as unknown as SpecChats, () => ports);
-    return { messages, specId, specChats, relay, owner, scopes, taken };
+    return { messages, specId, specChats, relay, owner, scopes, posts };
   }
 
   it("records in the connected database and reaches a Work Owner in its own project's scope", async () => {
@@ -89,10 +92,14 @@ describe("hostAgentMessages", () => {
     expect(h.specChats.open).toHaveBeenCalledWith(h.specId);
     expect(h.scopes.every((scope) => scope === h.owner)).toBe(true);
     expect(h.scopes.length).toBeGreaterThan(0);
-    expect(h.taken).toEqual([
+    // Posted to the Work Owner's lasting mailbox, from Relay's own address.
+    expect(h.posts).toMatchObject([
       {
+        from: "relay",
+        to: `spec:${h.specId}`,
+        kind: "request",
+        trust: "data",
         text: expect.stringContaining(result.messageId),
-        from: { from: { type: "relay" }, reply: false },
       },
     ]);
     // The record names the project by the folder the database knows it by.
@@ -109,16 +116,17 @@ describe("hostAgentMessages", () => {
       }),
     ).rejects.toThrow("exists in this project");
     expect(h.specChats.open).not.toHaveBeenCalled();
-    // The Work Owner's reply goes to the built-in Relay's system inbox.
+    // The Work Owner's reply goes to the built-in Relay's mailbox, which nothing else holds.
     const reply = await h.messages.reply(
       { type: "chat", specId: h.specId },
       { messageId: result.messageId, text: "Done." },
     );
     expect(reply.delivered).toBe("now");
-    expect(h.relay.messageRelay).toHaveBeenCalledWith(
-      expect.stringContaining(`--- Reply from spec:${h.specId} ---`),
-      expect.objectContaining({ automatic: true, channel: "update" }),
-    );
+    expect(h.posts.at(-1)).toMatchObject({
+      from: `spec:${h.specId}`,
+      to: "relay",
+      text: expect.stringContaining(`--- Reply from spec:${h.specId} ---`),
+    });
   });
 
   it("refuses a send to a project that is not open, and records nothing", async () => {

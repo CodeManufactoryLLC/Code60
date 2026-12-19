@@ -337,6 +337,16 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "A newer format is refused unchanged; mail is refused until Code60 is updated.",
   },
   {
+    id: "mail-upgrade",
+    label: "Waiting work moved into the mailboxes (mail-upgrade.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [source("src/application/mail/upgrade.ts", "MAIL_UPGRADE_FORMAT")],
+    mismatch:
+      "A newer or unreadable record is left unchanged and nothing is marked as moved; waiting plans and feedback still go under their routes' own keys.",
+  },
+  {
     id: "workflow-registry",
     label: "Workflow registry (registry.json)",
     kind: "store",

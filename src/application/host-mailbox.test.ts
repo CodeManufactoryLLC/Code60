@@ -269,6 +269,9 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       },
       mailTarget: async (address: MailAddress) => ({
         mailState: () => state,
+        // Every message waiting goes, oldest first, unless Relay cannot be told.
+        mailChoice: (waiting: readonly { id: string }[]) =>
+          typeof state === "object" ? state : { ids: waiting.map((row) => row.id) },
         deliverMail: turn(address),
       }),
       workerMail: (runId: string) => (runId === "run-relay-worker" ? queues("relay") : undefined),
