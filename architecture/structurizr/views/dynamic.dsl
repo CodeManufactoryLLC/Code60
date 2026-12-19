@@ -43,3 +43,10 @@ dynamic code60 "flow-lan-pairing" "Remote Access (Beta) private-LAN pairing." {
     code60.browserSpa -> code60.gateway "4. Exchanges code at /api/pair"
     autoLayout lr
 }
+
+dynamic code60.gateway "flow-automatic-mail" "Automatic messages reach a conversation only through its mailbox." {
+    code60.gateway.applicationHost -> code60.gateway.conversationMailbox "1. Route source posts with postAutomatic"
+    code60.gateway.conversationMailbox -> code60.gateway.sharedContracts "2. Reads the route's kind, trust and rank"
+    code60.gateway.conversationMailbox -> code60.gateway.coreDomain "3. Sends the batch as one turn when free"
+    autoLayout lr
+}

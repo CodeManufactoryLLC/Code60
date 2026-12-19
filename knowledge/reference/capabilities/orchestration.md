@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. The Projects page of specs is under Plugins (KB-REF-020).
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: provider
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.
+- Limits: Requires explicit target and direct/worktree mode; selection and history grant no authority. Every automatic message (worker results, schedule runs, briefs, questions, plans, feedback) reaches it through its mailbox, after the person's queued messages. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -73,24 +73,10 @@ Schema version: 1
 - Prerequisite: capacity
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner.
+- Limits: Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go through the owner's mailbox, at its next free turn.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_get_context`, `code60_setup_git`, `code60_dispatch_agent`, `code60_list_agents`, `code60_read_agent`, `code60_send_agent`, `code60_cancel_agent`, `code60_finish_agent`, `code60_stop_agent`, `code60_resume_agent`
-
-## Code60 auto-approval
-
-- ID: `orchestration-permissions`
-- Status: shipped
-- Purpose: Choose whether to review each permission request from Relay, Custom Assistants, project chats and their workers, and separately agents' GitHub changes.
-- Access: Settings → Auto-Approve
-- Prerequisite: none
-- Agent access: human-only
-- Confirmation: When off, choose Allow once, Allow for this session (exact repeats only) or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.
-- Limits: Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.
-- Pages: none
-- Settings sections: `auto-approve`
-- Tools: none
 
 ## Activity display
 

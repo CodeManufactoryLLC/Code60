@@ -13,15 +13,16 @@ import {
   type SpecChatToolArgs,
 } from "../bridge/index.js";
 import { ACTIVE_STATUSES, type Reachability, type WorkflowChatDecision } from "../core/index.js";
+import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import {
-  type AgentMessageOrigin,
-  type ChatSession,
-  type ConversationCoordinator,
-  queueSpecItem,
-  type SpecChatItem,
-  type SpecChatItemKind,
-  stillCurrent,
-} from "./conversation-coordinator.js";
+  postAutomatic,
+  type SpecGateCheck,
+  specDecisionKey,
+  specDecisionOf,
+  specGateKey,
+  specItemKey,
+  workOwnerItem,
+} from "./mail/post.js";
 
 /**
  * What the Work Owners of one project need from the application host. Every call runs in that
@@ -32,17 +33,11 @@ export interface SpecChatsPorts {
   /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
   /**
-   * Takes up a saved chat that has no live session, with `text` as its next turn. A batch of mail
-   * is sent to a live session as well, with `delivered` as the text the agent is sent; false then
-   * means the chat did not take it.
+   * Sends a Work Owner one batch of its mail as an automatic turn, taking up a saved chat that has
+   * no live session for it: `text` is what the transcript shows, `delivered` what the agent is
+   * sent. False when the chat did not take the turn.
    */
-  resume(
-    session: ChatSession,
-    text: string,
-    kind: SpecChatItemKind | "mailbox",
-    agent?: AgentMessageOrigin,
-    delivered?: string,
-  ): Promise<unknown>;
+  resume(session: ChatSession, text: string, delivered: string): Promise<unknown>;
   /** Saves the chat, such as after it was closed or reopened. */
   save(session: ChatSession): Promise<void>;
   changed(): void;
@@ -63,8 +58,10 @@ const tail = (text: string, limit: number): string =>
  * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
- * on the line; Relay and other agents message it. Items wait for the chat's next free turn, decisions first; a
- * saved chat without a live session is taken up again for them.
+ * on the line; Relay messages it. Each item is posted to the spec's mailbox, `spec:<specId>`,
+ * after the Work Owner is started or reopened (KB-ARCH-009). The mailbox sends what waits at the
+ * chat's next free turn, in the order it accepted it; a saved chat without a live session is
+ * taken up again for it.
  */
 export class SpecChats {
   constructor(private readonly ports: SpecChatsPorts) {}
@@ -136,12 +133,16 @@ export class SpecChats {
       decision.signal.addEventListener("abort", onAbort, { once: true });
       if (decision.signal.aborted) resolve(undefined);
     });
+    const key = specDecisionKey(id);
     try {
-      await this.push(session, {
-        kind: "decision",
-        decision: id,
-        text: renderSpecChatDecision(point, id, decision.data),
-      });
+      this.post((mail) =>
+        postAutomatic(
+          "spec.decision",
+          `spec:${specId}`,
+          { text: renderSpecChatDecision(point, id, decision.data), key },
+          mail,
+        ),
+      );
       return await answer;
     } catch {
       // A chat that could not be reached leaves the point's default.
@@ -150,7 +151,7 @@ export class SpecChats {
       clearTimer(timer);
       decision.signal.removeEventListener("abort", onAbort);
       session.specDecisions.delete(id);
-      session.specInbox = session.specInbox.filter((item) => item.decision !== id);
+      this.withdraw(key);
       this.ports.changed();
     }
   }
@@ -196,8 +197,8 @@ export class SpecChats {
    * The Factory moved the spec on its line. Its Work Owner hears of it; Done closes the Work Owner
    * as read-only history and Needs attention reopens a closed one. A spec without one gets none.
    * With `current`, the escalation router's offer of a Needs attention stop: unreachable when no
-   * Work Owner exists or a hold keeps it from a turn (REQ-4.4), and reachable only once the note
-   * is sent, while `current` is asked again just before (REQ-4.5).
+   * Work Owner exists or a hold keeps it from a turn (REQ-4.4), busy when `current` says it is no
+   * longer wanted, and reachable once the note is in the Work Owner's mailbox.
    */
   async moved(
     specId: string,
@@ -209,6 +210,9 @@ export class SpecChats {
     const session = this.find(specId);
     if (!session) return "unreachable";
     if (status === DONE) {
+      // The spec is done: its Work Owner's own items still waiting are withdrawn, so none of
+      // them reopens the closed chat.
+      this.withdrawItems(specId);
       if (session.archived) return "reachable";
       session.archived = true;
       await this.ports.save(session);
@@ -221,15 +225,15 @@ export class SpecChats {
       session.archived = false;
       await this.ports.save(session);
     }
-    const item = {
-      kind: "factory-note" as const,
-      text: renderSpecChatFactoryNote(stage, note.trim()),
-    };
-    if (!current) {
-      await this.push(session, item);
-      return "reachable";
-    }
-    return this.offer(session, { ...item, current });
+    if (current && !wanted(current)) return "busy";
+    const text = renderSpecChatFactoryNote(stage, note.trim());
+    const key = specItemKey("note", randomUUID());
+    this.post((mail) => {
+      const row = postAutomatic("spec.factory-note", `spec:${specId}`, { text, key }, mail);
+      // A Needs attention stop is asked again just before its turn, while this process runs.
+      if (current) this.ports.conversations().recheck(row.id, current);
+    });
+    return "reachable";
   }
 
   /**
@@ -246,63 +250,80 @@ export class SpecChats {
     return session !== undefined && !held(session);
   }
 
-  /** Queues an item and resolves once it is sent (reachable) or dropped as not current (busy). */
-  private offer(session: ChatSession, item: SpecChatItem): Promise<Reachability> {
-    return new Promise((resolve, reject) => {
-      this.push(session, {
-        ...item,
-        sent: (dispatched) => resolve(dispatched ? "reachable" : "busy"),
-      }).catch(reject);
-    });
-  }
-
   /**
    * A Factory line gate's request to write the spec's next step (spec.gate-request, already
-   * rendered), for the spec's Work Owner, started or reopened as play does. It waits for the next
-   * free turn, after decisions and build questions, and `current` is asked again just before that
-   * turn; a request no longer current is dropped without one. False, so the gate asks no one and
-   * tries again later, when `current` is already false; true once the request is queued or sent.
+   * rendered), for the spec's Work Owner, started or reopened as play does. It is saved in the
+   * spec's mailbox with its re-check as data, `check`, which is asked again just before the
+   * mail is taken into a turn; a request no longer wanted is withdrawn without one. False, so the
+   * gate asks no one and tries again later, when it is already not wanted; true once it is posted.
    */
-  async gateRequest(specId: string, text: string, current: () => boolean): Promise<boolean> {
-    if (!stillCurrent({ kind: "gate-request", text, current })) return false;
-    const session = await this.open(specId);
-    return this.push(session, { kind: "gate-request", text, current });
+  async gateRequest(specId: string, text: string, check: SpecGateCheck): Promise<boolean> {
+    if (check.specId !== specId) throw new Error("A gate request names another spec");
+    if (!this.ports.conversations().gateCurrent(check)) return false;
+    await this.open(specId);
+    this.post((mail) =>
+      postAutomatic("spec.gate-request", `spec:${specId}`, { text, key: specGateKey(check) }, mail),
+    );
+    return true;
   }
 
   /**
-   * Queues a message or a reply another agent sent for the Work Owner's next free turn, behind
-   * the decisions its build waits on. `delivered` is called once a turn has taken it. Resolves
-   * now when it started the Work Owner's next turn at once, and queued when it waits for one.
+   * Posts a message or a reply another agent sent to the Work Owner's mailbox (`agent.message`,
+   * `agent.reply`), which delivers it at its next free turn behind the decisions its build waits
+   * on. `send` posts it, with the route and sender key `AgentMessages` gives it. Resolves now
+   * when nothing else waits and the Work Owner is free, so the message is its next turn, and
+   * queued when it waits for one. Throws why the mailbox refused it.
    */
   async agentMessage(
     session: ChatSession,
-    message: { text: string; agent: AgentMessageOrigin; delivered?: () => void },
+    send: (mail: ChatMail) => unknown,
   ): Promise<CommsDelivery> {
     const run = session.chat?.runs()[0];
     const now =
-      session.specInbox.length === 0 && !!run && run.status === "idle" && !session.restored;
-    await this.push(session, { kind: "agent-message", ...message });
+      this.ports.conversations().chatMail().open(session).length === 0 &&
+      !!run &&
+      run.status === "idle" &&
+      !session.restored;
+    this.post(send);
     return now ? "now" : "queued";
   }
 
   /**
    * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
    * transcript shows, the batch alone is what the agent is sent. A saved chat with no live session
-   * is taken up again for it, as for any other item. False when the chat did not take the turn.
+   * is taken up again for it. A build decision the batch carries remembers the turn, so a turn
+   * that ends without answering it lets its default apply at once. False when the chat did not
+   * take the turn.
    */
   async mail(session: ChatSession, label: string, batch: string): Promise<boolean> {
     const saved = !session.chat || session.restored;
-    const taken = await this.ports.resume(
-      session,
-      `${label}\n\n${batch}`,
-      "mailbox",
-      undefined,
-      batch,
-    );
+    const before = session.chat?.runs()[0]?.turns ?? 0;
+    const taken = await this.ports.resume(session, `${label}\n\n${batch}`, batch);
     if (taken === false) return false;
     if (saved) session.updatesPaused = false;
+    const turn = saved ? (session.chat?.runs()[0]?.turns ?? 1) : before + 1;
+    for (const id of this.decisionsInTurn(session)) {
+      const pending = session.specDecisions.get(id);
+      if (pending) pending.turn = turn;
+    }
     this.ports.changed();
     return true;
+  }
+
+  /** The build decisions in the batch of mail the chat's turn carries. */
+  private decisionsInTurn(session: ChatSession): string[] {
+    try {
+      return this.ports
+        .conversations()
+        .chatMail()
+        .open(session)
+        .flatMap((row) => {
+          const id = row.state === "in_turn" ? specDecisionOf(row) : undefined;
+          return id ? [id] : [];
+        });
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -325,31 +346,44 @@ export class SpecChats {
   }
 
   /**
-   * Queues an item in its place (decisions, questions, gate requests, then the rest) and has it
-   * delivered at the next free turn. Nothing here cancels, steers or interrupts a running turn.
-   * False when the item was dropped instead: a gate request no longer current.
+   * Posts one Work Owner item to the spec's mailbox (KB-ARCH-009), which delivers it at the
+   * chat's next free turn. Nothing here cancels, steers or interrupts a running turn. Throws why
+   * the mailbox refused it.
    */
-  private async push(session: ChatSession, item: SpecChatItem): Promise<boolean> {
-    if (!session.chat || session.restored) {
-      // An item no longer needed is not worth waking a saved chat for. A saved chat with no live
-      // session is taken up again with this item as its turn.
-      if (!stillCurrent(item)) {
-        item.sent?.(false);
-        return false;
-      }
-      await this.ports.resume(session, item.text, item.kind, item.agent);
-      item.sent?.(true);
-      item.delivered?.();
-      const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
-      if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
-      session.updatesPaused = false;
-      this.ports.changed();
-      return true;
-    }
-    queueSpecItem(session.specInbox, item);
-    this.ports.conversations().scheduleUpdates();
+  private post(send: (mail: ChatMail) => unknown): void {
+    const conversations = this.ports.conversations();
+    send(conversations.chatMail());
+    conversations.scheduleUpdates();
     this.ports.changed();
-    return true;
+  }
+
+  /** Withdraws every Work Owner item still waiting at the spec's mailbox. */
+  private withdrawItems(specId: string): void {
+    try {
+      const mail = this.ports.conversations().chatMail();
+      for (const row of mail.list(`spec:${specId}`, ["waiting"]))
+        if (workOwnerItem(row)) mail.settle(row.id);
+    } catch {
+      // A mailbox that is off holds nothing to withdraw.
+    }
+  }
+
+  /** Withdraws a Work Owner item's mail wherever it stands, by its sender key. */
+  private withdraw(key: string): void {
+    try {
+      this.ports.conversations().chatMail().settle({ from: "code60", key });
+    } catch {
+      // A mailbox that is off holds nothing to withdraw.
+    }
+  }
+}
+
+/** Whether an offer is still wanted; a check that throws says no. */
+function wanted(current: () => boolean): boolean {
+  try {
+    return current() === true;
+  } catch {
+    return false;
   }
 }
 

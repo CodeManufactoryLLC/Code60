@@ -4,13 +4,16 @@ import type { HostChatsPorts } from "./host-chats.js";
 import { agentMessageStore, specStore } from "./plugins/index.js";
 import type { SpecChats } from "./spec-chats.js";
 
-type Ports = Pick<HostChatsPorts, "projects" | "database" | "relay" | "closing" | "changed">;
+type Ports = Pick<
+  HostChatsPorts,
+  "projects" | "database" | "relay" | "mailbox" | "closing" | "changed"
+>;
 
 /**
  * Messages between agents (`code60_send`, `code60_reply`) for the connected database: records in
- * its plugin store, Work Owners reached in the scope of their own open project, and the built-in
- * Relay through its system inbox. The host calls `requeue` when a project loads, so records no
- * turn took before the last shutdown are queued again.
+ * its plugin store, posted to the receiver's lasting mailbox, a Work Owner opened first in the
+ * scope of its own open project. The host calls `requeue` when a project loads, so records whose
+ * mail no turn took are posted again.
  */
 export function hostAgentMessages(specChats: SpecChats, portsOf: () => Ports): AgentMessages {
   const database = () => {
@@ -42,10 +45,11 @@ export function hostAgentMessages(specChats: SpecChats, portsOf: () => Ports): A
       if (!owner?.state.workspace) return undefined;
       return projects.run(owner, () => operation(specChats));
     },
-    relay: {
-      free: () => !portsOf().closing() && portsOf().relay.incidentRelayReady(),
-      deliver: (text, sender) => portsOf().relay.messageRelay(text, sender),
+    mail: {
+      post: (post) => portsOf().mailbox.post(post),
+      list: (address) => portsOf().mailbox.list(address),
     },
+    relayFree: () => !portsOf().closing() && portsOf().relay.incidentRelayReady(),
     changed: () => portsOf().changed(),
   });
 }

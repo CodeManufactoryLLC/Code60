@@ -52,8 +52,8 @@ import { hostAgentMessages } from "./host-agent-messages.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
-import type { AutomaticOrigin } from "./host-messages.js";
-import { automaticSender, chatContextOf } from "./host-messages.js";
+import type { HostMailbox } from "./host-mailbox.js";
+import { chatContextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
@@ -84,6 +84,8 @@ export interface HostChatsPorts {
   helpers: HelperDirectory;
   projects: Projects;
   relay: RelayRuntime;
+  /** The conversations' lasting mailboxes, where messages between agents are posted. */
+  mailbox: Pick<HostMailbox, "post" | "list">;
   /** The schedules each chat owns, by the chat's id. */
   schedules?: ScheduleHub;
   memory: MemoryService;
@@ -301,12 +303,6 @@ export class HostChats {
     );
     session.chatPending = [...session.chatEvents];
     session.historyLoaded = true;
-  }
-
-  /** Sends schedule runs or the workers' updates to the chat, recorded as Code60's, not typed. */
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, ...of: AutomaticOrigin) {
-    const template = this.ports.activePrompts()["worker.updates.project"];
-    return this.sendTask(session, text, automaticSender(template, taskId, ...of), taskId ?? null);
   }
 
   async sendTask(

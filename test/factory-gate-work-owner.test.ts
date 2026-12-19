@@ -8,7 +8,13 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import { RelayService } from "../src/application/relay-service.js";
 import type { FactoryLineSettings, SpecToolResult } from "../src/bridge/index.js";
-import { type CoreDeps, DEFAULT_CONFIG, defaultDeps, type RunEvent } from "../src/core/index.js";
+import {
+  type CoreDeps,
+  DEFAULT_CONFIG,
+  defaultDeps,
+  MAIL_SENDER_ID,
+  type RunEvent,
+} from "../src/core/index.js";
 import { factoryLine } from "../src/renderer/plugins/factory/factory-line.js";
 import { gateAskWords } from "../src/renderer/plugins/factory/factory-line-gates.js";
 import { FakeAgents, FakeGit, FakeProcesses, type FakeSession } from "./fakes.js";
@@ -84,7 +90,9 @@ beforeEach(async () => {
   await controller.connect(join(directory, "code60.sqlite"), true);
   await controller.providers.setOrchestrationProvider("claude");
   projectId = await controller.open(project);
-  // As the gateway attaches it (src/gateway/server.ts).
+  // As the gateway starts the mailboxes and attaches the writer (src/gateway/server.ts).
+  controller.mailbox.attachReceivers(controller.runs);
+  controller.mailbox.start();
   writer = vi.fn((request) => controller.specChatGateRequest(request));
   controller.plugins.attachSpecWriter(writer);
   // Relay's system lane at each layer, whether or not Relay is ready: nothing may reach it.
@@ -163,6 +171,12 @@ function sessions(): ChatSession[] {
 }
 
 const ownerOf = (specId: string) => sessions().find((session) => session.spec?.id === specId);
+
+/** The sender keys of the mail waiting at, or in a turn of, a spec's Work Owner. */
+const ownerMail = (specId: string) =>
+  controller.mailbox.chats
+    .list(`spec:${specId}`, ["waiting", "in_turn"])
+    .map((row) => `${row.state} ${row.key ?? row.kind}`);
 
 /**
  * The provider sessions of a chat: those started in its run's worktree. Relay's own session runs in
@@ -304,7 +318,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     // fake provider session also refuses a prompt while its turn runs).
     expect(lineTurns()).toEqual([]);
     expect(provider.cancels).toBe(0);
-    expect(owner.specInbox.map((item) => item.kind)).toEqual(["gate-request"]);
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
     // The line still recorded its one ask: the request is the Work Owner's to take.
     expect((await line()).asked).toHaveLength(1);
     await expect(answers()).resolves.toEqual([true]);
@@ -317,15 +331,20 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     provider.endTurn("end_turn");
     await vi.waitFor(() => expect(lineTurns()).toHaveLength(1), settled);
     expect(lineTurns()[0]?.session).toBe(provider);
-    await vi.waitFor(() => expect(owner.specInbox).toEqual([]), settled);
-    // The chat shows the turn as automatic activity from the Factory line, not a person's message.
+    await vi.waitFor(() => expect(ownerMail(specId)).toEqual([]), settled);
+    // The chat shows the turn as the Factory line's (delivered by the spec's mailbox, with the
+    // route's own text and sender, REQ-2.3), not a person's message nor a mail batch.
     await vi.waitFor(() => expect(prompts.length).toBeGreaterThan(0), settled);
     expect(prompts.at(-1)).toMatchObject({
       origin: "automatic",
       message: { from: { kind: "system", role: "line" } },
     });
     const sent = prompts.at(-1) as Extract<RunEvent, { type: "prompt" }> | undefined;
-    expect(sent?.message?.parts.map((part) => part.promptId)).toContain("spec.gate-request");
+    const parts = sent?.message?.parts.map((part) => part.promptId) ?? [];
+    expect(parts).toContain("spec.gate-request");
+    expect(parts).not.toContain("mailbox.batch");
+    expect(sent?.message?.from).not.toHaveProperty("id", MAIL_SENDER_ID);
+    expect(sent?.text).toMatch(/^--- Factory line ---/);
     unsubscribe?.();
     // The line's request is a turn of its own, after the person's turn ended.
     const at = provider.prompts.findIndex((text) => text.includes(LINE_HEADER));
@@ -344,7 +363,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
     await gates({ design: { control: "system" } });
     await tick();
-    expect(owner.specInbox.map((item) => item.kind)).toEqual(["gate-request"]);
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
     // The running turn writes the requirements itself.
     const spec = (await specTool("code60_read_spec", { specId })).spec;
     await specTool("code60_update_spec", {
@@ -362,8 +381,8 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     const prompts = provider.prompts.length;
     const asked = (await line()).asked;
     provider.endTurn("end_turn");
-    // The inbox empties only once the request was handed on or dropped.
-    await vi.waitFor(() => expect(owner.specInbox).toEqual([]), settled);
+    // The mailbox empties only once the request was delivered or withdrawn.
+    await vi.waitFor(() => expect(ownerMail(specId)).toEqual([]), settled);
     expect(provider.prompts).toHaveLength(prompts);
     expect(lineTurns()).toEqual([]);
     expect((await line()).asked).toEqual(asked);
@@ -381,13 +400,13 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
     await gates({ design: { control: "system" } });
     await tick();
-    expect(owner.specInbox.map((item) => item.kind)).toEqual(["gate-request"]);
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
     await gates({ design: { control: "human" } });
     const prompts = provider.prompts.length;
     const asked = (await line()).asked;
     provider.endTurn("end_turn");
-    // The inbox empties only once the request was handed on or dropped.
-    await vi.waitFor(() => expect(owner.specInbox).toEqual([]), settled);
+    // The mailbox empties only once the request was delivered or withdrawn.
+    await vi.waitFor(() => expect(ownerMail(specId)).toEqual([]), settled);
     expect(provider.prompts).toHaveLength(prompts);
     expect(lineTurns()).toEqual([]);
     expect((await line()).asked).toEqual(asked);

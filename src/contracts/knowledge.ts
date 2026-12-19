@@ -295,7 +295,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Sidebar → Chats, or header → Ask (Mod+K)",
     "provider",
     "existing-tools",
-    "Requires explicit target and direct/worktree mode; selection and history grant no authority. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.",
+    "Requires explicit target and direct/worktree mode; selection and history grant no authority. Every automatic message (worker results, schedule runs, briefs, questions, plans, feedback) reaches it through its mailbox, after the person's queued messages. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.",
   ),
   feature(
     "custom-agents",
@@ -325,7 +325,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat, existing worker tools, and System → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
-    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner.",
+    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go through the owner's mailbox, at its next free turn.",
   ),
   feature(
     "browser",
@@ -345,7 +345,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "runtime",
     "existing-tools",
     "No agent tool can accept a plan.",
-    "View Plan appears beside Open Files and Open Memory Recall on blank/empty tabs only. It reopens the current session's latest existing plan without generating or accepting one. Human Accept authorizes only that revision and targets. Execution time counts running intervals only; Resume adds to the saved total. Restart keeps recorded time without restoring authority or counting downtime; older executed plans may lack historical timing.",
+    "View Plan appears beside Open Files and Open Memory Recall on blank/empty tabs only. It reopens the current session's latest existing plan without generating or accepting one. Human Accept authorizes only that revision and targets; the accepted plan reaches its conversation through that conversation's mailbox, at its next free turn. Execution time counts running intervals only; Resume adds to the saved total. Restart keeps recorded time without restoring authority or counting downtime; older executed plans may lack historical timing.",
   ),
   feature(
     "reviews",
@@ -542,7 +542,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "schedules",
     "Schedules",
-    "One system for everything timed a conversation asks for: Relay, a Custom Assistant or a project chat can set a one-time reminder, a recurring duty whose every run has its own done-when, or a goal it sees through over days or weeks. When a run comes due Code60 sends the conversation one message with the schedule's name and brief at its next free turn.",
+    "One system for everything timed a conversation asks for: Relay, a Custom Assistant or a project chat can set a one-time reminder, a recurring duty whose every run has its own done-when, or a goal it sees through over days or weeks. When a run comes due Code60 sends the conversation one message with the schedule's name and brief through the conversation's mailbox, at its next free turn.",
     "Relay, Custom Assistant and project chat agents → code60_set_schedule, code60_list_schedules, code60_report_run and code60_end_schedule; the conversation's composer → a schedule's Pause, Resume or End; System → Schedules",
     "runtime",
     "existing-tools",
@@ -595,7 +595,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "System → Debugger",
     "none",
     "existing-tools",
-    "Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, queue a stopped Factory spec again, or install a connected provider whose executable is missing (only the release pinned in Code60, never a sign-in), once per failure. Relay gets 2 briefs per case (20 minutes each) and 12 a day, then a person gets it; a brief starts a turn only when Relay is idle, connected and not stopped; a case waits 20 minutes on an unreachable Relay, 2 hours on a busy one; the Hand unrepaired problems to Relay switch turns this off. Sign-ins go to a person. A brief about a spec also carries its stored spec and project ids. A turn a brief starts gets no worker, plan, schedule or project authority, refused by Code60 itself; the one exception is a factory_waiting case, where it may read that project's Factory, the spec and its build's workflow, and answer the question that build waits on with code60_answer_workflow while it still waits, and no other workflow. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.",
+    "Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, queue a stopped Factory spec again, or install a connected provider whose executable is missing (only the release pinned in Code60, never a sign-in), once per failure. Relay gets 2 briefs per case (20 minutes each) and 12 a day, then a person gets it; a brief goes through Relay's mailbox and starts a turn only when Relay is idle, connected and not stopped; a case waits 20 minutes on an unreachable Relay, 2 hours on a busy one; the Hand unrepaired problems to Relay switch turns this off. Sign-ins go to a person. A brief about a spec also carries its stored spec and project ids. A turn a brief starts gets no worker, plan, schedule or project authority, refused by Code60 itself; the one exception is a factory_waiting case, where it may read that project's Factory, the spec and its build's workflow, and answer the question that build waits on with code60_answer_workflow while it still waits, and no other workflow. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.",
     "Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.",
   ),
   feature(
@@ -894,17 +894,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).",
+      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. The Projects page of specs is under Plugins (KB-REF-020).",
     tags: ["capabilities", "orchestration", "chat", "reference"],
-    capabilities: [
-      "relay",
-      "custom-agents",
-      "projects",
-      "workers",
-      "orchestration-permissions",
-      "activity",
-      "chat-attachments",
-    ],
+    capabilities: ["relay", "custom-agents", "projects", "workers", "activity", "chat-attachments"],
   },
   {
     id: "workspace",
@@ -973,9 +965,15 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-006",
     title: "Capabilities: Providers and Network Access",
     summary:
-      "Generated capability specs for catalog coding-agent providers, Remote Access (Beta) private-LAN access and Container Preview.",
+      "Generated capability specs for catalog coding-agent providers, Code60 auto-approval, Remote Access (Beta) private-LAN access and Container Preview.",
     tags: ["capabilities", "providers", "models", "lan", "reference"],
-    capabilities: ["providers", "code-mode", "web-server", "container-preview"],
+    capabilities: [
+      "providers",
+      "orchestration-permissions",
+      "code-mode",
+      "web-server",
+      "container-preview",
+    ],
   },
   {
     id: "runtime",

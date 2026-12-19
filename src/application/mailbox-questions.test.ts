@@ -97,6 +97,9 @@ const relay = {
   workerMail: () => undefined,
   mailTarget: async () => ({
     mailState: () => relayState,
+    // Every message waiting goes, oldest first, unless Relay cannot be told.
+    mailChoice: (waiting: readonly { id: string }[]) =>
+      typeof relayState === "object" ? relayState : { ids: waiting.map((row) => row.id) },
     deliverMail: async (text: string) => ({ accepted: true, ended: turn("relay", text) }),
   }),
 } as unknown as Arguments[2];

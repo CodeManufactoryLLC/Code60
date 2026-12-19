@@ -1,17 +1,86 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Orchestrator, RunEvent, RunView } from "../core/index.js";
 import {
+  type ChatMail,
+  type ChatSession,
   ConversationCoordinator,
-  queueSpecItem,
-  type SpecChatItem,
-  type SpecChatItemKind,
-  stillCurrent,
   type Worker,
 } from "./conversation-coordinator.js";
+import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
+import {
+  agentMailKey,
+  postAutomatic,
+  type SpecGateCheck,
+  specDecisionKey,
+  specGateCheck,
+  specGateKey,
+  specItemKey,
+  workOwnerItem,
+} from "./mail/post.js";
+import { chatMailAddresses } from "./mailbox-chat-receiver.js";
+import { type MailboxStore, openMailboxStore } from "./mailbox-store.js";
 import type { PlanStore } from "./plans.js";
+import { sqliteAvailable } from "./projects.js";
 import { captureTask } from "./task-context.js";
 
+let root: string;
+let stores: MailboxStore[] = [];
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "code60-coordinator-mail-"));
+});
+afterEach(() => {
+  for (const store of stores) store.close();
+  stores = [];
+  rmSync(root, { recursive: true, force: true });
+});
+
+/**
+ * The chats' mail on a real mailbox store (Agent Comms Part 3): what the coordinator posts is
+ * what is stored. Delivery itself is the Mailbox's (`mailbox-chat-receiver.test.ts`).
+ */
+function storeMail() {
+  const store = openMailboxStore(join(root, `${randomUUID()}.sqlite`), { exists: () => true });
+  stores.push(store);
+  const mail: ChatMail = {
+    due: () => false,
+    kick: () => {},
+    closed: () => {},
+    post: (post) => store.insert(post),
+    open: (session) =>
+      chatMailAddresses(session).flatMap((address) => store.list(address, ["waiting", "in_turn"])),
+    list: (address, states) => store.list(address, states),
+    settle: (target) => {
+      store.settle(target);
+    },
+  };
+  /** Marks every waiting message of the chat delivered, as a turn that carried them ending does. */
+  const deliverAll = (session: ChatSession) => {
+    for (const address of chatMailAddresses(session)) {
+      const batch = store.takeBatch(address);
+      if (batch) store.markDelivered(batch.id);
+    }
+  };
+  return { store, mail, deliverAll };
+}
+
+/** The chat's open mail, as stored: sender, receiver, kind, trust, key and text. */
+function posts(mail: ChatMail, session: ChatSession) {
+  return mail.open(session).map(({ from, to, kind, trust, key, text }) => ({
+    from,
+    to,
+    kind,
+    trust,
+    key,
+    text,
+  }));
+}
+
 function harness() {
+  const m = storeMail();
   let directory = "/project";
   const chat = { id: "chat", status: "idle", stopping: false } as RunView;
   const worker = { id: "worker", status: "idle", turns: 1, stopping: false } as RunView;
@@ -28,6 +97,7 @@ function harness() {
     changed: vi.fn(),
     formatUpdates: JSON.stringify,
     deliver,
+    mail: () => m.mail,
   });
   const session = coordinator.current;
   session.chat = { runs: () => [chat] } as Orchestrator;
@@ -41,6 +111,7 @@ function harness() {
       reason: "turn 1 ended",
     });
   return {
+    ...m,
     coordinator,
     session,
     chat,
@@ -57,6 +128,7 @@ function harness() {
 }
 /** A chat with one task whose dispatched worker ran turn 1, ready to end. */
 function ended() {
+  const m = storeMail();
   const views = new Map<string, RunView>();
   const view = { id: "worker", status: "running", turns: 1, stopping: false } as RunView;
   views.set("worker", view);
@@ -71,6 +143,7 @@ function ended() {
     formatUpdates: JSON.stringify,
     deliver,
     openReview: () => state.review,
+    mail: () => m.mail,
   });
   const session = coordinator.current;
   session.chat = { runs: () => [chat] } as Orchestrator;
@@ -86,6 +159,7 @@ function ended() {
     text: "Build it",
   } as RunEvent);
   return Object.assign(state, {
+    ...m,
     coordinator,
     session,
     task,
@@ -118,25 +192,26 @@ describe("conversation coordination", () => {
     h.session.rewinding = false;
     expect(h.coordinator.workers.has("worker")).toBe(false);
     expect(h.coordinator.workers.has("other")).toBe(true);
-    expect(h.session.inbox).toEqual([]);
+    // The rewound chat's waiting worker results are withdrawn from its mailbox.
+    expect(posts(h.mail, h.session)).toEqual([]);
     expect(h.session.dispatches.size).toBe(0);
     expect(h.session.workerScope).not.toBe(originalScope);
     h.end();
-    expect(h.session.inbox).toEqual([]);
+    expect(posts(h.mail, h.session)).toEqual([]);
     h.coordinator.stop();
   });
   it("releases an ended worker once nothing refers to it, and rebuilds it from the saved task", async () => {
     vi.useFakeTimers();
     const h = ended();
-    // Keep case: its update is still queued for the chat.
+    // Keep case: its update still waits in the chat's mailbox.
     h.finish();
-    expect(h.session.inbox.map((update) => update.runId)).toEqual(["worker"]);
+    expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:1:finished"]);
     h.coordinator.releaseEnded();
     expect(h.coordinator.workers.has("worker")).toBe(true);
-    // Release case: delivering the update leaves nothing that needs the registration.
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledTimes(1);
-    expect(h.session.inbox).toEqual([]);
+    // Release case: once the update is delivered nothing needs the registration.
+    h.deliverAll(h.session);
+    h.coordinator.releaseEnded();
+    expect(posts(h.mail, h.session)).toEqual([]);
     expect(h.coordinator.workers.has("worker")).toBe(false);
     // The list, read and resume tools, labels and rewind read the saved task instead.
     const saved = {
@@ -185,13 +260,13 @@ describe("conversation coordination", () => {
     expect(h.task.workers.map((entry) => entry.turn)).toEqual([1, 2]);
     h.view.turns = 2;
     h.finish();
-    expect(h.session.inbox.map((update) => update.turn)).toEqual([2]);
+    expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:2:finished"]);
     h.coordinator.stop();
   });
   it("keeps an ended worker registered while an active plan, a queued update or an open review needs it", () => {
     const h = ended();
     h.finish();
-    h.session.inbox = [];
+    h.deliverAll(h.session);
     h.review = true;
     h.coordinator.releaseEnded();
     expect(h.coordinator.workers.has("worker")).toBe(true);
@@ -223,7 +298,7 @@ describe("conversation coordination", () => {
     h.task.workers.push({ runId: "restored", turn: 1 });
     expect(h.coordinator.worker("restored")).toBeUndefined();
     h.finish();
-    h.session.inbox = [];
+    h.deliverAll(h.session);
     h.coordinator.releaseEnded();
     expect([...h.coordinator.workers.keys()]).toEqual(["untracked"]);
     expect(h.coordinator.ownedWorker("worker", h.session).label).toBe("builder");
@@ -232,99 +307,6 @@ describe("conversation coordination", () => {
     expect(h.coordinator.worker("worker")).toBeUndefined();
     expect(h.coordinator.generationWorkers(h.session).size).toBe(0);
     expect(() => h.coordinator.ownedWorker("worker", h.session)).toThrow("No worker with this ID");
-    h.coordinator.stop();
-  });
-  it("keeps worker updates queued and pauses delivery when the chat refuses dispatch", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    h.refuse();
-    h.end();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledTimes(1);
-    expect(h.session.inbox).toHaveLength(1);
-    expect(h.session.updatesPaused).toBe(true);
-    expect(h.session.chatError).toContain("did not accept");
-  });
-  it("keeps tasks apart across new human requests and groups interleaved updates by originating task", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    const original = captureTask("Original implementation", 1, "/project");
-    const newer = captureTask("New exploration", 2, "/project");
-    h.session.tasks.push(original, newer);
-    h.session.taskId = original.id;
-    h.coordinator.register("worker", h.session, "/project", "claude", "Implementer");
-    h.coordinator.trackWorker({
-      type: "prompt",
-      runId: "worker",
-      at: "now",
-      turn: 1,
-      text: "Build",
-    });
-    h.end();
-    h.session.taskId = newer.id;
-    h.coordinator.register("other", h.session, "/project", "claude", "Code scout");
-    h.coordinator.trackWorker({
-      type: "status",
-      runId: "other",
-      at: "now",
-      status: "failed",
-      reason: "unavailable",
-    });
-    h.coordinator.trackWorker({
-      type: "prompt",
-      runId: "worker",
-      at: "now",
-      turn: 2,
-      text: "Correct",
-    });
-    h.worker.turns = 2;
-    h.coordinator.trackWorker({
-      type: "status",
-      runId: "worker",
-      at: "now",
-      status: "idle",
-      reason: "turn 2 ended",
-    });
-    await vi.advanceTimersByTimeAsync(50);
-    // Each update goes out as it is, with the session pointed at the task it belongs to.
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      1,
-      h.session,
-      expect.not.stringContaining("unavailable"),
-      "automatic",
-      undefined,
-    );
-    expect(h.session.inbox).toHaveLength(1);
-    expect(h.session.taskId).toBe(original.id);
-    expect(original.workers).toMatchObject([
-      { runId: "worker", turn: 1, label: "Implementer" },
-      { runId: "worker", turn: 2 },
-    ]);
-    h.chat.status = "idle";
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenNthCalledWith(
-      2,
-      h.session,
-      expect.stringContaining("unavailable"),
-      "automatic",
-      undefined,
-    );
-    expect(h.session.taskId).toBe(newer.id);
-    h.coordinator.stop();
-  });
-
-  it("holds worker updates while task context is being persisted", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    h.session.deliveryPending = true;
-    h.end();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).not.toHaveBeenCalled();
-    h.session.deliveryPending = false;
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledOnce();
     h.coordinator.stop();
   });
   it("retains dispatch role labels without inventing labels for older workers", () => {
@@ -433,41 +415,6 @@ describe("conversation coordination", () => {
     expect(h.deliver).not.toHaveBeenCalled();
   });
 
-  it("coalesces worker updates and sends only between turns, respecting pause and human sends", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    h.chat.status = "running";
-    h.end();
-    h.end();
-    expect(h.session.inbox).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).not.toHaveBeenCalled();
-    expect(() => h.coordinator.send(h.session, "too early")).toThrow("not ready");
-    h.deliver.mockClear();
-    h.coordinator.pause(h.session);
-    h.chat.status = "idle";
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).not.toHaveBeenCalled();
-    h.coordinator.send(h.session, "human message");
-    expect(h.session.updatesPaused).toBe(false);
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledTimes(1);
-    h.chat.status = "idle";
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledTimes(2);
-    expect(h.deliver.mock.calls[1]).toEqual([
-      h.session,
-      expect.stringContaining("worker"),
-      "automatic",
-      undefined,
-    ]);
-    expect(h.session.inbox).toHaveLength(0);
-    h.coordinator.stop();
-  });
-
   it("passes command expansion separately from the literal human message", () => {
     const h = harness();
     h.coordinator.send(h.session, "/review My changes", undefined, "Inspect my changes.");
@@ -477,63 +424,6 @@ describe("conversation coordination", () => {
       undefined,
       "Inspect my changes.",
     );
-    h.coordinator.stop();
-  });
-
-  it("holds automatic updates while a harness mode change is pending", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    h.chat.modeChanging = true;
-    h.end();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).not.toHaveBeenCalled();
-    expect(h.session.inbox).toHaveLength(1);
-    h.chat.modeChanging = false;
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.deliver).toHaveBeenCalledTimes(1);
-    expect(h.session.inbox).toHaveLength(0);
-    h.coordinator.stop();
-  });
-
-  it("keeps failed automatic delivery visible and clears pending work on revocation", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    h.deliver.mockImplementationOnce(() => {
-      throw new Error("delivery failed");
-    });
-    h.end();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.session.chatError).toContain("delivery failed");
-    expect(h.session.inbox).toHaveLength(1);
-    h.coordinator.scheduleUpdates();
-    h.coordinator.revoke(h.session);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.session.inbox).toHaveLength(0);
-    expect(h.deliver).toHaveBeenCalledTimes(1);
-    h.coordinator.stop();
-  });
-
-  it("reports receipt only after successful delivery, never while a result is queued", async () => {
-    vi.useFakeTimers();
-    const h = harness();
-    const received = vi.spyOn(h.session.activity, "received");
-    h.chat.status = "running";
-    h.end();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(h.session.inbox).toHaveLength(1);
-    expect(received).not.toHaveBeenCalled();
-    h.chat.status = "idle";
-    h.deliver.mockImplementationOnce(() => {
-      throw new Error("not delivered");
-    });
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(received).not.toHaveBeenCalled();
-    h.coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(received).toHaveBeenCalledTimes(1);
-    expect(h.session.inbox).toHaveLength(0);
     h.coordinator.stop();
   });
 
@@ -553,92 +443,392 @@ describe("conversation coordination", () => {
     );
     expect(await h.coordinator.deduplicate(h.session, "retry", "same", start)).toBe("accepted");
   });
-  it("sends an agent message after waiting decisions, with its stamped sender, and marks it taken only once accepted", async () => {
+});
+
+describe.skipIf(!sqliteAvailable())("project chat mail", () => {
+  /** Schedules with one due run, handed out until the scheduler hears it went. */
+  function schedules(session: ChatSession, coordinator: ConversationCoordinator) {
+    const delivery: ScheduleDelivery = {
+      text: "A schedule run came due.",
+      inbox: {
+        runs: [{ scheduleId: "s-1", dueAt: "2026-12-19T02:00:00.000Z" }] as never,
+        notices: [],
+        held: false,
+      },
+    };
+    const fake = {
+      due: true,
+      held: false,
+      list: [],
+      take: vi.fn(async () => (fake.due ? delivery : undefined)),
+      delivered: vi.fn(async () => {
+        fake.due = false;
+      }),
+      pendingNotices: () => undefined,
+      hold: vi.fn(),
+    };
+    coordinator.bindSchedules(session, fake as unknown as ConversationSchedules);
+    return { fake, delivery };
+  }
+
+  it("posts each worker result to chat:<runId> as data from code60, rendered as before, once", () => {
+    const h = harness();
+    h.end();
+    const [post] = posts(h.mail, h.session);
+    expect(post).toEqual({
+      from: "code60",
+      to: "chat:chat",
+      kind: "result",
+      trust: "data",
+      key: "worker:worker:1:idle",
+      text: JSON.stringify([
+        {
+          runId: "worker",
+          provider: "claude",
+          status: "idle",
+          turn: 1,
+          excerpt: "",
+        },
+      ]),
+    });
+    // The same turn's result again gives the first message back.
+    h.coordinator.trackWorker({
+      type: "status",
+      runId: "worker",
+      at: "2026-01-01",
+      status: "finished",
+      reason: "the agent exited while idle",
+    });
+    expect(posts(h.mail, h.session).map((entry) => entry.key)).toEqual([
+      "worker:worker:1:idle",
+      "worker:worker:1:finished",
+    ]);
+    h.coordinator.stop();
+  });
+
+  it("posts a Work Owner's worker results to spec:<specId>, which reopens its chat", () => {
+    const h = harness();
+    const specId = randomUUID();
+    h.session.spec = { id: specId };
+    h.end();
+    expect(posts(h.mail, h.session).map((post) => post.to)).toEqual([`spec:${specId}`]);
+    h.coordinator.stop();
+  });
+
+  it("posts a stall notice to the chat's mailbox, once per kind and turn", () => {
+    let now = 0;
+    let check: (() => void) | undefined;
+    const m = storeMail();
+    const worker = { id: "worker", status: "running", turns: 0, stopping: false } as RunView;
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => worker,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => m.mail,
+      timerClock: {
+        now: () => now,
+        schedule: (run) => {
+          check = run;
+          return () => {
+            check = undefined;
+          };
+        },
+      },
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [{ id: "chat", status: "idle" } as RunView] } as Orchestrator;
+    coordinator.register("worker", session, "/project", "claude");
+    coordinator.trackWorker({
+      type: "prompt",
+      runId: "worker",
+      at: "now",
+      turn: 1,
+      text: "Build",
+    } as RunEvent);
+    now = 11 * 60_000;
+    check?.();
+    expect(posts(m.mail, session)).toEqual([
+      expect.objectContaining({
+        to: "chat:chat",
+        kind: "notice",
+        trust: "data",
+        key: "worker:worker:1:stall-silent",
+        text: expect.stringContaining('"stall":{"kind":"silent"'),
+      }),
+    ]);
+    coordinator.stop();
+  });
+
+  it("hands due schedule runs to the mailbox and tells the scheduler once they were delivered", async () => {
     vi.useFakeTimers();
-    const chat = { id: "chat", status: "idle", turns: 3, stopping: false } as RunView;
-    let accept = false;
-    const sent: unknown[][] = [];
+    const h = harness();
+    const s = schedules(h.session, h.coordinator);
+    // The chat is busy: the runs are handed over, and wait in the mailbox for its turn.
+    h.chat.status = "running";
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts(h.mail, h.session)).toEqual([
+      {
+        from: "code60",
+        to: "chat:chat",
+        kind: "request",
+        trust: "act",
+        key: expect.stringMatching(/^schedule:[0-9a-f]{64}$/),
+        text: "A schedule run came due.",
+      },
+    ]);
+    // Still with the scheduler: runs coming due meanwhile merge there, and are not taken again.
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(s.fake.take).toHaveBeenCalledOnce();
+    expect(s.fake.delivered).not.toHaveBeenCalled();
+    h.deliverAll(h.session);
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(s.fake.delivered).toHaveBeenCalledExactlyOnceWith(s.delivery);
+    expect(h.deliver).not.toHaveBeenCalled();
+    h.coordinator.stop();
+  });
+
+  it("finds runs delivered before a restart by their key instead of posting them again", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const s = schedules(h.session, h.coordinator);
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    h.deliverAll(h.session);
+    // A new process: same store and scheduler, no memory of the post.
+    const again = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => h.mail,
+    });
+    const session = again.current;
+    session.chat = { runs: () => [h.chat] } as Orchestrator;
+    again.bindSchedules(session, s.fake as unknown as ConversationSchedules);
+    again.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(s.fake.delivered).toHaveBeenCalledExactlyOnceWith(s.delivery);
+    expect(h.store.list("chat:chat").map((row) => row.state)).toEqual(["delivered"]);
+    again.stop();
+    h.coordinator.stop();
+  });
+
+  it("withdraws a waiting schedule run on Stop and when the chat is replaced", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const s = schedules(h.session, h.coordinator);
+    h.chat.status = "running";
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts(h.mail, h.session)).toHaveLength(1);
+    s.fake.held = true;
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts(h.mail, h.session)).toEqual([]);
+    expect(s.fake.delivered).not.toHaveBeenCalled();
+    s.fake.held = false;
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts(h.mail, h.session)).toHaveLength(1);
+    // A restarted chat takes the schedules: the old chat's waiting run is withdrawn, not passed on.
+    const closed = vi.spyOn(h.mail, "closed");
+    const next = h.coordinator.replace(h.session, "/project");
+    expect(closed).toHaveBeenCalledWith(h.session);
+    expect(h.store.list("chat:chat").map((row) => row.state)).toEqual(["settled", "settled"]);
+    next.chat = { runs: () => [{ id: "next", status: "idle" } as RunView] } as Orchestrator;
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.store.list("chat:next", ["waiting"])).toHaveLength(1);
+    expect(s.fake.delivered).not.toHaveBeenCalled();
+    h.coordinator.stop();
+  });
+
+  it("keeps a worker result the mailbox refused and posts it at the next pass", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const h = harness();
+    vi.spyOn(h.mail, "post").mockImplementationOnce(() => {
+      throw new Error("The mailbox has not started");
+    });
+    h.end();
+    expect(posts(h.mail, h.session)).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      "Could not post a worker result yet: The mailbox has not started",
+      expect.anything(),
+    );
+    expect(h.coordinator.hasPendingDelivery(h.session)).toBe(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:1:idle"]);
+    h.coordinator.stop();
+  });
+
+  it("runs a mail turn under the task of the oldest worker result it carries", async () => {
+    const h = harness();
+    const first = captureTask("First", 1, "/project");
+    const second = captureTask("Second", 2, "/project");
+    h.session.tasks.push(first, second);
+    h.coordinator.register("a", h.session, "/project", "claude");
+    (h.coordinator.workers.get("a") as Worker).taskId = second.id;
+    h.coordinator.register("b", h.session, "/project", "claude");
+    (h.coordinator.workers.get("b") as Worker).taskId = first.id;
+    for (const runId of ["a", "b"])
+      h.mail.post({
+        from: "code60",
+        to: "chat:chat",
+        kind: "result",
+        trust: "data",
+        text: runId,
+        key: `worker:${runId}:1:idle`,
+      });
+    h.store.takeBatch("chat:chat");
+    h.session.chat = {
+      runs: () => [h.chat],
+      onEvent: () => () => {},
+    } as unknown as Orchestrator;
+    let during: string | undefined;
+    const turn = await h.coordinator.deliverMail(h.session, async () => {
+      during = h.session.mailTask;
+      return true;
+    });
+    expect(turn.accepted).toBe(true);
+    expect(during).toBe(second.id);
+    expect(h.session.mailTask).toBeUndefined();
+    h.coordinator.stop();
+  });
+
+  it("frees the chat for its mail only between turns, never while held", () => {
+    const h = harness();
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    for (const [hold, release] of [
+      [() => (h.chat.status = "running"), () => (h.chat.status = "idle")],
+      [() => (h.chat.modeChanging = true), () => (h.chat.modeChanging = false)],
+      [() => (h.session.deliveryPending = true), () => (h.session.deliveryPending = false)],
+      [() => h.coordinator.pause(h.session), () => h.coordinator.resume(h.session)],
+    ] as const) {
+      hold();
+      expect(h.coordinator.mailFree(h.session)).toBe(false);
+      release();
+      expect(h.coordinator.mailFree(h.session)).toBe(true);
+    }
+    h.coordinator.stop();
+  });
+
+  it("counts open worker results for the chat, and keeps mail across a stop", () => {
+    const h = harness();
+    h.end();
+    expect(h.coordinator.waitingUpdates(h.session)).toBe(1);
+    h.coordinator.stop();
+    // Mail outlives the process's own state: it is delivered after the next start.
+    expect(h.coordinator.waitingUpdates(h.session)).toBe(1);
+  });
+});
+
+describe.skipIf(!sqliteAvailable())("Work Owner gate requests in the mailbox", () => {
+  const SPEC = "01900000-0000-4000-8000-0000000000b1";
+  const TO = `spec:${SPEC}` as const;
+
+  /** A Work Owner whose gate requests are checked against `wanted`, by their saved data. */
+  function owner(wanted: (check: SpecGateCheck) => boolean) {
+    const m = storeMail();
+    const chat = { id: "chat", status: "idle", stopping: false } as RunView;
+    const checks: SpecGateCheck[] = [];
     const coordinator = new ConversationCoordinator({
       directory: () => "/project",
       view: () => undefined,
       closing: () => false,
       changed: vi.fn(),
       formatUpdates: JSON.stringify,
-      deliver: () => Promise.resolve(true),
-      sendAutomatic: async (_session, text, _taskId, kind, agent) => {
-        sent.push([text, kind, agent]);
-        if (accept) chat.status = "running";
-        return { dispatched: Promise.resolve(accept) };
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => m.mail,
+      gateCurrent: (check) => {
+        checks.push(check);
+        return wanted(check);
       },
     });
     const session = coordinator.current;
+    session.spec = { id: SPEC };
     session.chat = { runs: () => [chat] } as Orchestrator;
-    const delivered = vi.fn();
-    const agent = { from: { type: "relay" as const }, reply: false };
-    session.specInbox.push({ kind: "agent-message", text: "Message", agent, delivered });
-    // A chat that refuses the turn keeps the item, and the message is not marked as taken.
-    coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(sent).toEqual([["Message", "agent-message", agent]]);
-    expect(delivered).not.toHaveBeenCalled();
-    expect(session.specInbox).toHaveLength(1);
-    expect(session.updatesPaused).toBe(true);
-    // Decisions go first; the message follows at the next free turn and is then marked.
-    session.updatesPaused = false;
-    accept = true;
-    session.specInbox.unshift({ kind: "decision", text: "Decide" });
-    coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(sent.at(-1)).toEqual(["Decide", "decision", undefined]);
-    expect(delivered).not.toHaveBeenCalled();
-    // While the turn runs nothing more is sent.
-    coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(sent).toHaveLength(2);
-    chat.status = "idle";
-    coordinator.scheduleUpdates();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(sent.at(-1)).toEqual(["Message", "agent-message", agent]);
-    expect(delivered).toHaveBeenCalledOnce();
-    expect(session.specInbox).toEqual([]);
+    const gate = (stage: string, revision: number) =>
+      postAutomatic(
+        "spec.gate-request",
+        TO,
+        { text: `Write the ${stage} step`, key: specGateKey({ specId: SPEC, stage, revision }) },
+        m.mail,
+      );
+    const waiting = () => m.store.list(TO, ["waiting"]).map((row) => row.text);
+    return { ...m, coordinator, session, chat, checks, gate, waiting };
+  }
+
+  it("saves the re-check as data and reads it back only from a gate request's own mail", () => {
+    const check = { specId: SPEC, stage: "design", revision: 7 };
+    const key = specGateKey(check);
+    expect(specGateCheck({ from: "code60", to: TO, key })).toEqual(check);
+    // Another sender's key, another spec's mailbox, or a key that is not a gate's: no re-check.
+    expect(specGateCheck({ from: "relay", to: TO, key })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: "spec:other", key })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: TO, key: "decision:1" })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: TO, key: `gate:${SPEC}:design:x` })).toBeUndefined();
   });
-});
 
-describe("Work Owner items", () => {
-  const item = (kind: SpecChatItemKind, text: string = kind): SpecChatItem => ({ kind, text });
-
-  it("orders decisions, then questions, then gate requests, then notes and agent messages, each in arrival order", () => {
-    const inbox: SpecChatItem[] = [];
-    for (const entry of [
-      item("agent-message"),
-      item("gate-request", "gate 1"),
-      item("factory-note"),
-      item("build-question"),
-      item("gate-request", "gate 2"),
-      item("decision"),
-    ])
-      queueSpecItem(inbox, entry);
-    expect(inbox.map((entry) => entry.text)).toEqual([
-      "decision",
-      "build-question",
-      "gate 1",
-      "gate 2",
-      "agent-message",
-      "factory-note",
+  it("withdraws a gate request no longer wanted before the mail takes a turn, and keeps the rest", () => {
+    const h = owner((check) => check.stage !== "design");
+    h.gate("design", 3);
+    h.gate("plan", 4);
+    postAutomatic("spec.factory-note", TO, { text: "The spec moved to Plan." }, h.mail);
+    expect(h.waiting()).toHaveLength(3);
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    // Each request was checked from its saved data, not from anything held in memory.
+    expect(h.checks).toEqual([
+      { specId: SPEC, stage: "design", revision: 3 },
+      { specId: SPEC, stage: "plan", revision: 4 },
     ]);
+    expect(h.waiting()).toEqual(["Write the plan step", "The spec moved to Plan."]);
+    expect(h.store.list(TO, ["settled"]).map((row) => row.text)).toEqual(["Write the design step"]);
   });
 
-  it("drops only a gate request whose check is false or throws", () => {
-    expect(stillCurrent(item("factory-note"))).toBe(true);
-    expect(stillCurrent({ ...item("gate-request"), current: () => true })).toBe(true);
-    expect(stillCurrent({ ...item("gate-request"), current: () => false })).toBe(false);
-    expect(
-      stillCurrent({
-        ...item("gate-request"),
-        current: () => {
-          throw new Error("gone");
-        },
-      }),
-    ).toBe(false);
+  it("drops a request whose check throws, and checks nothing while the chat is busy", () => {
+    const h = owner(() => {
+      throw new Error("The database is gone");
+    });
+    h.gate("design", 3);
+    h.chat.status = "running";
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
+    expect(h.checks).toEqual([]);
+    expect(h.waiting()).toHaveLength(1);
+    h.chat.status = "idle";
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    expect(h.waiting()).toEqual([]);
+  });
+
+  it("knows a Work Owner's own items, which are never passed on to Relay", () => {
+    for (const key of [
+      specGateKey({ specId: SPEC, stage: "design", revision: 1 }),
+      specDecisionKey("d-1"),
+      specItemKey("note", "n-1"),
+      agentMailKey("agent.message", "m-1", { type: "relay" }),
+      agentMailKey("agent.reply", "m-2", { type: "relay" }),
+    ])
+      expect(workOwnerItem({ from: "code60", to: TO, key })).toBe(true);
+    // Worker results, another sender's mail, or a project chat's mail are not.
+    expect(workOwnerItem({ from: "code60", to: TO, key: "worker:run-1:1" })).toBe(false);
+    expect(workOwnerItem({ from: "relay", to: TO, key: "note:n-1" })).toBe(false);
+    expect(workOwnerItem({ from: "code60", to: "chat:run-1", key: "note:n-1" })).toBe(false);
+    expect(workOwnerItem({ from: "code60", to: TO })).toBe(false);
+  });
+
+  it("posts the same request once while it is open", () => {
+    const h = owner(() => true);
+    const first = h.gate("design", 3);
+    expect(h.gate("design", 3).id).toBe(first.id);
+    expect(h.gate("design", 4).id).not.toBe(first.id);
+    expect(h.waiting()).toHaveLength(2);
   });
 });

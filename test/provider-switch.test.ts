@@ -23,6 +23,7 @@ import {
   type TurnScript,
 } from "./fakes.js";
 import { projectChat } from "./support/host-view.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -356,6 +357,7 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
       confirm: async () => true,
     });
     relays.push(relay);
+    attachRelayMailbox(relay, { XDG_STATE_HOME: join(dir, "state") });
     await relay.sync("claude", config);
     await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
     const relayId = relay.snapshot().run?.id;
@@ -415,6 +417,7 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
     };
     const relay = new RelayService(deps, env, vi.fn(), { confirm: async () => true });
     relays.push(relay);
+    const mailbox = attachRelayMailbox(relay, env);
 
     await relay.sync("claude", config);
     await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
@@ -479,8 +482,10 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
 
     // Persistence across restart: reopening RelayService restores Codex even when primary is Claude.
     await relay.shutdown(true);
+    mailbox.close();
     const reopened = new RelayService(deps, env, vi.fn(), { confirm: async () => true });
     relays.push(reopened);
+    attachRelayMailbox(reopened, env);
     await reopened.sync("claude", config);
     await vi.waitFor(() => expect(reopened.snapshot().run?.status).toBe("idle"));
     expect(reopened.snapshot().run?.agent).toBe("codex");

@@ -208,7 +208,7 @@ export class ChatMessages {
       !session.revoked &&
       !session.rewinding &&
       !session.deliveryPending &&
-      !session.updatesDelivering &&
+      !session.mailDelivering &&
       session.checkpoints?.latest?.phase !== "undoing" &&
       !session.checkpoints?.pendingRewind &&
       !this.ports.closing() &&

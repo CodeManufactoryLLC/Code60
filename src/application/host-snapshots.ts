@@ -387,7 +387,10 @@ export class HostSnapshots {
                 (allEvents ? 0 : session.chatEvents.length - session.chatPending.length) + index,
               ) !== false,
           ),
-      updates: { paused: session.updatesPaused, pending: session.inbox.length },
+      updates: {
+        paused: session.updatesPaused,
+        pending: this.ports.projects.current.state.conversations.waitingUpdates(session),
+      },
       ...mailboxSummary(
         this.ports.mailbox.waiting(),
         chatMailAddresses({ spec: session.spec, run: session.run ?? null }),

@@ -39,6 +39,7 @@ import type {
   FactoryStopAnswer,
   FactoryStopOffer,
 } from "./builds.js";
+import type { SpecStepWriter } from "./line-gates.js";
 import { factoryStore } from "./store.js";
 
 type Outcome = "done" | "failed" | "unknown";
@@ -4328,10 +4329,7 @@ describe("The line's gates", () => {
    * for the Work Owner.
    */
   const ownerWriter = (context: Pick<ReturnType<typeof host>, "plugins">, taken = true) => {
-    const writer = vi.fn(
-      async (_request: { project: string; specId: string; text: string; current: () => boolean }) =>
-        taken,
-    );
+    const writer = vi.fn(async (_request: Parameters<SpecStepWriter>[0]) => taken);
     context.plugins.attachSpecWriter(writer);
     return writer;
   };
@@ -4355,7 +4353,9 @@ describe("The line's gates", () => {
     expect(request?.text).toContain(`The spec is ${task.specId}.`);
     // Not a person's page block: nobody was looking at the spec.
     expect(request?.text).not.toContain("The person sent this while looking at");
-    expect(request?.current()).toBe(true);
+    // Its re-check, as data: the gate's stage and the spec's revision it was asked at.
+    expect(request).toMatchObject({ stage: "design", revision: expect.any(Number) });
+    expect(request && context.plugins.specGateCurrent(request)).toBe(true);
     context.wait(10);
     await context.tick();
     // The Work Owner is not asked for the same step again while it writes it.
@@ -4368,12 +4368,17 @@ describe("The line's gates", () => {
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system" } });
     await context.tick();
-    const current = writer.mock.calls[0]?.[0].current;
-    expect(current?.()).toBe(true);
+    const asked = writer.mock.calls[0]?.[0];
+    // Read again from the data the request was saved with, as the Work Owner's mailbox does.
+    const current = () => !!asked && context.plugins.specGateCurrent(asked);
+    expect(current()).toBe(true);
+    expect(asked && context.plugins.specGateCurrent({ ...asked, stage: "factory-queued" })).toBe(
+      false,
+    );
     await gates(context, { design: { control: "human" } });
-    expect(current?.()).toBe(false);
+    expect(current()).toBe(false);
     await gates(context, { design: { control: "system" } });
-    expect(current?.()).toBe(true);
+    expect(current()).toBe(true);
     // A person pressed play, and the requirements were written before the Work Owner came to it.
     const spec = (await context.tool("code60_read_spec", { specId: task.specId })).spec;
     await context.tool("code60_update_spec", {
@@ -4381,9 +4386,9 @@ describe("The line's gates", () => {
       revision: spec.revision,
       requirements,
     });
-    expect(current?.()).toBe(false);
+    expect(current()).toBe(false);
     await context.plugins.invoke("specs", "delete", { ...identity, id: task.specId });
-    expect(current?.()).toBe(false);
+    expect(current()).toBe(false);
   });
 
   it("asks about a spec its Work Owner declined or left unchanged only after the spec changes, across a restart", async () => {

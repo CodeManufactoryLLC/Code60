@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { RelayService } from "../src/application/relay-service.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
 const required = <T>(value: T | undefined | null): T => {
   if (value == null) throw new Error("Missing workflow fixture value");
@@ -45,6 +46,7 @@ it.each(["readable", "legacy"] as const)(
       () => {},
       { confirm },
     );
+    attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "state") });
     const command: [string, ...string[]] = [
       process.execPath,
       resolve(import.meta.dirname, "fixtures/fake-agent.mjs"),
