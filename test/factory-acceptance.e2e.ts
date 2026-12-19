@@ -377,6 +377,77 @@ test.describe("Factory acceptance: four questions", () => {
     });
   }
 
+  test("focus stays in the spec dialog when a refresh fails or its project disappears", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      // Keep the line mounted when the selected project disappears.
+      const other = "remaining-project";
+      const repo = join(fixture.directory, other);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+      await openProject(page, fixture.directory, other);
+      await openFactory(page);
+      const title = stage(page, STOPPED_STAGE).getByRole("button", { name: STOPPED, exact: true });
+      const details = page.getByRole("dialog", { name: STOPPED, exact: true });
+      const focusTab = async () => {
+        await title.click();
+        const tab = details.locator("#spec-tab-factory-building");
+        await tab.focus();
+        await expect(tab).toBeFocused();
+      };
+      const dismissError = async (target: Locator) => {
+        const error = page.getByRole("dialog", { name: "Spec", exact: true });
+        await expect(error.getByRole("alert")).toContainText("Could not read the spec.");
+        await expect(error.getByRole("tab")).toHaveCount(0);
+        await expect(error).not.toContainText(NOTE);
+        await expectSpecFocusWrap(error);
+        await page.keyboard.press("Escape");
+        await expect(error).toHaveCount(0);
+        await expect(target).toBeFocused();
+      };
+
+      await focusTab();
+      const failRead = async (route: Route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "plugin-call" && value.plugin === "specs" && value.method === "get")
+          await route.fulfill({ status: 409, json: { error: "Unavailable" } });
+        else await route.continue();
+      };
+      await page.route("**/api/operation", failRead);
+      // Updating the draft triggers a specs refresh without moving the stopped spec's launcher.
+      const epoch = await page.evaluate(async (name) => {
+        const { databaseEpoch } = await window.code60.snapshot();
+        if (databaseEpoch === undefined) throw new Error("No database");
+        const { specs } = await window.code60.pluginCall("specs", "listAll", { databaseEpoch });
+        const spec = specs.find((entry) => entry.title === name);
+        if (!spec) throw new Error("Missing spec");
+        const { id, projectId, revision } = spec;
+        await window.code60.pluginCall("specs", "addContext", {
+          databaseEpoch,
+          projectId,
+          id,
+          revision,
+          item: { kind: "note", title: "Export", text: "Include column names." },
+        });
+        return databaseEpoch;
+      }, DRAFT);
+      await dismissError(title);
+      await page.unroute("**/api/operation", failRead);
+
+      await focusTab();
+      await page.evaluate(({ path, epoch }) => window.code60.removeProject(path, epoch), {
+        path: join(fixture.directory, PROJECT),
+        epoch,
+      });
+      await dismissError(factoryPage(page));
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("a pending or failed spec read keeps Factory behind a dismissible dialog", async ({
     browser,
   }) => {
