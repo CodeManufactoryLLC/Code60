@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { HostChatTools, type HostChatToolsPorts } from "../src/application/host-chat-tools.js";
+import {
+  WORKFLOW_ANSWER_REFUSAL,
+  WORKFLOW_PERMISSION_REFUSAL,
+} from "../src/application/workflow-answer-authority.js";
 import { WorkflowChatTools } from "../src/application/workflow-chat-tools.js";
 import { DesktopWorkflows } from "../src/application/workflows.js";
 import type { WorkflowRecord } from "../src/bridge/index.js";
@@ -294,20 +298,33 @@ it("gives the Workflow tools no way to apply, merge, commit or push", async () =
     "utf8",
   );
   const imports = [...source.matchAll(/from "([^"]+)"/g)].map((match) => match[1]);
-  expect(imports).toEqual(["../bridge/index.js", "./workflows.js"]);
+  expect(imports).toEqual([
+    "../bridge/index.js",
+    "./workflow-answer-authority.js",
+    "./workflows.js",
+  ]);
   expect(source).toContain('import type { DesktopWorkflows } from "./workflows.js"');
   expect(source).not.toMatch(/\b(applyWorkflow|merge|commit|push)\w*\(/i);
+  // The answer rule it imports is pure: it reads only types from the bridge.
+  const authority = await readFile(
+    new URL("../src/application/workflow-answer-authority.ts", import.meta.url),
+    "utf8",
+  );
+  expect([...authority.matchAll(/from "([^"]+)"/g)].map((match) => match[1])).toEqual([
+    "../bridge/index.js",
+  ]);
+  expect(authority).toContain('import type { OwnerAddress } from "../bridge/index.js"');
 });
 
 describe("Factory builds through the Workflow tools", () => {
   const workflowId = randomUUID();
-  const service = (origin: object) => {
+  const service = (origin: object, record: object = {}) => {
     const control = vi.fn(async () => ({ id: workflowId, name: "Build", state: "running" }));
     return {
       control,
       tools: new WorkflowChatTools({
         projectIdentity: async () => ({ identity: "repo" }),
-        projectWorkflow: async () => ({ id: workflowId, origin }),
+        projectWorkflow: async () => ({ id: workflowId, origin, ...record }),
         control,
       } as unknown as ConstructorParameters<typeof WorkflowChatTools>[0]),
     };
@@ -387,6 +404,82 @@ describe("Factory builds through the Workflow tools", () => {
     ).rejects.toThrow("This workflow is a Factory build.");
     expect(other.control).not.toHaveBeenCalled();
   });
+});
+
+describe("who may answer a workflow with a recorded owner (REQ-6.1, REQ-6.2)", () => {
+  const workflowId = randomUUID();
+  const questionId = randomUUID();
+  const service = (owner: string, kind?: "permission" | "question", origin?: object) => {
+    const control = vi.fn(async () => ({ id: workflowId, name: "Build", state: "running" }));
+    const record = {
+      id: workflowId,
+      owner,
+      origin: origin ?? { kind: "chat", chatId: "run-relay", projectId: "p" },
+      snapshot: {
+        status: "waiting",
+        decisions: [{ id: questionId, text: "Which?", taskIndex: 0, kind }],
+      },
+    };
+    return {
+      control,
+      tools: new WorkflowChatTools({
+        projectIdentity: async () => ({ identity: "repo" }),
+        projectWorkflow: async () => record,
+        control,
+      } as unknown as ConstructorParameters<typeof WorkflowChatTools>[0]),
+    };
+  };
+  const args = { workflowId, questionId, answer: "Small." };
+  const scope = (owner: `chat:${string}` | `spec:${string}`, specId?: string) => ({
+    projectDir: "/repo",
+    chatId: "chat-1",
+    projectId: randomUUID(),
+    owner,
+    factoryBuilds: "read" as const,
+    ...(specId ? { specId } : {}),
+  });
+
+  it("lets the recorded owner answer its question through the tool", async () => {
+    const own = service("chat:chat-1", "question");
+    await expect(
+      own.tools.call("code60_answer_workflow", args, scope("chat:chat-1")),
+    ).resolves.toMatchObject({ next: "Answer passed to the task." });
+    expect(own.control).toHaveBeenCalledWith(
+      "repo",
+      workflowId,
+      { action: "answer", questionId, answer: "Small." },
+      { kind: "chat", chatId: "chat-1" },
+    );
+    // A Factory build's owner is its spec's Work Owner.
+    const specId = randomUUID();
+    const build = service(`spec:${specId}`, "question", {
+      kind: "factory",
+      taskId: randomUUID(),
+      specId,
+      specRevision: 1,
+    });
+    await build.tools.call("code60_answer_workflow", args, scope(`spec:${specId}`, specId));
+    expect(build.control).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a conversation that neither owns the workflow nor holds its question", async () => {
+    const other = service("assistant:helper", "question");
+    await expect(
+      other.tools.call("code60_answer_workflow", args, scope("chat:chat-1")),
+    ).rejects.toThrow(WORKFLOW_ANSWER_REFUSAL);
+    expect(other.control).not.toHaveBeenCalled();
+  });
+
+  it.each([["permission" as const], [undefined]])(
+    "keeps the refusal for a permission request (kind %s), even for the owner",
+    async (kind) => {
+      const own = service("chat:chat-1", kind);
+      await expect(
+        own.tools.call("code60_answer_workflow", args, scope("chat:chat-1")),
+      ).rejects.toThrow(WORKFLOW_PERMISSION_REFUSAL);
+      expect(own.control).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the owner a Workflow tool call carries (REQ-1.3)", () => {

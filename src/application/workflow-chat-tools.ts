@@ -18,6 +18,7 @@ import {
   workflowActions,
   workflowDefaults,
 } from "../bridge/index.js";
+import { mayAnswerWorkflow } from "./workflow-answer-authority.js";
 import type { DesktopWorkflows } from "./workflows.js";
 
 /**
@@ -272,9 +273,26 @@ export class WorkflowChatTools {
         name === "code60_steer_workflow" ||
         name === "code60_answer_workflow")
     ) {
-      const { workflowId } = parseWorkflowToolArgs(name, args);
-      const record = await this.service.projectWorkflow(identity, workflowId);
-      if (!mayActOnFactoryBuild(name, scope, record.origin)) throw new Error(FACTORY_BUILD_REFUSAL);
+      const input = parseWorkflowToolArgs(name, args);
+      const record = await this.service.projectWorkflow(identity, input.workflowId);
+      // A workflow with a recorded owner is answered by that owner or by the step its open
+      // question has passed to (REQ-6.1, REQ-6.2); a permission request by neither. The saved
+      // holder comes with escalation; until then only the owner may. Older records, and a
+      // question no longer open (the service reports it), keep the Factory build rule.
+      const decision =
+        name === "code60_answer_workflow" && record.owner !== undefined && "questionId" in input
+          ? record.snapshot?.decisions?.find((item) => item.id === input.questionId)
+          : undefined;
+      if (decision) {
+        const authority = mayAnswerWorkflow({
+          caller: scope.owner,
+          recordedOwner: record.owner,
+          holder: undefined,
+          kind: decision.kind,
+        });
+        if (!authority.allowed) throw new Error(authority.reason);
+      } else if (!mayActOnFactoryBuild(name, scope, record.origin))
+        throw new Error(FACTORY_BUILD_REFUSAL);
     }
     switch (name) {
       case "code60_list_workflows": {

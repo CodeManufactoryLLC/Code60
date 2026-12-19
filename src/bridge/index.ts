@@ -220,11 +220,9 @@ import {
 export {
   asSentence,
   CONVERSATION_KINDS,
-  formatOwner,
   isRelaySpecChatTool,
   isSignInRequired,
   isSpecChatDecisionTool,
-  type OwnerAddress,
   type ProjectSearchIdentity,
   type ProjectSearchOpened,
   type ProjectSearchPage,
