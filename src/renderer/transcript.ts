@@ -16,7 +16,7 @@ export interface Block {
   detail?: string;
   /** Distinguishes inline user-facing notes (such as provider handoffs) from collapsed activity notes. */
   kind?: "handoff" | "workflow";
-  /** For a `workflow` note: the Workflow or draft to open on the Workflows page. */
+  /** For a `workflow` note: the Workflow or draft the tool acted on; a Workflow can be opened. */
   workflow?: { workflowId?: string; draftId?: string };
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;

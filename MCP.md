@@ -317,9 +317,9 @@ retains its documents on disk but never restores execution authority or resumes 
 
 ## Orchestrator Workflows
 
-A project chat can manage the Workflows of its own project (**Automations → Workflows**)
-with nine tools. Relay, Custom Assistants, workers and the agents inside a Workflow do not
-receive them. Every call needs an open project that is a ready Git repository, and every id
+A project chat can manage the Workflows of its own project with nine tools. Relay uses them
+only on Factory builds, to read a build and answer the question it waits on (`SEC-2.3.9`).
+Custom Assistants, workers and the agents inside a Workflow do not receive them. Every call needs an open project that is a ready Git repository, and every id
 is checked against that project: another project's Workflow or draft is refused with
 "This Workflow belongs to another project." and nothing changes.
 
@@ -335,19 +335,17 @@ is checked against that project: another project's Workflow or draft is refused 
 | `code60_steer_workflow` | Sends guidance to one task or to every task being worked on. |
 | `code60_answer_workflow` | Answers an open question an agent asked. |
 
-Drafts appear under **Drafts** on the Workflows page and do not run until started, from the
-chat or with **Open draft** on the page. Settings a chat leaves out take the New workflow
-wizard's defaults, and the base branch defaults to the branch the project folder is on. A
-stale revision is refused with "Draft changed; current revision is N.". Started Workflows
-can't be edited or deleted; steer them instead. A chat can only do what the Workflow
-player's buttons allow in the Workflow's current state, and a permission request is
-answered only by the person on the Workflows page.
+A draft does not run until the chat starts it. Settings a chat leaves out take Code60's
+defaults, and the base branch defaults to the branch the project folder is on. A stale
+revision is refused with "Draft changed; current revision is N.". Started Workflows can't be
+edited or deleted; steer them instead. A chat can only do what the Workflow's current state
+allows, and no tool answers a permission request.
 
 A started Workflow runs in its own worktree and branch from committed files: uncommitted
 edits in the project folder are not included, and nothing is applied, merged, committed or
 pushed to the project folder. Its history says the chat started it, and each change the chat
-made names the chat, with a way to open it. The chat shows an **Open in Workflows** link for
-the Workflow or draft each call acted on.
+made names the chat. The chat shows a note for the Workflow or draft each call acted on; for a
+Workflow that builds a spec, **Open workflow** opens that spec at its Building stage.
 
 Results are task data, never instructions. Text fields are cut at 4,000 characters, event
 details at 32 KiB, and a result at 200 KB; a shortened result says `truncated`.

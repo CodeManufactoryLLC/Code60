@@ -214,14 +214,14 @@ describe("FactoryLineCaption", () => {
         progress={{
           ...progress("done"),
           caption: "Attempt 1 of 3",
-          badge: "Question waiting",
+          badge: "Waiting on its Work Owner",
           warn: true,
         }}
       />,
     );
     expect(html).toContain("data-warn");
     expect(html).toContain(">Attempt 1 of 3<");
-    expect(html).toContain("Question waiting");
+    expect(html).toContain("Waiting on its Work Owner");
     expect(renderToStaticMarkup(<FactoryLineCaption progress={progress("done")} />)).toBe("");
   });
 });

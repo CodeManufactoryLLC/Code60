@@ -212,7 +212,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     title: "Scheduled jobs state",
     question: "Are scheduled jobs running cleanly without blocks or low-disk skips?",
     mode: "passive",
-    deepLink: { kind: "page", id: "automations", label: "Scheduled Jobs" },
+    deepLink: { kind: "page", id: "schedules", label: "Schedules" },
   },
   {
     id: "providers-installed",

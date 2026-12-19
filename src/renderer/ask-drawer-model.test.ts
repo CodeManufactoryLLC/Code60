@@ -54,7 +54,7 @@ describe("the drawer's chat", () => {
     ).toBeUndefined();
   });
 
-  it("shows the person's pick, else the page's spec chat or its start, else Relay", () => {
+  it("shows the person's pick, else the page's Work Owner or its start, else Relay", () => {
     const chats = [relay, own, other, plain];
     expect(askShown(chats, specPage, undefined)).toEqual({ kind: "spec", chat: own });
     expect(askShown(chats, specPage, "relay")).toEqual({ kind: "relay", chat: relay });
@@ -69,7 +69,7 @@ describe("the drawer's chat", () => {
     expect(askShown(chats, undefined, undefined)).toEqual({ kind: "relay", chat: relay });
   });
 
-  it("loads a shown spec chat's saved history, but not Relay's or a closed one's", () => {
+  it("loads a shown Work Owner's saved history, but not Relay's or a closed one's", () => {
     const saved = chat({ ...own, projectId: "instance-1" } as never);
     expect(askHistoryRequest({ kind: "spec", chat: saved })).toEqual({
       type: "open",
@@ -84,7 +84,7 @@ describe("the drawer's chat", () => {
     expect(askHistoryRequest({ kind: "start", specId: SPEC, project: "/repo" })).toBeUndefined();
   });
 
-  it("lists Relay and the open spec chats, with a closed one only while it shows", () => {
+  it("lists Relay and the open Work Owners, with a closed one only while it shows", () => {
     const title = (entry: OrchestrationChat) => entry.run?.id ?? "?";
     const chats = [relay, own, other, plain, closed];
     expect(askChoices(chats, { kind: "relay", chat: relay }, title)).toEqual([

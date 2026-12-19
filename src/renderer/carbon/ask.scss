@@ -45,7 +45,7 @@
       min-inline-size: 0;
     }
 
-    // A page's assistant, such as the spec assistant: its chat's title, then the chat.
+    // A page's own chat, such as a spec's Work Owner: its chat's title, then the chat.
     > .ask-drawer-assistant {
       display: flex;
       flex-direction: column;

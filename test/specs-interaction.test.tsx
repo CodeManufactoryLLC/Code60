@@ -199,7 +199,7 @@ afterEach(() => {
   harness().unmount();
 });
 
-/** A fake of the application's spec chats; `state` changes what the next render sees. */
+/** A fake of the application's Work Owners; `state` changes what the next render sees. */
 /** The folder the one assistant names the app project by. */
 const APP = "/code/app";
 
@@ -506,7 +506,7 @@ describe("Specs page", () => {
     expect(page.title()?.actionBarItems).toBeUndefined();
     expect(page.title()?.actions).toBeUndefined();
     harness().unmount();
-    // Without the spec's assistant, writing waits for its project.
+    // Without the spec's Work Owner, writing waits for its project.
     const closed = setup();
     await openFromList(closed);
     expect(closed.play()).toMatchObject({
@@ -517,7 +517,7 @@ describe("Specs page", () => {
     // While the assistant writes, play waits.
     const busy = setup({ chat: chatPort("busy") });
     await openFromList(busy);
-    expect(busy.play()).toMatchObject({ label: "The assistant is writing", disabled: true });
+    expect(busy.play()).toMatchObject({ label: "The Work Owner is writing", disabled: true });
   });
 
   it("shows why the list could not be read", async () => {
@@ -868,7 +868,7 @@ describe("Spec page play", () => {
     await waiting.load();
     expect(fresh.start).toHaveBeenCalledWith(APP, first.id);
     expect(fresh.send).not.toHaveBeenCalled();
-    expect(waiting.play()).toMatchObject({ label: "The assistant is writing", disabled: true });
+    expect(waiting.play()).toMatchObject({ label: "The Work Owner is writing", disabled: true });
     fresh.state.status = "ready";
     await waiting.load();
     expect(fresh.send).toHaveBeenCalledTimes(1);
@@ -978,7 +978,7 @@ describe("Spec step tabs", () => {
     expect(behind.stage()).toMatchObject({ stage: "intent" });
   });
 
-  it("offers the rest of the spec in one turn, through the spec's assistant", () => {
+  it("offers the rest of the spec in one turn, through the spec's Work Owner", () => {
     // With no assistant, Generate full spec says why it is off; writing one step is play's.
     const alone = tab(first, "design", placed("design"));
     expect(alone.button("Generate")).toBeUndefined();
@@ -1055,8 +1055,8 @@ describe("Specs api", () => {
   });
 });
 
-describe("Specs page with the spec assistant", () => {
-  it("offers the open spec's assistant to the Ask drawer, with no chat column", async () => {
+describe("Specs page with the spec's Work Owner", () => {
+  it("offers the open spec's Work Owner to the Ask drawer, with no chat column", async () => {
     const chat = chatPort();
     const page = setup({ chat });
     await page.load();
@@ -1088,7 +1088,7 @@ describe("Specs page with the spec assistant", () => {
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
   });
 
-  it("generates a step through the spec's chat, starting it first when there is none", async () => {
+  it("generates a step through the spec's Work Owner, starting it first when there is none", async () => {
     const chat = chatPort();
     const page = setup({ chat });
     await openFromList(page);
@@ -1149,7 +1149,7 @@ describe("Specs page with the spec assistant", () => {
 
   it("names the failure when the chat cannot take a request", async () => {
     const chat = chatPort();
-    chat.send.mockRejectedValue(new Error("The spec chat is busy."));
+    chat.send.mockRejectedValue(new Error("The Work Owner is busy."));
     chat.start.mockRejectedValue(new Error("Code60 could not start the chat."));
     const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat });
     await openFromList(page);
@@ -1158,7 +1158,7 @@ describe("Specs page with the spec assistant", () => {
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not send the request to the chat. The spec chat is busy.",
+      message: "Could not send the request to the Work Owner. The Work Owner is busy.",
     });
     chat.state.status = "none";
     await page.load();
@@ -1166,7 +1166,7 @@ describe("Specs page with the spec assistant", () => {
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not open the assistant. Code60 could not start the chat.",
+      message: "Could not start the Work Owner. Code60 could not start the chat.",
     });
   });
 });

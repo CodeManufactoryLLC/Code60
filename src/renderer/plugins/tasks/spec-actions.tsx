@@ -114,7 +114,7 @@ export function useSpecActions({
     void session.save(identity, draft, task).then((saved) => {
       if (!saved) return;
       setEditor(undefined);
-      // A new spec opens, so its spec assistant can start writing it.
+      // A new spec opens, so its Work Owner can start writing it.
       const created = !task && session.tasks.find((entry) => !before.has(entry.id));
       if (created) openSpec?.(identity, created);
     });

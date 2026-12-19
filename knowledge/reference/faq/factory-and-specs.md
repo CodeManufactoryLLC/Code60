@@ -1,11 +1,11 @@
 ---
 id: KB-REF-025
-title: "FAQ: Factory, Specs, and Spec Chats"
+title: "FAQ: Factory, Specs, and Work Owners"
 domain: reference
 kind: reference
 status: active
-summary: Frequently asked questions on Factory builds, line gates and backpressure, Relay's part in the Factory, and the chat that follows each spec.
-updated: 2026-12-17
+summary: Frequently asked questions on Factory builds, line gates and backpressure, Relay's part in the Factory, and each spec's Work Owner.
+updated: 2026-12-18
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/contracts/plugins/factory.ts
@@ -20,9 +20,9 @@ tags:
   - specs
 ---
 
-# FAQ: Factory, Specs, and Spec Chats
+# FAQ: Factory, Specs, and Work Owners
 
-> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-18`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Factory Builds
@@ -53,18 +53,18 @@ Each of the line's ten stages has one gate, which every project shares. A gate d
 Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
 
 - **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**. When you ask for a provider, it queues the spec with that provider.
-- **Spec chats:** **Relay** works through each spec's own chat. It uses its Factory tools itself only when a spec chat cannot go on.
+- **Work Owners:** **Relay** works through each spec's Work Owner. It uses its Factory tools itself only when a Work Owner cannot go on.
 - **Questions:** When a build waits on a question, the **Debugger** can wake **Relay** to read the build and answer it.
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
-- **People only:** A person turns a Factory on or off, changes its settings, limits and gates, and answers permission requests. Custom Assistants and project chats get none of these tools.
+- **People only:** A person turns a Factory on or off and changes its settings, limits and gates. Custom Assistants and project chats get none of these tools.
 
-## Spec Chats
+## Work Owners
 
-### Which chat follows a spec?
+### What is a spec's Work Owner?
 
-Each spec has one project chat, from its first step to its merge. That chat also makes the decisions of the spec's Factory build.
+A spec's Work Owner is the one project chat that follows the spec from its first step to its merge. It writes the spec with you and makes the decisions of the spec's Factory build.
 
-- **Build decisions:** The build asks the spec's chat to brief stages, answer worker questions, check stages, and decide on task failures and limits. With no answer within 10 minutes, the build takes the default answer. The build resolves merge conflicts on its own.
-- **Factory notes:** The chat hears when its spec moves on the line, for example to a pull request, a review or a merge. At **Done** the chat closes as read-only history, and **Needs attention** opens it again.
-- **Where to find it:** On a spec's page, and on the workflow that builds it, the Ask drawer shows the spec's chat. Its menu switches to **Relay** or another spec chat, and **Start chat** starts one for a spec without a chat.
-- **Spec work:** Writing a step, **Edit** and **Generate full spec** on the Specs page go to the spec's chat. **New chat** for a spec with a chat opens that chat.
+- **Build decisions:** The build asks the spec's Work Owner to brief stages, answer worker questions, check stages, and decide on task failures and limits. With no answer within 10 minutes, the build takes the default answer. The build resolves merge conflicts on its own.
+- **Factory notes:** The Work Owner hears when its spec moves on the line, for example to a pull request, a review or a merge. At **Done** the Work Owner closes as read-only history, and **Needs attention** opens it again.
+- **Where to find it:** On a spec's page, and on the workflow that builds it, the Ask drawer shows the spec's Work Owner. Its menu switches to **Relay** or another Work Owner, and **Start Work Owner** starts one for a spec without one.
+- **Spec work:** Writing a step, **Edit** and **Generate full spec** on the Specs page go to the spec's Work Owner. **New chat** for a spec with a Work Owner opens that Work Owner.

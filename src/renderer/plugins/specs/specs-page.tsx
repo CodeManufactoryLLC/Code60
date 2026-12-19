@@ -120,15 +120,16 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 }
 
 /**
- * What the Specs page asks of the one assistant, for a project named by its folder. The bar
- * offers the open spec to the Ask drawer; Write opens the drawer and sends the assistant requests.
+ * What the Specs page asks of the spec's Work Owner (Relay for a spec not created yet), for a
+ * project named by its folder. The bar offers the open spec to the Ask drawer; Write opens the
+ * drawer and sends the Work Owner requests.
  */
 export interface SpecChat {
   /** Offers the spec to the Ask drawer; nothing renders where it is placed. */
   bar(project: string, specId: string | undefined, view: { title: string | undefined }): ReactNode;
-  /** Whether the assistant can take a request now: not connected, busy, or ready. */
+  /** Whether the Work Owner can take a request now: not started, busy, or ready. */
   status(project: string, specId: string | undefined): SpecChatStatus;
-  /** Shows the assistant in the Ask drawer. */
+  /** Starts the Work Owner when the spec has none, and shows it in the Ask drawer. */
   start(project: string, specId: string | undefined): Promise<void>;
   send(project: string, specId: string | undefined, text: string): Promise<void>;
 }
@@ -136,8 +137,8 @@ export interface SpecChat {
 export type SpecChatStatus = "none" | "busy" | "ready";
 
 /**
- * The full view of a workflow: its tasks, activity, questions, and controls such as pause, resume
- * and stop. The Building tab shows the one building the open spec.
+ * The full view of a workflow: its tasks, activity, what it waits on, and controls such as pause,
+ * resume and stop. The Building tab shows the one building the open spec.
  */
 export type SpecWorkflowView = (workflowId: string, active: boolean) => ReactNode;
 
@@ -163,13 +164,13 @@ export interface SpecWork {
 
 /**
  * What play can do on this page for a spec whose next step is `offer`: writing needs the spec's
- * assistant, which needs its project open and not already at work, and each Factory step needs the
+ * Work Owner, which needs its project open and not already at work, and each Factory step needs the
  * page to have been given it. Off, the label says why.
  */
 export function pagePlay(
   offer: AdvanceOffer,
   can: {
-    /** The assistant: absent while the spec's project is closed. */
+    /** The Work Owner: absent while the spec's project is closed. */
     assistant: "none" | "ready" | "busy" | undefined;
     queue: boolean;
     pull: boolean;
@@ -180,7 +181,7 @@ export function pagePlay(
   const kind = offer.action?.kind;
   if (kind === "write") {
     if (!can.assistant) return { label: "Project closed: open it to write this step" };
-    if (can.assistant === "busy") return { label: "The assistant is writing" };
+    if (can.assistant === "busy") return { label: "The Work Owner is writing" };
   }
   if (
     (kind === "queue" && !can.queue) ||
@@ -195,7 +196,7 @@ export function pagePlay(
 /**
  * System → Specs: one spec with a numbered tab per stage of its trajectory down the left, as the
  * Factory line numbers them, and play at the upper right, which takes the spec's next step; or the
- * list of every project's specs when none is chosen. The spec's assistant shows in the Ask drawer.
+ * list of every project's specs when none is chosen. The spec's Work Owner shows in the Ask drawer.
  */
 export function SpecsPage({
   api,
@@ -329,9 +330,9 @@ export function SpecsPage({
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  // The assistant names the spec's project by its folder; the project need not be loaded.
+  // The Work Owner names the spec's project by its folder; the project need not be loaded.
   const chatProject = chat ? project?.path : undefined;
-  // What Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
+  // What Generate asked for while the Work Owner was starting; it is sent once it is ready.
   const [pendingWrite, setPendingWrite] = useState<{ specId: string; target: SpecWriteTarget }>();
   const pendingStatus =
     pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
@@ -342,7 +343,7 @@ export function SpecsPage({
     setPendingWrite(undefined);
     const entry = all.find((each) => each.id === specId);
     if (!entry) return;
-    void act("Could not send the request to the chat.", () =>
+    void act("Could not send the request to the Work Owner.", () =>
       chat.send(chatProject, specId, specWriteRequest(entry, target)),
     );
   }, [pendingWrite, pendingStatus]);
@@ -393,12 +394,12 @@ export function SpecsPage({
       advance: !!work?.advance,
     },
   );
-  /** Has the spec's assistant write `step`, starting its chat first when there is none. */
+  /** Has the spec's Work Owner write `step`, starting it first when there is none. */
   const write = (specId: string, step: SpecStep) => {
     if (!chat || !chatProject) return;
     setTabChoice({ specId, tab: step });
     if (chat.status(chatProject, specId) === "none")
-      void act("Could not open the assistant.", async () => {
+      void act("Could not start the Work Owner.", async () => {
         await chat.start(chatProject, specId);
         setPendingWrite({ specId, target: step });
       });
@@ -474,24 +475,24 @@ export function SpecsPage({
       await api.approve({ ...identity, id: spec.id, revision: spec.revision });
     });
   /**
-   * Asks the spec's assistant to write one step from the spec so far, or the rest of the spec in
-   * one turn. With no chat yet, it starts one and asks once that chat is ready.
+   * Asks the spec's Work Owner to write one step from the spec so far, or the rest of the spec in
+   * one turn. With no Work Owner yet, it starts one and asks once it is ready.
    */
   const generate = (target: SpecWriteTarget) => {
     if (!chat || !chatProject || !spec) return;
     if (chatStatus === "ready")
-      void act("Could not send the request to the chat.", () =>
+      void act("Could not send the request to the Work Owner.", () =>
         chat.send(chatProject, spec.id, writeRequest(spec, target)),
       );
     else if (chatStatus === "none")
-      void act("Could not open the assistant.", async () => {
+      void act("Could not start the Work Owner.", async () => {
         await chat.start(chatProject, spec.id);
         setPendingWrite({ specId: spec.id, target });
       });
   };
-  /** Asks the spec's assistant to change one written step, as the person describes. */
+  /** Asks the spec's Work Owner to change one written step, as the person describes. */
   const askForChanges = (step: SpecStep, text: string) =>
-    void act("Could not send the request to the chat.", async () => {
+    void act("Could not send the request to the Work Owner.", async () => {
       if (!chat || !chatProject || !spec) return;
       await chat.send(chatProject, spec.id, reviseStepRequest(spec, step, text));
     });
@@ -539,7 +540,7 @@ export function SpecsPage({
 
   return (
     <main className="specs-page specs-page--scroll" aria-label="Specs">
-      {/* The assistant shows in the Ask drawer; nothing of it renders here. */}
+      {/* The Work Owner shows in the Ask drawer; nothing of it renders here. */}
       {chat && chatProject && chat.bar(chatProject, selected.id, { title: selected.title })}
       <div className="specs-main">
         <header className="table-controls">
@@ -637,7 +638,7 @@ export function SpecsPage({
                           send: askForChanges,
                           generate,
                           open: () =>
-                            void act("Could not open the assistant.", () =>
+                            void act("Could not start the Work Owner.", () =>
                               chat.start(chatProject, spec.id),
                             ),
                         }
@@ -668,11 +669,11 @@ export function SpecsPage({
   );
 }
 
-/** Asks the spec's assistant to write a step, or the rest of the spec. */
+/** Asks the spec's Work Owner to write a step, or the rest of the spec. */
 export const writeRequest = (spec: Spec, target: SpecWriteTarget): string =>
   specWriteRequest({ ...spec, contextItems: spec.context.length }, target);
 
-/** Asks the spec's assistant to change a written `step` as the person describes. */
+/** Asks the spec's Work Owner to change a written `step` as the person describes. */
 export const reviseStepRequest = (spec: Spec, step: SpecStep, changes: string): string =>
   renderSpecReviseStep(
     {
@@ -813,8 +814,8 @@ function factoryStagePanel(
 /**
  * One step of the spec, on its tab: how the step stands, what it is for, and what is written. A
  * written step offers Edit, and while later steps are left to write, Generate full spec has the
- * assistant write them all in one turn. Writing the next step and approving the spec are the page's
- * play button.
+ * Work Owner write them all in one turn. Writing the next step and approving the spec are the
+ * page's play button.
  */
 export function SpecView({
   spec,
@@ -838,8 +839,8 @@ export function SpecView({
   /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
   readRun?: SpecsApi["readWorkflow"] | undefined;
   /**
-   * The spec's assistant, which writes the rest of the spec on Generate full spec and takes a
-   * person's changes to a written step on Edit. With no chat yet, Edit opens one in the Ask
+   * The spec's Work Owner, which writes the rest of the spec on Generate full spec and takes a
+   * person's changes to a written step on Edit. With no Work Owner yet, Edit starts one in the Ask
    * drawer, where the person says what to change.
    */
   changes?:
@@ -972,7 +973,7 @@ function StepContent({
   if (spec.steps[step].status === "empty") return null;
   switch (step) {
     case "intent":
-      // The assistant writes the intent, and each requirement, in Markdown.
+      // The Work Owner writes the intent, and each requirement, in Markdown.
       return <div className="specs-intent">{markdown(spec.intent)}</div>;
     case "requirements":
       return (

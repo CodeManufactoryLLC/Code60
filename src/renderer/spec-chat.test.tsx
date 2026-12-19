@@ -71,7 +71,7 @@ describe("the Specs page's one assistant", () => {
     expect(relayStatus(relayChat({ modeChanging: true }))).toBe("busy");
   });
 
-  it("is the spec's own chat for a saved spec: none until started, none once closed", () => {
+  it("is the spec's Work Owner for a saved spec: none until started, none once closed", () => {
     expect(specChatStatus(undefined)).toBe("none");
     expect(specChatStatus(ownChat({ archived: true }))).toBe("none");
     expect(specChatStatus(ownChat())).toBe("ready");
@@ -81,7 +81,7 @@ describe("the Specs page's one assistant", () => {
     expect(specChat(context(relayChat()).context, true).status("/repo", undefined)).toBe("ready");
   });
 
-  it("starts the spec's chat in its project, then shows it in the drawer", async () => {
+  it("starts the spec's Work Owner in its project, then shows it in the drawer", async () => {
     const shown = context(relayChat());
     await specChat(shown.context, true).start("/repo", SPEC);
     expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
@@ -93,7 +93,7 @@ describe("the Specs page's one assistant", () => {
     expect(shown.ask.setOpen).toHaveBeenCalledWith(true);
   });
 
-  it("only opens the drawer when the spec's chat runs, or for a new spec", async () => {
+  it("only opens the drawer when the spec's Work Owner runs, or for a new spec", async () => {
     const running = context(relayChat(), ownChat());
     await specChat(running.context, true).start("/repo", SPEC);
     await specChat(running.context, true).start("/repo", undefined);
@@ -113,7 +113,7 @@ describe("the Specs page's one assistant", () => {
     expect(closed.ask.setOpen).toHaveBeenCalledWith(true);
   });
 
-  it("starts a spec's chat in its loaded project without opening it again", async () => {
+  it("starts a spec's Work Owner in its loaded project without opening it again", async () => {
     const api = {
       openProject: vi.fn(async () => "unused"),
       orchestrationChatAction: vi.fn(async () => ({})),
@@ -133,7 +133,7 @@ describe("the Specs page's one assistant", () => {
     expect(api.orchestrationChatAction).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a step request to the spec's chat, and shows the reply", async () => {
+  it("sends a step request to the spec's Work Owner, and shows the reply", async () => {
     const shown = context(relayChat(), ownChat());
     await specChat(shown.context, true).send("/repo", SPEC, "Write the design.");
     expect(shown.api.orchestrationChatAction).toHaveBeenCalledWith({
@@ -158,7 +158,7 @@ describe("the Specs page's one assistant", () => {
   it("refuses to send while the chat is not ready", async () => {
     await expect(
       specChat(context(relayChat()).context, true).send("/repo", SPEC, "x"),
-    ).rejects.toThrow("The spec's chat is not ready.");
+    ).rejects.toThrow("The spec's Work Owner is not ready.");
     await expect(
       specChat(context(undefined).context, true).send("/repo", undefined, "x"),
     ).rejects.toThrow("Relay is not ready.");

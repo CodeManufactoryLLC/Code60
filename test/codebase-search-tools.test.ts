@@ -553,10 +553,6 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       const wfHost = new DesktopWorkflows(
         { ...process.env, XDG_STATE_HOME: await makeTempDir("code60-dwf-state-") },
         baseDeps,
-        async () => null,
-        async () => {
-          throw new Error("unused");
-        },
         {
           list: () => ({ providers: [], defaultProvider: null }),
           resolve: (_provider, cwd) => ({ name: "fake", command: ["fake"], cwd }),

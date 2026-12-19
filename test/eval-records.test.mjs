@@ -110,7 +110,7 @@ describe("prompt eval records", () => {
     expect(record.models).toEqual(["a", "b"]);
     expect(JSON.stringify(record)).not.toContain("reply");
     expect(Object.keys(record.prompts)).toEqual(
-      expect.arrayContaining(["utility.chat-title", "utility.workflow-draft"]),
+      expect.arrayContaining(["utility.chat-title", "utility.search-overview"]),
     );
     expect(() => buildRecord(contracts, { name: "nope", models: [], cases: [] })).toThrow(
       "not in PROMPT_EVALS",
@@ -133,9 +133,9 @@ describe("prompt eval records", () => {
   it("fails a prompt whose text changed after its eval was recorded", () => {
     const contracts = contractsWith();
     const records = passingRecords(contracts);
-    records["utility-outputs"].prompts["utility.workflow-draft"] = promptFingerprint("old text");
+    records["utility-outputs"].prompts["utility.search-overview"] = promptFingerprint("old text");
     expect(check(contracts, records)).toEqual([
-      "utility.workflow-draft: changed since utility-outputs was recorded on 2026-12-04; run npm run test:utility:live -- --record",
+      "utility.search-overview: changed since utility-outputs was recorded on 2026-12-04; run npm run test:utility:live -- --record",
     ]);
   });
 

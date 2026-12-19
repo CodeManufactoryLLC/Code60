@@ -138,12 +138,6 @@ const automationActionDraftSchema = z.discriminatedUnion("type", [
 ]);
 export type AutomationActionDraft = z.infer<typeof automationActionDraftSchema>;
 
-const rendererAutomationActionDraftSchema = z.discriminatedUnion("type", [
-  z.strictObject({ ...promptActionCommon, repositoryToken: z.uuid().optional() }),
-  z.strictObject({ ...workflowActionCommon, repositoryToken: z.uuid().optional() }),
-]);
-export type RendererAutomationActionDraft = z.infer<typeof rendererAutomationActionDraftSchema>;
-
 const automationActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("prompt"),
@@ -189,15 +183,6 @@ export const automationDraftSchema = z.strictObject({
   enabled: z.boolean(),
 });
 export type AutomationDraft = z.input<typeof automationDraftSchema>;
-
-/** Renderer drafts name a main-process repository choice, never a path. */
-export const rendererAutomationDraftSchema = z.strictObject({
-  name: bounded("name", 1, 80),
-  trigger: automationTriggerSchema,
-  action: rendererAutomationActionDraftSchema,
-  enabled: z.boolean(),
-});
-export type RendererAutomationDraft = z.input<typeof rendererAutomationDraftSchema>;
 
 const automationSchema = z.strictObject({
   id: z.uuid(),

@@ -417,8 +417,6 @@ export async function runFactoryArm(modules, context) {
   const workflows = new modules.DesktopWorkflows(
     env,
     deps,
-    async () => null,
-    async () => ({ message: "ok" }),
     { list: () => ({ providers: listed, defaultProvider: provider }), resolve },
     context.codebaseTools,
   );

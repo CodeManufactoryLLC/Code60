@@ -4,7 +4,7 @@ import {
   type FactorySettings,
   type ProjectTask,
 } from "../../../bridge/index.js";
-import { messageAgeText } from "../../kit.js";
+import { messageAgeText, WAITING_ON_WORK_OWNER } from "../../kit.js";
 import {
   conditionsLabel,
   type LineProgress,
@@ -40,7 +40,7 @@ type ReviewItem = Pick<
  * the Factory brings the branch up to date. Rounds not run are not drawn: the round budget is in
  * the caption. The pie fills when the reviewer approved and nothing more runs, which is when the
  * spec may be merged; the merge itself belongs to Deploying's gate. While the spec's workflow
- * waits with a question, the condition it stopped at waits instead and a badge says so.
+ * waits on its Work Owner, the condition it stopped at waits instead and a badge says so.
  */
 export function reviewProgress(
   item: ReviewItem,
@@ -108,7 +108,7 @@ export function reviewProgress(
   return {
     segments,
     caption: activity ? `${round} · ${activity}` : round,
-    ...(item.asked ? { badge: QUESTION_WAITING } : {}),
+    ...(item.asked ? { badge: WAITING_ON_WORK_OWNER } : {}),
     label: `${conditionsLabel("In review", segments)}, ${round.toLowerCase()}`,
   };
 }
@@ -133,9 +133,6 @@ function mergeState(item: ReviewItem): "working" | "waiting" {
   return item.heldFor === "factory-deploying" ? "waiting" : "working";
 }
 
-/** The badge of a spec whose workflow waits with a question for a person. */
-export const QUESTION_WAITING = "Question waiting";
-
 /**
  * A spec in Needs attention keeps its stage's conditions, with the first one not met marked failed
  * (or a failed Stopped condition when every one was met). The caption says how long ago it
@@ -157,7 +154,7 @@ export function attentionProgress(
   return {
     segments,
     caption,
-    ...(item?.asked ? { badge: QUESTION_WAITING } : {}),
+    ...(item?.asked ? { badge: WAITING_ON_WORK_OWNER } : {}),
     label: `Needs attention: stopped at ${blocked}`,
     ticks: true,
   };

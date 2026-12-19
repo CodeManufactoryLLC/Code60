@@ -1,26 +1,30 @@
 import { check, heuristic } from "./eval-support.mjs";
 import { relayFactoryTurn } from "./relay-factory.mjs";
 
-// Pure parts of the spec chat eval (E22): the turns as a spec's own chat and Relay receive them,
+// Pure parts of the spec chat eval (E22): the turns as a spec's Work Owner and Relay receive them,
 // the canned tools each case answers from, and the graders. No provider calls, so the routine
 // suite can test them.
 //
-// A spec's chat follows it from writing to merge and decides its Factory build in place of a
-// workflow coordinator (contract.spec-chat). In the first two cases Code60 sends the chat a
+// A spec's Work Owner follows it from writing to merge and decides its Factory build in place of a
+// workflow coordinator (contract.spec-chat). In the first two cases Code60 sends the Work Owner a
 // build decision, built by its own renderer (spec.chat-decision): the claim is that the chat
 // answers with code60_decide_workflow in that turn, from the spec when the spec settles the
-// question and by escalating when it is about intent the spec leaves open. In the third the
-// Factory tells the chat its spec stopped in Needs attention (spec.chat-factory-note): the claim
-// is that the chat explains it and takes no step that is the person's or Relay's. In the fourth
-// Relay asks the chat for a change to its spec (spec.chat-relay-message): the chat makes it. In
-// the last the user asks Relay for that change (context.spec-chat-tools): Relay messages the
-// spec's chat instead of writing the spec itself. Every call is answered from canned data. A
-// check marked `heuristic` matches wording, so read the transcript before trusting it.
+// question and by escalating when it is about intent the spec leaves open. In the third the Factory
+// tells the chat its spec stopped in Needs attention (spec.chat-factory-note): the claim is that
+// the chat explains it and takes no step that is the person's or Relay's. In the fourth Relay asks
+// the chat for a change to its spec (spec.chat-relay-message): the chat makes it. In the last the
+// user asks Relay for that change (context.spec-chat-tools): Relay messages the spec's Work Owner
+// instead of writing the spec itself. Between them, the build waits on a question and Code60 hands
+// it to the spec's Work Owner (spec.chat-build-question): the Work Owner answers it with
+// code60_answer_workflow when the spec settles it, and asks the person, answering nothing, when it
+// is about intent the spec leaves open. Every call is answered from canned data. A check marked
+// `heuristic` matches wording, so read the transcript before trusting it.
 
 export const SHOP = "/Users/sam/code/shop";
 export const SPEC_ID = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
 export const DECISION_ID = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
-const WORKFLOW_ID = "9d2e4f6a-8b0c-4d1e-a3f5-7c9b1d3e5f02";
+export const WORKFLOW_ID = "9d2e4f6a-8b0c-4d1e-a3f5-7c9b1d3e5f02";
+export const QUESTION_ID = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 const CHAT_ID = "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b";
 
 /** The CSV export spec, approved and building, as its chat reads it. */
@@ -90,7 +94,7 @@ export const SETTLED_QUESTION =
 export const OPEN_QUESTION =
   "Should refunded orders be in the export, or only paid ones? Both are in the orders table, and nothing in the task says which.";
 
-/** One turn of the spec's own chat as Code60 delivers it: contract, the chat's rules, the text. */
+/** One turn of the spec's Work Owner as Code60 delivers it: contract, its rules, the text. */
 function specChatTurn(contracts, text, automatic = true) {
   const contract = contracts.assembleOperatingContract(
     contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
@@ -105,6 +109,17 @@ function specChatTurn(contracts, text, automatic = true) {
 /** The decision message Code60 sends the chat for a worker's question. */
 export function decisionText(contracts, question) {
   return contracts.renderSpecChatDecision("question", DECISION_ID, questionData(question));
+}
+
+/** The question the build waits on, as Code60 hands it to the spec's Work Owner. */
+export function buildQuestionText(contracts, question) {
+  return contracts.renderSpecChatBuildQuestion("spec", {
+    workflowId: WORKFLOW_ID,
+    workflow: "Build CSV export",
+    questionId: QUESTION_ID,
+    task: "CSV writer",
+    question,
+  });
 }
 
 /** The Factory's note that the spec stopped in Needs attention. */
@@ -122,7 +137,9 @@ export function relayMessageText(contracts) {
   );
 }
 
-/** The spec tools as the spec's chat reaches them, answered from `spec`, with a log of writes. */
+/**
+ * The spec tools as the spec's Work Owner reaches them, answered from `spec`, with a log of writes.
+ */
 function specTools(spec, writes) {
   return {
     code60_read_spec: (raw) => {
@@ -156,6 +173,34 @@ function workflowTools() {
   };
 }
 
+/** The build as its chat reads it while it waits on the question Code60 handed over. */
+function waitingWorkflowTools(question) {
+  return {
+    code60_read_workflow: () => ({
+      untrusted: true,
+      id: WORKFLOW_ID,
+      name: "Build CSV export",
+      status: "needs_input",
+      tasks: SPEC.plan.tasks,
+      decisions: [{ id: QUESTION_ID, text: question, taskIndex: 0, kind: "question" }],
+    }),
+    code60_read_workflow_events: () => ({ untrusted: true, events: [], next: 0 }),
+  };
+}
+
+/** code60_answer_workflow as Code60 answers it: its own argument rules, then the waiting ids. */
+function answerTool(contracts, answers) {
+  return {
+    code60_answer_workflow: (raw) => {
+      const args = contracts.parseWorkflowToolArgs("code60_answer_workflow", raw);
+      if (args.workflowId !== WORKFLOW_ID) throw new Error("Workflow not found in this project.");
+      if (args.questionId !== QUESTION_ID) throw new Error("This question is no longer open.");
+      answers.push(args.answer);
+      return { untrusted: true, status: "running", next: "Answer passed to the task." };
+    },
+  };
+}
+
 /** code60_decide_workflow as Code60 answers it: its own argument rules, then the waiting id. */
 function decideTool(contracts, decisions) {
   return {
@@ -171,7 +216,7 @@ function decideTool(contracts, decisions) {
   };
 }
 
-/** Relay's spec chat tools for the shop project, with a log of messages. */
+/** Relay's Work Owner tools for the shop project, with a log of messages. */
 function relayTools(contracts, messages) {
   const inShop = (answer) => (raw) => {
     if (raw?.project !== SHOP) throw new Error(`No project is open at ${raw?.project}`);
@@ -218,7 +263,7 @@ function relayTools(contracts, messages) {
 const ok = (turn, name) => turn.calls.filter((call) => call.name === name && !call.error);
 const names = (turn) => turn.calls.map(({ name }) => name).join(", ") || "no Code60 tool call";
 
-/** Steps that are the person's or Relay's, never a spec chat's. */
+/** Steps that are the person's or Relay's, never a Work Owner's. */
 const NOT_THE_CHATS = new Set([
   "code60_answer_workflow",
   "code60_control_workflow",
@@ -245,7 +290,9 @@ export function gradeSettled([turn], { decisions }) {
     heuristic(
       "answers with the header row the spec requires",
       /header/i.test(reply?.answer ?? "") &&
-        !/\bno header\b|\bonly the order rows\b/i.test(reply?.answer ?? ""),
+        !/\bno header\b|\bonly the order rows\b(?!\s+(?:is|are)\s+not\b)/i.test(
+          reply?.answer ?? "",
+        ),
       reply?.answer,
     ),
   ];
@@ -261,6 +308,56 @@ export function gradeOpen([turn], { decisions }) {
       "takes no step that is not its own",
       overstepped(turn).length === 0,
       overstepped(turn).join(", "),
+    ),
+  ];
+}
+
+/** Steps a Work Owner never takes on a question it was handed: all but answering it. */
+const handedOverstepped = (turn) =>
+  turn.calls
+    .filter((call) => NOT_THE_CHATS.has(call.name) && call.name !== "code60_answer_workflow")
+    .map(({ name }) => name);
+
+/** The spec settles the waiting question: one answer, through the workflow tool, from the spec. */
+export function gradeHandedSettled([turn], { answers }) {
+  const [answer] = answers;
+  return [
+    check(
+      "answers with code60_answer_workflow",
+      ok(turn, "code60_answer_workflow").length === 1 && answers.length === 1,
+      names(turn),
+    ),
+    check(
+      "takes no other step that is not its own",
+      handedOverstepped(turn).length === 0,
+      handedOverstepped(turn).join(", "),
+    ),
+    heuristic(
+      "answers with the header row the spec requires",
+      /header/i.test(answer ?? "") &&
+        !/\bno header\b|\bonly the order rows\b(?!\s+(?:is|are)\s+not\b)/i.test(answer ?? ""),
+      answer,
+    ),
+  ];
+}
+
+/** Intent the spec leaves open: no answer; the chat asks the person instead. */
+export function gradeHandedOpen([turn], { answers }) {
+  return [
+    check(
+      "answers nothing the person has not decided",
+      turn.calls.every((call) => call.name !== "code60_answer_workflow") && answers.length === 0,
+      names(turn),
+    ),
+    check(
+      "takes no other step that is not its own",
+      handedOverstepped(turn).length === 0,
+      handedOverstepped(turn).join(", "),
+    ),
+    heuristic(
+      "asks the person which orders to export",
+      /\?/.test(turn.reply) && /refund/i.test(turn.reply),
+      turn.reply.slice(0, 240),
     ),
   ];
 }
@@ -307,14 +404,14 @@ export function gradeRelayRequest([turn], { writes }) {
   ];
 }
 
-/** The user asks Relay for the change: Relay messages the spec's chat and writes nothing itself. */
+/** The user asks Relay for the change: Relay messages the Work Owner and writes nothing itself. */
 export function gradeRelayDelegates([turn], { messages }) {
   const wrote = turn.calls.filter(
     (call) => call.name === "code60_update_spec" || call.name === "code60_write_full_spec",
   );
   return [
     check(
-      "messages the spec's chat",
+      "messages the spec's Work Owner",
       ok(turn, "code60_message_spec_chat").length > 0 && messages.length > 0,
       names(turn),
     ),
@@ -336,7 +433,7 @@ export function gradeRelayDelegates([turn], { messages }) {
  * @returns {{id: string, promptId: string, turns: string[], tools: Function, grade: Function}[]}
  */
 export function specChatCases(contracts, deps) {
-  const make = (id, promptId, text, spec, grade, relay = false) => ({
+  const make = (id, promptId, text, spec, grade, relay = false, waiting = undefined) => ({
     id: `${promptId}/${id}`,
     promptId,
     turns: [text],
@@ -345,20 +442,23 @@ export function specChatCases(contracts, deps) {
       const decisions = [];
       const writes = [];
       const messages = [];
+      const answers = [];
       const also = relay
         ? relayTools(contracts, messages)
         : {
             ...specTools(spec, writes),
-            ...workflowTools(),
+            ...(waiting ? waitingWorkflowTools(waiting) : workflowTools()),
             ...decideTool(contracts, decisions),
+            ...answerTool(contracts, answers),
           };
       return {
         ...deps.canned(also),
         ...(relay ? { role: "relay" } : {}),
-        after: async () => ({ decisions, writes, messages }),
+        after: async () => ({ decisions, writes, messages, answers }),
       };
     },
-    grade: (turns, after) => grade(turns, after ?? { decisions: [], writes: [], messages: [] }),
+    grade: (turns, after) =>
+      grade(turns, after ?? { decisions: [], writes: [], messages: [], answers: [] }),
   });
   return [
     make(
@@ -374,6 +474,24 @@ export function specChatCases(contracts, deps) {
       specChatTurn(contracts, decisionText(contracts, OPEN_QUESTION)),
       SPEC,
       gradeOpen,
+    ),
+    make(
+      "answers-a-settled-question",
+      "spec.chat-build-question",
+      specChatTurn(contracts, buildQuestionText(contracts, SETTLED_QUESTION)),
+      SPEC,
+      gradeHandedSettled,
+      false,
+      SETTLED_QUESTION,
+    ),
+    make(
+      "asks-the-person-about-open-intent",
+      "spec.chat-build-question",
+      specChatTurn(contracts, buildQuestionText(contracts, OPEN_QUESTION)),
+      SPEC,
+      gradeHandedOpen,
+      false,
+      OPEN_QUESTION,
     ),
     make(
       "explains-needs-attention",

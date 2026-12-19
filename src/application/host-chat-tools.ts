@@ -190,7 +190,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** The project's spec chats, in the scoped project (SEC-2.3.3, SEC-2.3.9). */
+  /** The project's Work Owners, in the scoped project (SEC-2.3.3, SEC-2.3.9). */
   specChats(): import("./spec-chats.js").SpecChats;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
@@ -215,13 +215,22 @@ function dispatchSender(session: ChatSession): PromptSender {
   return { channel: "dispatch", from: agentActor("chat", chatId), onBehalfOf: PERSON };
 }
 
-/** What a worker this chat starts is told about where it came from. */
-function dispatchOrigin(session: ChatSession): DispatchOrigin {
+/**
+ * What a worker this chat starts is told about where it came from. Its usage turns carry the chat's
+ * conversation id, the one the chat's own turns record, so a chat's tokens include its workers';
+ * the run adds the worker's run and project ids (REQ-2.1, REQ-2.2).
+ */
+export function dispatchOrigin(session: ChatSession): DispatchOrigin {
   const { from, onBehalfOf } = dispatchSender(session);
   const chatId = from.id;
   return {
     promptSender: { from, ...(onBehalfOf ? { onBehalfOf } : {}) },
-    ...(chatId === undefined ? {} : { trace: () => ({ traceId: chatId, chatId }) }),
+    ...(chatId === undefined
+      ? {}
+      : {
+          trace: () => ({ traceId: chatId, chatId }),
+          usageAttribution: { surface: "worker", conversationId: chatId },
+        }),
   };
 }
 
@@ -249,6 +258,7 @@ export class HostChatTools {
     chat: Orchestrator | undefined,
     chatId: string | undefined,
     factoryBuilds: "control" | "read" = "read",
+    specId?: string,
   ) {
     if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
     const runtime = this.ports.projects.current;
@@ -264,6 +274,7 @@ export class HostChatTools {
       chatId,
       projectId: runtime.id,
       factoryBuilds,
+      ...(specId ? { specId } : {}),
     });
     // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
     const link = (result as { link?: WorkflowToolLink } | null)?.link;
@@ -341,7 +352,7 @@ export class HostChatTools {
     }
     if (isRelaySpecChatTool(name)) {
       if (!this.ports.projects.current.state.workspace)
-        throw new Error("Open a project before working on its spec chats");
+        throw new Error("Open a project before working on its Work Owners");
       const specChats = this.ports.specChats();
       if (name === "code60_list_spec_chats") {
         parseSpecChatToolArgs(name, args);
@@ -367,7 +378,7 @@ export class HostChatTools {
     // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
     if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
-    // A spec chat answers the decisions its own build sent it (SEC-2.3.3).
+    // A Work Owner answers the decisions its own build sent it (SEC-2.3.3).
     if (isSpecChatDecisionTool(name))
       return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
     if (name === "code60_browser") {
@@ -422,7 +433,7 @@ export class HostChatTools {
     if (isSpecTool(name)) {
       const spec = session.spec;
       const result = await this.specCall(name, args);
-      // A spec chat started from New spec belongs to the spec it creates.
+      // A Work Owner started from New spec belongs to the spec it creates.
       if (spec && !spec.id && name === "code60_create_spec") {
         spec.id = (result as SpecToolResult).spec.id;
         this.ports.persistChatSoon(session);
@@ -430,12 +441,16 @@ export class HostChatTools {
       }
       return result;
     }
+    // A spec's Work Owner may answer its own build's question (SEC-2.3.3); the
+    // spec comes from the session Code60 keeps, never from the call.
     if (isWorkflowTool(name))
       return this.workflowTool(
         name,
         args,
         session.chat,
         session.chat?.runs()[0]?.id ?? session.saved?.runId,
+        "read",
+        session.spec?.id,
       );
     if (isScheduleTool(name)) {
       if (!session.schedules) throw new Error("Schedules are unavailable in this chat");

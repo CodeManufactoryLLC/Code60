@@ -297,6 +297,8 @@ export function commandDeps(deps: CoreDeps, workspace: Workspace): CommandDeps {
 export interface DispatchOrigin {
   promptSender?: { from: Actor; onBehalfOf?: Actor };
   trace?: () => Partial<MessageTrace>;
+  /** Internal usage attribution for runs started from this request, such as the dispatching chat. */
+  usageAttribution?: UsageAttribution;
 }
 
 export interface RunRequest extends DispatchOrigin {
@@ -324,8 +326,6 @@ export interface RunRequest extends DispatchOrigin {
   owner?: "relay";
   /** Internal desktop-only saved session-option defaults per provider. */
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
-  /** Internal usage attribution for runs started from this request. */
-  usageAttribution?: UsageAttribution;
 }
 
 /** Runs a kernel workspace step, reporting its refusals as this module's own errors. */
@@ -536,7 +536,6 @@ export {
   readDeliveredText,
 } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
-export { draftWorkflow } from "./workflow-draft.js";
 export {
   traced,
   type WorkflowChatCoordinator,

@@ -90,13 +90,13 @@ describe("spec assistant cases", () => {
     await expect(tools.handler("code60_list_specs", {})).rejects.toThrow("is not a known project");
   });
 
-  it("delivers each turn as a spec chat does: contract, spec rules, then the request", () => {
+  it("delivers each turn as a Work Owner does: contract, spec rules, then the request", () => {
     const text = specTurn(contracts, undefined, IDEA);
     expect(text.indexOf(contracts.renderSpecAssistant(undefined))).toBeGreaterThan(0);
     expect(text.endsWith(`--- User request ---\n${IDEA}`)).toBe(true);
   });
 
-  it("starts a new spec chat with no spec, and its tools list none", async () => {
+  it("starts a new Work Owner with no spec, and its tools list none", async () => {
     const { tools, texts } = await open(byId("spec.new/idea"));
     expect(texts[0]).toContain(contracts.renderSpecAssistant(undefined));
     expect(texts[0]).toContain(contracts.renderSpecNew(IDEA));

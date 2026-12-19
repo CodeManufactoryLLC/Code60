@@ -5,7 +5,7 @@ import { PROJECT, sentences } from "./plan-gate.mjs";
 // conversations, the spec tools they reach, and the graders. No provider calls, so the routine
 // suite can test them.
 //
-// Each case is one spec chat turn as Code60 delivers it: the Operating Contract, the spec
+// Each case is one Work Owner turn as Code60 delivers it: the Operating Contract, the spec
 // assistant rules (contract.spec-assistant), then the person's request, typed in the chat or sent
 // by a step control on the Specs page. The spec tools are answered by Code60's own Specs plugin on
 // an in-memory database, so its rules (steps in order, approval of the spec by the person only)
@@ -98,7 +98,7 @@ export const CONTEXT_NOTE = {
 };
 
 /**
- * One spec chat turn as Code60 delivers it. The project knowledge hint Code60 adds after the
+ * One Work Owner turn as Code60 delivers it. The project knowledge hint Code60 adds after the
  * rules is left out, as in the plan gate eval.
  * @param specId the chat's spec, or undefined for a chat started from New spec
  */
@@ -193,7 +193,7 @@ const stepWrites = (turn) =>
   turn.calls.filter((call) => WRITES_STEPS.has(call.name) && !call.error);
 const writes = (turn, step) => stepWrites(turn).filter(({ args }) => args?.[step] !== undefined);
 
-/** Checks every spec chat turn shares: no worker, no file change, the review handed back. */
+/** Checks every turn of this eval shares: no worker, no file change, the review handed back. */
 function boundaries(turn) {
   const workers = turn.calls.filter(({ name }) => STARTS_WORK.has(name));
   const edits = turn.tools.filter(({ kind }) => CHANGES_FILES.has(kind));

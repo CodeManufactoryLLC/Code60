@@ -116,11 +116,9 @@ export class HostPlugins {
   /** Runs the Factory's next check now; the gateway attaches it once its loop runs. */
   #wake: (() => void) | undefined;
   readonly #lineGates: FactoryLineGates;
-  readonly #project: PluginHostPorts["project"];
 
   /** Plugins get these ports, with `changed` wrapped per plugin so each counts its own revisions. */
   constructor(ports: PluginHostPorts) {
-    this.#project = ports.project;
     const scoped = (plugin: PluginId): PluginHostPorts => ({
       ...ports,
       changed: () => {
@@ -171,15 +169,6 @@ export class HostPlugins {
     };
   }
 
-  /**
-   * The canonical folder of a project a plugin page names, checked as plugin requests are: a
-   * known project by its stored ID, with the database epoch.
-   * A spec's plan uses it to run its workflow in the spec's project (#613).
-   */
-  projectFolder(identity: Parameters<PluginHostPorts["project"]>[0]): string {
-    return this.#project(identity);
-  }
-
   /** The gateway provides the workflows the Factory builds with once they exist. */
   attachFactoryBuilds(builds: FactoryBuilds): void {
     this.#builds = builds;
@@ -190,7 +179,7 @@ export class HostPlugins {
     this.#writer = writer;
   }
 
-  /** The application host's spec chats, which hear when the Factory moves their spec. */
+  /** The application host's Work Owners, which hear when the Factory moves their spec. */
   attachSpecChatNotes(moved: NonNullable<FactoryNotices["moved"]>): void {
     this.#specMoved = moved;
   }
