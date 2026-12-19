@@ -32,9 +32,16 @@ export const modeControlSchema = z.object({
       "Duplicate mode value",
     ),
 });
-/** A non-mode select control, such as model or reasoning. Categories are optional UX hints. */
+export const BOOLEAN_OPTIONS = [
+  { value: "true", name: "On" },
+  { value: "false", name: "Off" },
+] as const;
+
+/** A session setting. Categories are optional UX hints. */
 const settingControlSchema = modeControlSchema.extend({
   category: sessionValueSchema.optional(),
+  /** Missing in older records, where all settings were selects. */
+  kind: z.enum(["select", "boolean"]).optional(),
 });
 
 /** Categories whose confirmed values may be saved as a role default for new sessions. */
@@ -117,7 +124,10 @@ export function defaultableSelections(
   const settings = state?.settings;
   if (!settings?.confirmed) return [];
   return settings.controls
-    .filter((control) => DEFAULTABLE_CATEGORIES.includes(control.category ?? ""))
+    .filter(
+      (control) =>
+        control.kind !== "boolean" && DEFAULTABLE_CATEGORIES.includes(control.category ?? ""),
+    )
     .sort((a, b) => Number(b.category === "model") - Number(a.category === "model"))
     .flatMap((control) => {
       const option = control.options.find((item) => item.value === control.currentValue);
