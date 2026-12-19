@@ -606,6 +606,11 @@ export class RelayService {
       : undefined;
   }
 
+  /** Whether a batch of mail was taken and waits for its turn to start. */
+  private mailWaits(): boolean {
+    return this.mail?.phase === "waiting";
+  }
+
   /** Gives the batch back to the mailbox: it was not delivered, for this reason. */
   private refuseMail(reason: string): void {
     const mail = this.mail;
@@ -3277,7 +3282,26 @@ export class RelayService {
           this.changed();
           return;
         }
-        // Mail goes ahead of worker results.
+        // Mail goes ahead of worker results. The idle event that tells the mailbox reaches this
+        // service only once it is saved, and this delivery may run before it: the mailbox is
+        // told here too, and given one task to offer what waits.
+        if (!this.mail && this.mailHooks.turnEnded) {
+          this.mailHooks.turnEnded();
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const view = this.chat?.runs()[0];
+          if (
+            deliveryEpoch !== this.connectionEpoch ||
+            this.closing ||
+            view?.id !== run.id ||
+            view.status !== "idle" ||
+            view.stopping ||
+            view.modeChanging
+          ) {
+            // The next look gives waiting mail back or sends it, as the run then stands.
+            if (this.mailWaits()) this.scheduleDelivery();
+            return;
+          }
+        }
         if (await this.sendMail(run)) return;
         // Reply events can schedule another delivery before the accepted batch is removed.
         if (!this.inbox.length) return;
