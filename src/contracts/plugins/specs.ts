@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { actorSchema } from "../agent-message.js";
+import { ownerAddressSchema } from "../owner.js";
 import type { PluginManifest } from "./plugin.js";
 import { projectTaskStatusSchema } from "./tasks.js";
 
@@ -498,6 +499,11 @@ export const specSchema = z.strictObject({
   run: specRunSchema.optional(),
   /** Absent in specs saved before context existed, so they read as having none. */
   context: specContextSchema.default([]),
+  /**
+   * The spec's owner address, `spec:<id>`, fixed when it is created (REQ-1.2, REQ-1.6). Absent in
+   * specs saved before owners existed; the store fills it in on read (REQ-2.1).
+   */
+  owner: ownerAddressSchema.optional(),
   revision: counter,
   createdAt: timestamp,
   updatedAt: timestamp,

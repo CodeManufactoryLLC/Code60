@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type {
+  OwnerAddress,
   WorkflowDraft,
   WorkflowList,
   WorkflowRead,
@@ -57,6 +58,7 @@ type UpdateListener = Parameters<AgentSessionLike["onUpdate"]>[0];
 type PermissionHandler = Parameters<AgentSessionLike["onPermission"]>[0];
 
 const fixtureChat = { kind: "chat" as const, chatId: "chat-1" };
+const OWNER = "chat:chat-1" as const;
 const fixtureProject = randomUUID();
 
 async function fixture(options?: { failStart?: boolean }) {
@@ -235,10 +237,16 @@ async function fixture(options?: { failStart?: boolean }) {
     on.saveDraft(repo, { definition: { ...draft, ...override } }, fixtureChat);
   const start = async (override?: Partial<WorkflowDraft>, on = service) => {
     const saved = await save(override, on);
-    return on.startDraft(repo, saved.id, saved.revision, {
-      ...fixtureChat,
-      projectId: fixtureProject,
-    });
+    return on.startDraft(
+      repo,
+      saved.id,
+      saved.revision,
+      {
+        ...fixtureChat,
+        projectId: fixtureProject,
+      },
+      OWNER,
+    );
   };
   return {
     service,
@@ -531,10 +539,16 @@ it("refuses an outside registry replacement before worktree preparation or dispa
   const path = join(f.service.root, "registry.json");
   await writeFile(path, "outside replacement", { mode: 0o600 });
   await expect(
-    f.service.startDraft(f.repo, draft.id, draft.revision, {
-      ...fixtureChat,
-      projectId: fixtureProject,
-    }),
+    f.service.startDraft(
+      f.repo,
+      draft.id,
+      draft.revision,
+      {
+        ...fixtureChat,
+        projectId: fixtureProject,
+      },
+      OWNER,
+    ),
   ).rejects.toThrow("already exists");
   expect(f.startAgent).not.toHaveBeenCalled();
   expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain(
@@ -818,6 +832,82 @@ it("loads a registry from before repair tasks had an id and lane, and flags the 
   expect(reopened.recordProblems()).toEqual([reports[0]?.[1]]);
 });
 
+it("saves a workflow's owner at its start, derives one for an older record and never changes it (REQ-1.3, REQ-1.5, REQ-1.6, REQ-2.1)", async () => {
+  const f = await fixture();
+  const started = await f.start();
+  expect(started.owner).toBe(OWNER);
+  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await f.service.request({ action: "cancel", id: started.id });
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const [saved] = await savedRegistry(f.service);
+  if (!saved) throw new Error("The started workflow was not saved");
+  expect(saved.owner).toBe(OWNER);
+  // Records as they were saved before owners existed (REQ-2.3).
+  const { owner: _owner, ...older } = saved;
+  const copy = (origin: WorkflowRecord["origin"]) => ({
+    ...older,
+    id: randomUUID(),
+    key: randomUUID(),
+    origin,
+  });
+  const specId = randomUUID();
+  const relayStarted = copy({ kind: "chat", chatId: "relay-run", projectId: fixtureProject });
+  const factory = copy({ kind: "factory", taskId: randomUUID(), specId, specRevision: 1 });
+  const scheduled = copy(scheduledStart(f.repo, "main").origin);
+  const unknown = copy({ kind: "chat", chatId: "old-run", projectId: fixtureProject });
+  await writeFile(
+    join(f.service.root, "registry.json"),
+    JSON.stringify({ format: 2, entries: [older, relayStarted, factory, scheduled, unknown] }),
+    { mode: 0o600 },
+  );
+
+  const reopened = f.open();
+  let ready = false;
+  reopened.attachOwnerDirectory(() =>
+    ready
+      ? {
+          conversations: new Map<string, OwnerAddress>([
+            ["relay-run", "relay"],
+            ["chat-1", OWNER],
+          ]),
+        }
+      : undefined,
+  );
+  const owners = async () =>
+    ((await reopened.request({ action: "list" })) as WorkflowList).entries.map(
+      (entry) => entry.owner,
+    );
+  // A chat-started record waits until the host can say who its chat is.
+  expect(await owners()).toEqual([undefined, undefined, `spec:${specId}`, undefined, undefined]);
+  ready = true;
+  await (reopened as unknown as { save(): Promise<void> }).save();
+  // A chat no conversation is known by now is not guessed at, and is not written.
+  const expected = [OWNER, "relay", `spec:${specId}`, undefined, undefined];
+  expect((await savedRegistry(reopened)).map((entry) => entry.owner)).toEqual(expected);
+  expect(await owners()).toEqual(expected);
+
+  // A saved owner never changes.
+  const live = liveRecords(reopened).find((entry) => entry.id === relayStarted.id);
+  if (!live) throw new Error("The record was not loaded");
+  live.owner = "chat:someone-else";
+  await expect(
+    (reopened as unknown as { save(id: string): Promise<void> }).save(relayStarted.id),
+  ).rejects.toThrow("its owner cannot change");
+  expect(live.owner).toBe("relay");
+  expect((await savedRegistry(reopened))[1]?.owner).toBe("relay");
+});
+
+it("saves no owner for a scheduled workflow (REQ-1.5)", async () => {
+  const f = await fixture();
+  const record = await f.service.startScheduled({
+    ...scheduledStart(f.repo, git(f.repo, "branch", "--show-current")),
+    owner: "relay",
+  });
+  expect(record.owner).toBeUndefined();
+  await f.service.request({ action: "cancel", id: record.id });
+});
+
 /** A staged workflow that has completed, with its run, for tests that give it a repair task. */
 async function completedStagedWorkflow() {
   const f = await fixture();
@@ -986,10 +1076,10 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
   const f = await fixture();
   const origin = chatOrigin();
   const draft = await f.service.saveDraft(f.repo, { definition }, chat);
-  await expect(f.service.startDraft(f.repo, draft.id, 2, origin)).rejects.toThrow(
+  await expect(f.service.startDraft(f.repo, draft.id, 2, origin, OWNER)).rejects.toThrow(
     "Draft changed; current revision is 1.",
   );
-  const record = await f.service.startDraft(f.repo, draft.id, 1, origin);
+  const record = await f.service.startDraft(f.repo, draft.id, 1, origin, OWNER);
   expect(record).toMatchObject({ origin, baseBranch: draft.baseBranch });
   expect(record.definition).toMatchObject({ repairs: 1, retries: 0, autoApprove: true });
   await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
@@ -1014,7 +1104,7 @@ it("starts a chat draft on its own branch, drops the draft and refuses edits to 
 
   // A second Workflow in the same checkout is refused and its draft is kept.
   const second = await f.service.saveDraft(f.repo, { definition }, chat);
-  await expect(f.service.startDraft(f.repo, second.id, 1, origin)).rejects.toThrow(
+  await expect(f.service.startDraft(f.repo, second.id, 1, origin, OWNER)).rejects.toThrow(
     "already active",
   );
   expect((await f.service.projectWorkflows(identity)).drafts.map((d) => d.id)).toEqual([second.id]);

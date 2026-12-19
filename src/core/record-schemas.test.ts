@@ -30,6 +30,17 @@ describe("run record schemas and session info", () => {
     expect(parsed.sessionState?.info).toEqual(info);
   });
 
+  it("keeps a worker's owner address and reads a record saved without one (REQ-1.4, REQ-2.3)", () => {
+    expect(runRecordSchema.parse({ ...record, owner: "relay" }).ownerAddress).toBeUndefined();
+    const owned = runRecordSchema.parse({
+      ...record,
+      owner: "relay",
+      ownerAddress: "assistant:a1",
+    });
+    expect(owned.ownerAddress).toBe("assistant:a1");
+    expect(runRecordSchema.safeParse({ ...record, ownerAddress: "person" }).success).toBe(false);
+  });
+
   it("parses a sessionState event with and without session info", () => {
     const event = { runId: "run-1", seq: 1, at, type: "sessionState" };
     for (const state of [saved, { ...saved, info }, { ...saved, info: null }]) {

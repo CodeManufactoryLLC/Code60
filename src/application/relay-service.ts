@@ -13,6 +13,7 @@ import type {
   OrchestrationChat,
   OrchestrationChatAction,
   OrchestrationChatResult,
+  OwnerAddress,
   Plan,
   PlanAction,
   PlanRead,
@@ -176,7 +177,13 @@ export interface RelayProjectTools {
   call(
     name: string,
     args: Record<string, unknown>,
-    context: { project: string; chat: Orchestrator | undefined; signal?: AbortSignal },
+    context: {
+      project: string;
+      chat: Orchestrator | undefined;
+      /** The calling conversation's owner address (REQ-1.3). */
+      owner: OwnerAddress;
+      signal?: AbortSignal;
+    },
   ): Promise<unknown>;
 }
 
@@ -604,7 +611,12 @@ export class RelayService {
     if (!delivery || this.chat !== chat) return;
     const previous = this.task;
     const previousScope = this.scope;
-    const task = { id: store.id, generation: this.generation, taskId: randomUUID() };
+    const task = {
+      id: store.id,
+      generation: this.generation,
+      taskId: randomUUID(),
+      address: this.ownerAddress,
+    };
     this.task = task;
     this.tasks.set(task.taskId, {
       owner: task,
@@ -794,6 +806,7 @@ export class RelayService {
         id: source.conversationId,
         generation: source.generation,
         taskId: source.taskId,
+        address: this.ownerAddress,
       });
       return true;
     } catch {
@@ -891,6 +904,16 @@ export class RelayService {
     return result;
   }
 
+  /** The owner address of the work this conversation starts: Relay, or this Custom Assistant. */
+  get ownerAddress(): OwnerAddress {
+    return this.identity ? formatOwner({ kind: "assistant", id: this.identity.id }) : "relay";
+  }
+  /** The ids this conversation is known by, once its store is open (`OwnerDirectory`). */
+  ownerIds(): string[] | undefined {
+    if (!this.store) return undefined;
+    const run = this.chat?.runs()[0]?.id;
+    return [this.store.id, ...(run ? [run] : [])];
+  }
   owns(id: string | null): boolean {
     return !!id && (id === this.store?.id || id === this.chat?.runs()[0]?.id);
   }
@@ -1084,7 +1107,7 @@ export class RelayService {
           const status = (await tools.call(
             "code60_factory_status",
             {},
-            { project, chat: this.chat },
+            { project, chat: this.chat, owner: this.ownerAddress },
           )) as Partial<FactoryStatusResult> | undefined;
           return [project, Array.isArray(status?.specs) ? watchedLine(status.specs) : null];
         } catch {
@@ -1993,6 +2016,7 @@ export class RelayService {
       id: this.store.id,
       generation: this.generation,
       taskId: randomUUID(),
+      address: this.ownerAddress,
     };
     this.tasks.set(this.task.taskId, {
       owner: this.task,
@@ -2576,7 +2600,12 @@ export class RelayService {
     const status = (await tools.call(
       "code60_factory_status",
       {},
-      { project: call.project, chat: this.chat, ...(signal ? { signal } : {}) },
+      {
+        project: call.project,
+        chat: this.chat,
+        owner: this.ownerAddress,
+        ...(signal ? { signal } : {}),
+      },
     )) as Partial<FactoryStatusResult> | undefined;
     const build = (status?.specs ?? []).find(
       (entry) =>
@@ -2638,6 +2667,7 @@ export class RelayService {
       return this.projectTools.call(name, call.args, {
         project: call.project,
         chat: this.chat,
+        owner: this.ownerAddress,
         ...(signal ? { signal } : {}),
       });
     }

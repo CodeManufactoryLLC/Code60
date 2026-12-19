@@ -5,7 +5,10 @@ import { z } from "zod";
 import {
   branchNameSchema,
   completeStagedTasks,
+  formatOwner,
   isStagedWorkflow,
+  type OwnerAddress,
+  ownerAddressSchema,
   parseWorkflowRequest,
   planExtension,
   type SpecChatBuildQuestion,
@@ -50,6 +53,7 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
+import { deriveOwner, needsDirectory, type OwnerDirectory } from "./owner-migration.js";
 import { workflowDirectoryIdentity } from "./workflow-context.js";
 import { WorkflowDraftRevisionError, WorkflowDraftStore } from "./workflow-drafts.js";
 
@@ -85,6 +89,7 @@ const recordSchema = z.strictObject({
   worktreeIdentity: z.string().max(40_000),
   definition: workflowDraftSchema,
   origin: workflowOriginSchema.optional(),
+  owner: ownerAddressSchema.optional(),
   key: z.uuid(),
   createdAt: z.string().max(100),
   snapshot: workflowSnapshotSchema.optional(),
@@ -96,6 +101,21 @@ const registryEnvelopeSchema = z.strictObject({
   format: z.literal(2),
   entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
+/** Read by `deriveOwner` when no directory is needed. */
+const NO_DIRECTORY: OwnerDirectory = { conversations: new Map() };
+
+/**
+ * The owner a new workflow saves (REQ-1.3, REQ-1.5): a Factory build's spec, the conversation
+ * that started a chat one, and none for a scheduled one.
+ */
+function ownerAtStart(input: ScheduledWorkflowStartInput): { owner?: OwnerAddress } {
+  const { origin } = input;
+  if (origin.kind === "factory")
+    return { owner: formatOwner({ kind: "spec", specId: origin.specId }) };
+  if (origin.kind === "chat" && input.owner) return { owner: input.owner };
+  return {};
+}
+
 const ended = (record: WorkflowRecord) =>
   record.state === "preparation_failed" ||
   (!record.stopPending &&
@@ -214,6 +234,12 @@ export interface ScheduledWorkflowStartInput {
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
   /**
+   * Chat starts only: the address of the conversation that started the workflow (REQ-1.3), from
+   * the session Code60 keeps. A Factory build is always its spec's (`spec:<specId>`) and a
+   * scheduled one has none (REQ-1.5), whatever this says.
+   */
+  owner?: OwnerAddress;
+  /**
    * Factory builds only: how many Factory workflows of this repository may be live at once,
    * this one included. Any other live workflow of the repository still refuses the start, and
    * every other start keeps a repository to one live workflow.
@@ -276,8 +302,12 @@ export class DesktopWorkflows {
   /** Hands a Factory build's decision to its Work Owner; absent until the host attaches it. */
   private specCoordinator: SpecCoordinator | undefined;
   private questionOwner: WorkflowQuestionOwner | undefined;
+  /** Who Code60's conversations are, for older records' owners; absent until the host attaches it. */
+  private ownerDirectory: (() => OwnerDirectory | undefined) | undefined;
   /** The questions of each live workflow already handed to its owner chat in this process. */
   private readonly handedOver = new Map<string, Set<string>>();
+  /** Older records with no owner to derive: they go to the person (REQ-2.2). */
+  private readonly underived = new Set<string>();
 
   constructor(
     private readonly env: Readonly<NodeJS.ProcessEnv>,
@@ -383,6 +413,42 @@ export class DesktopWorkflows {
    */
   attachSpecCoordinator(coordinator: SpecCoordinator): void {
     this.specCoordinator = coordinator;
+  }
+
+  /**
+   * Who Relay, the Custom Assistants and the spec chats are, so a record saved before owners
+   * existed gets its owner on load (REQ-2.1). Returns undefined while that is not known yet.
+   */
+  attachOwnerDirectory(directory: () => OwnerDirectory | undefined): void {
+    this.ownerDirectory = directory;
+    this.deriveOwners();
+  }
+
+  /**
+   * Gives each loaded record saved without an owner the one its saved fields name (REQ-2.1); the
+   * next save writes it. A chat-started record waits until the host can say who its chat is, so
+   * it is never given a wrong owner that could not change afterwards (REQ-1.6). A record that
+   * names no owner keeps none and goes to the person (REQ-2.2).
+   */
+  private deriveOwners(): void {
+    let directory: OwnerDirectory | undefined;
+    let asked = false;
+    for (const record of this.entries) {
+      if (record.owner || this.underived.has(record.id)) continue;
+      const source = { kind: "workflow" as const, origin: record.origin };
+      if (needsDirectory(source) && !asked) {
+        asked = true;
+        try {
+          directory = this.ownerDirectory?.();
+        } catch {
+          directory = undefined;
+        }
+      }
+      if (needsDirectory(source) && !directory) continue;
+      const owner = deriveOwner(source, directory ?? NO_DIRECTORY);
+      if (owner) record.owner = owner;
+      else if (!needsDirectory(source)) this.underived.add(record.id);
+    }
   }
 
   /**
@@ -722,6 +788,7 @@ export class DesktopWorkflows {
         definition,
         baseBranch: input.baseBranch,
         origin: structuredClone(input.origin),
+        ...ownerAtStart(input),
         worktree: join(`${path}.worktrees`, `workflow-${input.workflowId}`),
         worktreeIdentity: "",
         branch: input.branch ?? `code60/workflow-${input.workflowId}`,
@@ -1178,6 +1245,7 @@ export class DesktopWorkflows {
           this.entries = entries;
           this.unreadable = unreadable;
           this.saved = new Map(entries.map((entry) => [entry.id, structuredClone(entry)]));
+          this.deriveOwners();
           this.previous = raw;
           // One record that cannot be read is reported like one that cannot be saved; the
           // others load and run as usual.
@@ -1219,8 +1287,17 @@ export class DesktopWorkflows {
       const written: WorkflowRecord[] = [];
       const valid = new Map<string, WorkflowRecord>();
       const failed: { entry: WorkflowRecord; issue: string }[] = [];
+      this.deriveOwners();
       for (const entry of this.entries) {
         const parsed = recordSchema.safeParse(entry);
+        const fixed = this.saved.get(entry.id)?.owner;
+        // A saved owner never changes (REQ-1.6).
+        if (parsed.success && fixed && parsed.data.owner !== fixed) {
+          failed.push({ entry, issue: "its owner cannot change" });
+          const last = this.saved.get(entry.id);
+          if (last) written.push(last);
+          continue;
+        }
         if (parsed.success) {
           const copy = JSON.parse(JSON.stringify(parsed.data)) as WorkflowRecord;
           valid.set(entry.id, copy);
@@ -1589,6 +1666,7 @@ export class DesktopWorkflows {
     draftId: string,
     revision: number,
     origin: Extract<WorkflowOrigin, { kind: "chat" }>,
+    owner: OwnerAddress,
   ): Promise<WorkflowRecord> {
     if (this.closed) throw new Error("Workflows is closing");
     const draft = await this.queueAction(async () => {
@@ -1628,6 +1706,7 @@ export class DesktopWorkflows {
         ...(maxParallel === undefined ? {} : { maxParallel }),
       },
       origin,
+      owner,
     });
     await this.queueAction(async () => {
       await this.draftStore.load();
