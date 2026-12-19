@@ -4,6 +4,7 @@ import {
   catalogPart,
   createHelperLedger,
   type DescribedText,
+  mailSender,
   measuredPart,
   type PromptSender,
   privateRecordFs,
@@ -26,8 +27,8 @@ type Agents = Parameters<typeof recordHelperTurns>[0];
 
 /**
  * What an automatic message carries: the workers' updates, the runs of the chat's schedules, or a
- * Work Owner's build decision, Factory note or message from Relay, or a question a workflow the
- * chat owns waits on.
+ * Work Owner's build decision, Factory note or message from Relay, a question a workflow the
+ * chat owns waits on, or a batch of mail from the chat's mailbox.
  */
 export type AutomaticKind =
   | "updates"
@@ -36,7 +37,8 @@ export type AutomaticKind =
   | "factory-note"
   | "relay-message"
   | "build-question"
-  | "gate-request";
+  | "gate-request"
+  | "mailbox";
 
 /** The sender of an automatic prompt to a project chat, by what it carries. */
 export function automaticSender(
@@ -52,6 +54,7 @@ export function automaticSender(
     kind === "gate-request"
   )
     return specChatSender(kind);
+  if (kind === "mailbox") return mailSender();
   return kind === "schedules"
     ? scheduleRunSender()
     : workerUpdatesSender("worker.updates.project", template, taskId);

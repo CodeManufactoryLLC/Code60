@@ -27,7 +27,13 @@ const DIRECT_SENDS = [
   /\.sendTask\s*\(/g,
 ];
 
-/** Names of the automatic sender builders exported by `BUILDER_FILES`. */
+/**
+ * The mailbox's own turn sender (Agent Comms Part 3, KB-ARCH-009): the batch the delivery
+ * scheduler sends is the one path every route should take, so building it is not a direct send.
+ */
+const MAILBOX_SENDER = "mailSender";
+
+/** Names of the automatic sender builders exported by `BUILDER_FILES`, but the mailbox's own. */
 export function senderBuilders(base = root) {
   const names = new Set();
   for (const file of BUILDER_FILES) {
@@ -36,7 +42,7 @@ export function senderBuilders(base = root) {
     for (const [, name] of readFileSync(path, "utf8").matchAll(
       /export\s+function\s+(\w+Sender)\s*\(/g,
     ))
-      names.add(name);
+      if (name !== MAILBOX_SENDER) names.add(name);
   }
   return [...names];
 }
@@ -124,8 +130,8 @@ export const LEGACY_SENDS = {
     reason: "Wires HostChats.sendAutomatic and sendTask into the coordinator, plans and reviews",
   },
   "src/application/conversation-coordinator.ts": {
-    count: 5,
-    reason: "Coordinator sendAutomatic: worker updates, Work Owner items and deliverSchedules",
+    count: 1,
+    reason: "Coordinator sendAutomatic: Work Owner items (deliverSpecItem)",
   },
   "src/application/host-chats.ts": {
     count: 5,
@@ -140,8 +146,9 @@ export const LEGACY_SENDS = {
     reason: "Relay's own accepted plans and review feedback (plan.accepted, review.feedback)",
   },
   "src/application/spec-chat-host.ts": {
-    count: 3,
-    reason: "SpecChatHost.sendAutomatic: Work Owner items",
+    count: 5,
+    reason:
+      "SpecChatHost.sendAutomatic: Work Owner items; and Part 3's mail batch into a live Work Owner (sendTask, automaticSender)",
   },
   "src/core/run.ts": {
     count: 2,

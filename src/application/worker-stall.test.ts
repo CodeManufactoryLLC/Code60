@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { WORKER_STALL_MINUTES } from "../bridge/index.js";
 import type { Orchestrator, RunEvent, RunStatus, RunView } from "../core/index.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
+import type { MailPost, MailRecord } from "./mailbox-store.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
 import type { TimerClock } from "./worker-stall.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
@@ -130,21 +131,33 @@ describe("a stalled worker's update", () => {
 });
 
 describe("stalled workers in a project chat", () => {
-  it("tells the chat between its turns, under the worker's task", async () => {
+  it("posts a stall notice to the chat's mailbox, and none for a worker that ended", async () => {
     vi.useFakeTimers();
     try {
       const clock = fakeClock();
       const chat = { id: "chat", status: "idle", stopping: false } as RunView;
       const worker = { id: "w1", status: "running", turns: 1 } as RunView;
-      const deliver = vi.fn(() => Promise.resolve(true));
+      const posted: MailPost[] = [];
       const coordinator = new ConversationCoordinator({
         directory: () => "/project",
         view: (id) => (id === "w1" ? worker : undefined),
         closing: () => false,
         changed: vi.fn(),
         formatUpdates: (updates) => updates.map(formatWorkerUpdate).join("\n"),
-        deliver,
+        deliver: vi.fn(() => Promise.resolve(true)),
         timerClock: clock,
+        mail: () => ({
+          due: () => false,
+          kick: () => {},
+          closed: () => {},
+          post: (post) => {
+            posted.push(post);
+            return post as MailRecord;
+          },
+          open: () => [],
+          list: () => [],
+          settle: () => {},
+        }),
       });
       const session = coordinator.current;
       session.chat = { runs: () => [chat] } as Orchestrator;
@@ -152,16 +165,24 @@ describe("stalled workers in a project chat", () => {
       coordinator.trackWorker(prompt("w1", 1));
       clock.advance(11 * MINUTE);
       await vi.advanceTimersByTimeAsync(50);
-      expect(deliver).toHaveBeenCalledTimes(1);
-      expect(String((deliver.mock.calls[0] as unknown[])[1])).toContain(
-        "Worker w1 (claude): still in turn 1 with no activity for 10 minutes",
-      );
+      expect(posted).toEqual([
+        expect.objectContaining({
+          from: "code60",
+          to: "chat:chat",
+          kind: "notice",
+          trust: "data",
+          key: "worker:w1:1:stall-silent",
+          text: expect.stringContaining(
+            "Worker w1 (claude): still in turn 1 with no activity for 10 minutes",
+          ),
+        }),
+      ]);
       // A worker that ended meanwhile is not reported as stalled.
       coordinator.trackWorker(prompt("w1", 2));
       worker.status = "idle";
       clock.advance(11 * MINUTE);
       await vi.advanceTimersByTimeAsync(50);
-      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(posted).toHaveLength(1);
       coordinator.stop();
       expect(clock.scheduled()).toBe(0);
     } finally {

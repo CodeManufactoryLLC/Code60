@@ -24,6 +24,7 @@ const SOURCE_LABELS: { readonly [source: string]: string } = {
   approval: "Approval",
   automation: "Scheduled job",
   health: "Health",
+  mailbox: "Message",
   plan: "Plan",
   provider: "Sign-in",
   workflow: "Workflow",
