@@ -44,7 +44,8 @@ export interface MailboxAlerts {
 type Relay = Pick<
   ApplicationAgents,
   "summaries" | "snapshots" | "mailTarget" | "workerMail" | "attachMail"
->;
+> &
+  Partial<Pick<ApplicationAgents, "mailSpent">>;
 
 /** The project workers as their mailboxes reach them: their reply queues and the hooks slot. */
 type ProjectWorkers = Pick<HostRuns, "workerMessages" | "workerMail">;
@@ -63,6 +64,7 @@ export class HostMailbox {
   private failure: string | undefined;
   private workers: ProjectWorkers | undefined;
   private systemTurns: SystemTurns | undefined;
+  private relayHooks: Parameters<Relay["attachMail"]>[0] | undefined;
   private spent: MailboxPorts["spent"] = async () => "default";
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
@@ -115,11 +117,19 @@ export class HostMailbox {
       finished: (runId: string) => this.closedText(`worker:${runId}`),
     };
     workers.workerMail = worker;
-    this.relay.attachMail({
+    this.relayHooks = {
       turnEnded: (address) => this.kick(address),
       closed: (address) => this.closedText(address),
       worker,
-    });
+      // Relay's and the assistants' automatic mail (worker results, schedule runs, briefs,
+      // workflow questions, their plans and feedback) is posted here and lasts a restart.
+      mailbox: {
+        post: (post) => this.post(post),
+        list: (address, states) => this.list(address, states),
+        settle: (target) => this.settle(target),
+      },
+    };
+    this.relay.attachMail(this.relayHooks);
   }
 
   /**
@@ -138,6 +148,9 @@ export class HostMailbox {
       });
       this.service = new Mailbox(store, this.ports(), this.options);
       this.service.start();
+      // Senders that waited for the mailbox look again now that it takes mail.
+      if (this.relayHooks) this.relay.attachMail(this.relayHooks);
+      this.changed();
     } catch (cause) {
       this.failure = `The mailbox could not be opened: ${diagnosticMessage(cause)}`;
       this.alerts?.publish({
@@ -206,8 +219,10 @@ export class HostMailbox {
       receiver: (address) => this.receiver(address),
       // The EscalationRouter takes a workflow's question back and posts to the next holder
       // itself; any other mail moves along the owner chain below, one holder at a time.
-      spent: (message) => this.spent(message),
+      spent: (message) =>
+        this.relay.mailSpent?.(message) ? Promise.resolve("handled" as const) : this.spent(message),
       next: (address) => this.next(address),
+      picks: (address) => address === "relay" || address.startsWith("assistant:"),
       alert: (input) => this.alerts?.publish(input),
       clearAlert: (key) => this.alerts?.clear(key),
       changed: () => this.changed(),
@@ -236,6 +251,7 @@ export class HostMailbox {
         target: (to) => this.relay.mailTarget(to),
         sender: mailSender(),
         systemTurns: this.systemTurns,
+        waiting: (to) => this.list(to, ["waiting"]),
       },
       address,
     );

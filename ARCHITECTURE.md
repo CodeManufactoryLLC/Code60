@@ -48,6 +48,10 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `shell` | `platform` | Electron desktop shell: window confined to the backend origin, tray, login item, and supervisor that runs the backend on the packaged Node.js; no application logic |
 | `platform` | *(none)* | Host platform port (`HostPlatform`) with macOS, Linux and Windows adapters and an in-memory fake; process groups, guarded writes, keyring helper, PTYs, payload archives |
 
+## Automatic Messages
+
+Code60 sends a conversation text it generated itself (worker results and stall notices, schedule runs, accepted plans, review feedback, Work Owner items, workflow questions, Debugger briefs) only through that conversation's mailbox: the `Conversation Mailbox` component in `src/application/mail` and `src/application/mailbox*.ts` ([conversation-mailboxes.md](knowledge/architecture/conversation-mailboxes.md), `KB-ARCH-009`). Each route is named in `MAIL_ROUTES` (`src/contracts/mail-routes.ts`) and posted with `postAutomatic`; `npm run check:mail-seam` fails on any other automatic send.
+
 ## Viewing & Validating the C4 Model
 
 ```sh

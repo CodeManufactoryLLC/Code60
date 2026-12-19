@@ -142,7 +142,9 @@ export class PlanStore {
       if (orders.has(plan.creationOrder)) throw new Error("Duplicate plan creation order");
       orders.add(plan.creationOrder);
       store.records.set(plan.id, structuredClone(plan));
-      if (["queued", "running"].includes(plan.state)) {
+      // A project chat's queued plan waits in its lasting mailbox until it is delivered, so it
+      // stays queued; a running one, and any of Relay's (strict), was interrupted.
+      if (plan.state === "running" || (strict && plan.state === "queued")) {
         plan.state = "paused";
         plan.error = "Execution interrupted. Inspect previous work before continuing.";
         plan.revision++;

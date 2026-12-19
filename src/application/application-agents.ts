@@ -15,10 +15,17 @@ import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
-import { InterimRelayMail, type RelayBriefPort } from "./mail/interim-relay.js";
+import { relayMail } from "./mail/relay-mail.js";
+import type { MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import { RelayService, type SystemTurns } from "./relay-service.js";
+import {
+  type RelayBriefPort,
+  RelayBriefs,
+  type RelayMailbox,
+  RelayService,
+  type SystemTurns,
+} from "./relay-service.js";
 import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
@@ -34,6 +41,8 @@ export interface AgentMailHooks {
   closed?(address: MailAddress): void;
   /** The same for the workers Relay and the assistants dispatched. */
   worker?: WorkerMailHooks;
+  /** The lasting mailbox Relay and the assistants post their automatic mail to. */
+  mailbox?: RelayMailbox;
 }
 
 /** Routes by captured owner, never by the UI's selection. Only snapshot() is presentation. */
@@ -74,8 +83,8 @@ export class ApplicationAgents {
     private readonly codebase?: CodebaseIndexService,
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
     private readonly scheduleHub?: ScheduleHub,
-    /** Relay's and every Custom Assistant's automatic mail; interim until #911 is bound. */
-    private readonly mail: InterimRelayMail = new InterimRelayMail(),
+    /** The Debugger's brief re-check and count, shared by Relay and every Custom Assistant. */
+    private readonly briefs: RelayBriefs = new RelayBriefs(),
   ) {
     // A run of an assistant's schedule that comes due while it is closed opens it.
     if (scheduleHub)
@@ -96,7 +105,7 @@ export class ApplicationAgents {
       codebase,
       codebaseSessionResources,
       scheduleHub,
-      mail,
+      briefs,
     );
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
@@ -116,7 +125,7 @@ export class ApplicationAgents {
       this.codebase,
       this.codebaseSessionResources,
       this.scheduleHub,
-      this.mail,
+      this.briefs,
     );
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);
@@ -127,11 +136,15 @@ export class ApplicationAgents {
   }
 
   private wireMail(agent: RelayService, address: MailAddress): void {
+    const agents = this;
     agent.attachMail({
       turnEnded: () => this.mailHooks?.turnEnded?.(address),
       worker: {
         turnEnded: (runId) => this.mailHooks?.worker?.turnEnded?.(runId),
         finished: (runId) => this.mailHooks?.worker?.finished?.(runId),
+      },
+      get mailbox() {
+        return agents.mailHooks?.mailbox;
       },
     });
   }
@@ -139,6 +152,18 @@ export class ApplicationAgents {
   /** Attaches the mailbox wiring's hooks for Relay, every Custom Assistant and their workers. */
   attachMail(hooks: AgentMailHooks): void {
     this.mailHooks = hooks;
+    // What waited for the mailbox to start is posted now.
+    for (const agent of this.all()) this.wireMail(agent, agent.ownerAddress);
+  }
+
+  /**
+   * Relay's or an assistant's own automatic message whose tries are spent or whose conversation
+   * ended: it ends with its conversation instead of reaching the person's Inbox. False for any
+   * other mail, or for a conversation that is not open (its mail then follows the owner chain).
+   */
+  mailSpent(row: MailRecord): boolean {
+    if (this.all().some((agent) => agent.mailSpent(row))) return true;
+    return !!relayMail(row) && (row.to === "relay" || row.to.startsWith("assistant:"));
   }
 
   /**
@@ -148,7 +173,11 @@ export class ApplicationAgents {
    */
   async mailTarget(
     address: MailAddress,
-  ): Promise<Pick<RelayService, "mailState" | "deliverMail"> | "gone" | { unreachable: string }> {
+  ): Promise<
+    | Pick<RelayService, "mailState" | "deliverMail" | "mailChoice">
+    | "gone"
+    | { unreachable: string }
+  > {
     if (this.closing) return { unreachable: "Code60 is stopping" };
     if (address === "relay")
       return this.suspended.has(this.relay)
@@ -326,7 +355,7 @@ export class ApplicationAgents {
   }
   /** The Debugger's re-check and count for the briefs `briefRelay` posts. */
   attachBriefs(briefs: RelayBriefPort): void {
-    this.mail.attachBriefs(briefs);
+    this.briefs.attach(briefs);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;

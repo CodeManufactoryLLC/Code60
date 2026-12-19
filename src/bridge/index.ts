@@ -81,8 +81,6 @@ export {
   MAIL_ROUTES,
   type MailGroup,
   type MailRouteId,
-  type MailRouteKind,
-  type MailRouteTrust,
   type MailSenderSpec,
   MCP_TEXT_LIMITS,
   type McpConnectorConfigurationStatus,

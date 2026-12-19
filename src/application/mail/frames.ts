@@ -1,6 +1,11 @@
-import { DEFAULT_PROMPT_TEMPLATES, renderPrompt } from "../../bridge/index.js";
-import type { AutomaticMail, Frame } from "./automatic.js";
+import { DEFAULT_PROMPT_TEMPLATES, type OwnerAddress, renderPrompt } from "../../bridge/index.js";
 import type { ActiveTemplate } from "./senders.js";
+
+/** Joins the items of a route sent together into one turn's text. */
+export type Frame = (
+  items: readonly { text: string; taskId?: string }[],
+  to: OwnerAddress,
+) => string;
 
 /**
  * Frames for routes sent together, so a joined turn reads exactly as today's (REQ-2.1): each
@@ -23,12 +28,3 @@ export const relayWorkerFrame: Frame = (items) =>
     `Worker results for originating task ${items[0]?.taskId ?? ""}. Target labels are authoritative provenance, not completion proof.`,
     ...items.map((item) => item.text),
   ].join("\n");
-
-/** Registers the worker frames for every conversation kind that takes worker results. */
-export function registerWorkerFrames(mail: AutomaticMail, template?: ActiveTemplate): void {
-  const project = projectWorkerFrame(template);
-  mail.registerFrame("workers", project, "chat");
-  mail.registerFrame("workers", project, "spec");
-  mail.registerFrame("workers", relayWorkerFrame, "relay");
-  mail.registerFrame("workers", relayWorkerFrame, "assistant");
-}

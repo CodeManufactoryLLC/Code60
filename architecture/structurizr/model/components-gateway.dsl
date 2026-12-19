@@ -76,6 +76,13 @@ bridgeContract = component "Bridge Contract" "Typed ApplicationClient RPC contra
     }
 }
 
+# Not a src/ module: the part of src/application every automatic message goes through (KB-ARCH-009).
+conversationMailbox = component "Conversation Mailbox" "Route table, postAutomatic, lasting store and deliverer: the one path for automatic messages." "src/application/mail, src/application/mailbox*.ts" {
+    properties {
+        code_path "src/application/mail"
+    }
+}
+
 sharedContracts = component "Shared Contracts" "Zod schemas, prompts, capabilities." "src/contracts" {
     properties {
         src_module "contracts"
@@ -125,3 +132,9 @@ gitAdapter -> platformLayer "Spawns git CLI"
 bridgeContract -> sharedContracts "Shared schemas"
 bridgeContract -> coreDomain "Domain types"
 bridgeContract -> searchIndexing "Source types"
+
+# Automatic messages (KB-ARCH-009): every route source posts to the mailbox, and only the mailbox's
+# deliverer turns mail into a conversation turn. No route source sends to a conversation itself.
+applicationHost -> conversationMailbox "Posts worker results, stall notices, schedule runs, plans, feedback, Work Owner items, workflow questions, Debugger briefs"
+conversationMailbox -> sharedContracts "Reads MAIL_ROUTES"
+conversationMailbox -> coreDomain "Delivers each batch as one automatic turn"

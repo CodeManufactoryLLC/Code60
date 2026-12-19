@@ -121,45 +121,52 @@ export function scanSource(source, builders = senderBuilders()) {
 }
 
 /**
- * Today's legacy automatic sends, with how many each file holds and why. Each route task of the
- * mailbox spec moves its sites to `postAutomatic` and deletes its entries; the list ends empty.
+ * The conversation sends that are not automatic mail and so stay outside the mailbox for good,
+ * each with how many the file holds and why. Nothing Code60 posts to a conversation by itself
+ * belongs here: such a send goes through `postAutomatic`.
  */
-export const LEGACY_SENDS = {
-  "src/application/controller.ts": {
-    count: 2,
-    reason: "Wires HostChats.sendTask into accepted plans and review feedback",
-  },
+export const SEAM_SENDS = Object.freeze({
   "src/application/host-chats.ts": {
     count: 2,
-    reason: "The Continue task turn, a person's own action (personActionSender, sendTask)",
-  },
-  "src/application/relay-service.ts": {
-    count: 2,
-    reason: "Relay's own accepted plans and review feedback (plan.accepted, review.feedback)",
+    reason:
+      "The Continue task turn (personActionSender, sendTask): the person pressed Continue, so it is their own action, not automatic mail",
   },
   "src/application/spec-chat-host.ts": {
     count: 1,
-    reason: "Part 3's mail batch into a live Work Owner (sendTask), the mailbox's own delivery",
+    reason:
+      "The mailbox's own delivery: Part 3's Mailbox hands a live Work Owner its batch (sendTask with mailSender)",
   },
   "src/core/run.ts": {
     count: 2,
-    reason: "Turn primitive: records the automatic origin, and its own automatic Continue",
+    reason:
+      "The turn primitive every send goes through: it records a sender's automatic origin and sends its own Continue after a turn stopped at a limit",
   },
   "src/core/workflow-engine.ts": {
     count: 1,
-    reason: "Workflow child turns (workflow.worker, workflow.verifier), not conversation mail",
+    reason:
+      "Workflow child turns (workflow.worker, workflow.verifier): a workflow's own agents, not conversation mail (REQ-1.8)",
   },
-};
+});
 
-/** Pure comparison of the findings with the legacy allowlist and the route table. */
-export function mailSeamFailures(findings, routes, legacy = LEGACY_SENDS) {
+/**
+ * Legacy automatic sends still waiting to move to `postAutomatic`. The mailbox spec moved every
+ * route, so the list is empty and must stay empty: the check fails while it holds an entry.
+ */
+export const LEGACY_SENDS = Object.freeze({});
+
+/** Pure comparison of the findings with the seam and legacy lists and the route table. */
+export function mailSeamFailures(findings, routes, legacy = LEGACY_SENDS, seam = SEAM_SENDS) {
   const failures = [];
   const known = new Set(routes);
+  for (const file of Object.keys(legacy))
+    failures.push(
+      `${file}: LEGACY_SENDS must be empty; ${ADVICE}, or, for a send that is not automatic mail, list it in SEAM_SENDS with its reason`,
+    );
+  const allowed = (file) => (seam[file]?.count ?? 0) + (legacy[file]?.count ?? 0);
   for (const [file, { sends, routes: posted }] of Object.entries(findings)) {
-    const allowed = legacy[file]?.count ?? 0;
-    if (sends > allowed)
+    if (sends > allowed(file))
       failures.push(
-        `${file}: ${sends} direct automatic send(s) to a conversation, ${allowed} allowed; ${ADVICE}`,
+        `${file}: ${sends} direct automatic send(s) to a conversation, ${allowed(file)} allowed; ${ADVICE}`,
       );
     for (const route of posted) {
       if (route === null)
@@ -172,11 +179,11 @@ export function mailSeamFailures(findings, routes, legacy = LEGACY_SENDS) {
         );
     }
   }
-  for (const [file, { count }] of Object.entries(legacy)) {
+  for (const file of new Set([...Object.keys(seam), ...Object.keys(legacy)])) {
     const actual = findings[file]?.sends ?? 0;
-    if (actual < count)
+    if (actual < allowed(file))
       failures.push(
-        `${file}: LEGACY_SENDS allows ${count} direct automatic send(s) but ${actual} found; lower or remove the entry in scripts/check-mail-seam.mjs`,
+        `${file}: SEAM_SENDS allows ${allowed(file)} send(s) but ${actual} found; lower or remove the entry in scripts/check-mail-seam.mjs`,
       );
   }
   return failures;
@@ -210,5 +217,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error("Mail seam check failed:");
     for (const line of failures) console.error(`- ${line}`);
     process.exitCode = 1;
-  } else console.log("Mail seam: every automatic send goes through the mailbox or a legacy site.");
+  } else console.log("Mail seam: every automatic send goes through the mailbox.");
 }
