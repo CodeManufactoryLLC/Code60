@@ -1,9 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { DebuggerService } from "../src/application/debugger.js";
 import {
+  attentionItemId,
   type EscalationItem,
   type EscalationRecord,
   EscalationRouter,
+  type FactoryEscalationTask,
+  factoryEscalationSource,
   type OwnerQueues,
   ownerDelivery,
 } from "../src/application/escalation-router.js";
@@ -31,6 +34,8 @@ const SPEC_ID = "0b6f1c2e-6f4a-4d4e-9a51-0c1a2b3c4d5e";
 const SPEC = `spec:${SPEC_ID}` as const;
 const WORKFLOW = "wf-1";
 const ITEM = `${WORKFLOW}:q1`;
+const STOPPED_AT = "2026-12-18T09:59:00.000Z";
+const STOP = attentionItemId(SPEC_ID, STOPPED_AT);
 const MINUTE = 60_000;
 
 const environments: HermeticEnvironment[] = [];
@@ -40,7 +45,14 @@ afterEach(async () => {
   for (const environment of environments.splice(0)) await environment.cleanup();
 });
 
-async function harness(workOwner: Reachability = "reachable") {
+/**
+ * `stop` puts the spec in Needs attention instead of giving its build a question; `routed: false`
+ * leaves that stop out of the router's sources, as for a task the router does not follow.
+ */
+async function harness(
+  workOwner: Reachability = "reachable",
+  { stop = false, routed = true }: { stop?: boolean; routed?: boolean } = {},
+) {
   const environment = await createHermeticEnvironment({ tools: [] });
   environments.push(environment);
   let now = Date.parse("2026-12-18T10:00:00.000Z");
@@ -58,7 +70,21 @@ async function harness(workOwner: Reachability = "reachable") {
     },
   };
   // The build's workflow: its open question and the escalation saved on its record.
-  const build: { items: EscalationItem[]; saved: Escalation[] } = { items: [question], saved: [] };
+  const build: { items: EscalationItem[]; saved: Escalation[] } = {
+    items: stop ? [] : [question],
+    saved: [],
+  };
+  // The Factory's tasks: the spec's, in Needs attention when `stop` is set.
+  const tasks: FactoryEscalationTask[] = stop
+    ? [
+        {
+          project: "/repo",
+          taskId: "t1",
+          specId: SPEC_ID,
+          attention: { stage: "Build", note: "The build failed.", since: STOPPED_AT },
+        },
+      ]
+    : [];
   const relay = { ready: true, busy: false };
   const briefs: string[] = [];
   const service = new DebuggerService({
@@ -87,20 +113,32 @@ async function harness(workOwner: Reachability = "reachable") {
       ),
   });
   const chat = vi.fn<OwnerQueues["chat"]>(async () => workOwner);
+  const note = vi.fn<OwnerQueues["attention"]>(async () => workOwner);
   const router = new EscalationRouter(
-    {
-      records: (): EscalationRecord[] => [
-        { recordId: WORKFLOW, items: build.items, saved: build.saved },
-      ],
-      save: (_id, escalations) => {
-        build.saved = structuredClone([...escalations]);
+    [
+      {
+        records: (): EscalationRecord[] => [
+          { recordId: WORKFLOW, items: build.items, saved: build.saved },
+        ],
+        save: (_id, escalations) => {
+          build.saved = structuredClone([...escalations]);
+        },
       },
-    },
+      factoryEscalationSource({
+        tasks: () => (routed ? tasks : []),
+        save: async (_project, taskId, escalation) => {
+          const task = tasks.find((entry) => entry.taskId === taskId);
+          if (!task) return;
+          if (escalation) task.escalation = structuredClone(escalation);
+          else delete task.escalation;
+        },
+      }),
+    ],
     ownerDelivery({
       chat,
       // As the gateway wires it: Relay hears of a Factory build's question through its case.
       conversation: async () => service.relayReach(SPEC_ID),
-      attention: async () => "unreachable",
+      attention: note,
       relayCase: (specId) => service.relayReach(specId),
     }),
     { now: () => new Date(now), every: () => () => {} },
@@ -109,17 +147,21 @@ async function harness(workOwner: Reachability = "reachable") {
     factoryChainItems({
       workflows: () => [{ recordId: WORKFLOW, items: build.items, saved: build.saved }],
       specOf: () => SPEC_ID,
-      factory: () => [],
+      factory: () => tasks,
       holderOf: (itemId) => router.holderOf(itemId),
     });
   const incidents = () => {
+    // As the gateway reads them: the router looks first.
+    router.sweep();
     const items = chain();
+    const listed = { projectId: PROJECT_ID, specId: SPEC_ID, title: "Inbox alerts" };
     return collectFactoryIncidents(
-      [],
+      tasks.some((task) => task.attention) ? [listed] : [],
       // The Factory lists the spec as waiting for as long as its build's question is open.
       build.items.length ? [{ projectId: PROJECT_ID, specId: SPEC_ID, title: "Inbox alerts" }] : [],
       new Date(now).toISOString(),
       (specId) => factoryChainStep(items, specId, "question"),
+      (specId) => factoryChainStep(items, specId, "attention"),
     );
   };
   const failures: unknown[] = [];
@@ -144,10 +186,12 @@ async function harness(workOwner: Reachability = "reachable") {
     relay,
     briefs,
     chat,
+    note,
     build,
+    tasks,
     failures,
     open,
-    holder: () => router.holderOf(ITEM),
+    holder: () => router.holderOf(stop ? STOP : ITEM),
     /** Moves the clock, then does what a minute brings: the router's sweep and an incident read. */
     async advance(minutes: number) {
       now += minutes * MINUTE;
@@ -295,4 +339,66 @@ it("keeps Relay's rung for a case a person handed to Relay after the chain ended
   // The person still holds the question on the chain; the case is Relay's for its window.
   expect(h.holder()).toMatchObject({ holder: null });
   expect(h.open()[0]).toMatchObject({ owner: "relay", next: { action: "await_relay" } });
+});
+
+it("opens no case for a Needs attention stop while its Work Owner holds it, then briefs Relay, then asks the person", async () => {
+  const h = await harness("reachable", { stop: true });
+  await h.until("the Work Owner to get the stop", () => h.holder()?.delivered);
+  expect(h.holder()).toMatchObject({ holder: SPEC, delivered: true });
+  expect(h.note).toHaveBeenCalledTimes(1);
+
+  // The Work Owner's step: no case, so neither a brief nor a repair can act on the stop.
+  for (let minute = 0; minute < ESCALATION_LIMITS.workOwnerMinutes - 1; minute += 3) {
+    await h.advance(3);
+    expect(h.holder()?.holder).toBe(SPEC);
+    expect(h.open()).toEqual([]);
+    expect(h.briefs).toEqual([]);
+  }
+
+  // Its window ends: the stop moves to Relay, the case opens and Relay is briefed.
+  await h.advance(1);
+  await h.until("Relay to be briefed", () => h.holder()?.delivered && h.briefs.length === 1);
+  expect(h.holder()).toMatchObject({ holder: "relay", delivered: true });
+  expect(h.briefs[0]).toContain("factory_attention");
+  expect(h.open()).toMatchObject([
+    { subject: { kind: "spec", id: SPEC_ID }, owner: "relay", next: { action: "await_relay" } },
+  ]);
+  expect(h.tasks[0]?.escalation).toMatchObject({ itemId: STOP, holder: "relay" });
+  expect(ladderViolations({ cases: h.open() } as never)).toEqual([]);
+
+  // Relay's window ends too: the person, under the owner chain's reason.
+  await h.advance(ESCALATION_LIMITS.relayMinutes);
+  await h.until("the case to reach the person", () => h.open()[0]?.owner === "person");
+  expect(h.holder()).toMatchObject({ holder: null, movesAt: null });
+  expect(h.open()[0]?.question?.reason).toBe("owner_chain");
+  expect(h.briefs).toHaveLength(1);
+  expect(h.note).toHaveBeenCalledTimes(1);
+
+  // The spec left Needs attention: the chain ends and the case with it.
+  delete h.tasks[0]?.attention;
+  await h.advance(1);
+  await h.until("the case to end", () => h.open().length === 0);
+  expect(h.holder()).toBeUndefined();
+  expect(h.failures).toEqual([]);
+});
+
+it("places a stop with the person at once when its Work Owner and Relay cannot be reached", async () => {
+  const h = await harness("unreachable", { stop: true });
+  h.relay.ready = false;
+  await h.until("the case to reach the person", () => h.open()[0]?.owner === "person");
+  expect(h.holder()).toMatchObject({ holder: null });
+  expect(h.open()[0]).toMatchObject({
+    symptoms: [{ code: "factory_attention" }],
+    question: { reason: "owner_chain" },
+  });
+  expect(h.briefs).toEqual([]);
+});
+
+it("still opens the case of a stop that has no escalation", async () => {
+  const h = await harness("reachable", { stop: true, routed: false });
+  await h.advance(1);
+  await h.until("Relay to be briefed", () => h.briefs.length === 1);
+  expect(h.holder()).toBeUndefined();
+  expect(h.note).not.toHaveBeenCalled();
+  expect(h.open()).toMatchObject([{ owner: "relay", symptoms: [{ code: "factory_attention" }] }]);
 });
