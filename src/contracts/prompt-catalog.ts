@@ -18,6 +18,7 @@ import { BUILTIN_COMMANDS } from "./commands.js";
 import {
   FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
   FACTORY_BASE_UPDATE_VERIFY,
+  FACTORY_REPAIR_GUIDANCE_TEMPLATE,
   FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE,
   FACTORY_REPAIR_VERIFY,
   FACTORY_REVIEW_TEMPLATE,
@@ -833,9 +834,10 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Built by the Factory from a review's findings.",
     [
       `Instructions, to the worker: ${FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE}`,
+      `After them, when the person added a note to their choice: ${FACTORY_REPAIR_GUIDANCE_TEMPLATE.trim()}`,
       `Verification, to the verifier: ${FACTORY_REPAIR_VERIFY}`,
     ].join("\n\n"),
-    ["findings"],
+    ["findings", "guidance"],
   ),
   readOnlyEntry(
     "workflow.factory-base-update",

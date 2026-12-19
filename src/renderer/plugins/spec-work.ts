@@ -79,3 +79,24 @@ export function lineRuns(
     specOf: (workflowId) => specs.ofWorkflow({ databaseEpoch, workflowId }),
   };
 }
+
+/**
+ * Reads the Factory item of the spec a Factory build's workflow builds, in the database of
+ * `databaseEpoch`, so the workflow can show that it was handed back to the Factory. Undefined
+ * without a database; the read answers undefined when the spec's item has moved to another build.
+ */
+export function workflowFactoryItem(
+  client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,
+  databaseEpoch: number | undefined,
+): ((record: { id: string }) => Promise<{ asked?: boolean | undefined } | undefined>) | undefined {
+  if (databaseEpoch === undefined) return undefined;
+  return async (record) => {
+    const spec = await specsApi(client).ofWorkflow({ databaseEpoch, workflowId: record.id });
+    if (!spec) return undefined;
+    const factory = await factoryApi(client).get({ databaseEpoch, projectId: spec.projectId });
+    const item = factory.items.find(
+      (entry) => entry.specId === spec.specId && entry.workflowId === record.id,
+    );
+    return item ? { asked: item.asked } : undefined;
+  };
+}

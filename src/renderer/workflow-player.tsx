@@ -21,8 +21,10 @@ import { useOpenChat, useOpenPage } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
+  workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
+import { WorkflowChoiceQuestion } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -386,6 +388,8 @@ export function WorkflowPlayer({
   activity,
   busy,
   act,
+  factoryItem,
+  onOpenFactorySpec,
 }: {
   api: ApplicationClient;
   record: WorkflowRecord;
@@ -401,6 +405,10 @@ export function WorkflowPlayer({
   activity: Activity;
   busy: string;
   act(request: WorkflowRequest): Promise<boolean>;
+  /** A Factory build's item in its project's Factory, once read; absent, it shows Completed. */
+  factoryItem?: { asked?: boolean | undefined } | undefined;
+  /** Opens the spec's row on the Factory line; absent, the handed-back status has no link. */
+  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const openPage = useOpenPage();
   // The Ask drawer shows a Factory build's Work Owner, else Relay told which workflow this is.
@@ -420,6 +428,7 @@ export function WorkflowPlayer({
   );
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
+  const handedBack = workflowHandedBack(record, factoryItem);
   // The chat tools allow the same actions (workflowActions), so both always agree.
   const allowed = connected && !busy ? workflowActions(record) : [];
   const controllable = connected && !terminal && !!snapshot && !busy && !record.stopPending;
@@ -531,8 +540,17 @@ export function WorkflowPlayer({
                 ? "Stopping…"
                 : busy === "pause"
                   ? "Pausing…"
-                  : statusLabel(status ?? record.state)}
+                  : (handedBack?.text ?? statusLabel(status ?? record.state))}
           </p>
+        )}
+        {handedBack && onOpenFactorySpec && !busy && !record.stopPending && (
+          <AppButton
+            variant="quiet"
+            type="button"
+            onClick={() => onOpenFactorySpec(handedBack.specId)}
+          >
+            Open in the Factory
+          </AppButton>
         )}
         <ol className="workflow-task-list">
           {record.definition.tasks.map((item, i) => (
@@ -586,6 +604,22 @@ export function WorkflowPlayer({
           )}
         </p>
       )}
+      {waiting &&
+        (snapshot?.decisions ?? []).map((decision) =>
+          // Only a stop question offers choices here; a permission is never answered on this page.
+          decision.kind === "choice" && decision.choices?.length ? (
+            <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
+              <p className="workflow-question">{decision.text}</p>
+              <WorkflowChoiceQuestion
+                workflowId={record.id}
+                questionId={decision.id}
+                choices={decision.choices}
+                disabled={!controllable || !allowed.includes("answer")}
+                act={act}
+              />
+            </section>
+          ) : null,
+        )}
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice

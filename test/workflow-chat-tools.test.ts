@@ -351,6 +351,41 @@ describe("Factory builds through the Workflow tools", () => {
       expect(own.control).toHaveBeenCalledTimes(1);
     },
   );
+  it("passes Relay's choice and note on to a Factory build's stop question (REQ-1.7)", async () => {
+    const factory = service({
+      kind: "factory",
+      taskId: randomUUID(),
+      specId: randomUUID(),
+      specRevision: 1,
+    });
+    const relay = { ...scope, factoryBuilds: "control" as const };
+    const questionId = randomUUID();
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, choice: "repair", answer: "Fix the test first." },
+      relay,
+    );
+    // A choice alone answers with its own id, which the workflow records as no note.
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, choice: "leave" },
+      relay,
+    );
+    // A text answer alone still works.
+    await factory.tools.call(
+      "code60_answer_workflow",
+      { workflowId, questionId, answer: "Go on." },
+      relay,
+    );
+    expect(factory.control.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
+      { action: "answer", questionId, answer: "Fix the test first.", choice: "repair" },
+      { action: "answer", questionId, answer: "leave", choice: "leave" },
+      { action: "answer", questionId, answer: "Go on." },
+    ]);
+    await expect(
+      factory.tools.call("code60_answer_workflow", { workflowId, questionId }, relay),
+    ).rejects.toThrow("Supply answer, choice, or both");
+  });
 
   it("lets a spec's Work Owner answer only its own build's question", async () => {
     const specId = randomUUID();
@@ -378,5 +413,50 @@ describe("Factory builds through the Workflow tools", () => {
       other.tools.call(answer[0], answer[1], { ...scope, specId: randomUUID() }),
     ).rejects.toThrow("This workflow is a Factory build.");
     expect(other.control).not.toHaveBeenCalled();
+  });
+});
+
+describe("A Factory build handed back to the Factory", () => {
+  const origin = { kind: "factory", taskId: randomUUID(), specId: randomUUID(), specRevision: 1 };
+  const handedBack = { choice: "leave", label: "Leave it for me", note: "Not now." };
+  const record = (id: string, snapshot: object, extra: object = { origin }) =>
+    ({
+      id,
+      name: `Build ${id}`,
+      state: "started",
+      createdAt: "2026-12-18T10:00:00.000Z",
+      definition: { tasks: [] },
+      ...extra,
+      snapshot: { status: "completed", accepted: [], tasks: [], ...snapshot },
+    }) as unknown as WorkflowRecord;
+  const answered = record("w-1", { handedBack });
+  const entries = [
+    answered,
+    record("w-2", {}),
+    record("w-3", { handedBack }, { origin: { kind: "chat", chatId: "chat-1" } }),
+    record("w-4", { handedBack, status: "running" }),
+  ];
+  const tools = new WorkflowChatTools({
+    projectIdentity: async () => ({ identity: "repo" }),
+    projectWorkflows: async () => ({ entries, drafts: [] }),
+    projectWorkflow: async () => answered,
+  } as unknown as ConstructorParameters<typeof WorkflowChatTools>[0]);
+  const scope = { projectDir: "/repo", chatId: "chat-1", projectId: randomUUID() };
+
+  it("lists and reads the chosen step as data, only for a completed Factory build (REQ-3.1)", async () => {
+    const listed = (await tools.call("code60_list_workflows", {}, scope)) as ToolResult;
+    const chosen = { choice: "leave", label: "Leave it for me" };
+    expect(
+      Object.fromEntries(
+        listed.workflows.map((entry: ToolResult) => [entry.id, entry.handedBack ?? null]),
+      ),
+    ).toEqual({ "w-1": chosen, "w-2": null, "w-3": null, "w-4": null });
+    const read = (await tools.call(
+      "code60_read_workflow",
+      { workflowId: randomUUID() },
+      scope,
+    )) as WorkflowReadResult;
+    expect(read.workflow.status).toBe("completed");
+    expect(read.workflow.handedBack).toEqual(chosen);
   });
 });
