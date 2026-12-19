@@ -21,5 +21,6 @@ export {
   ladderViolations,
   nextLadderWake,
   recordRelayBrief,
+  relayTurnsLeft,
   superviseCases,
 } from "./supervisor.js";

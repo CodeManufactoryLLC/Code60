@@ -1066,6 +1066,27 @@ describe("Supervisor ladder", () => {
     expectSound(again.service);
   });
 
+  it("shares Relay's switch and daily turn budget with workflow questions", async () => {
+    const env = await privateEnv();
+    const h = harness(env);
+    // Closed until the saved state is read, so a budget already spent is never overrun.
+    expect(h.service.systemTurnsOpen()).toBe(false);
+    await h.service.start();
+    expect(h.service.systemTurnsOpen()).toBe(true);
+    for (let i = 0; i < DEBUG_LIMITS.relayDailyBriefs; i++) await h.service.spendSystemTurn();
+    expect(h.service.systemTurnsOpen()).toBe(false);
+    // The spent turns are saved with the Supervisor's briefs and come back after a restart.
+    await h.service.stop();
+    const again = harness(env);
+    await again.service.start();
+    expect(again.service.systemTurnsOpen()).toBe(false);
+    again.advance(24 * 60 + 1);
+    expect(again.service.systemTurnsOpen()).toBe(true);
+    await again.service.handle({ action: "escalation", enabled: false });
+    expect(again.service.systemTurnsOpen()).toBe(false);
+    await again.service.stop();
+  });
+
   it("reads a format 1 state and puts its open cases on the ladder", async () => {
     const env = await privateEnv();
     const first = repairHarness(env, { autoHealSidecars: false });

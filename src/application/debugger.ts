@@ -47,6 +47,7 @@ import {
   nextLadderWake,
   recordDebugRepair,
   recordRelayBrief,
+  relayTurnsLeft,
   superviseCases,
 } from "../debugger/index.js";
 import {
@@ -130,6 +131,8 @@ export class DebuggerService {
   private readonly statePath: string;
   private state: DebugPersistedState = emptyState();
   private diskState: unknown;
+  /** Whether the saved state has been read, so the Relay budget it holds is known. */
+  private stateRead = false;
   private loading: Promise<void> | undefined;
   private saving: Promise<void> = Promise.resolve();
   private storageWarning: string | null = null;
@@ -207,6 +210,7 @@ export class DebuggerService {
           ? null
           : `Debugger cases could not be loaded: ${diagnosticMessage(error, 200)}`;
     }
+    this.stateRead = true;
   }
 
   private persist(): Promise<void> {
@@ -332,6 +336,28 @@ export class DebuggerService {
       const delay = Math.max(1_000, wake.getTime() - this.now().getTime());
       this.cancelWake = this.schedule(() => void this.climb(), delay);
     }
+  }
+
+  /**
+   * The gate on turns a workflow's question starts in Relay or a Custom Assistant: open while
+   * Relay escalation is on and today's budget of system-started turns has one left, the same
+   * budget the Supervisor's briefs spend. Closed until the saved state is read.
+   */
+  systemTurnsOpen(): boolean {
+    return (
+      this.stateRead &&
+      !this.stopped &&
+      this.state.relayEscalation &&
+      relayTurnsLeft(this.state, this.now()) > 0
+    );
+  }
+
+  /** Counts one delivered workflow question's turn against today's budget. */
+  async spendSystemTurn(): Promise<void> {
+    await this.load();
+    this.state = recordRelayBrief(this.state, [], this.now());
+    await this.persist();
+    this.emit();
   }
 
   /** Rung 3: one Relay turn for the cases Code60 could not repair. */
