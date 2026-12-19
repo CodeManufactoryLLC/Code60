@@ -708,6 +708,9 @@ export class Run {
       this.lastOutcome = { status: "finished" };
       this.pendingHandoffSummary = summary;
       if (summary) this.memory?.restore?.(summary);
+      // Without this, memory keeps counting the retired session's context and demands a handoff
+      // from the empty one before every send.
+      else this.memory?.sessionReplaced?.();
       await this.installSession(nextSession);
       if (summary) {
         delete this.record.acpSessionId;
@@ -1589,10 +1592,13 @@ export class Run {
               },
               signal,
             );
-          } catch {
+          } catch (error) {
+            // A stop aborts preparation on purpose; the reason is then the cancellation itself.
             return await this.notSent(
               statusSaved,
-              "Memory preparation failed. This message was not sent. Open System → Memory, resolve the warning and try again. Unsent request:",
+              stopped()
+                ? "Cancelled before this message was sent. Unsent request:"
+                : `Memory preparation failed (${message(error).replace(/\.$/, "")}). This message was not sent. Open System → Memory, resolve the warning and try again. Unsent request:`,
               text,
             );
           }

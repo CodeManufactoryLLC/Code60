@@ -25,6 +25,11 @@ export interface MemoryPreparation {
 export interface RunMemory {
   /** Explicit recovery evidence is live continuity only, never new learning. */
   restore?(context: string): void;
+  /**
+   * The agent session was replaced by a fresh one that received no summary: its context is
+   * empty, so nothing counted so far is in it. Continuity evidence is kept.
+   */
+  sessionReplaced?(): void;
   event(event: RunEvent): void;
   prepare(turn: MemoryTurn, signal: AbortSignal): Promise<MemoryPreparation>;
   dispose(): void;
