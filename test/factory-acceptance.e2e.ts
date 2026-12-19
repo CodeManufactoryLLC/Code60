@@ -259,6 +259,64 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
+  test("opening another project's card preserves the current chat and leaves Play on Specs", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      const other = "current-project";
+      const repo = join(fixture.directory, other);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+      await openProject(page, fixture.directory, other);
+      const chat = page
+        .locator(
+          `cds-aichat-history-panel-menu[data-history-group="${other}"] cds-aichat-history-panel-item`,
+        )
+        .first();
+      await chat.click();
+      await expect(chat).toHaveAttribute("selected", "");
+      const id = await chat.getAttribute("id");
+      if (!id) throw new Error("Missing current chat");
+      await openFactory(page);
+      // The Chats navigation command opens Relay. Observe the mounted chat panel in place.
+      const current = page.locator("#panel-chat");
+      const selected = await chat.getAttribute("selected");
+      await expect(current).toHaveAttribute("aria-labelledby", id);
+      const building = stage(page, STOPPED_STAGE);
+      await specProject(building, STOPPED);
+      const title = building.getByRole("button", { name: STOPPED, exact: true });
+      await title.click();
+      const dialog = page.getByRole("dialog", { name: STOPPED, exact: true });
+      await expect(dialog.getByText(NOTE, { exact: true })).toBeVisible();
+      await expect(current).toHaveAttribute("aria-labelledby", id);
+      await expectSpecFocusWrap(dialog);
+      // Ask and Go to chat are global shortcuts.
+      for (const key of ["ControlOrMeta+k", "g", "c"]) {
+        await page.keyboard.press(key);
+        await expect(dialog.locator(":focus")).toHaveCount(1);
+        await expect(page.locator("#ask-drawer")).toBeHidden();
+        await expect(page.locator("#panel-factory")).toBeVisible();
+        await expect(page.locator("#panel-specs")).toBeHidden();
+      }
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(title).toBeFocused();
+      await expect(current).toHaveAttribute("aria-labelledby", id);
+      expect(await chat.getAttribute("selected")).toBe(selected);
+
+      await specRow(stage(page, DRAFT_STAGE), DRAFT).locator("button.factory-line-play").click();
+      await expect(
+        page.getByRole("main", { name: "Specs", exact: true }).getByRole("region", {
+          name: DRAFT,
+          exact: true,
+        }),
+      ).toBeVisible();
+    } finally {
+      await fixture.close();
+    }
+  });
+
   for (const change of ["database switch", "last project removal"]) {
     test(`the spec error stays dismissible after a ${change}`, async ({ browser }) => {
       const { fixture, page } = await seededLine(browser);
@@ -454,6 +512,25 @@ test.describe("Factory acceptance: four questions", () => {
       await expect(title).toBeFocused();
       await expect(search).toHaveValue("saved");
       await expect(results.locator("button")).toHaveText([...extra, LANDED]);
+      expect(await offset(results)).toBe(listOffset);
+      expect(await offset(factory)).toBe(pageOffset);
+      // Reopen the same result with a failed read. The previous details must be gone.
+      const failRead = async (route: Route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "plugin-call" && value.plugin === "specs" && value.method === "get")
+          await route.fulfill({ status: 409, json: { error: "Unavailable" } });
+        else await route.continue();
+      };
+      await page.route("**/api/operation", failRead);
+      await title.click();
+      const error = page.getByRole("dialog", { name: "Spec", exact: true });
+      await expect(error.getByRole("alert")).toContainText("Could not read the spec.");
+      await expect(error.getByRole("tab")).toHaveCount(0);
+      await expect(error).not.toContainText(LANDED);
+      await error.getByRole("button", { name: "Close", exact: true }).click();
+      await page.unroute("**/api/operation", failRead);
+      await expect(title).toBeFocused();
+      await expect(search).toHaveValue("saved");
       expect(await offset(results)).toBe(listOffset);
       expect(await offset(factory)).toBe(pageOffset);
       await title.click();
