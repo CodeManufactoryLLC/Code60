@@ -2360,7 +2360,7 @@ describe("New Factory wizard", () => {
     click(button(footer(tree), "Next"));
     tree = render({ onCreate, onClose });
     expect(group(tree)?.group).toBe("merge");
-    click(button(footer(tree), "Create Factory"));
+    click(button(footer(tree), "Create"));
     expect(onCreate).toHaveBeenCalledWith({
       ...settings,
       maxMinutes: 60,
@@ -2394,13 +2394,13 @@ describe("New Factory wizard", () => {
     tree = render({ onCreate });
     click(button(footer(tree), "Next"));
     tree = render({ onCreate });
-    click(button(footer(tree), "Create Factory"));
+    click(button(footer(tree), "Create"));
     tree = render({ onCreate });
     expect(group(tree)).toMatchObject({ group: "merge", problem: { field: "protectedPaths" } });
     expect(onCreate).not.toHaveBeenCalled();
     change(tree, { protectedPaths: "db/migrations" });
     tree = render({ onCreate });
-    click(button(footer(tree), "Create Factory"));
+    click(button(footer(tree), "Create"));
     expect(onCreate).toHaveBeenCalledWith({
       ...settings,
       autoApprove: true,

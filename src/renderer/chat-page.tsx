@@ -690,7 +690,7 @@ export function ChatPage({
                       )
                     }
                   >
-                    Retry connection
+                    Retry
                   </Button>
                 )}
               </>
@@ -701,7 +701,7 @@ export function ChatPage({
                 disabled={busy}
                 onClick={() => void undoRequest()}
               >
-                Resume Undo
+                Resume
               </Button>
             ) : item.id === "limit" ? (
               <Button

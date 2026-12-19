@@ -151,7 +151,7 @@ it("does not create a card for every capture and bounds the visible request link
 it("surfaces failed and waiting captures without claiming worker success", () => {
   const html = render([{ ...summary, revisions: [], error: "Capture failed" }]);
   expect(html).toContain("Capture failed");
-  expect(html).toContain("Retry changes");
+  expect(html).toContain(">Retry</button>");
   expect(html).not.toContain("finished");
   expect(render([{ ...summary, revisions: [] }])).toBe("");
   const failed = render([

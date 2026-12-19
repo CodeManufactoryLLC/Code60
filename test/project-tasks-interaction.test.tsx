@@ -819,7 +819,7 @@ describe("one project at a time", () => {
     await page.load();
     expect(page.selected()).toBe("Issues");
     expect(page.github.read).toHaveBeenLastCalledWith({ projectIds: [app], databaseEpoch: 1 });
-    // Retry reads again.
+    // Retry again.
     call(page.find(ProjectIssues), "onRetry");
     await page.load();
     expect(page.github.read).toHaveBeenCalledTimes(3);

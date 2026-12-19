@@ -107,7 +107,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill(title);
-    await editor.getByRole("button", { name: "Create spec", exact: true }).click();
+    await editor.getByRole("button", { name: "Create", exact: true }).click();
     await expect(
       page
         .getByRole("main", { name: "Specs", exact: true })

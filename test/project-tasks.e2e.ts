@@ -86,7 +86,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await tags.press("Enter");
     await expect(chips).toHaveCount(2);
     await expect(tags).toHaveValue("");
-    await editor.getByRole("button", { name: "Create spec", exact: true }).click();
+    await editor.getByRole("button", { name: "Create", exact: true }).click();
     await expect(editor).toHaveCount(0);
 
     // A new task makes its spec, which opens on the Specs page.
@@ -267,7 +267,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(wizard.getByLabel("Project", { exact: true })).toHaveValue("factory-one");
     for (let step = 0; step < 3; step++)
       await wizard.getByRole("button", { name: "Next", exact: true }).click();
-    await wizard.getByRole("button", { name: "Create Factory", exact: true }).click();
+    await wizard.getByRole("button", { name: "Create", exact: true }).click();
     await expect(wizard).toBeHidden();
 
     // The Factory shows when it next pulls, its switch and settings, then its stages: a
@@ -328,7 +328,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
-    await editor.getByRole("button", { name: "Create spec", exact: true }).click();
+    await editor.getByRole("button", { name: "Create", exact: true }).click();
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();

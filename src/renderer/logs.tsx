@@ -171,7 +171,7 @@ export function LogsPage({
       {state.error && (
         <ErrorNotice
           message={state.error}
-          action={{ label: "Retry logs", onClick: () => void viewer.retry() }}
+          action={{ label: "Retry", onClick: () => void viewer.retry() }}
         />
       )}
       {clearError && <ErrorNotice message={clearError} />}

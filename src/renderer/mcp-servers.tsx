@@ -404,7 +404,7 @@ export function McpServersPage({
             ...(menuDefinition
               ? [
                   {
-                    label: menuDefinition.enabled ? "Disable server" : "Enable server",
+                    label: menuDefinition.enabled ? "Disable" : "Enable",
                     disabled: blocked || runtimeBusy,
                     run: () => runtimeRef.current?.toggleEnabled(menu.id, !menuDefinition.enabled),
                   },
@@ -416,7 +416,7 @@ export function McpServersPage({
                 ]
               : []),
             {
-              label: "Remove server",
+              label: "Remove",
               danger: true,
               disabled: blocked || !menuLocal,
               run: () => setRemove(captured(menu.id)),
@@ -506,7 +506,7 @@ export function McpServersPage({
                   }
                 }}
               >
-                Confirm removal
+                Remove
               </Button>
             </>
           }
@@ -571,7 +571,7 @@ export function McpServersPage({
                     });
                 }}
               >
-                Confirm move
+                Move
               </Button>
             </>
           }

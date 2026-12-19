@@ -305,7 +305,7 @@ export function WorkerChat({
           noticeActions={(item) =>
             item.id === "history-error" ? (
               <Button type="button" className="small" onClick={onRetry}>
-                Retry reads
+                Retry
               </Button>
             ) : item.id === "limit" ? (
               <Button

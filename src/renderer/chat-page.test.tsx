@@ -386,12 +386,12 @@ describe("orchestration chat contract", () => {
       },
     );
     expect(html).not.toContain('aria-label="Relay actions"');
-    expect(html).toContain(">Retry connection</button>");
+    expect(html).toContain(">Retry</button>");
     expect(html).toContain("Connection failed");
     expect(html).toContain("History not saved");
     expect(html).not.toContain("New session");
     expect(rows(html)).toEqual(["notice", "notice", "notice"]);
-    expect(html.indexOf("Retry connection")).toBeLessThan(html.indexOf('class="chat-composer"'));
+    expect(html.indexOf(">Retry</button>")).toBeLessThan(html.indexOf('class="chat-composer"'));
   });
 
   it("renders Relay with an accessible screen-reader heading and no visible chat header bar", () => {
@@ -646,15 +646,15 @@ describe("orchestration chat contract", () => {
     expect(html.slice(0, html.indexOf('class="chat-composer"'))).not.toContain("fake");
   });
 
-  it("allows drafting while connecting and offers Retry connection for failed project chats", () => {
+  it("allows drafting while connecting and offers Retry for failed project chats", () => {
     const connecting = render("queued", [], [], [], [], "/db", 0);
     expect(input(connecting)).toEqual({ disabled: false, canSend: true, canStop: false });
     const failed = render("failed", [], [], [], [], "/db", 1, {}, { error: "Session crashed" });
     expect(failed).toContain("Session crashed");
-    expect(failed).toContain(">Retry connection</button>");
+    expect(failed).toContain(">Retry</button>");
   });
 
-  it("offers Open Providers beside Retry connection when the provider needs sign-in", () => {
+  it("offers Open Providers beside Retry when the provider needs sign-in", () => {
     const signIn = signInRequiredMessage("claude");
     const plain = render("failed", [], [], [], [], "/db", 1, {}, { error: signIn });
     // Outside the app shell there is no page to open, so only the retry shows.
@@ -665,8 +665,8 @@ describe("orchestration chat contract", () => {
     shell.openPage = undefined;
     expect(html).toContain(signIn);
     expect(html).toContain(">Open Providers</button>");
-    expect(html).toContain(">Retry connection</button>");
-    expect(html.indexOf("Open Providers")).toBeLessThan(html.indexOf("Retry connection"));
+    expect(html).toContain(">Retry</button>");
+    expect(html.indexOf("Open Providers")).toBeLessThan(html.indexOf(">Retry</button>"));
     const ordinary = render("failed", [], [], [], [], "/db", 1, {}, { error: "Session crashed" });
     expect(ordinary).not.toContain("Open Providers");
   });
@@ -689,8 +689,8 @@ describe("orchestration chat contract", () => {
     expect(html).toContain("Plan ready for review: Refactor auth");
     expect(html).toContain(">Accept plan</button>");
     expect(html).toContain("Undo needs recovery");
-    expect(html).toContain(">Resume Undo</button>");
-    expect(html.indexOf("Resume Undo")).toBeLessThan(html.indexOf('class="chat-composer"'));
+    expect(html).toContain(">Resume</button>");
+    expect(html.indexOf(">Resume</button>")).toBeLessThan(html.indexOf('class="chat-composer"'));
   });
 
   it("reads provider handoffs and agent errors in place, and plain notes as steps", () => {

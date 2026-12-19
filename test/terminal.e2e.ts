@@ -71,7 +71,7 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
     );
 
     // Close the terminal from Services, confirm the danger modal, and verify the list becomes empty.
-    await item.getByRole("button", { name: "Close terminal", exact: true }).click();
+    await item.getByRole("button", { name: "Close", exact: true }).click();
     const closeModal = page.getByRole("dialog", { name: "Close terminal?" });
     await expect(closeModal).toBeVisible();
     await closeModal.getByRole("button", { name: "Close", exact: true }).click();

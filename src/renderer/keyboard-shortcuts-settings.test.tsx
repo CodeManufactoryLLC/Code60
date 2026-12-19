@@ -310,7 +310,7 @@ describe("Keyboard Shortcuts settings handlers", () => {
     action("reset-all");
     save.mockClear();
     run(
-      all(render(), text("Reset All Shortcuts")).find(
+      all(render(), text("Reset all")).find(
         (element) => element.props.className === "destructive",
       ) as Element,
     )();

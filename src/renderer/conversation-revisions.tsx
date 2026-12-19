@@ -268,7 +268,7 @@ export function useConversationRevisions({
           ))}
           {!!failures.length && (
             <AppButton type="button" disabled={retrying} onClick={() => void retryChanges()}>
-              Retry changes
+              Retry
             </AppButton>
           )}
           {partial.map((card) => (
