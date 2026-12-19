@@ -259,7 +259,6 @@ export function ProjectTasksPage({
           project={project}
           open={open}
           revision={`${snapshot.pluginRevisions?.factory ?? 0}:${revision ?? 0}`}
-          onOpenSpec={specs.open && ((specId) => specs.open?.({ project: project.id, specId }))}
         />
       ),
   };

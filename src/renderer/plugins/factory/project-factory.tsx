@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FactoryLine, FactorySettings, PluginProjectRequest } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
-import { FactoryDetail, type FactoryTasksRead } from "./factory-detail.js";
+import { FactoryDetail } from "./factory-detail.js";
 import type { FactoryRead } from "./factory-settings.js";
 import { FactoryWizard } from "./factory-wizard.js";
 
@@ -25,17 +25,14 @@ export async function projectFactoryView(
 }
 
 /**
- * One project's Factory, on its Settings tab: it reads the Factory and the project's specs
- * again whenever `revision` changes, counts down to its next pull, and saves its settings and
- * switch. A check of a spec's workflow that ends after the Factory closed does nothing.
+ * One project's Factory, on its Settings tab: it reads the Factory again whenever `revision`
+ * changes, counts down to its next pull, and saves its settings and switch.
  */
 export function ProjectFactory({
   api,
   identity,
   open,
   revision,
-  onOpenSpec,
-  onOpenWorkflow,
 }: {
   api: FactoryApi;
   identity: PluginProjectRequest;
@@ -43,34 +40,15 @@ export function ProjectFactory({
   open: boolean;
   /** Changes whenever the Factory or a spec changes, in any window. */
   revision: string;
-  /** Opens a spec of the project on the Specs page; absent where the page offers none. */
-  onOpenSpec?: ((specId: string) => void) | undefined;
-  /** Opens the spec a workflow run builds, at its Building stage. */
-  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
 }) {
   // Why the last save failed, shown above the settings.
   const [error, setError] = useState<string>();
   const [factory, setFactory] = useState<FactoryRead>({ state: "loading" });
-  const [tasks, setTasks] = useState<FactoryTasksRead>({ state: "loading" });
   const [busy, setBusy] = useState(false);
-  // Set while a spec's workflow is checked before it opens, so its buttons wait.
-  const [opening, setOpening] = useState(false);
-  // Why the last Open Workflow did not open, shown above the stages.
-  const [workflowError, setWorkflowError] = useState<string>();
   // Raised to read the Factory again when it had not checked its queues yet, so the countdown
   // to its next pull can start.
   const [recheck, setRecheck] = useState(0);
   const [line, setLine] = useState<FactoryLine>();
-  // Whether the page is still shown, so a check that ends after it closed does nothing.
-  const shown = useRef(true);
-  // Whether a check is running, so a second click before the buttons disable does nothing.
-  const checking = useRef(false);
-  useEffect(() => {
-    shown.current = true;
-    return () => {
-      shown.current = false;
-    };
-  }, []);
   const readKey = `${identity.projectId}:${identity.databaseEpoch}:${revision}:${recheck}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: readKey names every input of the read.
   useEffect(() => {
@@ -84,12 +62,6 @@ export function ProjectFactory({
     api.line({ databaseEpoch: identity.databaseEpoch }).then(
       (read) => live && setLine(read),
       () => undefined,
-    );
-    api.tasks(identity).then(
-      (board) => live && setTasks({ state: "ready", tasks: board.tasks }),
-      (cause: unknown) =>
-        live &&
-        setTasks({ state: "failed", error: fail("Could not read the project's tasks.", cause) }),
     );
     return () => {
       live = false;
@@ -130,39 +102,13 @@ export function ProjectFactory({
       )
       .finally(() => setBusy(false));
   };
-  /** Opens a spec's workflow once it is known to exist; nothing here writes. */
-  const openWorkflow = async (workflowId: string) => {
-    if (!onOpenWorkflow || checking.current) return;
-    checking.current = true;
-    setWorkflowError(undefined);
-    setOpening(true);
-    try {
-      const record = await api.readWorkflow(workflowId);
-      if (!shown.current) return;
-      if (record) onOpenWorkflow(workflowId);
-      else
-        setWorkflowError(
-          "Could not find this spec's workflow. It may have been removed after its build finished.",
-        );
-    } catch (cause) {
-      if (shown.current) setWorkflowError(fail("Could not open the workflow.", cause));
-    } finally {
-      checking.current = false;
-      if (shown.current) setOpening(false);
-    }
-  };
   return (
     <FactoryDetail
       open={open}
       factory={factory}
-      tasks={tasks}
       busy={busy}
       error={error}
       onSave={save}
-      onOpenSpec={onOpenSpec}
-      onOpenWorkflow={onOpenWorkflow && ((workflowId) => void openWorkflow(workflowId))}
-      opening={opening}
-      workflowError={workflowError}
       gates={line}
       building={line?.counts["factory-building"] ?? 0}
     />

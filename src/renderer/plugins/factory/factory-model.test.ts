@@ -1,15 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { FACTORY_DEFAULT_SETTINGS, type Factory, type ProjectTask } from "../../../bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type Factory } from "../../../bridge/index.js";
 import { factoryApi } from "./factory-api.js";
-import {
-  draftSettings,
-  factoryNotes,
-  factoryStages,
-  SETTINGS_GROUPS,
-  settingsDraft,
-  settingsGroup,
-  WORKFLOW_STAGES,
-} from "./factory-model.js";
+import { draftSettings, SETTINGS_GROUPS, settingsDraft, settingsGroup } from "./factory-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const factory = (fields: Partial<Factory> = {}): Factory => ({
@@ -98,25 +90,6 @@ describe("factory settings draft", () => {
   });
 });
 
-describe("factory notes", () => {
-  it("lists what the Factory said about each task, by name", () => {
-    expect(
-      factoryNotes(
-        factory({
-          items: [
-            { taskId: uuid(1), specId: uuid(2) },
-            { taskId: uuid(3), specId: uuid(4), taskName: "Inbox", note: "The build failed." },
-            { taskId: uuid(5), specId: uuid(6), note: "The build was cancelled." },
-          ],
-        }),
-      ),
-    ).toEqual([
-      { taskId: uuid(3), name: "Inbox", note: "The build failed." },
-      { taskId: uuid(5), name: "A task that no longer exists", note: "The build was cancelled." },
-    ]);
-  });
-});
-
 describe("Factory settings groups", () => {
   it("puts every field in the group that shows it", () => {
     expect(SETTINGS_GROUPS).toEqual(["build", "review", "merge"]);
@@ -125,119 +98,5 @@ describe("Factory settings groups", () => {
     expect(settingsGroup("protectedPaths")).toBe("merge");
     for (const field of Object.keys(settingsDraft(FACTORY_DEFAULT_SETTINGS)))
       expect(SETTINGS_GROUPS).toContain(settingsGroup(field as "baseBranch"));
-  });
-});
-
-describe("the workflow each Factory stage row opens", () => {
-  const task = (n: number, status: ProjectTask["status"]): ProjectTask => ({
-    id: uuid(n),
-    specId: uuid(100 + n),
-    name: `Task ${n}`,
-    tags: [],
-    status,
-    position: n,
-    revision: 1,
-    createdAt: "2026-12-10T08:00:00.000Z",
-    updatedAt: "2026-12-10T08:00:00.000Z",
-  });
-  const workflow = (n: number) => uuid(200 + n);
-  const rows = (tasks: ProjectTask[], items: Factory["items"]) =>
-    Object.fromEntries(
-      factoryStages(tasks, factory({ items })).map((stage) => [
-        stage.id,
-        stage.specs.map((spec) => spec.workflowId),
-      ]),
-    );
-  const statuses = [
-    "spec",
-    "ready",
-    "factory-queued",
-    "factory-building",
-    "factory-review",
-    "factory-deploying",
-    "done",
-    "factory-attention",
-  ] as const;
-
-  it("gives a workflow only from Building on, even when an earlier build left one", () => {
-    const tasks = statuses.map((status, n) => task(n + 1, status));
-    const items = tasks.map((entry, n) => ({
-      taskId: entry.id,
-      specId: entry.specId,
-      workflowId: workflow(n + 1),
-    }));
-    expect(rows(tasks, items)).toEqual({
-      drafting: [undefined, undefined],
-      "factory-queued": [undefined],
-      "factory-building": [workflow(4)],
-      "factory-review": [workflow(5)],
-      "factory-deploying": [workflow(6)],
-      done: [workflow(7)],
-      "factory-attention": [workflow(8)],
-    });
-    expect([...WORKFLOW_STAGES].sort()).toEqual([
-      "done",
-      "factory-attention",
-      "factory-building",
-      "factory-deploying",
-      "factory-review",
-    ]);
-  });
-
-  it("gives none in Needs attention when the Factory never started a workflow", () => {
-    const stuck = task(1, "factory-attention");
-    expect(
-      rows([stuck], [{ taskId: stuck.id, specId: stuck.specId, note: "The plan has no steps." }])[
-        "factory-attention"
-      ],
-    ).toEqual([undefined]);
-    // Nor for a task the Factory holds no item for.
-    expect(rows([stuck], [])["factory-attention"]).toEqual([undefined]);
-  });
-
-  it("carries who holds a Needs attention stop, for the stopped spec only (REQ-4.7)", () => {
-    const stopped = task(1, "factory-attention");
-    const moved = task(2, "factory-review");
-    const hold = (holder: "relay" | null, movesAt: string | null) => ({
-      itemId: "spec:attention",
-      holder,
-      movesAt,
-      since: "2026-12-18T09:00:00.000Z",
-      delivered: true,
-      history: [{ holder, at: "2026-12-18T09:00:00.000Z", why: "start" as const }],
-    });
-    const escalation = hold("relay", "2026-12-18T09:20:00.000Z");
-    const holders = factoryStages(
-      [stopped, moved],
-      factory({
-        items: [
-          { taskId: stopped.id, specId: stopped.specId, escalation },
-          { taskId: moved.id, specId: moved.specId, escalation: hold(null, null) },
-        ],
-      }),
-    ).flatMap((stage) => stage.specs.map((spec) => [spec.taskId, spec.holder]));
-    // Only the stopped spec shows it; one that left Needs attention does not.
-    expect(Object.fromEntries(holders)).toEqual({
-      [stopped.id]: escalation,
-      [moved.id]: undefined,
-    });
-  });
-
-  it("gives the latest workflow after a repair, not the first build", () => {
-    const repaired = task(1, "factory-review");
-    expect(
-      rows(
-        [repaired],
-        [
-          {
-            taskId: repaired.id,
-            specId: repaired.specId,
-            workflowId: workflow(2),
-            buildWorkflowId: workflow(1),
-            stage: "review",
-          },
-        ],
-      )["factory-review"],
-    ).toEqual([workflow(2)]);
   });
 });
