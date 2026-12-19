@@ -247,6 +247,90 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
     expect(cleared).toContain(mailAlertKey(toChat.id));
   });
 
+  it("serves Relay, a Custom Assistant and workers once their receivers are attached", async () => {
+    type Hooks = Parameters<Arguments[2]["attachMail"]>[0];
+    let hooks: Hooks = {};
+    const sent: { to: string; text: string; sender: unknown; scope?: unknown }[] = [];
+    let scope: unknown;
+    let state: "free" | "busy" = "busy";
+    const turn = (to: string) => async (text: string, sender: unknown) => {
+      sent.push({ to, text, sender, scope });
+      return { accepted: true, ended: Promise.resolve("ended" as const) };
+    };
+    const queues = (owner: string) => ({
+      mailState: () => state,
+      deliverMail: (runId: string, text: string, sender: unknown) =>
+        turn(`${owner}:${runId}`)(text, sender),
+    });
+    const agents = {
+      ...relay,
+      attachMail: (attached: Hooks) => {
+        hooks = attached;
+      },
+      mailTarget: async (address: MailAddress) => ({
+        mailState: () => state,
+        deliverMail: turn(address),
+      }),
+      workerMail: (runId: string) => (runId === "run-relay-worker" ? queues("relay") : undefined),
+    } as unknown as Arguments[2];
+    const scoped = {
+      ...projects,
+      run: (project: unknown, operation: () => unknown) => {
+        scope = project;
+        try {
+          return operation();
+        } finally {
+          scope = undefined;
+        }
+      },
+    } as unknown as Arguments[1];
+    const runs = { workerMessages: queues("project"), workerMail: undefined };
+    const mailbox = new HostMailbox(env, scoped, agents);
+    hosts.push(mailbox);
+    mailbox.attachReceivers(runs as never);
+    mailbox.start();
+    expect(runs.workerMail).toBe(hooks.worker);
+
+    const addresses = ["relay", ASSISTANT, WORKER, RELAY_WORKER] satisfies MailAddress[];
+    for (const address of addresses) mailbox.post(post(address));
+    await mailbox.closed("chat:nobody");
+    // Each is in a turn: the mail waits, and no try is counted.
+    for (const address of addresses)
+      expect(mailbox.list(address)).toMatchObject([{ state: "waiting", tries: 0 }]);
+    expect(sent).toEqual([]);
+
+    // Each turn's end is told through the hooks, and the waiting mail goes at that free turn.
+    state = "free";
+    hooks.turnEnded?.("relay");
+    hooks.turnEnded?.(ASSISTANT);
+    hooks.worker?.turnEnded?.("run-worker");
+    hooks.worker?.turnEnded?.("run-relay-worker");
+    await vi.waitFor(() => {
+      for (const address of addresses)
+        expect(mailbox.list(address)).toMatchObject([{ state: "delivered" }]);
+    });
+    expect(sent.map((entry) => entry.to).sort()).toEqual(
+      ["relay", ASSISTANT, "project:run-worker", "relay:run-relay-worker"].sort(),
+    );
+    // Sent as mail, never as the person; a project worker's in its own project's scope.
+    for (const entry of sent)
+      expect(entry.sender).toMatchObject({ automatic: true, from: { id: "mailbox" } });
+    const project = sent.find((entry) => entry.to === "project:run-worker");
+    expect(project?.scope).toMatchObject({ closed: false });
+    expect(sent.find((entry) => entry.to === "relay:run-relay-worker")?.scope).toBeUndefined();
+
+    // A finished worker and an archived assistant pass their waiting mail on.
+    state = "busy";
+    mailbox.post(post(RELAY_WORKER, { text: "Still there?" }));
+    mailbox.post(post(ASSISTANT, { text: "Still there?" }));
+    hooks.worker?.finished?.("run-relay-worker");
+    hooks.closed?.(ASSISTANT);
+    await vi.waitFor(() => {
+      expect(mailbox.list(RELAY_WORKER).at(-1)).toMatchObject({ escalatedTo: "relay" });
+      expect(mailbox.list(ASSISTANT).at(-1)).toMatchObject({ escalatedTo: MAIL_PERSON });
+    });
+  });
+
   it("raises one alert and refuses mail when the mailbox file cannot be opened", async () => {
     const path = code60Paths(env).mailbox;
     await mkdir(dirname(path), { recursive: true });

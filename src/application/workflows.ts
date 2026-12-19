@@ -71,6 +71,13 @@ export type WorkflowQuestionOwner = (
   question: SpecChatBuildQuestion,
 ) => Promise<boolean>;
 
+/**
+ * Told which questions a workflow still waits on, so the host settles the mail of the others:
+ * those answered or withdrawn, and all of them once the workflow ended. Throws when the mail
+ * could not be settled yet.
+ */
+export type WorkflowQuestionSettler = (workflowId: string, waiting: readonly string[]) => void;
+
 const recordSchema = z.strictObject({
   stopPending: z.boolean().optional(),
   id: z.uuid(),
@@ -277,8 +284,14 @@ export class DesktopWorkflows {
   /** Hands a Factory build's decision to its Work Owner; absent until the host attaches it. */
   private specCoordinator: SpecCoordinator | undefined;
   private questionOwner: WorkflowQuestionOwner | undefined;
-  /** The questions of each live workflow already handed to its owner chat in this process. */
+  private questionSettler: WorkflowQuestionSettler | undefined;
+  /**
+   * The questions of each live workflow already handed to its owner chat in this process. Only a
+   * skip within the process: the mailbox's sender key is what keeps a question from going twice.
+   */
   private readonly handedOver = new Map<string, Set<string>>();
+  /** The workflows whose question mail from before this process was settled once. */
+  private readonly questionsSwept = new Set<string>();
 
   constructor(
     private readonly env: Readonly<NodeJS.ProcessEnv>,
@@ -390,8 +403,9 @@ export class DesktopWorkflows {
    * The host's chats, which get the questions of the workflows they own instead of a person
    *.
    */
-  attachQuestionOwner(owner: WorkflowQuestionOwner): void {
+  attachQuestionOwner(owner: WorkflowQuestionOwner, settle?: WorkflowQuestionSettler): void {
     this.questionOwner = owner;
+    this.questionSettler = settle;
     this.handOverWaitingQuestions();
   }
 
@@ -421,17 +435,26 @@ export class DesktopWorkflows {
     const owner = this.questionOwner;
     const origin = record.origin;
     if (!owner || (origin?.kind !== "factory" && origin?.kind !== "chat")) return;
-    if (["completed", "failed", "cancelled"].includes(snapshot.status)) {
+    const ended = ["completed", "failed", "cancelled"].includes(snapshot.status);
+    // An older record does not say which kind a question is; treat it as a permission. A stop
+    // question's choices go to the owner too, which answers with one of them.
+    const owned = ended
+      ? []
+      : (snapshot.decisions ?? []).filter(
+          (decision) => decision.kind === "question" || decision.kind === "choice",
+        );
+    this.settleQuestions(
+      record.id,
+      owned.map((decision) => decision.id),
+    );
+    if (ended) {
       this.handedOver.delete(record.id);
       return;
     }
     const handed = this.handedOver.get(record.id) ?? new Set<string>();
     this.handedOver.set(record.id, handed);
-    for (const decision of snapshot.decisions ?? []) {
-      // An older record does not say which kind a question is; treat it as a permission. A stop
-      // question's choices go to the owner too, which answers with one of them.
-      const owned = decision.kind === "question" || decision.kind === "choice";
-      if (!owned || handed.has(decision.id)) continue;
+    for (const decision of owned) {
+      if (handed.has(decision.id)) continue;
       // Marked while it is being handed over, and kept only once the chat has it.
       handed.add(decision.id);
       const id = decision.id;
@@ -454,6 +477,26 @@ export class DesktopWorkflows {
         () => handed.delete(id),
       );
     }
+  }
+
+  /**
+   * Settles the mail of the questions a workflow no longer waits on: when one it handed over was
+   * answered or withdrawn or the workflow ended, and once per workflow in this process for mail an
+   * earlier process posted. Mail that could not be settled is tried again at the next look.
+   */
+  private settleQuestions(workflowId: string, waiting: readonly string[]): void {
+    const settle = this.questionSettler;
+    if (!settle) return;
+    const handed = this.handedOver.get(workflowId);
+    const closed = [...(handed ?? [])].filter((id) => !waiting.includes(id));
+    if (closed.length === 0 && this.questionsSwept.has(workflowId)) return;
+    try {
+      settle(workflowId, waiting);
+    } catch {
+      return;
+    }
+    this.questionsSwept.add(workflowId);
+    for (const id of closed) handed?.delete(id);
   }
 
   /** A Factory build's coordinator: its Work Owner, once the host has attached the Work Owners. */

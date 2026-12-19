@@ -1054,6 +1054,50 @@ it("hands each question a chat's Workflow waits on to that chat once, never to t
   expect(owner).toHaveBeenCalledTimes(1);
 });
 
+it("has a question's mail settled once it is answered, and all of it when the workflow ends", async () => {
+  const f = await fixture();
+  const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
+  // The mailbox cannot settle at first (it has not started): the next look tries again.
+  let started = false;
+  const settle = vi.fn((_workflowId: string, _waiting: readonly string[]) => {
+    if (!started) throw new Error("The mailbox has not started");
+  });
+  f.service.attachQuestionOwner(owner, settle);
+  const record = await f.start({ tasks: [{ ...task, instructions: "ask-first" }] });
+  await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
+  const questionId = owner.mock.calls[0]?.[1].questionId ?? "";
+  expect(settle).toHaveBeenCalled();
+  started = true;
+  f.service.handOverWaitingQuestions();
+  // Mail from before this process is looked for once; the question it waits on is kept.
+  const looked = settle.mock.calls.length;
+  expect(settle.mock.calls.at(-1)).toEqual([record.id, [questionId]]);
+  f.service.handOverWaitingQuestions();
+  f.service.handOverWaitingQuestions();
+  expect(settle).toHaveBeenCalledTimes(looked);
+
+  const { identity } = await f.service.projectIdentity(f.repo);
+  await f.service.control(
+    identity,
+    record.id,
+    { action: "answer", questionId, answer: "CSV" },
+    { kind: "chat", chatId: fixtureChat.chatId },
+  );
+  // Answered: the workflow no longer waits on it, so its mail is settled.
+  await waitFor(() => expect(settle.mock.calls.at(-1)).toEqual([record.id, []]));
+  const answered = settle.mock.calls.length;
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await waitFor(async () =>
+    expect((await f.service.projectWorkflow(identity, record.id)).snapshot?.status).toBe(
+      "completed",
+    ),
+  );
+  // Nothing was handed over since, so the end of the workflow has nothing more to settle.
+  expect(settle).toHaveBeenCalledTimes(answered);
+  expect(owner).toHaveBeenCalledTimes(1);
+});
+
 it("hands a stop question with choices to the chat that owns the workflow", async () => {
   const f = await fixture();
   const owner = vi.fn<WorkflowQuestionOwner>(async () => true);
