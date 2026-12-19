@@ -8,11 +8,13 @@ import {
   renderPrompt,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
-import { ACTIVE_STATUSES, personActionSender } from "../core/index.js";
+import { ACTIVE_STATUSES } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
+import type { PortMailRecord } from "./mail/automatic.js";
+import { InterimMail, sessionOwner } from "./mail/interim-plans.js";
 import type { PlanStore } from "./plans.js";
 
 /** What project plans read from the application host that owns them. */
@@ -37,9 +39,29 @@ export interface HostPlansPorts {
   changed(): void;
 }
 
-/** Plan reads, human plan actions and queued plan delivery for project chats. */
+const UNAVAILABLE = "The plan conversation is unavailable";
+const PROJECT_CHANGED = "Project changed. Inspect previous work before resuming.";
+
+/** The plan a `plan.accepted` message is for, saved with it as JSON. */
+interface PlanRef {
+  [key: string]: string | number | null;
+  chatId: string;
+  planId: string;
+  revision: number | null;
+}
+
+/** Plan reads, human plan actions and accepted plans posted to the creating chat's mailbox. */
 export class HostPlans {
-  constructor(private readonly ports: HostPlansPorts) {}
+  private readonly delivery: InterimMail;
+
+  constructor(private readonly ports: HostPlansPorts) {
+    this.delivery = InterimMail.for(ports);
+    const mail = this.delivery.mail;
+    mail.registerRecheck("plan-accepted", (args) => this.planAccepted(args));
+    mail.registerBeforeTurn("plan.running", (args) => this.planRunning(args));
+    mail.registerEffect("plan.running", (args) => this.planRunning(args));
+    mail.registerEffect("plan.failed", (args, { mail: row }) => this.planFailed(args, row));
+  }
 
   async plans(session: ChatSession): Promise<PlanStore> {
     this.ports.projects.assertCurrent(this.ports.projects.current);
@@ -104,7 +126,9 @@ export class HostPlans {
       if (request.type !== "dismiss") {
         session.planScope = session.workerScope;
         this.ports.projects.current.state.conversations.resume(session);
-        this.schedulePlans();
+        // REQ-1.5: the acceptance goes to the mailbox of the chat that created the plan.
+        await this.postQueued(session);
+        this.delivery.deliver();
       } else {
         this.ports.projects.current.state.conversations.scheduleUpdates();
         this.ports.scheduleFeedback();
@@ -172,115 +196,144 @@ export class HostPlans {
     });
   }
 
-  schedulePlans(): void {
-    if (this.ports.closing()) return;
-    if (this.ports.projects.current.state.planDeliveryScheduled) {
-      this.ports.projects.current.state.planDeliveryChanged = true;
+  /**
+   * Posts the accepted plan to the mailbox of the chat that created it (REQ-1.5); false when the
+   * chat has no address. Posting the same accepted revision again while its message is still
+   * open gives that message back, so each pass posts every queued plan.
+   */
+  private async postPlan(session: ChatSession, plan: Plan): Promise<boolean> {
+    const to = sessionOwner(session);
+    const chatId = session.run?.id;
+    if (!to || !chatId) return false;
+    const ref: PlanRef = { chatId, planId: plan.id, revision: plan.acceptedRevision ?? null };
+    const template = this.ports.activePrompts()["plan.accepted.project"];
+    const taskId = session.tasks.find((task) => task.planIds.includes(plan.id))?.id;
+    await this.delivery.mail.postAutomatic("plan.accepted", to, {
+      text: renderPrompt("plan.accepted.project", template, { planId: plan.id }),
+      ...(taskId === undefined ? {} : { taskId }),
+      key: `plan:${plan.id}:${ref.revision ?? ""}`,
+      recheck: { name: "plan-accepted", args: { ...ref } },
+      // Persist before dispatch. A crash cannot replay this message on reopening.
+      before: [{ name: "plan.running", args: { ...ref } }],
+      delivered: [{ name: "plan.running", args: { ...ref } }],
+      failed: [{ name: "plan.failed", args: { ...ref } }],
+    });
+    return true;
+  }
+
+  /** The session and plan a saved ref names, while the plan is still the chat's active one. */
+  private planOf(
+    args: unknown,
+  ): { session: ChatSession; store: PlanStore; plan: Plan } | undefined {
+    const ref = args as PlanRef;
+    const session = this.ports.projects.current.state.conversations.sessions.find(
+      (item) => item.run?.id === ref.chatId,
+    );
+    const store = session?.plans;
+    const plan = store?.active();
+    if (!session || !store || plan?.id !== ref.planId) return undefined;
+    return { session, store, plan };
+  }
+
+  /**
+   * The `plan-accepted` re-check: the plan is still queued at the revision the person accepted,
+   * for the chat's current worker scope and project. When the project changed, the plan pauses
+   * instead, as it always has.
+   */
+  private async planAccepted(args: unknown): Promise<boolean> {
+    const found = this.planOf(args);
+    if (
+      found?.plan.state !== "queued" ||
+      (found.plan.acceptedRevision ?? null) !== (args as PlanRef).revision
+    )
+      return false;
+    if (this.projectChanged(found.session, found.plan)) {
+      await this.pausePlan(found.session, PROJECT_CHANGED);
+      return false;
+    }
+    return true;
+  }
+
+  private projectChanged(session: ChatSession, plan: Plan): boolean {
+    return (
+      session.planScope !== session.workerScope ||
+      plan.project !== (this.ports.projects.current.state.workspace?.dir ?? null)
+    );
+  }
+
+  /** The `plan.running` hook and effect: a queued plan is running once its turn starts. */
+  private async planRunning(args: unknown): Promise<void> {
+    const found = this.planOf(args);
+    if (found?.plan.state !== "queued") return;
+    await found.store.mutate(found.plan.id, (current) => {
+      if (current.state !== "queued") return;
+      current.state = "running";
+      delete current.error;
+    });
+  }
+
+  /** The `plan.failed` effect: the chat pauses and the plan fails with the turn's reason. */
+  private async planFailed(args: unknown, mail: PortMailRecord): Promise<void> {
+    const found = this.planOf(args);
+    if (!found) return;
+    const failure = this.delivery.box.failure(mail);
+    await this.failPlan(
+      found,
+      failure.kind === "unavailable"
+        ? UNAVAILABLE
+        : failure.kind === "not-sent"
+          ? "The plan was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then resume."
+          : failure.kind === "send-failed"
+            ? `Delivery may have completed. Inspect the conversation before resuming. ${failure.message}`
+            : failure.message,
+    );
+  }
+
+  private async failPlan(
+    found: { session: ChatSession; store: PlanStore; plan: Plan },
+    reason: string,
+  ): Promise<void> {
+    this.ports.projects.current.state.conversations.pause(found.session);
+    found.session.planScope = undefined;
+    await found.store.mutate(found.plan.id, (current) => {
+      if (current.state !== "running" && current.state !== "queued") return;
+      current.state = "failed";
+      current.error = reason.slice(0, 2_000);
+    });
+  }
+
+  /**
+   * Posts a chat's queued plan, unless its project changed (the plan pauses instead) or it cannot
+   * be posted (the plan fails). Posting again gives the open message back.
+   */
+  private async postQueued(session: ChatSession): Promise<void> {
+    const store = session.plans;
+    const plan = store?.active();
+    if (!store || !plan || plan.state !== "queued" || session.revoked) return;
+    if (this.projectChanged(session, plan)) {
+      await this.pausePlan(session, PROJECT_CHANGED);
       return;
     }
-    this.ports.projects.current.state.planDeliveryScheduled = true;
+    try {
+      if (!(await this.postPlan(session, plan))) throw new Error(UNAVAILABLE);
+    } catch (cause) {
+      await this.failPlan({ session, store, plan }, diagnosticMessage(cause));
+    }
+  }
+
+  /** Posts every chat's queued plan and asks the mailbox to deliver free chats' mail. */
+  schedulePlans(): void {
+    if (this.ports.closing()) return;
     void this.ports
       .exclusive(async () => {
-        for (const session of this.ports.projects.current.state.conversations.sessions) {
-          const store = session.plans;
-          const plan = store?.active();
-          if (
-            !store ||
-            !plan ||
-            plan.state !== "queued" ||
-            session.revoked ||
-            session.updatesPaused
-          )
-            continue;
-          if (
-            session.planScope !== session.workerScope ||
-            plan.project !== (this.ports.projects.current.state.workspace?.dir ?? null)
-          ) {
-            await this.pausePlan(
-              session,
-              "Project changed. Inspect previous work before resuming.",
-            );
-            continue;
-          }
-          const run = session.chat?.runs()[0];
-          if (
-            run &&
-            (["queued", "running", "waiting"].includes(run.status) ||
-              run.stopping ||
-              run.modeChanging)
-          )
-            continue;
-          let deliveryAttempted = false;
-          try {
-            if (run?.status !== "idle") throw new Error("The plan conversation is unavailable");
-            // Persist before dispatch. A crash cannot replay this message on reopening.
-            await store.mutate(plan.id, (current) => {
-              current.state = "running";
-              delete current.error;
-            });
-            deliveryAttempted = true;
-            const { dispatched } = await this.ports.sendTask(
-              session,
-              renderPrompt(
-                "plan.accepted.project",
-                this.ports.activePrompts()["plan.accepted.project"],
-                {
-                  planId: plan.id,
-                },
-              ),
-              personActionSender(
-                "plan.accepted.project",
-                this.ports.activePrompts()["plan.accepted.project"],
-              ),
-              session.tasks.find((task) => task.planIds.includes(plan.id))?.id ?? null,
-            );
-            void dispatched
-              .then(async (sent) => {
-                if (sent) return;
-                await this.ports.exclusive(async () => {
-                  this.ports.projects.current.state.conversations.pause(session);
-                  session.planScope = undefined;
-                  await store.mutate(plan.id, (current) => {
-                    if (current.state !== "running") return;
-                    current.state = "failed";
-                    current.error =
-                      "The plan was not sent because memory preparation or a context handoff failed. Resolve the memory warning, then resume.";
-                  });
-                });
-              })
-              .catch((cause) => {
-                this.ports.projects.current.state.warnings.push(
-                  `Could not save plan delivery failure: ${diagnosticMessage(cause)}`,
-                );
-              })
-              .finally(() => this.ports.changed());
-          } catch (cause) {
-            this.ports.projects.current.state.conversations.pause(session);
-            session.planScope = undefined;
-            await store.mutate(plan.id, (current) => {
-              current.state = "failed";
-              current.error =
-                `${deliveryAttempted ? "Delivery may have completed. Inspect the conversation before resuming. " : ""}${diagnosticMessage(cause)}`.slice(
-                  0,
-                  2_000,
-                );
-            });
-          }
-        }
-        this.ports.changed();
+        for (const session of this.ports.projects.current.state.conversations.sessions)
+          await this.postQueued(session);
       })
       .catch((cause: unknown) => {
         this.ports.projects.current.state.warnings.push(
           `Could not deliver plan: ${diagnosticMessage(cause)}`,
         );
-        this.ports.changed();
       })
-      .finally(() => {
-        this.ports.projects.current.state.planDeliveryScheduled = false;
-        if (this.ports.projects.current.state.planDeliveryChanged) {
-          this.ports.projects.current.state.planDeliveryChanged = false;
-          this.schedulePlans();
-        }
-      });
+      .finally(() => this.delivery.deliver());
   }
 }
