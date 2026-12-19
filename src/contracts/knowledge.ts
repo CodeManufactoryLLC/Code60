@@ -630,7 +630,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "settings",
     "Settings",
-    "Choose Light, Dark or System, interface text size, signal colors, table defaults and keyboard shortcuts. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.",
+    "Choose Light, Dark or System, interface text size, signal colors, table defaults and keyboard shortcuts. Table defaults start at Low density (Carbon 64px rows), with row, column and heading lines off. Ids, paths, revisions and secondary times start hidden in the Sessions, Memories, Logs, Events and Worktrees tables until shown in a table's settings. Saved table settings retain their column order, visibility and density. Apply saves the draft, including a Reset to defaults. Cancel or Escape discards it. Browser-native window management is outside Code60.",
     "Settings → About, Appearance, Auto-Approve, Auto-Refresh, Keyboard Shortcuts, Table Defaults or Text, Workspace → Color theme; Mod+/ or ? lists every shortcut",
     "none",
     "human-only",
