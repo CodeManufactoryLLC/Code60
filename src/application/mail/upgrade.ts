@@ -169,10 +169,10 @@ export function routeRow(
  * Worker results in the same batch keep their own task.
  */
 export function turnTask(
-  session: Pick<ChatSession, "tasks" | "mailTask" | "updatesDelivering">,
+  session: Pick<ChatSession, "tasks" | "mailTask" | "mailDelivering">,
   matches: (task: ChatSession["tasks"][number]) => boolean,
 ): void {
-  if (!session.updatesDelivering || session.mailTask !== undefined) return;
+  if (!session.mailDelivering || session.mailTask !== undefined) return;
   session.mailTask = session.tasks.find(matches)?.id;
 }
 

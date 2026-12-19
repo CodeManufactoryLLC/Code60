@@ -8,13 +8,18 @@ import {
   type ChatMail,
   type ChatSession,
   ConversationCoordinator,
-  queueSpecItem,
-  type SpecChatItem,
-  type SpecChatItemKind,
-  stillCurrent,
   type Worker,
 } from "./conversation-coordinator.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
+import {
+  postAutomatic,
+  type SpecGateCheck,
+  specDecisionKey,
+  specGateCheck,
+  specGateKey,
+  specItemKey,
+  workOwnerItem,
+} from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "./mailbox-store.js";
 import type { PlanStore } from "./plans.js";
@@ -725,41 +730,103 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
   });
 });
 
-describe("Work Owner items", () => {
-  const item = (kind: SpecChatItemKind, text: string = kind): SpecChatItem => ({ kind, text });
+describe.skipIf(!sqliteAvailable())("Work Owner gate requests in the mailbox", () => {
+  const SPEC = "01900000-0000-4000-8000-0000000000b1";
+  const TO = `spec:${SPEC}` as const;
 
-  it("orders decisions, then questions, then gate requests, then notes and Relay, each in arrival order", () => {
-    const inbox: SpecChatItem[] = [];
-    for (const entry of [
-      item("relay-message"),
-      item("gate-request", "gate 1"),
-      item("factory-note"),
-      item("build-question"),
-      item("gate-request", "gate 2"),
-      item("decision"),
-    ])
-      queueSpecItem(inbox, entry);
-    expect(inbox.map((entry) => entry.text)).toEqual([
-      "decision",
-      "build-question",
-      "gate 1",
-      "gate 2",
-      "relay-message",
-      "factory-note",
-    ]);
+  /** A Work Owner whose gate requests are checked against `wanted`, by their saved data. */
+  function owner(wanted: (check: SpecGateCheck) => boolean) {
+    const m = storeMail();
+    const chat = { id: "chat", status: "idle", stopping: false } as RunView;
+    const checks: SpecGateCheck[] = [];
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => m.mail,
+      gateCurrent: (check) => {
+        checks.push(check);
+        return wanted(check);
+      },
+    });
+    const session = coordinator.current;
+    session.spec = { id: SPEC };
+    session.chat = { runs: () => [chat] } as Orchestrator;
+    const gate = (stage: string, revision: number) =>
+      postAutomatic(
+        "spec.gate-request",
+        TO,
+        { text: `Write the ${stage} step`, key: specGateKey({ specId: SPEC, stage, revision }) },
+        m.mail,
+      );
+    const waiting = () => m.store.list(TO, ["waiting"]).map((row) => row.text);
+    return { ...m, coordinator, session, chat, checks, gate, waiting };
+  }
+
+  it("saves the re-check as data and reads it back only from a gate request's own mail", () => {
+    const check = { specId: SPEC, stage: "design", revision: 7 };
+    const key = specGateKey(check);
+    expect(specGateCheck({ from: "code60", to: TO, key })).toEqual(check);
+    // Another sender's key, another spec's mailbox, or a key that is not a gate's: no re-check.
+    expect(specGateCheck({ from: "relay", to: TO, key })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: "spec:other", key })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: TO, key: "decision:1" })).toBeUndefined();
+    expect(specGateCheck({ from: "code60", to: TO, key: `gate:${SPEC}:design:x` })).toBeUndefined();
   });
 
-  it("drops only a gate request whose check is false or throws", () => {
-    expect(stillCurrent(item("factory-note"))).toBe(true);
-    expect(stillCurrent({ ...item("gate-request"), current: () => true })).toBe(true);
-    expect(stillCurrent({ ...item("gate-request"), current: () => false })).toBe(false);
-    expect(
-      stillCurrent({
-        ...item("gate-request"),
-        current: () => {
-          throw new Error("gone");
-        },
-      }),
-    ).toBe(false);
+  it("withdraws a gate request no longer wanted before the mail takes a turn, and keeps the rest", () => {
+    const h = owner((check) => check.stage !== "design");
+    h.gate("design", 3);
+    h.gate("plan", 4);
+    postAutomatic("spec.factory-note", TO, { text: "The spec moved to Plan." }, h.mail);
+    expect(h.waiting()).toHaveLength(3);
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    // Each request was checked from its saved data, not from anything held in memory.
+    expect(h.checks).toEqual([
+      { specId: SPEC, stage: "design", revision: 3 },
+      { specId: SPEC, stage: "plan", revision: 4 },
+    ]);
+    expect(h.waiting()).toEqual(["Write the plan step", "The spec moved to Plan."]);
+    expect(h.store.list(TO, ["settled"]).map((row) => row.text)).toEqual(["Write the design step"]);
+  });
+
+  it("drops a request whose check throws, and checks nothing while the chat is busy", () => {
+    const h = owner(() => {
+      throw new Error("The database is gone");
+    });
+    h.gate("design", 3);
+    h.chat.status = "running";
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
+    expect(h.checks).toEqual([]);
+    expect(h.waiting()).toHaveLength(1);
+    h.chat.status = "idle";
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    expect(h.waiting()).toEqual([]);
+  });
+
+  it("knows a Work Owner's own items, which are never passed on to Relay", () => {
+    for (const key of [
+      specGateKey({ specId: SPEC, stage: "design", revision: 1 }),
+      specDecisionKey("d-1"),
+      specItemKey("note", "n-1"),
+      specItemKey("relay-message", "r-1"),
+    ])
+      expect(workOwnerItem({ from: "code60", to: TO, key })).toBe(true);
+    // Worker results, another sender's mail, or a project chat's mail are not.
+    expect(workOwnerItem({ from: "code60", to: TO, key: "worker:run-1:1" })).toBe(false);
+    expect(workOwnerItem({ from: "relay", to: TO, key: "note:n-1" })).toBe(false);
+    expect(workOwnerItem({ from: "code60", to: "chat:run-1", key: "note:n-1" })).toBe(false);
+    expect(workOwnerItem({ from: "code60", to: TO })).toBe(false);
+  });
+
+  it("posts the same request once while it is open", () => {
+    const h = owner(() => true);
+    const first = h.gate("design", 3);
+    expect(h.gate("design", 3).id).toBe(first.id);
+    expect(h.gate("design", 4).id).not.toBe(first.id);
+    expect(h.waiting()).toHaveLength(2);
   });
 });

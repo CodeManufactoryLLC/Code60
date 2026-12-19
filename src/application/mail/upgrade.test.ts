@@ -354,7 +354,7 @@ describe("plans and feedback in the lasting mailbox (REQ-3.4)", () => {
     await first.pass();
     first.take();
     // The mailbox is sending the batch: the pass names the plan's task for that turn.
-    first.session.updatesDelivering = true;
+    first.session.mailDelivering = true;
     await first.pass();
     expect(first.session.mailTask).toBe("task-1");
   });

@@ -15,6 +15,7 @@ import { privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
 import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import { automaticSender } from "./host-messages.js";
+import { postAutomatic } from "./mail/post.js";
 import { Mailbox } from "./mailbox.js";
 import {
   ChatMailReceivers,
@@ -109,11 +110,6 @@ function harness() {
     changed: () => {},
     formatUpdates: JSON.stringify,
     deliver: () => Promise.resolve(true),
-    sendAutomatic: async (session, text, _taskId, kind) => {
-      log.push({ lane: kind, session, text });
-      begin(session);
-      return { dispatched: Promise.resolve(true) };
-    },
     drainQueue: drained,
     mail: () => receivers,
     specChats: () => specChats,
@@ -125,13 +121,13 @@ function harness() {
     create: async () => {
       throw new Error("No Work Owner is started in these tests");
     },
-    resume: async (session, text, kind, delivered) => {
+    resume: async (session, text, delivered) => {
       if (refuse) return false;
       if (!session.chat || session.restored) {
         session.restored = false;
         live(session, session.run?.id ?? "run-resumed");
       }
-      log.push({ lane: kind, session, text, ...(delivered ? { delivered } : {}) });
+      log.push({ lane: "mailbox", session, text, delivered });
       begin(session);
       return true;
     },
@@ -200,16 +196,18 @@ function harness() {
 }
 
 describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail receivers", () => {
-  it("takes a free turn in the order decisions, mail (worker results with it), other items", async () => {
+  it("takes a free turn with the Work Owner's waiting mail, worker results with it, in acceptance order", async () => {
     const h = harness();
     h.chat.spec = { id: SPEC_ID };
     h.busy();
-    h.chat.specInbox = [
-      { kind: "decision", text: "Decide the merge order." },
-      { kind: "factory-note", text: "The spec moved to Build." },
-    ];
+    const decision = postAutomatic(
+      "spec.decision",
+      SPEC,
+      { text: "Decide the merge order.", key: "decision:1" },
+      h.mailbox,
+    );
     const mail = h.post(SPEC);
-    // A worker's result is posted to the Work Owner's mailbox behind it.
+    // A worker's result is posted to the Work Owner's mailbox behind them.
     h.coordinator.register("worker-1", h.chat, "/project", "fake");
     h.coordinator.trackWorker({
       type: "status",
@@ -224,19 +222,20 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
     expect(h.mailbox.get(mail.id)).toMatchObject({ state: "waiting", tries: 0 });
 
     h.endTurn();
-    await vi.waitFor(() => expect(h.lanes()).toEqual(["decision"]));
+    await vi.waitFor(() => expect(h.lanes()).toEqual(["mailbox"]));
+    // One batch carried the decision, Relay's message and the worker's result, in that order.
+    const batch = h.log[0]?.delivered ?? "";
+    expect(batch).toMatch(/^--- Mail \(3\) ---/);
+    expect(batch.indexOf("Decide the merge order.")).toBeLessThan(batch.indexOf("Hello"));
+    expect(batch.indexOf("Hello")).toBeLessThan(batch.indexOf('"runId":"worker-1"'));
     h.endTurn();
-    await vi.waitFor(() => expect(h.lanes()).toEqual(["decision", "mailbox"]));
-    h.endTurn();
-    await vi.waitFor(() => expect(h.lanes()).toEqual(["decision", "mailbox", "factory-note"]));
-    // One batch carried Relay's message and the worker's result, shown as data.
-    expect(h.log[1]?.delivered).toContain("Hello");
-    expect(h.log[1]?.delivered).toContain('"runId":"worker-1"');
-    expect(h.mailbox.get(mail.id)?.state).toBe("delivered");
+    await vi.waitFor(() => expect(h.mailbox.get(mail.id)?.state).toBe("delivered"));
     expect(h.mailbox.list(SPEC, ["delivered"]).map((row) => [row.from, row.kind])).toEqual([
+      ["code60", "request"],
       ["relay", "request"],
       ["code60", "result"],
     ]);
+    expect(h.mailbox.get(decision.id)?.state).toBe("delivered");
   });
 
   it("lets a waiting human message go first", async () => {
@@ -369,7 +368,7 @@ describe.skipIf(!sqliteAvailable())("project chats and Work Owners as mail recei
     const mail = h.post(CHAT);
     await vi.waitFor(() => expect(h.mailbox.get(mail.id)?.tries).toBe(1));
     expect(h.mailbox.get(mail.id)?.state).toBe("waiting");
-    expect(h.chat.updatesDelivering).toBe(false);
+    expect(h.chat.mailDelivering).toBe(false);
   });
 
   it("holds mail while the person stopped the chat's updates", async () => {
