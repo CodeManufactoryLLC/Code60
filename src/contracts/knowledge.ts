@@ -817,6 +817,8 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_list_spec_chats: "specs",
   code60_message_spec_chat: "specs",
   code60_decide_workflow: "specs",
+  code60_send: "specs",
+  code60_reply: "specs",
   code60_list_workflows: "workflows",
   code60_read_workflow: "workflows",
   code60_read_workflow_events: "workflows",

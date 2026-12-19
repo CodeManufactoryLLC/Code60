@@ -15,6 +15,7 @@ import {
 } from "./chat-state-prompts.js";
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
+import { renderCommsToolText } from "./comms-tools.js";
 import {
   FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
   FACTORY_BASE_UPDATE_VERIFY,
@@ -134,6 +135,7 @@ export const READONLY_PROMPT_IDS = [
   "context.code-mode-tools",
   "context.factory-tools",
   "context.spec-chat-tools",
+  "context.comms-tools",
   "context.memory-tools",
   "context.spec-tools",
   "context.schedule-tools",
@@ -528,6 +530,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Work Owners and Relay",
     "Tool descriptions state who decides a build and how Relay works through Work Owners, and Code60 enforces both.",
     renderSpecChatToolText(),
+  ),
+  readOnlyEntry(
+    "context.comms-tools",
+    "context",
+    "Messaging tool descriptions",
+    "Describes the two tools a conversation uses to message another by address and to reply to a message it was sent.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state how messages are addressed, delivered and answered; the route table decides who may message whom, and Code60 enforces it.",
+    renderCommsToolText(),
   ),
   readOnlyEntry(
     "context.memory-tools",
