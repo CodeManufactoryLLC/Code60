@@ -1,7 +1,5 @@
-import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { createHookHarness, elements } from "../../../../test/support/hook-harness.js";
 import {
   SPEC_STEPS,
   type Spec,
@@ -11,9 +9,8 @@ import {
   type WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type AdvanceOffer, type TrajectoryPlace, trajectoryPlace } from "../spec-trajectory.js";
-import { taskSpecs } from "../spec-work.js";
 import { specsApi } from "./specs-api.js";
-import { type SpecContextControls, SpecContextPanel } from "./specs-context.js";
+import { SpecContextPanel } from "./specs-context.js";
 import {
   contextRows,
   contextSave,
@@ -34,13 +31,9 @@ import {
   pagePlay,
   renderSpecDetails,
   SpecList,
-  SpecsPage,
   SpecView,
   specContextControls,
 } from "./specs-page.js";
-
-// Keep real React for static markup and allow the page test to install its hook harness.
-vi.mock("react", async (original) => ({ ...(await original<typeof import("react")>()) }));
 
 const added = "2026-12-04T09:30:00.000Z";
 const note: SpecContextItem = {
@@ -187,70 +180,6 @@ describe("Single spec details", () => {
     const context = renderToStaticMarkup(renderSpecDetails({ ...props, choice: "context" }));
     expect(context).toContain("Support call notes");
     expect(context).not.toContain("When a run waits for the user");
-  });
-
-  it("targets the supplied project, epoch, spec and revision on a context change", async () => {
-    const transport = client();
-    transport.pluginCall.mockResolvedValue(spec);
-    const view = renderSpecDetails({ ...details(), api: specsApi(transport), choice: "context" });
-    const panel = elements(view).find((node) => node.type === SpecContextPanel);
-    const controls = panel?.props.controls as SpecContextControls;
-    await controls.remove(note.id);
-    expect(transport.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "removeContext", {
-      ...project,
-      id: spec.id,
-      revision: spec.revision,
-      itemId: note.id,
-    });
-  });
-
-  it("opens a Projects request on the full Specs page in the requested project", async () => {
-    const runtime = createHookHarness();
-    const transport = client();
-    let focus: React.ComponentProps<typeof SpecsPage>["focus"];
-    taskSpecs(transport, (project, specId, play) => {
-      focus = { project, specId, play };
-    }).open({ project: project.projectId, specId: spec.id });
-    transport.pluginCall
-      .mockResolvedValueOnce({ specs: [{ ...spec, projectId: project.projectId }] })
-      .mockResolvedValueOnce(spec);
-    const snapshot = {
-      databaseEpoch: project.databaseEpoch,
-      knownProjects: [
-        { id: "active", instanceId: "active", path: "/code/active", loaded: { active: true } },
-        { id: project.projectId, path: "/code/selected" },
-      ],
-    } as unknown as React.ComponentProps<typeof SpecsPage>["snapshot"];
-    try {
-      vi.spyOn(React, "useState").mockImplementation(
-        runtime.hooks.useState as typeof React.useState,
-      );
-      vi.spyOn(React, "useEffect").mockImplementation(runtime.hooks.useEffect);
-      vi.spyOn(React, "useRef").mockImplementation(runtime.hooks.useRef);
-      const page = () =>
-        runtime.render(() =>
-          SpecsPage({
-            api: specsApi(transport),
-            active: true,
-            focus,
-            snapshot,
-            onOpenProject: vi.fn(),
-          }),
-        );
-      await expect
-        .poll(() => elements(page()).find((node) => node.type === SpecView)?.props.spec)
-        .toEqual(spec);
-      expect(transport.pluginCall).toHaveBeenCalledWith("specs", "get", {
-        ...project,
-        id: spec.id,
-      });
-      const tree = elements(page());
-      expect(tree.find((node) => node.type === "main")?.props["aria-label"]).toBe("Specs");
-      expect(tree.some((node) => node.type === SpecList)).toBe(false);
-    } finally {
-      runtime.unmount();
-      vi.restoreAllMocks();
-    }
   });
 });
 

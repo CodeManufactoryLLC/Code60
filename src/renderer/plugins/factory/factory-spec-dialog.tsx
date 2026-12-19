@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { AllProjectTasks, Factory, Spec } from "../../../bridge/index.js";
-import { ErrorNotice, errorMessage, Modal } from "../../kit.js";
+import { ErrorNotice, Modal } from "../../kit.js";
 import { type PluginProject, pluginProjectIdentity } from "../projects.js";
 import { trajectoryPlace } from "../spec-trajectory.js";
 import type { SpecTab } from "../specs/spec-overview-model.js";
@@ -9,14 +9,52 @@ import { renderSpecDetails, type SpecWorkflowView } from "../specs/specs-page.js
 import type { LineGates } from "./factory-line-gates.js";
 
 interface Opening {
+  databaseKey: string;
   projectId: string;
   specId: string;
   epoch: number | undefined;
   trigger: HTMLButtonElement | undefined;
 }
 
+/** Only the selection outlives a database reset. The read and its contents stay on the keyed page. */
+export function useFactorySpecSelection(databaseKey: string) {
+  const [opening, setOpening] = useState<Opening>();
+  return { databaseKey, opening, setOpening };
+}
+
+export type FactorySpecSelection = ReturnType<typeof useFactorySpecSelection>;
+
+function specModal(opening: Opening, close: () => void, title: string, body: ReactNode) {
+  return (
+    <Modal
+      title={title}
+      busy={false}
+      wide
+      closeLabel="Close"
+      initialFocus=".cds--modal-close"
+      returnFocus={opening.trigger}
+      onClose={close}
+    >
+      {body}
+    </Modal>
+  );
+}
+
+export function unavailableSpec({ opening, setOpening }: FactorySpecSelection) {
+  return (
+    opening &&
+    specModal(
+      opening,
+      () => setOpening(undefined),
+      "Spec",
+      <ErrorNotice message="Could not read the spec. The project or database is no longer available." />,
+    )
+  );
+}
+
 /** Keep the dialog on the line even when an update moves or removes its launching row. */
 export function useFactorySpecDialog({
+  selection,
   api,
   projects,
   databaseEpoch,
@@ -26,6 +64,7 @@ export function useFactorySpecDialog({
   workflow,
   gates,
 }: {
+  selection: FactorySpecSelection;
   api: SpecsApi | undefined;
   projects: readonly PluginProject[];
   databaseEpoch: number | undefined;
@@ -35,17 +74,18 @@ export function useFactorySpecDialog({
   workflow: SpecWorkflowView | undefined;
   gates: LineGates | undefined;
 }) {
-  const [opening, setOpening] = useState<Opening>();
+  const { opening, setOpening, databaseKey } = selection;
+  const close = () => setOpening(undefined);
   const [choice, onTab] = useState<SpecTab>();
   const [result, setResult] = useState<{ spec: Spec } | { error: string }>();
   const open = (projectId: string, specId: string, trigger?: HTMLButtonElement) => {
     setResult(undefined);
     onTab(undefined);
-    setOpening({ projectId, specId, epoch: databaseEpoch, trigger });
+    setOpening({ databaseKey, projectId, specId, epoch: databaseEpoch, trigger });
   };
   const project = projects.find((entry) => entry.id === opening?.projectId);
   const identity =
-    opening && opening.epoch === databaseEpoch
+    opening && opening.databaseKey === databaseKey && opening.epoch === databaseEpoch
       ? pluginProjectIdentity(project, opening.epoch)
       : undefined;
   const available = !!identity && !!api;
@@ -61,14 +101,13 @@ export function useFactorySpecDialog({
       (spec) => {
         if (live)
           setResult(
-            spec.id === opening.specId
+            spec?.id === opening.specId
               ? { spec }
-              : { error: "The requested spec was not returned." },
+              : { error: "Could not read the spec. The response did not match the selection." },
           );
       },
-      (cause: unknown) => {
-        if (live)
-          setResult({ error: `Could not read the spec. ${errorMessage(cause, "Try again.")}` });
+      () => {
+        if (live) setResult({ error: "Could not read the spec. Close it and try again." });
       },
     );
     return () => {
@@ -77,47 +116,38 @@ export function useFactorySpecDialog({
   }, [opening, available, api, revision]);
 
   if (!opening) return { open, dialog: null };
-  const spec = available && result && "spec" in result ? result.spec : undefined;
-  const error = !available
-    ? "The project or database is no longer available."
-    : result && "error" in result
-      ? result.error
-      : undefined;
+  if (!identity || !api) return { open, dialog: unavailableSpec(selection) };
+  const spec = result && "spec" in result ? result.spec : undefined;
+  const error = result && "error" in result ? result.error : undefined;
   const factory = factories?.get(opening.projectId);
   const task = all?.boards
     .find((board) => board.projectId === opening.projectId)
     ?.tasks.find((entry) => entry.specId === opening.specId);
   const item = factory?.items.find((entry) => entry.specId === opening.specId);
-  const dialog = (
-    <Modal
-      title={spec?.title ?? "Spec"}
-      busy={false}
-      wide
-      closeLabel="Close"
-      returnFocus={opening.trigger}
-      onClose={() => setOpening(undefined)}
-    >
-      <div className="specs-details">
-        {error ? (
-          <ErrorNotice message={error} />
-        ) : spec && identity && api ? (
-          renderSpecDetails({
-            project: identity,
-            spec,
-            api,
-            choice,
-            onTab,
-            place: trajectoryPlace(spec.steps, task?.status, item),
-            specTask: task && { ...task, factoryOn: factory?.enabled ?? false },
-            projectFactory: factory,
-            deploying: gates?.settings["factory-deploying"],
-            workflow,
-          })
-        ) : (
-          <p role="status">Reading the spec…</p>
-        )}
-      </div>
-    </Modal>
+  const dialog = specModal(
+    opening,
+    close,
+    spec?.title ?? "Spec",
+    <div className="specs-details">
+      {error ? (
+        <ErrorNotice message={error} />
+      ) : spec ? (
+        renderSpecDetails({
+          project: identity,
+          spec,
+          api,
+          choice,
+          onTab,
+          place: trajectoryPlace(spec.steps, task?.status, item),
+          specTask: task && { ...task, factoryOn: factory?.enabled ?? false },
+          projectFactory: factory,
+          deploying: gates?.settings["factory-deploying"],
+          workflow,
+        })
+      ) : (
+        <p role="status">Reading the spec…</p>
+      )}
+    </div>,
   );
   return { open, dialog };
 }

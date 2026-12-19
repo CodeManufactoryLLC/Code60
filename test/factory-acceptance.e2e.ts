@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import {
   createDatabase,
   onboard,
@@ -14,6 +14,7 @@ import {
   openProject,
   openSettingsPage,
   openSystemPage,
+  pickerLabel,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -228,6 +229,114 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
+  for (const change of ["database switch", "last project removal"]) {
+    test(`the spec error stays dismissible after a ${change}`, async ({ browser }) => {
+      const { fixture, page } = await seededLine(browser);
+      try {
+        await openFactory(page);
+        await stage(page, STOPPED_STAGE)
+          .getByRole("button", { name: STOPPED, exact: true })
+          .click();
+        const details = page.getByRole("dialog", { name: STOPPED, exact: true });
+        await expect(details.getByText(NOTE, { exact: true })).toBeVisible();
+        const before = await page.evaluate(() => window.code60.snapshot());
+        if (change === "database switch") {
+          // Use the browser session so the gateway can ask it to confirm replacement.
+          const replace = async () => {
+            const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
+            await pickerLabel(chooser, fixture.directory).click();
+            await chooser
+              .getByLabel("Database filename", { exact: true })
+              .fill("replacement.sqlite");
+            await chooser.getByRole("button", { name: "Create database", exact: true }).click();
+            await page.getByRole("button", { name: "Replace database", exact: true }).click();
+          };
+          await Promise.all([
+            page.evaluate(
+              (epoch) => window.code60.connectDatabase("create", epoch),
+              before.databaseEpoch,
+            ),
+            replace(),
+          ]);
+          await expect
+            .poll(async () => (await page.evaluate(() => window.code60.snapshot())).databaseEpoch)
+            .not.toBe(before.databaseEpoch);
+        } else {
+          await page.evaluate(({ path, epoch }) => window.code60.removeProject(path, epoch), {
+            path: join(fixture.directory, PROJECT),
+            epoch: before.databaseEpoch,
+          });
+          expect((await page.evaluate(() => window.code60.snapshot())).databaseEpoch).toBe(
+            before.databaseEpoch,
+          );
+        }
+        await expect(page.locator("#panel-factory .welcome")).toContainText("Open a project");
+        const error = page.getByRole("dialog", { name: "Spec", exact: true });
+        await expect(error.getByRole("alert")).toContainText("Could not read the spec.");
+        await expect(error.getByRole("tab")).toHaveCount(0);
+        await expect(error).not.toContainText(NOTE);
+        await expect(details).toHaveCount(0);
+        const close = error.getByRole("button", { name: "Close", exact: true });
+        await expect(close).toBeFocused();
+        await close.click();
+        await expect(error).toHaveCount(0);
+        await expect(page.locator("#panel-factory")).toBeVisible();
+        await expect(page.locator("#panel-specs")).toBeHidden();
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
+
+  test("a pending or failed spec read keeps Factory behind a dismissible dialog", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      const reads: Route[] = [];
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "plugin-call" && value.plugin === "specs" && value.method === "get")
+          reads.push(route);
+        else await route.continue();
+      });
+      const title = stage(page, STOPPED_STAGE).getByRole("button", { name: STOPPED, exact: true });
+      const dialog = page.getByRole("dialog", { name: "Spec", exact: true });
+      const close = dialog.getByRole("button", { name: "Close", exact: true });
+      const chats = page.getByRole("tab", { name: "Chats", exact: true });
+      const bounds = await chats.boundingBox();
+      if (!bounds) throw new Error("Missing Chats navigation");
+      for (const failure of [false, true]) {
+        await title.click();
+        await expect(dialog.getByRole("status")).toHaveText("Reading the spec…");
+        await expect(close).toBeFocused();
+        await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await expect(page.locator("#panel-factory")).toBeVisible();
+        await expect(dialog).toBeVisible();
+        await expect(page.locator("#panel-specs")).toBeHidden();
+        await expect.poll(() => reads.length).toBe(1);
+        const read = reads.shift();
+        if (!read) throw new Error("Missing spec read");
+        if (failure) {
+          await read.fulfill({ status: 409, json: { error: "Unavailable" } });
+          await expect(dialog.getByRole("alert")).toContainText("Could not read the spec.");
+          await expect(dialog.getByRole("tab")).toHaveCount(0);
+          await close.click();
+        } else {
+          await page.keyboard.press("Escape");
+          await expect(dialog).toBeHidden();
+          await read.continue();
+        }
+        await expect(dialog).toBeHidden();
+        await expect(title).toBeFocused();
+        await expect(page.locator("#panel-specs")).toBeHidden();
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("why did it stop and who has it: the title on the line opens the stage it stopped in, in one click", async ({
     browser,
   }) => {
@@ -257,6 +366,11 @@ test.describe("Factory acceptance: four questions", () => {
         await expect(dialog).toBeVisible();
         await expect(page.locator("#panel-factory")).toBeVisible();
         await expect(page.locator("#panel-specs")).toBeHidden();
+        await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(dialog.locator(":focus")).toHaveCount(1);
+        await page.keyboard.press("Shift+Tab");
+        await expect(dialog.locator(":focus")).toHaveCount(1);
         await activity(dialog);
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
