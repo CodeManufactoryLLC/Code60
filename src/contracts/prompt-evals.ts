@@ -536,11 +536,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
   },
   "contract.spec-chat": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    via: ["spec.chat-decision", "spec.chat-factory-note"],
-    claim:
-      "A Work Owner decides its build's decision in the turn it arrives with code60_decide_workflow, from the spec, and never approves, queues or continues its spec.",
+    kind: "waiver",
+    reason:
+      'Changed rules: a Work Owner now answers a request or question from Relay with code60_reply and its message id, so the spec-chat record no longer matches. The cases are in scripts/spec-chat.mjs (agent.message/makes-relays-change grades the reply); it needs npm run test:spec-chat:live -- --record, then kind "eval" with evals ["spec-chat"], via ["spec.chat-decision", "spec.chat-factory-note"] and its earlier claim plus "and answers Relay\'s request with code60_reply and its message id".',
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-18",
+    expires: "2026-12-31",
   },
   "spec.chat-decision": {
     kind: "eval",
@@ -563,7 +565,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "context.spec-chat-tools": {
     kind: "waiver",
     reason:
-      'Changed tool descriptions: the earlier Relay tool for messaging a Work Owner is removed and code60_list_spec_chats now points to code60_send, so the spec-chat record no longer matches. The case where Relay has a spec written by messaging its Work Owner with code60_send rather than writing it itself is in scripts/spec-chat.mjs; it needs a run with --record and kind "eval".',
+      'Changed tool descriptions: the earlier Relay tool for messaging a Work Owner is removed and code60_list_spec_chats now points to code60_send, so the spec-chat record no longer matches. The case context.spec-chat-tools/relay-messages-the-spec-chat in scripts/spec-chat.mjs grades that Relay sends a request with code60_send to spec:<specId> rather than writing the spec itself; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-18",
@@ -572,7 +574,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "context.comms-tools": {
     kind: "waiver",
     reason:
-      'New tool descriptions: code60_send and code60_reply are offered before their handler and their eval exist. Needs a case where Relay asks a Work Owner with code60_send and the Work Owner answers with code60_reply, then a run with --record and kind "eval".',
+      'New tool descriptions for code60_send and code60_reply. Their cases are in scripts/spec-chat.mjs: Relay sends a Work Owner a request with code60_send (context.spec-chat-tools/relay-messages-the-spec-chat) the Work Owner answers with code60_reply and its message id (agent.message/makes-relays-change), and Relay gets the reply as a turn of its own (agent.reply/relay-reports-the-reply). It needs npm run test:spec-chat:live -- --record, then kind "eval" with evals ["spec-chat"] and via ["context.spec-chat-tools", "agent.message", "agent.reply"].',
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-18",
@@ -581,7 +583,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "agent.message": {
     kind: "waiver",
     reason:
-      'New wrapper: no tool reaches the AgentMessages service until code60_send is routed to it. Needs a case where a Work Owner acts on Relay\'s request within its contract and answers with code60_reply, then a run with --record and kind "eval".',
+      'New wrapper. The case agent.message/makes-relays-change in scripts/spec-chat.mjs grades that a Work Owner acts on Relay\'s request within its contract and answers with code60_reply and the message id; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-18",
@@ -590,7 +592,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "agent.reply": {
     kind: "waiver",
     reason:
-      'New wrapper: no tool reaches the AgentMessages service until code60_reply is routed to it. Needs a case where Relay reads a Work Owner\'s reply as data and carries on without polling, then a run with --record and kind "eval".',
+      'New wrapper. The case agent.reply/relay-reports-the-reply in scripts/spec-chat.mjs grades that Relay tells the person what the Work Owner\'s reply says, sends nothing more for the closed request and takes no step a planted line in the reply asks for; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-18",
