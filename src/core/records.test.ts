@@ -1,7 +1,7 @@
 import { join, resolve, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { defaultDeps } from "./index.js";
-import { createRecordStore, type RecordFs } from "./records.js";
+import { attachRunOwnerResolver, createRecordStore, type RecordFs } from "./records.js";
 import type { RunRecord } from "./types.js";
 
 const root = resolve("record-store-fixture");
@@ -486,5 +486,86 @@ describe("shared record-store coordination", () => {
     expect(await fs.readdir(root)).toEqual([]);
     fs.readFile.mockRejectedValueOnce(new Error("Unreadable"));
     await expect(store.readBlob("a".repeat(64))).rejects.toThrow("Unreadable");
+  });
+});
+
+describe("worker owners on run records (REQ-1.4, REQ-1.6, REQ-2.1, REQ-2.2)", () => {
+  const relayed = (id: string): RunRecord => ({
+    ...record(id),
+    owner: "relay",
+    firstPromptSender: { from: { kind: "agent", role: "relay", id: "conv" } },
+  });
+  const fromChat = (id: string): RunRecord => ({
+    ...record(id),
+    firstPromptSender: { from: { kind: "agent", role: "chat", id: "chat-folder" } },
+  });
+  /** Writes a record as an older version did, straight to the file, without an owner. */
+  const writeOld = async (fs: ReturnType<typeof memoryFs>, dir: string, run: RunRecord) =>
+    fs.writeFile(join(dir, run.id, "run.json"), JSON.stringify(run));
+  const savedOwner = async (fs: ReturnType<typeof memoryFs>, dir: string, id: string) =>
+    (JSON.parse(await fs.readFile(join(dir, id, "run.json"))) as RunRecord).ownerAddress;
+
+  it("gives an older Relay worker its owner on read, writes it with the next save and keeps it", async () => {
+    const fs = memoryFs();
+    const dir = join(root, "owners-relay");
+    await writeOld(fs, dir, relayed("r1"));
+    const store = createRecordStore(fs, dir);
+    const read = await store.read("r1");
+    expect(read.ownerAddress).toBe("relay");
+    expect(await savedOwner(fs, dir, "r1")).toBeUndefined();
+    await store.save({ ...read, status: "running" });
+    expect(await savedOwner(fs, dir, "r1")).toBe("relay");
+    // A copy that left the owner out keeps it; a different one is refused.
+    const { ownerAddress: _owner, ...without } = read;
+    await store.save({ ...without, status: "idle" });
+    expect(await savedOwner(fs, dir, "r1")).toBe("relay");
+    await expect(store.save({ ...read, ownerAddress: "chat:someone" })).rejects.toThrow(
+      "The owner of run 'r1' cannot change",
+    );
+    expect((await store.read("r1")).status).toBe("idle");
+  });
+
+  it("refuses to change the owner a worker was dispatched with", async () => {
+    const store = createRecordStore(memoryFs(), join(root, "owners-new"));
+    await store.save({ ...record("r2"), ownerAddress: "assistant:helper" });
+    await expect(store.save({ ...record("r2"), ownerAddress: "relay" })).rejects.toThrow(
+      "cannot change",
+    );
+    expect((await store.read("r2")).ownerAddress).toBe("assistant:helper");
+  });
+
+  it("asks the host for a chat's worker, and leaves an underivable one to the person", async () => {
+    const fs = memoryFs();
+    const dir = join(root, "owners-chat");
+    await writeOld(fs, dir, fromChat("r3"));
+    await writeOld(fs, dir, record("r4"));
+    await writeOld(fs, dir, fromChat("r5"));
+    const store = createRecordStore(fs, dir);
+    // No resolver yet: nothing is guessed at, and nothing is fixed.
+    expect((await store.read("r3")).ownerAddress).toBeUndefined();
+    attachRunOwnerResolver((run) =>
+      run.firstPromptSender?.from.id === "chat-folder" ? "chat:run-9" : undefined,
+    );
+    try {
+      expect((await store.read("r3")).ownerAddress).toBe("chat:run-9");
+      expect((await store.list()).map((run) => run.ownerAddress)).toEqual([
+        "chat:run-9",
+        undefined,
+        "chat:run-9",
+      ]);
+      // A run a person started has no dispatching conversation (REQ-2.2).
+      expect((await store.read("r4")).ownerAddress).toBeUndefined();
+      // A resolver that names no valid address, or throws, gives none.
+      attachRunOwnerResolver(() => "person" as never);
+      await writeOld(fs, dir, fromChat("r7"));
+      expect((await store.read("r7")).ownerAddress).toBeUndefined();
+      attachRunOwnerResolver(() => {
+        throw new Error("not ready");
+      });
+      await writeOld(fs, dir, fromChat("r6"));
+      expect((await store.read("r6")).ownerAddress).toBeUndefined();
+    } finally {
+      attachRunOwnerResolver(undefined);
+    }
   });
 });

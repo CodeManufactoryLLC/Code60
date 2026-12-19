@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   ALL_SPECS_LIMIT,
+  formatOwner,
+  type OwnerAddress,
   type ProjectSpecSummary,
   parseValue,
   SPEC_LIMITS,
@@ -21,29 +23,36 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
   ],
 };
 
+/** A spec's owner is always its own Work Owner (REQ-1.2). */
+const specOwner = (id: string): OwnerAddress => formatOwner({ kind: "spec", specId: id });
+
 /** A spec as it starts: the intent is a draft and the other steps are empty. */
-export const newSpec = (title: string, intent: string, at: string): Spec => ({
-  id: randomUUID(),
-  title,
-  intent,
-  requirements: [],
-  design: null,
-  plan: null,
-  steps: {
-    intent: { status: "draft" },
-    requirements: { status: "empty" },
-    design: { status: "empty" },
-    plan: { status: "empty" },
-  },
-  context: [],
-  revision: 1,
-  createdAt: at,
-  updatedAt: at,
-});
+export const newSpec = (title: string, intent: string, at: string): Spec => {
+  const id = randomUUID();
+  return {
+    id,
+    title,
+    intent,
+    requirements: [],
+    design: null,
+    plan: null,
+    steps: {
+      intent: { status: "draft" },
+      requirements: { status: "empty" },
+      design: { status: "empty" },
+      plan: { status: "empty" },
+    },
+    context: [],
+    owner: specOwner(id),
+    revision: 1,
+    createdAt: at,
+    updatedAt: at,
+  };
+};
 
 type SpecContent = Pick<
   Spec,
-  "intent" | "requirements" | "design" | "plan" | "steps" | "run" | "context"
+  "intent" | "requirements" | "design" | "plan" | "steps" | "run" | "context" | "owner"
 >;
 
 /** Specs in the connected database, keyed by project path. */
@@ -80,7 +89,7 @@ function readSpec(row: Record<string, unknown>): Spec {
     throw new Error("This spec is unreadable");
   }
   // Specs saved before context existed have no `context`; the schema reads them as having none.
-  return parseValue(specSchema, {
+  const spec = parseValue(specSchema, {
     ...(content as Partial<SpecContent>),
     id: row.id,
     title: row.title,
@@ -88,6 +97,14 @@ function readSpec(row: Record<string, unknown>): Spec {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
+  // Specs saved before owners existed get theirs here, and keep it with their next save (REQ-2.1).
+  return spec.owner ? spec : { ...spec, owner: specOwner(spec.id) };
+}
+
+/** The owner a stored row saved, or undefined when it saved none (an older spec). */
+function savedOwner(row: Record<string, unknown> | undefined): string | undefined {
+  const owner = row?.owner;
+  return typeof owner === "string" ? owner : undefined;
 }
 
 const contentOf = (spec: Spec): string =>
@@ -99,6 +116,7 @@ const contentOf = (spec: Spec): string =>
     steps: spec.steps,
     context: spec.context,
     ...(spec.run ? { run: spec.run } : {}),
+    owner: spec.owner ?? specOwner(spec.id),
   } satisfies SpecContent);
 
 /** The summary of a stored row; null when the row is damaged, so it hides no other spec. */
@@ -150,6 +168,8 @@ export function specStore(store: PluginStore): SpecStore {
       return readSpec(row);
     },
     create: (project, spec) => {
+      if (spec.owner && spec.owner !== specOwner(spec.id))
+        throw new Error("A spec is owned by its own Work Owner.");
       const count = store.get(
         "SELECT COUNT(*) AS count FROM code60_specs WHERE project_path = ?",
         project,
@@ -169,6 +189,17 @@ export function specStore(store: PluginStore): SpecStore {
       );
     },
     save: (project, spec) => {
+      // A spec's owner is fixed when it is created (REQ-1.6).
+      const stored = savedOwner(
+        store.get(
+          "SELECT json_extract(content, '$.owner') AS owner FROM code60_specs " +
+            "WHERE project_path = ? AND id = ?",
+          project,
+          spec.id,
+        ),
+      );
+      if ((spec.owner ?? specOwner(spec.id)) !== (stored ?? specOwner(spec.id)))
+        throw new Error("A spec's owner cannot change.");
       const changed = store.run(
         "UPDATE code60_specs SET title = ?, content = ?, revision = ?, updated_at = ? " +
           "WHERE project_path = ? AND id = ? AND revision = ?",

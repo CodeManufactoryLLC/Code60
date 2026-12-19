@@ -19,7 +19,7 @@ z.config({ jitless: true });
  * from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 6;
+export const DEBUG_STATE_FORMAT = 7;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -258,7 +258,7 @@ interface DebugRepairDefinition {
  * `requeue-spec`, which start work again and so wait for Relay and for their switch.
  * `requeue-spec` does what a person's Back to Ready and Add to Factory queue do for a spec in
  * Needs attention: it queues the spec again at the revision a person approved, with no new
- * approval, and the build counts toward the spec's limit (SEC-2.3.2). `install-provider` does
+ * approval, and the build counts toward the spec's limit (KB-SUB-001). `install-provider` does
  * what a person's Install in Providers does for a connected provider whose executable is missing:
  * it installs the catalog release pinned in policy, and never signs in (SEC-4.2.1).
  */
@@ -386,8 +386,9 @@ export type DebugOwner = (typeof DEBUG_OWNERS)[number];
 
 /**
  * Why a case reached a person. Every case a person owns names one, which is how "people last"
- * is checked: a floor item, Relay asking, Relay out of budget for the case or for the day, or
- * Relay switched off or unreachable.
+ * is checked: a floor item, Relay asking, Relay out of budget for the case or for the day,
+ * Relay switched off or unreachable, or the end of the owner chain of a Factory spec's question
+ * or stop (its Work Owner, then Relay, then the person).
  */
 export const DEBUG_PERSON_REASONS = [
   "floor",
@@ -396,6 +397,7 @@ export const DEBUG_PERSON_REASONS = [
   "relay_off",
   "relay_unavailable",
   "relay_daily_budget",
+  "owner_chain",
 ] as const;
 export type DebugPersonReason = (typeof DEBUG_PERSON_REASONS)[number];
 
@@ -406,6 +408,7 @@ export const DEBUG_PERSON_REASON_LABELS: Readonly<Record<DebugPersonReason, stri
   relay_off: "Relay escalation is off",
   relay_unavailable: "Relay could not be reached",
   relay_daily_budget: "Relay reached its daily limit",
+  owner_chain: "The Work Owner and Relay did not settle this",
 };
 
 /** The one thing that happens next on an open case, and by when. */
@@ -479,6 +482,8 @@ const debugCaseSchema = z.strictObject({
     .strictObject({
       briefs: z.number().int().min(0).max(DEBUG_LIMITS.relayBriefs),
       briefedAt: isoInstant.optional(),
+      /** When a person last handed the case to Relay; from then on only Relay's limits return it. */
+      handedAt: isoInstant.optional(),
       note: z.string().min(1).max(DEBUG_LIMITS.questionChars).optional(),
     })
     .optional(),
@@ -512,8 +517,9 @@ export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
  * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
  * everything they had, and the Supervisor gives each open one an owner on its first pass.
  * Format 2 lacked only the daily limit as a reason a case reached a person, format 3 only the
- * repair that runs a job again, format 4 only Factory spec cases and their repair, and format 5
- * only Factory build questions, so each reads as it is.
+ * repair that runs a job again, format 4 only Factory spec cases and their repair, format 5
+ * only Factory build questions, and format 6 only the owner chain as a reason a case reached a
+ * person and the time a person handed a case to Relay, so each reads as it is.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
@@ -525,7 +531,7 @@ export function parseDebugState(raw: unknown): DebugPersistedState {
       relayBriefs: [],
     });
   }
-  if (format === 2 || format === 3 || format === 4 || format === 5)
+  if (format === 2 || format === 3 || format === 4 || format === 5 || format === 6)
     return debugPersistedStateSchema.parse({ ...(raw as object), format: DEBUG_STATE_FORMAT });
   return debugPersistedStateSchema.parse(raw);
 }

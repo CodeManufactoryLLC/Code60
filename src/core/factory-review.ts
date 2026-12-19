@@ -15,7 +15,7 @@ const REPLY_LIMIT = 60_000;
 /**
  * One review of a Factory change: an isolated turn with no tools, no permissions
  * and no project directory, whose only output is a verdict. A reply Code60 cannot read is an
- * error, never an approval (SEC-2.3.6). `onText` sees the reply as it streams, for a person to
+ * error, never an approval (SEC-2.4.4). `onText` sees the reply as it streams, for a person to
  * watch; it is display only and never decides the verdict.
  */
 export async function reviewFactoryChange(

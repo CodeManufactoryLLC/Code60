@@ -13,6 +13,7 @@ import type {
   OrchestrationChat,
   OrchestrationChatAction,
   OrchestrationChatResult,
+  OwnerAddress,
   Plan,
   PlanAction,
   PlanRead,
@@ -30,6 +31,7 @@ import {
   assembleOperatingContract,
   DEFAULT_PROMPT_TEMPLATES,
   type FactoryStatusResult,
+  formatOwner,
   type IncidentTool,
   incidentBriefWaitingSpecs,
   isActivityTool,
@@ -55,6 +57,8 @@ import {
   renderPageContext,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
+  renderSpecChatBuildQuestion,
+  type SpecChatBuildQuestion,
   splitProjectArgument,
   type WatchedLine,
 } from "../bridge/index.js";
@@ -76,6 +80,7 @@ import {
   type PromptSender,
   personActionSender,
   prepareOrchestrationChat,
+  type Reachability,
   type RunEvent,
   type RunRecord,
   type RunView,
@@ -83,6 +88,7 @@ import {
   reviewSender,
   SYSTEM,
   scheduleRunSender,
+  specChatSender,
   systemActor,
   watchedLine,
   workerUpdatesSender,
@@ -150,6 +156,17 @@ import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
+/**
+ * The gate on turns Code60 starts in Relay or a Custom Assistant for a workflow's question: the
+ * Supervisor's Relay escalation switch and its count of system-started turns in the last day.
+ */
+export interface SystemTurns {
+  /** False when Relay escalation is off or no system turns are left today for `owner`. */
+  open(owner: OwnerAddress): boolean;
+  /** Counts one delivered turn against today's allowance. */
+  spend(owner: OwnerAddress): void | Promise<void>;
+}
+
 /** The project tools Relay and Custom Assistants call, in the project folder each call names. */
 export interface RelayProjectTools {
   /** The known projects' folders, which a project tool call names. */
@@ -159,7 +176,13 @@ export interface RelayProjectTools {
   call(
     name: string,
     args: Record<string, unknown>,
-    context: { project: string; chat: Orchestrator | undefined; signal?: AbortSignal },
+    context: {
+      project: string;
+      chat: Orchestrator | undefined;
+      /** The calling conversation's owner address (REQ-1.3). */
+      owner: OwnerAddress;
+      signal?: AbortSignal;
+    },
   ): Promise<unknown>;
 }
 
@@ -328,9 +351,11 @@ export class RelayService {
     /** Asked again just before delivery; false drops the brief as no longer needed. */
     current?: (() => boolean) | undefined;
     settle: (delivered: boolean) => void;
-    /** The part of Code60 the brief comes from: the Debugger Supervisor or the Factory line. */
-    source: "supervisor" | "line";
+    /** Set for a workflow's question, which is not an incident brief and keeps its own sender. */
+    sender?: PromptSender;
   }[] = [];
+  /** Whether a workflow's question may start a system turn; see `attachSystemTurns`. */
+  private systemTurns: SystemTurns | undefined;
   private systemHeld = false;
   /**
    * The mail lane: one batch from this conversation's mailbox, after system briefs and before
@@ -494,18 +519,7 @@ export class RelayService {
 
   /** Whether an incident brief could start a Relay turn right now. */
   systemReady(): boolean {
-    const run = this.chat?.runs()[0];
-    return (
-      !this.identity &&
-      !this.closing &&
-      !this.systemHeld &&
-      !this.storageFailed &&
-      !this.systemInbox.length &&
-      !!this.incidents &&
-      run?.status === "idle" &&
-      !run.stopping &&
-      !run.modeChanging
-    );
+    return !this.identity && !!this.incidents && this.systemLane() === "ready";
   }
 
   /**
@@ -515,27 +529,84 @@ export class RelayService {
    * is not busy: Relay cannot be told then.
    */
   systemBusy(): boolean {
-    const run = this.chat?.runs()[0];
-    if (this.identity || this.closing || this.systemHeld || this.storageFailed) return false;
-    if (!this.incidents || !run) return false;
-    if (run.status !== "idle") return ACTIVE_STATUSES.has(run.status);
-    return run.stopping || run.modeChanging || this.systemInbox.length > 0;
+    return !this.identity && !!this.incidents && this.systemLane() === "busy";
   }
 
   /**
-   * Starts one Relay turn with an automatic brief: an incident's, or a Factory line gate's request.
+   * The system lane of this conversation: `ready` to start an automatic turn now, `busy` when it
+   * is connected and only busy (see `systemBusy`), `closed` when it cannot be told: a person's Stop
+   * or Cancel, a storage failure, a lost connection or a closing conversation.
+   */
+  private systemLane(): "ready" | "busy" | "closed" {
+    const run = this.chat?.runs()[0];
+    if (this.closing || this.systemHeld || this.storageFailed || !run) return "closed";
+    if (run.status !== "idle") return ACTIVE_STATUSES.has(run.status) ? "busy" : "closed";
+    return run.stopping || run.modeChanging || this.systemInbox.length > 0 ? "busy" : "ready";
+  }
+
+  /** The gate on system-started turns for workflow questions: Relay escalation and its budget. */
+  attachSystemTurns(turns: SystemTurns): void {
+    this.systemTurns = turns;
+  }
+
+  /**
+   * A question a workflow this conversation owns waits on (REQ-6.1, REQ-6.2): starts one
+   * automatic turn with it through the system lane Debugger briefs use, as the same catalogued
+   * build question a project chat gets, its fields framed as data (REQ-7.1). Nothing is queued:
+   * `busy` means it was not delivered because the conversation is in a turn or has other work
+   * first, and the caller offers it again. `unreachable` when Relay escalation is off, no system
+   * turns are left today, a person's Stop or Cancel holds the lane, or the conversation is gone.
+   * `current` is asked again just before delivery: false drops the question, uncounted, as `busy`.
+   */
+  async workflowQuestion(
+    question: SpecChatBuildQuestion,
+    current?: () => boolean,
+  ): Promise<Reachability> {
+    const owner = this.ownerAddress;
+    const allowed = (() => {
+      try {
+        return this.systemTurns?.open(owner) === true;
+      } catch {
+        return false;
+      }
+    })();
+    if (!allowed) return "unreachable";
+    const lane = this.systemLane();
+    if (lane !== "ready") return lane === "busy" ? "busy" : "unreachable";
+    const text = renderSpecChatBuildQuestion("chat", question);
+    const delivered = await new Promise<boolean>((settle) => {
+      this.systemInbox.push({
+        text,
+        current,
+        settle,
+        sender: specChatSender("build-question"),
+      });
+      this.scheduleDelivery();
+    });
+    if (!delivered) return this.systemLane() === "closed" ? "unreachable" : "busy";
+    await Promise.resolve()
+      .then(() => this.systemTurns?.spend(owner))
+      .catch((cause: unknown) => {
+        // The question was delivered; only today's count of system turns may be short.
+        process.emitWarning(
+          `A workflow question's turn could not be counted: ${cause instanceof Error ? cause.message : String(cause)}`,
+          { code: "CODE60_SYSTEM_TURNS" },
+        );
+      });
+    return "reachable";
+  }
+
+  /**
+   * Starts one Relay turn with an automatic brief from the Debugger Supervisor about an incident.
+   * Factory line gates never use this lane: their requests go to the spec's Work Owner.
    * Resolves true once Relay accepted the prompt and false when it could not be delivered or
    * `current` said, just before delivery, that it is no longer needed; a brief is never queued
    * behind other work or sent twice.
    */
-  systemBrief(
-    text: string,
-    current?: () => boolean,
-    source: "supervisor" | "line" = "supervisor",
-  ): Promise<boolean> {
+  systemBrief(text: string, current?: () => boolean): Promise<boolean> {
     if (!this.systemReady()) return Promise.resolve(false);
     return new Promise((settle) => {
-      this.systemInbox.push({ text, current, settle, source });
+      this.systemInbox.push({ text, current, settle });
       this.scheduleDelivery();
     });
   }
@@ -686,7 +757,12 @@ export class RelayService {
     if (!delivery || this.chat !== chat) return;
     const previous = this.task;
     const previousScope = this.scope;
-    const task = { id: store.id, generation: this.generation, taskId: randomUUID() };
+    const task = {
+      id: store.id,
+      generation: this.generation,
+      taskId: randomUUID(),
+      address: this.ownerAddress,
+    };
     this.task = task;
     this.tasks.set(task.taskId, {
       owner: task,
@@ -730,13 +806,18 @@ export class RelayService {
     const brief = this.systemInbox.shift();
     if (!brief) return;
     let sent = false;
-    // Restricted before Relay can see the brief; the brief's own prompt event confirms it.
-    this.incidentTurn = { specs: incidentBriefWaitingSpecs(brief.text) };
+    // Restricted before Relay can see the brief; the brief's own prompt event confirms it. A
+    // workflow question is no incident brief: its own prompt event lifts an earlier restriction.
+    if (!brief.sender) this.incidentTurn = { specs: incidentBriefWaitingSpecs(brief.text) };
     try {
       sent =
         !this.systemHeld &&
         (brief.current?.() ?? true) &&
-        !!(await this.chat?.reply(run.id, brief.text, briefSender(systemActor(brief.source))));
+        !!(await this.chat?.reply(
+          run.id,
+          brief.text,
+          brief.sender ?? briefSender(systemActor("supervisor")),
+        ));
     } catch {
       sent = false;
     }
@@ -871,6 +952,7 @@ export class RelayService {
         id: source.conversationId,
         generation: source.generation,
         taskId: source.taskId,
+        address: this.ownerAddress,
       });
       return true;
     } catch {
@@ -968,6 +1050,16 @@ export class RelayService {
     return result;
   }
 
+  /** The owner address of the work this conversation starts: Relay, or this Custom Assistant. */
+  get ownerAddress(): OwnerAddress {
+    return this.identity ? formatOwner({ kind: "assistant", id: this.identity.id }) : "relay";
+  }
+  /** The ids this conversation is known by, once its store is open (`OwnerDirectory`). */
+  ownerIds(): string[] | undefined {
+    if (!this.store) return undefined;
+    const run = this.chat?.runs()[0]?.id;
+    return [this.store.id, ...(run ? [run] : [])];
+  }
   owns(id: string | null): boolean {
     return !!id && (id === this.store?.id || id === this.chat?.runs()[0]?.id);
   }
@@ -1130,7 +1222,7 @@ export class RelayService {
     schedules.onDue = () => this.scheduleDelivery();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
-    // Only Relay reads a project's Factory (SEC-2.3.9).
+    // Only Relay reads a project's Factory (SEC-2.4.7).
     if (!this.identity) hub.attachLineReader((projects) => this.readFactoryLines(projects));
     hub.whenAttached(() => {
       void migrateSavedGoals(store.root, owner, hub, () => this.deps.clock.now()).then(
@@ -1161,7 +1253,7 @@ export class RelayService {
           const status = (await tools.call(
             "code60_factory_status",
             {},
-            { project, chat: this.chat },
+            { project, chat: this.chat, owner: this.ownerAddress },
           )) as Partial<FactoryStatusResult> | undefined;
           return [project, Array.isArray(status?.specs) ? watchedLine(status.specs) : null];
         } catch {
@@ -2073,6 +2165,7 @@ export class RelayService {
       id: this.store.id,
       generation: this.generation,
       taskId: randomUUID(),
+      address: this.ownerAddress,
     };
     this.tasks.set(this.task.taskId, {
       owner: this.task,
@@ -2527,7 +2620,7 @@ export class RelayService {
       initialSettings: current.length
         ? current
         : (this.modelDefaults?.selections(run.agent, "orchestrator") ?? []),
-      noteText: freshSessionNote(usage.used),
+      noteText: freshSessionNote(),
     });
     // Read after the switch, so the carried conversation ends with the note that explains it.
     await this.writer?.flush();
@@ -2618,7 +2711,7 @@ export class RelayService {
     };
   }
   /**
-   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`, amended 2026-12-16).
+   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`).
    * Besides the incident tools and reads of Relay's own context, it may read the Factory of a
    * project in its factory_waiting cases, read those specs and their builds' workflows, and answer
    * the question a build waits on. Every other workflow, worker, plan and project action is
@@ -2664,7 +2757,12 @@ export class RelayService {
     const status = (await tools.call(
       "code60_factory_status",
       {},
-      { project: call.project, chat: this.chat, ...(signal ? { signal } : {}) },
+      {
+        project: call.project,
+        chat: this.chat,
+        owner: this.ownerAddress,
+        ...(signal ? { signal } : {}),
+      },
     )) as Partial<FactoryStatusResult> | undefined;
     const build = (status?.specs ?? []).find(
       (entry) =>
@@ -2719,13 +2817,14 @@ export class RelayService {
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");
-      // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+      // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
       if ((isFactoryTool(name) || isRelaySpecChatTool(name)) && this.identity)
         throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
       const call = splitProjectArgument(args);
       return this.projectTools.call(name, call.args, {
         project: call.project,
         chat: this.chat,
+        owner: this.ownerAddress,
         ...(signal ? { signal } : {}),
       });
     }

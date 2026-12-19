@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, Workflow check commands, conversation schedules, and Scheduled Jobs execution and recovery.
-updated: 2026-12-18
+updated: 2026-12-19
 code_refs:
   - src/core/workflow-engine.ts
   - src/core/workflow-machine.ts
@@ -62,7 +62,7 @@ Yes, in its own project. Ask the chat to draft a Workflow, and the chat saves a 
 
 - **Drafts:** No page opens a draft. Only an agent's Workflow tools read, start or delete one.
 - **Workflow view:** A Workflow that builds a spec shows on that spec's **Building** tab, and the chat's **Open workflow** link opens it there. A Workflow outside any spec has no view.
-- **Factory builds:** A project chat can read a Factory build, but it cannot pause, stop, steer or answer one. The spec's Work Owner makes the build's decisions and gets every question the build waits on: it answers it or asks you in its chat. See [What is a spec's Work Owner?](factory-and-specs.md#what-is-a-specs-work-owner)
+- **Factory builds:** A project chat can read a Factory build, but it cannot pause, stop, steer or answer one. The spec's Work Owner makes the build's decisions and is the first to get each question the build waits on. See [Who gets a build's question?](factory-and-specs.md#who-gets-a-builds-question)
 - **Files:** A Workflow that a chat starts reads only files in Git commits and never changes the project folder.
 - **Permission requests:** A Workflow never puts a permission request before a person. It allows a request only under its automatic approvals and the rules for workflows, and denies every other request.
 - **Limits:** No tool edits or deletes a Workflow after its start. See `MCP.md` for the tools and limits.

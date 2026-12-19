@@ -133,8 +133,8 @@ export type AdvanceFactoryTask = ResumeFactoryTask;
 
 /**
  * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them. No
- * agent tool turns a Factory on or changes its settings (SEC-2.3.1); the built-in Relay's Factory
- * tools take `queue`, `resume` and `pullNow` in-process, with the same checks (SEC-2.3.9).
+ * agent tool turns a Factory on or changes its settings (SEC-2.4.1); the built-in Relay's Factory
+ * tools take `queue`, `resume` and `pullNow` in-process, with the same checks (SEC-2.4.7).
  */
 export const FACTORY_METHODS = {
   /** The Factory of one open or recent project. */
@@ -174,7 +174,7 @@ export const FACTORY_METHODS = {
   /**
    * A person lets the Factory pull from its queue at its next check, without waiting out the
    * minutes between builds. It moves no task itself: the Factory's own loop starts the first
-   * queued task, with every check it makes on any pull (SEC-2.3.2). Returns the project's Factory.
+   * queued task, with every check it makes on any pull (KB-SUB-001). Returns the project's Factory.
    */
   pullNow: pluginMethod(
     (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
@@ -193,7 +193,7 @@ export const FACTORY_METHODS = {
     (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
     factoryLineSchema,
   ),
-  /** A person saves the line's gates (SEC-2.3.1). */
+  /** A person saves the line's gates (SEC-2.4.1). */
   saveLine: pluginMethod(
     (value: unknown): SaveFactoryLine => parseValue(lineSaveSchema, value),
     factoryLineSchema,

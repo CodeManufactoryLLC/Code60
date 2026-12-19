@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { SavedEscalation } from "./escalation.js";
+import type { OwnerAddress } from "./owner.js";
 import { runIdSchema } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import {
@@ -325,6 +327,16 @@ export interface WorkflowRecord {
   worktreeIdentity: string;
   definition: WorkflowDraft;
   origin?: WorkflowOrigin;
+  /**
+   * The conversation that owns the workflow, fixed when it is created (REQ-1.3, REQ-1.6). Absent
+   * for one no conversation owns, such as a scheduled one, and on older records until derived.
+   */
+  owner?: OwnerAddress;
+  /**
+   * Who holds each question the workflow waits on now, on the chain from its owner to the person
+   * (REQ-4.1). Saved so a restart resumes from the saved holder; absent when nothing is routed.
+   */
+  escalations?: SavedEscalation[];
   key: string;
   createdAt: string;
   snapshot?: WorkflowSnapshot;

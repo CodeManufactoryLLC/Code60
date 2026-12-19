@@ -5,7 +5,7 @@ domain: architecture
 kind: reference
 status: active
 summary: The one envelope Code60 records for every prompt it sends to an agent, where it is stamped, where the delivered text is kept, and how a person reads it.
-updated: 2026-12-17
+updated: 2026-12-19
 code_refs:
   - src/contracts/agent-message.ts
   - src/core/kernel/message.ts
@@ -57,7 +57,7 @@ A reader that does not know an envelope version drops the envelope and keeps the
 
 ## 3. Who sent it
 
-`src/core/senders.ts` names the sender of each automatic lane, so no lane is only "automatic": worker updates carry workers' words and are data only, a timer wake carries the agent's own earlier note, an accepted plan and review feedback carry the person's decision, an incident brief comes from the supervisor and a Factory line request from the line. A Work Owner's lane (`specChatSender`; the Work Owner is a spec's own project chat) carries a build's decision point and the Factory's stage notes from the line, and Relay's messages to that Work Owner as Relay's; the Work Owner answers a decision point with `code60_decide_workflow`, which `SpecChats` in `src/application/spec-chats.ts` checks and hands back to the engine. A worker's first prompt is stored on its run as `firstPromptSender`, so a dispatched prompt reads as the orchestrator's, for the person.
+`src/core/senders.ts` names the sender of each automatic lane, so no lane is only "automatic": worker updates carry workers' words and are data only, a timer wake carries the agent's own earlier note, an accepted plan and review feedback carry the person's decision, an incident brief comes from the supervisor and a Factory line request from the line. A Work Owner's lane (`specChatSender`; the Work Owner is a spec's own project chat) carries a build's decision point and the Factory's stage notes from the line, and Relay's messages to that Work Owner as Relay's; the Work Owner answers a decision point with `code60_decide_workflow`, which `SpecChats` in `src/application/spec-chats.ts` checks and hands back to the engine. A question a workflow waits on goes to one holder at a time, as `src/application/escalation-router.ts` decides from the owner saved on the record: the owner first (a Work Owner or project chat through this lane, Relay or a Custom Assistant as an automatic turn), then the owner's owner, then the person. A worker's first prompt is stored on its run as `firstPromptSender`, so a dispatched prompt reads as the orchestrator's, for the person.
 
 A spec records who approved it in `approvedBy` on each step: the person, Relay or the Factory line. The actor is supplied by the host method's caller and is never read from request data.
 

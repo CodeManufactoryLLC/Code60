@@ -10,13 +10,13 @@ export {
   collectSchedulerLiveAlerts,
   collectSignInAlerts,
   collectWorkflowFailureAlert,
-  collectWorkflowLiveAlerts,
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   factoryAttentionReader,
   NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
+  workflowLiveAlertSync,
 } from "./alert-producers.js";
 export { AlertService } from "./alerts.js";
 export { DesktopAutomations } from "./automations.js";
@@ -25,6 +25,11 @@ export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
 export { DebuggerService } from "./debugger.js";
 export { adoptDesktopPath } from "./environment.js";
+export {
+  EscalationRouter,
+  factoryEscalationSource,
+  ownerDelivery,
+} from "./escalation-router.js";
 export { dropRetiredGithubToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
@@ -34,16 +39,23 @@ export {
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
+  factoryChainItems,
+  factoryChainStep,
   INCIDENT_ORIGINS,
+  joinFactoryChain,
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
-export { settleWorkflowQuestions } from "./mailbox-questions.js";
+export {
+  questionMailItem,
+  settleMovedQuestionMail,
+} from "./mailbox-questions.js";
 export type { OAuthCallbackPort } from "./mcp-authentication.js";
 export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-store.js";
 export type { McpRuntimePorts } from "./mcp-runtime.js";
 export { MissionControlService } from "./mission-control.js";
+export { runOwnerResolver } from "./owner-migration.js";
 export type { FactoryBuildState, FactoryBuilds } from "./plugins/index.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";

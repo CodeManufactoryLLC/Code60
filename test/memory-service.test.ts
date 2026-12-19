@@ -393,6 +393,18 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(store.checkpoint(must(store.snapshot().conversations[0]).id)).toBe("");
     m.dispose();
   });
+  it("does not require a handoff from a fresh session that replaced a full one", async () => {
+    const m = runtime();
+    helpers.startError = new Error("Unavailable");
+    exchange(m);
+    // The retired session's context is gone, so the unavailable generator is not needed.
+    m.sessionReplaced?.();
+    expect((await m.prepare(turn(), new AbortController().signal)).rollover).toBe(false);
+    // The earlier exchange is still continuity evidence for the next real handoff.
+    exchange(m);
+    await expect(m.prepare(turn(), new AbortController().signal)).rejects.toThrow();
+    m.dispose();
+  });
   it("filters secrets, preserves source offsets and does not commit failed or cancelled exchanges", async () => {
     const m = runtime();
     emit(m, { type: "prompt", turn: 1, text: "password=supersecret" });

@@ -2,10 +2,12 @@ import { dirname } from "node:path";
 import {
   type AlertTarget,
   isMailAddress,
+  isOwnerAddress,
   MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
   type MailState,
+  nextStep,
   parseMailAddress,
   type WaitingMail,
 } from "../bridge/index.js";
@@ -61,6 +63,7 @@ export class HostMailbox {
   private failure: string | undefined;
   private workers: ProjectWorkers | undefined;
   private systemTurns: SystemTurns | undefined;
+  private spent: MailboxPorts["spent"] = async () => "default";
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
 
@@ -85,6 +88,15 @@ export class HostMailbox {
 
   attachAlerts(alerts: MailboxAlerts): void {
     this.alerts = alerts;
+  }
+
+  /**
+   * Asked first about a message whose tries are spent or whose conversation ended: `handled` when
+   * a router that owns its item (the EscalationRouter, for a workflow's question) moves it on
+   * itself, and `default` for the mailbox's own chain.
+   */
+  attachSpent(spent: MailboxPorts["spent"]): void {
+    this.spent = spent;
   }
 
   /**
@@ -190,11 +202,9 @@ export class HostMailbox {
   private ports(): MailboxPorts {
     return {
       receiver: (address) => this.receiver(address),
-      // Nothing owns escalation items yet, so a workflow's question whose tries are spent moves
-      // along the local chain below (a Work Owner's to Relay, then the person; a project chat's
-      // to the person), one holder at a time. Agent Comms Part 2's router answers here once it
-      // lands: it reports "handled" for its item rows and posts to the next holder itself.
-      spent: async () => "default",
+      // The EscalationRouter takes a workflow's question back and posts to the next holder
+      // itself; any other mail moves along the owner chain below, one holder at a time.
+      spent: (message) => this.spent(message),
       next: (address) => this.next(address),
       alert: (input) => this.alerts?.publish(input),
       clearAlert: (key) => this.alerts?.clear(key),
@@ -306,15 +316,13 @@ export class HostMailbox {
   }
 
   /**
-   * The next owner in line, null for the person. A local stand-in for the chain of Agent Comms
-   * Part 2: replace it with Part 2's `nextStep` and the worker's `ExecutionOwner.address` once
-   * Part 2 lands.
+   * The next owner in line, null for the person: the owner chain's `nextStep`, and for a worker
+   * the conversation that dispatched it.
    */
   private next(address: MailAddress): MailAddress | null {
     const parsed = parseMailAddress(address);
-    if (parsed.kind === "spec") return "relay";
     if (parsed.kind === "worker") return this.dispatcher(parsed.runId) ?? null;
-    return null;
+    return isOwnerAddress(address) ? nextStep(address) : null;
   }
 
   private label(address: MailSender): string {

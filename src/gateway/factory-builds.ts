@@ -145,7 +145,7 @@ export function factoryBuilds(
         merged = await workflows.mergeScheduledBase(workflowId, commit, specFile);
       } catch (error) {
         // The branch is as it was. The message stays fixed for the workflow; Git's own words,
-        // redacted and bounded, go beside it to the person only (SEC-4.5.17).
+        // redacted and bounded, go beside it to the person only (KB-SUB-002).
         const detail = userErrorMessage(error);
         throw Object.assign(
           new Error(`Git could not merge the branch ${base.slice(0, 100)} into the build.`),
@@ -339,7 +339,7 @@ export function startFactoryLoop(
 
 /**
  * The Factory's reviewer: one isolated turn of the default provider in an empty private folder,
- * with no tools and no project (SEC-2.3.6). `stop` ends a review in flight and removes the folder.
+ * with no tools and no project (SEC-2.4.4). `stop` ends a review in flight and removes the folder.
  */
 export function factoryReviewer(
   agents: Agents,

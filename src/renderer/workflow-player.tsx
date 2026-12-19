@@ -588,7 +588,7 @@ export function WorkflowPlayer({
       </section>
       {waiting && (
         <p role="status" className="workflow-waiting">
-          {workflowWaitingText(record.origin)}
+          {workflowWaitingText(record)}
           {record.origin?.kind === "factory" && ask && (
             <AppButton
               variant="quiet"

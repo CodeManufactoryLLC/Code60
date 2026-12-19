@@ -71,7 +71,7 @@ export function splitProjectArgument(args: unknown): {
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
  * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
  * `SEC-4.5.7`), except the Factory tools and the Work Owner tools, which only the built-in Relay
- * gets because it alone answers for the Factory's result (`SEC-2.3.9`), and a Work Owner's answer
+ * gets because it alone answers for the Factory's result (`SEC-2.4.7`), and a Work Owner's answer
  * to its build's decision, which only project chats get. They differ only in how a call names its
  * target: a project chat's project tools act on its own project, while Relay and Custom
  * Assistants name a project folder, dispatch workers to an explicit `cwd`, and keep plans that
@@ -79,7 +79,7 @@ export function splitProjectArgument(args: unknown): {
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal (SEC-1.3.11).
-  // A Work Owner answers its own build's decisions; Relay works through Work Owners (SEC-2.3.9).
+  // A Work Owner answers its own build's decisions; Relay works through Work Owners (SEC-2.4.7).
   if (role === "project")
     return MCP_TOOL_DEFINITIONS.filter(
       (tool) => !isFactoryTool(tool.name) && !isRelaySpecChatTool(tool.name),

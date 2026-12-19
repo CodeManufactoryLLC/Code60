@@ -195,6 +195,34 @@ describe("the workflow each Factory stage row opens", () => {
     expect(rows([stuck], [])["factory-attention"]).toEqual([undefined]);
   });
 
+  it("carries who holds a Needs attention stop, for the stopped spec only (REQ-4.7)", () => {
+    const stopped = task(1, "factory-attention");
+    const moved = task(2, "factory-review");
+    const hold = (holder: "relay" | null, movesAt: string | null) => ({
+      itemId: "spec:attention",
+      holder,
+      movesAt,
+      since: "2026-12-18T09:00:00.000Z",
+      delivered: true,
+      history: [{ holder, at: "2026-12-18T09:00:00.000Z", why: "start" as const }],
+    });
+    const escalation = hold("relay", "2026-12-18T09:20:00.000Z");
+    const holders = factoryStages(
+      [stopped, moved],
+      factory({
+        items: [
+          { taskId: stopped.id, specId: stopped.specId, escalation },
+          { taskId: moved.id, specId: moved.specId, escalation: hold(null, null) },
+        ],
+      }),
+    ).flatMap((stage) => stage.specs.map((spec) => [spec.taskId, spec.holder]));
+    // Only the stopped spec shows it; one that left Needs attention does not.
+    expect(Object.fromEntries(holders)).toEqual({
+      [stopped.id]: escalation,
+      [moved.id]: undefined,
+    });
+  });
+
   it("gives the latest workflow after a repair, not the first build", () => {
     const repaired = task(1, "factory-review");
     expect(

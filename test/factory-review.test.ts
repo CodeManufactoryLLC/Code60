@@ -111,7 +111,7 @@ describe("one review of a Factory change", () => {
     expect(agents.sessions[0]?.stops).toEqual([1000]);
   });
 
-  it("never turns an answer it cannot use into an approval (SEC-2.3.6)", async () => {
+  it("never turns an answer it cannot use into an approval (SEC-2.4.4)", async () => {
     const signal = new AbortController().signal;
     const cases: [FakeAgents, string][] = [
       [answering("Approved!"), "could not be read"],
@@ -125,7 +125,7 @@ describe("one review of a Factory change", () => {
     }
   });
 
-  it("streams the reply to a watcher as it arrives, and only text within its limit (SEC-2.3.6)", async () => {
+  it("streams the reply to a watcher as it arrives, and only text within its limit (SEC-2.4.4)", async () => {
     const chunks: string[] = [];
     const agents = new FakeAgents((_, session) => {
       session.update({ type: "message", text: approve.slice(0, 10) });

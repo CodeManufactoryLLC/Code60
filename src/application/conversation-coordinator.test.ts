@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Orchestrator, RunEvent, RunView } from "../core/index.js";
-import { ConversationCoordinator, type Worker } from "./conversation-coordinator.js";
+import {
+  ConversationCoordinator,
+  queueSpecItem,
+  type SpecChatItem,
+  type SpecChatItemKind,
+  stillCurrent,
+  type Worker,
+} from "./conversation-coordinator.js";
 import type { PlanStore } from "./plans.js";
 import { captureTask } from "./task-context.js";
 
@@ -545,5 +552,44 @@ describe("conversation coordination", () => {
       "failed",
     );
     expect(await h.coordinator.deduplicate(h.session, "retry", "same", start)).toBe("accepted");
+  });
+});
+
+describe("Work Owner items", () => {
+  const item = (kind: SpecChatItemKind, text: string = kind): SpecChatItem => ({ kind, text });
+
+  it("orders decisions, then questions, then gate requests, then notes and Relay, each in arrival order", () => {
+    const inbox: SpecChatItem[] = [];
+    for (const entry of [
+      item("relay-message"),
+      item("gate-request", "gate 1"),
+      item("factory-note"),
+      item("build-question"),
+      item("gate-request", "gate 2"),
+      item("decision"),
+    ])
+      queueSpecItem(inbox, entry);
+    expect(inbox.map((entry) => entry.text)).toEqual([
+      "decision",
+      "build-question",
+      "gate 1",
+      "gate 2",
+      "relay-message",
+      "factory-note",
+    ]);
+  });
+
+  it("drops only a gate request whose check is false or throws", () => {
+    expect(stillCurrent(item("factory-note"))).toBe(true);
+    expect(stillCurrent({ ...item("gate-request"), current: () => true })).toBe(true);
+    expect(stillCurrent({ ...item("gate-request"), current: () => false })).toBe(false);
+    expect(
+      stillCurrent({
+        ...item("gate-request"),
+        current: () => {
+          throw new Error("gone");
+        },
+      }),
+    ).toBe(false);
   });
 });

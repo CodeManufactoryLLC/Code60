@@ -4,6 +4,7 @@ import type {
   FactoryTool,
   McpTable,
   OrchestrationProvider,
+  OwnerAddress,
   PollKey,
   RecoveryActionResult,
   SequencedEvent,
@@ -13,6 +14,7 @@ import type {
   WorkflowToolLink,
 } from "../bridge/index.js";
 import {
+  formatOwner,
   type IncidentTool,
   isActivityTool,
   isChatStateTool,
@@ -190,7 +192,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** The project's Work Owners, in the scoped project (SEC-2.3.9). */
+  /** The project's Work Owners, in the scoped project (SEC-2.4.7). */
   specChats(): import("./spec-chats.js").SpecChats;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
@@ -198,7 +200,7 @@ export interface HostChatToolsPorts {
     args: unknown,
     scope: { project: string; epoch: number },
   ): Promise<unknown>;
-  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.3.9). */
+  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.4.7). */
   factoryTool(
     name: FactoryTool,
     args: unknown,
@@ -216,6 +218,17 @@ function dispatchSender(session: ChatSession): PromptSender {
 }
 
 /**
+ * The address of a project chat as the owner of what it starts (REQ-1.3, REQ-1.4): its spec for a
+ * Work Owner, its own run otherwise. Undefined for a chat that has not run yet.
+ */
+function chatOwner(session: ChatSession): OwnerAddress | undefined {
+  const specId = session.spec?.id;
+  if (specId) return formatOwner({ kind: "spec", specId });
+  const runId = session.chat?.runs()[0]?.id ?? session.saved?.runId;
+  return runId ? formatOwner({ kind: "chat", runId }) : undefined;
+}
+
+/**
  * What a worker this chat starts is told about where it came from. Its usage turns carry the chat's
  * conversation id, the one the chat's own turns record, so a chat's tokens include its workers';
  * the run adds the worker's run and project ids (REQ-2.1, REQ-2.2).
@@ -223,8 +236,10 @@ function dispatchSender(session: ChatSession): PromptSender {
 export function dispatchOrigin(session: ChatSession): DispatchOrigin {
   const { from, onBehalfOf } = dispatchSender(session);
   const chatId = from.id;
+  const owner = chatOwner(session);
   return {
     promptSender: { from, ...(onBehalfOf ? { onBehalfOf } : {}) },
+    ...(owner ? { ownerAddress: owner } : {}),
     ...(chatId === undefined
       ? {}
       : {
@@ -257,8 +272,11 @@ export class HostChatTools {
     args: unknown,
     chat: Orchestrator | undefined,
     chatId: string | undefined,
-    factoryBuilds: "control" | "read" = "read",
-    specId?: string,
+    caller: {
+      factoryBuilds: "control" | "read";
+      owner?: OwnerAddress | undefined;
+      specId?: string;
+    },
   ) {
     if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
     const runtime = this.ports.projects.current;
@@ -269,11 +287,17 @@ export class HostChatTools {
       throw new Error(`Set up Git to use Workflows. ${readiness.message}`);
     if (!chatId) throw new Error("This chat is not running.");
     if (!this.#workflows) throw new Error("Workflows are unavailable.");
+    const { factoryBuilds, specId } = caller;
+    // A project chat owns what it starts as its spec's Work Owner, or as itself (REQ-1.3).
+    const owner =
+      caller.owner ??
+      formatOwner(specId ? { kind: "spec", specId } : { kind: "chat", runId: chatId });
     const result = await this.#workflows.call(name, args, {
       projectDir: project,
       chatId,
       projectId: runtime.id,
       factoryBuilds,
+      owner,
       ...(specId ? { specId } : {}),
     });
     // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
@@ -331,13 +355,14 @@ export class HostChatTools {
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.3.9); `chat` is the caller's conversation, which asks the person to allow a
+   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.4.7); `chat` is the caller's conversation, which asks the person to allow a
    * GitHub change and is credited with Workflow actions.
    */
   async callProjectTool(
     name: string,
     args: unknown,
     chat: Orchestrator | undefined,
+    owner: OwnerAddress,
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (!isProjectTool(name)) throw new Error(`${name} is not a project tool`);
@@ -360,9 +385,12 @@ export class HostChatTools {
       }
       return specChats.message(parseSpecChatToolArgs(name, args));
     }
-    // Relay answers for the Factory's builds (SEC-2.3.9).
+    // Relay answers for the Factory's builds (SEC-2.4.7).
     if (isWorkflowTool(name))
-      return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, "control");
+      return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, {
+        factoryBuilds: "control",
+        owner,
+      });
     if (isGithubTool(name) || isGithubWriteTool(name))
       return this.githubTool(name, args, chat, signal);
     return readMcpTool(name, args, (table) => this.readMcpTable(table));
@@ -375,7 +403,7 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
-    // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+    // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
     if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
     // A Work Owner answers the decisions its own build sent it.
@@ -449,8 +477,7 @@ export class HostChatTools {
         args,
         session.chat,
         session.chat?.runs()[0]?.id ?? session.saved?.runId,
-        "read",
-        session.spec?.id,
+        { factoryBuilds: "read", ...(session.spec?.id ? { specId: session.spec.id } : {}) },
       );
     if (isScheduleTool(name)) {
       if (!session.schedules) throw new Error("Schedules are unavailable in this chat");

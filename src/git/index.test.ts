@@ -48,7 +48,7 @@ afterEach(async () => {
 describe("git", () => {
   const g = createGit();
 
-  it("lists every path between two commits, with both names of a renamed file (SEC-4.5.13)", async () => {
+  it("lists every path between two commits, with both names of a renamed file (KB-SUB-002)", async () => {
     const base = git(repo, "rev-parse", "HEAD").trim();
     await mkdir(join(repo, ".github"));
     git(repo, "mv", "a.txt", ".github/a.txt");
@@ -206,7 +206,7 @@ describe("git", () => {
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
-    describe("the Factory's base update (SEC-4.5.17)", () => {
+    describe("the Factory's base update (SEC-4.5.11)", () => {
       /** Someone else's work lands on `main` of the remote after the build started. */
       const land = async (file: string, text: string) => {
         const other = join(dir, "other");
@@ -610,7 +610,7 @@ describe("git", () => {
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("one\n");
     });
 
-    it("writes Code60's own file in place of the build's before it commits (SEC-2.3.11)", async () => {
+    it("writes Code60's own file in place of the build's before it commits (KB-SUB-002)", async () => {
       const work = await lane("work");
       const file = { path: ".code60/specs/s.md", text: "# Spec\n" };
       await mkdir(join(work, ".code60", "specs"), { recursive: true });
@@ -623,7 +623,7 @@ describe("git", () => {
       expect(await g.commitWorktree?.(work, "code60/work", "Again", file)).toBe(tip);
     });
 
-    it("replaces a link at the file's path instead of writing through it (SEC-2.3.11)", async () => {
+    it("replaces a link at the file's path instead of writing through it (KB-SUB-002)", async () => {
       const work = await lane("work");
       const outside = join(dir, "outside.md");
       await writeFile(outside, "outside\n");
@@ -637,7 +637,7 @@ describe("git", () => {
       expect(git(work, "show", `${tip}:spec.md`)).toBe("# Spec\n");
     });
 
-    it("refuses a file Git ignores, a folder that is a link and a path that leaves the worktree (SEC-2.3.11)", async () => {
+    it("refuses a file Git ignores, a folder that is a link and a path that leaves the worktree (KB-SUB-002)", async () => {
       const work = await lane("work");
       expect(await g.ignored?.(repo, "ignored.txt")).toBe(true);
       expect(await g.ignored?.(repo, ".code60/specs/s.md")).toBe(false);

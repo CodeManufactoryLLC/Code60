@@ -18,7 +18,7 @@ import {
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   createPrivateDirectory,
   hostAdapterFor,
@@ -29,10 +29,13 @@ import {
 } from "./index.js";
 import {
   connectProbe,
+  createdBeforeBoot,
   createdShowsGone,
+  isLockOwnerDead,
   liveSocketAddress,
   openLiveEndpoint,
   parseLockOwnerRecord,
+  systemBootStamp,
 } from "./private-state.js";
 
 /**
@@ -56,6 +59,7 @@ const windowsLivePipe = (socket: string) => `\\\\.\\pipe\\code60-live-${socket}`
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 // Parents are private, as the lock requires of the directory holding its root: on Windows a
@@ -542,4 +546,42 @@ it("treats an owner as gone only when its creation stamp proves it", async () =>
     expect(() => parseLockOwnerRecord({ ...record, created }, pid), String(created)).toThrow(
       "Invalid lock owner record",
     );
+});
+
+it("works out the last start as a FILETIME and judges owner stamps against it", () => {
+  // 2026-12-07T20:09:47Z, an hour of uptime before 21:09:47Z.
+  const boot = systemBootStamp(Date.UTC(2026, 11, 7, 21, 9, 47), 3600);
+  expect(boot).toBe(BigInt(Date.UTC(2026, 11, 7, 20, 9, 47)) * 10_000n + 116_444_736_000_000_000n);
+  const minute = 60n * 10_000_000n;
+  expect(createdBeforeBoot({}, boot)).toBe(false);
+  expect(createdBeforeBoot({ created: String(boot - 2n * minute) }, boot)).toBe(true);
+  // Within a minute of the start, rounding could hide which came first: the owner may be live.
+  expect(createdBeforeBoot({ created: String(boot - minute / 2n) }, boot)).toBe(false);
+  expect(createdBeforeBoot({ created: String(boot + minute) }, boot)).toBe(false);
+  // By default a stamp is judged against this machine's own start; one a year older predates it.
+  const year = 365n * 24n * 60n * minute;
+  expect(createdBeforeBoot({ created: String(systemBootStamp() - year) })).toBe(true);
+  expect(createdBeforeBoot({ created: String(systemBootStamp() + minute) })).toBe(false);
+});
+
+it("treats an owner whose process identifier refuses a signal as present, never as an error", async () => {
+  const parent = await privateTemporaryDirectory("c60-denied-owner-");
+  roots.push(parent);
+  const evidence = join(parent, "evidence");
+  await writeFile(evidence, "");
+  const fileStat = await lstat(evidence, { bigint: true });
+  // A process ID now held by a process this account may not signal, as Windows can reassign one.
+  const pid = 0x7ffffff0;
+  vi.spyOn(process, "kill").mockImplementation(() => {
+    throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  });
+  const record = {
+    v: 1 as const,
+    pid,
+    instance: randomUUID(),
+    socket: `${randomBytes(8).toString("hex")}.sock`,
+  };
+  // No creation stamp: nothing proves the owner ended, so the lock stays held.
+  await expect(isLockOwnerDead(parent, pid, record, fileStat)).resolves.toBe(false);
+  await expect(isLockOwnerDead(parent, pid, null, fileStat)).resolves.toBe(false);
 });

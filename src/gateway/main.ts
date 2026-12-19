@@ -1,5 +1,5 @@
 import { adoptDesktopPath } from "../application/index.js";
-import { hostPlatform } from "../platform/index.js";
+import { diagnosticMessage, hostPlatform } from "../platform/index.js";
 import { startGateway } from "./server.js";
 
 if (Number(process.versions.node.split(".")[0]) !== 24) {
@@ -30,10 +30,17 @@ if (Number(process.versions.node.split(".")[0]) !== 24) {
         stop();
       });
     })
-    .catch(() => {
+    .catch((error: unknown) => {
       process.stderr.write(
-        "Code60 backend could not start. Check Node 24, private storage and assets.\n",
+        `Code60 backend could not start. Check Node 24, private storage and assets. ${startupFailure(error)}\n`,
       );
       process.exitCode = 1;
     });
+}
+
+/** One redacted, bounded line naming why startup failed, with the system error code if any. */
+function startupFailure(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  const detail = diagnosticMessage(error, 512).replace(/\s+/g, " ").trim();
+  return `(${[typeof code === "string" ? code : "", detail].filter(Boolean).join(": ") || "no detail"})`;
 }

@@ -8,7 +8,10 @@ import type { AlertInput } from "./alerts.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { mailAlertKey } from "./mailbox.js";
 import {
+  mailWorkflowQuestion,
   postWorkflowQuestion,
+  questionMailItem,
+  settleMovedQuestionMail,
   settleWorkflowQuestions,
   workflowQuestionKey,
 } from "./mailbox-questions.js";
@@ -384,5 +387,108 @@ describe.skipIf(!sqliteAvailable())("a workflow's waiting question through the m
 
     settleWorkflowQuestions(mailbox, WORKFLOW_ID, []);
     expect(cleared).toContain(mailAlertKey(row?.id ?? ""));
+  });
+
+  it("keeps a question's mail only at the holder the router names now", async () => {
+    free = false;
+    const mailbox = host();
+    postWorkflowQuestion(mailbox, { specId: SPEC_ID }, question("q-1"));
+    postWorkflowQuestion(mailbox, { chatId: "run-chat" }, question("q-2"));
+    postWorkflowQuestion(mailbox, { specId: SPEC_ID }, question("q-3"));
+    await flush();
+    const item = (questionId: string) => ({
+      kind: "question" as const,
+      itemId: `${WORKFLOW_ID}:${questionId}`,
+      question: { questionId },
+    });
+    const holders: Record<string, string | null> = {
+      // Moved on from the Work Owner to Relay, which is not reached by mail.
+      [`${WORKFLOW_ID}:q-1`]: "relay",
+      [`${WORKFLOW_ID}:q-2`]: CHAT,
+    };
+    const records = [
+      // q-3 is no longer open: answered or withdrawn.
+      { recordId: WORKFLOW_ID, items: [item("q-1"), item("q-2"), { kind: "attention" as const }] },
+    ];
+    const settled = settleMovedQuestionMail(mailbox, records, (itemId) => holders[itemId]);
+    expect(settled.map((row) => row.key).sort()).toEqual([
+      workflowQuestionKey("q-1", SPEC),
+      workflowQuestionKey("q-3", SPEC),
+    ]);
+    expect(mailbox.sent(WORKFLOW).map((row) => row.key)).toEqual([
+      workflowQuestionKey("q-2", CHAT),
+    ]);
+    // At the person, nothing waits in any mailbox; a second look settles nothing more.
+    holders[`${WORKFLOW_ID}:q-2`] = null;
+    expect(settleMovedQuestionMail(mailbox, records, (itemId) => holders[itemId])).toHaveLength(1);
+    expect(settleMovedQuestionMail(mailbox, records, (itemId) => holders[itemId])).toEqual([]);
+  });
+
+  it("hands a question whose tries are spent back to the router, which moves it on", async () => {
+    const mailbox = host();
+    const released: unknown[] = [];
+    mailbox.attachSpent(async (message) => {
+      const item = questionMailItem(message);
+      if (!item) return "default";
+      released.push(item);
+      return "handled";
+    });
+    free = false;
+    postWorkflowQuestion(mailbox, { specId: SPEC_ID }, question("q-1"));
+    await flush();
+    loaded = false;
+    mailbox.kick(SPEC);
+    for (let tries = 1; tries < MAILBOX_LIMITS.tries; tries++) await retry();
+    await vi.waitFor(() => expect(released).toHaveLength(1));
+    expect(released).toEqual([{ itemId: `${WORKFLOW_ID}:q-1`, holder: SPEC }]);
+    // The router posts to the next holder itself: the mailbox passes nothing on.
+    expect(mailbox.list(SPEC)).toMatchObject([{ state: "settled" }]);
+    expect(held(mailbox)).toEqual([]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("names no router item for mail that is not a workflow's question", () => {
+    expect(questionMailItem({ from: "relay", to: SPEC, key: "question:q-1:" + SPEC })).toBe(
+      undefined,
+    );
+    expect(questionMailItem({ from: WORKFLOW, to: SPEC, key: "other" })).toBeUndefined();
+    expect(
+      questionMailItem({ from: WORKFLOW, to: CHAT, key: workflowQuestionKey("q", SPEC) }),
+    ).toBe(undefined);
+    expect(
+      questionMailItem({ from: WORKFLOW, to: SPEC, key: `question::${SPEC}` }),
+    ).toBeUndefined();
+  });
+
+  it("posts the router's question only to a chat that can take it now", async () => {
+    free = false;
+    const mailbox = host();
+    const owner = { specId: SPEC_ID };
+    // Gone, held or in a project that is not open: the question moves on at once.
+    await expect(
+      mailWorkflowQuestion(Promise.resolve(false), mailbox, owner, question()),
+    ).resolves.toBe("unreachable");
+    await expect(
+      mailWorkflowQuestion(Promise.resolve(undefined), mailbox, owner, question()),
+    ).resolves.toBe("unreachable");
+    // No longer at this holder: nothing is posted.
+    await expect(
+      mailWorkflowQuestion(Promise.resolve(true), mailbox, owner, question(), () => false),
+    ).resolves.toBe("busy");
+    expect(mailbox.list(SPEC)).toEqual([]);
+    await expect(
+      mailWorkflowQuestion(Promise.resolve(true), mailbox, owner, question()),
+    ).resolves.toBe("reachable");
+    expect(mailbox.list(SPEC)).toMatchObject([{ from: WORKFLOW, kind: "question" }]);
+    // A chat with no mailbox here, or a failure to open it, is unreachable too.
+    await expect(
+      mailWorkflowQuestion(Promise.resolve(true), mailbox, { chatId: "gone" }, question()),
+    ).resolves.toBe("unreachable");
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    await expect(
+      mailWorkflowQuestion(Promise.reject(new Error("no project")), mailbox, owner, question()),
+    ).resolves.toBe("unreachable");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });

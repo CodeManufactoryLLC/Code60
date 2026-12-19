@@ -16,7 +16,7 @@ export interface OpenReviewStream {
  * What the Factory's reviewer has written so far, per task, while its review runs. Memory only:
  * no run record and nothing on disk, so after a restart only the verdict remains. Each stream
  * keeps its latest `limit` characters. A dropped stream takes no more text, so a review a person
- * stopped shows nothing more, as its verdict counts for nothing (SEC-2.3.7).
+ * stopped shows nothing more, as its verdict counts for nothing (SEC-2.4.5).
  */
 export class FactoryReviewStreams {
   private readonly streams = new Map<string, Stream>();

@@ -172,7 +172,7 @@ export interface GithubPort {
   ): Promise<{ number: number }>;
   /**
    * Puts the Factory's stage label `label` on issue or pull request `number` and removes the other
-   * labels of the fixed set, or removes them all when `label` is null (SEC-4.5.16). Labels outside
+   * labels of the fixed set, or removes them all when `label` is null (KB-SUB-002). Labels outside
    * the set are never touched. A failure that may have reached GitHub is marked `uncertain`.
    */
   stageLabel(

@@ -13,6 +13,7 @@ import {
   type LogSink,
   type MessageTrace,
   type ModeChange,
+  type OwnerAddress,
   type PromptSender,
   type PromptTemplates,
   type UsageAttribution,
@@ -113,6 +114,8 @@ export interface OrchestratorOptions {
   trace?: () => Partial<MessageTrace>;
   /** Recorded on new runs so project history readers can exclude Relay-owned workers. */
   owner?: "relay";
+  /** Recorded on new runs: the conversation that dispatched them (REQ-1.4). */
+  ownerAddress?: OwnerAddress;
   /** Interactive only: saved session-option defaults for each provider's new sessions. */
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
   /** Internal usage attribution for runs started by this orchestrator. */
@@ -322,6 +325,7 @@ export async function createOrchestrator(
             : { base: null, branch: null, worktree: options.directory }),
           ownerPid: deps.ownerPid,
           ...(options.owner === undefined ? {} : { owner: options.owner }),
+          ...(options.ownerAddress === undefined ? {} : { ownerAddress: options.ownerAddress }),
           startedAt,
         };
         return new Run(record, runDeps, runSettings(name, config));

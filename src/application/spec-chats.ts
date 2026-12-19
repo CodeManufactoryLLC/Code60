@@ -1,25 +1,25 @@
 import { randomUUID } from "node:crypto";
 import {
-  renderSpecChatBuildQuestion,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   renderSpecChatRelayMessage,
   type SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
-  type SpecChatBuildQuestion,
   type SpecChatDecisionResult,
   type SpecChatListResult,
   type SpecChatMessageResult,
   type SpecChatSummary,
   type SpecChatToolArgs,
 } from "../bridge/index.js";
-import { ACTIVE_STATUSES, type WorkflowChatDecision } from "../core/index.js";
-import type {
-  ChatSession,
-  ConversationCoordinator,
-  SpecChatItem,
-  SpecChatItemKind,
+import { ACTIVE_STATUSES, type Reachability, type WorkflowChatDecision } from "../core/index.js";
+import {
+  type ChatSession,
+  type ConversationCoordinator,
+  queueSpecItem,
+  type SpecChatItem,
+  type SpecChatItemKind,
+  stillCurrent,
 } from "./conversation-coordinator.js";
 
 /**
@@ -58,7 +58,7 @@ const tail = (text: string, limit: number): string =>
   text.length > limit ? `…${text.slice(text.length - limit + 1)}` : text;
 
 /**
- * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.3.9).
+ * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
  * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a
@@ -193,47 +193,78 @@ export class SpecChats {
   /**
    * The Factory moved the spec on its line. Its Work Owner hears of it; Done closes the Work Owner
    * as read-only history and Needs attention reopens a closed one. A spec without one gets none.
+   * With `current`, the escalation router's offer of a Needs attention stop: unreachable when no
+   * Work Owner exists or a hold keeps it from a turn (REQ-4.4), and reachable only once the note
+   * is sent, while `current` is asked again just before (REQ-4.5).
    */
-  async moved(specId: string, status: string, stage: string, note: string): Promise<void> {
+  async moved(
+    specId: string,
+    status: string,
+    stage: string,
+    note: string,
+    current?: () => boolean,
+  ): Promise<Reachability> {
     const session = this.find(specId);
-    if (!session) return;
+    if (!session) return "unreachable";
     if (status === DONE) {
-      if (session.archived) return;
+      if (session.archived) return "reachable";
       session.archived = true;
       await this.ports.save(session);
       this.ports.changed();
-      return;
+      return "reachable";
     }
-    if (session.archived && status !== ATTENTION) return;
+    if (session.archived && status !== ATTENTION) return "reachable";
+    if (current && held(session)) return "unreachable";
     if (session.archived) {
       session.archived = false;
       await this.ports.save(session);
     }
-    await this.push(session, {
-      kind: "factory-note",
+    const item = {
+      kind: "factory-note" as const,
       text: renderSpecChatFactoryNote(stage, note.trim()),
-    });
+    };
+    if (!current) {
+      await this.push(session, item);
+      return "reachable";
+    }
+    return this.offer(session, { ...item, current });
   }
 
   /**
-   * A question a workflow waits on, for the chat that owns the workflow: a spec's
-   * build goes to its spec's Work Owner, started or reopened as need be; a workflow a
-   * project chat started goes to that chat. False when that chat no longer exists.
+   * Whether the chat that holds a workflow's question can take it now: a spec's build goes to its
+   * spec's Work Owner, started or reopened as need be; a workflow a project chat started goes to
+   * that chat. False when that chat no longer exists or a hold keeps it from a turn (REQ-4.4).
+   * The question itself goes through the chat's mailbox.
    */
-  async question(
-    owner: { specId: string } | { chatId: string },
-    question: SpecChatBuildQuestion,
-  ): Promise<boolean> {
+  async takesQuestion(owner: { specId: string } | { chatId: string }): Promise<boolean> {
     const session =
       "specId" in owner
         ? await this.open(owner.specId)
         : this.ports.conversations().sessions.find((entry) => entry.run?.id === owner.chatId);
-    if (!session) return false;
-    await this.push(session, {
-      kind: "build-question",
-      text: renderSpecChatBuildQuestion("specId" in owner ? "spec" : "chat", question),
+    return session !== undefined && !held(session);
+  }
+
+  /** Queues an item and resolves once it is sent (reachable) or dropped as not current (busy). */
+  private offer(session: ChatSession, item: SpecChatItem): Promise<Reachability> {
+    return new Promise((resolve, reject) => {
+      this.push(session, {
+        ...item,
+        sent: (dispatched) => resolve(dispatched ? "reachable" : "busy"),
+      }).catch(reject);
     });
-    return true;
+  }
+
+  /**
+   * A Factory line gate's request to write the spec's next step (spec.gate-request, already
+   * rendered), for the spec's Work Owner, started or reopened as play does. It waits for the next
+   * free turn, after decisions and build questions, and `current` is asked again just before that
+   * turn; a request no longer current is dropped without one. False, so the gate asks no one and
+   * tries again later, when `current` is already false; true once the request is queued or sent.
+   */
+  async gateRequest(specId: string, text: string, current: () => boolean): Promise<boolean> {
+    if (!stillCurrent({ kind: "gate-request", text, current })) return false;
+    const session = await this.open(specId);
+    return this.push(session, { kind: "gate-request", text, current });
   }
 
   /** `code60_message_spec_chat`: Relay's message to a spec's Work Owner, started if it has none. */
@@ -287,25 +318,44 @@ export class SpecChats {
     };
   }
 
-  /** Queues an item, decisions ahead of the rest, and has it delivered at the next free turn. */
-  private async push(session: ChatSession, item: SpecChatItem): Promise<void> {
+  /**
+   * Queues an item in its place (decisions, questions, gate requests, then the rest) and has it
+   * delivered at the next free turn. Nothing here cancels, steers or interrupts a running turn.
+   * False when the item was dropped instead: a gate request no longer current.
+   */
+  private async push(session: ChatSession, item: SpecChatItem): Promise<boolean> {
     if (!session.chat || session.restored) {
-      // A saved chat with no live session is taken up again with this item as its turn.
+      // An item no longer needed is not worth waking a saved chat for. A saved chat with no live
+      // session is taken up again with this item as its turn.
+      if (!stillCurrent(item)) {
+        item.sent?.(false);
+        return false;
+      }
       await this.ports.resume(session, item.text, item.kind);
+      item.sent?.(true);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
       session.updatesPaused = false;
       this.ports.changed();
-      return;
+      return true;
     }
-    if (item.kind === "decision") {
-      const after = session.specInbox.findIndex((entry) => entry.kind !== "decision");
-      if (after < 0) session.specInbox.push(item);
-      else session.specInbox.splice(after, 0, item);
-    } else session.specInbox.push(item);
+    queueSpecItem(session.specInbox, item);
     this.ports.conversations().scheduleUpdates();
     this.ports.changed();
+    return true;
   }
+}
+
+/**
+ * Whether a hold keeps a live chat from taking a turn (REQ-4.4): a person's Stop or a refused
+ * send pauses its automatic messages, and a chat whose run ended cannot take one. A saved chat
+ * with no live session is not held: it is taken up again with the item as its turn.
+ */
+function held(session: ChatSession): boolean {
+  if (session.revoked) return true;
+  if (!session.chat || session.restored) return false;
+  const run = session.chat.runs()[0];
+  return session.updatesPaused || !run || !ACTIVE_STATUSES.has(run.status);
 }
 
 /** One Work Owner as `code60_list_spec_chats` shows it. */

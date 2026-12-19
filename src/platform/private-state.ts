@@ -13,6 +13,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
@@ -241,14 +242,49 @@ function recordConfirmedDeadInstance(instance: string): void {
   confirmedDeadInstances.add(instance);
 }
 
+/**
+ * Whether no process has this identifier. A process this account may not signal (EPERM) still
+ * exists, so it is not absent; whether it is the recorded owner is for the other checks to say.
+ */
 function processAbsent(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return false;
   } catch (probe) {
-    if (fileCode(probe) === "ESRCH") return true;
+    const code = fileCode(probe);
+    if (code === "ESRCH") return true;
+    if (code === "EPERM") return false;
     throw probe;
   }
+}
+
+/** A Windows FILETIME (100-nanosecond intervals since 1601) at the Unix epoch. */
+const FILETIME_AT_UNIX_EPOCH = 116_444_736_000_000_000n;
+/** Slack for the boot stamp, which is worked out from whole seconds of uptime and the clock. */
+const BOOT_STAMP_SLACK = 60n * 10_000_000n;
+
+/**
+ * When this machine last started, as a FILETIME like a Windows owner record's `created`. The
+ * uptime counts sleep and hibernation, and a Fast Startup shutdown does not reset it, so the stamp
+ * can only be earlier than the start a person would name, never later, unless the clock was moved
+ * forward since. Exported for tests, which supply the clock and the uptime.
+ */
+export function systemBootStamp(nowMs = Date.now(), uptimeSeconds = uptime()): bigint {
+  const bootMs = BigInt(Math.floor(nowMs)) - BigInt(Math.floor(uptimeSeconds * 1000));
+  return bootMs * 10_000n + FILETIME_AT_UNIX_EPOCH;
+}
+
+/**
+ * Whether an owner record's creation stamp predates this machine's last start, so its process
+ * ended with the restart. Only a record with a creation stamp (Windows) can say. Exported for
+ * tests.
+ */
+export function createdBeforeBoot(
+  record: Pick<LockOwnerRecord, "created">,
+  bootStamp: bigint = systemBootStamp(),
+): boolean {
+  if (!record.created) return false;
+  return BigInt(record.created) < bootStamp - BOOT_STAMP_SLACK;
 }
 
 async function readBoundedProcText(path: string, maximumBytes: number): Promise<string | null> {
@@ -809,8 +845,10 @@ export async function isLockOwnerDead(
     if (record.instance === PROCESS_INSTANCE) return false;
     if (confirmedDeadInstances.has(record.instance)) return true;
 
+    let endpoint: Awaited<ReturnType<typeof probeLiveSocket>> | undefined;
     if (record.socket) {
       const status = await probeLiveSocket(parentDir, record.socket);
+      endpoint = status;
       if (status === "alive") return false;
       if (status === "dead") {
         recordConfirmedDeadInstance(record.instance);
@@ -837,6 +875,14 @@ export async function isLockOwnerDead(
       return true;
     }
     if (await createdShowsGone(record, recordedPid)) {
+      recordConfirmedDeadInstance(record.instance);
+      return true;
+    }
+    // Windows can hand a dead owner's process identifier to a process this account may not
+    // inspect, which hides whether the owner still runs. An owner listens on its pipe for as long
+    // as it holds the lock, and no process outlives a restart: a gone pipe and a creation stamp
+    // from before the last start together prove the owner ended. Either alone proves nothing.
+    if (endpoint === "missing" && createdBeforeBoot(record)) {
       recordConfirmedDeadInstance(record.instance);
       return true;
     }

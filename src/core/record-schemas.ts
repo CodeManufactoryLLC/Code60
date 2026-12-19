@@ -4,6 +4,7 @@ import {
   agentMessageSchema,
   compactionStatusSchema,
   noticeSeveritySchema,
+  ownerAddressSchema,
   runIdSchema,
   runStatusSchema,
   sessionStateSchema,
@@ -82,6 +83,11 @@ export const runRecordSchema = z
       .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
+    /**
+     * The address of the conversation that dispatched this worker, fixed at dispatch (REQ-1.4).
+     * Absent on older records and on runs no conversation dispatched.
+     */
+    ownerAddress: ownerAddressSchema.optional(),
     /**
      * Who wrote the first prompt when it was not the person: the orchestrating agent that
      * dispatched this worker, and whose authority it acted under. Absent on older records.

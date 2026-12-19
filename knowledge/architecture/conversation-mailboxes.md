@@ -5,7 +5,7 @@ domain: architecture
 kind: reference
 status: active
 summary: The lasting mailbox each conversation has, how waiting mail is delivered between turns, retried and passed on, and how a workflow's waiting question reaches its owner through it.
-updated: 2026-12-18
+updated: 2026-12-19
 code_refs:
   - src/contracts/mailbox.ts
   - src/application/mailbox-store.ts
@@ -15,6 +15,7 @@ code_refs:
   - src/application/mailbox-chat-receiver.ts
   - src/application/mailbox-relay-receiver.ts
   - src/application/mailbox-worker-receiver.ts
+  - src/application/escalation-router.ts
   - src/application/workflows.ts
   - test/mailbox-workflow-question.test.ts
 related:
@@ -65,7 +66,9 @@ A project chat or Work Owner whose project is not open cannot be reached. Relay 
 
 ## 4. Passing mail on
 
-A message whose tries are spent, or whose conversation ended for good, moves one step along a chain. The earlier row becomes `escalated`, and the next holder gets a `code60` notice (`mailbox.escalation` prompt) that quotes the first message as data. One holder has it at a time.
+A message whose tries are spent, or whose conversation ended for good, is first offered to the `spent` port. For a workflow's question the EscalationRouter (`src/application/escalation-router.ts`) takes it back: `release` moves the question to the next step of its owner chain, the row is settled, and the router posts to the next holder itself.
+
+Any other message moves one step along the chain in `HostMailbox.next`: the owner chain's `nextStep` (`src/contracts/owner.ts`), and for a worker the conversation that dispatched it. The earlier row becomes `escalated`, and the next holder gets a `code60` notice (`mailbox.escalation` prompt) that quotes the first message as data. One holder has it at a time.
 
 | From | Next |
 | --- | --- |
@@ -75,16 +78,14 @@ A message whose tries are spent, or whose conversation ended for good, moves one
 
 The person's step is one Inbox alert per first message ("Message not delivered"), which opens the conversation when it still exists.
 
-This chain is a local stand-in in `HostMailbox.next`. Agent Comms Part 2 (`OwnerAddress`, `nextStep`, `EscalationRouter`) is not merged. When it lands, its router answers the `spent` port and its chain replaces the stand-in.
-
 ## 5. A workflow's waiting question
 
-1. `DesktopWorkflows.handOverQuestions` sees a question the workflow waits on and calls `controller.workflowQuestion`.
-2. That opens a Factory build's Work Owner when needed, then `postWorkflowQuestion` (`src/application/mailbox-questions.ts`) posts the question from `workflow:<id>` to `spec:<specId>` or `chat:<runId>`, kind `question`, trust `data`, with the key `question:<questionId>:<holder>`.
+1. `DesktopWorkflows.escalationRecords` lists each question a workflow waits on with its recorded owner. The EscalationRouter picks its holder and sends it to that holder once.
+2. For a Work Owner or a project chat, `controller.workflowQuestion` opens a Factory build's Work Owner when needed, checks the chat is not held, then `postWorkflowQuestion` (`src/application/mailbox-questions.ts`) posts the question from `workflow:<id>` to `spec:<specId>` or `chat:<runId>`, kind `question`, trust `data`, with the key `question:<questionId>:<holder>`. A chat with no mailbox here (gone, or its project is not open) is unreachable, so the router moves the question on at once. Relay and Custom Assistants are reached through the router's other ports, not mail.
 3. The owner chat gets it at its next free turn and answers with `code60_answer_workflow`, or asks the person.
-4. When the workflow no longer waits on the question (answered, withdrawn, or the workflow ended), `settleWorkflowQuestions` settles its mail wherever it stands. Mail still waiting is not sent, and its Inbox alert is removed. This reads the store, so it also covers mail posted before a restart.
+4. After every move of the router, `settleMovedQuestionMail` keeps each question's mail only at its current holder: mail of a question that moved on, was answered or withdrawn, or whose workflow ended is settled wherever it stands, and its Inbox alert is removed. This reads the store, so it also covers mail posted before a restart.
 
-After a restart the workflow's sweep posts each open question again; the sender key keeps that to one row. A repeat is harmless: `code60_answer_workflow` refuses an answer to a question that no longer waits. When the owner chat has no mailbox here (its chat is gone or its project is not open), nothing is posted and the workflow keeps waiting. Part 2's router will call `postWorkflowQuestion` with the holder it picked once it lands.
+After a restart the router resumes from the holder saved on the workflow record; the sender key keeps a second post to one row. A repeat is harmless: `code60_answer_workflow` refuses an answer to a question that no longer waits.
 
 ## 6. In the interface
 

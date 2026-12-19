@@ -468,7 +468,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The specs of the `factory_waiting` cases in a rendered incident brief, by stored ids: the only
- * builds whose question that incident turn may answer (`SEC-1.3.9`, amended 2026-12-16). Empty
+ * builds whose question that incident turn may answer (`SEC-1.3.9`). Empty
  * for any other prompt or a brief that cannot be read.
  */
 export function incidentBriefWaitingSpecs(text: string): { id: string; projectId: string }[] {

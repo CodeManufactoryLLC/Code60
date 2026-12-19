@@ -10,7 +10,12 @@ import {
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
-import { type FactoryAttention, type FactoryNotices, HostFactory } from "./factory/host.js";
+import {
+  type FactoryAttention,
+  type FactoryAttentionEscalation,
+  type FactoryNotices,
+  HostFactory,
+} from "./factory/host.js";
 import { FactoryLineGates, type SpecStepWriter } from "./factory/line-gates.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
@@ -23,7 +28,7 @@ import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
-export type { FactoryAttention } from "./factory/host.js";
+export type { FactoryAttention, FactoryAttentionEscalation } from "./factory/host.js";
 export type { FactoryToolScope } from "./factory/tools.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export { readProjectText } from "./project-text.js";
@@ -204,7 +209,7 @@ export class HostPlugins {
 
   /**
    * The Debugger's repair for a spec in Needs attention: queue it again at the revision a person
-   * approved (SEC-2.3.2). Resolves with the reason when it may not be queued again.
+   * approved (KB-SUB-001). Resolves with the reason when it may not be queued again.
    */
   factoryRequeue(specId: string, databaseEpoch: number | undefined): Promise<string | undefined> {
     return this.#factory.requeue(specId, databaseEpoch);
@@ -213,6 +218,16 @@ export class HostPlugins {
   /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
   factoryAttention(): FactoryAttention[] {
     return this.#factory.needingAttention();
+  }
+
+  /** The Needs attention stops the escalation router follows; throws without a database. */
+  factoryEscalations(): FactoryAttentionEscalation[] {
+    return this.#factory.attentionEscalations();
+  }
+
+  /** Saves a Needs attention stop's escalation on its Factory task; undefined removes it. */
+  saveFactoryEscalation(...save: Parameters<HostFactory["saveEscalation"]>): Promise<void> {
+    return this.#factory.saveEscalation(...save);
   }
 
   /** Every spec whose Factory build waits on a question; throws without a database. */
@@ -250,7 +265,7 @@ export class HostPlugins {
   }
 
   /**
-   * The built-in Relay's Factory tool call (SEC-2.3.9), in the known project `scope` names. Only
+   * The built-in Relay's Factory tool call (SEC-2.4.7), in the known project `scope` names. Only
    * the built-in Relay is offered these tools; the caller refuses everyone else.
    */
   async factoryTool(name: FactoryTool, args: unknown, scope: FactoryToolScope): Promise<unknown> {

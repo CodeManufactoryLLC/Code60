@@ -415,7 +415,7 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
-  it("starts a build from exactly the commit fetched from GitHub, never the local branch (SEC-4.5.17)", async () => {
+  it("starts a build from exactly the commit fetched from GitHub, never the local branch (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const local = git("rev-parse", "HEAD");
     await fs.writeFile(join(repo, "README.md"), "# Base, as GitHub has it\n");
@@ -593,7 +593,7 @@ describe("Factory builds as workflows", () => {
     expect(await workflows.removeScheduled(build.taskId)).toBe(0);
   });
 
-  it("merges a moved base branch into the build's branch, and has a repair of the same run resolve it (SEC-4.5.17)", async () => {
+  it("merges a moved base branch into the build's branch, and has a repair of the same run resolve it (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const build = input();
     const done = () =>
@@ -658,7 +658,7 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
-  it("commits the spec file at each push and writes it again after a base update, so its conflict never reaches a repair (SEC-2.3.11)", async () => {
+  it("commits the spec file at each push and writes it again after a base update, so its conflict never reaches a repair (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const build = input();
     await builds.start(build);

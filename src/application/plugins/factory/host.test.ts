@@ -225,7 +225,7 @@ async function readyTask(context: ReturnType<typeof host>, name: string, descrip
 }
 
 describe("Factory", () => {
-  it("is off for a project until a person turns it on (SEC-2.3.1)", async () => {
+  it("is off for a project until a person turns it on (SEC-2.4.1)", async () => {
     const { factory, turnOn } = host();
     expect(await factory()).toEqual({ enabled: false, revision: 0, settings, items: [] });
     expect(await turnOn()).toEqual({ enabled: true, revision: 1, settings, items: [] });
@@ -273,7 +273,7 @@ describe("Factory", () => {
     ).rejects.toThrow("This spec no longer exists");
   });
 
-  it("queues a Ready task only at the spec revision a person fully approved (SEC-2.3.2)", async () => {
+  it("queues a Ready task only at the spec revision a person fully approved (KB-SUB-001)", async () => {
     const context = host();
     const { plugins, turnOn, addTask, statusOf, factory, tool, approve, enqueue, taskOf } = context;
     await turnOn();
@@ -391,7 +391,7 @@ describe("Factory", () => {
     expect((await factory()).items).toEqual([]);
   });
 
-  it("starts each project's Factory off (SEC-2.3.1)", async () => {
+  it("starts each project's Factory off (SEC-2.4.1)", async () => {
     const fresh = host();
     expect((await fresh.factory()).enabled).toBe(false);
     await fresh.turnOn();
@@ -613,7 +613,7 @@ describe("Factory tick", () => {
       name: "Inbox alerts",
       repository: "/repo",
       baseBranch: "main",
-      // Read from GitHub immediately before the start, never a local branch (SEC-4.5.17).
+      // Read from GitHub immediately before the start, never a local branch (KB-SUB-002).
       baseCommit: FETCHED,
       // Each build has a branch of its own, named after its workflow.
       branch: `code60/factory-${started[0]?.workflowId}`,
@@ -674,7 +674,7 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(2);
   });
 
-  it("pulls at once when a person asks, skipping only the wait between starts (SEC-2.3.2)", async () => {
+  it("pulls at once when a person asks, skipping only the wait between starts (KB-SUB-001)", async () => {
     const context = await building({ everyMinutes: 30 });
     const { plugins, started, queue, tick, finish, wait } = context;
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);
@@ -707,7 +707,7 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(2);
   });
 
-  it("builds up to Builds at once side by side, each in its own run (SEC-2.3.4)", async () => {
+  it("builds up to Builds at once side by side, each in its own run (SEC-2.4.3)", async () => {
     const context = await building({ buildsAtOnce: 2, everyMinutes: 30 });
     const { plugins, started, queue, tick, wait, statusOf } = context;
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);
@@ -735,7 +735,7 @@ describe("Factory tick", () => {
     );
   });
 
-  it("merges side-by-side builds one at a time, bringing the later one up to its base first (SEC-4.5.17)", async () => {
+  it("merges side-by-side builds one at a time, bringing the later one up to its base first (KB-SUB-002)", async () => {
     const context = await building({ buildsAtOnce: 2, autoMerge: true });
     const { builds, started, queue, tick, wait, item, statusOf } = context;
     const pulls = new Map<number, FactoryPullRead>();
@@ -865,7 +865,7 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(1);
   });
 
-  it("starts nothing for a spec that changed after approval (SEC-2.3.2)", async () => {
+  it("starts nothing for a spec that changed after approval (KB-SUB-001)", async () => {
     const context = await building();
     const { store, started, queue, tick, tool, statusOf, item } = context;
     const edited = await queue("Inbox alerts");
@@ -964,6 +964,53 @@ describe("Factory tick", () => {
     expect(plugins.factoryAttention().map((spec) => spec.title)).toEqual(["Inbox alerts"]);
   });
 
+  it("lists a Needs attention stop for the escalation router and saves its escalation on the task", async () => {
+    const { builds, queue, tick, statusOf, item, plugins, wait } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    Object.assign(builds, {
+      health: vi.fn(async () => ({ quietSince: "2026-12-09T00:00:00.000Z", outOfSync: true })),
+    });
+    wait(6);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const [stop] = plugins.factoryEscalations();
+    expect(stop).toMatchObject({
+      taskId: task.id,
+      specId: task.specId,
+      attention: { stage: "Needs attention", note: expect.stringContaining("lost track") },
+    });
+    expect(stop?.escalation).toBeUndefined();
+    const at = "2026-12-09T00:00:00.000Z";
+    const escalation = {
+      itemId: `spec:${task.specId}:attention`,
+      holder: `spec:${task.specId}` as const,
+      since: at,
+      movesAt: "2026-12-09T00:10:00.000Z",
+      delivered: true,
+      history: [{ holder: `spec:${task.specId}` as const, at, why: "start" as const }],
+    };
+    await plugins.saveFactoryEscalation(stop?.project ?? "", task.id, escalation);
+    // Saved with the task, so a restart reads it back; the task keeps its column and note.
+    expect((await item(task.id))?.escalation).toEqual(escalation);
+    expect(plugins.factoryEscalations()[0]?.escalation).toEqual(escalation);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await plugins.saveFactoryEscalation(stop?.project ?? "", task.id, undefined);
+    expect((await item(task.id))?.escalation).toBeUndefined();
+  });
+
+  it("leaves a running build's task as it is when an escalation is saved or removed on it", async () => {
+    const { queue, tick, item, statusOf, plugins } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await item(task.id)).toMatchObject({ building: true });
+    const before = await item(task.id);
+    await plugins.saveFactoryEscalation("/repo", task.id, undefined);
+    // The build is still followed: only the escalation field could change.
+    expect(await item(task.id)).toEqual(before);
+    expect(await statusOf(task.id)).toBe("factory-building");
+  });
+
   it("stops a build that is silent for longer than its time limit, and no sooner", async () => {
     const { builds, queue, tick, statusOf, item, wait } = await building({ maxMinutes: 45 });
     const task = await queue("Inbox alerts");
@@ -987,7 +1034,7 @@ describe("Factory tick", () => {
     );
   });
 
-  it("leaves a build's time limit to its workflow, which stops the clock while it waits (SEC-2.3.4)", async () => {
+  it("leaves a build's time limit to its workflow, which stops the clock while it waits (SEC-2.4.3)", async () => {
     const { builds, started, queue, tick, statusOf, item, wait } = await building({
       maxMinutes: 45,
     });
@@ -1001,7 +1048,7 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBeUndefined();
   });
 
-  it("builds one approved spec only as often as its limit allows (SEC-2.3.4)", async () => {
+  it("builds one approved spec only as often as its limit allows (SEC-2.4.3)", async () => {
     const { started, queue, tick, finish, statusOf, item, wait, back, enqueue } = await building({
       maxAttempts: 2,
       everyMinutes: 1,
@@ -1053,7 +1100,7 @@ describe("Factory tick", () => {
     expect(await item(task.id)).toMatchObject({ headBranch: second?.branch });
   });
 
-  it("waits in Queued, counting no build, while the base branch cannot be read from GitHub (SEC-4.5.17)", async () => {
+  it("waits in Queued, counting no build, while the base branch cannot be read from GitHub (KB-SUB-002)", async () => {
     const { builds, started, queue, tick, item, statusOf } = await building();
     builds.base.mockRejectedValueOnce(
       new Error("Git could not read the branch main of acme/widgets on GitHub."),
@@ -1078,7 +1125,7 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.attempts).toBe(1);
   });
 
-  it("keeps Git's words for a failed fetch before a build beside the fixed note (SEC-4.5.17)", async () => {
+  it("keeps Git's words for a failed fetch before a build beside the fixed note (KB-SUB-002)", async () => {
     const { builds, started, queue, tick, item, statusOf } = await building();
     const words = "fatal: unable to access 'https://github.com/acme/widgets.git/': 403";
     builds.base.mockRejectedValueOnce(
@@ -1102,7 +1149,7 @@ describe("Factory tick", () => {
     expect(await item(task.id)).not.toHaveProperty("detail");
   });
 
-  it("starts nothing when a person takes the task back while GitHub is read (SEC-2.3.7)", async () => {
+  it("starts nothing when a person takes the task back while GitHub is read (SEC-2.4.5)", async () => {
     const { builds, queue, tick, statusOf, back } = await building();
     const task = await queue("Inbox alerts");
     builds.base.mockImplementationOnce(async () => {
@@ -1183,7 +1230,7 @@ describe("Factory tick", () => {
     expect((await item(cancelled.id))?.note).toBe("The build was cancelled.");
   });
 
-  it("stops when a person moves the task Back to Ready, turns the Factory off or closes the project (SEC-2.3.7)", async () => {
+  it("stops when a person moves the task Back to Ready, turns the Factory off or closes the project (SEC-2.4.5)", async () => {
     const context = await building({ everyMinutes: 1 });
     const { plugins, builds, started, queue, tick, finish, statusOf, item, wait, factory, back } =
       context;
@@ -1338,7 +1385,7 @@ describe("Factory delivery", () => {
     return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
-  it("pushes the build, then opens its pull request, from saved state alone (SEC-2.3.5, SEC-2.3.8)", async () => {
+  it("pushes the build, then opens its pull request, from saved state alone (SEC-2.4.2, SEC-2.4.6)", async () => {
     const { builds, started, tick, item, statusOf, task, branch } = await built({
       baseBranch: "develop",
     });
@@ -1483,7 +1530,7 @@ describe("Factory delivery", () => {
     expect(await item(task.id)).not.toHaveProperty("opening");
   });
 
-  it("sends nothing more once a person stops it between the push and the pull request (SEC-2.3.7)", async () => {
+  it("sends nothing more once a person stops it between the push and the pull request (SEC-2.4.5)", async () => {
     const moved = await built();
     await moved.tick();
     await moved.back(moved.task.id);
@@ -1529,7 +1576,7 @@ describe("Factory review and repair", () => {
     return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
-  it("has the reviewer read the pushed commit against the spec, and records its approval (SEC-2.3.6)", async () => {
+  it("has the reviewer read the pushed commit against the spec, and records its approval (SEC-2.4.4)", async () => {
     const { builds, started, tick, item, statusOf, task } = await opened({
       reviewNotes: "Never change the public API.",
     });
@@ -1680,7 +1727,7 @@ describe("Factory review and repair", () => {
     ]);
   });
 
-  it("stops at the limit on reviews (SEC-2.3.4)", async () => {
+  it("stops at the limit on reviews (SEC-2.4.3)", async () => {
     const { builds, started, tick, item, statusOf, finish, task } = await opened({ maxReviews: 2 });
     builds.review.mockResolvedValue(CHANGES);
     await tick();
@@ -1701,7 +1748,7 @@ describe("Factory review and repair", () => {
     expect(builds.repair).toHaveBeenCalledOnce();
   });
 
-  it("never counts a review it could not finish as approval (SEC-2.3.6)", async () => {
+  it("never counts a review it could not finish as approval (SEC-2.4.4)", async () => {
     const cases: [string, (builds: Awaited<ReturnType<typeof opened>>["builds"]) => void][] = [
       [
         "The review did not finish. The reviewer's answer could not be read",
@@ -1733,7 +1780,7 @@ describe("Factory review and repair", () => {
     }
   });
 
-  it("drops a verdict that arrives after a person stopped the Factory (SEC-2.3.7)", async () => {
+  it("drops a verdict that arrives after a person stopped the Factory (SEC-2.4.5)", async () => {
     const { plugins, builds, tick, item, statusOf, factory, task } = await opened();
     builds.review.mockImplementationOnce(async () => {
       // The person turns the Factory off while the reviewer reads.
@@ -1799,7 +1846,7 @@ describe("Factory review and repair", () => {
       });
     });
 
-    it("drops the stream with the verdict when a person stops the review (SEC-2.3.7)", async () => {
+    it("drops the stream with the verdict when a person stops the review (SEC-2.4.5)", async () => {
       const { plugins, builds, tick, factory, task } = await opened();
       const seen: unknown[] = [];
       builds.review.mockImplementationOnce(async (_input, onText) => {
@@ -1866,7 +1913,7 @@ describe("Factory review and repair", () => {
     });
   });
 
-  it("stops the repair when a person moves the task Back to Ready (SEC-2.3.7)", async () => {
+  it("stops the repair when a person moves the task Back to Ready (SEC-2.4.5)", async () => {
     const { builds, started, tick, item, task, back } = await opened();
     builds.review.mockResolvedValueOnce(CHANGES);
     await tick();
@@ -2196,7 +2243,7 @@ describe("Factory merge and build", () => {
     }
   });
 
-  it("waits for pending or missing checks, up to the saved limit (SEC-2.3.4)", async () => {
+  it("waits for pending or missing checks, up to the saved limit (SEC-2.4.3)", async () => {
     for (const checks of ["pending", "none"] as const) {
       const { builds, github, tick, wait, item, statusOf, task } = await approved({
         maxMinutes: 30,
@@ -2222,7 +2269,7 @@ describe("Factory merge and build", () => {
     expect(builds.merge).toHaveBeenCalledOnce();
   });
 
-  it("leaves a change to a protected path for a person (SEC-4.5.13)", async () => {
+  it("leaves a change to a protected path for a person (KB-SUB-002)", async () => {
     for (const [path, saved] of [
       [".github/workflows/ci.yml", ""],
       ["docs/CODEOWNERS", ""],
@@ -2255,7 +2302,7 @@ describe("Factory merge and build", () => {
     expect((await item(task.id))?.note).toContain("could not list what pull request 12 changes");
   });
 
-  it("merges a change to a protected path like any other, unless a person asked to merge those (SEC-4.5.13)", async () => {
+  it("merges a change to a protected path like any other, unless a person asked to merge those (KB-SUB-002)", async () => {
     const { builds, tick, item, task } = await approved();
     builds.paths.mockResolvedValue(["inbox.ts", "SECURITY.md"]);
     await tick();
@@ -2287,7 +2334,7 @@ describe("Factory merge and build", () => {
     expect(await statusOf(task.id)).toBe("factory-review");
   });
 
-  it("reports a refused merge and an unanswered one, and never asks twice (SEC-2.3.8)", async () => {
+  it("reports a refused merge and an unanswered one, and never asks twice (SEC-2.4.6)", async () => {
     for (const [outcome, note] of [
       [
         "failed",
@@ -2326,7 +2373,7 @@ describe("Factory merge and build", () => {
     expect(stopped?.sent?.at(-1)).toEqual({ ...merge, outcome: "unknown" });
   });
 
-  it("merges the base branch into a pull request that conflicts, has the reviewer read it again, then merges (SEC-4.5.17)", async () => {
+  it("merges the base branch into a pull request that conflicts, has the reviewer read it again, then merges (KB-SUB-002)", async () => {
     const { builds, started, github, tick, item, statusOf, task } = await approved();
     const build = started[0]?.workflowId;
     const MERGED_BASE = "d".repeat(40);
@@ -2344,15 +2391,15 @@ describe("Factory merge and build", () => {
       stage: "repair",
       repairing: true,
       updating: true,
-      // A clean merge counts apart from the three that may leave conflicts (SEC-4.5.17).
+      // A clean merge counts apart from the three that may leave conflicts (KB-SUB-002).
       cleanUpdates: 1,
       baseCommit: BASE,
       extraReviews: 1,
       note: "Merged main into the branch of pull request 12. Pushing it for another review.",
     });
-    // The approval was for the commit before the merge, so it no longer counts (SEC-2.3.6).
+    // The approval was for the commit before the merge, so it no longer counts (SEC-2.4.4).
     expect(updated).not.toHaveProperty("approvedCommit");
-    // A clean merge needs no repair: the next step pushes it, one change per step (SEC-2.3.7).
+    // A clean merge needs no repair: the next step pushes it, one change per step (SEC-2.4.5).
     builds.push.mockResolvedValueOnce(MERGED_BASE);
     builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: MERGED_BASE });
     await tick();
@@ -2425,7 +2472,7 @@ describe("Factory merge and build", () => {
     github.mergeable = "yes";
     await tick();
     await tick();
-    // The protected paths are those of the task's change, not of the base branch (SEC-4.5.13).
+    // The protected paths are those of the task's change, not of the base branch (KB-SUB-002).
     const build = started[0]?.workflowId;
     expect(builds.paths).toHaveBeenLastCalledWith(build, build, RESOLVED, BASE);
     expect(builds.merge).toHaveBeenCalledOnce();
@@ -2544,7 +2591,7 @@ describe("Factory merge and build", () => {
     expect(failed.builds.merge).not.toHaveBeenCalled();
   });
 
-  it("does not move a task on when a person stopped the Factory during a base update (SEC-2.3.7)", async () => {
+  it("does not move a task on when a person stopped the Factory during a base update (SEC-2.4.5)", async () => {
     const { builds, plugins, factory, github, tick, item, task } = await approved();
     github.mergeable = "conflict";
     builds.update.mockImplementationOnce(async () => {
@@ -2585,7 +2632,7 @@ describe("Factory merge and build", () => {
     );
   });
 
-  it("sends nothing once a person stops it before the merge (SEC-2.3.7)", async () => {
+  it("sends nothing once a person stops it before the merge (SEC-2.4.5)", async () => {
     const moved = await approved();
     await moved.back(moved.task.id);
     await moved.tick();
@@ -2725,7 +2772,7 @@ describe("Factory merge and build", () => {
       );
     });
 
-    it("stops following when a person moves the task Back to Ready (SEC-2.3.7)", async () => {
+    it("stops following when a person moves the task Back to Ready (SEC-2.4.5)", async () => {
       const { builds, tick, item, back, task } = await merged();
       await back(task.id);
       await tick();
@@ -2879,7 +2926,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     expect(resumed.tasks.find((entry) => entry.id === task.id)?.status).toBe("factory-review");
   });
 
-  it("only records the state of a pull request whose spec a person took out of the Factory (SEC-2.3.7)", async () => {
+  it("only records the state of a pull request whose spec a person took out of the Factory (SEC-2.4.5)", async () => {
     const { builds, github, tick, wait, back, item, statusOf, task } = await opened();
     await back(task.id);
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
@@ -3495,7 +3542,7 @@ describe("Factory steps decided by the build's workflow", () => {
   });
 });
 
-describe("Factory stage labels (SEC-4.5.16)", () => {
+describe("Factory stage labels (KB-SUB-002)", () => {
   const MERGED = "e".repeat(40);
   /** A task made from issue `number` with Make spec, approved in full and queued by a person. */
   const queueIssue = async (context: Awaited<ReturnType<typeof building>>, number: number) => {
@@ -3743,7 +3790,7 @@ describe("every project's Factory", () => {
   });
 });
 
-describe("Relay's Factory tools (SEC-2.3.9)", () => {
+describe("Relay's Factory tools (SEC-2.4.7)", () => {
   const relay = async (
     plugins: HostPlugins,
     name: "code60_factory_status" | "code60_approve_spec" | "code60_factory_control",
@@ -3835,7 +3882,7 @@ describe("Relay's Factory tools (SEC-2.3.9)", () => {
     await tick();
     expect(builds.push).toHaveBeenCalledTimes(2);
 
-    // Back to Ready stops what runs for it and says Relay did it (SEC-2.3.7).
+    // Back to Ready stops what runs for it and says Relay did it (SEC-2.4.5).
     expect(
       await relay(plugins, "code60_factory_control", {
         action: "back_to_ready",
@@ -3877,7 +3924,7 @@ describe("Relay's Factory tools (SEC-2.3.9)", () => {
     ).rejects.toThrow("This spec no longer exists in this project.");
   });
 
-  it("says when the Factory is off, which only a person changes (SEC-2.3.1)", async () => {
+  it("says when the Factory is off, which only a person changes (SEC-2.4.1)", async () => {
     const { plugins } = host();
     const read = await status(plugins);
     expect(read.factory).toMatchObject({ enabled: false, canPullNow: false });
@@ -4276,24 +4323,33 @@ describe("The line's gates", () => {
     expect(saved.steps.intent.approvedBy).toEqual({ kind: "system", role: "line" });
   });
 
-  /** Relay's system lane as the gateway attaches it: `taken` says whether Relay took each request. */
-  const relayWriter = (context: Pick<ReturnType<typeof host>, "plugins">, taken = true) => {
-    const writer = vi.fn(async (_request: { text: string; current: () => boolean }) => taken);
+  /**
+   * The spec's Work Owner as the gateway attaches it: `taken` says whether the request was queued
+   * for the Work Owner.
+   */
+  const ownerWriter = (context: Pick<ReturnType<typeof host>, "plugins">, taken = true) => {
+    const writer = vi.fn(
+      async (_request: { project: string; specId: string; text: string; current: () => boolean }) =>
+        taken,
+    );
     context.plugins.attachSpecWriter(writer);
     return writer;
   };
 
-  it("has Relay write a spec's next step once that step's gate is the system's, marked as the gate's", async () => {
+  it("has the spec's Work Owner write its next step once that step's gate is the system's, marked as the gate's", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     // The new spec waits on Requirements: Design's gate pulls it in by writing them.
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system" } });
     await context.tick();
     expect(writer).toHaveBeenCalledOnce();
     const request = writer.mock.calls[0]?.[0];
+    // Addressed to the spec's Work Owner in its project, never to Relay.
+    expect(request?.project).toBe("/repo");
+    expect(request?.specId).toBe(task.specId);
     expect(request?.text).toMatch(
-      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
+      /^--- Factory line ---\nThe Factory line's Design gate sent this request by itself, because a person handed that gate to the system\. It comes to you as this spec's Work Owner\. No person sent it, and nobody is looking at the spec now\. The spec is in the project at \/repo\./,
     );
     expect(request?.text).toContain(`Write the requirements for spec ${task.specId}`);
     expect(request?.text).toContain(`The spec is ${task.specId}.`);
@@ -4302,13 +4358,13 @@ describe("The line's gates", () => {
     expect(request?.current()).toBe(true);
     context.wait(10);
     await context.tick();
-    // Relay is not asked for the same step again while it writes it.
+    // The Work Owner is not asked for the same step again while it writes it.
     expect(writer).toHaveBeenCalledOnce();
   });
 
-  it("drops a request whose step was written, or whose gate went back to a person, before Relay got it", async () => {
+  it("drops a request whose step was written, or whose gate went back to a person, before the Work Owner got it", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system" } });
     await context.tick();
@@ -4318,7 +4374,7 @@ describe("The line's gates", () => {
     expect(current?.()).toBe(false);
     await gates(context, { design: { control: "system" } });
     expect(current?.()).toBe(true);
-    // A person pressed play, and the requirements were written before Relay came to the request.
+    // A person pressed play, and the requirements were written before the Work Owner came to it.
     const spec = (await context.tool("code60_read_spec", { specId: task.specId })).spec;
     await context.tool("code60_update_spec", {
       specId: task.specId,
@@ -4330,14 +4386,14 @@ describe("The line's gates", () => {
     expect(current?.()).toBe(false);
   });
 
-  it("asks about a spec Relay declined or left unchanged only after the spec changes, across a restart", async () => {
+  it("asks about a spec its Work Owner declined or left unchanged only after the spec changes, across a restart", async () => {
     const context = await building();
-    const writer = relayWriter(context);
+    const writer = ownerWriter(context);
     const task = await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system", everyMinutes: 1 } });
     await context.tick();
     expect(writer).toHaveBeenCalledOnce();
-    // Relay's turn ended without writing the requirements: a night of ticks asks nothing more.
+    // The Work Owner's turn ended without writing the requirements: a night of ticks asks nothing more.
     for (let hour = 0; hour < 16; hour++) {
       context.wait(60);
       await context.tick();
@@ -4356,7 +4412,7 @@ describe("The line's gates", () => {
     ]);
     // A restarted backend reads the record from the database and does not ask either.
     const restarted = new HostPlugins(context.ports);
-    const again = relayWriter({ plugins: restarted });
+    const again = ownerWriter({ plugins: restarted });
     context.wait(60);
     await restarted.factoryTick(["/repo"], identity.databaseEpoch);
     expect(again).not.toHaveBeenCalled();
@@ -4378,23 +4434,23 @@ describe("The line's gates", () => {
     expect((await context.plugins.invoke("factory", "line", all)).asked).toHaveLength(1);
   });
 
-  it("asks again at a later tick when Relay did not take the request", async () => {
+  it("asks again at a later tick when the Work Owner could not take the request", async () => {
     const context = await building();
-    // Relay was busy, held by a person's Stop, or the step was written first.
-    const writer = relayWriter(context, false);
+    // The project was not open, the Work Owner could not start, or the step was written first.
+    const writer = ownerWriter(context, false);
     await context.addTask("Inbox alerts");
     await gates(context, { design: { control: "system", everyMinutes: 1 } });
     await context.tick();
     context.wait(2);
     await context.tick();
     expect(writer).toHaveBeenCalledTimes(2);
-    // A request Relay did not take moved nothing, so the gate's period did not start.
+    // A request the Work Owner did not take moved nothing, so the gate's period did not start.
     const { pulledAt } = await context.plugins.invoke("factory", "line", all);
     expect(pulledAt.design).toBeUndefined();
   });
 });
 
-describe("Spec files in pull requests (SEC-2.3.11)", () => {
+describe("Spec files in pull requests (KB-SUB-002)", () => {
   const FIXED = "f".repeat(40);
   /** A task built with specs kept in the repository, whose build completed. */
   const built = async (saved: Partial<FactorySettings> = {}) => {

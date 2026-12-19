@@ -1,5 +1,6 @@
 import {
   type DraftSummary,
+  type OwnerAddress,
   parseWorkflowToolArgs,
   WORKFLOW_TOOL_LIMITS,
   WORKFLOW_UNTRUSTED_NOTICE,
@@ -17,6 +18,7 @@ import {
   workflowActions,
   workflowDefaults,
 } from "../bridge/index.js";
+import { mayAnswerWorkflow } from "./workflow-answer-authority.js";
 import type { DesktopWorkflows } from "./workflows.js";
 
 /**
@@ -45,7 +47,7 @@ export interface WorkflowToolScope {
   projectId: string;
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
-   * Relay may (SEC-2.3.9); a project chat only reads one, except that a spec's Work Owner may
+   * Relay may (SEC-2.4.7); a project chat only reads one, except that a spec's Work Owner may
    * answer its own build's question.
    */
   factoryBuilds?: "control" | "read";
@@ -54,6 +56,12 @@ export interface WorkflowToolScope {
    * Code60 keeps. It may answer a question its own build waits on.
    */
   specId?: string;
+  /**
+   * The address of the calling conversation, saved as the owner of a Workflow it starts
+   * (REQ-1.3): `relay`, `assistant:<id>`, `spec:<specId>` for a Work Owner, or `chat:<runId>`.
+   * Taken from the session Code60 keeps, never from a tool argument.
+   */
+  owner: OwnerAddress;
 }
 
 /** Why a project chat may not change a Factory build. */
@@ -270,9 +278,28 @@ export class WorkflowChatTools {
         name === "code60_steer_workflow" ||
         name === "code60_answer_workflow")
     ) {
-      const { workflowId } = parseWorkflowToolArgs(name, args);
-      const record = await this.service.projectWorkflow(identity, workflowId);
-      if (!mayActOnFactoryBuild(name, scope, record.origin)) throw new Error(FACTORY_BUILD_REFUSAL);
+      const input = parseWorkflowToolArgs(name, args);
+      const record = await this.service.projectWorkflow(identity, input.workflowId);
+      // A workflow with a recorded owner is answered by that owner or by the step its open
+      // question has passed to (REQ-6.1, REQ-6.2), as the escalation saved on the record says;
+      // a permission request by neither. Older records, and a question no longer open (the
+      // service reports it), keep the Factory build rule.
+      const decision =
+        name === "code60_answer_workflow" && record.owner !== undefined && "questionId" in input
+          ? record.snapshot?.decisions?.find((item) => item.id === input.questionId)
+          : undefined;
+      if (decision) {
+        const authority = mayAnswerWorkflow({
+          caller: scope.owner,
+          recordedOwner: record.owner,
+          holder: record.escalations?.find(
+            (entry) => entry.itemId === `${record.id}:${decision.id}`,
+          )?.holder,
+          kind: decision.kind,
+        });
+        if (!authority.allowed) throw new Error(authority.reason);
+      } else if (!mayActOnFactoryBuild(name, scope, record.origin))
+        throw new Error(FACTORY_BUILD_REFUSAL);
     }
     switch (name) {
       case "code60_list_workflows": {
@@ -331,6 +358,7 @@ export class WorkflowChatTools {
           input.draftId,
           input.revision,
           { kind: "chat", chatId: scope.chatId, projectId: scope.projectId },
+          scope.owner,
         );
         return {
           ...untrusted,

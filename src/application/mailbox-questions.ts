@@ -5,13 +5,15 @@ import {
   renderSpecChatBuildQuestion,
   type SpecChatBuildQuestion,
 } from "../bridge/index.js";
+import type { Reachability } from "../core/index.js";
+import { diagnosticMessage } from "../platform/index.js";
 import { type MailPost, type MailRecord, MailRefusedError } from "./mailbox-store.js";
 
 /**
- * A workflow's waiting question as mail: the one route by which Code60 brings a question a
- * workflow waits on to the conversation that holds it. Today the holder is the workflow's owner
- * chat; Agent Comms Part 2's EscalationRouter calls the same functions from its delivery ports
- * once it lands, with the holder it picked.
+ * A workflow's waiting question as mail: the route by which Code60 brings a question a workflow
+ * waits on to the chat that holds it on its owner chain. The EscalationRouter picks the holder
+ * and posts through `postWorkflowQuestion`; mail for any other holder is settled as the question
+ * moves on, and a question whose tries are spent is handed back to the router.
  */
 
 /** The part of the mailbox a workflow's questions use. */
@@ -63,6 +65,33 @@ export function postWorkflowQuestion(
 }
 
 /**
+ * A workflow's question for the chat that holds it on its owner chain, as the EscalationRouter
+ * delivers it: `open` says whether that chat can take it (a build's Work Owner is started or
+ * reopened first; a chat that is gone, held or in a project that is not open cannot), then the
+ * question is posted to its mailbox. Unreachable moves the question on at once (REQ-4.4); busy
+ * when it no longer waits at this holder.
+ */
+export function mailWorkflowQuestion(
+  open: Promise<boolean | undefined>,
+  mailbox: Pick<QuestionMailbox, "post">,
+  holder: QuestionHolder,
+  question: SpecChatBuildQuestion,
+  current: () => boolean = () => true,
+): Promise<Reachability> {
+  return open
+    .then((taken): Reachability => {
+      if (!taken) return "unreachable";
+      if (!current()) return "busy";
+      return postWorkflowQuestion(mailbox, holder, question) ? "reachable" : "unreachable";
+    })
+    .catch((cause: unknown) => {
+      const text = `Could not post the workflow's question: ${diagnosticMessage(cause)}`;
+      process.emitWarning(text, { code: "CODE60_SPEC_CHAT" });
+      return "unreachable" as const;
+    });
+}
+
+/**
  * Settles the questions of a workflow that it no longer waits on (answered, withdrawn, or the
  * workflow ended): every question mail that workflow sent whose question is not in `waiting`,
  * wherever it stands, with the notices that passed it on and its Inbox alert. Mail still waiting
@@ -80,4 +109,58 @@ export function settleWorkflowQuestions(
       (row) => row.key?.startsWith(KEY_PREFIX) && !kept.some((key) => row.key?.startsWith(key)),
     )
     .flatMap((row) => mailbox.settle(row.id));
+}
+
+/** A question item as the EscalationRouter lists it, with the record it belongs to. */
+export interface QuestionMailRecord {
+  recordId: string;
+  items: readonly (
+    | { kind: "question"; itemId: string; question: { questionId: string } }
+    | {
+        kind: "attention";
+      }
+  )[];
+}
+
+/**
+ * Keeps each workflow's question mail only at the holder the router gives it now (REQ-4.3): mail
+ * of a question that moved on, was settled or whose workflow ended is settled wherever it stands,
+ * so it is never sent and its Inbox alert goes. Found in the store, so it also covers mail posted
+ * before a restart. Throws while the mailbox is off.
+ */
+export function settleMovedQuestionMail(
+  mailbox: Pick<QuestionMailbox, "sent" | "settle">,
+  records: readonly QuestionMailRecord[],
+  holderOf: (itemId: string) => string | null | undefined,
+): MailRecord[] {
+  return records.flatMap((record) => {
+    const kept = new Set(
+      record.items.flatMap((item) => {
+        if (item.kind !== "question") return [];
+        const holder = holderOf(item.itemId);
+        return holder && isMailAddress(holder)
+          ? [workflowQuestionKey(item.question.questionId, holder)]
+          : [];
+      }),
+    );
+    return mailbox
+      .sent(workflowSender(record.recordId))
+      .filter((row) => row.key?.startsWith(KEY_PREFIX) && !kept.has(row.key))
+      .flatMap((row) => mailbox.settle(row.id));
+  });
+}
+
+/**
+ * The router's item and holder behind a workflow's question mail, so a message whose tries are
+ * spent is handed back to the router, which moves the question to the next step. Undefined for
+ * any other mail.
+ */
+export function questionMailItem(
+  row: Pick<MailRecord, "from" | "to" | "key">,
+): { itemId: string; holder: MailAddress } | undefined {
+  const workflowId = row.from.startsWith("workflow:") ? row.from.slice("workflow:".length) : "";
+  const suffix = `:${row.to}`;
+  if (!workflowId || !row.key?.startsWith(KEY_PREFIX) || !row.key.endsWith(suffix)) return;
+  const questionId = row.key.slice(KEY_PREFIX.length, -suffix.length);
+  return questionId ? { itemId: `${workflowId}:${questionId}`, holder: row.to } : undefined;
 }

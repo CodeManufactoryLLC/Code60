@@ -24,7 +24,7 @@ describe("incident tools", () => {
       expect(names("project")).toContain(tool);
     }
     // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools
-    // (SEC-2.3.9).
+    // (SEC-2.4.7).
     expect(names("assistant")).toEqual(
       names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
     );
@@ -177,7 +177,7 @@ describe("Debugger state format", () => {
     });
   });
 
-  it("reads format 6 with a case for a Factory build waiting on a question", () => {
+  it("reads formats 6 and 7 with a case for a Factory build waiting on a question", () => {
     const specId = "01900000-0000-4000-8000-000000000002";
     const at = "2026-12-16T10:00:00.000Z";
     const waiting = {
@@ -207,9 +207,32 @@ describe("Debugger state format", () => {
       updatedAt: at,
     };
     const base = { revision: 1, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
-    expect(DEBUG_STATE_FORMAT).toBe(6);
+    expect(DEBUG_STATE_FORMAT).toBe(7);
     expect(parseDebugState({ ...base, format: 6, cases: [waiting] }).cases[0]).toEqual(waiting);
-    expect(() => parseDebugState({ ...base, format: 7, cases: [] })).toThrow();
+    // Format 7 adds the owner chain as a reason and the time a person handed a case to Relay.
+    const chained = {
+      ...waiting,
+      owner: "person",
+      next: { action: "await_person", by: at },
+      relay: { briefs: 1, briefedAt: at, handedAt: at },
+      question: {
+        text: "The spec's Work Owner and Relay did not settle this.",
+        reason: "owner_chain",
+        askedAt: at,
+      },
+    };
+    expect(parseDebugState({ ...base, format: 7, cases: [chained] }).cases[0]).toEqual(chained);
+    // A state saved before the owner chain still reads, with every earlier reason (REQ-2.3).
+    const earlier = { ...chained, relay: { briefs: 1, briefedAt: at } };
+    for (const reason of ["relay_budget", "relay_off", "relay_unavailable", "relay_daily_budget"])
+      expect(
+        parseDebugState({
+          ...base,
+          format: 6,
+          cases: [{ ...earlier, question: { ...chained.question, reason } }],
+        }).cases[0]?.question?.reason,
+      ).toBe(reason);
+    expect(() => parseDebugState({ ...base, format: 8, cases: [] })).toThrow();
   });
 
   it("rejects an unknown format", () => {

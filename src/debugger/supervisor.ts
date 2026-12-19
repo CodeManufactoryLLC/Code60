@@ -8,6 +8,7 @@ import {
   type DebugPersistedState,
   type DebugPersonReason,
   type DebugRepairId,
+  type DebugSubject,
   debugRepairAvailability,
   debugRepairFor,
   type IncidentBrief,
@@ -21,8 +22,9 @@ import {
  *
  * Two invariants hold after every pass and are checked by `ladderViolations`:
  * I1, every open case has one owner, one next action and a time; and I2, a case reaches a
- * person only as a floor item or after Relay asked, ran out of budget (for the case or for the
- * day), was switched off or could not be reached.
+ * person only as a floor item, after Relay asked, ran out of budget (for the case or for the
+ * day), was switched off or could not be reached, or when the owner chain of a Factory spec's
+ * question or stop ended at the person.
  */
 export interface LadderContext {
   now: Date;
@@ -35,6 +37,11 @@ export interface LadderContext {
    * Relay is not unreachable; it can take a brief once its work ends.
    */
   relayBusy?: boolean;
+  /**
+   * Whether the owner chain of what a case is about (a Factory spec's waiting question or Needs
+   * attention stop) has ended at the person: its Work Owner's step and Relay's step are over.
+   */
+  ownerChainEnded?(subject: DebugSubject): boolean;
 }
 
 export type LadderStep =
@@ -72,6 +79,7 @@ const QUESTIONS: Readonly<Record<Exclude<DebugPersonReason, "relay_asked">, stri
   relay_off: "Code60 could not repair this, and Relay escalation is off.",
   relay_unavailable: "Code60 could not repair this, and Relay could not be reached.",
   relay_daily_budget: "Code60 could not repair this, and Relay reached its daily limit.",
+  owner_chain: "The spec's Work Owner and Relay did not settle this.",
 };
 
 function questionText(item: DebugCase, reason: Exclude<DebugPersonReason, "relay_asked">): string {
@@ -81,8 +89,42 @@ function questionText(item: DebugCase, reason: Exclude<DebugPersonReason, "relay
   return [...text].slice(0, DEBUG_LIMITS.questionChars).join("");
 }
 
-/** Where one open case stands on the ladder. Depends only on the case, settings and the time. */
+/**
+ * Where one open case stands. Relay's step of a Factory spec's owner chain is also Relay's rung
+ * here, so once that chain has ended at the person the case goes to the person too, whatever is
+ * left of Relay's budget. A case a person handed to Relay afterwards keeps Relay's rung until one
+ * of Relay's own limits returns it.
+ */
 function place(item: DebugCase, state: DebugPersistedState, ctx: LadderContext): Placement {
+  const placed = rung(item, state, ctx);
+  if (placed.owner === "relay" && !item.relay?.handedAt && ctx.ownerChainEnded?.(item.subject))
+    return { owner: "person", action: "await_person", reason: "owner_chain" };
+  return placed;
+}
+
+/**
+ * Whether Relay can take a case as its step of an owner chain, read from the same limits the
+ * ladder keeps: the escalation switch, briefs per case, minutes per brief, system-started turns
+ * per day and a Relay that cannot be told (a person's Stop, no connection). `reachable` once Relay
+ * was briefed and its time runs, `busy` while the brief still waits (no case yet, a repair first,
+ * Relay in a turn), and `unreachable` when a limit holds Relay, so the item moves to the person at
+ * once instead of after a waiting window.
+ */
+export function relayStepReach(
+  item: DebugCase | undefined,
+  state: DebugPersistedState,
+  ctx: LadderContext,
+): "reachable" | "busy" | "unreachable" {
+  if (!state.relayEscalation) return "unreachable";
+  const placed = item?.state === "open" ? place(item, state, ctx) : undefined;
+  if (placed?.owner === "person") return "unreachable";
+  if (placed?.action === "await_relay") return "reachable";
+  if (!ctx.relayReady && ctx.relayBusy !== true) return "unreachable";
+  return relayTurnsLeft(state, ctx.now) === 0 ? "unreachable" : "busy";
+}
+
+/** The ladder alone. Depends only on the case, settings and the time. */
+function rung(item: DebugCase, state: DebugPersistedState, ctx: LadderContext): Placement {
   const now = ctx.now.getTime();
   // A question already asked stays with the person until the problem clears or they hand it on.
   if (item.question) return { owner: "person", action: "await_person" };
@@ -303,7 +345,11 @@ export function handToRelay(
     return {
       ...rest,
       owner: "relay",
-      relay: { briefs: 0, ...(current.relay?.note ? { note: current.relay.note } : {}) },
+      relay: {
+        briefs: 0,
+        handedAt: at,
+        ...(current.relay?.note ? { note: current.relay.note } : {}),
+      },
       next: { action: "brief_relay", by: at },
       updatedAt: at,
     };
