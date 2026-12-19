@@ -22,12 +22,14 @@ function headerWithKeymap(
   platform: "mac" | "other",
   user: UserKeymap = emptyUserKeymap,
   ask?: { open: boolean; onToggle(): void },
+  worktreeCount?: number | null,
 ) {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   return renderToStaticMarkup(
     <KeymapContext.Provider value={buildKeymap(commandDefinitions, user, platform, false)}>
       <PageTabBar
         ask={ask}
+        worktreeCount={worktreeCount}
         connected
         theme="system"
         onThemeChange={() => {}}
@@ -163,6 +165,18 @@ describe("database connection navigation", () => {
       expect(sidebar?.includes('aria-busy="true"')).toBe(busy);
     },
   );
+  it.each([
+    [null, "—", "worktrees"],
+    [0, "0", "worktrees"],
+    [1, "1", "worktree"],
+    [12, "12", "worktrees"],
+  ] as const)("shows the worktree total in the header for %s", (count, value, unit) => {
+    const header = headerWithKeymap("other", emptyUserKeymap, undefined, count).split(
+      "</header>",
+    )[0];
+    expect(header).toContain(`</svg>${value} <span>${unit}</span>`);
+  });
+
   it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
     const html = navigation(null);
     expect(html).toContain('aria-label="Open product navigation"');

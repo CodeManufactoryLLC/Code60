@@ -12,6 +12,12 @@ import {
 
 import { diagnosticMessage } from "../platform/index.js";
 
+type SourceVisibility = PollVisibility & { headerWorktrees?: boolean };
+
+function needsWorktrees(view: SourceVisibility): boolean {
+  return !!view.headerWorktrees || (view.visible && view.worktrees);
+}
+
 interface Source {
   state: PollState;
   generation: number;
@@ -55,7 +61,10 @@ export class Poller {
   private paused = false;
   private active = false;
   private sequence = 0;
-  private visibility: PollVisibility = { visible: false, worktrees: false };
+  private visibility: SourceVisibility = {
+    visible: false,
+    worktrees: false,
+  };
 
   constructor(
     private readonly read: (key: PollKey, current: () => boolean) => Promise<void>,
@@ -110,16 +119,16 @@ export class Poller {
 
   context(active: boolean, visibility = this.visibility): void {
     const entered =
-      visibility.visible &&
-      visibility.worktrees &&
-      (!this.visibility.visible || !this.visibility.worktrees);
+      (visibility.headerWorktrees && !this.visibility.headerWorktrees) ||
+      (visibility.visible &&
+        visibility.worktrees &&
+        (!this.visibility.visible || !this.visibility.worktrees));
     this.active = active;
     this.visibility = visibility;
     this.reschedule();
     if (
       (entered || this.source("worktrees").state.polledAt === null) &&
-      visibility.visible &&
-      visibility.worktrees &&
+      needsWorktrees(visibility) &&
       this.available("worktrees") &&
       !this.paused &&
       this.source("worktrees").state.setting.intervalMs !== null
@@ -266,9 +275,9 @@ export class Poller {
     if (!this.available(state.key)) state.status = "unavailable";
     else if (this.paused) state.status = "paused";
     else if (
-      !this.visibility.visible ||
-      (state.key === "worktrees" && !this.visibility.worktrees) ||
-      (state.key === "files" && !this.visibility.files)
+      state.key === "worktrees"
+        ? !needsWorktrees(this.visibility)
+        : !this.visibility.visible || (state.key === "files" && !this.visibility.files)
     )
       state.status = "hidden";
     else if (interval === null)

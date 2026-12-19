@@ -409,6 +409,43 @@ describe("HeartbeatService reliability", () => {
     expect(restored.storageWarning).toBeNull();
   });
 
+  it("upgrades the old timing defaults once and keeps later 24-hour choices", async () => {
+    const env = await makeStateEnv();
+    const first = new HeartbeatService(makePorts(env));
+    const initial = await first.handle({ action: "run", mode: "inspect" });
+    expect(initial.policy).toMatchObject({ intervalMinutes: 5, cleanWorktreeMinAgeMinutes: 1 });
+    await first.stop();
+    const path = join(env.XDG_STATE_HOME, "code60", "heartbeat", "state.json");
+    const saved = JSON.parse(await readFile(path, "utf8"));
+    const { cleanWorktreeMinAgeMinutes: _minutes, ...rest } = saved.policy;
+    const policy = {
+      ...rest,
+      intervalMinutes: 15,
+      cleanWorktreeMinAgeHours: 24,
+      autoPruneCleanWorktrees: false,
+    };
+    await writeFile(path, JSON.stringify({ ...saved, format: 3, policy }));
+    const service = new HeartbeatService(makePorts(env));
+    const migrated = await service.handle({ action: "snapshot" });
+    expect(migrated.storageWarning).toBeNull();
+    expect(migrated.policy).toMatchObject({
+      intervalMinutes: 5,
+      cleanWorktreeMinAgeMinutes: 1,
+      autoPruneCleanWorktrees: false,
+    });
+    expect(migrated.recentRuns).toEqual(initial.recentRuns);
+    const custom = {
+      ...migrated.policy,
+      intervalMinutes: 15,
+      cleanWorktreeMinAgeMinutes: 1440,
+    } as const;
+    await service.handle({ action: "updatePolicy", policy: custom });
+    await service.stop();
+    const reopened = new HeartbeatService(makePorts(env));
+    expect((await reopened.handle({ action: "snapshot" })).policy).toEqual(custom);
+    await reopened.stop();
+  });
+
   it("reads a format 2 state, keeping its policy and history, with retries switched off", async () => {
     const env = await makeStateEnv();
     const first = new HeartbeatService(makePorts(env));
@@ -421,17 +458,26 @@ describe("HeartbeatService reliability", () => {
     // Rewrite the saved file as format 2 wrote it: no retry switch in the policy.
     const path = join(env.XDG_STATE_HOME, "code60", "heartbeat", "state.json");
     const saved = JSON.parse(await readFile(path, "utf8"));
-    const { autoRetryFailedWork: _switch, ...policy } = saved.policy;
+    const {
+      autoRetryFailedWork: _switch,
+      cleanWorktreeMinAgeMinutes: _minutes,
+      ...rest
+    } = saved.policy;
+    const policy = { ...rest, cleanWorktreeMinAgeHours: 6 };
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, JSON.stringify({ ...saved, format: 2, policy }), { mode: 0o600 });
 
     const service = new HeartbeatService(makePorts(env));
     const restored = await service.handle({ action: "snapshot" });
     expect(restored.storageWarning).toBeNull();
-    expect(restored.policy).toMatchObject({ intervalMinutes: 60, autoRetryFailedWork: false });
+    expect(restored.policy).toMatchObject({
+      intervalMinutes: 60,
+      cleanWorktreeMinAgeMinutes: 360,
+      autoRetryFailedWork: false,
+    });
     expect(restored.recentRuns).toHaveLength(saved.runs.length);
     expect(saved.runs.length).toBeGreaterThan(0);
-    expect(JSON.parse(await readFile(path, "utf8")).format).toBe(3);
+    expect(JSON.parse(await readFile(path, "utf8")).format).toBe(4);
     await service.stop();
   });
 

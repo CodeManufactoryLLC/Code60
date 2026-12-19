@@ -96,21 +96,21 @@ describe("service dots", () => {
     expect(heartbeatDot(null, NOW).state).toBe("unknown");
     expect(heartbeatDot(heartbeat(), NOW)).toMatchObject({
       state: "up",
-      summary: "Running every 15 min.",
+      summary: "Running every 5 min.",
     });
     expect(heartbeatDot(heartbeat({ lastCompletedRun: null }), NOW).summary).toBe(
-      "Running every 15 min; first run pending.",
+      "Running every 5 min; first run pending.",
     );
     expect(heartbeatDot(heartbeat({ nextRunAt: at(-60_000) }), NOW).state).toBe("up");
     expect(heartbeatDot(heartbeat({ nextRunAt: at(-3 * 60_000) }), NOW)).toMatchObject({
       state: "degraded",
       summary: "The heartbeat is 3 min overdue.",
     });
-    expect(heartbeatDot(heartbeat({ nextRunAt: at(-16 * 60_000) }), NOW)).toMatchObject({
+    expect(heartbeatDot(heartbeat({ nextRunAt: at(-6 * 60_000) }), NOW)).toMatchObject({
       state: "down",
-      summary: "Heartbeats have stopped: the last one was due 16 min ago.",
+      summary: "Heartbeats have stopped: the last one was due 6 min ago.",
     });
-    expect(heartbeatDot(heartbeat({ nextRunAt: at(-16 * 60_000), running: true }), NOW).state).toBe(
+    expect(heartbeatDot(heartbeat({ nextRunAt: at(-6 * 60_000), running: true }), NOW).state).toBe(
       "up",
     );
     expect(heartbeatDot(heartbeat({ nextRunAt: null }), NOW).state).toBe("down");
