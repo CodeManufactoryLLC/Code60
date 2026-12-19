@@ -1354,9 +1354,9 @@ describe("Factory line", () => {
     many.rows[3] = { ...many.rows[3], title: "Add Search" } as (typeof many.rows)[number];
     const onClose = vi.fn();
     const openedSpec = vi.fn();
-    const dialog = () =>
+    const dialog = (group = many) =>
       elements(
-        harness().render(() => FactoryStageSpecs({ group: many, onOpenSpec: openedSpec, onClose })),
+        harness().render(() => FactoryStageSpecs({ group, onOpenSpec: openedSpec, onClose })),
       );
     const titles = (tree: Node[]) =>
       tree.filter((node) => node.props.className === "factory-line-open").map(text);
@@ -1375,6 +1375,7 @@ describe("Factory line", () => {
     call(search?.props.onChange, { target: { value: "  SEARCH add " } });
     const narrowed = dialog();
     expect(titles(narrowed)).toEqual(["Add Search"]);
+    expect(narrowed.find((node) => node.type === "ul")?.props.tabIndex).toBe(-1);
     expect(text(narrowed.find((node) => node.props.role === "status"))).toBe("1 of 4 specs match.");
     // Keep the filtered list behind the spec.
     const listedTrigger = {};
@@ -1388,6 +1389,11 @@ describe("Factory line", () => {
       many.rows[3]?.specId,
       listedTrigger,
     );
+    const afterMove = dialog({ ...many, rows: many.rows.slice(0, 3) });
+    expect(titles(afterMove)).toEqual([]);
+    expect(
+      afterMove.find((node) => node.props.placeholder === "Search by title")?.props.value,
+    ).toBe("  SEARCH add ");
     call(narrowed.find((node) => node.props.placeholder === "Search by title")?.props.onChange, {
       target: { value: "nothing like it" },
     });
@@ -1549,7 +1555,11 @@ describe("Actions and New spec on the line", () => {
     const trigger = {};
     call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId, trigger);
     line.render();
-    expect(line.find(Modal)).toMatchObject({ busy: false, returnFocus: trigger });
+    expect(line.find(Modal)).toMatchObject({
+      busy: false,
+      returnFocus: trigger,
+      returnFocusFallback: expect.any(Function),
+    });
     expect(line.find(SpecTabs)).toBeUndefined();
     expect(line.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "get", {
       ...identity,
@@ -1796,7 +1806,10 @@ describe("Actions and New spec on the line", () => {
     line.action(ready, "Open spec").run();
     line.render();
     expect(line.find(AnchoredMenu)).toBeUndefined();
-    expect(line.find(Modal)).toBeDefined();
+    expect(line.find(Modal)).toMatchObject({
+      returnFocus: undefined,
+      returnFocusFallback: expect.any(Function),
+    });
     expect(line.specs.open).not.toHaveBeenCalled();
     expect(line.pluginCall).toHaveBeenCalledWith("specs", "get", { ...identity, id: ready.specId });
     call(line.find(Modal)?.onClose);

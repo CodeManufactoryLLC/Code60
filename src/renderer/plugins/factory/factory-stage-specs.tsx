@@ -52,7 +52,7 @@ export function FactoryStageSpecs({
       {rows.length === 0 ? (
         <p className="empty">{total === 0 ? `No specs in ${group.name}.` : "No specs match."}</p>
       ) : (
-        <ul className="factory-stage-specs" aria-label={`${group.name} specs`}>
+        <ul className="factory-stage-specs" tabIndex={-1} aria-label={`${group.name} specs`}>
           {rows.map((row) => (
             <li key={`${row.projectId}:${row.specId}`}>
               <button
