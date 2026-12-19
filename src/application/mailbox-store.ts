@@ -8,6 +8,7 @@ import {
   MAILBOX_STORE_FORMAT,
   type MailAddress,
   type MailMessage,
+  type MailSender,
   type MailState,
   mailMessageSchema,
 } from "../bridge/index.js";
@@ -111,6 +112,8 @@ export interface MailboxStore {
   get(id: string): MailRecord | undefined;
   /** A mailbox's messages in acceptance order, finished ones included until pruned. */
   list(to: MailAddress, states?: readonly MailState[]): MailRecord[];
+  /** Every message one sender posted that is not settled yet, in acceptance order. */
+  sent(from: MailSender): MailRecord[];
   /** How many messages each mailbox holds that are waiting or in a turn; none means no entry. */
   counts(): Map<MailAddress, number>;
   /** The recorded failed tries of one message, oldest first. */
@@ -278,6 +281,7 @@ function refusedStore(): MailboxStore {
     insert: refuse,
     get: refuse,
     list: refuse,
+    sent: refuse,
     counts: refuse,
     tries: refuse,
     takeBatch: refuse,
@@ -491,6 +495,10 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
       all("SELECT * FROM mail WHERE to_addr = ? ORDER BY seq", to)
         .map(record)
         .filter((row) => !states || states.includes(row.state)),
+    sent: (from) =>
+      all("SELECT * FROM mail WHERE from_addr = ? AND state != 'settled' ORDER BY seq", from).map(
+        record,
+      ),
     counts: () =>
       new Map(
         all(

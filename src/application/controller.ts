@@ -96,6 +96,7 @@ import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
+import { postWorkflowQuestion, type QuestionHolder } from "./mailbox-questions.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
@@ -1221,24 +1222,23 @@ export class ApplicationHost {
   }
 
   /**
-   * A workflow waits on a question Code60 asks: the chat that owns it, a build's Work Owner
-   * or the project chat that started it, gets the question as a turn of its own
-   *. A chat that no longer exists gets nothing; the workflow still waits.
+   * A workflow waits on a question Code60 asks: it is posted to the mailbox of the chat that owns
+   * the workflow, a build's Work Owner (started or reopened first) or the project chat that
+   * started it. False when that chat has no mailbox here; the workflow still waits.
    */
-  workflowQuestion(
-    target: { repository: string; owner: { specId: string } | { chatId: string } },
+  async workflowQuestion(
+    target: { repository: string; owner: QuestionHolder },
     question: SpecChatBuildQuestion,
   ): Promise<boolean> {
-    // Undefined when the project is not open here: the question is handed over at a later sweep.
-    return this.inSpecChats(target.repository, (chats) => chats.question(target.owner, question))
-      .then((delivered) => delivered === true)
-      .catch((cause: unknown) => {
-        process.emitWarning(
-          `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
-          { code: "CODE60_SPEC_CHAT" },
-        );
-        return false;
-      });
+    try {
+      const specId = "specId" in target.owner ? target.owner.specId : undefined;
+      if (specId) await this.inSpecChats(target.repository, (chats) => chats.open(specId));
+      return postWorkflowQuestion(this.mailbox, target.owner, question);
+    } catch (cause) {
+      const text = `Could not post the workflow's question: ${diagnosticMessage(cause)}`;
+      process.emitWarning(text, { code: "CODE60_SPEC_CHAT" });
+      return false;
+    }
   }
 
   /** The text one prompt delivered, by the hash its envelope names. */

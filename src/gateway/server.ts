@@ -44,6 +44,7 @@ import {
   type SchedulerExecutionEntry,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
+  settleWorkflowQuestions,
   takeEnvironmentKey,
   WorkflowChatTools,
 } from "../application/index.js";
@@ -475,6 +476,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     // Mailbox alert keys end in a fixed-length id, so the key is a prefix of itself alone.
     clear: (key) => void alerts.syncSource(key, []).catch(() => {}),
   });
+  // Relay, the Custom Assistants and the workers get their mail at their own free turns.
+  application.mailbox.attachReceivers(application.runs);
   readOpenProjectPaths = () => {
     return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
@@ -511,8 +514,10 @@ export async function startGateway(options: GatewayOptions = {}) {
   );
   application.plugins.attachSpecChatNotes((...move) => application.specChatMoved(...move));
   // No workflow question is shown to a person: the chat that owns the workflow gets it.
-  workflows.attachQuestionOwner((target, question) =>
-    application.workflowQuestion(target, question),
+  // Its mail is settled once the question is answered or withdrawn or the workflow ends.
+  workflows.attachQuestionOwner(
+    (target, question) => application.workflowQuestion(target, question),
+    (workflowId, waiting) => void settleWorkflowQuestions(application.mailbox, workflowId, waiting),
   );
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,

@@ -174,6 +174,11 @@ export class Mailbox {
     return this.refused ? [] : this.store.list(address, states);
   }
 
+  /** Every message one sender posted that is not settled yet, wherever it stands. */
+  sent(from: MailSender): MailRecord[] {
+    return this.refused ? [] : this.store.sent(from);
+  }
+
   /** How many messages each mailbox holds that are waiting or in a turn. */
   counts(): Map<MailAddress, number> {
     return this.refused ? new Map() : this.store.counts();

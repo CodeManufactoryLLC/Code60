@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import {
   type AlertTarget,
+  isMailAddress,
   MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
@@ -8,10 +9,12 @@ import {
   parseMailAddress,
   type WaitingMail,
 } from "../bridge/index.js";
+import { mailSender } from "../core/index.js";
 import { code60Paths, diagnosticMessage, privateDirectorySync } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import type { Projects } from "./host-project-state.js";
+import type { HostRuns } from "./host-runs.js";
 import {
   MAILBOX_STORE_ALERT,
   Mailbox,
@@ -19,13 +22,15 @@ import {
   type MailboxPorts,
   type MailReceiverResult,
 } from "./mailbox.js";
-import { ChatMailReceivers } from "./mailbox-chat-receiver.js";
+import { ChatMailReceivers, PROJECT_NOT_OPEN } from "./mailbox-chat-receiver.js";
+import { relayMailReceiver, type SystemTurns } from "./mailbox-relay-receiver.js";
 import {
   type MailPost,
   type MailRecord,
   MailRefusedError,
   openMailboxStore,
 } from "./mailbox-store.js";
+import { type WorkerMailDeps, workerMailReceiver } from "./mailbox-worker-receiver.js";
 
 /** The Inbox as the mailbox reaches it; the gateway attaches it before the mailbox starts. */
 export interface MailboxAlerts {
@@ -34,7 +39,13 @@ export interface MailboxAlerts {
   clear(dedupeKey: string): void;
 }
 
-type Relay = Pick<ApplicationAgents, "summaries" | "snapshots">;
+type Relay = Pick<
+  ApplicationAgents,
+  "summaries" | "snapshots" | "mailTarget" | "workerMail" | "attachMail"
+>;
+
+/** The project workers as their mailboxes reach them: their reply queues and the hooks slot. */
+type ProjectWorkers = Pick<HostRuns, "workerMessages" | "workerMail">;
 
 const NOT_STARTED = "The mailbox has not started";
 
@@ -48,6 +59,8 @@ export class HostMailbox {
   private alerts: MailboxAlerts | undefined;
   /** Why the mailbox cannot be used, when its file could not be opened. */
   private failure: string | undefined;
+  private workers: ProjectWorkers | undefined;
+  private systemTurns: SystemTurns | undefined;
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
 
@@ -72,6 +85,27 @@ export class HostMailbox {
 
   attachAlerts(alerts: MailboxAlerts): void {
     this.alerts = alerts;
+  }
+
+  /**
+   * Connects Relay, the Custom Assistants and the workers to their mailboxes: each tells the
+   * mailbox when a turn of its ends, so waiting mail goes at that free turn, and when it ends for
+   * good, so its mail is passed on. `systemTurns` says when Code60 may start no turn of its own in
+   * Relay or an assistant; without it mail turns are not limited.
+   */
+  attachReceivers(workers: ProjectWorkers, systemTurns?: SystemTurns): void {
+    this.workers = workers;
+    this.systemTurns = systemTurns;
+    const worker = {
+      turnEnded: (runId: string) => this.kickText(`worker:${runId}`),
+      finished: (runId: string) => this.closedText(`worker:${runId}`),
+    };
+    workers.workerMail = worker;
+    this.relay.attachMail({
+      turnEnded: (address) => this.kick(address),
+      closed: (address) => this.closedText(address),
+      worker,
+    });
   }
 
   /**
@@ -122,6 +156,20 @@ export class HostMailbox {
     this.service?.kick(address);
   }
 
+  /** Every message one sender posted that is not settled yet; throws while the mailbox is off. */
+  sent(from: MailSender): MailRecord[] {
+    return this.require().sent(from);
+  }
+
+  private kickText(address: string): void {
+    if (isMailAddress(address)) this.kick(address);
+  }
+
+  /** The mailbox records a failure to pass mail on; the rows stay waiting for the next look. */
+  private closedText(address: string): void {
+    if (isMailAddress(address)) void this.closed(address).catch(() => {});
+  }
+
   /** A conversation was deleted or ended for good: its waiting mail is passed on at once. */
   closed(address: MailAddress): Promise<void> {
     return this.service?.closed(address) ?? Promise.resolve();
@@ -142,7 +190,10 @@ export class HostMailbox {
   private ports(): MailboxPorts {
     return {
       receiver: (address) => this.receiver(address),
-      // Nothing owns escalation items yet; Agent Comms Part 2's router answers here.
+      // Nothing owns escalation items yet, so a workflow's question whose tries are spent moves
+      // along the local chain below (a Work Owner's to Relay, then the person; a project chat's
+      // to the person), one holder at a time. Agent Comms Part 2's router answers here once it
+      // lands: it reports "handled" for its item rows and posts to the next holder itself.
       spent: async () => "default",
       next: (address) => this.next(address),
       alert: (input) => this.alerts?.publish(input),
@@ -154,15 +205,49 @@ export class HostMailbox {
   }
 
   /**
-   * What stands behind an address. Project chats and Work Owners are served; for Relay, Custom
-   * Assistants and workers no adapter is wired yet, so their mail is kept and held like mail for
-   * a busy receiver, with no try counted.
+   * What stands behind an address: a project chat or Work Owner, Relay or a Custom Assistant, or
+   * a worker of any of them. Until `attachReceivers` ran, mail for Relay, assistants and workers
+   * is kept and held like mail for a busy receiver, with no try counted.
    */
   private async receiver(address: MailAddress): Promise<MailReceiverResult> {
     const parsed = parseMailAddress(address);
     if (parsed.kind === "chat" || parsed.kind === "spec")
       return this.chats.receiver(address, parsed);
-    return "unwired";
+    if (!this.workers) return "unwired";
+    if (parsed.kind === "worker")
+      return workerMailReceiver(
+        { worker: (runId) => this.workerTarget(runId), sender: mailSender() },
+        address,
+      );
+    return relayMailReceiver(
+      {
+        target: (to) => this.relay.mailTarget(to),
+        sender: mailSender(),
+        systemTurns: this.systemTurns,
+      },
+      address,
+    );
+  }
+
+  /**
+   * The reply queues that hold a worker: Relay's or an assistant's, or those of the open project
+   * whose chat dispatched it, used in that project's scope. A worker no open owner knows is tried
+   * again: its project may not be loaded yet, and a worker that finished closes its own mailbox.
+   */
+  private workerTarget(runId: string): ReturnType<WorkerMailDeps["worker"]> {
+    const agent = this.relay.workerMail(runId);
+    if (agent) return agent;
+    const workers = this.workers;
+    const owner = this.projects
+      .all()
+      .find((project) => !project.closed && project.state.conversations.worker(runId));
+    if (!workers || !owner) return { unreachable: PROJECT_NOT_OPEN };
+    const messages = workers.workerMessages;
+    return {
+      mailState: (id) => this.projects.run(owner, () => messages.mailState(id)),
+      deliverMail: (id, text, sender) =>
+        this.projects.run(owner, () => messages.deliverMail(id, text, sender)),
+    };
   }
 
   private sessions() {
