@@ -439,7 +439,7 @@ export class ApplicationHost {
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
       mail: () => this.mailbox.chats,
-      idle: (session) => this.chats.specChats.idle(session),
+      specChats: () => this.chats.specChats,
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
@@ -673,7 +673,7 @@ export class ApplicationHost {
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
     );
-    this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => this.chats);
+    this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => this.changed());
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -801,6 +801,7 @@ export class ApplicationHost {
       poller: { snapshot: () => this.poller.snapshot() },
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
+      mailbox: this.mailbox,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
       providerMutation: () => this.providers.providerMutation,

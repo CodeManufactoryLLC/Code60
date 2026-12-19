@@ -95,7 +95,6 @@ function harness() {
   const receivers: ChatMailReceivers<typeof project> = new ChatMailReceivers({
     projects: () => [project],
     run: (_project, operation) => operation(),
-    specChats: () => specChats,
     list: (address, states) => mailbox.list(address, states),
     kick: (address) => mailbox.kick(address),
     closed: (address) => mailbox.closed(address),
@@ -115,6 +114,7 @@ function harness() {
     },
     drainQueue: drained,
     mail: () => receivers,
+    specChats: () => specChats,
   });
   project.state.conversations = coordinator;
   cleanups.push(() => coordinator.stop());

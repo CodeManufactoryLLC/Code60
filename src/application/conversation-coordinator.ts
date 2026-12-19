@@ -20,6 +20,7 @@ import type { ConversationSchedules } from "./conversation-schedules.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
+import type { SpecChats } from "./spec-chats.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -249,8 +250,11 @@ interface CoordinationDeps {
      */
     kind: "updates" | "schedules" | SpecChatItemKind,
   ): Promise<{ dispatched: Promise<boolean> }>;
-  /** Called between turns: a Work Owner settles the decisions a finished turn left unanswered. */
-  idle?(session: ChatSession): void;
+  /**
+   * The project's Work Owners. Between turns they settle the decisions a finished turn left
+   * unanswered; the chats' mailboxes open a spec's chat and send mail through them.
+   */
+  specChats?(): Pick<SpecChats, "idle" | "open" | "mail">;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
   /** The mailboxes of the project's chats; read when used, since the host builds them later. */
@@ -793,7 +797,7 @@ export class ConversationCoordinator {
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
       for (const session of this.sessions) {
-        this.deps.idle?.(session);
+        this.deps.specChats?.().idle(session);
         void this.deliverUpdates(session);
       }
     }, 50);
@@ -847,6 +851,13 @@ export class ConversationCoordinator {
       session.updatesDelivering = false;
     }
     this.deps.changed();
+  }
+
+  /** The project's Work Owners, for the code that reaches a chat through its project. */
+  specChats(): Pick<SpecChats, "open" | "mail"> {
+    const chats = this.deps.specChats?.();
+    if (!chats) throw new Error("This project's chats cannot take mail");
+    return chats;
   }
 
   /**

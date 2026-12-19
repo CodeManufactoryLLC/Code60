@@ -8,7 +8,6 @@ import {
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { MailReceiverResult } from "./mailbox.js";
 import type { MailRecord } from "./mailbox-store.js";
-import type { SpecChats } from "./spec-chats.js";
 
 /** A parsed `chat:<runId>` or `spec:<specId>` address. */
 type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" | "spec" }>;
@@ -16,16 +15,19 @@ type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" |
 /** An open project as the chat mailboxes need it: its chats, and whether it was closed. */
 export interface ChatMailProject {
   closed: boolean;
-  state: { conversations: Pick<ConversationCoordinator, "sessions" | "mailFree" | "deliverMail"> };
+  state: {
+    conversations: Pick<
+      ConversationCoordinator,
+      "sessions" | "mailFree" | "deliverMail" | "specChats"
+    >;
+  };
 }
 
-/** What the chat mailboxes take from the host: the open projects, their Work Owners and the mail. */
+/** What the chat mailboxes take from the host: the open projects and the mail. */
 export interface ChatMailPorts<Project extends ChatMailProject = ChatMailProject> {
   projects(): Project[];
   /** Runs an operation in one project's scope. */
   run<T>(project: Project, operation: () => T): T;
-  /** The Work Owners of the project in scope. */
-  specChats(): Pick<SpecChats, "open" | "mail">;
   list(address: MailAddress, states: readonly MailRecord["state"][]): MailRecord[];
   kick(address: MailAddress): void;
   closed(address: MailAddress): Promise<void>;
@@ -73,17 +75,17 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
     // A chat's mailbox is known only while its project is loaded, so this is tried again.
     if (!found) return { unreachable: PROJECT_NOT_OPEN };
     const { project } = found;
+    const conversations = project.state.conversations;
     const session =
       parsed.kind === "spec"
-        ? await this.ports.run(project, () => this.ports.specChats().open(parsed.specId))
+        ? await this.ports.run(project, () => conversations.specChats().open(parsed.specId))
         : found.session;
-    const conversations = project.state.conversations;
     return {
       free: () => !project.closed && conversations.mailFree(session),
       deliver: (text) =>
         conversations.deliverMail(session, () =>
           this.ports.run(project, () =>
-            this.ports.specChats().mail(session, this.label(address), text),
+            conversations.specChats().mail(session, this.label(address), text),
           ),
         ),
     };

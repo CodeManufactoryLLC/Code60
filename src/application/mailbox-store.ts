@@ -111,6 +111,8 @@ export interface MailboxStore {
   get(id: string): MailRecord | undefined;
   /** A mailbox's messages in acceptance order, finished ones included until pruned. */
   list(to: MailAddress, states?: readonly MailState[]): MailRecord[];
+  /** How many messages each mailbox holds that are waiting or in a turn; none means no entry. */
+  counts(): Map<MailAddress, number>;
   /** The recorded failed tries of one message, oldest first. */
   tries(id: string): MailTry[];
   /**
@@ -276,6 +278,7 @@ function refusedStore(): MailboxStore {
     insert: refuse,
     get: refuse,
     list: refuse,
+    counts: refuse,
     tries: refuse,
     takeBatch: refuse,
     markDelivered: refuse,
@@ -488,6 +491,12 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
       all("SELECT * FROM mail WHERE to_addr = ? ORDER BY seq", to)
         .map(record)
         .filter((row) => !states || states.includes(row.state)),
+    counts: () =>
+      new Map(
+        all(
+          `SELECT to_addr, count(*) AS n FROM mail WHERE state IN (${UNDELIVERED}) GROUP BY to_addr`,
+        ).map((row) => [String(row.to_addr) as MailAddress, Number(row.n)]),
+      ),
     tries: (id) =>
       all("SELECT at, reason FROM mail_tries WHERE mail_id = ? ORDER BY rowid", id).map((row) => ({
         at: String(row.at),

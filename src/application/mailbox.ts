@@ -174,6 +174,11 @@ export class Mailbox {
     return this.refused ? [] : this.store.list(address, states);
   }
 
+  /** How many messages each mailbox holds that are waiting or in a turn. */
+  counts(): Map<MailAddress, number> {
+    return this.refused ? new Map() : this.store.counts();
+  }
+
   get(id: string): MailRecord | undefined {
     return this.refused ? undefined : this.store.get(id);
   }

@@ -1,0 +1,256 @@
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApplicationAgents } from "../src/application/application-agents.js";
+import type { MailReceiver } from "../src/application/mailbox.js";
+import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
+import type { MailAddress } from "../src/bridge/index.js";
+import { DEFAULT_CONFIG, defaultDeps, type PromptSender, systemActor } from "../src/core/index.js";
+import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
+import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
+
+// The mailbox receiver of Relay and the Custom Assistants, against their real conversations.
+
+let root: string;
+let agents: FakeAgents;
+let host: ApplicationAgents;
+const config = { ...DEFAULT_CONFIG, agents: { claude: DEFAULT_CONFIG.agents.claude! } };
+/** Stands in for the sender the wiring passes: automatic, from a named part of Code60. */
+const sender: PromptSender = { channel: "update", from: systemActor("line"), automatic: true };
+const MAIL = "--- Mail (1) ---\nfrom spec:build: the base branch moved";
+/** A turn whose text holds this stays open until the test ends it. */
+const HANG = "HANG";
+
+const wait = { timeout: UNIT_CONDITION_WAIT_MS };
+const relaySession = () => agents.sessions[0]!;
+const relayRun = () => host.snapshots()[0]!.run!;
+const relayIdle = () => vi.waitFor(() => expect(relayRun().status).toBe("idle"), wait);
+const receiverOf = (address: MailAddress, systemTurns?: SystemTurns) =>
+  relayMailReceiver({ target: (to) => host.mailTarget(to), sender, systemTurns }, address);
+/** The receiver of a conversation that can take mail: neither gone nor unreachable. */
+async function open(address: MailAddress = "relay"): Promise<MailReceiver> {
+  const receiver = await receiverOf(address);
+  if (typeof receiver === "string" || "unreachable" in receiver)
+    throw new Error(`Expected a receiver, got ${JSON.stringify(receiver)}`);
+  return receiver;
+}
+const send = (text: string) => host.action({ type: "send", id: relayRun().id, text });
+/** Calls one of Relay's tools through its gateway, as Relay's session would. */
+async function tool(name: string, args: unknown = {}) {
+  const server = relaySession().spec?.mcpServers?.find((entry) => entry.name === "code60");
+  if (!server || "type" in server) throw new Error("Missing Relay gateway");
+  const env = Object.fromEntries((server.env ?? []).map(({ name, value }) => [name, value]));
+  const response = await fetch(env.CODE60_MCP_GATEWAY_URL!, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.CODE60_MCP_GATEWAY_TOKEN}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ name, arguments: args }),
+  });
+  const body = (await response.json()) as { error?: string; result?: unknown };
+  if (!response.ok) throw new Error(body.error);
+  return body.result as Record<string, unknown>;
+}
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
+  await mkdir(join(root, "target"));
+  agents = new FakeAgents((text) => (text.includes(HANG) ? "hang" : "end_turn"));
+  const git = new FakeGit();
+  git.repoInfo = async () => {
+    throw new Error("not Git");
+  };
+  host = new ApplicationAgents(
+    { ...defaultDeps(), agents, git, processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "state") },
+    vi.fn(),
+    { confirm: async () => true },
+    undefined,
+  );
+  await host.sync("claude", config);
+  await relayIdle();
+});
+afterEach(async () => {
+  await host.shutdown(true);
+  await rm(root, { recursive: true, force: true });
+});
+
+it("delivers Relay's mail between turns, after a waiting brief, as automatic activity", async () => {
+  host.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  const turnEnded = vi.fn();
+  host.attachMail({ turnEnded });
+  await send(`${HANG} first`);
+  await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
+  // In a turn: the mail waits, and the turn is neither cancelled nor steered.
+  const busy = await open();
+  expect(busy.free()).toBe(false);
+  const refused = await busy.deliver(MAIL);
+  expect(refused.accepted).toBe(false);
+  expect(await refused.ended).toEqual({ failed: "The conversation is not free" });
+  expect(relaySession().prompts).toHaveLength(1);
+  expect(relaySession().cancels).toBe(0);
+  expect(turnEnded).not.toHaveBeenCalled();
+
+  relaySession().endTurn("end_turn");
+  await relayIdle();
+  expect(turnEnded).toHaveBeenCalledWith("relay");
+  // A system brief that waits goes first; the mail is held for the turn after it.
+  const brief = host.briefRelay(`${HANG} incident brief`);
+  expect((await open()).free()).toBe(false);
+  expect(await brief).toBe(true);
+  relaySession().endTurn("end_turn");
+  await relayIdle();
+
+  const receiver = await open();
+  expect(receiver.free()).toBe(true);
+  const turn = await receiver.deliver(`${MAIL} ${HANG}`);
+  expect(turn.accepted).toBe(true);
+  expect(relaySession().prompts.map((text) => text.split("\n").at(-1))).toEqual([
+    `${HANG} first`,
+    `${HANG} incident brief`,
+    `from spec:build: the base branch moved ${HANG}`,
+  ]);
+  // Delivered only when the turn that carries it is over; one batch per turn until then.
+  const ended = vi.fn();
+  void turn.ended.then(ended);
+  await Promise.resolve();
+  expect(ended).not.toHaveBeenCalled();
+  expect((await open()).free()).toBe(false);
+  relaySession().endTurn("end_turn");
+  expect(await turn.ended).toBe("ended");
+
+  // The transcript holds it as automatic activity from its sender, not as the person's message.
+  const prompts = host
+    .snapshots()[0]!
+    .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  const mail = prompts.find((event) => event.text.includes("--- Mail (1) ---"));
+  expect(mail?.origin).toBe("automatic");
+  expect(mail?.message?.from).toEqual(sender.from);
+  expect(prompts.find((event) => event.text.includes(`${HANG} first`))?.origin).toBeUndefined();
+  expect(relaySession().cancels).toBe(0);
+});
+
+it("sends Relay's mail ahead of worker results", async () => {
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "first",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  await send(`${HANG} second`);
+  await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
+  // The worker's result waits for Relay's turn to end, and so does the mail.
+  agents.sessions[1]?.endTurn("end_turn");
+  let mail: string | undefined = MAIL;
+  host.attachMail({
+    // The mailbox looks again when the turn ends, as the wiring's kick does.
+    turnEnded: () => {
+      void receiverOf("relay").then((receiver) => {
+        if (!mail || typeof receiver === "string" || !("free" in receiver) || !receiver.free())
+          return;
+        void receiver.deliver(mail);
+        mail = undefined;
+      });
+    },
+  });
+  const before = relaySession().prompts.length;
+  relaySession().endTurn("end_turn");
+  await vi.waitFor(() => expect(relaySession().prompts).toHaveLength(before + 2), wait);
+  expect(relaySession().prompts[before]).toContain(MAIL);
+  expect(relaySession().prompts[before + 1]).toContain(`originating task ${worker.taskId}`);
+  await relayIdle();
+  await tool("code60_stop_agent", {
+    scope: (await tool("code60_get_context")).scope,
+    runId: worker.runId,
+  });
+});
+
+it("is unreachable while Stop holds Relay, escalation is off or no system turns are left", async () => {
+  await send("A request");
+  await relayIdle();
+  // A person's Cancel holds every automatic turn until their next message.
+  await host.action({ type: "cancel", id: relayRun().id });
+  expect(await receiverOf("relay")).toEqual({
+    unreachable: "The person stopped it; it takes mail again once they write to it",
+  });
+  const turnEnded = vi.fn();
+  host.attachMail({ turnEnded });
+  await send("Carry on");
+  // Their message releases it: when its turn ends, the mailbox is told to look again.
+  await relayIdle();
+  expect(turnEnded).toHaveBeenCalledWith("relay");
+
+  let refused: string | undefined = "Relay escalation is off";
+  const systemTurns = { refused: () => refused, used: vi.fn() };
+  expect(await receiverOf("relay", systemTurns)).toEqual({ unreachable: refused });
+  refused = "No system turns are left today";
+  expect(await receiverOf("relay", systemTurns)).toEqual({ unreachable: refused });
+  expect(relaySession().prompts.join("\n")).not.toContain(MAIL);
+  expect(systemTurns.used).not.toHaveBeenCalled();
+
+  // Allowed again: the mail turn is counted with the other system turns, once.
+  refused = undefined;
+  const receiver = await receiverOf("relay", systemTurns);
+  if (typeof receiver === "string" || !("free" in receiver)) throw new Error("Expected a receiver");
+  const turn = await receiver.deliver(MAIL);
+  expect(turn.accepted).toBe(true);
+  expect(await turn.ended).toBe("ended");
+  expect(systemTurns.used).toHaveBeenCalledOnce();
+
+  // Stop disconnects Relay: a failed try, not a lost message.
+  await relayIdle();
+  await host.action({ type: "stop", id: relayRun().id });
+  expect(await receiverOf("relay")).toHaveProperty("unreachable");
+});
+
+it("gives back mail whose turn the person cancels", async () => {
+  const turn = await (await open()).deliver(`${MAIL} ${HANG}`);
+  expect(turn.accepted).toBe(true);
+  await host.action({ type: "cancel", id: relayRun().id });
+  expect(await turn.ended).toHaveProperty("failed");
+});
+
+it("delivers a Custom Assistant's mail, and reports it gone once it is archived", async () => {
+  const closed = vi.fn();
+  const turnEnded = vi.fn();
+  host.attachMail({ closed, turnEnded });
+  const { agent } = await host.manage({ type: "create", name: "Helper", instructions: "Help." });
+  const address: MailAddress = `assistant:${agent!.id}`;
+  // Not open yet: its mailbox opens it in the background, as a run of its schedules does.
+  let receiver = await open(address);
+  await vi.waitFor(() => expect(receiver.free()).toBe(true), wait);
+  const turn = await receiver.deliver(`${MAIL} ${HANG}`);
+  expect(turn.accepted).toBe(true);
+  const session = agents.sessions[1]!;
+  expect(session.prompts).toHaveLength(1);
+  expect(session.prompts[0]).toContain(MAIL);
+  expect(relaySession().prompts).toEqual([]);
+  // Its turn runs: more mail waits for it to end.
+  receiver = await open(address);
+  expect(receiver.free()).toBe(false);
+  session.endTurn("end_turn");
+  expect(await turn.ended).toBe("ended");
+  await vi.waitFor(() => expect(turnEnded).toHaveBeenCalledWith(address), wait);
+  const assistant = host.snapshots().find((chat) => chat.customAgentId === agent!.id);
+  const prompt = assistant?.events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  expect(prompt?.map((event) => event.origin)).toEqual(["automatic"]);
+  expect(session.cancels).toBe(0);
+
+  // Archived, it ended for good: its mailbox is closed and its waiting mail passed on.
+  await host.manage({ type: "archive", id: agent!.id, revision: agent!.revision });
+  expect(closed).toHaveBeenCalledWith(address);
+  expect(await receiverOf(address)).toBe("gone");
+  expect(await receiverOf("assistant:00000000-0000-4000-8000-000000000000")).toBe("gone");
+});
+
+it("serves only Relay and Custom Assistant addresses", async () => {
+  expect(await receiverOf("worker:some-run")).toBe("unwired");
+  expect(await receiverOf("chat:some-run")).toBe("unwired");
+});

@@ -46,6 +46,17 @@ const projects = {
           sessions,
           worker: (id: string) => (id === "run-worker" ? { generation: 1 } : undefined),
           mailFree: () => free,
+          // The project's Work Owners: a spec's chat is the session that carries its id.
+          specChats: () => ({
+            open: async (specId: string) => {
+              opened.push(specId);
+              return sessions.find((session) => session.spec?.id === specId);
+            },
+            mail: async (session: unknown, label: string, text: string) => {
+              turns.push({ session, label, text });
+              return true;
+            },
+          }),
           // The turn that carries the mail ends at once.
           deliverMail: async (_session: unknown, send: () => Promise<boolean>) => ({
             accepted: await send(),
@@ -57,20 +68,6 @@ const projects = {
   ],
   run: (_project: unknown, operation: () => unknown) => operation(),
 } as unknown as Arguments[1];
-
-/** The project's Work Owners: a spec's chat is the session that carries its id. */
-const chats = (() => ({
-  specChats: {
-    open: async (specId: string) => {
-      opened.push(specId);
-      return sessions.find((session) => session.spec?.id === specId);
-    },
-    mail: async (session: unknown, label: string, text: string) => {
-      turns.push({ session, label, text });
-      return true;
-    },
-  },
-})) as unknown as Arguments[4];
 
 const relay = {
   summaries: () => [
@@ -84,7 +81,7 @@ const relay = {
 } as unknown as Arguments[2];
 
 const host = () => {
-  const mailbox = new HostMailbox(env, projects, relay, {}, chats);
+  const mailbox = new HostMailbox(env, projects, relay);
   mailbox.attachAlerts({
     publish: (input) => alerts.push(input),
     clear: (key) => cleared.push(key),

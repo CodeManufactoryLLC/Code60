@@ -30,7 +30,7 @@ function harness() {
       }
       return { dispatched: Promise.resolve(true) };
     },
-    idle: (session) => specChats?.idle(session),
+    specChats: () => specChats as SpecChats,
   });
   const live = (session: ChatSession, specId: string) => {
     const run = { id: `chat-${specId}`, status: "idle", turns: 2, stopping: false } as RunView;

@@ -1,10 +1,12 @@
 import { dirname } from "node:path";
 import {
   type AlertTarget,
+  MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
   type MailState,
   parseMailAddress,
+  type WaitingMail,
 } from "../bridge/index.js";
 import { code60Paths, diagnosticMessage, privateDirectorySync } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
@@ -24,7 +26,6 @@ import {
   MailRefusedError,
   openMailboxStore,
 } from "./mailbox-store.js";
-import type { SpecChats } from "./spec-chats.js";
 
 /** The Inbox as the mailbox reaches it; the gateway attaches it before the mailbox starts. */
 export interface MailboxAlerts {
@@ -50,21 +51,17 @@ export class HostMailbox {
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
 
-  /** @param host The project chats, whose `specChats` are the Work Owners of the project in scope. */
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>>,
     private readonly projects: Pick<Projects, "all" | "run">,
     private readonly relay: Relay,
     private readonly options: MailboxOptions = {},
-    host?: () => { specChats: Pick<SpecChats, "open" | "mail"> },
+    /** Tells the host that what waits in some mailbox changed, so the snapshot is sent again. */
+    private readonly changed: () => void = () => {},
   ) {
     this.chats = new ChatMailReceivers({
       projects: () => this.projects.all(),
       run: (project, operation) => this.projects.run(project, operation),
-      specChats: () => {
-        if (!host) throw new Error("Project chats cannot take mail here");
-        return host().specChats;
-      },
       list: (address, states) => this.list(address, states),
       kick: (address) => this.kick(address),
       closed: (address) => this.closed(address),
@@ -150,7 +147,7 @@ export class HostMailbox {
       next: (address) => this.next(address),
       alert: (input) => this.alerts?.publish(input),
       clearAlert: (key) => this.alerts?.clear(key),
-      changed: () => {},
+      changed: () => this.changed(),
       label: (address) => this.label(address),
       target: (address) => this.target(address),
     };
@@ -271,5 +268,31 @@ export class HostMailbox {
       default:
         return undefined;
     }
+  }
+
+  /**
+   * How many messages each conversation's mailbox holds that are waiting or in a turn, for the
+   * snapshot. A mailbox that cannot be read counts as empty: the snapshot must still be built.
+   */
+  waiting(): ReadonlyMap<string, number> {
+    try {
+      return this.service?.counts() ?? new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** What waits for one conversation, oldest first, as the person is shown it. */
+  read(address: MailAddress): WaitingMail[] {
+    return this.list(address, ["waiting", "in_turn"]).map((row) => ({
+      id: row.id,
+      sender: this.label(row.from),
+      kind: row.kind,
+      acceptedAt: row.acceptedAt,
+      tries: row.tries,
+      ...(row.nextTryAt ? { nextTryAt: row.nextTryAt } : {}),
+      inTurn: row.state === "in_turn",
+      text: [...row.text].slice(0, MAILBOX_PREVIEW_CHARACTERS).join(""),
+    }));
   }
 }
