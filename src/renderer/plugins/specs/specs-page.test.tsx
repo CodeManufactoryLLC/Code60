@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SPEC_STEPS,
   type Spec,
@@ -9,6 +9,7 @@ import {
   type WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type AdvanceOffer, type TrajectoryPlace, trajectoryPlace } from "../spec-trajectory.js";
+import { specsApi } from "./specs-api.js";
 import { SpecContextPanel } from "./specs-context.js";
 import {
   contextRows,
@@ -25,7 +26,14 @@ import {
   planRunView,
   requirementRows,
 } from "./specs-model.js";
-import { PlanGrid, pagePlay, SpecList, SpecView, specContextControls } from "./specs-page.js";
+import {
+  PlanGrid,
+  pagePlay,
+  renderSpecDetails,
+  SpecList,
+  SpecView,
+  specContextControls,
+} from "./specs-page.js";
 
 const added = "2026-12-04T09:30:00.000Z";
 const note: SpecContextItem = {
@@ -146,6 +154,34 @@ const render = (
   renderToStaticMarkup(
     <SpecView spec={value} step={step} place={place} busy={false} openLink={async () => false} />,
   );
+
+describe("Single spec details", () => {
+  const project = { projectId: "01900000-0000-4000-8000-000000000021", databaseEpoch: 7 };
+  const client = () => ({ pluginCall: vi.fn(), workflow: vi.fn(), openWebLink: vi.fn() });
+  const details = () => ({
+    project,
+    spec: { ...spec, context: [note] },
+    place: trajectoryPlace(spec.steps, "spec"),
+    api: specsApi(client()),
+    onTab: vi.fn(),
+  });
+
+  it("shows only the selected panel without the page or list", () => {
+    const props = details();
+    const current = renderToStaticMarkup(renderSpecDetails(props));
+    expect(current).toContain(`aria-labelledby="spec-tab-${props.place.stage}"`);
+    expect(current).not.toContain("<main");
+    expect(current).not.toContain("specs-list");
+    const requirements = renderToStaticMarkup(
+      renderSpecDetails({ ...props, choice: "requirements" }),
+    );
+    expect(requirements).toContain("When a run waits for the user");
+    expect(requirements).not.toContain("Support call notes");
+    const context = renderToStaticMarkup(renderSpecDetails({ ...props, choice: "context" }));
+    expect(context).toContain("Support call notes");
+    expect(context).not.toContain("When a run waits for the user");
+  });
+});
 
 describe("Specs model", () => {
   it("lays out letter lanes in letter order against stages", () => {

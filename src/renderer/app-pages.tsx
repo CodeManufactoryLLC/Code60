@@ -58,6 +58,7 @@ import {
   specsApi,
   specWork,
   taskSpecs,
+  useFactorySpecSelection,
   workflowFactoryItem,
 } from "./plugins/index.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
@@ -128,6 +129,7 @@ export function AppPages(props: AppPagesProps) {
   const database = scope.database;
   const directory = scope.project;
   const databaseKey = JSON.stringify([database, state?.databaseGeneration ?? 0]);
+  const factorySpec = useFactorySpecSelection(databaseKey);
   const {
     theme,
     setTheme,
@@ -549,8 +551,10 @@ export function AppPages(props: AppPagesProps) {
       ),
     factory: snapshot ? (
       <FactoryPage
+        specSelection={factorySpec}
         key={databaseKey}
         api={factoryApi(api)}
+        specApi={specsApi(api)}
         openLink={(request) => api.openWebLink(request)}
         tasks={projectTasksApi(api)}
         specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}

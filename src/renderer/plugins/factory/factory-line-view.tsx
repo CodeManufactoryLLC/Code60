@@ -196,7 +196,7 @@ export function FactoryLineStage({
   playDisabled?: boolean;
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
-  onOpenSpec(projectId: string, specId: string): void;
+  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Watch on each spec that has a stream; absent, the line offers none. */
   onWatch?: LineWatch | undefined;
@@ -320,7 +320,9 @@ export function FactoryLineStage({
                       className="factory-line-open"
                       aria-label={row.title}
                       title={`${row.title}\nProject: ${row.project}`}
-                      onClick={() => onOpenSpec(row.projectId, row.specId)}
+                      onClick={(event) =>
+                        onOpenSpec(row.projectId, row.specId, event.currentTarget)
+                      }
                     >
                       {lineTitle(row.title)}
                     </button>
@@ -460,7 +462,7 @@ export function FactoryLineFlow({
   onSaveGate?: ((stage: TrajectoryStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
-  onOpenSpec(projectId: string, specId: string): void;
+  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onWatch?: LineWatch | undefined;
   onPlay?: LinePlay | undefined;
@@ -549,7 +551,7 @@ export function FactoryLineFlow({
 
 /**
  * The line: every stage as a flowchart of cards with its specs from every project, and New spec on
- * Intent's + button. A spec's title opens it on the Specs page, its Actions change it in its
+ * Intent's + button. A spec's title opens it in a dialog, its Actions change it in its
  * project and its play button takes its next step.
  */
 export function FactoryLine({
@@ -583,7 +585,7 @@ export function FactoryLine({
   asides?: LineAsides | undefined;
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
-  onOpenSpec(projectId: string, specId: string): void;
+  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Opens a spec's stream in a dialog. */
   onWatch?: LineWatch | undefined;

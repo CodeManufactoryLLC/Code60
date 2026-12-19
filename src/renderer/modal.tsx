@@ -40,6 +40,7 @@ export function Modal({
   className = "",
   passive = false,
   returnFocus,
+  returnFocusFallback,
   initialFocus,
   onKeyDown,
   onKeyDownCapture,
@@ -57,6 +58,8 @@ export function Modal({
   className?: string;
   passive?: boolean;
   returnFocus?: HTMLElement | null | undefined;
+  /** Resolve after dismissal, when a live view may have replaced the launcher. */
+  returnFocusFallback?: () => HTMLElement | null;
   initialFocus?: string | undefined;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
@@ -104,16 +107,31 @@ export function Modal({
       container.querySelector<HTMLElement>(".cds--modal-close");
     target?.focus();
   }, [initialFocus]);
-  const previous = useRef<HTMLElement | null>(
-    returnFocus ??
-      (typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+  const dismissed = useRef(false);
+  const previous = useRef({
+    target:
+      returnFocus ??
+      (!returnFocusFallback &&
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null),
-  );
+    fallback: returnFocusFallback,
+  });
   useEffect(
     () => () => {
-      const target = previous.current;
-      if (target?.isConnected && !target.closest("[hidden], [inert]")) target.focus();
+      const { target, fallback } = previous.current;
+      // A replacement dialog can mount during a database change without a dismissal.
+      if (fallback && !dismissed.current) return;
+      if (
+        target?.isConnected &&
+        !target.closest("[hidden], [inert]") &&
+        !target.matches(":disabled")
+      )
+        target.focus(fallback ? { preventScroll: true } : undefined);
+      // The browser can refuse focus, for example when CSS hides a row.
+      if (fallback && (!target || document.activeElement !== target))
+        fallback()?.focus({ preventScroll: true });
     },
     [],
   );
@@ -139,6 +157,7 @@ export function Modal({
         selectorPrimaryFocus="input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [data-modal-primary-focus]"
         onClose={() => {
           if (busy) return false;
+          dismissed.current = true;
           onClose();
           return false;
         }}

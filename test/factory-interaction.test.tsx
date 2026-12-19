@@ -82,6 +82,7 @@ import {
   type FactoryRead,
   FactorySettingsForm,
 } from "../src/renderer/plugins/factory/factory-settings.js";
+import { useFactorySpecSelection } from "../src/renderer/plugins/factory/factory-spec-dialog.js";
 import { FactoryStageSpecs } from "../src/renderer/plugins/factory/factory-stage-specs.js";
 import { FactoryWizard, WIZARD_STEPS } from "../src/renderer/plugins/factory/factory-wizard.js";
 import {
@@ -89,6 +90,9 @@ import {
   ProjectFactoryWizard,
   projectFactoryView,
 } from "../src/renderer/plugins/factory/project-factory.js";
+import { SpecTabs } from "../src/renderer/plugins/specs/spec-overview.js";
+import { specsApi } from "../src/renderer/plugins/specs/specs-api.js";
+import { SpecView } from "../src/renderer/plugins/specs/specs-page.js";
 import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
 import type { TaskAction } from "../src/renderer/plugins/tasks/project-tasks-model.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
@@ -198,6 +202,7 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     tree = elements(
       harness().render(() =>
         FactoryPage({
+          specSelection: useFactorySpecSelection("db"),
           openLink: noLink,
           api: api as FactoryApi,
           tasks,
@@ -1040,9 +1045,10 @@ describe("Factory line", () => {
     // Hovering a title shows all of it and its project.
     expect(button(stage, "Login")?.props.title).toBe("Login\nProject: other");
     expect(button(stage, "Login")?.props["aria-label"]).toBe("Login");
-    click(button(stage, "Login"));
+    const trigger = {};
+    call(button(stage, "Login")?.props.onClick, { currentTarget: trigger });
     expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
-    expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
+    expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec", trigger);
     // Each row's Actions open its menu under the button.
     const actions = stage.filter((node) => node.props["aria-label"] === "Actions for Login");
     expect(actions).toHaveLength(1);
@@ -1348,9 +1354,9 @@ describe("Factory line", () => {
     many.rows[3] = { ...many.rows[3], title: "Add Search" } as (typeof many.rows)[number];
     const onClose = vi.fn();
     const openedSpec = vi.fn();
-    const dialog = () =>
+    const dialog = (group = many) =>
       elements(
-        harness().render(() => FactoryStageSpecs({ group: many, onOpenSpec: openedSpec, onClose })),
+        harness().render(() => FactoryStageSpecs({ group, onOpenSpec: openedSpec, onClose })),
       );
     const titles = (tree: Node[]) =>
       tree.filter((node) => node.props.className === "factory-line-open").map(text);
@@ -1369,11 +1375,25 @@ describe("Factory line", () => {
     call(search?.props.onChange, { target: { value: "  SEARCH add " } });
     const narrowed = dialog();
     expect(titles(narrowed)).toEqual(["Add Search"]);
+    expect(narrowed.find((node) => node.type === "ul")?.props.tabIndex).toBe(-1);
     expect(text(narrowed.find((node) => node.props.role === "status"))).toBe("1 of 4 specs match.");
-    // A spec's title opens it and closes the dialog.
-    click(narrowed.find((node) => node.props.className === "factory-line-open"));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(openedSpec).toHaveBeenCalledWith(many.rows[3]?.projectId, many.rows[3]?.specId);
+    // Keep the filtered list behind the spec.
+    const listedTrigger = {};
+    call(narrowed.find((node) => node.props.className === "factory-line-open")?.props.onClick, {
+      currentTarget: listedTrigger,
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(titles(dialog())).toEqual(["Add Search"]);
+    expect(openedSpec).toHaveBeenCalledWith(
+      many.rows[3]?.projectId,
+      many.rows[3]?.specId,
+      listedTrigger,
+    );
+    const afterMove = dialog({ ...many, rows: many.rows.slice(0, 3) });
+    expect(titles(afterMove)).toEqual([]);
+    expect(
+      afterMove.find((node) => node.props.placeholder === "Search by title")?.props.value,
+    ).toBe("  SEARCH add ");
     call(narrowed.find((node) => node.props.placeholder === "Search by title")?.props.onChange, {
       target: { value: "nothing like it" },
     });
@@ -1441,6 +1461,24 @@ describe("Actions and New spec on the line", () => {
     { id: projectId, path: "/code/app", active: false, loaded: false },
     { id: secondId, path: "/code/other", active: true, loaded: true },
   ];
+  const saved = (task: ProjectTask) => ({
+    id: task.specId,
+    title: task.name,
+    intent: "The chosen spec",
+    requirements: [],
+    design: null,
+    plan: null,
+    context: [],
+    steps: {
+      intent: { status: "draft" },
+      requirements: { status: "empty" },
+      design: { status: "empty" },
+      plan: { status: "empty" },
+    },
+    revision: 1,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  });
   /** The line over `read`; `closed` leaves it without a database. */
   function lineSetup({ read = all as AllProjectTasks | undefined, closed = false } = {}) {
     const databaseEpoch = closed ? undefined : 3;
@@ -1461,16 +1499,29 @@ describe("Actions and New spec on the line", () => {
       open: vi.fn(),
       queue: vi.fn(async () => ({ tasks: [] as ProjectTask[] })),
     };
+    const pluginCall = vi.fn().mockResolvedValue(saved(ready));
+    const specApi = specsApi({ pluginCall, workflow: vi.fn(), openWebLink: vi.fn() });
+    const delayRead = () => {
+      let finish!: (value: unknown) => void;
+      pluginCall.mockReturnValueOnce(
+        new Promise<unknown>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      return finish;
+    };
+    const scope = { databaseEpoch, projects, specsRevision: 0 };
     let tree: Node[] = [];
     const render = () => {
       tree = elements(
         harness().render(() =>
           FactoryLineWork({
+            specSelection: useFactorySpecSelection("db"),
             openLink: noLink,
             api: api as unknown as ProjectTasksApi,
             specs,
-            projects,
-            databaseEpoch,
+            specApi,
+            ...scope,
             all: read,
             read: { state: "ready", groups: read ? factoryLine(read, projects) : [] },
           }),
@@ -1495,8 +1546,233 @@ describe("Actions and New spec on the line", () => {
       if (!found) throw new Error(`Missing ${label}`);
       return found;
     };
-    return { api, specs, created, render, find, menu, action };
+    return { api, specs, pluginCall, delayRead, scope, created, render, find, menu, action };
   }
+
+  it("opens the chosen project's spec above the mounted line without navigating", async () => {
+    const line = lineSetup();
+    line.render();
+    const trigger = {};
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId, trigger);
+    line.render();
+    expect(line.find(Modal)).toMatchObject({
+      busy: false,
+      returnFocus: trigger,
+      returnFocusFallback: expect.any(Function),
+    });
+    expect(line.find(SpecTabs)).toBeUndefined();
+    expect(line.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "get", {
+      ...identity,
+      id: ready.specId,
+    });
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe(ready.name);
+    call(line.find(SpecTabs)?.onTab, "intent");
+    line.render();
+    expect(line.find(SpecView)?.spec).toEqual(saved(ready));
+    expect(line.find(FactoryLine)).toBeDefined();
+    call(line.find(Modal)?.onClose);
+    line.render();
+    expect(line.find(Modal)).toBeUndefined();
+    expect(line.find(FactoryLine)).toBeDefined();
+    expect(line.specs.open).not.toHaveBeenCalled();
+  });
+
+  it("wraps Tab at visible spec controls and leaves nested dialogs in charge", async () => {
+    const line = lineSetup();
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    line.render();
+    await settle();
+    line.render();
+
+    // The hook harness has no DOM. The browser journey checks native focus and inertness.
+    let focused: Control | undefined;
+    class Control {
+      tabIndex = 0;
+      visible = true;
+      disabled = false;
+      parent: object = dialog;
+      closest(selector: string) {
+        return selector === "dialog" ? this.parent : null;
+      }
+      matches(selector: string) {
+        return selector === ":disabled" && this.disabled;
+      }
+      checkVisibility() {
+        return this.visible;
+      }
+      focus() {
+        focused = this;
+      }
+    }
+    const controls: Control[] = [];
+    const dialog = { querySelectorAll: () => controls };
+    const first = new Control();
+    const last = new Control();
+    const hidden = new Control();
+    hidden.visible = false;
+    const disabled = new Control();
+    disabled.disabled = true;
+    controls.push(hidden, first, last, disabled);
+    const tab = (target: Control, shiftKey = false) => {
+      target.focus();
+      const preventDefault = vi.fn();
+      call(line.find(Modal)?.onKeyDown, {
+        key: "Tab",
+        currentTarget: { querySelector: () => dialog },
+        target,
+        shiftKey,
+        preventDefault,
+      });
+      return preventDefault;
+    };
+    vi.stubGlobal("Element", Control);
+    try {
+      expect(tab(first, true)).toHaveBeenCalledOnce();
+      expect(focused).toBe(last);
+      expect(tab(last)).toHaveBeenCalledOnce();
+      expect(focused).toBe(first);
+      expect(tab(first)).not.toHaveBeenCalled();
+      last.parent = {};
+      expect(tab(last)).not.toHaveBeenCalled();
+      expect(focused).toBe(last);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores a dismissed read that finishes after the next spec opens", async () => {
+    const line = lineSetup();
+    const finish = line.delayRead();
+    line.pluginCall.mockResolvedValueOnce(saved(queuedA));
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    line.render();
+    call(line.find(Modal)?.onClose);
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, secondId, queuedA.specId);
+    line.render();
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe(queuedA.name);
+    finish(saved(ready));
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe(queuedA.name);
+    expect(line.specs.open).not.toHaveBeenCalled();
+  });
+
+  it.each(["reopen", "refresh"])("keeps the newest read for a same-spec %s", async (mode) => {
+    const line = lineSetup();
+    const finishPrior = line.delayRead();
+    line.pluginCall.mockResolvedValueOnce({
+      ...saved(ready),
+      title: "Updated title",
+      revision: 2,
+    });
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    line.render();
+    if (mode === "reopen") {
+      call(line.find(Modal)?.onClose);
+      line.render();
+      expect(line.find(Modal)).toBeUndefined();
+      call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    } else {
+      line.scope.specsRevision++;
+    }
+    line.render();
+    expect(line.find("p")).toMatchObject({ role: "status", children: "Reading the spec…" });
+    expect(line.find(SpecTabs)).toBeUndefined();
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe("Updated title");
+    finishPrior(saved(ready));
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe("Updated title");
+    expect(line.find(FactoryLine)).toBeDefined();
+    expect(line.specs.open).not.toHaveBeenCalled();
+  });
+
+  it("clears the previous details before a replacement read fails", async () => {
+    const line = lineSetup();
+    line.render();
+    call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+    line.render();
+    await settle();
+    line.render();
+    expect(line.find(Modal)?.title).toBe(ready.name);
+    line.pluginCall.mockRejectedValueOnce(new Error("Internal read details"));
+    call(line.find(FactoryLine)?.onOpenSpec, secondId, queuedA.specId);
+    line.render();
+    expect(line.find(Modal)?.title).toBe("Spec");
+    expect(line.find(SpecTabs)).toBeUndefined();
+    expect(line.pluginCall).toHaveBeenLastCalledWith("specs", "get", {
+      projectId: secondId,
+      databaseEpoch: 3,
+      id: queuedA.specId,
+    });
+    await settle();
+    line.render();
+    expect(line.find(ErrorNotice)?.message).toBe(
+      "Could not read the spec. Close it and try again.",
+    );
+    expect(line.find(SpecTabs)).toBeUndefined();
+    expect(line.find(SpecView)).toBeUndefined();
+    expect(line.specs.open).not.toHaveBeenCalled();
+  });
+
+  it.each(["epoch", "project"])(
+    "discards an in-flight read after losing the %s",
+    async (reason) => {
+      const line = lineSetup();
+      const finish = line.delayRead();
+      line.render();
+      call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+      line.render();
+      if (reason === "epoch") line.scope.databaseEpoch = 4;
+      else line.scope.projects = projects.filter((entry) => entry.id !== projectId);
+      line.render();
+      expect(line.find(ErrorNotice)?.message).toContain("Could not read the spec.");
+      finish(saved(ready));
+      await settle();
+      line.render();
+      expect(line.find(Modal)?.title).toBe("Spec");
+      expect(line.find(ErrorNotice)).toBeDefined();
+      expect(line.find(SpecTabs)).toBeUndefined();
+      call(line.find(Modal)?.onClose);
+      line.render();
+      expect(line.find(Modal)).toBeUndefined();
+      expect(line.specs.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["mismatch", "empty", "failed", "epoch", "project"])(
+    "keeps the dialog closable without stale content after %s",
+    async (reason) => {
+      const line = lineSetup();
+      if (reason === "empty") line.pluginCall.mockResolvedValueOnce(null);
+      if (reason === "mismatch") line.pluginCall.mockResolvedValueOnce(saved(queuedA));
+      if (reason === "failed") line.pluginCall.mockRejectedValueOnce(new Error("Unavailable"));
+      line.render();
+      call(line.find(FactoryLine)?.onOpenSpec, projectId, ready.specId);
+      line.render();
+      await settle();
+      if (reason === "epoch") line.scope.databaseEpoch = 4;
+      if (reason === "project")
+        line.scope.projects = projects.filter((entry) => entry.id !== projectId);
+      line.render();
+      expect(line.find(ErrorNotice)?.message).toBeTruthy();
+      expect(line.find(SpecTabs)).toBeUndefined();
+      call(line.find(Modal)?.onClose);
+      line.render();
+      expect(line.find(Modal)).toBeUndefined();
+      expect(line.specs.open).not.toHaveBeenCalled();
+    },
+  );
 
   it("takes a spec's next step when play is pressed on its card", async () => {
     const line = lineSetup();
@@ -1518,6 +1794,7 @@ describe("Actions and New spec on the line", () => {
       elements(
         harness().render(() =>
           FactoryLineWork({
+            specSelection: useFactorySpecSelection("db"),
             openLink: noLink,
             api: line.api as unknown as ProjectTasksApi,
             specs: line.specs,
@@ -1591,9 +1868,16 @@ describe("Actions and New spec on the line", () => {
     ]);
     expect(line.find(AnchoredMenu)?.label).toBe("More actions for Spec 1");
     line.action(ready, "Open spec").run();
-    expect(line.specs.open).toHaveBeenCalledWith({ project: projectId, specId: ready.specId });
     line.render();
     expect(line.find(AnchoredMenu)).toBeUndefined();
+    expect(line.find(Modal)).toMatchObject({
+      returnFocus: undefined,
+      returnFocusFallback: expect.any(Function),
+    });
+    expect(line.specs.open).not.toHaveBeenCalled();
+    expect(line.pluginCall).toHaveBeenCalledWith("specs", "get", { ...identity, id: ready.specId });
+    call(line.find(Modal)?.onClose);
+    line.render();
 
     line.action(ready, "Add to Factory queue").run();
     expect(line.specs.queue).toHaveBeenCalledWith({

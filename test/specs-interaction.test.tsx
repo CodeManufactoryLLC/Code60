@@ -27,6 +27,7 @@ import { Link } from "@carbon/react";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { TrajectoryPlace } from "../src/renderer/plugins/spec-trajectory.js";
+import { taskSpecs } from "../src/renderer/plugins/spec-work.js";
 import {
   SpecActivity,
   SpecAttention,
@@ -37,8 +38,12 @@ import {
   SpecWorkflow,
 } from "../src/renderer/plugins/specs/spec-overview.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
-import { SpecContextPanel } from "../src/renderer/plugins/specs/specs-context.js";
 import {
+  type SpecContextControls,
+  SpecContextPanel,
+} from "../src/renderer/plugins/specs/specs-context.js";
+import {
+  renderSpecDetails,
   type SpecChatStatus,
   SpecList,
   SpecsPage,
@@ -307,6 +312,79 @@ async function openFromList(page: ReturnType<typeof setup>, specId = first.id) {
   invoke(page.list()?.onOpen, specId);
   return page.load();
 }
+
+describe("Single spec details", () => {
+  const project = { projectId: "01900000-0000-4000-8000-000000000021", databaseEpoch: 7 };
+  const client = () => ({ pluginCall: vi.fn(), workflow: vi.fn(), openWebLink: vi.fn() });
+  const spec = first;
+  it("targets the supplied project, epoch, spec and revision on a context change", async () => {
+    const transport = client();
+    transport.pluginCall.mockResolvedValue(spec);
+    const note = {
+      id: "11111111-1111-4111-8111-111111111111",
+      kind: "note" as const,
+      title: "Support call notes",
+      text: "Customers miss alerts.",
+      addedAt: at,
+      updatedAt: at,
+    };
+    const view = renderSpecDetails({
+      project,
+      spec: { ...spec, context: [note] },
+      place: placed("requirements"),
+      onTab: vi.fn(),
+      api: specsApi(transport),
+      choice: "context",
+    });
+    const panel = elements(view).find((node) => node.type === SpecContextPanel);
+    const controls = panel?.props.controls as SpecContextControls;
+    await controls.remove(note.id);
+    expect(transport.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "removeContext", {
+      ...project,
+      id: spec.id,
+      revision: spec.revision,
+      itemId: note.id,
+    });
+  });
+
+  it("opens a Projects request on the full Specs page in the requested project", async () => {
+    const transport = client();
+    let focus: React.ComponentProps<typeof SpecsPage>["focus"];
+    taskSpecs(transport, (project, specId, play) => {
+      focus = { project, specId, play };
+    }).open({ project: project.projectId, specId: spec.id });
+    transport.pluginCall
+      .mockResolvedValueOnce({ specs: [{ ...spec, projectId: project.projectId }] })
+      .mockResolvedValueOnce(spec);
+    const snapshot = {
+      databaseEpoch: project.databaseEpoch,
+      knownProjects: [
+        { id: "active", instanceId: "active", path: "/code/active", loaded: { active: true } },
+        { id: project.projectId, path: "/code/selected" },
+      ],
+    } as unknown as React.ComponentProps<typeof SpecsPage>["snapshot"];
+    const page = () =>
+      harness().render(() =>
+        SpecsPage({
+          api: specsApi(transport),
+          active: true,
+          focus,
+          snapshot,
+          onOpenProject: vi.fn(),
+        }),
+      );
+    await expect
+      .poll(() => elements(page()).find((node) => node.type === SpecView)?.props.spec)
+      .toEqual(spec);
+    expect(transport.pluginCall).toHaveBeenCalledWith("specs", "get", {
+      ...project,
+      id: spec.id,
+    });
+    const tree = elements(page());
+    expect(tree.find((node) => node.type === "main")?.props["aria-label"]).toBe("Specs");
+    expect(tree.some((node) => node.type === SpecList)).toBe(false);
+  });
+});
 
 describe("Specs page", () => {
   it("asks for a project when none is open", () => {
