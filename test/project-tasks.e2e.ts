@@ -23,6 +23,16 @@ const projectsTab = async (page: Page) => {
 };
 const specsPage = (page: Page) => page.getByRole("main", { name: "Specs", exact: true });
 
+// Connecting a new database selects Factory. Wait for that navigation before opening Chats.
+async function createSpecDatabase(page: Page, directory: string) {
+  await createDatabase(page, directory);
+  await expect(
+    page
+      .getByRole("main", { name: "Factory", exact: true })
+      .getByRole("button", { name: "Open Project", exact: true }),
+  ).toBeVisible();
+}
+
 test("browser: removing the last note after a lost reply reopens the committed spec", async ({
   browser,
 }) => {
@@ -34,7 +44,7 @@ test("browser: removing the last note after a lost reply reopens the committed s
     commitFixture(repo);
     const { page } = await fixture.open();
     await onboard(page);
-    await createDatabase(page, fixture.directory);
+    await createSpecDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "retry-project");
     const projects = await projectsTab(page);
     await projects.getByRole("button", { name: "New spec", exact: true }).click();
@@ -100,7 +110,7 @@ test("browser: New spec keeps an unreadable file draft and retries once with all
     await writeFile(join(repo, "guide.md"), "Project background");
     const { page } = await fixture.open();
     await onboard(page);
-    await createDatabase(page, fixture.directory);
+    await createSpecDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "context-project");
     const projects = await projectsTab(page);
     await projects.getByRole("button", { name: "New spec", exact: true }).click();
@@ -147,6 +157,26 @@ test("browser: New spec keeps an unreadable file draft and retries once with all
       .getByRole("link", { name: "context-project" })
       .click();
     await expect(projects.getByRole("row").filter({ hasText: "Review guide" })).toHaveCount(1);
+    await writeFile(join(repo, "guide.md"), "Revised guide");
+    await taskMenu(page, "Review guide", "Open spec");
+    await specs.locator("#spec-tab-context").click();
+    await expect(rows).toHaveCount(3);
+    await taskMenu(page, "Scope", "Edit");
+    const edit = page.getByRole("dialog", { name: "Edit note" });
+    await expect(edit.getByLabel("Text", { exact: true })).toHaveValue("Review all examples");
+    await edit.getByLabel("Text", { exact: true }).fill("Check examples");
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(rows.nth(0)).toContainText("14 characters");
+    await expect(rows.nth(1)).toContainText("18 characters");
+    await taskMenu(page, "guide.md", "Refresh");
+    await expect(rows.nth(1)).toContainText("13 characters");
+    await taskMenu(page, "https://example.org/guide", "Remove");
+    await page
+      .getByRole("dialog", { name: "Remove https://example.org/guide?" })
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows).toContainText(["Scope", "guide.md"]);
   } finally {
     await fixture.close();
   }
@@ -163,7 +193,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     commitFixture(repo);
     const { page } = await fixture.open();
     await onboard(page);
-    await createDatabase(page, fixture.directory);
+    await createSpecDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "tasks-project");
     let projects = await projectsTab(page);
 
@@ -365,7 +395,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     const { page } = await fixture.open();
     page.setDefaultTimeout(10_000);
     await onboard(page);
-    await createDatabase(page, fixture.directory);
+    await createSpecDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
     // Each project's Factory stays off until a person turns it on (SEC-2.4.1).
@@ -490,11 +520,30 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
+    await writeFile(join(fixture.directory, "factory-one", "orders.md"), "Order format");
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
+    await editor.getByLabel("Description", { exact: true }).fill("Export orders as CSV.");
+    await action("Add note").click();
+    await editor.getByLabel("Title", { exact: true }).fill("Columns");
+    await editor.getByLabel("Text", { exact: true }).fill("Include quantity.");
+    await action("Add").click();
+    await action("Add file").click();
+    await editor.getByLabel("Path in the project folder").fill("orders.md");
+    await action("Add in factory-one").click();
+    await action("Add link").click();
+    await editor.getByLabel("Address", { exact: true }).fill("https://example.org/orders");
+    await action("Add").click();
     await editor.getByRole("button", { name: "Create", exact: true }).click();
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
+
+    await specsPage(page).locator("#spec-tab-context").click();
+    const retained = specsPage(page)
+      .getByRole("region", { name: "Context", exact: true })
+      .getByRole("listitem");
+    await expect(retained).toHaveCount(3);
+    await expect(retained).toContainText(["Columns", "orders.md", "https://example.org/orders"]);
 
     // The line lists it by its title on Requirements, its next step to write, with its project
     // on hover; play at the card's upper right writes that step, and its Actions are the
