@@ -28,9 +28,87 @@ const model = {
     { group: "recommended", name: "Recommended", options: [{ value: "m1", name: "Model One" }] },
   ],
 };
+const toggle = { id: "fast", name: "Fast mode", type: "boolean", currentValue: true };
 const modes = { currentModeId: "legacy", availableModes: [{ id: "legacy", name: "Legacy" }] };
 
 describe("ACP session state", () => {
+  it("tracks boolean settings through setup and updates, dropping malformed values", () => {
+    const tracker = new SessionStateTracker(() => at);
+    tracker.setup({ configOptions: [toggle, { ...toggle, id: "bad", currentValue: "false" }] });
+    expect(sessionStateSchema.parse(tracker.state).settings?.controls).toEqual([
+      {
+        id: "fast",
+        name: "Fast mode",
+        kind: "boolean",
+        currentValue: "true",
+        options: [
+          { value: "true", name: "On" },
+          { value: "false", name: "Off" },
+        ],
+      },
+    ]);
+    expect(
+      supportsModeChange(tracker.state, { source: "config", configId: "fast", value: "false" }),
+    ).toBe(true);
+    tracker.update({
+      sessionUpdate: "config_option_update",
+      configOptions: [{ ...toggle, category: null, currentValue: false }],
+    });
+    expect(tracker.state.settings?.controls[0]?.currentValue).toBe("false");
+  });
+
+  it("keeps booleans out of model, modes and role defaults regardless of category", () => {
+    const tracker = new SessionStateTracker(() => at);
+    tracker.config([
+      { ...toggle, category: "model" },
+      { ...toggle, id: "quiet", category: "mode" },
+      model,
+      mode,
+    ]);
+    expect(tracker.state.settings?.controls).toMatchObject([
+      { id: "fast", kind: "boolean", category: "model" },
+      { id: "quiet", kind: "boolean", category: "mode" },
+      { id: "model" },
+    ]);
+    expect(tracker.state.model?.id).toBe("m1");
+    expect(tracker.state.modes?.controls.map((control) => control.id)).toEqual(["permissions"]);
+    expect(defaultableSelections(tracker.state).map((selection) => selection.configId)).toEqual([
+      "model",
+    ]);
+  });
+
+  it("applies duplicate and count limits across selects and booleans", () => {
+    const tracker = new SessionStateTracker(() => at);
+    const flags = Array.from({ length: 33 }, (_, i) => ({ ...toggle, id: String(i) }));
+    tracker.config([model, { ...toggle, id: model.id }, ...flags]);
+    expect(tracker.state.model).toBeNull();
+    expect(tracker.state.settings?.controls.map((control) => control.id)).toEqual(
+      flags.slice(0, 32).map((flag) => flag.id),
+    );
+  });
+
+  it("reads saved settings without a kind as selects", () => {
+    const saved = sessionStateSchema.parse({
+      ...emptySessionState(),
+      settings: {
+        confirmed: true,
+        reportedAt: at,
+        controls: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            currentValue: "m1",
+            options: [{ value: "m1", name: "Model One" }],
+          },
+        ],
+      },
+    });
+    expect(defaultableSelections(saved)).toEqual([
+      { configId: "model", value: "m1", name: "Model One", category: "model" },
+    ]);
+  });
+
   it("retains reasoning and uncategorized selects, replaces dependent choices, and saves only confirmed defaults", () => {
     const tracker = new SessionStateTracker(() => at);
     const reasoning = {

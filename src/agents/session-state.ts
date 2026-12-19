@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  BOOLEAN_OPTIONS,
   emptySessionState,
   modeControlSchema,
   type SessionState,
@@ -9,10 +10,16 @@ import {
 
 const label = z.string().min(1).max(1024);
 const option = z.object({ value: sessionValueSchema, name: label });
-const select = z.object({
+const configBase = z.object({
   id: sessionValueSchema,
   name: label,
   category: sessionValueSchema.nullish(),
+});
+const boolean = configBase.extend({
+  type: z.literal("boolean"),
+  currentValue: z.boolean(),
+});
+const select = configBase.extend({
   type: z.literal("select"),
   currentValue: sessionValueSchema,
   options: z.union([
@@ -24,6 +31,9 @@ const select = z.object({
       .max(32),
   ]),
 });
+const configOption = z.discriminatedUnion("type", [select, boolean]);
+type SettingControl = NonNullable<SessionState["settings"]>["controls"][number];
+
 const legacy = z.object({
   currentModeId: sessionValueSchema,
   availableModes: z
@@ -151,9 +161,22 @@ export class SessionStateTracker {
     if (!Array.isArray(value) || value.length > 128 || JSON.stringify(value).length > 256 * 1024)
       return;
     this.configPreferred = true;
-    const controls = value.flatMap((item) => {
-      const parsed = select.safeParse(item);
+    const controls = value.flatMap<SettingControl>((item) => {
+      const parsed = configOption.safeParse(item);
       if (!parsed.success) return [];
+      if (parsed.data.type === "boolean") {
+        const { id, name, category, currentValue } = parsed.data;
+        return [
+          {
+            id,
+            name,
+            category: category ?? undefined,
+            kind: "boolean",
+            currentValue: String(currentValue),
+            options: BOOLEAN_OPTIONS.map((option) => ({ ...option })),
+          },
+        ];
+      }
       const { options, ...rest } = parsed.data;
       const normalized = modeControlSchema.safeParse({
         ...rest,
@@ -170,7 +193,8 @@ export class SessionStateTracker {
     const unique = controls.filter(
       (control) => controls.filter((item) => item.id === control.id).length === 1,
     );
-    const model = unique.find((control) => control.category === "model");
+    const selects = unique.filter((control) => control.kind !== "boolean");
+    const model = selects.find((control) => control.category === "model");
     const nextModel = model
       ? {
           id: model.currentValue,
@@ -179,12 +203,12 @@ export class SessionStateTracker {
             model.currentValue,
         }
       : null;
-    const modes = unique
+    const modes = selects
       .filter((control) => control.category === "mode")
       .slice(0, 32)
       .map(({ category: _, ...control }) => control);
     const settings = unique
-      .filter((control) => control.category !== "mode")
+      .filter((control) => control.kind === "boolean" || control.category !== "mode")
       .slice(0, 32)
       .map(({ category, ...control }) =>
         category === undefined ? control : { ...control, category },
