@@ -185,6 +185,7 @@ const mcp =
 
 export const OPERATIONS = {
   // Telemetry, alerts and usage
+  "header-metrics": op(none("Invalid request")).returns<Bridge.HeaderMetrics | null>(),
   "mission-control-snapshot": op(parseMissionControlQuery)
     .returns<Bridge.MissionControlSnapshot>()
     .accepts<Bridge.MissionControlQuery>(),

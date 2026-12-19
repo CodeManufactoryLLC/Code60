@@ -20,6 +20,12 @@ import {
   parseValue,
 } from "../contracts/index.js";
 
+export interface HeaderMetrics {
+  workingAgents: number;
+  runningAgents: number;
+  diskUsedPercent: number | null;
+}
+
 export {
   MISSION_CONTROL_MAX_EVENTS,
   MISSION_CONTROL_METRIC_IDS,

@@ -794,6 +794,7 @@ export interface ApplicationClient {
   ): Promise<import("./usage.js").UsageExportResult>;
   usageClear?(): Promise<{ cleared: boolean; deleted: number }>;
   onUsageChanged?(listener: () => void): () => void;
+  headerMetrics?(): Promise<import("./mission-control.js").HeaderMetrics | null>;
   missionControlSnapshot?(
     query?: import("./mission-control.js").MissionControlQuery,
   ): Promise<import("./mission-control.js").MissionControlSnapshot>;

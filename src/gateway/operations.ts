@@ -111,6 +111,7 @@ export function applicationOperations(
     return true;
   };
   return {
+    "header-metrics": () => missionControl?.headerMetrics() ?? null,
     "mission-control-snapshot": (query) => {
       if (!missionControl) throw new Error("Mission Control service is unavailable.");
       return missionControl.snapshot(query);

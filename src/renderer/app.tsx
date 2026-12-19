@@ -15,6 +15,7 @@ import {
   type DesktopRun,
   emptyUserKeymap,
   loadedProjects,
+  storedProjects,
   type UserKeymap,
 } from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
@@ -676,6 +677,8 @@ export function App({
         {!splash && (
           <PageTabBar
             appVersion={snapshot?.versions.code60}
+            readMetrics={connected === false ? undefined : transport.headerMetrics}
+            projectCount={snapshot && storedProjects(snapshot).length}
             worktreeCount={snapshot?.openWorktreeCount}
             alerts={{
               items: alerts.items,
