@@ -46,6 +46,7 @@ export {
   type SchedulerExecutionEntry,
 } from "./incident-sources.js";
 export { DesktopLogStore, logProjectId } from "./log-store.js";
+export { workOwnerItem } from "./mail/post.js";
 export {
   questionMailItem,
   settleMovedQuestionMail,

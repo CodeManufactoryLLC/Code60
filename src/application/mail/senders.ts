@@ -30,8 +30,20 @@ export function mailSender(
   to: OwnerAddress,
   options: { template?: ActiveTemplate; taskId?: string | undefined } = {},
 ): PromptSender | undefined {
-  const receiver = mailReceiver(route, parseOwner(to).kind);
-  if (!receiver) throw new Error(`Route ${route} does not go to ${to}`);
+  return routeSender(route, parseOwner(to).kind, options);
+}
+
+/** A kind of conversation, by its owner address's kind. */
+type OwnerKind = ReturnType<typeof parseOwner>["kind"];
+
+/** The `PromptSender` of one route's turn in one kind of conversation; throws for none. */
+export function routeSender(
+  route: MailRouteId,
+  kind: OwnerKind,
+  options: { template?: ActiveTemplate; taskId?: string | undefined } = {},
+): PromptSender | undefined {
+  const receiver = mailReceiver(route, kind);
+  if (!receiver) throw new Error(`Route ${route} does not go to a ${kind} conversation`);
   return buildSender(receiver.sender, options);
 }
 

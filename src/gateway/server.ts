@@ -55,6 +55,7 @@ import {
   takeEnvironmentKey,
   WorkflowChatTools,
   workflowLiveAlertSync,
+  workOwnerItem,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -605,6 +606,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
   };
   application.mailbox.attachSpent(async (message) => {
+    // A Work Owner's own item is withdrawn, never passed to Relay: a decision's default applies,
+    // a line gate asks again later, and a note or Relay message is the Work Owner's only.
+    if (workOwnerItem(message)) return "handled";
     const item = questionMailItem(message);
     if (!item || !isOwnerAddress(item.holder)) return "default";
     escalations.release(item.itemId, item.holder);

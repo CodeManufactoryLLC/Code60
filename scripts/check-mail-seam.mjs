@@ -126,29 +126,20 @@ export function scanSource(source, builders = senderBuilders()) {
  */
 export const LEGACY_SENDS = {
   "src/application/controller.ts": {
-    count: 3,
-    reason: "Wires HostChats.sendAutomatic and sendTask into the coordinator, plans and reviews",
-  },
-  "src/application/conversation-coordinator.ts": {
-    count: 1,
-    reason: "Coordinator sendAutomatic: Work Owner items (deliverSpecItem)",
+    count: 2,
+    reason: "Wires HostChats.sendTask into accepted plans and review feedback",
   },
   "src/application/host-chats.ts": {
-    count: 5,
-    reason: "HostChats.sendAutomatic and the Continue task turn",
-  },
-  "src/application/host-messages.ts": {
-    count: 3,
-    reason: "automaticSender picks the builder for each project chat kind",
+    count: 2,
+    reason: "The Continue task turn, a person's own action (personActionSender, sendTask)",
   },
   "src/application/relay-service.ts": {
     count: 2,
     reason: "Relay's own accepted plans and review feedback (plan.accepted, review.feedback)",
   },
   "src/application/spec-chat-host.ts": {
-    count: 5,
-    reason:
-      "SpecChatHost.sendAutomatic: Work Owner items; and Part 3's mail batch into a live Work Owner (sendTask, automaticSender)",
+    count: 1,
+    reason: "Part 3's mail batch into a live Work Owner (sendTask), the mailbox's own delivery",
   },
   "src/core/run.ts": {
     count: 2,

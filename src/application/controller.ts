@@ -408,12 +408,13 @@ export class ApplicationHost {
   }
 
   private createConversations(): ConversationCoordinator {
-    return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId, kind) =>
-        this.exclusive(async () => {
-          if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendAutomatic(session, text, taskId, kind);
-        }),
+    const conversations: ConversationCoordinator = new ConversationCoordinator({
+      // The gate's project is the one whose chats these are, in whichever scope it is asked.
+      gateCurrent: (check) => {
+        const owner = this.projectHost.all().find((p) => p.state.conversations === conversations);
+        const project = owner?.state.workspace?.dir;
+        return !!project && this.plugins.specGateCurrent({ ...check, project });
+      },
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
         (this.reviews
@@ -444,6 +445,7 @@ export class ApplicationHost {
         return session.chat.reply(run.id, text, origin, deliveredText);
       },
     });
+    return conversations;
   }
 
   private get reviews(): ReviewStore | undefined {
@@ -1230,7 +1232,7 @@ export class ApplicationHost {
 
   /** A line gate's step request for a spec's Work Owner, never Relay; false: ask again later. */
   readonly specChatGateRequest: Parameters<HostPlugins["attachSpecWriter"]>[0] = (r) =>
-    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r.current))
+    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r))
       .then((taken) => taken === true)
       .catch(() => false);
 
