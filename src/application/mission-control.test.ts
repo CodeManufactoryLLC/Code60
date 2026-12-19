@@ -109,6 +109,11 @@ describe("MissionControlService", () => {
       workingAgents = 2;
       openCases = 5;
       service.sample();
+      expect(service.headerMetrics()).toEqual({
+        workingAgents: 2,
+        runningAgents: 3,
+        diskUsedPercent: 62.4,
+      });
 
       // Advance another 5s with a new turn completing and more events.
       nowMs += 5_000;

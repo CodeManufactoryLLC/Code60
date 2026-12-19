@@ -92,6 +92,18 @@ describe("gateway mission-control-snapshot RPC", () => {
         }
       })();
 
+      const header = await post(
+        "/api/operation",
+        { id: crypto.randomUUID(), operation: "header-metrics" },
+        auth,
+      );
+      expect(header.status).toBe(200);
+      expect(await header.json()).toEqual({
+        workingAgents: 0,
+        runningAgents: 0,
+        diskUsedPercent: expect.any(Number),
+      });
+
       // Default 15m window
       const defaultRes = await call({});
       expect(defaultRes.status).toBe(200);

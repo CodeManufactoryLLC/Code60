@@ -228,6 +228,14 @@ export class MissionControlService {
     }
   }
 
+  /** Read the latest sample without building chart series or querying usage history. */
+  headerMetrics(): import("../bridge/index.js").HeaderMetrics | null {
+    const sample = this.samples.at(-1);
+    if (!sample) return null;
+    const { workingAgents, runningAgents, diskUsedPercent } = sample;
+    return { workingAgents, runningAgents, diskUsedPercent };
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;

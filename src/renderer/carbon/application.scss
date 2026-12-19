@@ -1224,23 +1224,38 @@ $product-navigation-width: 10rem;
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     .sidebar-history button:disabled {opacity:.4;}
-    .header-worktrees {
-      position:absolute;
-      inset-inline-start:50%;
-      translate:-50% 0;
+    .header-counts {
       display:flex;
       align-items:center;
-      gap:space.$spacing-03;
+      margin-inline:auto;
+      min-inline-size:0;
+      overflow-x:auto;
+      scrollbar-width:none;
+      app-region:no-drag;
+      -webkit-app-region:no-drag;
       color:var(--cds-text-secondary);
       font-size:.875rem;
       font-variant-numeric:tabular-nums;
       white-space:nowrap;
-      @media(max-width:48rem) {
-        span {position:absolute;clip-path:inset(50%);}
-      }
-      @media(max-width:22rem) {
+      > span {
+        display:flex;
+        flex:none;
+        align-items:center;
         gap:space.$spacing-02;
+        padding-inline:space.$spacing-04;
+        line-height:1rem;
+      }
+      > span + span {border-inline-start:1px solid var(--cds-border-strong-01);}
+      @media(max-width:48rem) {
         font-size:.75rem;
+        > span {padding-inline:space.$spacing-02;}
+      }
+      @media(max-width:36rem) {
+        display:grid;
+        grid-template-columns:repeat(2, max-content);
+        row-gap:space.$spacing-02;
+        > span:nth-child(odd) {border-inline-start:0;}
+        > span svg {inline-size:.875rem;block-size:.875rem;}
       }
     }
     @media(max-width:32rem) {
@@ -1250,19 +1265,8 @@ $product-navigation-width: 10rem;
       .cds--header__name .wordmark-badge {font-size:.875rem;}
     }
     // The bell is the last control; the margin keeps it off the window's edge.
-    .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}
+    .product-utilities {display:flex;align-items:center;margin-inline-end:space.$spacing-05;}
     .product-utilities .commands-icon {display:block;inline-size:1rem;block-size:1rem;}
-    .product-utilities .commands-kbd {
-      margin-inline-start:space.$spacing-03;
-      padding:0 space.$spacing-02;
-      border:1px solid var(--cds-border-strong-01);
-      border-radius:2px;
-      background:transparent;
-      color:var(--cds-text-secondary);
-      font-family:var(--mono);
-      font-size:.75rem;
-      line-height:1.25rem;
-    }
     .product-utilities .alert-bell-trigger {
       position: relative;
       inline-size: 2.5rem;
@@ -1683,9 +1687,17 @@ $product-navigation-width: 10rem;
       .product-utilities button {padding-inline:.25rem;}
     }
   }
+  @media(max-width:22rem) {
+    .carbon-app .product-header {
+      .cds--header__name {padding-inline:0;}
+      .cds--header__name > span {margin:0;padding:0;}
+      .header-counts > span {padding-inline:2px;gap:2px;}
+      .product-utilities {margin-inline-end:0;}
+      .product-utilities .alert-bell-trigger {min-inline-size:2rem;inline-size:2rem;}
+    }
+  }
   @media(max-width:42rem) {
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
-    .carbon-app .product-header .product-utilities .commands-kbd {display:none;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;
       inline-size: 100%;

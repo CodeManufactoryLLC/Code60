@@ -16,13 +16,14 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
-import { shortcutAria, shortcutLabel, shortcutTitle, useKeymap } from "./keymap.js";
+import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -37,6 +38,88 @@ import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import { primaryItems } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
+
+const HEADER_REFRESH_MS = 2_000;
+
+export function pollHeaderMetrics(
+  read: NonNullable<ApplicationClient["headerMetrics"]>,
+  setMetrics: (metrics: HeaderMetrics | null) => void,
+) {
+  let live = true;
+  let pending = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = async () => {
+    clearTimeout(timer);
+    if (document.hidden || pending) return;
+    pending = true;
+    const sample = await read().catch(() => null);
+    pending = false;
+    if (!live || document.hidden) return;
+    setMetrics(sample);
+    timer = setTimeout(refresh, HEADER_REFRESH_MS);
+  };
+  document.addEventListener("visibilitychange", refresh);
+  void refresh();
+  return () => {
+    live = false;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}
+
+function HeaderReadings({
+  read,
+  projects,
+  worktrees,
+}: {
+  read: ApplicationClient["headerMetrics"];
+  projects: number | undefined;
+  worktrees: number | null | undefined;
+}) {
+  const [metrics, setMetrics] = useState<HeaderMetrics | null>(null);
+  useEffect(() => read && pollHeaderMetrics(read, setMetrics), [read]);
+  return <HeaderCounts metrics={read ? metrics : null} worktrees={worktrees} projects={projects} />;
+}
+
+export function HeaderCounts({
+  metrics,
+  projects,
+  worktrees,
+}: {
+  metrics: HeaderMetrics | null;
+  projects: number | undefined;
+  worktrees: number | null | undefined;
+}) {
+  const readings = [
+    [
+      "ai-agent",
+      "Working agents / active agents",
+      metrics && `${metrics.workingAgents}/${metrics.runningAgents}`,
+    ],
+    ["branch", "Number of worktrees", worktrees],
+    [
+      "database",
+      "Disk space used",
+      metrics?.diskUsedPercent == null ? null : `${Math.round(metrics.diskUsedPercent)}%`,
+    ],
+    ["folder", "Number of projects in this factory", projects],
+  ] as const;
+  return (
+    <div className="header-counts">
+      {readings.map(([icon, label, value]) => (
+        <span
+          key={icon}
+          role="img"
+          title={label}
+          aria-label={`${label}: ${value ?? "Unavailable"}`}
+        >
+          <Icon name={icon} />
+          {value ?? "…"}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 interface WindowControlsOverlay extends EventTarget {
   readonly visible: boolean;
@@ -207,6 +290,8 @@ export function ServiceStatus({
 
 export function PageTabBar({
   worktreeCount,
+  projectCount,
+  readMetrics,
   appVersion,
   alerts,
   commands,
@@ -231,6 +316,8 @@ export function PageTabBar({
   onNavigationOpenChange,
   docked,
 }: {
+  readMetrics?: ApplicationClient["headerMetrics"];
+  projectCount?: number | undefined;
   worktreeCount?: number | null | undefined;
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
@@ -280,9 +367,6 @@ export function PageTabBar({
     document.getElementById(navigationMenuButtonId)?.focus();
   };
   const titleBar = useWindowControlsOverlay();
-  // The badge follows the user's keymap, so a rebound or cleared shortcut shows as it is.
-  const commandsShortcut = shortcutLabel(keymap, "palette.open");
-  const askShortcut = shortcutLabel(keymap, "ask.toggle");
   return (
     <>
       <Header
@@ -351,10 +435,7 @@ export function PageTabBar({
             </AppButton>
           )}
         </HistoryControls>
-        <span className="header-worktrees" title="All Git worktrees across open projects">
-          <Icon name="branch" />
-          {worktreeCount ?? "—"} <span>{worktreeCount === 1 ? "worktree" : "worktrees"}</span>
-        </span>
+        <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
           {ask && (
             <Button
@@ -368,7 +449,6 @@ export function PageTabBar({
               aria-label="Ask"
             >
               <Icon name="chat" className="commands-icon" />
-              {askShortcut && <kbd className="commands-kbd">{askShortcut}</kbd>}
             </Button>
           )}
           <Button
@@ -381,8 +461,6 @@ export function PageTabBar({
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
-            {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
-            {commandsShortcut && <kbd className="commands-kbd">{commandsShortcut}</kbd>}
           </Button>
           <Button
             size="md"
