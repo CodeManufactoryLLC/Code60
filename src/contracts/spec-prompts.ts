@@ -271,21 +271,10 @@ export const SPEC_CONTEXT_NOTE =
   "The spec has context attached; read it in code60_read_spec's reply.";
 
 /**
-<<<<<<< HEAD
  * Put before a step request that a system gate of the Factory line sends the spec's Work Owner on
- * its own (spec.gate-request, SEC-2.3.10), in place of the page block a person's message carries:
- * it names the gate, says no person sent it, addresses the Work Owner and gives the spec's project
- * folder. The request and
-||||||| 849d7568
- * Put before a step request that a system gate of the Factory line sends the built-in Relay on its
- * own (spec.gate-request, SEC-2.3.10), in place of the page block a person's message carries: it
- * names the gate, says no person sent it, and gives the spec's project folder. The request and
-=======
- * Put before a step request that a system gate of the Factory line sends the built-in Relay on its
- * own (spec.gate-request), in place of the page block a person's message carries: it
- * names the gate, says no person sent it, and gives the spec's project folder. The request and
->>>>>>> d7ee6daadbc704bb30c816b86d92105368bfe245
- * the spec assistant rules follow it.
+ * its own (spec.gate-request), in place of the page block a person's message carries: it names the
+ * gate, says no person sent it, addresses the Work Owner and gives the spec's project folder. The
+ * request and the spec assistant rules follow it.
  */
 export const SPEC_GATE_REQUEST_TEMPLATE = [
   "--- Factory line ---",

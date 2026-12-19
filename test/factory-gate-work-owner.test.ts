@@ -18,7 +18,7 @@ import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 /**
  * A Factory line gate handed to the system, end to end: the line's tick, the writer the gateway
  * attaches, the application host, the spec's Work Owner and its conversation coordinator, with a
- * fake provider whose turns the test ends (REQ-5.1, SEC-2.3.10).
+ * fake provider whose turns the test ends (REQ-5.1).
  */
 
 const LINE_HEADER = "--- Factory line ---";
