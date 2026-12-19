@@ -112,7 +112,10 @@ export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
 export * from "./schedule-watch.js";
 export {
+  agentMessageSender,
   briefSender,
+  MAIL_SENDER_ID,
+  mailSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,

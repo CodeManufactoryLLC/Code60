@@ -48,10 +48,11 @@ import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
+import { hostAgentMessages } from "./host-agent-messages.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
-import type { AutomaticKind } from "./host-messages.js";
+import type { AutomaticOrigin } from "./host-messages.js";
 import { automaticSender, chatContextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
@@ -163,6 +164,7 @@ export class HostChats {
   });
   /** The project's Work Owners: one per spec, from its writing to its merge. */
   readonly specChats = hostSpecChats(this, () => this.ports);
+  readonly agentMessages = hostAgentMessages(this.specChats, () => this.ports);
 
   readonly titles = new ChatTitles({
     agents: () => this.ports.deps.agents,
@@ -302,9 +304,9 @@ export class HostChats {
   }
 
   /** Sends schedule runs or the workers' updates to the chat, recorded as Code60's, not typed. */
-  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: AutomaticKind) {
+  sendAutomatic(session: ChatSession, text: string, taskId?: string, ...of: AutomaticOrigin) {
     const template = this.ports.activePrompts()["worker.updates.project"];
-    return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
+    return this.sendTask(session, text, automaticSender(template, taskId, ...of), taskId ?? null);
   }
 
   async sendTask(
@@ -312,6 +314,7 @@ export class HostChats {
     text: string,
     origin?: "automatic" | PromptSender,
     taskId: string | null | undefined = session.taskId,
+    deliveredText?: string,
   ): Promise<{ dispatched: Promise<boolean> }> {
     const task = session.tasks.find((task) => task.id === taskId);
     if (task && task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
@@ -328,7 +331,7 @@ export class HostChats {
           session,
           text,
           origin,
-          undefined,
+          deliveredText,
           taskId ?? null,
         ),
       };

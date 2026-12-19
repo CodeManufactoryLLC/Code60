@@ -328,6 +328,15 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "Records in another format fail validation.",
   },
   {
+    id: "mailbox-store",
+    label: "Conversation mailboxes (mailbox.sqlite)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [source("src/contracts/mailbox.ts", "MAILBOX_STORE_FORMAT")],
+    mismatch: "A newer format is refused unchanged; mail is refused until Code60 is updated.",
+  },
+  {
     id: "workflow-registry",
     label: "Workflow registry (registry.json)",
     kind: "store",

@@ -5,6 +5,7 @@ import {
   type ChatDelivery,
   type DesktopRun,
   isSignInRequired,
+  workerMailAddresses,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
@@ -22,6 +23,7 @@ import {
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
+import { MailboxTag } from "./mailbox-tag.js";
 import { useOpenPage } from "./open-page.js";
 import { usePendingPrompt } from "./pending-prompt.js";
 import { QueuedMessages } from "./queued-messages.js";
@@ -327,6 +329,7 @@ export function WorkerChat({
           }
           follow={follow}
         />
+        <MailboxTag api={api} addresses={workerMailAddresses(id)} waiting={run.mailbox?.waiting} />
         <ChatComposer
           active={active}
           present={!hidden}

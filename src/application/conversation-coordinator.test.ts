@@ -553,15 +553,64 @@ describe("conversation coordination", () => {
     );
     expect(await h.coordinator.deduplicate(h.session, "retry", "same", start)).toBe("accepted");
   });
+  it("sends an agent message after waiting decisions, with its stamped sender, and marks it taken only once accepted", async () => {
+    vi.useFakeTimers();
+    const chat = { id: "chat", status: "idle", turns: 3, stopping: false } as RunView;
+    let accept = false;
+    const sent: unknown[][] = [];
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: () => Promise.resolve(true),
+      sendAutomatic: async (_session, text, _taskId, kind, agent) => {
+        sent.push([text, kind, agent]);
+        if (accept) chat.status = "running";
+        return { dispatched: Promise.resolve(accept) };
+      },
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [chat] } as Orchestrator;
+    const delivered = vi.fn();
+    const agent = { from: { type: "relay" as const }, reply: false };
+    session.specInbox.push({ kind: "agent-message", text: "Message", agent, delivered });
+    // A chat that refuses the turn keeps the item, and the message is not marked as taken.
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sent).toEqual([["Message", "agent-message", agent]]);
+    expect(delivered).not.toHaveBeenCalled();
+    expect(session.specInbox).toHaveLength(1);
+    expect(session.updatesPaused).toBe(true);
+    // Decisions go first; the message follows at the next free turn and is then marked.
+    session.updatesPaused = false;
+    accept = true;
+    session.specInbox.unshift({ kind: "decision", text: "Decide" });
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sent.at(-1)).toEqual(["Decide", "decision", undefined]);
+    expect(delivered).not.toHaveBeenCalled();
+    // While the turn runs nothing more is sent.
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sent).toHaveLength(2);
+    chat.status = "idle";
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sent.at(-1)).toEqual(["Message", "agent-message", agent]);
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(session.specInbox).toEqual([]);
+  });
 });
 
 describe("Work Owner items", () => {
   const item = (kind: SpecChatItemKind, text: string = kind): SpecChatItem => ({ kind, text });
 
-  it("orders decisions, then questions, then gate requests, then notes and Relay, each in arrival order", () => {
+  it("orders decisions, then questions, then gate requests, then notes and agent messages, each in arrival order", () => {
     const inbox: SpecChatItem[] = [];
     for (const entry of [
-      item("relay-message"),
+      item("agent-message"),
       item("gate-request", "gate 1"),
       item("factory-note"),
       item("build-question"),
@@ -574,7 +623,7 @@ describe("Work Owner items", () => {
       "build-question",
       "gate 1",
       "gate 2",
-      "relay-message",
+      "agent-message",
       "factory-note",
     ]);
   });

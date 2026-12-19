@@ -85,6 +85,7 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
+import { HostMailbox } from "./host-mailbox.js";
 import { deliveredTextOf, keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
@@ -95,6 +96,7 @@ import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
+import { mailWorkflowQuestion, type QuestionHolder } from "./mailbox-questions.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
@@ -286,6 +288,8 @@ export class ApplicationHost {
   readonly changes: HostChatChanges;
   /** Commands and prompt template edits saved in the database. */
   readonly library: HostLibrary;
+  /** Conversation mailboxes: lasting mail, delivered between turns. The gateway starts it. */
+  readonly mailbox: HostMailbox;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
   /** Provider setup, primary selection and the orchestration connection test. */
@@ -409,10 +413,10 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     return new ConversationCoordinator({
-      sendAutomatic: (session, text, taskId, kind) =>
+      sendAutomatic: (session, text, taskId, ...of) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendAutomatic(session, text, taskId, kind);
+          return this.chats.sendAutomatic(session, text, taskId, ...of);
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -436,7 +440,8 @@ export class ApplicationHost {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
       drainQueue: (session) => this.chats.messages.drain(session),
-      idle: (session) => this.chats.specChats.idle(session),
+      mail: () => this.mailbox.chats,
+      specChats: () => this.chats.specChats,
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
@@ -670,6 +675,7 @@ export class ApplicationHost {
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
     );
+    this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => this.changed());
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -797,6 +803,7 @@ export class ApplicationHost {
       poller: { snapshot: () => this.poller.snapshot() },
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
+      mailbox: this.mailbox,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
       providerMutation: () => this.providers.providerMutation,
@@ -980,6 +987,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specChats: () => this.chats.specChats,
+      agentMessages: () => this.chats.agentMessages,
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
@@ -1215,23 +1223,14 @@ export class ApplicationHost {
     ).catch(() => undefined);
   }
 
-  /**
-   * The chat holding a workflow's question gets it as a turn of its own, if open and not held.
-   */
+  /** A workflow's question for the chat holding it, posted to its mailbox (KB-ARCH-009). */
   workflowQuestion(
-    target: { repository: string; owner: { specId: string } | { chatId: string } },
+    target: { repository: string; owner: QuestionHolder },
     question: SpecChatBuildQuestion,
     current?: () => boolean,
   ) {
-    return this.inSpecChats(target.repository, (c) => c.question(target.owner, question, current))
-      .then((reach) => reach ?? "unreachable")
-      .catch((cause: unknown) => {
-        process.emitWarning(
-          `Could not hand the workflow's question to its chat: ${diagnosticMessage(cause)}`,
-          { code: "CODE60_SPEC_CHAT" },
-        );
-        return "unreachable" as const;
-      });
+    const open = this.inSpecChats(target.repository, (c) => c.takesQuestion(target.owner));
+    return mailWorkflowQuestion(open, this.mailbox, target.owner, question, current);
   }
 
   /** A line gate's step request for a spec's Work Owner, never Relay; false: ask again later. */
@@ -1917,6 +1916,7 @@ export class ApplicationHost {
       }
       await this.chats.syncProjectChat(false, !restoring);
     });
+    void this.chats.agentMessages.requeue();
     return owner;
   }
 
@@ -2203,9 +2203,10 @@ export class ApplicationHost {
       this.codebase.close(),
       this.helpers.remove(),
       this.search.clearSearch(),
-      this.shutdownAgents(force),
+      this.shutdownOwners(force),
     ]);
     await this.runs.settleQueueWrites();
+    this.mailbox.close();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
@@ -2226,10 +2227,6 @@ export class ApplicationHost {
     ];
     const failed = results.find((result) => result.status === "rejected");
     if (failed) throw failed.reason;
-  }
-
-  private async shutdownAgents(force: boolean): Promise<void> {
-    return this.shutdownOwners(force);
   }
 
   private requireWorkspace(): Workspace {

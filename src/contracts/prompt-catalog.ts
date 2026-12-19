@@ -6,6 +6,7 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { AGENT_MESSAGE_TEMPLATE, AGENT_REPLY_TEMPLATE } from "./agent-prompts.js";
 import {
   CHAT_STATE_EMPTY,
   CHAT_STATE_FOOTER,
@@ -15,6 +16,7 @@ import {
 } from "./chat-state-prompts.js";
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
+import { renderCommsToolText } from "./comms-tools.js";
 import {
   FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
   FACTORY_BASE_UPDATE_VERIFY,
@@ -32,6 +34,19 @@ import {
   GLOBAL_RULES_TEMPLATE,
   HANDOFF_SENT_BY_TEMPLATE,
   INCIDENT_BRIEF_TEMPLATE,
+  MAIL_BATCH_DATA_CLOSE,
+  MAIL_BATCH_DATA_OPEN,
+  MAIL_BATCH_FIELDS,
+  MAIL_BATCH_FOOTER,
+  MAIL_BATCH_HEADER,
+  MAIL_BATCH_ITEM_TEMPLATE,
+  MAIL_BATCH_REPEAT,
+  MAIL_BATCH_REPLY_TEMPLATE,
+  MAIL_ESCALATION_CAUSES,
+  MAIL_ESCALATION_CUT,
+  MAIL_ESCALATION_FIELDS,
+  MAIL_ESCALATION_TEMPLATE,
+  MAIL_TEXT_PREFIX,
   PROMPT_FIELDS,
   type PromptId,
   RELAY_FEEDBACK_PREFIX_TEMPLATE,
@@ -77,7 +92,6 @@ import {
   SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_DECISION_TEMPLATE,
   SPEC_CHAT_FACTORY_NOTE_TEMPLATE,
-  SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
   SPEC_CHAT_TEMPLATE,
   SPEC_CONTEXT_NOTE,
   SPEC_GATE_REQUEST_TEMPLATE,
@@ -98,10 +112,12 @@ import {
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
 
 export const PROMPT_DOMAINS = [
+  { id: "agent", label: "Agent message" },
   { id: "command", label: "Command" },
   { id: "context", label: "Context" },
   { id: "contract", label: "Contract" },
   { id: "handoff", label: "Handoff" },
+  { id: "mailbox", label: "Mailbox" },
   { id: "memory", label: "Memory" },
   { id: "plan", label: "Plan" },
   { id: "review", label: "Review" },
@@ -134,6 +150,9 @@ export const READONLY_PROMPT_IDS = [
   "context.code-mode-tools",
   "context.factory-tools",
   "context.spec-chat-tools",
+  "context.comms-tools",
+  "agent.message",
+  "agent.reply",
   "context.memory-tools",
   "context.spec-tools",
   "context.schedule-tools",
@@ -146,6 +165,8 @@ export const READONLY_PROMPT_IDS = [
   "worker.update-item",
   "worker.stall-state",
   "plan.accepted.relay",
+  "mailbox.batch",
+  "mailbox.escalation",
   "review.feedback-batch",
   "review.feedback-prefix.relay",
   "review.conflict-revision.relay",
@@ -175,7 +196,6 @@ export const READONLY_PROMPT_IDS = [
   "spec.gate-request",
   "spec.chat-decision",
   "spec.chat-factory-note",
-  "spec.chat-relay-message",
   "spec.chat-build-question",
 ] as const;
 
@@ -253,6 +273,8 @@ const SCHEMA_REASON = "Strict machine-parsed JSON schema validated by Code60.";
 const RELAY_REASON = "Relay and Custom Assistants stay independent of project databases.";
 const SPEC_REASON =
   "Work Owners follow the spec rules that Code60 enforces: one step at a time (a resync writes each out-of-date step again in order), approved only by the person.";
+const AGENT_MESSAGE_REASON =
+  "Code60 stamps the sender, the kind and the ids itself and marks another agent's text as data, so a message can never pass for the person's or grant a permission.";
 const COMMAND_REASON =
   "Bundled $ command. Save a custom command with the same name on the Commands page to override it.";
 
@@ -530,6 +552,35 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     renderSpecChatToolText(),
   ),
   readOnlyEntry(
+    "context.comms-tools",
+    "context",
+    "Messaging tool descriptions",
+    "Describes the two tools a conversation uses to message another by address and to reply to a message it was sent.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state how messages are addressed, delivered and answered; the route table decides who may message whom, and Code60 enforces it.",
+    renderCommsToolText(),
+  ),
+  readOnlyEntry(
+    "agent.message",
+    "agent",
+    "Message from another agent",
+    "Wraps a message one conversation sends another with code60_send, naming the sender's address, the kind and the message id, with the sender's text as data.",
+    "Relay and Work Owners",
+    AGENT_MESSAGE_REASON,
+    AGENT_MESSAGE_TEMPLATE,
+    ["from", "data"],
+  ),
+  readOnlyEntry(
+    "agent.reply",
+    "agent",
+    "Reply from another agent",
+    "Wraps the reply to a message this conversation sent, naming the replier's address and the id and kind of the message it answers, with the reply's text as data.",
+    "Relay and Work Owners",
+    AGENT_MESSAGE_REASON,
+    AGENT_REPLY_TEMPLATE,
+    ["from", "kind", "answers", "data"],
+  ),
+  readOnlyEntry(
     "context.memory-tools",
     "context",
     "Memory tool descriptions",
@@ -766,6 +817,28 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ["target", "conflicts"],
   ),
 
+  // Mailbox
+  readOnlyEntry(
+    "mailbox.batch",
+    "mailbox",
+    "Mail batch",
+    "Sent automatically to a conversation at its next free turn when mail waits in its mailbox: every waiting message in the order it was accepted, a set number at most. A message marked data by the code that posted it is shown as untrusted data.",
+    "Relay, Custom Assistants, project chats, Work Owners and workers",
+    SAFETY_REASON,
+    `${MAIL_BATCH_HEADER}\n\n${MAIL_BATCH_ITEM_TEMPLATE}\n${MAIL_TEXT_PREFIX}{{text}}\n\n${MAIL_BATCH_FOOTER}\n\nA message marked data has its text between two more lines:\n${MAIL_BATCH_DATA_OPEN}\n${MAIL_BATCH_DATA_CLOSE}\n\n{{replyTo}} is empty, or "${MAIL_BATCH_REPLY_TEMPLATE}" for a reply. {{repeat}} is empty, or "${MAIL_BATCH_REPEAT}" for a message sent again after a turn that failed. Every line of {{text}} starts with "${MAIL_TEXT_PREFIX}".`,
+    [...MAIL_BATCH_FIELDS, "text"],
+  ),
+  readOnlyEntry(
+    "mailbox.escalation",
+    "mailbox",
+    "Mail escalation",
+    "The text of the message Code60 posts to the next owner in line when mail could not reach its receiver. It is posted marked data, so it arrives inside a mail batch as untrusted data.",
+    "Relay, Custom Assistants, project chats and Work Owners",
+    SAFETY_REASON,
+    `${MAIL_ESCALATION_TEMPLATE}\n\n{{cause}} is "${MAIL_ESCALATION_CAUSES.undelivered}" or "${MAIL_ESCALATION_CAUSES.closed}". Every line of {{text}} starts with "${MAIL_TEXT_PREFIX}"; a text cut to fit ends with:\n${MAIL_ESCALATION_CUT}`,
+    MAIL_ESCALATION_FIELDS,
+  ),
+
   // Memory
   readOnlyEntry(
     "memory.recall-wrapper",
@@ -982,16 +1055,6 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The workflow tool and the ids the text names are Code60's own, and the Work Owner must use them as written.",
     `${SPEC_CHAT_BUILD_QUESTION_TEMPLATE}\n\n{{settled}} is, for a spec's Work Owner:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.spec}\n\nand for a project chat that started the workflow:\n${SPEC_CHAT_BUILD_QUESTION_SETTLED.chat}`,
     ["data", "settled"],
-  ),
-  readOnlyEntry(
-    "spec.chat-relay-message",
-    "spec",
-    "Relay message to a Work Owner",
-    "Wraps a message the built-in Relay sends to a spec's Work Owner with code60_message_spec_chat, so the Work Owner knows who sent it.",
-    "Work Owners",
-    SPEC_REASON,
-    SPEC_CHAT_RELAY_MESSAGE_TEMPLATE,
-    ["message"],
   ),
   readOnlyEntry(
     "spec.write-rest",

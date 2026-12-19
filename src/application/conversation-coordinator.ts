@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentAddress,
   type ChatIntegration,
   type ChatOpenedResult,
   MCP_CONTROL_LIMITS,
@@ -20,6 +21,7 @@ import type { ConversationSchedules } from "./conversation-schedules.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import type { PlanStore } from "./plans.js";
+import type { SpecChats } from "./spec-chats.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -61,16 +63,23 @@ type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 const UPDATE_BATCH = 20;
 
 /**
- * What a Work Owner is sent between its turns: its build's decisions, Factory notes, Relay, the
- * questions a workflow it owns waits on (which a project chat that started one gets too), and a
- * Factory line gate's request to write the spec's next step.
+ * What a Work Owner is sent between its turns: its build's decisions, Factory notes, the
+ * questions a workflow it owns waits on (which a project chat that started one gets too), a
+ * Factory line gate's request to write the spec's next step, and the messages and replies other
+ * agents send it.
  */
 export type SpecChatItemKind =
   | "decision"
   | "factory-note"
-  | "relay-message"
   | "build-question"
-  | "gate-request";
+  | "gate-request"
+  | "agent-message";
+
+/** Who an `agent-message` item is from, as Code60 stamped it, and whether it is a reply. */
+export interface AgentMessageOrigin {
+  from: AgentAddress;
+  reply: boolean;
+}
 
 /** The order a Work Owner's items wait in: decisions, questions, gate requests, then the rest. */
 const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
@@ -78,7 +87,7 @@ const SPEC_ITEM_RANK: Record<SpecChatItemKind, number> = {
   "build-question": 1,
   "gate-request": 2,
   "factory-note": 3,
-  "relay-message": 3,
+  "agent-message": 3,
 };
 
 /** Puts `item` behind every waiting item that goes before or with it, ahead of the rest. */
@@ -95,6 +104,10 @@ export interface SpecChatItem {
   text: string;
   /** For a decision: its id, so the delivery can be tied to the turn it starts. */
   decision?: string;
+  /** For an agent message: its stamped sender. */
+  agent?: AgentMessageOrigin;
+  /** Called once the chat's turn has taken the item. */
+  delivered?: () => void;
   /**
    * Asked again just before the item is delivered. False, or a throw, drops it without a turn: a
    * gate request whose gate is no longer the system's or whose step was written meanwhile, or a
@@ -116,6 +129,50 @@ export interface PendingSpecDecision {
   settle(reply: unknown): void;
   /** The chat turn the decision was delivered in, once it was. */
   turn?: number;
+}
+
+/** How the turn that carried a batch of mail ended. */
+type MailTurnEnd = "ended" | { failed: string };
+
+/** One batch of mail on its way into a chat: whether the turn started, and how it ended. */
+export interface MailTurn {
+  accepted: boolean;
+  ended: Promise<MailTurnEnd>;
+}
+
+/** The mailboxes of a project's chats, as the update scheduler reaches them. */
+export interface ChatMail {
+  /** Whether mail waits for the chat that could be sent now. */
+  due(session: ChatSession): boolean;
+  /** Has the chat's mailbox looked at again: it sends its batch if the chat is free. */
+  kick(session: ChatSession): void;
+  /** The chat ended for good: its waiting mail is passed on instead of being discarded. */
+  closed(session: ChatSession): void;
+}
+
+const MAIL_NOT_FREE = "The chat was not free for its mail";
+
+/**
+ * Resolves when the turn the chat is in, or starts next, is over. A turn that failed, timed out or
+ * was cut short did not deliver its mail; neither did a session that ended.
+ */
+function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose(): void } {
+  let dispose = () => {};
+  const ended = new Promise<MailTurnEnd>((resolve) => {
+    dispose = chat.onEvent((event) => {
+      if (event.type === "turnEnd") {
+        const outcome = event.outcome ?? (event.stopReason === "cancelled" ? "cancelled" : "");
+        resolve(
+          outcome === "" || outcome === "finished" || outcome === "limited"
+            ? "ended"
+            : { failed: `The turn ended early: ${outcome.replace("_", " ")}` },
+        );
+      } else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
+        resolve({ failed: event.reason ?? `The chat's session ended: ${event.status}` });
+    });
+  });
+  void ended.then(() => dispose());
+  return { ended, dispose: () => dispose() };
 }
 
 /** All mutable state and capabilities belong to one orchestration conversation. */
@@ -193,6 +250,8 @@ export class ChatSession {
   /** Decisions of the spec's build that wait for this chat's answer, by id. */
   readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
+  /** The turn count at which the chat's mailbox was last asked to send, so it is asked once. */
+  mailAsked: number | undefined;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
   queue: QueuedMessage[] = [];
   /** Set by Stop, a failed send or a restart: the queue waits for the user. */
@@ -236,11 +295,18 @@ interface CoordinationDeps {
      * What the text carries: worker results, runs of the chat's own schedules, or Work Owner items.
      */
     kind: "updates" | "schedules" | SpecChatItemKind,
+    /** The stamped sender of an `agent-message`. */
+    agent?: AgentMessageOrigin,
   ): Promise<{ dispatched: Promise<boolean> }>;
-  /** Called between turns: a Work Owner settles the decisions a finished turn left unanswered. */
-  idle?(session: ChatSession): void;
+  /**
+   * The project's Work Owners. Between turns they settle the decisions a finished turn left
+   * unanswered; the chats' mailboxes open a spec's chat and send mail through them.
+   */
+  specChats?(): Pick<SpecChats, "idle" | "open" | "mail">;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
+  /** The mailboxes of the project's chats; read when used, since the host builds them later. */
+  mail?(): ChatMail | undefined;
   /** Time for the stall watch; tests pass a fake one. */
   timerClock?: TimerClock;
 }
@@ -300,6 +366,8 @@ export class ConversationCoordinator {
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // The replaced chat is gone for good: mail still waiting for it is passed on.
+      this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
       session.queue = previous.queue.map((item) => ({
         ...item,
@@ -777,7 +845,7 @@ export class ConversationCoordinator {
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
       for (const session of this.sessions) {
-        this.deps.idle?.(session);
+        this.deps.specChats?.().idle(session);
         void this.deliverUpdates(session);
       }
     }, 50);
@@ -792,14 +860,20 @@ export class ConversationCoordinator {
       session.deliveryPending ||
       session.updatesDelivering ||
       (session.updatesPaused && !(session.inbox.length === 0 && this.schedulesDue(session))) ||
-      (session.inbox.length === 0 && !this.schedulesDue(session) && session.specInbox.length === 0)
+      (session.inbox.length === 0 &&
+        !this.schedulesDue(session) &&
+        session.specInbox.length === 0 &&
+        !this.deps.mail?.()?.due(session))
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
-    // A Work Owner's build waits on its decisions, so they go first; then worker updates, then
+    // A Work Owner's build waits on its decisions, so they go first; then the chat's mail, then
+    // its other items (agent messages among them, in arrival order), then worker updates, then
     // schedule runs at the next free turn.
+    if (session.specInbox[0]?.kind === "decision") return this.deliverSpecItem(session, run.turns);
+    if (this.askMail(session, run.turns)) return;
     if (session.specInbox.length > 0) return this.deliverSpecItem(session, run.turns);
     if (session.inbox.length === 0) return this.deliverSchedules(session);
     const taskId = session.inbox[0]?.taskId;
@@ -828,6 +902,86 @@ export class ConversationCoordinator {
     this.deps.changed();
   }
 
+  /** The project's Work Owners, for the code that reaches a chat through its project. */
+  specChats(): Pick<SpecChats, "open" | "mail"> {
+    const chats = this.deps.specChats?.();
+    if (!chats) throw new Error("This project's chats cannot take mail");
+    return chats;
+  }
+
+  /**
+   * The mail lane of a free turn. The mailbox sends its own batch, so it is asked once per turn:
+   * if it takes the turn the other lanes wait for the next one, and if it does not (the mail was
+   * passed on, or could not be sent) they go on at the next look.
+   */
+  private askMail(session: ChatSession, turns: number): boolean {
+    const mail = this.deps.mail?.();
+    if (!mail || session.mailAsked === turns || !mail.due(session)) return false;
+    session.mailAsked = turns;
+    mail.kick(session);
+    this.scheduleUpdates();
+    return true;
+  }
+
+  /**
+   * Whether the chat's mail may take the turn now: nothing is being sent, no human message waits
+   * and no build decision waits, and the chat is idle. A saved chat with no live session is free,
+   * since it is taken up again for its mail. A running turn is never cancelled or steered.
+   */
+  mailFree(session: ChatSession): boolean {
+    if (this.deps.closing() || session.revoked || session.rewinding) return false;
+    if (!this.sessions.includes(session)) return false;
+    if (session.deliveryPending || session.updatesDelivering) return false;
+    if (session.queueDraining || session.interrupting) return false;
+    if (session.queue.length > 0 && !session.queueHeld) return false;
+    if (session.specInbox.some((item) => item.kind === "decision")) return false;
+    if (!session.chat || session.restored) return true;
+    if (session.updatesPaused || this.deps.hasPendingFeedback?.(session)) return false;
+    const run = session.chat.runs()[0];
+    // A session that ended is tried, so the failed try is counted and the mail moves on in time.
+    if (run && !ACTIVE_STATUSES.has(run.status)) return true;
+    return !!run && run.status === "idle" && !run.stopping && !run.modeChanging;
+  }
+
+  /**
+   * Gives the chat one batch of its mail as an automatic turn, through `send`, which resolves
+   * whether the turn started. `ended` settles only when that turn is over, so the mailbox marks
+   * the batch delivered then and not when it was sent.
+   */
+  async deliverMail(session: ChatSession, send: () => Promise<boolean>): Promise<MailTurn> {
+    const refused = (failed: string): MailTurn => ({
+      accepted: false,
+      ended: Promise.resolve({ failed }),
+    });
+    if (!this.mailFree(session)) return refused(MAIL_NOT_FREE);
+    session.updatesDelivering = true;
+    // A live session is watched from before the send, so a turn that ends at once is not missed.
+    let watch = session.chat && !session.restored ? watchTurn(session.chat) : undefined;
+    try {
+      if (!(await send())) {
+        watch?.dispose();
+        return refused(MAIL_NOT_FREE);
+      }
+      session.activity.received();
+      if (!watch && session.chat) watch = watchTurn(session.chat);
+      const mail = this.deps.mail?.();
+      const ended = (
+        watch?.ended ?? Promise.resolve<MailTurnEnd>({ failed: "The chat has no session" })
+      ).then((end) => {
+        // The turn is over: mail that arrived during it is looked at now.
+        mail?.kick(session);
+        return end;
+      });
+      return { accepted: true, ended };
+    } catch (cause) {
+      watch?.dispose();
+      throw cause;
+    } finally {
+      session.updatesDelivering = false;
+      this.deps.changed();
+    }
+  }
+
   /**
    * Sends a Work Owner's next item as one automatic message, in a turn of its own. A decision
    * remembers the turn it starts, so a turn that ends without answering it lets its default apply
@@ -849,6 +1003,7 @@ export class ConversationCoordinator {
         item.text,
         undefined,
         item.kind,
+        item.agent,
       );
       if (!(await dispatched)) {
         this.pause(session);
@@ -859,6 +1014,7 @@ export class ConversationCoordinator {
       item.sent?.(true);
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = turns + 1;
+      item.delivered?.();
     } catch (error) {
       session.chatError = `Could not send the spec's update: ${message(error)}`;
     } finally {

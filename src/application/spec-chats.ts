@@ -1,21 +1,20 @@
 import { randomUUID } from "node:crypto";
 import {
-  renderSpecChatBuildQuestion,
+  type CommsDelivery,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
-  renderSpecChatRelayMessage,
   type SPEC_CHAT_DECISION_REPLIES,
   SPEC_CHAT_LIMITS,
   SPEC_CHAT_UNTRUSTED_NOTICE,
-  type SpecChatBuildQuestion,
   type SpecChatDecisionResult,
   type SpecChatListResult,
-  type SpecChatMessageResult,
+  type SpecChatOpenRequest,
   type SpecChatSummary,
   type SpecChatToolArgs,
 } from "../bridge/index.js";
 import { ACTIVE_STATUSES, type Reachability, type WorkflowChatDecision } from "../core/index.js";
 import {
+  type AgentMessageOrigin,
   type ChatSession,
   type ConversationCoordinator,
   queueSpecItem,
@@ -32,8 +31,18 @@ export interface SpecChatsPorts {
   conversations(): ConversationCoordinator;
   /** Starts the spec's Work Owner without making it the project's current chat. */
   create(specId: string): Promise<ChatSession>;
-  /** Takes up a saved chat that has no live session, with `text` as its next turn. */
-  resume(session: ChatSession, text: string, kind: SpecChatItemKind): Promise<void>;
+  /**
+   * Takes up a saved chat that has no live session, with `text` as its next turn. A batch of mail
+   * is sent to a live session as well, with `delivered` as the text the agent is sent; false then
+   * means the chat did not take it.
+   */
+  resume(
+    session: ChatSession,
+    text: string,
+    kind: SpecChatItemKind | "mailbox",
+    agent?: AgentMessageOrigin,
+    delivered?: string,
+  ): Promise<unknown>;
   /** Saves the chat, such as after it was closed or reopened. */
   save(session: ChatSession): Promise<void>;
   changed(): void;
@@ -54,7 +63,7 @@ const tail = (text: string, limit: number): string =>
  * One chat per spec, its Work Owner, from its first written step to its merge (SEC-2.4.7).
  * The Work Owner is a project chat bound to its spec: the Factory sends it each
  * decision of the spec's build in place of a workflow coordinator, and tells it when the spec moves
- * on the line; Relay messages it. Items wait for the chat's next free turn, decisions first; a
+ * on the line; Relay and other agents message it. Items wait for the chat's next free turn, decisions first; a
  * saved chat without a live session is taken up again for them.
  */
 export class SpecChats {
@@ -224,28 +233,17 @@ export class SpecChats {
   }
 
   /**
-   * A question a workflow waits on, for the chat that owns the workflow: a spec's
-   * build goes to its spec's Work Owner, started or reopened as need be; a workflow a
-   * project chat started goes to that chat. Unreachable when that chat no longer exists or a
-   * hold keeps it from a turn (REQ-4.4); reachable only once the question's turn is sent, so a
-   * question still queued at a restart is offered again; busy when `current`, asked again just
-   * before, said it is no longer needed (REQ-4.5).
+   * Whether the chat that holds a workflow's question can take it now: a spec's build goes to its
+   * spec's Work Owner, started or reopened as need be; a workflow a project chat started goes to
+   * that chat. False when that chat no longer exists or a hold keeps it from a turn (REQ-4.4).
+   * The question itself goes through the chat's mailbox.
    */
-  async question(
-    owner: { specId: string } | { chatId: string },
-    question: SpecChatBuildQuestion,
-    current: () => boolean = () => true,
-  ): Promise<Reachability> {
+  async takesQuestion(owner: { specId: string } | { chatId: string }): Promise<boolean> {
     const session =
       "specId" in owner
         ? await this.open(owner.specId)
         : this.ports.conversations().sessions.find((entry) => entry.run?.id === owner.chatId);
-    if (!session || held(session)) return "unreachable";
-    return this.offer(session, {
-      kind: "build-question",
-      text: renderSpecChatBuildQuestion("specId" in owner ? "spec" : "chat", question),
-      current,
-    });
+    return session !== undefined && !held(session);
   }
 
   /** Queues an item and resolves once it is sent (reachable) or dropped as not current (busy). */
@@ -271,29 +269,47 @@ export class SpecChats {
     return this.push(session, { kind: "gate-request", text, current });
   }
 
-  /** `code60_message_spec_chat`: Relay's message to a spec's Work Owner, started if it has none. */
-  async message(
-    args: SpecChatToolArgs<"code60_message_spec_chat">,
-  ): Promise<SpecChatMessageResult> {
-    const session = await this.open(args.specId);
+  /**
+   * Queues a message or a reply another agent sent for the Work Owner's next free turn, behind
+   * the decisions its build waits on. `delivered` is called once a turn has taken it. Resolves
+   * now when it started the Work Owner's next turn at once, and queued when it waits for one.
+   */
+  async agentMessage(
+    session: ChatSession,
+    message: { text: string; agent: AgentMessageOrigin; delivered?: () => void },
+  ): Promise<CommsDelivery> {
     const run = session.chat?.runs()[0];
     const now =
       session.specInbox.length === 0 && !!run && run.status === "idle" && !session.restored;
-    await this.push(session, {
-      kind: "relay-message",
-      text: renderSpecChatRelayMessage(args.text),
-    });
-    return {
-      untrusted: true,
-      notice: SPEC_CHAT_UNTRUSTED_NOTICE,
-      chatId: session.run?.id ?? "",
-      delivered: now ? "now" : "queued",
-      next: "Read the Work Owner's reply later with code60_list_spec_chats.",
-    };
+    await this.push(session, { kind: "agent-message", ...message });
+    return now ? "now" : "queued";
   }
 
-  /** `code60_list_spec_chats`: the project's Work Owners, newest first. */
-  list(): SpecChatListResult {
+  /**
+   * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
+   * transcript shows, the batch alone is what the agent is sent. A saved chat with no live session
+   * is taken up again for it, as for any other item. False when the chat did not take the turn.
+   */
+  async mail(session: ChatSession, label: string, batch: string): Promise<boolean> {
+    const saved = !session.chat || session.restored;
+    const taken = await this.ports.resume(
+      session,
+      `${label}\n\n${batch}`,
+      "mailbox",
+      undefined,
+      batch,
+    );
+    if (taken === false) return false;
+    if (saved) session.updatesPaused = false;
+    this.ports.changed();
+    return true;
+  }
+
+  /**
+   * `code60_list_spec_chats`: the project's Work Owners, newest first. `open` gives the requests
+   * and questions sent to a spec's Work Owner that still wait for its reply.
+   */
+  list(open?: (specId: string) => SpecChatOpenRequest[]): SpecChatListResult {
     const chats = this.ports
       .conversations()
       .sessions.filter((session) => session.spec?.id && session.run)
@@ -302,9 +318,9 @@ export class SpecChats {
     return {
       untrusted: true,
       notice: SPEC_CHAT_UNTRUSTED_NOTICE,
-      chats: shown.map((session) => summary(session)),
+      chats: shown.map((session) => summary(session, open)),
       more: chats.length - shown.length,
-      next: "Message a Work Owner with code60_message_spec_chat; read the spec's build with code60_factory_status.",
+      next: "Message a Work Owner with code60_send to spec:<specId>; its reply comes back to you as a turn of its own. Read the spec's build with code60_factory_status.",
     };
   }
 
@@ -321,8 +337,9 @@ export class SpecChats {
         item.sent?.(false);
         return false;
       }
-      await this.ports.resume(session, item.text, item.kind);
+      await this.ports.resume(session, item.text, item.kind, item.agent);
       item.sent?.(true);
+      item.delivered?.();
       const decision = item.decision ? session.specDecisions.get(item.decision) : undefined;
       if (decision) decision.turn = session.chat?.runs()[0]?.turns ?? 1;
       session.updatesPaused = false;
@@ -349,11 +366,15 @@ function held(session: ChatSession): boolean {
 }
 
 /** One Work Owner as `code60_list_spec_chats` shows it. */
-function summary(session: ChatSession): SpecChatSummary {
+function summary(
+  session: ChatSession,
+  open?: (specId: string) => SpecChatOpenRequest[],
+): SpecChatSummary {
   const run = session.run;
   const working = !!run && ACTIVE_STATUSES.has(run.status) && run.status !== "idle";
   const reply = lastReply(session);
   const state = session.workingState?.snapshot();
+  const waiting = session.spec?.id ? (open?.(session.spec.id) ?? []) : [];
   return {
     specId: session.spec?.id ?? "",
     ...(session.title ? { title: session.title } : {}),
@@ -362,6 +383,7 @@ function summary(session: ChatSession): SpecChatSummary {
     ...(session.archived ? { closed: true as const } : {}),
     ...(reply ? { lastReply: tail(reply, SPEC_CHAT_LIMITS.reply) } : {}),
     ...(state ? { state: tail(state, SPEC_CHAT_LIMITS.state) } : {}),
+    ...(waiting.length ? { open: waiting } : {}),
   };
 }
 

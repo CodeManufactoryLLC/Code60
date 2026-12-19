@@ -30,7 +30,12 @@ import {
   type WorkflowSnapshot,
 } from "../src/bridge/index.js";
 import { emptySessionState, renderIncidentBrief } from "../src/contracts/index.js";
-import { DEFAULT_CONFIG, defaultDeps, type Escalation } from "../src/core/index.js";
+import {
+  agentMessageSender,
+  DEFAULT_CONFIG,
+  defaultDeps,
+  type Escalation,
+} from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -1740,6 +1745,64 @@ it("drops a brief that is no longer current when Relay comes to it", async () =>
   expect(prompts).not.toContain("Incident brief stale");
   expect(prompts).toContain("Incident brief current");
 });
+it("holds an agent message for Relay's next free turn, through a running turn and a person's Cancel", async () => {
+  const sender = agentMessageSender({ type: "spec", specId: randomUUID() }, "reply");
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  // A session captures its script when it is created, so set it before connecting.
+  agents.script = (text) => (text.includes("Long request") ? "hang" : "end_turn");
+  // A message that arrives before Relay is connected waits for it.
+  const early = relay.agentMessage("Reply before connect", sender);
+  await connect();
+  expect(await early).toBe(true);
+  await relayIdle();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Long request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  let taken = false;
+  const during = relay.agentMessage("Reply during a turn", sender).then((sent) => {
+    taken = sent;
+    return sent;
+  });
+  // A brief is refused while Relay works, as before; the message keeps waiting.
+  expect(await relay.systemBrief("Incident brief busy")).toBe(false);
+  // The running turn is neither cancelled nor steered.
+  await flush();
+  expect(agents.sessions[0]?.cancels).toBe(0);
+  expect(relay.snapshot().run?.status).toBe("running");
+  expect(taken).toBe(false);
+  // A person's Cancel holds the lane; their next Send goes first, then the message.
+  await relay.action({ type: "cancel", id });
+  await relayIdle();
+  expect(relay.systemReady()).toBe(false);
+  await relay.action({ type: "send", id, text: "Carry on" });
+  expect(await during).toBe(true);
+  await relayIdle();
+  const prompts = relay
+    .snapshot()
+    .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  expect(prompts.map((event) => event.text)).toEqual([
+    "Reply before connect",
+    "Long request",
+    "Carry on",
+    "Reply during a turn",
+  ]);
+  // Automatic activity from the stamped sender, never a person's message.
+  expect(prompts.map((event) => event.origin)).toEqual([
+    "automatic",
+    undefined,
+    undefined,
+    "automatic",
+  ]);
+  expect(prompts[3]?.message).toMatchObject({
+    channel: "update",
+    from: sender.from,
+    parts: expect.arrayContaining([
+      expect.objectContaining({ promptId: "agent.reply", authority: "data-only" }),
+    ]),
+  });
+  // An agent message starts no incident turn, so Relay's tools are not narrowed by it.
+  expect(prompts.some((event) => event.text.includes("Incident brief"))).toBe(false);
+});
 it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();
@@ -1773,6 +1836,10 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   expect(assistant.systemReady()).toBe(false);
   expect(await assistant.systemBrief("Incident brief")).toBe(false);
+  // Only the built-in Relay has an address, so only it is sent agent messages.
+  expect(
+    await assistant.agentMessage("Reply", agentMessageSender({ type: "relay" }, "reply")),
+  ).toBe(false);
   const env = agents.specs
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));

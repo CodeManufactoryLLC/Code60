@@ -44,10 +44,12 @@ const FILTER_MODES: readonly PromptCatalogFilter[] = ["all", "editable", "readon
 
 function initialExpandedDomains(): Record<PromptDomain, boolean> {
   return {
+    agent: false,
     command: false,
     context: false,
     contract: true,
     handoff: true,
+    mailbox: false,
     memory: true,
     plan: true,
     review: true,

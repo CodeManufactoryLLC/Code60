@@ -25,6 +25,11 @@ export const ownerAddressSchema = z.custom<OwnerAddress>(
   { message: "Owner must be relay, assistant:<id>, chat:<runId> or spec:<specId>" },
 );
 
+/** Whether a text is an owner address. */
+export function isOwnerAddress(value: string): value is OwnerAddress {
+  return ownerAddressSchema.safeParse(value, { jitless: true }).success;
+}
+
 export type ParsedOwner =
   | { kind: "relay" }
   | { kind: "assistant"; id: string }

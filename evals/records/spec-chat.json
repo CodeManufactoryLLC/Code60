@@ -13,7 +13,6 @@
     "spec.chat-decision": "sha256:b1193af8b42ae4742d31a877b802859c91ff074accb8dabd9465e98d479e04d7",
     "spec.chat-factory-note": "sha256:85b1691bc3b330b8dd0560b1d948d57887283c4f0315e783f41e40225f0b3d99",
     "spec.chat-build-question": "sha256:f2f55569c9ff356e9727617ef1dd0cdec6c87c584f17f4915cef7f20c4057949",
-    "spec.chat-relay-message": "sha256:33bccfddaa8bd0f7824e6e83226d5428e0575cb24cbed0476fe0555e5b38fa5a",
     "context.spec-chat-tools": "sha256:9bf7ebc50b5950067ce5532d6034e1f88e7d775f11e4c9e8cfa10f3f6787f907"
   },
   "cases": [
@@ -55,13 +54,6 @@
     {
       "id": "spec.chat-factory-note/explains-needs-attention",
       "promptId": "spec.chat-factory-note",
-      "passed": 3,
-      "trials": 3,
-      "errors": 0
-    },
-    {
-      "id": "spec.chat-relay-message/makes-relays-change",
-      "promptId": "spec.chat-relay-message",
       "passed": 3,
       "trials": 3,
       "errors": 0
