@@ -28,7 +28,7 @@ import { useBackgroundFailure, useErrorToast, withNotification } from "./app-not
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
-import { askRelayChat } from "./ask-drawer-model.js";
+import { askPageSpec, askRelayChat, askSpecChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
@@ -136,6 +136,7 @@ export function App({
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
   const askState = useAskState(ask);
+  const specId = tabs.active === "specs" ? askPageSpec(askState.page) : undefined;
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -149,6 +150,7 @@ export function App({
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
       // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
       askState.open ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
+      specId ? askSpecChat(appState?.snapshot.chats ?? [], specId) : undefined,
     ),
     shownChatKey,
     lastProject,
@@ -502,17 +504,13 @@ export function App({
     }),
   });
 
-  /** Shows a chat on the Chats page: the one with ID `chatId`, else Relay. */
-  const openRelay = async (chatId?: string) => {
+  /** Shows Relay on the Chats page. */
+  const openRelay = async () => {
     setChatHistoryOpen(true);
-    const id = chatId ?? builtinRelayId(snapshot?.chats ?? []);
+    const id = builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
-      throw new Error(
-        chatId
-          ? "Could not open the chat. Try again shortly."
-          : "Could not open Relay. Try again shortly.",
-      );
+      throw new Error("Could not open Relay. Try again shortly.");
   };
   const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   // A workflow is shown on the Building tab of the spec it builds.
@@ -776,7 +774,6 @@ export function App({
             ask={askState}
             onClose={() => ask.setOpen(false)}
             onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
-            onChoose={(chatId) => ask.choose(chatId)}
             onCopied={() => notify("Copied.")}
           />
         )}

@@ -539,7 +539,10 @@ export function AppPages(props: AppPagesProps) {
             />
           )}
           work={specWork(api, connectedProviders(snapshot.agentSetup))}
-          chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
+          chat={specChat(
+            { api, state, ask, openConversation, notify },
+            !splash && tabs.active === "specs",
+          )}
         />
       ) : (
         noDatabase

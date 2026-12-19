@@ -2,12 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
 import {
   animationFrames,
-  askChoices,
   askFocusLifecycle,
   askHistoryRequest,
   askPageSpec,
   askRelayChat,
-  askShown,
   askSpecChat,
   closesOnEscape,
   connectedProviders,
@@ -17,7 +15,7 @@ import {
 
 const chat = (fields: Partial<OrchestrationChat>) => fields as OrchestrationChat;
 
-describe("the drawer's chat", () => {
+describe("the spec's chat", () => {
   const SPEC = "00000000-0000-4000-8000-000000000002";
   const relay = chat({ kind: "relay", conversationId: "relay" });
   const own = chat({ kind: "project", spec: { id: SPEC }, run: { id: "own" } } as never);
@@ -27,7 +25,6 @@ describe("the drawer's chat", () => {
     archived: true,
     run: { id: "old" },
   } as never);
-  const other = chat({ kind: "project", spec: { id: "other" }, run: { id: "other-run" } } as never);
   const plain = chat({ kind: "project", run: { id: "plain" } } as never);
   const specPage = {
     label: "Spec",
@@ -54,47 +51,17 @@ describe("the drawer's chat", () => {
     ).toBeUndefined();
   });
 
-  it("shows the person's pick, else the page's Work Owner or its start, else Relay", () => {
-    const chats = [relay, own, other, plain];
-    expect(askShown(chats, specPage, undefined)).toEqual({ kind: "spec", chat: own });
-    expect(askShown(chats, specPage, "relay")).toEqual({ kind: "relay", chat: relay });
-    expect(askShown(chats, undefined, "other-run")).toEqual({ kind: "spec", chat: other });
-    // A pick no longer listed, or a chat that is no spec's, falls back to the page's own.
-    expect(askShown(chats, specPage, "plain")).toEqual({ kind: "spec", chat: own });
-    expect(askShown([relay], specPage, undefined)).toEqual({
-      kind: "start",
-      specId: SPEC,
-      project: "/repo",
-    });
-    expect(askShown(chats, undefined, undefined)).toEqual({ kind: "relay", chat: relay });
-  });
-
   it("loads a shown Work Owner's saved history, but not Relay's or a closed one's", () => {
     const saved = chat({ ...own, projectId: "instance-1" } as never);
-    expect(askHistoryRequest({ kind: "spec", chat: saved })).toEqual({
+    expect(askHistoryRequest(saved)).toEqual({
       type: "open",
       projectId: "instance-1",
       id: "own",
     });
-    expect(askHistoryRequest({ kind: "spec", chat: own })).toBeUndefined();
-    expect(
-      askHistoryRequest({ kind: "spec", chat: chat({ ...closed, projectId: "i" } as never) }),
-    ).toBeUndefined();
-    expect(askHistoryRequest({ kind: "relay", chat: relay })).toBeUndefined();
-    expect(askHistoryRequest({ kind: "start", specId: SPEC, project: "/repo" })).toBeUndefined();
-  });
-
-  it("lists Relay and the open Work Owners, with a closed one only while it shows", () => {
-    const title = (entry: OrchestrationChat) => entry.run?.id ?? "?";
-    const chats = [relay, own, other, plain, closed];
-    expect(askChoices(chats, { kind: "relay", chat: relay }, title)).toEqual([
-      { id: "relay", label: "Relay" },
-      { id: "own", label: "own" },
-      { id: "other-run", label: "other-run" },
-    ]);
-    expect(
-      askChoices(chats, { kind: "spec", chat: closed }, title).map((entry) => entry.id),
-    ).toEqual(["relay", "old", "own", "other-run"]);
+    expect(askHistoryRequest(own)).toBeUndefined();
+    expect(askHistoryRequest(chat({ ...closed, projectId: "i" } as never))).toBeUndefined();
+    expect(askHistoryRequest(relay)).toBeUndefined();
+    expect(askHistoryRequest(undefined)).toBeUndefined();
   });
 });
 

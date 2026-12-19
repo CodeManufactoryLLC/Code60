@@ -181,6 +181,10 @@ it("watches the Ask drawer's Relay chat on every page, once", () => {
   expect(
     both.filter((scope) => detailScopeKey(scope) === detailScopeKey(relayScope as never)),
   ).toHaveLength(1);
+  // The spec can stream alongside Relay even when neither is selected in Chats.
+  expect(
+    requestedDetails(state, undefined, false, undefined, undefined, false, relay, chat, chat),
+  ).toEqual([relayScope, detail().scope]);
   // A drawer chat with no generation yet adds nothing.
   expect(
     requestedDetails(state, undefined, false, undefined, undefined, false, {

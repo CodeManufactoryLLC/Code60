@@ -129,17 +129,33 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");
     await expect(stageTab("factory-queued")).toBeFocused();
 
-    // The spec's Work Owner is in the Ask drawer, not a column of the page. This spec has none yet,
-    // so the drawer offers to start it, and opening it with the keyboard starts nothing.
-    await expect(specsPage(page).locator(".specs-chat")).toHaveCount(0);
+    const owner = specsPage(page).getByRole("complementary", { name: "Work Owner" });
+    const start = owner.getByRole("button", { name: "Start Work Owner" });
+    await expect(start).toBeVisible();
+    const details = specsPage(page).locator(".specs-main");
+    const bounds = await details.boundingBox();
+    expect((await owner.boundingBox())?.x).toBeGreaterThanOrEqual(
+      (bounds?.x ?? 0) + (bounds?.width ?? 0),
+    );
+    await start.click();
+    const message = owner.getByRole("textbox", { name: "Message", exact: true });
+    await expect(message).toBeEnabled();
+    await message.fill("Work Owner draft");
+
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
-    await expect(ask).toContainText("This spec has no Work Owner yet.");
-    await expect(ask.getByRole("button", { name: "Start Work Owner", exact: true })).toBeVisible();
-    await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
-    await expect(ask.getByRole("button", { name: "Open in Chats", exact: true })).toHaveCount(0);
+    await expect(ask.locator(".ask-drawer-heading")).toHaveText("Relay");
+    await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await expect(ask).not.toContainText("Start Work Owner");
+    await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(message).toHaveValue("Work Owner draft");
+    await message.fill(JSON.stringify([{ message: "Owner reply" }]));
+    await message.press("Enter");
+    await expect(owner.getByRole("article", { name: "Assistant" })).toContainText("Owner reply");
+    await expect(ask).not.toContainText("Owner reply");
     await ask.getByRole("button", { name: "Close", exact: true }).click();
     await expect(ask).toBeHidden();
+    await expect(message).toHaveValue("");
 
     // The breadcrumb's project opens that project on Projects. There the spec is in Draft until
     // every step of its spec is approved.
