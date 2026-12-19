@@ -34,7 +34,7 @@ function matchesFilter(kind: MissionControlEventKind, filter: EventStreamFilter)
 
 function formatEventSource(event: MissionControlEventRecord): string {
   const parts = [event.agent, event.surface].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : "—";
+  return parts.length > 0 ? parts.join(", ") : "—";
 }
 
 export function MissionControlEventStream({

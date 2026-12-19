@@ -185,7 +185,7 @@ export function panelTitle(layout: WorkbenchLayout, panelId: string): string {
     .filter((id) => layout.panels[id]?.kind === panel.kind);
   const windowSuffix =
     (panel.kind === "trends" || panel.kind === "snapshot-json") && panel.config?.window
-      ? ` · ${panel.config.window}`
+      ? `, ${panel.config.window}`
       : "";
   if (ordered.length <= 1) return `${info.title}${windowSuffix}`;
   return `${info.title} ${ordered.indexOf(panelId) + 1}${windowSuffix}`;

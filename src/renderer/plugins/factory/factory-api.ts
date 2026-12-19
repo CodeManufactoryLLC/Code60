@@ -18,7 +18,6 @@ import type {
   SaveFactoryLine,
   SaveFactorySettings,
   SetFactoryEnabled,
-  WorkflowRead,
 } from "../../../bridge/index.js";
 
 /** The Factory plugin's methods, as its page and the Projects page call them. */
@@ -46,24 +45,14 @@ export interface FactoryApi {
   tokens(request: AllFactoriesRequest): Promise<FactoryTokens>;
   /** One spec's estimated tokens by the stage of the line it was in when they were spent. */
   specTokens(request: FactoryTaskRequest): Promise<FactorySpecTokens>;
-  /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
-  tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
   /** Every known project's specs, for the line. */
   allTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
-  /** Reads one workflow run without changing it; `null` when no run has that id. */
-  readWorkflow(id: string): Promise<WorkflowRead | null>;
 }
-
-/**
- * The text the backend's workflow service throws for an id it has no record of
- * (`src/application/workflows.ts`); the gateway passes it on as a sentence.
- */
-const unknownWorkflow = /^Unknown workflow\.?$/;
 
 const adapters = new WeakMap<object, FactoryApi>();
 
 /** The Factory over `plugin-call`; one adapter per client, so pages keep a stable api. */
-export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workflow">): FactoryApi {
+export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): FactoryApi {
   let api = adapters.get(client);
   if (!api) {
     api = {
@@ -80,16 +69,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       reviewStream: (request) => client.pluginCall("factory", "reviewStream", request),
       tokens: (request) => client.pluginCall("factory", "tokens", request),
       specTokens: (request) => client.pluginCall("factory", "specTokens", request),
-      tasks: (request) => client.pluginCall("tasks", "list", request),
       allTasks: (request) => client.pluginCall("tasks", "listAll", request),
-      readWorkflow: async (id) => {
-        try {
-          return (await client.workflow({ action: "read", id })) as WorkflowRead;
-        } catch (cause) {
-          if (cause instanceof Error && unknownWorkflow.test(cause.message)) return null;
-          throw cause;
-        }
-      },
     };
     adapters.set(client, api);
   }

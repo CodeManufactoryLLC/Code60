@@ -385,7 +385,7 @@ export function SystemManagerPage({
                             disabled={closingId !== null}
                             onClick={() => setPendingCloseTerminal(session)}
                           >
-                            {closingId === session.id ? "Closing…" : "Close terminal"}
+                            {closingId === session.id ? "Closing…" : "Close"}
                           </AppButton>
                         </div>
                       )}

@@ -57,19 +57,16 @@ describe("a project's Settings tab", () => {
     const api = { listAll: vi.fn(listAll) } as unknown as FactoryApi & {
       listAll: ReturnType<typeof vi.fn>;
     };
-    const onOpenWorkflow = vi.fn();
-    const onOpenSpec = vi.fn();
     let tree: Node[] = [];
     const render = () => {
       tree = elements(
         harness().render(() =>
           ProjectSettings({
-            factory: { api, onOpenWorkflow },
+            factory: { api },
             identity,
             project,
             open: true,
             revision: "2:0",
-            onOpenSpec,
           }),
         ),
       );
@@ -83,7 +80,7 @@ describe("a project's Settings tab", () => {
     const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
     const button = (label: string) =>
       tree.find((node) => text(node) === label && "onClick" in node.props)?.props;
-    return { api, onOpenWorkflow, onOpenSpec, render, load, find, button, tree: () => tree };
+    return { api, render, load, find, button, tree: () => tree };
   }
 
   it("reads the Factory, then shows it under its heading", async () => {
@@ -100,8 +97,6 @@ describe("a project's Settings tab", () => {
       identity,
       open: true,
       revision: "2:0",
-      onOpenSpec: page.onOpenSpec,
-      onOpenWorkflow: page.onOpenWorkflow,
     });
     expect(page.button("New Factory")).toBeUndefined();
   });

@@ -359,7 +359,7 @@ export function TranscriptNotice({ data }: { data: Transcripts }) {
             </ul>
           </details>
           <AppButton type="button" onClick={data.retry}>
-            Retry reads
+            Retry
           </AppButton>
         </div>
       )}

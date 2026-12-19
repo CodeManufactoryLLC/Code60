@@ -231,8 +231,24 @@ export function withProgress(
 }
 
 /**
+ * Whether a card names its provider: only when it is not the one its Factory builds every spec
+ * with, its Build with or else Code60's default, since that one would read the same on each card.
+ * It follows `specProvider`'s order: a started build's provider, else the spec's own.
+ */
+function namesProvider(
+  factory: Factory,
+  item: Factory["items"][number] | undefined,
+  queued: boolean,
+) {
+  const usual = factory.settings.provider ?? factory.defaultProvider;
+  const chosen = (!queued && item?.builtWith) || item?.provider;
+  return chosen !== undefined && chosen !== usual;
+}
+
+/**
  * The line's groups with each spec the Factory builds naming its provider, from its project's
- * Factory in `factories`; a spec whose Factory is not read yet names none.
+ * Factory in `factories`, when it differs from the Factory's usual one; a spec whose Factory is
+ * not read yet names none.
  */
 export function withProviders(
   groups: readonly LineGroup[],
@@ -245,11 +261,13 @@ export function withProviders(
           rows: group.rows.map((row) => {
             const factory = factories.get(row.projectId);
             const item = factory?.items.find((entry) => entry.taskId === row.task.id);
+            const queued = group.stage === "factory-queued";
             const provider =
               // A run by hand is not the Factory's build, so it names no provider.
               factory &&
               !row.byHand &&
-              specProvider(factory, item, group.stage === "factory-queued");
+              namesProvider(factory, item, queued) &&
+              specProvider(factory, item, queued);
             return provider ? { ...row, provider } : row;
           }),
         }

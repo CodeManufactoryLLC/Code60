@@ -139,7 +139,7 @@ export function SpecContextPanel({
               <span className="specs-context-meta">
                 {[row.size, row.copiedAt && `Copied ${formatDateTime(row.copiedAt)}`]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(", ")}
               </span>
               <DropdownMenu
                 iconOnly

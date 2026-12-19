@@ -118,7 +118,7 @@ describe("the pie on each spec's card", () => {
       ],
     });
     expect(html).toContain("data-warn");
-    expect(html).toContain("Attempt 1 of 3 · 90 of 100 min");
+    expect(html).toContain("Attempt 1 of 3, 90 of 100 min");
   });
 
   it("draws no pie for a spec in Done", () => {

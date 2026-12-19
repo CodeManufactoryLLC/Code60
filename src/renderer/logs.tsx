@@ -15,6 +15,9 @@ import { ALL_PROJECTS, type PluginProject, projectLabel } from "./plugins/index.
 import { RefreshAction } from "./refresh-action.js";
 import { TablePager } from "./table-controls.js";
 
+/** Run, launch and project ids stay hidden until shown in the table's settings. */
+const DEFAULT_HIDDEN = ["runId", "appLaunchId", "projectId"];
+
 const columns = [
   { key: "timestamp", title: "Time", width: 190, filter: "date" },
   { key: "severity", title: "Severity", width: 100, filter: "category" },
@@ -168,7 +171,7 @@ export function LogsPage({
       {state.error && (
         <ErrorNotice
           message={state.error}
-          action={{ label: "Retry logs", onClick: () => void viewer.retry() }}
+          action={{ label: "Retry", onClick: () => void viewer.retry() }}
         />
       )}
       {clearError && <ErrorNotice message={clearError} />}
@@ -182,6 +185,7 @@ export function LogsPage({
         </p>
       )}
       <DataTable
+        defaultHidden={DEFAULT_HIDDEN}
         {...table}
         tableId="logs"
         workspace="app-diagnostics"

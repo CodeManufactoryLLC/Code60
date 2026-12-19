@@ -1,14 +1,11 @@
 import {
   FACTORY_CHECK_MS,
   FACTORY_LIMITS,
-  FACTORY_STATUSES,
   type Factory,
   type FactoryItem,
   type FactorySettings,
   lineDueAt,
   lineFull,
-  type ProjectTask,
-  type SavedEscalation,
 } from "../../../bridge/index.js";
 import type { LineGates } from "./factory-line-gates.js";
 
@@ -153,40 +150,6 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   };
 }
 
-/** What the Factory last said about each task, newest state first as the Factory keeps them. */
-export function factoryNotes(factory: Factory): { taskId: string; name: string; note: string }[] {
-  return factory.items.flatMap((item) =>
-    item.note
-      ? [
-          {
-            taskId: item.taskId,
-            name: item.taskName ?? "A task that no longer exists",
-            note: item.note,
-          },
-        ]
-      : [],
-  );
-}
-
-/** A spec in one of the Factory's stages, as the Factory detail page lists it. */
-interface FactoryStageSpec {
-  taskId: string;
-  specId: string;
-  name: string;
-  /** Why the task is where it is, in the Factory's words. */
-  note?: string | undefined;
-  /** The failure's own words behind the note, such as Git's for a failed push; redacted. */
-  detail?: string | undefined;
-  /** Who holds its Needs attention stop now and when it moves on; absent when it has none. */
-  holder?: Pick<SavedEscalation, "holder" | "movesAt"> | undefined;
-  /** The pull request the Factory opened for it. */
-  pull?: number | undefined;
-  /** The workflow Open Workflow shows; absent while there is none to show. */
-  workflowId?: string | undefined;
-  /** Which provider builds the spec and why, as `buildsWith` words it; absent in Draft. */
-  buildsWith?: string | undefined;
-}
-
 /** Where the provider that builds a spec comes from. */
 type ProviderSource = "build" | "spec" | "factory" | "default";
 
@@ -202,8 +165,6 @@ const PROVIDER_SOURCES: Record<ProviderSource, string> = {
   factory: " (the Factory's Build with)",
   default: " (Code60's default)",
 };
-
-const buildsWithOf = (provider: SpecProvider | undefined) => provider && buildsWith(provider);
 
 /** A spec's provider as the page words it, such as "Builds with Codex (chosen when queued)". */
 export const buildsWith = ({ name, from }: SpecProvider): string =>
@@ -227,85 +188,6 @@ export function specProvider(
   if (factory.settings.provider) return named(factory.settings.provider, "factory");
   if (factory.defaultProvider) return named(factory.defaultProvider, "default");
   return undefined;
-}
-
-/** One stage of a Factory and the specs in it, in the order the page lists them. */
-export interface FactoryStage {
-  id: "drafting" | (typeof FACTORY_STATUSES)[number]["id"] | "done";
-  name: string;
-  specs: FactoryStageSpec[];
-}
-
-/**
- * The stages whose specs can show a Factory workflow: from Building on. Draft and Queued
- * never do, even when an earlier build left a workflow on the task.
- */
-export const WORKFLOW_STAGES: ReadonlySet<FactoryStage["id"]> = new Set<FactoryStage["id"]>([
-  "factory-building",
-  "factory-review",
-  "factory-deploying",
-  "done",
-  "factory-attention",
-]);
-
-/** What a spec in progress waits for, when the Factory has no note of its own on it. */
-const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
-  spec: "Being written",
-  ready: "Ready",
-};
-
-/**
- * The Factory's stages in pipeline order: Draft (specs still being written, and approved
- * specs not yet queued), Queued to Needs attention, then Done. Each holds the specs of its tasks
- * in queue order. Done holds only tasks the Factory itself handled, not ones a person ran by hand
- * or marked done.
- */
-export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): FactoryStage[] {
-  const items = new Map(factory.items.map((item) => [item.taskId, item]));
-  const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
-    {
-      id: "drafting",
-      name: "Draft",
-      holds: (task) => task.status === "spec" || task.status === "ready",
-    },
-    ...FACTORY_STATUSES.map(({ id, name }) => ({
-      id,
-      name,
-      holds: (task: ProjectTask) => task.status === id,
-    })),
-    { id: "done", name: "Done", holds: (task) => task.status === "done" && items.has(task.id) },
-  ];
-  // Within Draft, approved specs come first: they are the next ones to queue.
-  const rank = (task: ProjectTask) => (task.status === "ready" ? 0 : 1);
-  return stages.map(({ id, name, holds }) => ({
-    id,
-    name,
-    specs: tasks
-      .filter(holds)
-      .sort(
-        (a, b) =>
-          rank(a) - rank(b) || a.position - b.position || a.createdAt.localeCompare(b.createdAt),
-      )
-      .map((task) => {
-        const item = items.get(task.id);
-        return {
-          taskId: task.id,
-          specId: task.specId,
-          name: task.name,
-          note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
-          detail: item?.note ? item.detail : undefined,
-          // Only a stopped spec has a holder; one that left Needs attention shows none.
-          holder: id === "factory-attention" ? item?.escalation : undefined,
-          pull: item?.pull,
-          // The item's workflowId is always the latest run, a repair included; the first build's
-          // buildWorkflowId is never shown.
-          workflowId: WORKFLOW_STAGES.has(id) ? item?.workflowId : undefined,
-          buildsWith: buildsWithOf(
-            id === "drafting" ? undefined : specProvider(factory, item, id === "factory-queued"),
-          ),
-        };
-      }),
-  }));
 }
 
 /**

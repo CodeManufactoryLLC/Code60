@@ -113,7 +113,6 @@ export function AppPages(props: AppPagesProps) {
     accept,
     onChatHistoryOpenChange,
     requestedSpec,
-    onOpenWorkflow,
   } = props;
   const snapshot = state?.snapshot;
   // Opens a chat as the chat history does, for the Projects page's Chats tab.
@@ -578,7 +577,7 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "projects"}
           focus={projectFocus}
           specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
-          factory={{ api: factoryApi(api), onOpenWorkflow }}
+          factory={{ api: factoryApi(api) }}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, openConversation)}
           onOpenProject={() => void openProjectFolder()}

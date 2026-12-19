@@ -365,6 +365,15 @@
   max-width: 100%;
 }
 
+/* On the person's own prompt it says only "Sent by You", so it shows with the row's Copy. */
+.event > .sent-message[data-own]:not([open]) {
+  opacity: 0;
+}
+
+.event:is(:hover, :focus-within) > .sent-message[data-own] {
+  opacity: 1;
+}
+
 .sent-message > summary {
   cursor: pointer;
   width: fit-content;

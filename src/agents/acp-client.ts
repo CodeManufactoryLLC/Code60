@@ -589,7 +589,7 @@ async function connectSession(
         ...baseMeta,
         updateType: raw.update,
         sizeBytes: raw.size,
-        summary: `${raw.update} · ${raw.size.toLocaleString("en-US")} B`,
+        summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
         recordInStream: !isToolCall && !isThought,
       });
       if (params.update.sessionUpdate === "tool_call") {
@@ -603,7 +603,7 @@ async function connectSession(
           toolName: toolTitle,
           toolKind,
           status: toolStatus,
-          summary: `${toolTitle || toolKind}${toolStatus ? ` · ${toolStatus}` : ""}`,
+          summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
         });
       } else if (isThought) {
         emitMissionControlEvent(options.telemetry, "thought", {

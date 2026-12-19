@@ -33,6 +33,17 @@ describe("table preferences", () => {
     expect(parseView("{", defaults)).toEqual(defaultView(defaults));
     expect(parseView("[]", defaults)).toEqual(defaultView(defaults));
   });
+  it("starts with a table's default hidden columns, keeping what a person saved since", () => {
+    const quiet = { ...defaults, hidden: ["projectId", "revision"] };
+    expect(defaultView(quiet).hidden).toEqual(["projectId", "revision"]);
+    expect(defaultView(quiet).hidden).not.toBe(quiet.hidden);
+    // A saved view from before a table had defaults gets them; one that names its own keeps it.
+    expect(parseView(JSON.stringify({ density: "high" }), quiet).hidden).toEqual([
+      "projectId",
+      "revision",
+    ]);
+    expect(parseView(JSON.stringify({ hidden: [] }), quiet).hidden).toEqual([]);
+  });
   it("validates stored data and ignores invalid widths", () => {
     expect(
       parseView(

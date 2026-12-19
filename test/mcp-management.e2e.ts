@@ -99,7 +99,7 @@ test("MCP management: user scope, templates, pasted review, HTTP edits, cancella
       auth: { type: "oauth", scopes: ["docs:read"] },
     });
     const before = await readFile(config(fixture.directory));
-    await serverAction(page, "Remove server", "Documentation");
+    await serverAction(page, "Remove", "Documentation");
     await page
       .getByRole("dialog", { name: "Remove MCP server?", exact: true })
       .getByRole("button", { name: "Cancel", exact: true })
@@ -133,10 +133,10 @@ test("MCP management: user scope, templates, pasted review, HTTP edits, cancella
     await form.getByRole("button", { name: "Save server", exact: true }).click();
     await expect(form).toHaveCount(0);
     expect((await load(config(fixture.directory))).servers.pasted.enabled).toBe(false);
-    await serverAction(page, "Remove server", "Pasted");
+    await serverAction(page, "Remove", "Pasted");
     await page
       .getByRole("dialog", { name: "Remove MCP server?", exact: true })
-      .getByRole("button", { name: "Confirm removal", exact: true })
+      .getByRole("button", { name: "Remove", exact: true })
       .click();
     await expect
       .poll(async () => Object.keys((await load(config(fixture.directory))).servers))
@@ -173,14 +173,14 @@ test("MCP management: project moves, collision preview, cancellation, inheritanc
     await serverAction(page, "Move", "User docs");
     let move = page.getByRole("dialog", { name: "Move MCP server", exact: true });
     await move.getByLabel("Destination", { exact: true }).selectOption({ label: "alpha" });
-    await expect(move.getByRole("button", { name: "Confirm move", exact: true })).toBeEnabled();
+    await expect(move.getByRole("button", { name: "Move", exact: true })).toBeEnabled();
     await expect(move).not.toContainText("No credentials or approvals are moved");
     await move.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(stat(join(project, ".code60/mcp.json"))).rejects.toThrow();
     await serverAction(page, "Move", "User docs");
     move = page.getByRole("dialog", { name: "Move MCP server", exact: true });
     await move.getByLabel("Destination", { exact: true }).selectOption({ label: "alpha" });
-    await move.getByRole("button", { name: "Confirm move", exact: true }).click();
+    await move.getByRole("button", { name: "Move", exact: true }).click();
     await expect(move).toHaveCount(0);
     expect((await load(config(fixture.directory))).servers).toEqual({});
     expect((await load(join(project, ".code60/mcp.json"))).servers.docs.label).toBe("User docs");
@@ -192,7 +192,7 @@ test("MCP management: project moves, collision preview, cancellation, inheritanc
     move = page.getByRole("dialog", { name: "Move MCP server", exact: true });
     await move.getByLabel("Destination", { exact: true }).selectOption({ label: "alpha" });
     await expect(move).toContainText("destination already contains this server ID");
-    await expect(move.getByRole("button", { name: "Confirm move", exact: true })).toBeDisabled();
+    await expect(move.getByRole("button", { name: "Move", exact: true })).toBeDisabled();
     await move.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("tab", { name: "Project", exact: true }).click();
     await expect(page.locator(".mcp-workspace").getByRole("table")).toContainText(

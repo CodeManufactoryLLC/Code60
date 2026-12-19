@@ -130,10 +130,10 @@ describe("queuedProgress", () => {
     ]);
     expect(progressFull(progress)).toBe(true);
     // The next pull is words, not a condition: the system acts on a spec that may already go.
-    expect(progress?.caption).toBe("1 of 3 · Next pull in 5:00");
+    expect(progress?.caption).toBe("1 of 3, Next pull in 5:00");
     expect(progressTicks(progress)).toBe(true);
     const soon = queuedProgress(row("s1"), pullOf({ kind: "waiting", from: 0 }), NOW);
-    expect(soon?.caption).toBe("1 of 3 · Next pull soon");
+    expect(soon?.caption).toBe("1 of 3, Next pull soon");
   });
 
   it("holds the rest behind the first, with their place in line", () => {
@@ -151,18 +151,18 @@ describe("queuedProgress", () => {
     });
     // Held for a build, not a person's turn: never `waiting`.
     expect(states(progress)).toEqual(["done", "done", "held", "done"]);
-    expect(progress?.caption).toBe("1 of 1 · Waiting for Add login");
+    expect(progress?.caption).toBe("1 of 1, Waiting for Add login");
     const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy", limit: 1 }, 1), NOW);
-    expect(unnamed?.caption).toBe("1 of 1 · Waiting for a build");
+    expect(unnamed?.caption).toBe("1 of 1, Waiting for a build");
   });
 
   it("waits for a person while the Factory is off or the project closed", () => {
     const off = queuedProgress(row("s1"), pullOf({ kind: "off" }), NOW);
     expect(states(off)).toEqual(["waiting", "empty", "empty", "done"]);
-    expect(off?.caption).toBe("1 of 3 · Factory off");
+    expect(off?.caption).toBe("1 of 3, Factory off");
     const closed = queuedProgress(row("s1"), pullOf({ kind: "closed" }), NOW);
     expect(states(closed)).toEqual(["done", "waiting", "empty", "done"]);
-    expect(closed?.caption).toBe("1 of 3 · Project closed");
+    expect(closed?.caption).toBe("1 of 3, Project closed");
   });
 
   it("stays full when the gate is a person's or Building is full: Pull now still may", () => {
@@ -172,7 +172,7 @@ describe("queuedProgress", () => {
     ] as const) {
       const progress = queuedProgress(row("s1"), pullOf({ kind }), NOW);
       expect(progressFull(progress)).toBe(true);
-      expect(progress?.caption).toBe(`1 of 3 · ${words}`);
+      expect(progress?.caption).toBe(`1 of 3, ${words}`);
     }
   });
 });
@@ -215,7 +215,7 @@ describe("buildingProgress", () => {
     expect(buildingProgress({ attempts: 2 }, settings, NOW).caption).toBe("Attempt 2 of 3");
     expect(buildingProgress({}, settings, NOW).caption).toBe("Attempt 1 of 3");
     const progress = buildingProgress({ attempts: 1, startedAt: started }, settings, NOW);
-    expect(progress.caption).toBe("Attempt 1 of 3 · 50 of 100 min");
+    expect(progress.caption).toBe("Attempt 1 of 3, 50 of 100 min");
     expect(progress.label).toBe("Building: 0 of 1 done, 50 of 100 minutes used");
     expect(progress.segments.every((segment) => segment.fill === undefined)).toBe(true);
     expect(progressTicks(progress)).toBe(true);
@@ -276,7 +276,7 @@ describe("rowProgress", () => {
     });
     expect(context.building?.get("p1")).toBe("Add login");
     const progress = rowProgress(row("s1", { stage: "factory-queued" }), { ...context, now: NOW });
-    expect(progress?.caption).toBe("1 of 3 · Waiting for Add login");
+    expect(progress?.caption).toBe("1 of 3, Waiting for Add login");
     expect(rowProgress(row("s1", { stage: "factory-queued" }), { now: NOW })).toBeUndefined();
   });
 

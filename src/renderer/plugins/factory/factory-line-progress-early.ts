@@ -121,7 +121,7 @@ export function queuedProgress(
   const words = queuedWords(pull, now, index === 0, building);
   return {
     segments,
-    caption: words ? `${place} · ${words}` : place,
+    caption: words ? `${place}, ${words}` : place,
     label: `${conditionsLabel("Queued", segments)}, ${place} in line`,
     ...(next.kind === "waiting" && index === 0 ? { ticks: true } : {}),
   };
@@ -200,7 +200,7 @@ export function buildingProgress(
   const minutes = Math.floor(used / 60_000);
   return {
     segments,
-    caption: `${attempt} · ${minutes} of ${settings.maxMinutes} min`,
+    caption: `${attempt}, ${minutes} of ${settings.maxMinutes} min`,
     label: `${label}, ${minutes} of ${settings.maxMinutes} minutes used`,
     ticks: true,
     ...(share > BUILD_WARN_AT ? { warn: true } : {}),

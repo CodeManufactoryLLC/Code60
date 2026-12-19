@@ -51,7 +51,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       {error && (
         <ErrorNotice
           message={error}
-          action={{ label: "Retry changes", onClick: () => retry((value) => value + 1) }}
+          action={{ label: "Retry", onClick: () => retry((value) => value + 1) }}
         />
       )}
       {!loaded && !error && <p role="status">Loading changes…</p>}
@@ -95,7 +95,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
                       .finally(() => setBusy(false));
                   }}
                 >
-                  Recover interrupted operation
+                  Recover
                 </AppButton>
               </div>
             )}

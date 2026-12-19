@@ -125,7 +125,7 @@ export function reviewProgress(
   const round = `Round ${Math.min(reviewing ? finished + 1 : Math.max(1, finished), allowed)} of up to ${allowed}`;
   return {
     segments,
-    caption: activity ? `${round} · ${activity}` : round,
+    caption: activity ? `${round}, ${activity}` : round,
     ...(item.asked ? { badge: askedBadge(asking) } : {}),
     label: `${conditionsLabel("In review", segments)}, ${round.toLowerCase()}`,
   };

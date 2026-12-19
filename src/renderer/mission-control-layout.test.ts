@@ -108,7 +108,7 @@ describe("queries", () => {
     expect(panelTitle(layout, "trends-1")).toBe("Trends");
     layout = addPanel(layout, "trends", { groupId: "group-1", config: { window: "1h" } });
     expect(panelTitle(layout, "trends-1")).toBe("Trends 1");
-    expect(panelTitle(layout, "trends-2")).toBe("Trends 2 · 1h");
+    expect(panelTitle(layout, "trends-2")).toBe("Trends 2, 1h");
     expect(panelTitle(layout, "missing")).toBe("Panel");
     expect(groupLabel(layout, "group-2")).toBe("Group 2 (Workflows)");
     expect(groupLabel(layout, "missing")).toBe("Group");

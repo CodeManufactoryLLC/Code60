@@ -176,9 +176,11 @@ export function turnTimings(
 
 export function timingText(timing: TurnTiming, now: number): string {
   const end = timing.active ? now : timing.end;
-  const outcome = timing.outcome
-    ? ` (${timing.outcome === "limited" ? statusSpec.limited.label : timing.outcome.replaceAll("_", " ")})`
-    : "";
+  // A turn that finished as asked says only how long it took; any other end names itself.
+  const outcome =
+    timing.outcome && timing.outcome !== "finished"
+      ? ` (${timing.outcome === "limited" ? statusSpec.limited.label : timing.outcome.replaceAll("_", " ")})`
+      : "";
   if (
     !Number.isFinite(timing.start) ||
     end === undefined ||

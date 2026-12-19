@@ -19,6 +19,9 @@ import { pathLabel } from "./path-label.js";
 import { RefreshAction } from "./refresh-action.js";
 import { TablePager } from "./table-controls.js";
 
+/** Ids, the revision and the secondary times stay hidden until shown in the table's settings. */
+const DEFAULT_HIDDEN = ["revision", "projectId", "conversationId", "eventAt", "updatedAt"];
+
 const columns = [
   { key: "text", title: "Memory", width: 440, filter: "text" },
   { key: "type", title: "Type", width: 110, filter: "category" },
@@ -182,6 +185,7 @@ export function MemoriesPage({
       )}
       {(error || state.error) && <ErrorNotice message={error || state.error} />}
       <DataTable
+        defaultHidden={DEFAULT_HIDDEN}
         {...table}
         tableId="memories"
         workspace="application-memory"

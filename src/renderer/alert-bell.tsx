@@ -225,7 +225,9 @@ export function AlertPopover({
                     <span className="alert-item-title">{alert.title}</span>
                     {alert.detail && <span className="alert-item-detail">{alert.detail}</span>}
                     <span className="alert-item-meta">
-                      {alert.read ? "Read" : "Unread"}, {formatAlertTime(alert.updatedAt)}
+                      {/* The row's weight shows whether it is read; a screen reader hears it. */}
+                      <span className="sr-only">{alert.read ? "Read" : "Unread"}, </span>
+                      {formatAlertTime(alert.updatedAt)}
                     </span>
                   </span>
                 </button>

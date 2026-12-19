@@ -73,6 +73,9 @@ const columns: {
   { key: "branch", title: "Branch", width: 140 },
   { key: "startedAt", title: "Started", width: 130, filter: "date" },
 ];
+/** The short id, process id and branch stay hidden until shown in the table's settings. */
+const SESSION_HIDDEN = ["shortId", "pid", "branch"];
+
 function display(row: ChartRow, key: Key): string {
   switch (key) {
     case "attention":
@@ -191,7 +194,7 @@ export function SessionsTable(
   },
 ) {
   const { rows, events } = props;
-  const viewState = useTableView(props.tableId, props);
+  const viewState = useTableView(props.tableId, { ...props, hidden: SESSION_HIDDEN });
   const charts = viewState[0].charts;
   // The event and history charts cover a moving window, so they redraw as time passes; without
   // them, a slower tick still moves the Attention column's minutes.
@@ -253,6 +256,7 @@ export function SessionsTable(
   );
   return (
     <DataTable
+      defaultHidden={SESSION_HIDDEN}
       {...props}
       viewState={viewState}
       defaultCharts={props.charts}
