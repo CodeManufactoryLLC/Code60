@@ -64,6 +64,7 @@ import {
   renderWorkflowUnattendedDecision,
   SEARCH_OVERVIEW_GUARDRAIL,
   WORKFLOW_COORDINATOR_INSTRUCTIONS,
+  WORKFLOW_PEER_INSTRUCTIONS,
   WORKFLOW_QUESTION_SUFFIX,
   WORKFLOW_RESULT_REPAIR,
   WORKFLOW_VERDICT_REPAIR,
@@ -177,6 +178,7 @@ export const READONLY_PROMPT_IDS = [
   "workflow.factory-base-update",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
+  "workflow.peer",
   "workflow.worker",
   "workflow.verifier",
   "workflow.coordinator",
@@ -946,6 +948,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   ),
 
   // Workflow
+  readOnlyEntry(
+    "workflow.peer",
+    "workflow",
+    "Factory adviser",
+    "An agent chooses to consult a colleague with the context it provides.",
+    "Factory → Templates",
+    SCHEMA_REASON,
+    `${WORKFLOW_PEER_INSTRUCTIONS}\n{{dataJson}}`,
+    ["dataJson"],
+  ),
   readOnlyEntry(
     "workflow.worker",
     "workflow",

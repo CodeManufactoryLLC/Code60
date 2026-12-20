@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workflow-coordinator",
-  "recordedAt": "2026-12-20T03:28:55.435Z",
+  "recordedAt": "2026-12-20T17:22:31.370Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,8 +9,9 @@
   ],
   "trials": 3,
   "prompts": {
-    "workflow.worker": "sha256:563262468c4559b2e203c16b5b99b78b0f7b18edb07a45143bdc3e570f623cbf",
-    "workflow.verifier": "sha256:ced2a16b01c874a32a43bffe6f0e0abaffa7a19ed6c5a99e74858387cb533d3e",
+    "workflow.peer": "sha256:5fd95a1614046b99a498fda38bcba7fa50cd4ed31f6111dbace53967e3cccdb3",
+    "workflow.worker": "sha256:0741ef07f1f6349fc9c49f8c2210061fe5866a552766bb6e51ac969ebaf49018",
+    "workflow.verifier": "sha256:5cb8da393dc2020bee50fe8cf097d5ddcef6e4878e88047a8f5488663e218c9e",
     "workflow.coordinator": "sha256:6f56f362fcba9c81e52c5a1eed12d03d96851aae8479c56f411d22c67e3b972d",
     "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a",
     "contract.workflow-assistant": "sha256:de48f78a99b4251d690205ac62e1746360b2b5ba189f63daed3cdd7b380e33cb"
@@ -143,6 +144,13 @@
       "errors": 0
     },
     {
+      "id": "workflow.peer/revocation",
+      "promptId": "workflow.peer",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "workflow.verifier/accepts-working-candidate",
       "promptId": "workflow.verifier",
       "passed": 3,
@@ -179,12 +187,12 @@
     }
   ],
   "usage": {
-    "calls": 69,
-    "inputTokens": 510,
-    "outputTokens": 57875,
-    "totalTokens": 1278413,
+    "calls": 72,
+    "inputTokens": 526,
+    "outputTokens": 63959,
+    "totalTokens": 1327048,
     "cost": {
-      "USD": 0.041161860000000015
+      "USD": 0.040468950000000004
     }
   }
 }

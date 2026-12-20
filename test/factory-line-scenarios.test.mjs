@@ -139,11 +139,7 @@ async function line(scenario = {}) {
       // The Factory says so on the spec's card at its next look at the build: a note for a
       // question the build asked, a mark for one the Factory put to it after the build.
       const note = item?.note ?? "";
-      if (
-        !item?.asked &&
-        !note.includes("is waiting on a question") &&
-        !note.includes("Agent budget spent")
-      )
+      if (!item?.asked && note !== WAITING_NOTE && !note.includes("Agent budget spent"))
         return true;
       questions.push({ question, note, afterBuild: item.asked === true, told: told.length });
       if (answer === undefined || questions.length > answers || !decision) return false;
@@ -164,7 +160,7 @@ async function line(scenario = {}) {
 }
 
 /** What the spec's card says while its build waits on a question the build asked. */
-const WAITING_NOTE = "The build is waiting on a question. Its Work Owner has it.";
+const WAITING_NOTE = "The build needs your input. Open Delivery to answer.";
 const DONE = { reached: "done", quality: { passed: 3, total: 3 }, reviews: 1, repairs: 0 };
 
 describe("Factory line: what it gets past on its own", () => {
@@ -219,25 +215,6 @@ describe("Factory line: what it gets past on its own", () => {
 
   it.each([
     ["nothing goes wrong", {}],
-    [
-      "a worker asks something the coordinator can answer",
-      {
-        worker: on("Write a.txt", { kind: "question", question: "Which a?" }, first),
-        coordinator: at("question", { kind: "answer", answer: "The plain one." }),
-      },
-    ],
-    [
-      "a worker asks something nobody is there to answer",
-      { worker: on("Three files", { kind: "question", question: "Which a?" }, first) },
-    ],
-    [
-      "a verifier asks something nobody is there to answer",
-      { verifier: on("Three files", { kind: "question", question: "Which b?" }, first) },
-    ],
-    [
-      "a worker repeats an unanswered choice",
-      { worker: on("Three files", { kind: "question", question: "Which a?" }, (t) => t.turn <= 8) },
-    ],
     ["a verifier rejects eight times", { verifier: on("Three files", reject, (t) => t.turn <= 8) }],
     [
       "a verifier returns malformed verdicts eight times",
@@ -273,11 +250,52 @@ describe("Factory line: what it gets past on its own", () => {
     LINE_TEST_MS,
   );
 
+  it.each(["worker", "verifier"])(
+    "holds an explicit %s question for the person until answered",
+    async (role) => {
+      const script = {
+        [role]: on("Three files", { kind: "question", question: "May we change scope?" }, first),
+      };
+      const stopped = await line({ script });
+      expect(stopped.result.reached).toBe("question");
+      expect(stopped.questions).toEqual([
+        { question: "May we change scope?", note: WAITING_NOTE, told: 0, afterBuild: false },
+      ]);
+      const answered = await line({ script, answer: "Keep the approved scope." });
+      expect(answered.questions).toHaveLength(1);
+      expect(answered.result).toMatchObject(DONE);
+      expect(answered.agents.turns.some((turn) => turn.role === "coordinator")).toBe(false);
+    },
+    LINE_TEST_MS,
+  );
+
   it(
-    "gives the coordinator's answer and the verifier's reason to the worker's next turn",
+    "keeps repeated requests for a person's authority open without deciding by default",
+    async () => {
+      const { result, questions } = await line({
+        script: {
+          worker: on(
+            "Three files",
+            { kind: "question", question: "May I broaden scope?" },
+            (t) => t.turn <= 8,
+          ),
+        },
+        answer: "No",
+        answers: 4,
+      });
+      expect(result.reached).toBe("question");
+      expect(questions).toHaveLength(5);
+      expect(questions.every(({ told }) => told === 0)).toBe(true);
+    },
+    LINE_TEST_MS,
+  );
+
+  it(
+    "gives the person's answer and the verifier's reason to the worker's next turn",
     async () => {
       const prompts = [];
-      const { result } = await line({
+      const { result, took } = await line({
+        answer: "The plain one.",
         script: {
           worker: (turn) => {
             prompts.push(`${turn.task} ${turn.turn}: ${turn.text}`);
@@ -285,10 +303,11 @@ describe("Factory line: what it gets past on its own", () => {
               return { kind: "question", question: "Which a?" };
           },
           verifier: on("Write b.txt", reject, first),
-          coordinator: at("question", { kind: "answer", answer: "The plain one." }),
+          coordinator: at("question", { kind: "answer", answer: "Wrong answer." }),
         },
       });
       expect(result).toMatchObject(DONE);
+      expect(took("coordinator", "question")).toBe(0);
       expect(prompts.find((text) => text.startsWith("Write a.txt 2:"))).toContain("The plain one.");
       expect(prompts.find((text) => text.startsWith("Write b.txt 2:"))).toContain(reject.reason);
     },
@@ -320,8 +339,8 @@ describe("Factory line: where it stops for a person", () => {
       expect(result.note).toMatch(question);
       expect(questions).toHaveLength(1);
       expect(questions[0].afterBuild).toBe(afterBuild);
-      // Each of them is in the list that raises the case Relay is woken for.
-      expect(questions[0].told).toBe(1);
+      // A direct request for the person never opens an incident for Relay.
+      expect(questions[0].told).toBe(0);
       if (!afterBuild) expect(questions[0].note).toBe(WAITING_NOTE);
     },
     LINE_TEST_MS,

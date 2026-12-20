@@ -353,9 +353,10 @@ export function collectWorkflowLiveAlerts(
       : [];
   // A question at the person alerts even while other tasks of the workflow still run. An older
   // record does not say which kind a decision is; treat it as a permission.
+  // Budgeted builds send human decisions directly, even with an older saved holder.
   const atPerson = open.filter((decision) =>
     decision.kind === "question" || decision.kind === "choice"
-      ? holderOf(decision.id) === null
+      ? !!snapshot.budget || holderOf(decision.id) === null
       : waits,
   );
   if (atPerson.length === 0 && !(waits && open.length === 0)) return [];

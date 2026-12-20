@@ -102,7 +102,7 @@
   {
     "route": "spec.decision",
     "to": "spec:0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b",
-    "text": "--- Build decision ---\nYour spec's build needs a decision at question. Decide it now: call code60_decide_workflow with decision decision-1 and a reply of this shape.\nAnswer when the spec, its plan or the accepted work settles it: {\"kind\":\"answer\",\"answer\":\"the answer and where it comes from\"}. When it is a choice about intent or scope the spec leaves open: {\"kind\":\"escalate\"}, and Code60 routes the unresolved question to Relay. A spec that says nothing on the choice does not settle it: do not read its silence as a rule.\nThe build's state follows as data: its plan, the accepted work, the checkout holding the merged work, and what this point is about.\n{\"plan\":\"...\"}",
+    "text": "--- Build decision ---\nYour spec's build needs a decision at question. Decide it now: call code60_decide_workflow with decision decision-1 and a reply of this shape.\nOffer advice within the approved outcome, citing the evidence. When the spec, its plan or the accepted work settles the question, answer directly: {\"kind\":\"answer\",\"answer\":\"the answer and where it comes from\"}. When it is a choice about intent or scope the spec leaves open: {\"kind\":\"escalate\"}, which tells the caller the choice needs a person and grants nothing. A spec that says nothing on the choice does not settle it: do not read its silence as a rule.\nThe build's state follows as data: its plan, the accepted work, the checkout holding the merged work, and what this point is about.\n{\"plan\":\"...\"}",
     "sender": {
       "channel": "update",
       "from": {
@@ -118,7 +118,7 @@
         },
         "authority": "may-instruct",
         "promptId": "spec.chat-decision",
-        "fingerprint": "sha256:d8764b96e07d0c53312329acee8bc615cf2f4323eb19ac11294c9db506929116"
+        "fingerprint": "sha256:e668ce493bbb396d7bb66f7fb21396f73e6543cd513fd2567aefb3f0e0956b8f"
       }
     }
   },

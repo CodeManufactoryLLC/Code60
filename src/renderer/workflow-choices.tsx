@@ -52,11 +52,12 @@ export function WorkflowChoices({
   onNote(note: string): void;
   onChoose(choice: WorkflowChoice): void;
 }) {
+  const asksForAnswer = choices.some((choice) => choice.id === "continue");
   return (
     <div className="workflow-choices">
       <CarbonTextArea
         id={`${questionId}-note`}
-        labelText="Note (optional)"
+        labelText={asksForAnswer ? "Your answer" : "Note (optional)"}
         hideLabel={false}
         rows={2}
         maxLength={WORKFLOW_NOTE_LIMIT}
@@ -72,7 +73,7 @@ export function WorkflowChoices({
             variant="secondary"
             type="button"
             title={choice.detail}
-            disabled={disabled}
+            disabled={disabled || (choice.id === "continue" && !note.trim())}
             onClick={() => onChoose(choice)}
           >
             {choice.label}
@@ -84,9 +85,7 @@ export function WorkflowChoices({
 }
 
 /**
- * A stop question answered in the workflow itself (REQ-1.1): its choices as buttons and an
- * optional note. The question still goes to its Work Owner as well; whichever answer arrives
- * first wins, and the workflow refuses a second one. The buttons stay off once one was sent.
+ * A decision answered in Delivery. Keep the buttons off while sending the answer.
  */
 export function WorkflowChoiceQuestion({
   workflowId,

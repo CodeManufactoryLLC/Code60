@@ -60,11 +60,13 @@ import {
   withTemporaryFolder,
 } from "../platform/index.js";
 import { AgentBudget, type BudgetRole } from "./agent-budget.js";
+import { BuildConversations } from "./build-conversations.js";
 import {
   ActiveClock,
   type ActiveDeadline,
   activeDeadline,
   bindBaseline,
+  bindPermissions,
   type Clock,
   catalogPart,
   checkoutLocks,
@@ -73,6 +75,7 @@ import {
   createEventStream,
   createPermissionGate,
   createWorktree,
+  denyAll,
   type EventStream,
   MessageDraft,
   onSessionClose,
@@ -398,6 +401,7 @@ interface TurnSubmission {
   take?: () => unknown;
 }
 interface ManagedSession {
+  conversations?: BuildConversations;
   submission: TurnSubmission;
   session: AgentSession;
   child: ChildRun;
@@ -804,6 +808,7 @@ export class WorkflowEngine {
       repository: string,
       role: Role,
       submit?: (value: unknown) => void,
+      collaborate?: (args: unknown, signal: AbortSignal) => Promise<unknown>,
     ) => SessionResourceFactory | undefined,
     options: WorkflowEngineOptions = {},
   ) {
@@ -883,6 +888,7 @@ export class WorkflowEngine {
   private removeScratch(r: StoredRun): void {
     try {
       rmSync(this.scratchDir(r), { recursive: true, force: true });
+      rmSync(join(this.runDir(r), "advisers"), { recursive: true, force: true });
     } catch (error) {
       this.warn(`could not remove the temporary folder of workflow ${r.id}: ${diagnostic(error)}`);
     }
@@ -2120,6 +2126,8 @@ export class WorkflowEngine {
     if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
+    if (actor && r.agentTime && slot.questionKind === "scope" && choice !== "reassign")
+      throw new Error("This build needs an answer from the person.");
     if (choice !== undefined && !q.choices?.some((option) => option.id === choice))
       throw new Error("This question offers no such choice.");
     if (
@@ -2346,6 +2354,7 @@ export class WorkflowEngine {
   ): Promise<void> {
     if (!managed) return;
     managed.gate.withdrawAll();
+    await managed.conversations?.close();
     // An agent that is already gone cannot be asked to cancel; its process is stopped below.
     await managed.session.cancel().catch(() => {});
     if (end === "paused") {
@@ -2716,7 +2725,23 @@ export class WorkflowEngine {
         return parsed.data;
       };
     };
-    const factory = this.sessionResources?.(cwd, role, coordinator ? undefined : submit);
+    const collaborate = async (args: unknown, signal: AbortSignal) => {
+      if (
+        !managed.busy ||
+        !mayDecide() ||
+        slot.phase !== role ||
+        this.permit(r).aborted ||
+        !managed.conversations
+      )
+        throw new Error("This turn is no longer active.");
+      return managed.conversations.call(args, signal);
+    };
+    const factory = this.sessionResources?.(
+      cwd,
+      role,
+      coordinator ? undefined : submit,
+      r.agentTime && !coordinator ? collaborate : undefined,
+    );
     const turnLimit = r.plan.turnTimeoutMinutes * this.minuteMs;
     const open = {
       clock: this.clockPort,
@@ -2915,6 +2940,65 @@ export class WorkflowEngine {
       throw new Error("Workflow interrupted during session startup.");
     }
 
+    if (r.agentTime && !coordinator) {
+      managed.conversations = new BuildConversations(role + ":" + session.sessionId, {
+        history: () => this.liveEvents(r),
+        record: (kind, data) => this.save(r, kind, { ...data, role, task: task?.name }),
+        charge: () => {
+          const charge = this.beginAgentTurn(r.id, "delegate");
+          if (!charge) throw new Error("No active build.");
+          return charge;
+        },
+        open: async (stop, restoreId) => {
+          const directory = join(this.runDir(r), "advisers", randomUUID());
+          privateDirectorySync(directory);
+          const isolated = this.resolveProvider(provider, directory);
+          const { session: peer } = await reopenSession(
+            this.agents,
+            {
+              ...isolated,
+              cwd: directory,
+              env: this.agentEnvironment(r, directory, isolated.env),
+              mcpServers: [],
+              ...(spec.usage ? { usage: spec.usage } : {}),
+            },
+            {
+              clock: this.clockPort,
+              startTimeoutMs: SESSION_START_MS,
+              signal: AbortSignal.any([stop, this.permit(r), this.shutdown.signal]),
+              sessionId: restoreId,
+              mayReplace: (error: unknown) =>
+                error instanceof AgentStartError && error.restoreUnavailable,
+            },
+          );
+          bindPermissions(peer, denyAll);
+          return peer;
+        },
+        owner: async (question, stop) => {
+          const chat = this.chatFor(r);
+          if (!chat) return;
+          const signal = AbortSignal.any([stop, this.permit(r), this.shutdown.signal]);
+          const reply = coordinatorReplies.question.safeParse(
+            await chat({
+              runId: r.id,
+              point: "question",
+              timeoutMs: 0,
+              signal,
+              data: JSON.stringify({ task: task?.name, role, question, checkout: r.checkout }),
+              check: (value) =>
+                coordinatorReplies.question.safeParse(value).success
+                  ? undefined
+                  : "Reply with an answer or identify an unresolved decision.",
+            }),
+          );
+          if (reply.success)
+            return reply.data.kind === "answer"
+              ? reply.data.answer
+              : "The Work Owner cannot decide this within the approved scope.";
+          return;
+        },
+      });
+    }
     bucket[role] = managed;
     const notes: string[] = [];
     if (r.agentTime && savedSession !== undefined && !restored && role === "worker" && !coordinator)
@@ -3437,14 +3521,19 @@ export class WorkflowEngine {
     question: string,
     permit: AbortSignal,
   ): Promise<void> {
-    const answered = await this.step(
-      permit,
-      this.consult(r, "question", {
-        task: { id: task.id, name: task.name, instructions: task.instructions },
-        role,
-        question,
-      }),
-    );
+    // A Factory agent can already talk to colleagues directly. Its final question is for
+    // the person. Keep the unattended fallback for standalone runs without a chat host.
+    const direct = !!r.agentTime;
+    const answered = direct
+      ? undefined
+      : await this.step(
+          permit,
+          this.consult(r, "question", {
+            task: { id: task.id, name: task.name, instructions: task.instructions },
+            role,
+            question,
+          }),
+        );
     if (answered?.kind === "answer") {
       slot.guidance.push(`Decision: ${question}\nCoordinator answer: ${answered.answer}`);
       await this.save(r, "coordinator_answered", {
@@ -3454,9 +3543,7 @@ export class WorkflowEngine {
       });
       return;
     }
-    // Factory builds have a Work Owner and Relay. An unresolved choice belongs on
-    // their chain even when nobody is watching the build. Standalone jobs decide locally.
-    if (r.plan.unattended && !this.chatFor(r)) {
+    if (!direct && r.plan.unattended && !this.chatFor(r)) {
       // Nobody can answer, so the agent decides; the run never waits. An agent that
       // keeps asking after it was told to decide is ending its attempts, not making progress.
       const next = this.apply(r, { type: "decided_unattended", slot, limit: UNATTENDED_QUESTIONS });
@@ -3475,6 +3562,9 @@ export class WorkflowEngine {
     this.ask(r, slot, {
       id: randomUUID(),
       text: question,
+      ...(direct && role === "verifier"
+        ? { choices: [{ id: "continue", label: "Answer verifier" }] }
+        : {}),
       ...(r.agentTime && role === "worker"
         ? {
             choices: [

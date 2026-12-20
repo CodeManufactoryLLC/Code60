@@ -34,7 +34,8 @@ export interface FactoryToolScope {
 /** What the Factory tools reach: the same host methods the Factory and Projects pages call. */
 export interface FactoryToolHosts {
   ports: Pick<PluginHostPorts, "knownProjects">;
-  factory: Pick<HostFactory, "get" | "queue" | "resume" | "pullNow" | "line">;
+  factory: Pick<HostFactory, "get" | "queue" | "resume" | "pullNow" | "line"> &
+    Partial<Pick<HostFactory, "discussion">>;
   specs: Pick<HostSpecs, "list" | "approve">;
   tasks: Pick<HostProjectTasks, "list" | "move">;
 }
@@ -60,13 +61,14 @@ function specActions(
   task: ProjectTask,
   spec: SpecSummary | undefined,
   item: FactoryItem | undefined,
+  direct: boolean,
 ): FactorySpecAction[] {
   const actions: FactorySpecAction[] = [];
   if (spec && canApproveSpec(spec.steps)) actions.push("approve");
   if (task.status === QUEUE_FROM_STATUS && spec && specStepsApproved(spec.steps))
     actions.push("queue");
   if (task.status === "factory-attention" && item?.stoppedAt) actions.push("continue");
-  if (item?.asked && item.workflowId) actions.push("answer");
+  if (!direct && item?.asked && item.workflowId) actions.push("answer");
   if ((PROJECT_TASK_MOVES.ready as readonly string[]).includes(task.status))
     actions.push("back_to_ready");
   return actions;
@@ -77,6 +79,7 @@ function specEntry(
   spec: SpecSummary | undefined,
   item: FactoryItem | undefined,
   buildLimit: number | null,
+  discussion: "active" | "person" | undefined,
 ): FactoryToolSpec {
   const builds =
     item?.approvedRevision && item.builtRevision === item.approvedRevision
@@ -103,10 +106,10 @@ function specEntry(
     ...(task.status === "factory-attention" && item?.stoppedAt
       ? { stoppedAt: item.stoppedAt }
       : {}),
-    ...(item?.asked ? { waiting: true as const } : {}),
+    ...((discussion ? discussion === "person" : item?.asked) ? { waiting: true as const } : {}),
     ...(item?.note ? { note: cut(item.note, FACTORY_TOOL_LIMITS.note) } : {}),
     ...(item?.findings ? { findings: cut(item.findings, FACTORY_TOOL_LIMITS.findings) } : {}),
-    actions: specActions(task, spec, item),
+    actions: specActions(task, spec, item, !!discussion),
   };
 }
 
@@ -215,11 +218,17 @@ export class FactoryTools {
         canPullNow: canPullNow(factory, tasks),
       },
       specs: listed.map((task) =>
-        specEntry(task, specs.get(task.specId), items.get(task.id), settings.maxAttempts),
+        specEntry(
+          task,
+          specs.get(task.specId),
+          items.get(task.id),
+          settings.maxAttempts,
+          this.hosts.factory.discussion?.(items.get(task.id)),
+        ),
       ),
       more: ordered.length - listed.length,
       next: factory.enabled
-        ? "Act on each spec with the steps it lists. A spec in Needs attention or waiting is yours to get going again."
+        ? "Act on each spec with the steps it lists. When a waiting spec has no answer action, leave the decision to the person."
         : "This project's Factory is off, so nothing queued is built. Only a person turns it on, in the Factory page; tell them if a spec should be built.",
     };
   }

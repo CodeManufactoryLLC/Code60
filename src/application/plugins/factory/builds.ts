@@ -112,6 +112,8 @@ export interface FactoryBuilds {
    */
   start(input: FactoryBuildStart): Promise<"started" | "busy" | "capacity">;
   state(workflowId: string): Promise<FactoryBuildState>;
+  /** A direct build never delegates its human requests to the supervisor. */
+  discussion?(workflowId: string): "active" | "person" | undefined;
   /**
    * Whether Code60 still follows the workflow's run, and since when nothing about it changed
    * (ISO time). Lets the Factory stop a build that says it is running and is not. Undefined

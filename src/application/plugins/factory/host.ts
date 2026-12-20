@@ -200,6 +200,7 @@ const WAITING = {
   repair: "The repair is waiting on a question. Its Work Owner has it.",
 } as const;
 /** The waiting notes as earlier versions saved them, still read as waiting until rewritten. */
+const PERSON_WAIT = "The build needs your input. Open Delivery to answer.";
 const BUDGET_WAIT = "Agent budget spent. Open the spec’s Delivery tab to extend or stop.";
 const PAUSED = "Build paused. Resume from the spec’s Delivery tab.";
 const SAVED_WAITING = new Set<string>([
@@ -412,7 +413,7 @@ export class HostFactory {
     const stage = projectTaskStatusName("factory-attention");
     return [...projects].flatMap((project) =>
       factory.items(project).flatMap((item): FactoryAttentionEscalation[] => {
-        const since = waiting.get(`${project}\n${item.taskId}`);
+        const since = this.discussion(item) ? undefined : waiting.get(`${project}\n${item.taskId}`);
         if (since === undefined && !item.escalation) return [];
         return [
           {
@@ -445,6 +446,10 @@ export class HostFactory {
     });
   }
 
+  discussion(item: FactoryItem | undefined) {
+    return item?.workflowId ? this.builds()?.discussion?.(item.workflowId) : undefined;
+  }
+
   /**
    * Every spec whose build waits on a question, whether its workflow asked it while it built or
    * repaired (a task out of tries, a failed check, a limit) or the Factory put it to the workflow
@@ -464,6 +469,7 @@ export class HostFactory {
         if (!projectId || !enabled.has(project)) return [];
         if (this.opened && !this.loaded.includes(project)) return [];
         const item = factory.itemOfTask(project, task.id);
+        if (this.discussion(item)) return [];
         const waits = item?.asked || (item?.note !== undefined && SAVED_WAITING.has(item.note));
         return waits
           ? [{ projectId, specId: task.specId, title: task.name, ...blockerDetails(item) }]
@@ -1010,8 +1016,18 @@ export class HostFactory {
     if (state === "running" && (await this.stalled(project, item))) return true;
     const saved =
       item.note !== undefined &&
-      (item.note === PAUSED || item.note === BUDGET_WAIT || SAVED_WAITING.has(item.note));
-    const note = state === "waiting" ? waiting : saved ? undefined : item.note;
+      (item.note === PERSON_WAIT ||
+        item.note === PAUSED ||
+        item.note === BUDGET_WAIT ||
+        SAVED_WAITING.has(item.note));
+    const note =
+      state === "waiting"
+        ? this.discussion(item)
+          ? PERSON_WAIT
+          : waiting
+        : saved
+          ? undefined
+          : item.note;
     // The task keeps its column and the item its build: only the note changes.
     if (note !== item.note)
       await this.change(project, item.taskId, null, { building: item.building, note });

@@ -101,7 +101,8 @@ export function factoryBuilds(
     | "stoppedScheduled"
     | "deliveryAnswerScheduled"
     | "factorySpecWorkflows"
-  >,
+  > &
+    Partial<Pick<DesktopWorkflows, "workflowSnapshot">>,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
   /** Code60's providers, to check one a spec or its Factory names. */
@@ -282,6 +283,11 @@ export function factoryBuilds(
         throw error;
       }
       return "started";
+    },
+    discussion: (id) => {
+      const snapshot = workflows.workflowSnapshot?.(id);
+      if (!snapshot?.budget) return undefined;
+      return snapshot.decisions?.length || snapshot.decision ? "person" : "active";
     },
     health: async (workflowId) => (await workflows.readScheduledHealth(workflowId)) ?? undefined,
     state: async (workflowId): Promise<FactoryBuildState> => {
