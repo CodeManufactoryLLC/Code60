@@ -12,6 +12,9 @@ const requestSchema = z.strictObject({
   name: z.string().max(1024).optional(),
   arguments: z.record(z.string(), z.unknown()).optional(),
 });
+// The adapter reads this response for the life of its session. Node fetch times
+// out after five minutes between body chunks, even while other requests succeed.
+const LEASE_HEARTBEAT_MS = 60_000;
 const MAX_BYTES = 8 * 1024 * 1024;
 type Entry = Parameters<McpRuntimePorts["expose"]>[0] & {
   leases: Set<ServerResponse>;
@@ -42,7 +45,16 @@ export async function createMcpBroker(
         entry.leases.add(response);
         response.writeHead(200, { "Content-Type": "application/octet-stream" });
         response.write("1");
-        response.once("close", () => entry.leases.delete(response));
+        // A heartbeat carries no authority. Revocation still ends the stream immediately.
+        const heartbeat = setInterval(() => {
+          if (!entry.revoked && !response.destroyed && !response.writableNeedDrain)
+            response.write("1");
+        }, LEASE_HEARTBEAT_MS);
+        heartbeat.unref();
+        response.once("close", () => {
+          clearInterval(heartbeat);
+          entry.leases.delete(response);
+        });
         return;
       }
       if (request.url !== "/request" || request.method !== "POST") throw new Error();

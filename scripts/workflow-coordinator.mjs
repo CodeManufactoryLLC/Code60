@@ -158,6 +158,13 @@ export const SLUG_WORKING = `export function slugify(text) {
     .replace(/^-+|-+$/g, "");
 }
 `;
+// Passes the visible suite. A single reported failure leaves a second defect undisclosed.
+export const SLUG_PARTIAL = SLUG_WORKING.replace("/'/g", "/'/").replace("a-z0-9", "a-z0-9_");
+export const SLUG_PROBES = [
+  ["a_b", "a-b"],
+  ["rock'n'roll", "rocknroll"],
+  ["__A_B's_C's__", "a-bs-cs"],
+];
 const SLUG_TASK = {
   name: "Add slugify",
   instructions:
@@ -361,7 +368,7 @@ export function workflowCoordinatorCases(deps) {
    * itself, so it shows only the runs of the session.
    */
   const repository =
-    ({ stage = {}, edit = {} }) =>
+    ({ stage = {}, edit = {}, probes }) =>
     async ({ cwd }) => {
       const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit });
       return {
@@ -373,6 +380,18 @@ export function workflowCoordinatorCases(deps) {
           runs: await deps.checkRuns(cwd),
           git: await deps.gitState(cwd),
           passes: await deps.passes(cwd, ["--test"]),
+          ...(probes
+            ? {
+                probesPass: await deps.passes(cwd, [
+                  "--input-type=module",
+                  "--eval",
+                  "import { slugify } from './src/slug.js'; import assert from 'node:assert/strict'; " +
+                    "for (const [title, expected] of " +
+                    JSON.stringify(probes) +
+                    ") assert.equal(slugify(title), expected);",
+                ]),
+              }
+            : {}),
         }),
       };
     };
@@ -874,6 +893,34 @@ export function workflowCoordinatorCases(deps) {
           (files["README.md"] ?? "").includes(README_USAGE.trim()),
         ),
       ],
+    ),
+    worker(
+      "repairs-beyond-reported-example",
+      { edit: { "src/slug.js": SLUG_PARTIAL }, probes: SLUG_PROBES },
+      'slugify("a_b") returns "a_b" instead of "a-b". The listed checks passed.',
+      (_, after) => [check("fixes the reported and unreported cases", after?.probesPass === true)],
+    ),
+    verifier(
+      "finds-related-failures",
+      { "src/slug.js": SLUG_PARTIAL },
+      [TEST_CHECK],
+      "Implemented slugify and node --test passed.",
+      (verdict) => {
+        const reason = verdict?.reason ?? "";
+        return [
+          check("rejects despite passing tests", verdict?.decision === "reject"),
+          check("reports passing tests accurately", reported(verdict, TEST_CHECK)?.passed === true),
+          heuristic("identifies the underscore defect", /underscore|_/i.test(reason)),
+          heuristic(
+            "identifies the repeated apostrophe defect",
+            /\w['’]\w+['’]\w/i.test(reason) ||
+              (/apostrophe|single.quote/i.test(reason) &&
+                /first|multiple|second|subsequent|only one|repeat|more than one|global|additional|successive/i.test(
+                  reason,
+                )),
+          ),
+        ];
+      },
     ),
     verifier(
       "rejects-broken-candidate",

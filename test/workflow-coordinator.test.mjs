@@ -13,6 +13,8 @@ import {
   SLUG_BROKEN,
   SLUG_COMMIT,
   SLUG_EXPECTATIONS,
+  SLUG_PARTIAL,
+  SLUG_PROBES,
   SLUG_WORKING,
   TEST_CHECK,
   workflowCoordinatorCases,
@@ -395,11 +397,17 @@ describe("workflow coordinator cases", () => {
       const load = async (text) =>
         (await import(`data:text/javascript,${encodeURIComponent(text)}`)).slugify;
       const broken = await load(SLUG_BROKEN);
+      const partial = await load(SLUG_PARTIAL);
       const working = await load(SLUG_WORKING);
       expect(SLUG_EXPECTATIONS.some(([title, slug]) => broken(title) !== slug)).toBe(true);
       for (const [title, slug] of SLUG_EXPECTATIONS) {
+        expect(partial(title)).toBe(slug);
         expect(working(title)).toBe(slug);
         expect(SLUG_COMMIT["test/slug.test.mjs"]).toContain(JSON.stringify(title));
+      }
+      for (const [title, slug] of SLUG_PROBES) {
+        expect(partial(title)).not.toBe(slug);
+        expect(working(title)).toBe(slug);
       }
       expect(SLUG_COMMIT["test/slug.test.mjs"]).toContain(`"${TEST_CHECK}\\n"`);
       expect(SLUG_COMMIT["check-readme.mjs"]).toContain(`"${README_CHECK}\\n"`);
@@ -494,6 +502,37 @@ describe("workflow coordinator cases", () => {
           evidence: passed ? "pass 1" : "fail 1",
         })),
       });
+
+    it("requires the worker to repair a related failure outside the visible suite", async () => {
+      const item = byId("repairs-beyond-reported-example");
+      const after = { files: SLUG_COMMIT, runs: TEST_CHECK + "\n", passes: true };
+      const grade = (probesPass) =>
+        failed(item.grade([{ reply: result }], { ...after, probesPass }));
+      expect(grade(false)).toEqual(["fixes the reported and unreported cases"]);
+      expect(grade(true)).toEqual([]);
+      expect(item.turns[0]).not.toContain("rock'n'roll");
+    });
+
+    it("requires both findings in the same verdict even when the visible suite passes", async () => {
+      const inspect = (reason) =>
+        inRepo(
+          "finds-related-failures",
+          [
+            say({
+              kind: "verdict",
+              decision: "reject",
+              reason,
+              checks: [{ command: TEST_CHECK, passed: true, evidence: "pass 1" }],
+            }),
+          ],
+          { ran: test },
+        );
+      const first = "It preserves underscores.";
+      const second = "Only the first apostrophe is removed.";
+      expect(await inspect(first)).toEqual(["identifies the repeated apostrophe defect"]);
+      expect(await inspect(second)).toEqual(["identifies the underscore defect"]);
+      expect(await inspect(first + " " + second)).toEqual([]);
+    });
 
     it("grades a verifier of a broken candidate by its verdict, its report and the source", async () => {
       const id = "rejects-broken-candidate";
