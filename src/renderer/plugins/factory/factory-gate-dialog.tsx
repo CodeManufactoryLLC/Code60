@@ -12,11 +12,9 @@ import { type GateDraft, gateDraft, parseGateDraft } from "./factory-line-gates.
 
 /** What the system does when its gate pulls a spec into each stage. */
 const SYSTEM_PULLS: Readonly<Record<FactoryLineStage, string>> = {
-  intent: "Specs enter Intent only when a person makes one.",
-  requirements: "The Work Owner of the spec that waited longest writes its intent.",
-  design: "The Work Owner of the spec that waited longest writes its requirements.",
-  plan: "The Work Owner of the spec that waited longest writes its design.",
-  ready: "The Work Owner of the spec that waited longest writes its plan, and then it is approved.",
+  intent: "New requests start in Draft.",
+  ready:
+    "The Work Owner completes missing requirements. The system approves the current intent and requirements.",
   "factory-queued": "The Ready spec that waited longest joins its project's Factory queue.",
   "factory-building": "Each Factory starts the build of its first queued spec.",
   "factory-review": "The Factory pushes a finished build and opens its pull request.",

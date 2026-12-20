@@ -51,7 +51,7 @@ it("hands a gate's request to nobody when the spec's project is not open here, a
     project: join(tmpdir(), "code60-not-open-project"),
     specId: "spec-1",
     text: "Write the requirements",
-    stage: "design",
+    stage: "ready",
     revision: 1,
   });
   // False, so the line records no ask and its gate tries again at its next period.
@@ -71,7 +71,7 @@ it("resolves false instead of throwing when the Work Owner cannot be reached", a
     project: "/repo",
     specId: "spec-1",
     text: "Write the requirements",
-    stage: "design",
+    stage: "ready",
     revision: 1,
   });
   expect(taken).toBe(false);

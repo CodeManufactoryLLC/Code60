@@ -68,7 +68,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     }
 
     # Persistent Data Stores
-    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, project tasks, chats, plans." "SQLite / JSON" "Database"
+    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, tasks, chats, approved outcomes and project capability files." "SQLite / JSON / Markdown" "Database"
     memoryDb = container "Memory DB" "Episodic memories, FTS5, and vectors." "SQLite FTS5" "Database"
     opsStores = container "Operational Stores" "Workflows, usage, schedules, Relay state." "SQLite / JSON" "Database"
     recordsAndLogs = container "Run Records & Logs" "Run transcripts and 7d diagnostic logs." "Private JSONL" "Database"
@@ -83,7 +83,7 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     managementCli -> configAndMcpState "Pairing and roots settings" "POSIX FS"
     managementCli -> opsStores "Reads usage stats" "SQLite"
 
-    gateway -> projectDb "Project and chat data" "SQLite / FS"
+    gateway -> projectDb "Project and chat data, shared capability files and approvals" "SQLite / FS"
     gateway -> opsStores "Workflows, usage, jobs" "SQLite / JSON"
     gateway -> recordsAndLogs "Transcripts and logs" "JSONL"
     gateway -> configAndMcpState "Configs and MCP state" "Guarded FS"

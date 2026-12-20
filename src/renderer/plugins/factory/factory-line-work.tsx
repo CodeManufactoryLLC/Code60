@@ -138,7 +138,13 @@ export function FactoryLineWork({
     else run();
   };
   const play: LinePlay = (row) =>
-    guard(row.stage && playTarget({ advance: row.advance, stage: row.stage }), () => take(row));
+    guard(
+      row.advance?.action?.kind === "approve" &&
+        gates?.settings["factory-queued"].control === "human"
+        ? "factory-queued"
+        : row.stage && playTarget({ advance: row.advance, stage: row.stage }),
+      () => take(row),
+    );
   const take: LinePlay = (row) => {
     const identity = identityOf(row.projectId);
     const action = row.advance?.action;
@@ -154,9 +160,25 @@ export function FactoryLineWork({
       case "approve": {
         const spec = row.spec;
         if (!spec || !specs.approve) return;
-        return act("Could not approve the spec.", () =>
-          Promise.resolve(specs.approve?.({ ...identity, id: spec.id, revision: spec.revision })),
-        );
+        const combine =
+          gates?.settings["factory-queued"].control === "human" && specApi && specs.queue;
+        return act("Could not complete approval.", async () => {
+          const request = { ...identity, id: spec.id };
+          await specs.approve?.({ ...request, revision: spec.revision });
+          if (!combine || !specApi) return;
+          try {
+            const fresh = await specApi.task(request);
+            if (fresh.status === "ready")
+              await combine({
+                ...identity,
+                taskId: fresh.id,
+                revision: fresh.revision,
+                approvedRevision: spec.revision + 1,
+              });
+          } catch {
+            throw new Error("Approved. Check the queue before retrying from Ready.");
+          }
+        });
       }
       case "queue":
         return work.queue?.(identity, row.task);

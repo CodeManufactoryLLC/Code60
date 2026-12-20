@@ -36,33 +36,30 @@ const item = (fields: Partial<FactoryItem>): FactoryItem =>
 const at = (stage: (typeof TRAJECTORY)[number]["id"]) => ({ stage, stalled: false, byHand: false });
 
 describe("a spec's trajectory", () => {
-  it("has ten numbered stages, each with what happens in it", () => {
+  it("has seven numbered stages, each with what happens in it", () => {
     expect(TRAJECTORY.map((stage) => trajectoryLabel(stage.id))).toEqual([
-      "1 Intent",
-      "2 Requirements",
-      "3 Design",
-      "4 Plan",
-      "5 Ready",
-      "6 Queued",
-      "7 Building",
-      "8 In review",
-      "9 Deploying",
-      "10 Done",
+      "1 Draft",
+      "2 Ready",
+      "3 Queued",
+      "4 Active",
+      "5 Review",
+      "6 Merging",
+      "7 Done",
     ]);
-    expect(trajectoryNumber("factory-review")).toBe(8);
-    expect(isTrajectoryStage("design")).toBe(true);
+    expect(trajectoryNumber("factory-review")).toBe(5);
+    expect(isTrajectoryStage("design")).toBe(false);
     expect(isTrajectoryStage("activity")).toBe(false);
   });
 
   it("places a draft on its next step to write, then on Plan until it is approved", () => {
     expect(trajectoryPlace(steps("empty"), "spec")).toEqual(at("intent"));
-    expect(trajectoryPlace(steps("draft"), "spec")).toEqual(at("requirements"));
-    expect(trajectoryPlace(steps("draft", "draft"), undefined)).toEqual(at("design"));
-    expect(trajectoryPlace(written, "spec")).toEqual(at("plan"));
+    expect(trajectoryPlace(steps("draft"), "spec")).toEqual(at("intent"));
+    expect(trajectoryPlace(steps("draft", "draft"), undefined)).toEqual(at("intent"));
+    expect(trajectoryPlace(written, "spec")).toEqual(at("intent"));
     // An out-of-date step is written again before the spec goes on.
     expect(
       trajectoryPlace({ ...written, design: { status: "draft", outdated: true } }, "spec"),
-    ).toEqual(at("design"));
+    ).toEqual(at("intent"));
     // Steps not read yet: the draft waits on Intent.
     expect(trajectoryPlace(undefined, "spec")).toEqual(at("intent"));
   });
@@ -96,13 +93,13 @@ describe("a spec's trajectory", () => {
 
   it("says how each stage stands for a spec", () => {
     const place = at("factory-building");
-    expect(stageStanding("plan", place)).toBe("done");
+    expect(stageStanding("intent", place)).toBe("done");
     expect(stageStanding("factory-building", place)).toBe("current");
     expect(stageStanding("done", place)).toBe("ahead");
     expect(stageStanding("factory-building", { ...place, stalled: true })).toBe("stalled");
     // A spec in Done has finished the line.
     expect(stageStanding("done", at("done"))).toBe("done");
-    expect(standingWords("plan", place)).toBe("Finished");
+    expect(standingWords("intent", place)).toBe("Finished");
     expect(standingWords("factory-building", place)).toBe("This spec is here");
     expect(standingWords("factory-building", { ...place, byHand: true })).toBe(
       "This spec is here, run by hand",
@@ -110,7 +107,7 @@ describe("a spec's trajectory", () => {
     expect(standingWords("factory-building", { ...place, stalled: true })).toBe(
       "Needs attention: the work stopped here",
     );
-    expect(standingWords("done", place)).toBe("Not reached yet: this spec is at 7 Building");
+    expect(standingWords("done", place)).toBe("Not reached yet: this spec is at 4 Active");
   });
 });
 
@@ -120,15 +117,15 @@ describe("play", () => {
       action: { kind: "write", step: "intent" },
       label: "Write intent",
     });
-    expect(specAdvance(at("design"), steps("draft", "draft"))).toEqual({
-      action: { kind: "write", step: "design" },
-      label: "Write design",
+    expect(specAdvance(at("intent"), steps("draft"))).toEqual({
+      action: { kind: "write", step: "requirements" },
+      label: "Write requirements",
     });
-    expect(specAdvance(at("plan"), written)).toEqual({
+    expect(specAdvance(at("intent"), written)).toEqual({
       action: { kind: "approve" },
       label: "Approve spec",
     });
-    expect(specAdvance(at("plan"), approved)).toEqual({ label: "Nothing left to approve" });
+    expect(specAdvance(at("intent"), approved)).toEqual({ label: "Nothing left to approve" });
     expect(specAdvance(at("intent"), undefined)).toEqual({ label: "Reading the spec" });
   });
 

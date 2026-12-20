@@ -49,9 +49,9 @@ class Clicks {
 }
 
 const factoryPage = (page: Page) => page.getByRole("main", { name: "Factory", exact: true });
-/** Where the seeded specs sit: a stopped build on Building, a draft on its next step to write. */
-const STOPPED_STAGE = "7 Building";
-const DRAFT_STAGE = "2 Requirements";
+/** Where the seeded specs sit: a stopped build on Active and a draft. */
+const STOPPED_STAGE = "4 Active";
+const DRAFT_STAGE = "1 Draft";
 const stage = (page: Page, name: string) =>
   factoryPage(page).getByRole("region", { name, exact: true });
 /** A spec on the line, named by its title alone; its project shows when the title is hovered. */
@@ -131,7 +131,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0], extraDone: 
     await openFactory(page);
     await page
       .locator("#panel-factory")
-      .getByRole("region", { name: "1 Intent", exact: true })
+      .getByRole("region", { name: "1 Draft", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -576,7 +576,7 @@ test.describe("Factory acceptance: four questions", () => {
       await page.keyboard.press("Escape");
       await expect(factory).toBeFocused();
 
-      await stage(page, "10 Done").locator(".factory-line-list").click();
+      await stage(page, "7 Done").locator(".factory-line-list").click();
       const list = page.locator("dialog.factory-stage-modal");
       const search = list.getByPlaceholder("Search by title");
       await search.fill("saved");
@@ -687,7 +687,7 @@ test.describe("Factory acceptance: four questions", () => {
       await fromFactory();
       expect(fromLine.count).toBe(1);
 
-      await stage(page, "10 Done").locator(".factory-line-list").click();
+      await stage(page, "7 Done").locator(".factory-line-list").click();
       const list = page.getByRole("dialog", { name: "Done (2)" });
       const search = list.getByPlaceholder("Search by title");
       await search.fill("saved");
@@ -747,7 +747,7 @@ test.describe("Factory acceptance: four questions", () => {
           await startOn(page, start);
           const clicks = new Clicks();
           await sidebarRow(page, clicks, "Factory");
-          const done = stage(page, "10 Done");
+          const done = stage(page, "7 Done");
           // Newest first. The stage lists every done spec; it has no "this week" cut.
           await expect(done.getByRole("listitem").locator(".factory-line-open")).toHaveText([
             LANDED,

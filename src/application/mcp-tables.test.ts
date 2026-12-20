@@ -48,7 +48,7 @@ describe("Code60 table tools", () => {
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workflow").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
-    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec")).toHaveLength(5);
+    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec")).toHaveLength(6);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "factory")).toHaveLength(3);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule")).toHaveLength(4);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state")).toHaveLength(1);

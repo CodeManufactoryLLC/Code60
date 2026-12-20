@@ -75,17 +75,16 @@ describe("draftProgress", () => {
     expect(progress.segments.map((segment) => segment.name)).toEqual([
       "Intent written",
       "Requirements written",
-      "Design written",
     ]);
     // Written is enough: approval comes on Plan. An outdated step is not met.
-    expect(states(progress)).toEqual(["done", "done", "outdated"]);
-    expect(progress.label).toBe("Design: 2 of 3 done");
-    expect(progressFull(progress)).toBe(false);
+    expect(states(progress)).toEqual(["done", "done"]);
+    expect(progress.label).toBe("Draft: 2 of 2 done");
+    expect(progressFull(progress)).toBe(true);
   });
 
   it("fills Plan's pie once all four are written, so play approves the spec", () => {
     const progress = draftProgress(written, "plan");
-    expect(states(progress)).toEqual(["done", "done", "done", "done"]);
+    expect(states(progress)).toEqual(["done", "done"]);
     expect(progressFull(progress)).toBe(true);
   });
 
@@ -97,7 +96,10 @@ describe("draftProgress", () => {
       "requirements",
     );
     expect(states(progress)).toEqual(["done", "working"]);
-    expect(states(draftProgress({ ...written, intent: empty }, "intent"))).toEqual(["empty"]);
+    expect(states(draftProgress({ ...written, intent: empty }, "intent"))).toEqual([
+      "empty",
+      "done",
+    ]);
   });
 });
 
@@ -105,8 +107,8 @@ describe("readyProgress", () => {
   it("is full when all four steps are approved, so play queues the spec", () => {
     const progress = readyProgress(approved);
     expect(progressFull(progress)).toBe(true);
-    expect(progress.label).toBe("Ready: 4 of 4 done");
-    expect(states(readyProgress(mixed))).toEqual(["done", "empty", "empty", "empty"]);
+    expect(progress.label).toBe("Ready: 2 of 2 done");
+    expect(states(readyProgress(mixed))).toEqual(["done", "empty"]);
   });
 });
 
@@ -260,13 +262,13 @@ describe("rowProgress", () => {
     }));
 
   it("reads a draft's column and Ready's approvals once the steps are read", () => {
-    expect(rowProgress(row("a", { stage: "design", steps: mixed }), { now: NOW })?.label).toBe(
-      "Design: 2 of 3 done",
+    expect(rowProgress(row("a", { stage: "intent", steps: mixed }), { now: NOW })?.label).toBe(
+      "Draft: 2 of 2 done",
     );
     expect(rowProgress(row("a", { stage: "ready", steps: approved }), { now: NOW })?.label).toBe(
-      "Ready: 4 of 4 done",
+      "Ready: 2 of 2 done",
     );
-    expect(rowProgress(row("a", { stage: "plan" }), { now: NOW })).toBeUndefined();
+    expect(rowProgress(row("a", { stage: "intent" }), { now: NOW })).toBeUndefined();
   });
 
   it("reads a queued row's pull and the project's building spec", () => {

@@ -20,7 +20,7 @@ describe("specApprover", () => {
   it("says who approved an approved spec, and nothing before approval or for an older record", () => {
     const by = (approvedBy: SpecSteps["plan"]["approvedBy"]): SpecSteps => ({
       ...approved,
-      plan: { status: "approved", approvedBy },
+      requirements: { status: "approved", approvedBy },
     });
     expect(specApprover(by({ kind: "person" }))).toBe("Approved by you");
     expect(specApprover(by({ kind: "agent", role: "relay" }))).toBe("Approved by Relay");
@@ -29,7 +29,10 @@ describe("specApprover", () => {
     );
     expect(specApprover(approved)).toBeUndefined();
     expect(
-      specApprover({ ...approved, plan: { status: "draft", approvedBy: { kind: "person" } } }),
+      specApprover({
+        ...approved,
+        requirements: { status: "draft", approvedBy: { kind: "person" } },
+      }),
     ).toBeUndefined();
   });
 });
@@ -38,10 +41,10 @@ describe("specState", () => {
   it("names the next step to write, then says the spec needs approval", () => {
     expect(specState(steps("empty"), undefined)).toBe("Intent not written");
     expect(specState(steps("draft"), "spec")).toBe("Requirements not written");
-    expect(specState(steps("draft", "draft", "empty"), "spec")).toBe("Design not written");
+    expect(specState(steps("draft", "draft", "empty"), "spec")).toBe("Needs approval");
     expect(specState(steps("draft", "draft", "draft", "draft"), "spec")).toBe("Needs approval");
     // A change after approval returns steps to draft, so the spec needs approval again.
-    expect(specState(steps("approved", "approved", "approved", "draft"), "spec")).toBe(
+    expect(specState(steps("approved", "draft", "approved", "draft"), "spec")).toBe(
       "Needs approval",
     );
   });
@@ -53,9 +56,9 @@ describe("specState", () => {
 
   it("names the stage once the Factory or a run by hand has it", () => {
     expect(specState(approved, "factory-queued")).toBe("Queued");
-    expect(specState(approved, "factory-building")).toBe("Building");
-    expect(specState(approved, "factory-review")).toBe("In review");
-    expect(specState(approved, "factory-deploying")).toBe("Deploying");
+    expect(specState(approved, "factory-building")).toBe("Active");
+    expect(specState(approved, "factory-review")).toBe("Review");
+    expect(specState(approved, "factory-deploying")).toBe("Merging");
     expect(specState(approved, "factory-attention")).toBe("Needs attention");
     expect(specState(approved, "running")).toBe("Running");
     expect(specState(approved, "done")).toBe("Done");
@@ -122,7 +125,7 @@ describe("the list of every spec", () => {
         id: newer.id,
         title: "Alerts",
         project: "app",
-        state: "Building",
+        state: "Active",
         updatedAt: newer.updatedAt,
       },
       {

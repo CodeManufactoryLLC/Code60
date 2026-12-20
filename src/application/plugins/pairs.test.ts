@@ -78,8 +78,9 @@ describe("settledStatus", () => {
   });
 
   it("sends a task back to Spec when its spec is written again before or after the work", () => {
-    for (const status of ["ready", "factory-queued", "factory-attention", "done"] as const)
+    for (const status of ["ready", "factory-attention", "done"] as const)
       expect(settledStatus(status, draft)).toBe("spec");
+    expect(settledStatus("factory-queued", draft)).toBe("factory-queued");
     // Work that started keeps going; the Factory checks the approved revision itself.
     for (const status of [
       "factory-building",
@@ -196,7 +197,7 @@ describe("TaskSpecPairs", () => {
     saved = save(approved(saved));
     expect(taskOf(spec.id)).toMatchObject({ status: "ready", position: 0, revision: 3 });
 
-    // Queued, then written again: the task leaves the queue and its approval is forgotten.
+    // Queued, then written again: the original approval stays with the queue entry.
     const task = taskOf(spec.id);
     if (!task) throw new Error("No task");
     factory.saveItem(
@@ -205,13 +206,14 @@ describe("TaskSpecPairs", () => {
       AT,
     );
     place(spec.id, "factory-queued");
-    saved = save({ ...saved, steps: { ...approvedSteps, plan: { status: "draft" } } });
-    expect(taskOf(spec.id)?.status).toBe("spec");
+    const target = saved.revision;
+    saved = save({ ...saved, steps: { ...approvedSteps, requirements: { status: "draft" } } });
+    expect(taskOf(spec.id)?.status).toBe("factory-queued");
     expect(factory.itemOfTask("/repo", task.id)).toEqual({
       taskId: task.id,
       specId: spec.id,
       attempts: 1,
-      note: "The spec changed after it was queued. Approve it and queue it again.",
+      approvedRevision: target,
     });
 
     // Building keeps going when the spec changes; the Factory checks the revision it builds.

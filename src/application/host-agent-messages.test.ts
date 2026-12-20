@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,14 +16,16 @@ const AT = "2026-12-18T00:00:00.000Z";
 
 describe("hostAgentMessages", () => {
   let root: string;
+  let base: string;
   let database: ProjectDatabase;
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "code60-host-agent-messages-"));
-    database = openProjectDatabase(join(root, "app.sqlite"), true);
+    base = await realpath(await mkdtemp(join(tmpdir(), "code60-host-agent-messages-")));
+    root = join(base, "repository");
+    database = openProjectDatabase(join(base, "app.sqlite"), true);
   });
   afterEach(async () => {
     database.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true });
   });
 
   /** A database that knows one project with one spec, open or not, a fake mailbox and Relay. */

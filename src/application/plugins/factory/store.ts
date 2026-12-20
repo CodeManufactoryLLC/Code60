@@ -2,6 +2,7 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   type FactoryItem,
   type FactorySettings,
+  type SpecTask,
 } from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
 
@@ -25,6 +26,12 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
     "CREATE TABLE IF NOT EXISTS code60_factory_line (" +
       "id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, revision INTEGER NOT NULL, " +
       "pulled_at TEXT, updated_at TEXT NOT NULL)",
+    // A new change may replace the active item. Keep the evidence of earlier merges.
+    `CREATE TABLE IF NOT EXISTS code60_deliveries(
+      project_path TEXT NOT NULL,spec_id TEXT NOT NULL,revision INTEGER NOT NULL,
+      merge_commit TEXT NOT NULL,pull INTEGER NOT NULL,merged_at TEXT NOT NULL,
+      checks TEXT NOT NULL,workflow_id TEXT,
+      PRIMARY KEY(project_path,spec_id,merge_commit))`,
   ],
   // The specs a system gate asked the spec's Work Owner about. Older readers ignore the column, so
   // it does not raise the format (VER-4.1.3).
@@ -58,7 +65,8 @@ export interface FactoryStore {
   items(project: string): FactoryItem[];
   itemOfTask(project: string, taskId: string): FactoryItem | undefined;
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
-  saveItem(project: string, item: FactoryItem, at: string): void;
+  saveItem(project: string, item: FactoryItem, at: string, checks?: "passed" | "none"): void;
+  deliveries(project: string, specId: string): NonNullable<SpecTask["deliveries"]>;
   deleteItem(project: string, taskId: string): void;
   /**
    * The spec the Factory builds or last built with `workflowId`, as its latest workflow or the
@@ -312,20 +320,51 @@ export function factoryStore(store: PluginStore): FactoryStore {
         .map(readItem),
     itemOfTask: (project, taskId) => item("task_id", project, taskId),
     itemOfSpec: (project, specId) => item("spec_id", project, specId),
-    saveItem: (project, entry, at) => {
-      const build = buildOf(entry);
-      store.run(
-        "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, build, updated_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
-          "spec_id = excluded.spec_id, approved_revision = excluded.approved_revision, " +
-          "build = excluded.build, updated_at = excluded.updated_at",
-        project,
-        entry.taskId,
-        entry.specId,
-        entry.approvedRevision ?? null,
-        Object.keys(build).length ? JSON.stringify(build) : null,
-        at,
-      );
+    deliveries: (project, specId) =>
+      store
+        .all(
+          "SELECT revision,merge_commit,pull,merged_at,checks FROM code60_deliveries WHERE project_path=? AND spec_id=? ORDER BY merged_at DESC,rowid DESC LIMIT 50",
+          project,
+          specId,
+        )
+        .map((row) => ({
+          revision: Number(row.revision),
+          commit: String(row.merge_commit),
+          pull: Number(row.pull),
+          mergedAt: String(row.merged_at),
+          checks: row.checks === "passed" ? "passed" : "none",
+        })),
+    saveItem: (project, entry, at, checks) => {
+      const save = () => {
+        const build = buildOf(entry);
+        store.run(
+          "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, build, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
+            "spec_id = excluded.spec_id, approved_revision = excluded.approved_revision, " +
+            "build = excluded.build, updated_at = excluded.updated_at",
+          project,
+          entry.taskId,
+          entry.specId,
+          entry.approvedRevision ?? null,
+          Object.keys(build).length ? JSON.stringify(build) : null,
+          at,
+        );
+        if (checks && entry.mergeCommit && entry.mergedAt && entry.pull && entry.builtRevision) {
+          store.run(
+            "INSERT INTO code60_deliveries(project_path,spec_id,revision,merge_commit,pull,merged_at,checks,workflow_id) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_path,spec_id,merge_commit) DO NOTHING",
+            project,
+            entry.specId,
+            entry.builtRevision,
+            entry.mergeCommit,
+            entry.pull,
+            entry.mergedAt,
+            checks,
+            entry.workflowId ?? null,
+          );
+        }
+      };
+      if (checks) store.transaction(save);
+      else save();
     },
     specOfWorkflow: (workflowId) => {
       const row = store.get(

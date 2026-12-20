@@ -107,6 +107,7 @@ export function boundedString(label: string, max: number) {
     .refine((value) => value.length <= max, `Invalid ${label}`);
 }
 
+export * from "./capability-files.js";
 export * from "./mcp-authentication.js";
 export * from "./mcp-editing.js";
 export * from "./mcp-management.js";

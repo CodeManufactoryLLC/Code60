@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -277,19 +277,20 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
-    // The stage the spec is in sits beside its title: its intent is written, so it is on
-    // Requirements, the tab it opens on, and play at the upper right writes that step. No step
-    // is approved on its own, and the full spec can be written in one turn.
+    // The draft opens on the intent, with the next request to write requirements.
     await expect(
-      page.getByRole("tabpanel", { name: "Specs" }).getByText("2 Requirements", { exact: true }),
+      page
+        .getByRole("tabpanel", { name: "Specs" })
+        .locator(".content-page-state")
+        .filter({ hasText: /^1 Draft$/ }),
     ).toBeVisible();
     const stageTab = (id: string) => specsPage(page).locator(`#spec-tab-${id}`);
-    await expect(specsPage(page).getByRole("tab")).toHaveCount(12);
-    await expect(stageTab("requirements")).toHaveAttribute("aria-selected", "true");
+    await expect(specsPage(page).getByRole("tab")).toHaveCount(10);
+    await expect(stageTab("intent")).toHaveAttribute("aria-selected", "true");
     await expect(
-      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Draft", exact: true }),
     ).toBeVisible();
-    await expect(stageTab("requirements")).toHaveAttribute("data-standing", "current");
+    await expect(stageTab("intent")).toHaveAttribute("data-standing", "current");
     await expect(
       page.getByRole("button", { name: "Write requirements", exact: true }),
     ).toBeVisible();
@@ -300,13 +301,13 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     // Every stage's tab opens. A finished one shows what was written.
     await stageTab("intent").click();
     await expect(
-      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Draft", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
     // One not reached yet opens too.
     await stageTab("factory-building").click();
     await expect(
-      specsPage(page).getByRole("heading", { name: "Building", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Active", exact: true }),
     ).toBeVisible();
     // The arrow keys move between the tabs.
     await stageTab("factory-building").press("ArrowUp");
@@ -427,26 +428,23 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     const stages = main.getByRole("heading", { level: 2 });
     // Each stage's name is followed by how many specs it holds: none yet.
     await expect(stages).toHaveText([
-      "1 Intent (0)",
-      "2 Requirements (0)",
-      "3 Design (0)",
-      "4 Plan (0)",
-      "5 Ready (0)",
-      "6 Queued (0)",
-      "7 Building (0)",
-      "8 In review (0)",
-      "9 Deploying (0)",
-      "10 Done (0)",
+      "1 Draft (0)",
+      "2 Ready (0)",
+      "3 Queued (0)",
+      "4 Active (0)",
+      "5 Review (0)",
+      "6 Merging (0)",
+      "7 Done (0)",
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
-    // The page has no title or header button: New spec is Intent's + button alone.
+    // The page has no title or header button: New spec is Draft's + button alone.
     const panel = page.locator("#panel-factory");
     await expect(panel.getByRole("heading", { level: 1 })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "New spec", exact: true })).toHaveCount(0);
     await expect(
       panel
-        .getByRole("region", { name: "1 Intent", exact: true })
+        .getByRole("region", { name: "1 Draft", exact: true })
         .getByRole("button", { name: "Add spec", exact: true }),
     ).toBeVisible();
 
@@ -507,7 +505,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
     await main
-      .getByRole("region", { name: "1 Intent", exact: true })
+      .getByRole("region", { name: "1 Draft", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -532,7 +530,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toHaveCount(0);
     await main
-      .getByRole("region", { name: "1 Intent", exact: true })
+      .getByRole("region", { name: "1 Draft", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
@@ -561,11 +559,11 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(retained).toHaveCount(3);
     await expect(retained).toContainText(["Columns", "orders.md", "https://example.org/orders"]);
 
-    // The line lists it by its title on Requirements, its next step to write, with its project
+    // The line lists it by its title in Draft, with its project
     // on hover; play at the card's upper right writes that step, and its Actions are the
     // Projects list's.
     main = await openFactoryPage();
-    const draft = main.getByRole("region", { name: "2 Requirements", exact: true });
+    const draft = main.getByRole("region", { name: "1 Draft", exact: true });
     const exportOrders = draft.getByRole("button", { name: "Export orders", exact: true });
     await expect(exportOrders).toBeVisible();
     await expect(
@@ -719,6 +717,75 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await expect(history("poll-one")).toHaveCount(0);
     await expect(history("poll-two")).toHaveCount(1);
     await expect(table.getByRole("row").filter({ hasText: "Agent config" })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: capability files round trip between an external editor, Files and Draft", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "receipts");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createSpecDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "receipts");
+    const projects = await projectsTab(page);
+    await projects.getByRole("button", { name: "New spec", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New spec" });
+    await dialog.getByLabel("Name", { exact: true }).fill("Receipt emails");
+    await dialog.getByLabel("Description", { exact: true }).fill("Send a receipt.");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    const specs = specsPage(page);
+    await expect(specs.locator("#spec-tab-intent")).toBeVisible();
+    const base = join(fixture.directory, ".code60_workspace", "Capabilities");
+    const [project] = await readdir(base);
+    if (!project) throw new Error("No project folder");
+    const [capability] = await readdir(join(base, project));
+    if (!capability) throw new Error("No capability folder");
+    const folder = join(base, project, capability);
+    expect(await readFile(join(folder, "intent.md"), "utf8")).toContain("Send a receipt.");
+    const path = join(folder, "requirements.md");
+    await writeFile(path, "- Include the order number.");
+    await specs.locator("#spec-tab-files").click();
+    const files = specs.getByRole("region", { name: "Capability files" });
+    const requirements = files.getByRole("link", { name: "requirements.md", exact: true });
+    await expect(requirements).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Approve and queue", exact: true }),
+    ).toBeEnabled();
+    await page.screenshot({ path: test.info().outputPath("capability-files.png") });
+    await requirements.click();
+    await expect(files).toContainText("Include the order number.");
+    await files.getByRole("button", { name: "Edit", exact: true }).click();
+    await files.getByLabel("requirements.md").fill("- Include the invoice number.");
+    await files.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(files.getByRole("status")).toContainText("Saved");
+    expect(await readFile(path, "utf8")).toBe("- Include the invoice number.");
+    await specs.locator("#spec-tab-intent").click();
+    await expect(specs).toContainText("Include the invoice number.");
+    const approve = page.getByRole("button", { name: "Approve and queue", exact: true });
+    await expect(approve).toBeEnabled();
+    await page.screenshot({ path: test.info().outputPath("capability-draft.png") });
+    await approve.click();
+    const queued = specs.locator("#spec-tab-factory-queued");
+    await expect(queued).toHaveAttribute("data-standing", "current");
+    await writeFile(path, "- Include the invoice number and tax.");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const changes = specs.locator(".spec-comparison");
+    await changes.getByText("Changes since approval").click();
+    await expect(changes).toContainText("Include the invoice number.");
+    await expect(changes).toContainText("Include the invoice number and tax.");
+    await expect(queued).toHaveAttribute("data-standing", "current");
+    await page.screenshot({ path: test.info().outputPath("capability-changes.png") });
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })).toBe(
+      "",
+    );
   } finally {
     await fixture.close();
   }

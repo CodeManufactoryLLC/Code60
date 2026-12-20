@@ -333,11 +333,13 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(h.specChats.find(OTHER)).toBe(other);
   });
 
-  it("closes the chat at Done and reopens it when the spec needs attention", async () => {
+  it("keeps the conversation available after Done and reopens a manually closed chat for attention", async () => {
     const h = harness();
     await h.specChats.moved(SPEC, "done", "Done", "Merged.");
-    expect(h.chat.archived).toBe(true);
-    expect(h.saved).toHaveBeenCalledWith(h.chat);
+    expect(h.chat.archived).toBeFalsy();
+    expect(await h.specChats.open(SPEC)).toBe(h.chat);
+    expect(h.created).toEqual([]);
+    h.chat.archived = true;
     // A closed chat hears of nothing but Needs attention.
     await h.specChats.moved(SPEC, "factory-deploying", "Deploying", "");
     expect(h.mail(["waiting", "in_turn"])).toEqual([]);
@@ -437,7 +439,7 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(run?.turns).toBe(3);
   });
 
-  it("withdraws the Work Owner's waiting items at Done, so none reopens the closed chat", async () => {
+  it("withdraws the Work Owner's waiting items at Done, and retains the chat", async () => {
     const h = harness();
     h.running();
     await h.specChats.moved(SPEC, "factory-deploying", "Deploying", "Merged.");
@@ -449,11 +451,11 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     });
     expect(h.mail(["waiting"])).toHaveLength(3);
     await h.specChats.moved(SPEC, "done", "Done", "Shipped.");
-    expect(h.chat.archived).toBe(true);
+    expect(h.chat.archived).toBeFalsy();
     expect(h.mail(["waiting"])).toEqual([]);
     expect(h.mail(["settled"])).toHaveLength(3);
     await settle(h);
-    expect(h.chat.archived).toBe(true);
+    expect(h.chat.archived).toBeFalsy();
   });
 
   it("posts a message from Relay on and lists the project's Work Owners", async () => {

@@ -308,6 +308,7 @@ describe("Project Factory rules", () => {
 
   it("gives chats no spec tool that approves a spec or queues a task (KB-SUB-001)", () => {
     expect(MCP_SPEC_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
+      "code60_capability_files",
       "code60_create_spec",
       "code60_list_specs",
       "code60_read_spec",

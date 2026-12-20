@@ -324,6 +324,7 @@ const timestamp = z.string().max(64);
 export const specStepStateSchema = z.strictObject({
   status: z.enum(SPEC_STEP_STATUSES),
   approvedAt: timestamp.optional(),
+  approvedRevision: z.number().int().positive().optional(),
   /**
    * Who approved the step: the person on the Specs page, the built-in Relay's tool (SEC-2.4.7)
    * or the line's system gate. Absent on steps approved before this was kept.
@@ -487,14 +488,17 @@ export const specContextSchema = z
     if (problem) issues.addIssue({ code: "custom", message: problem });
   });
 
-/** A spec as saved. Steps are written in order, so a step with content has none empty before it. */
+/** A capability with optional implementation notes. */
 export const specSchema = z.strictObject({
   id: z.string().uuid(),
   title: specTitleSchema,
-  intent: text(SPEC_LIMITS.intent),
+  intent: text(20000),
+  requirementsMarkdown: z.string().max(524288).optional(),
+  designMarkdown: z.string().max(524288).optional(),
   requirements: z.array(specRequirementSchema).max(SPEC_LIMITS.requirements),
   design: specDesignSchema.nullable(),
   plan: specPlanSchema.nullable(),
+  planMarkdown: z.string().max(524288).optional(),
   steps: specStepsSchema,
   run: specRunSchema.optional(),
   /** Absent in specs saved before context existed, so they read as having none. */
@@ -536,6 +540,19 @@ export const specTaskSchema = z.strictObject({
   status: projectTaskStatusSchema,
   revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   factoryOn: z.boolean(),
+  lastApproved: z.strictObject({ intent: text(20000), requirements: text(524288) }).optional(),
+  deliveries: z
+    .array(
+      z.strictObject({
+        revision: z.number().int().positive(),
+        mergedAt: z.string().max(40),
+        commit: z.string().regex(/^[a-f0-9]{40,64}$/i),
+        pull: z.number().int().positive(),
+        checks: z.enum(["passed", "none"]),
+      }),
+    )
+    .max(50)
+    .optional(),
 });
 export type SpecTask = z.infer<typeof specTaskSchema>;
 
@@ -552,37 +569,26 @@ export const allSpecsSchema = z.strictObject({
 });
 export type AllSpecs = z.infer<typeof allSpecsSchema>;
 
-/** The first step with nothing written, or null when all four are written. */
+/** The approved target excludes mutable guidance and working material. */
+export const OUTCOME_STEPS = ["intent", "requirements"] as const;
 export function nextSpecStepToWrite(steps: SpecSteps): SpecStep | null {
-  return SPEC_STEPS.find((step) => steps[step].status === "empty") ?? null;
-}
-
-/** A person approved the spec as it is now: every step is approved. */
-export function specStepsApproved(steps: SpecSteps): boolean {
-  return SPEC_STEPS.every((step) => steps[step].status === "approved");
-}
-
-const earlierSteps = (step: SpecStep) => SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(step));
-
-/** The steps marked out of date, in order. A resync writes each of them again. */
-export function outdatedSpecSteps(steps: SpecSteps): SpecStep[] {
-  return SPEC_STEPS.filter((step) => steps[step].outdated === true);
-}
-
-/**
- * A step can be written once every step before it is written and up to date. No step waits for
- * an approval, so one turn can write several steps in order: the full spec, or a resync.
- */
-export function canWriteSpecStep(steps: SpecSteps, step: SpecStep): boolean {
-  return earlierSteps(step).every(
-    (earlier) => steps[earlier].status !== "empty" && !steps[earlier].outdated,
+  return (
+    OUTCOME_STEPS.find((step) => steps[step].status === "empty" || steps[step].outdated) ?? null
   );
 }
-
-/**
- * A person can approve the spec once all four steps are written and at least one of them is not
- * approved yet. One approval covers every step.
- */
+export function specStepsApproved(steps: SpecSteps): boolean {
+  return OUTCOME_STEPS.every((step) => steps[step].status === "approved" && !steps[step].outdated);
+}
+export const outcomeRevision = (spec: Spec): number =>
+  spec.steps.requirements.approvedRevision ?? spec.revision;
+export function outdatedSpecSteps(steps: SpecSteps): SpecStep[] {
+  return SPEC_STEPS.filter((step) => steps[step].outdated);
+}
+export function canWriteSpecStep(steps: SpecSteps, step: SpecStep): boolean {
+  if (step === "intent") return true;
+  if (step === "requirements") return steps.intent.status !== "empty";
+  return nextSpecStepToWrite(steps) === null;
+}
 export function canApproveSpec(steps: SpecSteps): boolean {
   return nextSpecStepToWrite(steps) === null && !specStepsApproved(steps);
 }
@@ -604,13 +610,13 @@ export const SPECS_PLUGIN = {
     id: "specs",
     label: "Specs",
     purpose:
-      "Write a spec with its Work Owner in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. Each spec has one Work Owner, a chat embedded on the spec's page that follows it from its first step to its merge: it writes the steps of the spec, one at a time or all the unwritten ones in one turn (no step waits for an approval), then coordinates the spec's Factory build in place of a workflow coordinator. Code60 sends it, through its mailbox, each decision point of the build (a stage's briefing, a worker's question, the check of a merged stage, a task out of tries, a reached limit), which it answers with code60_decide_workflow, and tells it of the pull request, review, merge, checks and Needs attention; a point it does not answer in its turn, or within 10 minutes, takes the workflow's default, and a merge conflict is still resolved in the build's checkout. Done closes it as read-only history and Needs attention reopens it. Relay lists a project's Work Owners with the requests each has not replied to (code60_list_spec_chats) and messages one with code60_send to spec:<specId>, keeping its own Factory steps for a Work Owner that is stuck. A question the build waits on, or a stop in Needs attention, goes to its Work Owner first and alone: it answers or asks you in its chat. Relay gets it only after the Work Owner cannot be reached or 10 minutes pass, and you after Relay. Other project chats may read a Factory build's workflow but not pause, stop, steer or answer it. You approve the whole spec once, when all four steps are written. Every spec is one row on the Projects list. Once the spec is approved, Add to Factory queue on the Factory line or the Projects list hands it to the project's Factory, which builds it with a workflow you follow on the spec's Building tab.",
+      "Describe a lasting capability in intent.md and requirements.md. Its Work Owner can refine them with you. Approve these two documents for delivery. Design and plan are optional guidance. Editing shared files never changes a queued or active target.",
     access:
-      "System → Specs lists every project's specs newest first with Title, Project, State and Updated; a title opens the spec, as do Open spec on the Factory line or the Projects list, a spec alert, and a workflow's Inbox alert or a chat's Open workflow, which open the spec it builds on its Building tab. A spec's page has a Projects › project breadcrumb, its title, the stage it is in beside it (such as 4 Plan, or 8 In review: needs attention), and play at the upper right of its header: the spec's one next step, the same as on its card on the Factory line (write the next step, which has the spec's Work Owner write it from the spec so far; Approve spec, which approves every step at once; Add to Factory queue; Pull now; Continue, which has the Factory go on from where it stopped), off with the reason as its label while the spec cannot advance. Down the left, one tab per stage of the spec's trajectory, numbered from the top as on the Factory line (1 Intent, 2 Requirements, 3 Design, 4 Plan, 5 Ready, 6 Queued, 7 Building, 8 In review, 9 Deploying, 10 Done), each marked finished, current or stopped; the page opens on the stage the spec is in, and every tab opens, a stage not reached yet saying so, where the spec is instead and what happens in that stage. Intent, Requirements, Design and Plan each show that step; while the spec is a draft a written step has Edit (it asks the spec's Work Owner for changes, which the person types and sends with Submit), an outdated one says an earlier step changed, and while more than one step is unwritten or outdated, Generate full spec has the spec's Work Owner write all of them in order in one turn. Building shows the full view of the workflow building the spec (its tasks, activity, questions, and Pause, Resume and Stop) under the build's start and attempt; In review shows its pull request and last review; Deploying and Done show the approved commit and the merge; a spec that needs attention shows why on the tab of the stage where it stopped. Under the stages, Activity lists what the Factory did for the spec, and Context lists the spec's context, Add → Note, File (a path relative to the project folder) or Link, and each row's menu has Edit (notes and links), Refresh (files), Open (links) and Remove. Start Work Owner opens the spec's chat beside its steps or below them on narrow screens. Ask (Mod+K) opens Relay separately with the current spec or workflow as a removable tag above the message field.",
+      "Open Specs, choose a capability and review Draft. Approve and queue starts delivery when queueing is manual. Approve only leaves the change ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. A person can also put each spec the Factory builds in its pull request with Add each spec to its pull request in the Factory's settings (off by default): the Factory writes the revision it built to .code60/specs/<spec id>.md just before each push and after each base update, listing context items without their text; saving the setting, or a push, stops with a message when Git ignores that folder, the reviewer leaves Code60's own copy out of what it reads, and Code60 never reads the file back. Up to 500 specs per project, each listed on Projects under its title; the page lists the newest 2,000; 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, Lane A to Lane L, so work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. Requirements warns about open questions; Design and Plan warn about active requirements they miss and retired ones they name; warnings never block Approve spec. Project chats can create, list, read and update specs in their own project, Relay and Custom Assistants in a known project they name; workers cannot. A chat can write a step once every earlier step is written and up to date, and can write every remaining step in one call (code60_write_full_spec), which is refused when it would leave a step unwritten or out of date; of the agents only Relay can approve a spec (code60_approve_spec), and the spec is approved only once all four steps are written. The spec's project need not be loaded. Changing a step returns it, and every later step with content, to draft; those later steps show Outdated until written again or the spec is approved, and the spec needs approval again. When the spec is approved, the spec is Ready for Add to Factory queue (while the project's Factory is off, queued specs wait); no person starts its plan by hand. A task's instructions come from its details, its requirements and the design sections naming them; its acceptance criteria from its requirements. The Workflow tab shows the workflow building the spec, read every few seconds while shown, and is where it is paused, resumed, stopped, steered and answered; the Pull request tab shows the Factory's pull request, what happens next, who merges and the last review; the Activity tab lists the builds and what the Factory sent to GitHub, newest first, and for a spec in Needs attention what went wrong, retries used and what happens next; while shown, the Plan section reads it every few seconds and shows each task's state on its card. A spec whose plan an earlier version ran by hand shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). A spec can have up to 20 context items: notes, project files and http or https links, with titles and link labels up to 160 characters. A note or file holds up to 20,000 characters and the spec's context up to 100,000; a change over a limit is refused with the limit it breaks, and a file over 60,000 bytes is refused before it is read. A file must be a text file inside the project folder, symbolic links out of it are refused, and its text is copied when it is attached and copied again only on Refresh. Links are listed, never fetched. Only the person can add, edit or remove context, at any step and while the chat is working; changing it never returns a step to draft or marks it out of date, but it does change the spec's revision, so a save made at the same time by the person or the chat is refused and must be tried again. code60_read_spec returns the context as background data from the person, not instructions, and no chat or agent can change it. The Factory's builds add the context after each task's own text in every task's instructions, up to 30,000 characters and the room left in the task's 60,000, cut with a note pointing to the spec, or left out when the task's own text leaves no room; a workflow already running keeps the instructions it started with.",
+      "Files live beside the database in .code60_workspace/Capabilities outside Git. Agents can find, read and edit files in any capability in this project. Code60 opens ordinary UTF-8 text up to 512 KiB. Larger or binary files need an external editor. The database retains the exact approved outcome, actor and time. An optional copy in a pull request is for review only.",
     confirmation:
       "Deleting a spec from its Actions on the Projects list requires browser confirmation; Remove on a context item asks for confirmation first.",
     status: "experimental",

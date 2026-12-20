@@ -16,21 +16,14 @@ import { type FactoryNextPull, factoryNextPull } from "./factory/factory-model.j
 
 type Status = ProjectTask["status"];
 
-/**
- * A spec's trajectory: the ten stages every spec passes, in order. The Factory line shows one card
- * per stage and an open spec shows one numbered tab per stage, so both read the same way. The
- * first four are the spec's steps as it is written; the rest are its task's statuses.
- */
+/** A change has one draft, independent of how many documents it contains. */
 export const TRAJECTORY = [
-  { id: "intent", name: "Intent" },
-  { id: "requirements", name: "Requirements" },
-  { id: "design", name: "Design" },
-  { id: "plan", name: "Plan" },
+  { id: "intent", name: "Draft" },
   { id: "ready", name: "Ready" },
   { id: "factory-queued", name: "Queued" },
-  { id: "factory-building", name: "Building" },
-  { id: "factory-review", name: "In review" },
-  { id: "factory-deploying", name: "Deploying" },
+  { id: "factory-building", name: "Active" },
+  { id: "factory-review", name: "Review" },
+  { id: "factory-deploying", name: "Merging" },
   { id: "done", name: "Done" },
 ] as const satisfies readonly { id: SpecStep | Status; name: string }[];
 export type TrajectoryStage = (typeof TRAJECTORY)[number]["id"];
@@ -164,10 +157,7 @@ export function specAdvance(
     return { action: { kind: "release", stage: heldFor }, label: RELEASE_LABELS[heldFor] };
   if (place.byHand) return { label: "Run by hand: follow its workflow" };
   switch (place.stage) {
-    case "intent":
-    case "requirements":
-    case "design":
-    case "plan": {
+    case "intent": {
       if (!steps) return { label: "Reading the spec" };
       const step = stepToWrite(steps);
       if (step)

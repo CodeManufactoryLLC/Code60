@@ -4,7 +4,7 @@ import type {
   FactoryReviewInput,
   FactoryStageLabel,
   FactoryTokenTurn,
-  specPlanWorkflow,
+  outcomeTasks,
   WorkflowProviderOption,
 } from "../../../bridge/index.js";
 
@@ -56,7 +56,7 @@ export interface FactoryBuildStart {
    */
   baseCommit: string;
   branch: string;
-  tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
+  tasks: ReturnType<typeof outcomeTasks>;
   autoApprove: boolean;
   /** Minutes of running time before the workflow pauses and asks for more (SEC-2.4.3). */
   maxMinutes: number;

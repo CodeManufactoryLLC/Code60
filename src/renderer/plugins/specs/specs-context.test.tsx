@@ -263,7 +263,7 @@ describe("Step requests", () => {
     stalled: false,
     byHand: false,
   });
-  const view = (value: Spec, step: SpecStep = "intent", at = place("requirements")) => {
+  const view = (value: Spec, step: SpecStep = "intent", at = place("intent")) => {
     const generate = vi.fn();
     const send = vi.fn();
     const mounted = mount(SpecView, {

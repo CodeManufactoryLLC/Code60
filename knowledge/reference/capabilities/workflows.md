@@ -4,7 +4,7 @@ title: "Capabilities: Workflows"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Building tab.
+summary: Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Active tab.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts

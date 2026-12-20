@@ -1108,18 +1108,18 @@ describe("Factory repair of a staged build, end to end", () => {
   };
 
   it(
-    "saves the repair with id, stage and lane, keeps the spec in review, then pushes and reviews again",
+    "saves the repair alongside the approved outcome, keeps the spec in review, then pushes and reviews again",
     async () => {
       const line = await factoryLine();
       const { workflows, delivery, git, hold, release, tick, item, statusOf } = line;
       const task = await line.queue("Inbox alerts");
       const build = await line.open(task.id);
       const built = (await item(task.id)).commit;
-      const staged = [
-        { id: "T1", stage: 1, lane: "Lane A" },
-        { id: "T2", stage: 2, lane: "Lane A" },
-      ];
-      expect((await workflows.readScheduledState(build))?.definition.tasks).toMatchObject(staged);
+      const staged = [{ name: "Inbox alerts" }];
+      const initial = (await workflows.readScheduledState(build))?.definition.tasks;
+      expect(initial).toMatchObject(staged);
+      expect(initial?.[0]).not.toHaveProperty("stage");
+      expect(initial?.[0]).not.toHaveProperty("lane");
 
       // The reviewer asks for changes: the findings are posted and the repair is next.
       delivery.review.mockResolvedValueOnce(CHANGES);
@@ -1132,7 +1132,7 @@ describe("Factory repair of a staged build, end to end", () => {
       hold();
       await tick();
       expect(await line.builds.state(build)).toBe("running");
-      const repair = { id: "R1", stage: 3, lane: "Lane A", name: "Fix what the review found 1" };
+      const repair = { name: "Fix what the review found 1" };
       // The record on disk, the record in memory and the run hold the same placed task.
       const saved = (await line.savedRegistry()).find((entry) => entry.id === build);
       expect(saved?.definition.tasks).toMatchObject([...staged, repair]);
@@ -1149,7 +1149,7 @@ describe("Factory repair of a staged build, end to end", () => {
       expect(running.map(({ id, stage, lane, name }) => ({ id, stage, lane, name }))).toEqual(
         saved?.definition.tasks.map(({ id, stage, lane, name }) => ({ id, stage, lane, name })),
       );
-      expect(new Set(running.map((entry) => entry.id)).size).toBe(3);
+      expect(new Set(running.map((entry) => entry.name)).size).toBe(2);
 
       // While the repair runs the spec stays in review, with nothing flagged and nothing pushed.
       for (let checks = 0; checks < 2; checks++) {
@@ -1193,11 +1193,7 @@ describe("Factory repair of a staged build, end to end", () => {
       // The repair ran once, in the one run of the build.
       const done = await workflows.readScheduledState(build);
       expect(done?.snapshot).toMatchObject({ runId: record?.snapshot?.runId, status: "completed" });
-      expect(done?.snapshot?.tasks.map((entry) => entry.state)).toEqual([
-        "accepted",
-        "accepted",
-        "accepted",
-      ]);
+      expect(done?.snapshot?.tasks.map((entry) => entry.state)).toEqual(["accepted", "accepted"]);
       problems();
     },
     STAGED_LINE_TEST_MS,
@@ -1404,8 +1400,8 @@ describe("a spec's tokens from its chat to its review, end to end", () => {
       });
       expect(dialog.stages.map((stage) => projectTaskStatusName(stage.status))).toEqual([
         "Draft",
-        "Building",
-        "In review",
+        "Active",
+        "Review",
       ]);
       expect(dialog.stages.reduce((sum, stage) => sum + stage.totalTokens, 0)).toBe(
         await card(task.specId),

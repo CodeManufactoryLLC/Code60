@@ -420,12 +420,7 @@ export function FactoryLineStage({
 }
 
 /** The stages a spec is written in, Draft, counted together by the Draft count. Not Ready. */
-const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
-  "intent",
-  "requirements",
-  "design",
-  "plan",
-]);
+const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>(["intent"]);
 
 /** A spec's running total of tokens; opens its tokens by stage. */
 function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {

@@ -517,18 +517,7 @@ describe("New Factory from a project", () => {
 });
 
 /** Every stage of the line, in line order. */
-const STAGES = [
-  "Intent",
-  "Requirements",
-  "Design",
-  "Plan",
-  "Ready",
-  "Queued",
-  "Building",
-  "In review",
-  "Deploying",
-  "Done",
-];
+const STAGES = ["Draft", "Ready", "Queued", "Active", "Review", "Merging", "Done"];
 
 describe("Factory line", () => {
   const spec = (name: string, status: ProjectTask["status"], updatedAt: string) =>
@@ -568,9 +557,9 @@ describe("Factory line", () => {
   it("lists every stage in line order, each with its specs from every project, newest first", () => {
     const groups = factoryLine(boards, projects);
     expect(groups.map((group) => group.name)).toEqual(STAGES);
-    const building = groups.find((group) => group.name === "Building");
+    const building = groups.find((group) => group.name === "Active");
     // A draft whose steps are not read yet waits on Intent.
-    expect(groups.find((group) => group.name === "Intent")?.rows).toHaveLength(1);
+    expect(groups.find((group) => group.name === "Draft")?.rows).toHaveLength(1);
     // A stage with no specs is still listed.
     expect(groups.find((group) => group.name === "Done")?.rows).toEqual([]);
     expect(building?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
@@ -614,10 +603,10 @@ describe("Factory line", () => {
     });
     const rows = (stage: string) => groups.find((group) => group.stage === stage)?.rows ?? [];
     // Intent and Requirements are written, so the draft is on Design and play writes it.
-    expect(rows("design").map((row) => [row.title, row.advance])).toEqual([
-      ["Search", { action: { kind: "write", step: "design" }, label: "Write design" }],
+    expect(rows("intent").map((row) => [row.title, row.advance])).toEqual([
+      ["Search", { action: { kind: "approve" }, label: "Approve spec" }],
     ]);
-    expect(rows("design")[0]?.spec).toBe(summary);
+    expect(rows("intent")[0]?.spec).toBe(summary);
     // The stalled spec stays on In review, first, marked, and play continues it.
     expect(rows("factory-review").map((row) => [row.title, row.stalled, row.advance])).toEqual([
       ["Stuck", true, { action: { kind: "continue" }, label: "Continue" }],
@@ -698,7 +687,7 @@ describe("Factory line", () => {
       specId,
       revision,
       step: "requirements" as const,
-      stage: "design" as const,
+      stage: "ready" as const,
       at: "2026-12-17T00:00:00.000Z",
     });
     const read = (asks?: ReturnType<typeof asked>[]) =>
@@ -718,7 +707,7 @@ describe("Factory line", () => {
     const card = elements(
       harness().render(() =>
         FactoryLineStage({
-          group: { stage: "requirements", name: "Requirements", rows: [held] },
+          group: { stage: "intent", name: "Requirements", rows: [held] },
           openLink: noLink,
           onOpenSpec: vi.fn(),
         }),
@@ -726,7 +715,7 @@ describe("Factory line", () => {
     );
     const note = card.find((node) => text(node) === "Waits for a change");
     expect(note?.props.title).toBe(
-      "The Design gate asked the spec's Work Owner to write the requirements, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask the Work Owner now.",
+      "The Ready gate asked the spec's Work Owner to write the requirements, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask the Work Owner now.",
     );
     expect(note?.props.title).not.toContain("Relay");
     harness().unmount();
@@ -820,7 +809,7 @@ describe("Factory line", () => {
     await settle();
     expect(
       read()
-        .groups?.find((group) => group.stage === "requirements")
+        .groups?.find((group) => group.stage === "intent")
         ?.rows.map((row) => row.title),
     ).toEqual(["Search"]);
     // Play on a queued spec pulls through the page.
@@ -978,7 +967,7 @@ describe("Factory line", () => {
     const onActions = vi.fn();
     const onNew = vi.fn();
     const groups = factoryLine(boards, projects);
-    const building = groups.find((group) => group.name === "Building") as LineGroup;
+    const building = groups.find((group) => group.name === "Active") as LineGroup;
     const shown = elements(
       harness().render(() =>
         FactoryLine({
@@ -1037,8 +1026,8 @@ describe("Factory line", () => {
       ),
     );
     // Each stage card carries its number on the line, the one its tab has on an open spec.
-    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["7 Building (2)"]);
-    expect(text(stage.find((node) => node.props.className === "factory-line-number"))).toBe("7");
+    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["4 Active (2)"]);
+    expect(text(stage.find((node) => node.props.className === "factory-line-number"))).toBe("4");
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
     // A spec's title stands alone: its project is not put in front of it.
     expect(button(stage, "other: Login")).toBeUndefined();
@@ -1262,7 +1251,7 @@ describe("Factory line", () => {
       );
       harness().unmount();
       return {
-        toggle: tree.find((node) => node.props["aria-label"] === "All Building specs"),
+        toggle: tree.find((node) => node.props["aria-label"] === "All Active specs"),
         list: tree.find((node) => node.type === "ul"),
       };
     };
@@ -1322,7 +1311,7 @@ describe("Factory line", () => {
     );
     harness().unmount();
     const name = titled.find((node) => node.props.className === "factory-line-list");
-    expect(text(name)).toBe("7 Building");
+    expect(text(name)).toBe("4 Active");
     expect(name?.props).toMatchObject({ type: "button", "aria-haspopup": "dialog" });
     expect(titled.find((node) => node.type === "section")?.props["aria-labelledby"]).toBe(
       name?.props.id,
@@ -1341,9 +1330,8 @@ describe("Factory line", () => {
     };
     expect(listedIn().dialog).toBeUndefined();
     call(
-      listedIn().tree.find(
-        (node) => node.type === FactoryLineStage && stageName(node) === "Building",
-      )?.props.onList,
+      listedIn().tree.find((node) => node.type === FactoryLineStage && stageName(node) === "Active")
+        ?.props.onList,
     );
     expect(listedIn().dialog?.props.group).toBe(building);
     call(listedIn().dialog?.props.onClose);
@@ -1362,7 +1350,7 @@ describe("Factory line", () => {
       tree.filter((node) => node.props.className === "factory-line-open").map(text);
     const listed = dialog();
     expect(listed.find((node) => node.type === Modal)?.props).toMatchObject({
-      title: "Building (4)",
+      title: "Active (4)",
       className: "factory-stage-modal",
       passive: true,
     });
@@ -1426,7 +1414,7 @@ describe("Factory line", () => {
         }),
       ),
     );
-    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["10 Done (0)"]);
+    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["7 Done (0)"]);
     expect(none.some((node) => text(node) === "No specs.")).toBe(false);
     expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
@@ -1817,7 +1805,7 @@ describe("Actions and New spec on the line", () => {
     // Writing a step opens the spec, where its assistant writes it.
     play(
       rowOf(ready, {
-        advance: { action: { kind: "write", step: "design" }, label: "Write design" },
+        advance: { action: { kind: "write", step: "requirements" }, label: "Write requirements" },
       }),
     );
     expect(line.specs.open).toHaveBeenCalledWith({

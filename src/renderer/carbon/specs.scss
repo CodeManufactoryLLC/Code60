@@ -172,10 +172,10 @@ $liquid-glass-shadow:
     color: var(--cds-text-secondary);
   }
 
-  // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
+  // The line as a board: a spec's seven stages in two rows, read left to right: writing
   // the spec, then building it. The cards have no borders or background; the page (or its
   // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
-  // $line-card-max, in five columns or stacked in one; past that the board sits centred, with the
+  // $line-card-max, in four columns or stacked in one; past that the board sits centred, with the
   // page (or its wallpaper) either side.
   $line-card-min: 11rem;
   $line-card-max: 24rem;
@@ -183,11 +183,11 @@ $liquid-glass-shadow:
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax($line-card-min, $line-card-max));
+    grid-template-columns: repeat(4, minmax($line-card-min, $line-card-max));
     justify-content: center;
     gap: space.$spacing-02;
     align-items: stretch;
-    // A board of ten stages takes the page's width, up to five columns at their widest.
+    // A board of seven stages takes the page's width, up to four columns at their widest.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -1452,6 +1452,19 @@ $liquid-glass-shadow:
     padding: space.$spacing-06 0 space.$spacing-07;
   }
 
+  .spec-comparison {
+    border-inline-start: 2px solid var(--cds-border-interactive);
+    padding: space.$spacing-04 space.$spacing-05;
+    background: var(--cds-layer);
+    summary { cursor: pointer; }
+    section { margin-block-start: space.$spacing-05; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin-block: space.$spacing-02 space.$spacing-04;
+    }
+  }
+
   .spec-document {
     display: flex;
     flex-direction: column;
@@ -1739,6 +1752,23 @@ $liquid-glass-shadow:
       @include type.type-style('helper-text-01');
       margin-block-start: calc(-1 * #{space.$spacing-03});
       color: var(--cds-text-secondary);
+    }
+  }
+}
+
+@layer carbon-app {
+  .capability-files {
+    display: grid;
+    gap: space.$spacing-05;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    pre { white-space: pre-wrap; }
+    .capability-toolbar {
+      display: flex;
+      gap: space.$spacing-03;
+      align-items: center;
+      flex-wrap: wrap;
+      > .cds--form-item { flex: 1 1 14rem; }
     }
   }
 }

@@ -142,3 +142,62 @@ export function specPlanWorkflow(spec: Spec): Pick<WorkflowDraft, "name" | "task
   if (problems.length) throw new Error(problems[0]);
   return { name: spec.title, tasks: placedTasks(spec) };
 }
+
+/** Dispatch the approved outcome directly. Optional notes never prescribe execution order.
+ * Split only at requirement boundaries for the provider input size limit. */
+export function outcomeTasks(spec: Spec): WorkflowTask[] {
+  if (!specStepsApproved(spec.steps) || !spec.intent.trim() || !spec.requirements.length)
+    throw new Error("Approve intent and requirements first.");
+  let group: string[] = [];
+  const groups: string[][] = [group];
+  let length = 0;
+  const room = INSTRUCTIONS_LIMIT - spec.intent.length - 2;
+  if (
+    spec.requirementsMarkdown &&
+    !spec.requirements.some((item) => specRequirementState(item) === "retired")
+  ) {
+    let remaining = spec.requirementsMarkdown;
+    while (remaining.length > room) {
+      const line = remaining.lastIndexOf("\n", room - 1);
+      const split = line > 0 ? line + 1 : room;
+      group.push(remaining.slice(0, split));
+      group = [];
+      groups.push(group);
+      remaining = remaining.slice(split);
+    }
+    group.push(remaining);
+  } else
+    for (const item of spec.requirements) {
+      if (specRequirementState(item) === "retired") continue;
+      const line = `- ${item.id} (${item.title}): ${item.text.trim()}`;
+      if (length + line.length + 1 > room) {
+        group = [];
+        groups.push(group);
+        length = 0;
+      }
+      group.push(line);
+      length += line.length + 1;
+    }
+  if (!groups[0]?.length) throw new Error("Include an active requirement before building.");
+  const guidance = authoredDesign([
+    ...(!spec.steps.design.outdated && spec.design
+      ? [spec.design.summary, ...spec.design.sections.map((s) => s.title + "\n" + s.body)]
+      : []),
+    ...(!spec.steps.plan.outdated && spec.planMarkdown ? [spec.planMarkdown] : []),
+    ...(!spec.steps.plan.outdated && spec.plan
+      ? spec.plan.stages.flatMap((s) => s.tasks.map((t) => t.title + "\n" + t.details))
+      : []),
+  ]);
+  return groups.map((items, i) => {
+    const verify = [spec.intent, ...items].join("\n");
+    return {
+      name: groups.length === 1 ? spec.title : `${spec.title} (${i + 1})`,
+      instructions: withContext(
+        [verify, shorten(guidance, DESIGN_PART_LIMIT)].filter(Boolean).join("\n\n"),
+        contextBlock(spec.context),
+      ),
+      verify,
+      checks: [],
+    };
+  });
+}

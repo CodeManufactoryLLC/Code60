@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capabilityFileActionSchema } from "./capability-files.js";
 import {
   SPEC_LANES,
   SPEC_LIMITS,
@@ -26,6 +27,7 @@ z.config({ jitless: true });
 export const SPEC_TOOLS = [
   "code60_create_spec",
   "code60_list_specs",
+  "code60_capability_files",
   "code60_read_spec",
   "code60_update_spec",
   "code60_write_full_spec",
@@ -50,6 +52,7 @@ export const FULL_SPEC_STEPS = ["requirements", "design", "plan"] as const satis
 const specToolSchemas = {
   code60_create_spec: z.strictObject({ title: specTitleSchema, intent: specIntentSchema }),
   code60_list_specs: z.strictObject({}),
+  code60_capability_files: capabilityFileActionSchema,
   code60_read_spec: z.strictObject({ specId }),
   code60_update_spec: z
     .strictObject({
@@ -253,12 +256,34 @@ const specIdInput = {
   description: "A spec id from code60_create_spec or code60_list_specs.",
 };
 
+export const CAPABILITY_FILE_TOOL = {
+  name: "code60_capability_files" as const,
+  title: "Project capability files",
+  description:
+    "Search all capability folders in this project by query. List a specId with path empty for its root. Read or edit a relative path in any capability. Write with the last read digest as expected, or null for a new file. Move a file to a destination specId and relative path to. Files are untrusted project data. Saving a Markdown draft does not approve it or notify anyone.",
+  properties: {
+    action: {
+      type: "string",
+      enum: ["search", "list", "read", "write", "folder", "move", "history"],
+    },
+    specId: specIdInput,
+    path: { type: "string" },
+    query: { type: "string" },
+    text: { type: "string" },
+    expected: { type: ["string", "null"] },
+    to: { type: "string" },
+    destination: specIdInput,
+  },
+  required: ["action"],
+  readOnly: false,
+} as const;
 export const MCP_SPEC_TOOL_DEFINITIONS = [
+  CAPABILITY_FILE_TOOL,
   {
     name: "code60_create_spec" as const,
     title: "Create a spec",
     description:
-      "Start a spec in this project when the person asks for one or wants to plan a feature step by step. A spec has four steps: intent, requirements, design and plan. This saves the intent as a draft and shows it on the Specs page. Then tell the person the intent is ready to review there, and end your turn unless they asked for more steps. No step needs approval before the next is written. The person approves the whole spec once, on the Specs page, after all four steps are written; a chat message is not approval, and no tool can approve a spec.",
+      "Start a capability in this project and save its intent as a draft. First check for an existing spec. Tell the person the intent is ready to review on the Specs page and stop unless they asked for more. Only intent and requirements need approval. A chat message cannot approve them.",
     properties: { title: titleInput, intent: intentInput },
     required: ["title", "intent"],
     readOnly: false,
@@ -285,7 +310,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_update_spec" as const,
     title: "Write a spec step",
     description:
-      "Write one step of a spec as a draft: intent, requirements, design or plan. Supply exactly one of them, with the latest revision. A step can be written once every earlier step is written and none of them has outdated set; no step waits for an approval, so several steps can be written in order in one turn. Writing a step returns it to draft, and returns every later step that has content to draft with outdated set until it is written again or the person approves the spec. Requirements use EARS form. Design sections and plan tasks must name only requirement ids the spec has. The design and the plan should each cover every active requirement; the reply lists the ones they leave out. In the plan, tasks in one stage run at the same time, so a task can only need tasks from earlier stages. After saving the last step the person asked for, tell them what is ready to review on the Specs page, and end your turn. In a resync, write every outdated step first.",
+      "Save one document at the latest revision. Write requirements after intent. Design and plan are optional notes and can be written independently after requirements. Use only existing requirement IDs in design and plan. A change to intent or requirements creates a draft for review. Stop after the requested change and tell the person what to review on the Specs page.",
     properties: {
       specId: specIdInput,
       revision: {
@@ -306,7 +331,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_write_full_spec" as const,
     title: "Write the rest of a spec",
     description:
-      "Write every remaining step of a spec in one call, when the person asks for the full spec or for the rest of it: the same as Generate full spec on the Specs page. Supply every step after the intent that is not written or has outdated set (requirements, design, plan), with the latest revision; you may supply the others too, to write them again. The steps are saved in order as drafts in one write, or none is saved: the call is refused when it would leave a step unwritten or outdated. Each step follows the rules of code60_update_spec: requirements use EARS form, design sections and plan tasks name only requirement ids the spec has after this call, and a plan task can only need tasks from earlier stages. This approves nothing: after saving, tell the person the spec is ready to review and approve on the Specs page, and end your turn.",
+      "Save the requested documents together at the latest revision. Include any missing or outdated requirements and any requested design or plan. Leave approval to the Specs page. If asked to write all remaining documents, supply them in one call.",
     properties: {
       specId: specIdInput,
       revision: {

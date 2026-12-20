@@ -52,7 +52,7 @@ describe("Project task list", () => {
     expect(rows.find((row) => row.id === uuid(1))).not.toHaveProperty("description");
     expect(rows.find((row) => row.id === uuid(2))).toMatchObject({ status: "Draft" });
     expect(rows.find((row) => row.id === uuid(3))).toMatchObject({ status: "Ready" });
-    expect(rows.find((row) => row.id === uuid(5))).toMatchObject({ status: "Building" });
+    expect(rows.find((row) => row.id === uuid(5))).toMatchObject({ status: "Active" });
     expect(rows.find((row) => row.id === uuid(6))).toMatchObject({ status: "Running" });
   });
 

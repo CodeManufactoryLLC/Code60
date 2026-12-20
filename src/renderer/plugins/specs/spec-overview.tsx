@@ -178,7 +178,21 @@ export function SpecActivity({
     <div className="spec-activity">
       {noted && <p>{item.note}</p>}
       {noted && item.detail && <pre className="spec-note-detail">{item.detail}</pre>}
-      {!noted && entries.length === 0 && (
+      {!!task?.deliveries?.length && (
+        <section>
+          <h3>Recent merges</h3>
+          <ol className="spec-timeline">
+            {task.deliveries.map((d) => (
+              <li key={d.commit}>
+                <time dateTime={d.mergedAt}>{formatDateTime(d.mergedAt)}</time> Pull request #
+                {d.pull} · <code>{d.commit.slice(0, 7)}</code> ·{" "}
+                {d.checks === "passed" ? "Checks passed" : "No checks ran"}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {!task?.deliveries?.length && !noted && entries.length === 0 && (
         <p className="spec-stage-about">
           Nothing yet. What the Factory does for this spec shows here.
         </p>
@@ -206,7 +220,7 @@ export function SpecStage({
   actions,
   children,
 }: {
-  stage: TrajectoryStage;
+  stage: TrajectoryStage | "requirements" | "design" | "plan";
   /** The stage's own controls, at the end of its heading's row. */
   actions?: ReactNode;
   children?: ReactNode;
@@ -214,7 +228,7 @@ export function SpecStage({
   return (
     <section className="spec-section spec-stage" aria-labelledby={`spec-stage-${stage}`}>
       <h2 id={`spec-stage-${stage}`} className="sr-only">
-        {trajectoryName(stage)}
+        {isTrajectoryStage(stage) ? trajectoryName(stage) : specTabLabel(stage)}
       </h2>
       {actions && <div className="spec-section-head">{actions}</div>}
       {children}

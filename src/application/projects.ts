@@ -214,7 +214,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     throw new Error(text.startsWith(path) ? text : `Could not open ${path}: ${text}`);
   }
   const database = db;
-  const store = sqliteStore(database);
+  const store = sqliteStore(database, join(dirname(path), ".code60_workspace", "Capabilities"));
   const list = database.prepare(
     "SELECT path, opened_at, id FROM code60_projects ORDER BY opened_at DESC, path LIMIT ?",
   );

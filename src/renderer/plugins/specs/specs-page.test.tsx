@@ -166,6 +166,32 @@ describe("Single spec details", () => {
     onTab: vi.fn(),
   });
 
+  it("compares the proposal with the last approval without repeating unchanged text", () => {
+    const props = details();
+    const render = (text: string) =>
+      renderToStaticMarkup(
+        renderSpecDetails({
+          ...props,
+          choice: "intent",
+          spec: { ...props.spec, requirementsMarkdown: "First\n" + text + "\nLast" },
+          specTask: {
+            id: spec.id,
+            specId: spec.id,
+            status: "spec",
+            revision: 2,
+            factoryOn: false,
+            lastApproved: { intent: spec.intent, requirements: "First\nOriginal\nLast" },
+          },
+        }),
+      );
+    expect(render("Original")).not.toContain("Changes since approval");
+    const delta = render("New").split("Changes since approval")[1]?.split("</details>")[0];
+    expect(delta).toContain("Original");
+    expect(delta).toContain("New");
+    expect(delta).not.toContain("First");
+    expect(delta).not.toContain("Last");
+  });
+
   it("shows only the selected panel without the page or list", () => {
     const props = details();
     const current = renderToStaticMarkup(renderSpecDetails(props));
@@ -225,7 +251,7 @@ describe("Spec view", () => {
     expect(html).not.toContain("spec-section-actions");
     // A new spec's intent offers the rest of the spec in one turn.
     const fresh = render({ ...spec, steps: steps("draft", "empty") });
-    expect(fresh).toContain('<h2 id="spec-stage-intent" class="sr-only">Intent</h2>');
+    expect(fresh).toContain('<h2 id="spec-stage-intent" class="sr-only">Draft</h2>');
     expect(offered(fresh)).toEqual(["Generate full spec"]);
     // A step ahead opens too. No text sits under a stage's heading.
     const here = render({ ...spec, steps: steps("draft", "empty") }, "requirements");
@@ -297,7 +323,7 @@ describe("Spec view", () => {
     expect(offered(html)).toEqual([]);
   });
 
-  it("says why an approved plan cannot run, under the plan", () => {
+  it("treats lane assignments in optional guidance as nonblocking", () => {
     const at = "2026-12-04T10:00:00.000Z";
     const clash = {
       stages: [
@@ -321,7 +347,7 @@ describe("Spec view", () => {
       },
     });
     const plan = html.slice(html.indexOf('id="spec-stage-plan"'));
-    expect(plan).toContain("T1 and T2 are both in Lane A");
+    expect(plan).not.toContain("T1 and T2 are both in Lane A");
     // An approved plan offers nothing more.
     expect(offered(html)).toEqual([]);
   });

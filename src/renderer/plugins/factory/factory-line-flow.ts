@@ -1,7 +1,7 @@
 import { TRAJECTORY, type TrajectoryStage } from "../spec-trajectory.js";
 
 /** The cards in one row of the board: the stages a person writes, then the ones the Factory builds. */
-export const LINE_ROW_LENGTH = 5;
+export const LINE_ROW_LENGTH = 4;
 
 /**
  * Where a stage's card sits in the line's board: its grid column and row. Writing the spec

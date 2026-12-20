@@ -62,9 +62,6 @@ const at = (stage: TrajectoryStage, over: Partial<TrajectoryPlace> = {}): Trajec
 });
 const STAGES = [
   "intent",
-  "requirements",
-  "design",
-  "plan",
   "ready",
   "factory-queued",
   "factory-building",
@@ -75,23 +72,38 @@ const STAGES = [
 
 describe("shownSpecTabs", () => {
   it("shows a tab per stage in line order, then Activity, and Context where it can be changed", () => {
-    expect(shownSpecTabs({ context: false })).toEqual([...STAGES, "activity"]);
-    expect(shownSpecTabs({ context: true })).toEqual([...STAGES, "activity", "context"]);
+    expect(shownSpecTabs({ context: false })).toEqual([
+      ...STAGES,
+      "requirements",
+      "design",
+      "plan",
+      "files",
+      "activity",
+    ]);
+    expect(shownSpecTabs({ context: true })).toEqual([
+      ...STAGES,
+      "requirements",
+      "design",
+      "plan",
+      "files",
+      "activity",
+      "context",
+    ]);
   });
 
   it("names a stage's tab with its number and the others plainly", () => {
-    expect(specTabLabel("intent")).toBe("1 Intent");
-    expect(specTabLabel("factory-review")).toBe("8 In review");
-    expect(specTabLabel("done")).toBe("10 Done");
+    expect(specTabLabel("intent")).toBe("1 Draft");
+    expect(specTabLabel("factory-review")).toBe("5 Review");
+    expect(specTabLabel("done")).toBe("7 Done");
     expect(specTabLabel("activity")).toBe("Activity");
     expect(specTabLabel("context")).toBe("Context");
   });
 
   it("opens on the stage the spec is in unless a shown tab was chosen", () => {
     const shown = shownSpecTabs({ context: false });
-    expect(shownSpecTab(undefined, shown, at("design"))).toBe("design");
-    expect(shownSpecTab("activity", shown, at("design"))).toBe("activity");
-    expect(shownSpecTab("done", shown, at("design"))).toBe("done");
+    expect(shownSpecTab(undefined, shown, at("intent"))).toBe("intent");
+    expect(shownSpecTab("activity", shown, at("intent"))).toBe("activity");
+    expect(shownSpecTab("done", shown, at("intent"))).toBe("done");
     expect(shownSpecTab("context", shown, at("factory-review"))).toBe("factory-review");
   });
 
@@ -102,13 +114,13 @@ describe("shownSpecTabs", () => {
 
   it("moves between tabs with the arrow keys, Home and End", () => {
     const shown = shownSpecTabs({ context: true });
-    expect(nextSpecTab(shown, "intent", "ArrowDown")).toBe("requirements");
-    expect(nextSpecTab(shown, "requirements", "ArrowUp")).toBe("intent");
+    expect(nextSpecTab(shown, "intent", "ArrowDown")).toBe("ready");
+    expect(nextSpecTab(shown, "ready", "ArrowUp")).toBe("intent");
     // Where the page is narrow the tabs wrap in rows, so Left and Right move too.
-    expect(nextSpecTab(shown, "intent", "ArrowRight")).toBe("requirements");
-    expect(nextSpecTab(shown, "requirements", "ArrowLeft")).toBe("intent");
+    expect(nextSpecTab(shown, "intent", "ArrowRight")).toBe("ready");
+    expect(nextSpecTab(shown, "ready", "ArrowLeft")).toBe("intent");
     expect(nextSpecTab(shown, "intent", "ArrowLeft")).toBeUndefined();
-    expect(nextSpecTab(shown, "done", "ArrowDown")).toBe("activity");
+    expect(nextSpecTab(shown, "done", "ArrowDown")).toBe("requirements");
     expect(nextSpecTab(shown, "design", "Home")).toBe("intent");
     expect(nextSpecTab(shown, "design", "End")).toBe("context");
     // Nothing past either end, on the tab already shown, or for any other key.
@@ -443,7 +455,7 @@ describe("spec page parts", () => {
       </SpecStage>,
     );
     // The selected tab names the stage on screen; the heading only labels the section.
-    expect(html).toContain('<h2 id="spec-stage-factory-review" class="sr-only">In review</h2>');
+    expect(html).toContain('<h2 id="spec-stage-factory-review" class="sr-only">Review</h2>');
     expect(html).toContain(">Edit<");
     expect(html).toContain("<p>content</p>");
     expect(html).not.toContain("data-standing");
@@ -455,7 +467,7 @@ describe("spec page parts", () => {
       <SpecTabs
         tab="design"
         shown={shownSpecTabs({ context: true })}
-        place={at("design")}
+        place={at("intent")}
         onTab={() => undefined}
       >
         <p>Design panel</p>
@@ -465,21 +477,29 @@ describe("spec page parts", () => {
     expect(html).toContain('aria-orientation="vertical"');
     // Every stage is a tab, numbered from the top in line order.
     const ids = [...html.matchAll(/<button[^>]*id="spec-tab-([a-z-]+)"/g)].map((match) => match[1]);
-    expect(ids).toEqual([...STAGES, "activity", "context"]);
+    expect(ids).toEqual([
+      ...STAGES,
+      "requirements",
+      "design",
+      "plan",
+      "files",
+      "activity",
+      "context",
+    ]);
     const numbers = [...html.matchAll(/spec-trajectory-number">(\d+)</g)].map((match) => match[1]);
-    expect(numbers).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    expect(numbers).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
     const tab = (id: string) =>
       html.match(new RegExp(`<button[^>]*id="spec-tab-${id}"[^>]*>`))?.[0];
-    expect(tab("intent")).toContain('data-standing="done"');
-    expect(tab("design")).toContain('data-standing="current"');
+    expect(tab("intent")).toContain('data-standing="current"');
+    expect(tab("design")).not.toContain("data-standing");
     expect(tab("design")).toContain('aria-selected="true"');
     expect(tab("design")).toContain('tabindex="0"');
-    expect(tab("plan")).toContain('data-standing="ahead"');
+    expect(tab("ready")).toContain('data-standing="ahead"');
     expect(tab("plan")).toContain('aria-selected="false"');
     expect(tab("plan")).toContain('tabindex="-1"');
     // A stage ahead still opens: it is a plain button, never disabled.
     expect(html).not.toContain("disabled");
-    expect(html).toContain(", Not reached yet: this spec is at 3 Design<");
+    expect(html).toContain(", Not reached yet: this spec is at 1 Draft<");
     expect(tab("activity")).not.toContain("data-standing");
     expect(html).toContain('class="spec-trajectory-rule"');
     expect(html).toContain('aria-labelledby="spec-tab-design"');

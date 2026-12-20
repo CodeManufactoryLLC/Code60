@@ -101,6 +101,7 @@ const queueSchema = z.strictObject({
   ...pluginProjectFields,
   taskId: id,
   revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  approvedRevision: z.number().int().positive().optional(),
   provider: factoryProviderSchema.optional(),
 });
 /** Lets the Factory go on with a task in Needs attention, at `revision`. */

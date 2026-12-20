@@ -10,7 +10,7 @@ import {
 type Status = ProjectTask["status"];
 
 /** The tabs under the numbered stages: they belong to the whole spec, not to one stage. */
-const SPEC_EXTRA_TABS = ["activity", "context"] as const;
+const SPEC_EXTRA_TABS = ["requirements", "design", "plan", "files", "activity", "context"] as const;
 export type SpecExtraTab = (typeof SPEC_EXTRA_TABS)[number];
 /**
  * The tabs of an open spec: one per stage of its trajectory, numbered as on the Factory line, then
@@ -18,6 +18,10 @@ export type SpecExtraTab = (typeof SPEC_EXTRA_TABS)[number];
  */
 export type SpecTab = TrajectoryStage | SpecExtraTab;
 const SPEC_EXTRA_TAB_LABELS: Readonly<Record<SpecExtraTab, string>> = {
+  requirements: "Requirements",
+  design: "Design",
+  plan: "Plan",
+  files: "Files",
   activity: "Activity",
   context: "Context",
 };

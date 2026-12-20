@@ -20,7 +20,7 @@ vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
   const { createHookHarness } = await import("./support/hook-harness.js");
   runtime.current = createHookHarness();
-  return { ...actual, ...runtime.current.hooks };
+  return { ...actual, ...runtime.current.hooks, useEffectEvent: (callback: unknown) => callback };
 });
 
 import { Link } from "@carbon/react";
@@ -28,6 +28,7 @@ import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { TrajectoryPlace } from "../src/renderer/plugins/spec-trajectory.js";
 import { taskSpecs } from "../src/renderer/plugins/spec-work.js";
+import { CapabilityFiles } from "../src/renderer/plugins/specs/capability-files.js";
 import {
   SpecActivity,
   SpecAttention,
@@ -331,7 +332,7 @@ describe("Single spec details", () => {
     const view = renderSpecDetails({
       project,
       spec: { ...spec, context: [note] },
-      place: placed("requirements"),
+      place: placed("intent"),
       onTab: vi.fn(),
       api: specsApi(transport),
       choice: "context",
@@ -436,14 +437,14 @@ describe("Specs page", () => {
         id: second.id,
         title: "Desktop alerts",
         project: "other",
-        state: "Building",
+        state: "Active",
         updatedAt: second.updatedAt,
       },
       {
         id: first.id,
         title: "Inbox alerts",
         project: "app",
-        state: "Design not written",
+        state: "Needs approval",
         updatedAt: first.updatedAt,
       },
     ]);
@@ -457,7 +458,7 @@ describe("Specs page", () => {
     await openFromList(page, second.id);
     expect(page.api.get).toHaveBeenLastCalledWith({ ...identity, id: second.id });
     // It opens on the stage it is in: its design is next to write.
-    expect(page.find(SpecView)).toMatchObject({ spec: second, busy: false, step: "design" });
+    expect(page.find(SpecView)).toMatchObject({ spec: second, busy: false, step: "intent" });
     expect(page.title()?.children).toBe("Desktop alerts");
     expect(page.find("section")?.["aria-label"]).toBe("Desktop alerts");
     expect(page.list()).toBeUndefined();
@@ -514,7 +515,7 @@ describe("Specs page", () => {
   it("shows the stage the spec is in beside its title, numbered as on the Factory line", async () => {
     const page = setup();
     await openFromList(page);
-    expect(page.title()?.state).toBe("3 Design");
+    expect(page.title()?.state).toBe("1 Draft");
   });
 
   /** A page open on a spec whose four steps are written and wait for approval. */
@@ -535,13 +536,26 @@ describe("Specs page", () => {
     const chat = chatPort();
     const page = await openWritten({ chat, work: { resume: vi.fn() } });
     expect(chat.bar).toHaveBeenLastCalledWith(APP, written.id, { title: written.title });
-    expect(page.title()?.state).toBe("4 Plan");
+    expect(page.title()?.state).toBe("1 Draft");
     expect(page.play()).toMatchObject({ label: "Approve spec", disabled: false });
     page.play()?.run();
     await settle();
     expect(page.api.approve).toHaveBeenCalledWith({ ...identity, id: written.id, revision: 4 });
   });
 
+  it("approves the reviewed outcome and queues the fresh task when queueing is manual", async () => {
+    const queue = vi.fn(async () => ({}));
+    const task = vi.fn(taskIn("spec", true));
+    const page = await openWritten({
+      api: { task, approve: vi.fn(async () => ({ ...written, revision: 5 })) },
+      work: { queue },
+    });
+    expect(page.play()?.label).toBe("Approve and queue");
+    task.mockImplementation(taskIn("ready", true));
+    page.play()?.run();
+    await settle();
+    expect(queue).toHaveBeenCalledWith({ ...identity, taskId, revision: 1, approvedRevision: 5 });
+  });
   it("says why when approval fails", async () => {
     const page = await openWritten({
       api: {
@@ -554,7 +568,7 @@ describe("Specs page", () => {
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not approve the spec. The chat changed this spec.",
+      message: "Could not complete approval. The chat changed this spec.",
     });
   });
 
@@ -566,7 +580,7 @@ describe("Specs page", () => {
     });
     await openFromList(page);
     // With nothing recorded of where it stopped, it stopped while building.
-    expect(page.title()?.state).toBe("7 Building: needs attention");
+    expect(page.title()?.state).toBe("4 Active: needs attention");
     expect(page.play()).toMatchObject({ label: "Continue", disabled: false });
     page.play()?.run();
     await settle();
@@ -574,11 +588,11 @@ describe("Specs page", () => {
   });
 
   it("offers play alone in the spec's header, off with the reason when it cannot advance", async () => {
-    const page = setup({ chat: chatPort() });
+    const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat: chatPort() });
     await openFromList(page);
     expect(page.play()).toMatchObject({
       id: "spec-play",
-      label: "Write design",
+      label: "Write requirements",
       icon: "play--filled",
       disabled: false,
     });
@@ -586,7 +600,7 @@ describe("Specs page", () => {
     expect(page.title()?.actions).toBeUndefined();
     harness().unmount();
     // Without the spec's Work Owner, writing waits for its project.
-    const closed = setup();
+    const closed = setup({ api: { get: vi.fn(async () => approvedIntent) } });
     await openFromList(closed);
     expect(closed.play()).toMatchObject({
       label: "Project closed: open it to write this step",
@@ -594,7 +608,7 @@ describe("Specs page", () => {
     });
     harness().unmount();
     // While the assistant writes, play waits.
-    const busy = setup({ chat: chatPort("busy") });
+    const busy = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat: chatPort("busy") });
     await openFromList(busy);
     expect(busy.play()).toMatchObject({ label: "The Work Owner is writing", disabled: true });
   });
@@ -629,9 +643,6 @@ describe("Spec page tabs", () => {
   } as unknown as WorkflowRecord;
   const STAGES = [
     "intent",
-    "requirements",
-    "design",
-    "plan",
     "ready",
     "factory-queued",
     "factory-building",
@@ -679,11 +690,11 @@ describe("Spec page tabs", () => {
     const { page, factory } = withFactory("factory-review", 8);
     await page.load();
     expect(factory).toHaveBeenCalledWith(identity);
-    expect(page.title()?.state).toBe("8 In review");
+    expect(page.title()?.state).toBe("5 Review");
     // Every stage is a tab, in line order, then Activity and Context.
     expect(page.find(SpecTabs)).toMatchObject({
       tab: "factory-review",
-      shown: [...STAGES, "activity", "context"],
+      shown: [...STAGES, "requirements", "design", "plan", "files", "activity", "context"],
       place: placed("factory-review"),
     });
     expect(page.find(SpecStage)).toMatchObject({ stage: "factory-review" });
@@ -709,7 +720,7 @@ describe("Spec page tabs", () => {
   it("opens on Building while the spec builds, with play off", async () => {
     const { page } = withFactory("factory-building");
     await page.load();
-    expect(page.title()?.state).toBe("7 Building");
+    expect(page.title()?.state).toBe("4 Active");
     expect(page.find(SpecTabs)).toMatchObject({ tab: "factory-building" });
     expect(page.play()).toMatchObject({ label: "The Factory is building it", disabled: true });
   });
@@ -724,7 +735,7 @@ describe("Spec page tabs", () => {
   it("opens every tab of a draft, reached or not, keeping the tab the person chose", async () => {
     const page = setup({ work: { factory: vi.fn(async () => ({ items: [] }) as never) } });
     await openFromList(page);
-    expect(page.find(SpecTabs)).toMatchObject({ tab: "design", place: placed("design") });
+    expect(page.find(SpecTabs)).toMatchObject({ tab: "intent", place: placed("intent") });
     invoke(page.find(SpecTabs)?.onTab, "activity");
     await page.load();
     expect(page.find(SpecTabs)?.tab).toBe("activity");
@@ -739,7 +750,7 @@ describe("Spec page tabs", () => {
     // An earlier step is read on its own tab.
     invoke(page.find(SpecTabs)?.onTab, "intent");
     await page.load();
-    expect(page.find(SpecView)).toMatchObject({ step: "intent", place: placed("design") });
+    expect(page.find(SpecView)).toMatchObject({ step: "intent", place: placed("intent") });
     // Context has its own tab, with the spec's identity and revision behind its changes.
     invoke(page.find(SpecTabs)?.onTab, "context");
     await page.load();
@@ -751,7 +762,7 @@ describe("Spec page tabs", () => {
     const resume = vi.fn(async () => ({}));
     const { page } = withFactory("factory-attention", 8, { stoppedAt: "repair" }, { resume });
     await page.load();
-    expect(page.title()?.state).toBe("8 In review: needs attention");
+    expect(page.title()?.state).toBe("5 Review: needs attention");
     expect(page.find(SpecTabs)).toMatchObject({
       tab: "factory-review",
       place: placed("factory-review", { stalled: true }),
@@ -769,7 +780,7 @@ describe("Spec page tabs", () => {
   it("shows the merge on Deploying and on Done", async () => {
     const deploying = withFactory("factory-deploying", 8, { stage: "deploy" });
     await deploying.page.load();
-    expect(deploying.page.title()?.state).toBe("9 Deploying");
+    expect(deploying.page.title()?.state).toBe("6 Merging");
     expect(deploying.page.find(SpecDeploy)).toMatchObject({ item: { pull: 8 } });
     expect(deploying.page.play()).toMatchObject({
       label: "The Factory is deploying it",
@@ -778,7 +789,7 @@ describe("Spec page tabs", () => {
     harness().unmount();
     const done = withFactory("done", 8);
     await done.page.load();
-    expect(done.page.title()?.state).toBe("10 Done");
+    expect(done.page.title()?.state).toBe("7 Done");
     expect(done.page.find(SpecTabs)?.tab).toBe("done");
     expect(done.page.find(SpecDeploy)).toBeDefined();
     expect(done.page.play()).toMatchObject({ label: "Done", disabled: true });
@@ -828,7 +839,7 @@ describe("Spec page play", () => {
   it("adds a Ready spec to the Factory queue", async () => {
     const queue = vi.fn(async () => ({}));
     const page = await open("ready", { queue });
-    expect(page.title()?.state).toBe("5 Ready");
+    expect(page.title()?.state).toBe("2 Ready");
     expect(page.play()).toMatchObject({ label: "Add to Factory queue", disabled: false });
     page.play()?.run();
     await settle();
@@ -878,7 +889,7 @@ describe("Spec page play", () => {
     const pullNow = vi.fn(async () => ({}));
     const statuses = vi.fn(async () => board([{ id: taskId, name: runnable.title, position: 0 }]));
     const page = await open("factory-queued", { pullNow, statuses, factory: factoryOf(true) });
-    expect(page.title()?.state).toBe("6 Queued");
+    expect(page.title()?.state).toBe("3 Queued");
     expect(page.play()).toMatchObject({ label: "Pull now", disabled: false });
     page.play()?.run();
     await settle();
@@ -926,21 +937,26 @@ describe("Spec page play", () => {
 
   it("starts writing the next step when play on the Factory line opened the spec", async () => {
     const chat = chatPort();
-    const page = setup({ chat, focus: { project: projectId, specId: first.id, play: true } });
+    const page = setup({
+      api: { get: vi.fn(async () => approvedIntent) },
+      chat,
+      focus: { project: projectId, specId: first.id, play: true },
+    });
     await page.load();
     // The spec opens on the step being written, and the assistant is asked once.
-    expect(page.find(SpecTabs)?.tab).toBe("design");
+    expect(page.find(SpecTabs)?.tab).toBe("requirements");
     expect(chat.send).toHaveBeenCalledTimes(1);
     expect(chat.send).toHaveBeenCalledWith(
       APP,
       first.id,
-      renderSpecWriteStep({ specId: first.id, title: first.title, step: "design" }),
+      renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
     );
     expect(chat.start).not.toHaveBeenCalled();
     harness().unmount();
     // With no chat yet, it starts one first and asks once it is ready.
     const fresh = chatPort("none");
     const waiting = setup({
+      api: { get: vi.fn(async () => approvedIntent) },
       chat: fresh,
       focus: { project: projectId, specId: first.id, play: true },
     });
@@ -954,24 +970,28 @@ describe("Spec page play", () => {
     harness().unmount();
     // A spec opened without play waits for the person.
     const idle = chatPort();
-    const plain = setup({ chat: idle, focus: { project: projectId, specId: first.id } });
+    const plain = setup({
+      api: { get: vi.fn(async () => approvedIntent) },
+      chat: idle,
+      focus: { project: projectId, specId: first.id },
+    });
     await plain.load();
     expect(idle.send).not.toHaveBeenCalled();
   });
 
   it("writes the next step with play on the page, and opens its tab", async () => {
     const chat = chatPort();
-    const page = setup({ chat });
+    const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat });
     await openFromList(page);
     invoke(page.find(SpecTabs)?.onTab, "intent");
     await page.load();
     page.play()?.run();
     await page.load();
-    expect(page.find(SpecTabs)?.tab).toBe("design");
+    expect(page.find(SpecTabs)?.tab).toBe("requirements");
     expect(chat.send).toHaveBeenCalledWith(
       APP,
       first.id,
-      renderSpecWriteStep({ specId: first.id, title: first.title, step: "design" }),
+      renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
     );
   });
 });
@@ -987,7 +1007,7 @@ describe("Spec view", () => {
           SpecView({
             spec: first,
             step: "intent",
-            place: placed("design"),
+            place: placed("intent"),
             busy: false,
             openLink: async () => true,
             changes: { status, send: onAskForChanges, open, generate: () => {} },
@@ -1013,16 +1033,16 @@ describe("Spec view", () => {
     expect(onAskForChanges).toHaveBeenCalledWith("intent", "Name the alerts.");
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
     // Cancel closes the form without sending.
-    invoke(view().find((node) => text(node) === "Edit")?.props.onClick);
+    invoke(asks()[0]?.props.onClick);
     invoke(view().find((node) => text(node) === "Cancel")?.props.onClick);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
     expect(onAskForChanges).toHaveBeenCalledTimes(1);
     // A busy assistant cannot take changes yet.
     status = "busy";
-    expect(view().find((node) => text(node) === "Edit")?.props.disabled).toBe(true);
+    expect(asks()[0]?.props.disabled).toBe(true);
     // With no assistant yet, Edit opens one rather than the form.
     status = "none";
-    invoke(view().find((node) => text(node) === "Edit")?.props.onClick);
+    invoke(asks()[0]?.props.onClick);
     expect(open).toHaveBeenCalledTimes(1);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
   });
@@ -1049,17 +1069,17 @@ describe("Spec step tabs", () => {
 
   it("shows the step its tab names, wherever the spec is", () => {
     // Plan is ahead of a spec whose design is next: its tab opens all the same.
-    const ahead = tab(first, "plan", placed("design"));
+    const ahead = tab(first, "plan", placed("intent"));
     expect(ahead.stage()).toMatchObject({ stage: "plan" });
     expect(ahead.button("Edit")).toBeUndefined();
     harness().unmount();
-    const behind = tab(first, "intent", placed("design"));
+    const behind = tab(first, "intent", placed("intent"));
     expect(behind.stage()).toMatchObject({ stage: "intent" });
   });
 
   it("offers the rest of the spec in one turn, through the spec's Work Owner", () => {
     // With no assistant, Generate full spec says why it is off; writing one step is play's.
-    const alone = tab(first, "design", placed("design"));
+    const alone = tab(approvedIntent, "intent", placed("intent"));
     expect(alone.button("Generate")).toBeUndefined();
     expect(alone.button("Generate full spec")?.props).toMatchObject({
       disabled: true,
@@ -1068,7 +1088,7 @@ describe("Spec step tabs", () => {
     harness().unmount();
     const generate = vi.fn();
     let status: "none" | "ready" | "busy" = "ready";
-    const shown = tab(first, "requirements", placed("design"), {
+    const shown = tab(approvedIntent, "requirements", placed("intent"), {
       get changes() {
         return { status, send: () => {}, open: () => {}, generate };
       },
@@ -1084,7 +1104,7 @@ describe("Spec step tabs", () => {
     const last = tab(
       { ...written, plan: null, steps: { ...written.steps, plan: { status: "empty" } } },
       "plan",
-      placed("plan"),
+      placed("intent"),
       { changes: { status: "ready", send: () => {}, open: () => {}, generate } },
     );
     expect(last.button("Generate full spec")).toBeUndefined();
@@ -1102,7 +1122,7 @@ describe("Spec step tabs", () => {
     expect(building.button("Generate full spec")).toBeUndefined();
     harness().unmount();
     // A draft's written step can still be changed.
-    const draft = tab(written, "plan", placed("plan"), { changes });
+    const draft = tab(written, "plan", placed("intent"), { changes });
     expect(draft.button("Edit")).toBeDefined();
   });
 });
@@ -1277,6 +1297,170 @@ describe("Specs page with the spec's Work Owner", () => {
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
       message: "Could not start the Work Owner. Code60 could not start the chat.",
+    });
+  });
+});
+
+describe("the files of a capability", () => {
+  function folder() {
+    const notify = vi.fn(async () => {});
+    const reveal = vi.fn(async () => true);
+    let disk = { text: "Saved", digest: "a".repeat(64), modified: at };
+    const files = vi.fn<NonNullable<SpecsApi["files"]>>(async ({ operation }) => {
+      const base = { label: "Show in Finder", entries: [] };
+      switch (operation.action) {
+        case "history":
+          return { ...base, history: [{ at, author: "Owner", text: "Earlier" }] };
+        case "list":
+        case "search": {
+          const sibling = operation.action === "search";
+          return {
+            ...base,
+            entries: [
+              {
+                specId: sibling ? "sibling" : "home",
+                capability: sibling ? "Billing" : "Inbox",
+                path: "notes.md",
+                directory: false,
+                modified: at,
+              },
+            ],
+          };
+        }
+        case "read":
+          return { ...base, file: disk };
+        case "write": {
+          if (operation.expected !== null && operation.expected !== disk.digest)
+            throw new Error("Disk changed.");
+          disk = { ...disk, text: operation.text, digest: "b".repeat(64) };
+          return { ...base, file: disk };
+        }
+        default:
+          return base;
+      }
+    });
+    const props = {
+      id: "home",
+      title: "Inbox",
+      api: { files, reveal, openWebLink: async () => true },
+      project: identity,
+      drafts: new Map(),
+      notify,
+    };
+    const nodes = () => elements(harness().render(() => CapabilityFiles(props)));
+    const pick = (predicate: (node: Node) => boolean) => {
+      const n = nodes().find(predicate);
+      if (!n) throw new Error("Missing control");
+      return n.props;
+    };
+    const control = (name: string) =>
+      pick((n) => text(n.props.children) === name && !!n.props.onClick);
+    const event = { preventDefault: vi.fn() };
+    const click = async (name: string) => {
+      invoke(control(name).onClick, event);
+      await settle();
+    };
+    const type = (id: string, value: string) =>
+      invoke(pick((n) => n.props.id === "capability-" + id).onChange, { target: { value } });
+    const submit = async () => {
+      const forms = nodes().filter((n) => n.type === "form");
+      invoke(forms.at(-1)?.props.onSubmit, event);
+      await settle();
+    };
+    nodes();
+    return {
+      notify,
+      reveal,
+      files,
+      click,
+      type,
+      submit,
+      nodes,
+      pick,
+      external: () => {
+        disk = { ...disk, text: "From Finder", digest: "c".repeat(64) };
+      },
+    };
+  }
+
+  it("keeps drafts when the file changes externally and sends only after explicit notification", async () => {
+    const f = folder();
+    await settle();
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenCalledWith({ ...identity, id: "home", path: "" });
+    await f.click("notes.md");
+    await f.click("Edit");
+    f.type("text", "My edit");
+    f.external();
+    await f.submit();
+    await f.click("Compare with disk");
+    expect(text(f.nodes())).toContain("From Finder");
+    await f.click("Use my draft");
+    invoke(f.pick((n) => n.props.id === "capability-text").onKeyDown, {
+      metaKey: true,
+      key: "s",
+      preventDefault: vi.fn(),
+    });
+    await settle();
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: {
+        action: "write",
+        specId: "home",
+        path: "notes.md",
+        text: "My edit",
+        expected: "c".repeat(64),
+      },
+    });
+    expect(f.notify).not.toHaveBeenCalled();
+    await f.click("Notify Work Owner");
+    f.type("name", "Check this");
+    await f.submit();
+    expect(f.notify).toHaveBeenCalledWith("Inbox / notes.md\nCapability home\nCheck this");
+    await f.click("Version history");
+    await f.click("Restore as draft");
+    expect(f.pick((n) => n.props.id === "capability-text").value).toBe("Earlier");
+    await f.click("Cancel");
+    expect(f.notify).toHaveBeenCalledOnce();
+  });
+  it("searches across the project and edits files in the matching capability", async () => {
+    const f = folder();
+    await settle();
+    f.type("search", "fees");
+    await f.submit();
+    await f.click("Billing / notes.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: "sibling", path: "notes.md" },
+    });
+    await f.click("Rename");
+    f.type("name", "fees.md");
+    await f.submit();
+    expect(f.files).toHaveBeenCalledWith({
+      ...identity,
+      operation: {
+        action: "move",
+        specId: "sibling",
+        path: "notes.md",
+        destination: "sibling",
+        to: "fees.md",
+        expected: "a".repeat(64),
+      },
+    });
+    await f.click("Files");
+    await f.click("New folder");
+    f.type("name", "Research");
+    await f.submit();
+    expect(f.files).toHaveBeenCalledWith({
+      ...identity,
+      operation: { action: "folder", specId: "home", path: "Research" },
+    });
+    await f.click("New file");
+    f.type("name", "notes.txt");
+    await f.submit();
+    expect(f.files).toHaveBeenCalledWith({
+      ...identity,
+      operation: { action: "write", specId: "home", path: "notes.txt", text: "", expected: null },
     });
   });
 });

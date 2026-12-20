@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What the Factory does on GitHub after a build today (push, pull request, review, base updates, merge order, labels, checks); product behaviour, not security policy.
-updated: 2026-12-18
+updated: 2026-12-19
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/application/plugins/factory/builds.ts
@@ -43,7 +43,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 ## 3. Merge
 
-- An approved pull request merges when the gate into Deploying is the system's, or a person pressed play on the spec held there (`KB-SUB-001`).
+- An approved pull request merges when the gate into Merging is the system's, or a person pressed play on the spec held there (`KB-SUB-001`).
 - Before asking, the Factory reads the pull request from GitHub. It merges only when the pull request is open with its head at the approved commit, and every check run and commit status for that commit has ended with none failed. A commit with no check is not merged unless a person saved that no check is needed.
 - It asks once on its own for each approved commit, for the merge or for the merge queue where the base branch has one.
 - When GitHub refuses, the outcome is unknown, or a queued pull request leaves the queue without a merge for a reason other than a conflict, the task moves to Needs attention.
@@ -51,7 +51,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 ## 4. Merge order
 
-- Past Deploying's gate, the specs of one project merge one at a time, in the order they passed it.
+- Past Merging's gate, the specs of one project merge one at a time, in the order they passed it.
 - The Factory does not ask to merge one while an earlier one has not merged and is not in Needs attention. Each waiting task shows which spec merges first.
 - A task in Needs attention leaves the order and joins at its end when it goes on.
 

@@ -16,7 +16,7 @@ import {
   PLUGIN_MIGRATIONS,
   sqliteStore,
 } from "../src/application/plugins/index.js";
-import { specFileMarkdown } from "../src/contracts/index.js";
+import { specFileMarkdown, specPlanWorkflow } from "../src/contracts/index.js";
 import { defaultDeps } from "../src/core/index.js";
 import { factoryBuilds, factoryReviewer } from "../src/gateway/factory-builds.js";
 import { estimateTurnUsage } from "../src/usage/usage-estimator.js";
@@ -92,8 +92,35 @@ async function line(scenario = {}) {
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const agents = scriptedAgents(script);
   const questions = [];
-  const running = runFactoryArm(modules, {
+  // Coordinator and lane regressions still exercise the staged engine. Feed
+  // that baseline the original staged fixture at the dispatch boundary only.
+  // Every other scenario uses the real outcome dispatch path unchanged.
+  const baseline = script.coordinator || scenario.staged;
+  const runtime = baseline
+    ? {
+        ...modules,
+        factoryBuilds(...args) {
+          const builds = factoryBuilds(...args);
+          const steps = Object.fromEntries(
+            ["intent", "requirements", "design", "plan"].map((step) => [
+              step,
+              { status: "approved" },
+            ]),
+          );
+          const plan = specPlanWorkflow({ ...LINE_TASK.spec, steps, context: [] });
+          return {
+            ...builds,
+            start(input) {
+              const tasks = plan.tasks.map((task) => ({ ...task, checks: input.tasks[0].checks }));
+              return builds.start({ ...input, tasks });
+            },
+          };
+        },
+      }
+    : modules;
+  const running = runFactoryArm(runtime, {
     task: LINE_TASK,
+    codebaseTools: scenario.codebaseTools,
     root,
     deps: { ...defaultDeps(), agents },
     provider: "claude",
@@ -136,6 +163,55 @@ const WAITING_NOTE = "The build is waiting on a question. Its Work Owner has it.
 const DONE = { reached: "done", quality: { passed: 3, total: 3 }, reviews: 1, repairs: 0 };
 
 describe("Factory line: what it gets past on its own", () => {
+  it.each([true, false])(
+    "verifies real edits even when final prose is unstructured (tools %s)",
+    async (useTools) => {
+      const callbacks = {};
+      const calls = [];
+      const { result, took } = await line({
+        codebaseTools: {
+          sessionResources(_cwd, files) {
+            if (files) callbacks[files.role] = files.submit;
+          },
+        },
+        script: {
+          worker({ session }) {
+            for (const path of ["a.txt", "b.txt", "c.txt"]) writeIn(session, path);
+            if (useTools) {
+              try {
+                callbacks.worker({ kind: "verdict", decision: "accept", reason: "wrong role" });
+              } catch {
+                calls.push("denied");
+              }
+              callbacks.worker({ kind: "result", summary: "All three written." });
+              calls.push("submitted");
+            }
+            return "I wrote the files.";
+          },
+          verifier({ text }) {
+            if (!useTools) return;
+            if (text.includes("All three written.")) calls.push("reviewed");
+            callbacks.verifier({
+              kind: "verdict",
+              decision: "accept",
+              reason: "Checked contents.",
+            });
+            return "Looks good.";
+          },
+        },
+      });
+      expect(result).toMatchObject(DONE);
+      expect(took("worker", "Three files")).toBe(1);
+      if (useTools) {
+        expect(calls).toEqual(["denied", "submitted", "reviewed"]);
+        expect(() => callbacks.worker({ kind: "result", summary: "late" })).toThrow(
+          "no longer active",
+        );
+      }
+    },
+    LINE_TEST_MS,
+  );
+
   it.each([
     ["nothing goes wrong", {}],
     [
@@ -147,14 +223,14 @@ describe("Factory line: what it gets past on its own", () => {
     ],
     [
       "a worker asks something nobody is there to answer",
-      { worker: on("Write a.txt", { kind: "question", question: "Which a?" }, first) },
+      { worker: on("Three files", { kind: "question", question: "Which a?" }, first) },
     ],
     [
       "a verifier asks something nobody is there to answer",
-      { verifier: on("Write b.txt", { kind: "question", question: "Which b?" }, first) },
+      { verifier: on("Three files", { kind: "question", question: "Which b?" }, first) },
     ],
-    ["a worker's process dies once", { worker: on("Write a.txt", crash, first) }],
-    ["a verifier rejects the work once", { verifier: on("Write b.txt", reject, first) }],
+    ["a worker's process dies once", { worker: on("Three files", crash, first) }],
+    ["a verifier rejects the work once", { verifier: on("Three files", reject, first) }],
     ["the coordinator's briefings cannot be read", { coordinator: at("stage_start", "no JSON") }],
     [
       "the coordinator's check of a stage cannot be read once",
@@ -182,7 +258,9 @@ describe("Factory line: what it gets past on its own", () => {
   ])(
     "reaches Done when %s",
     async (_name, script) => {
-      const { result } = await line({ script });
+      const { result, agents } = await line({ script, staged: _name.includes("two lanes") });
+      if (!script.coordinator && !_name.includes("two lanes"))
+        expect(agents.turns.some((turn) => turn.role === "coordinator")).toBe(false);
       expect(result.note).toBe("");
       expect(result).toMatchObject(DONE);
     },
@@ -216,23 +294,23 @@ describe("Factory line: where it stops for a person", () => {
   it.each([
     [
       "a worker's process dies every time",
-      { script: { worker: on("Write a.txt", crash) } },
-      /T1: Write a\.txt did not finish after 3 tries\.\nWhy: agent exited with code 1/,
+      { script: { worker: on("Three files", crash) } },
+      /Three files did not finish after 5 tries\.\nWhy: agent exited with code 1/,
     ],
     [
       "a worker keeps asking in a run nobody attends",
-      { script: { worker: on("Write a.txt", { kind: "question", question: "Which a?" }) } },
-      /T1: Write a\.txt did not finish[\s\S]*kept asking questions in a run nobody attends/,
+      { script: { worker: on("Three files", { kind: "question", question: "Which a?" }) } },
+      /Three files did not finish[\s\S]*kept asking questions in a run nobody attends/,
     ],
     [
       "a verifier rejects the work every time",
-      { script: { verifier: on("Write b.txt", reject) } },
-      /T2: Write b\.txt did not finish after 3 tries\.\nWhy: The text of the file is wrong\./,
+      { script: { verifier: on("Three files", reject) } },
+      /Three files did not finish after 5 tries\.\nWhy: The text of the file is wrong\./,
     ],
     [
       "a verifier never gives a verdict that can be read",
-      { script: { verifier: on("Write b.txt", "It looks fine to me.") } },
-      /T2: Write b\.txt did not finish[\s\S]*The verifier did not return a valid verdict\./,
+      { script: { verifier: on("Three files", "It looks fine to me.") } },
+      /Three files did not finish[\s\S]*The verifier did not return a valid verdict\./,
     ],
     [
       "the coordinator keeps sending a stage back for repair",
@@ -299,12 +377,12 @@ describe("Factory line: going on once a person answers", () => {
     "gives a task more tries when asked to, and reaches Done once its worker can be read",
     async () => {
       const { result, questions, took } = await line({
-        script: { worker: on("Write a.txt", "I did it.", (turn) => turn.turn <= 9) },
+        script: { worker: on("Three files", "I did it.", (turn) => turn.turn <= 15) },
         answer: "Try again.",
       });
       expect(questions).toHaveLength(1);
       expect(questions[0].question).toMatch(/The worker did not return a valid result\./);
-      expect(took("worker", "Write a.txt")).toBe(10);
+      expect(took("worker", "Three files")).toBe(16);
       expect(result).toMatchObject(DONE);
     },
     LINE_TEST_MS,
@@ -315,9 +393,9 @@ describe("Factory line: going on once a person answers", () => {
     async () => {
       const { result, questions } = await line({
         script: {
-          // Leaves a file that fails the check until the task has used its first three tries.
-          worker: on("Write c.txt", (turn) => {
-            if (turn.turn <= 9) writeIn(turn.session, "broken");
+          // Leaves a file that fails the check until the task has used its first five tries.
+          worker: on("Three files", (turn) => {
+            if (turn.turn <= 15) writeIn(turn.session, "broken");
             else removeIn(turn.session, "broken");
             return undefined;
           }),
@@ -344,11 +422,9 @@ describe("Factory line: going on once a person answers", () => {
           if (reviews === 1) throw new Error("The reviewer could not be started.");
           return approve();
         },
-        answer: "Take the step again.",
       });
-      expect(questions).toHaveLength(1);
-      expect(questions[0].question).toMatch(/Your decision: The review did not finish\./);
-      expect(questions[0].afterBuild).toBe(true);
+      expect(questions).toHaveLength(0);
+      expect(reviews).toBe(2);
       expect(result).toMatchObject({ ...DONE, reviews: 2 });
     },
     LINE_TEST_MS,
@@ -364,12 +440,12 @@ describe("Factory line: a worker that never answers", () => {
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
       });
       const { result, questions } = await line({
-        script: { worker: on("Write c.txt", "hang") },
+        script: { worker: on("Three files", "hang") },
         settings: { maxMinutes: 1 },
         runMs: CLOCK_RUN_MS,
         during: async (agents) => {
           await vi.waitFor(
-            () => expect(agents.turns.some((turn) => turn.task === "Write c.txt")).toBe(true),
+            () => expect(agents.turns.some((turn) => turn.task === "Three files")).toBe(true),
             { timeout: TURN_WAIT_MS },
           );
           await vi.advanceTimersByTimeAsync(90_000);
@@ -409,37 +485,27 @@ describe("Factory line: a coordinator that always says go on", () => {
   );
 
   it(
-    "allows a worker that never answers its time twice more, then asks a person",
+    "stops at the saved time even when the coordinator would allow an extension",
     async () => {
       vi.useFakeTimers({
         shouldAdvanceTime: true,
         toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
       });
-      let minutes = 0;
       const { result, questions, took } = await line({
         script: { worker: on("Write c.txt", "hang"), coordinator: at("limit", allow) },
         settings: { maxMinutes: 1 },
         runMs: CLOCK_RUN_MS,
         during: async (agents) => {
-          const limits = () => agents.turns.filter((turn) => turn.point === "limit").length;
           await vi.waitFor(
             () => expect(agents.turns.some((turn) => turn.task === "Write c.txt")).toBe(true),
             { timeout: TURN_WAIT_MS },
           );
-          // One minute at a time, each raise decided before the next minute passes.
-          for (const raised of [1, 2]) {
-            await vi.advanceTimersByTimeAsync(61_000);
-            minutes += 1;
-            await vi.waitFor(() => expect(limits()).toBe(raised), { timeout: TURN_WAIT_MS });
-          }
           await vi.advanceTimersByTimeAsync(61_000);
-          minutes += 1;
         },
       });
-      expect(minutes).toBe(3);
       expect(result.reached).toBe("question");
-      expect(questions[0].question).toContain("Workflow time limit of 3 minutes reached.");
-      expect(took("coordinator", "limit")).toBe(2);
+      expect(questions[0].question).toContain("Workflow time limit of 1 minute reached.");
+      expect(took("coordinator", "limit")).toBe(0);
     },
     LINE_TEST_MS,
   );

@@ -2,6 +2,12 @@
 
 Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external workflow-engine daemon.
 
+## Capability files
+
+The project database sidecar owns a Capabilities directory outside Git. A stable project directory contains one folder per capability. The application reads intent.md and requirements.md as the proposed outcome and stores the approved text, actor and time together in SQLite. A queued build refers to that approval even after someone edits the files. Optional design.md and plan.md provide guidance.
+
+Project chats and Factory sessions use the same file operations. The host binds a build to its project from the saved worktree record. Its separate MCP endpoint checks the current turn, open project, database and active build on every call. Saving a file does not send a message or grant authority.
+
 ## Accepted Direction: Electron Desktop Apps
 
 Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The direction:

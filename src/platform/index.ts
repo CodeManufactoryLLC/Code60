@@ -1,4 +1,16 @@
 export {
+  capabilityDirectory,
+  capabilityFolderLabel,
+  ensureCapabilityRoot,
+  listCapabilityFiles,
+  moveCapabilityFile,
+  readCapabilityText,
+  revealCapability,
+  safeFilePart,
+  textDigest,
+  writeCapabilityText,
+} from "./capability-files.js";
+export {
   type Code60Paths,
   code60DataChain,
   code60Paths,

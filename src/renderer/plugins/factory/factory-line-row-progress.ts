@@ -71,9 +71,6 @@ function asking(row: LineRow): WorkflowRecord | undefined {
 function stageProgress(row: LineRow, context: RowProgressContext): LineProgress | undefined {
   switch (row.stage) {
     case "intent":
-    case "requirements":
-    case "design":
-    case "plan":
       return row.steps && draftProgress(row.steps, row.stage, row.asked?.step);
     case "ready":
       return row.steps && readyProgress(row.steps);

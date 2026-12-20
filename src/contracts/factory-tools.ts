@@ -179,7 +179,7 @@ export const MCP_FACTORY_TOOL_DEFINITIONS = [
     name: "code60_approve_spec" as const,
     title: "Approve a spec",
     description:
-      "Approve a spec whose four steps are written, every step at once, as Approve spec on the Specs page does. The approval is what the Factory builds, and nobody reviews the spec again before its pull request, so read it with code60_read_spec first and approve only when its requirements, design and plan agree with each other and with the project and no requirement is still an open question; otherwise write the step again with code60_update_spec, or ask the person. Approving does not queue it: queue it with code60_factory_control.",
+      "Approve the current intent and requirements at the revision you reviewed with code60_read_spec. Design and plan are optional. Resolve material ambiguity first. Only approve within your delegated authority. Use code60_factory_control separately to queue the approved outcome.",
     properties: { specId: specIdInput, revision: revisionInput },
     required: ["specId", "revision"],
     readOnly: false,

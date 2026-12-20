@@ -24,7 +24,7 @@ const ask = (fields: Partial<LineAsk> = {}): LineAsk => ({
   specId: randomUUID(),
   revision: 1,
   step: "requirements",
-  stage: "design",
+  stage: "ready",
   at: AT,
   ...fields,
 });
@@ -41,7 +41,7 @@ describe("the line's record of gate requests", () => {
     const store = database(older);
     const settings = {
       ...FACTORY_LINE_DEFAULTS,
-      design: { ...FACTORY_LINE_DEFAULTS.design, control: "system" as const },
+      ready: { ...FACTORY_LINE_DEFAULTS.ready, control: "system" as const },
     };
     // Written as that release wrote it, without the column.
     store.run(
@@ -69,7 +69,7 @@ describe("the line's record of gate requests", () => {
       asked: [first],
     });
     // A person's save and a gate's pull leave the record alone.
-    line.pulled("design", AT);
+    line.pulled("ready", AT);
     line.save(FACTORY_LINE_DEFAULTS, 0, AT);
     expect(line.read().asked).toEqual([first]);
   });
@@ -81,7 +81,7 @@ describe("the line's record of gate requests", () => {
     const dropped = ask();
     line.asked(kept, () => true);
     line.asked(dropped, () => true);
-    const again = { ...kept, revision: 2, step: "design" as const, stage: "plan" as const };
+    const again = { ...kept, revision: 2, step: "design" as const, stage: "ready" as const };
     line.asked(again, (earlier) => earlier.specId !== dropped.specId);
     expect(line.read().asked).toEqual([again]);
     const many = Array.from({ length: FACTORY_GATE_ASKS + 5 }, () => ask());

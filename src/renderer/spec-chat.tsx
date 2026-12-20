@@ -193,7 +193,7 @@ function SpecConversation({
 }
 
 /**
- * Offers to start the shown spec's Work Owner, the one place to work on the spec until it merges.
+ * Starts the conversation that stays with this capability across deliveries.
  */
 function StartSpecChat({ start }: { start(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -208,8 +208,8 @@ function StartSpecChat({ start }: { start(): Promise<void> }) {
   return (
     <div className="specs-chat-start">
       <p>
-        This spec has no Work Owner yet. A Work Owner is the one chat that writes a spec with you,
-        runs its build and answers for it until it merges.
+        Describe what you want to the Work Owner. It helps refine the requirements, follows the
+        build and stays available after merge.
       </p>
       {error && (
         <p className="specs-chat-error" role="alert">

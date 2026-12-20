@@ -46,13 +46,10 @@ export interface SpecStepAsk {
 export type SpecStepWriter = (request: SpecStepAsk & { text: string }) => Promise<boolean>;
 
 /** The stages a system gate pulls into by writing, approving or queueing a spec. */
-const SPEC_GATES = ["requirements", "design", "plan", "ready", "factory-queued"] as const;
+const SPEC_GATES = ["ready", "factory-queued"] as const;
 
 /** The gates that may have the Work Owner write a step, as the Factory page names them. */
 const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
-  requirements: "Requirements",
-  design: "Design",
-  plan: "Plan",
   ready: "Ready",
 };
 
@@ -60,7 +57,7 @@ const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
  * The system's gates on the stages a spec is written, approved and queued in: each
  * gate a person set to the system takes, once its minutes have passed and while its stage is under
  * its backpressure limit, the step play takes on the spec in the stage before it that waited
- * longest: the spec's Work Owner writes the next step, the spec is approved once all four are written, or a Ready
+ * longest: the spec's Work Owner writes the next step, the spec is approved once intent and requirements are current, or a Ready
  * spec joins its Factory's queue. Only open projects' specs are pulled. The Factory's own stages
  * are gated in its host.
  */

@@ -33,8 +33,6 @@ import {
   type SpecIdentity,
   type SpecStep,
   type SpecTask,
-  specPlanRunProblems,
-  specStepsApproved,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -65,6 +63,7 @@ import {
   trajectoryPlace,
 } from "../spec-trajectory.js";
 import { FactoryQueueDialog, type QueueProvider, queueAsks } from "../tasks/queue-dialog.js";
+import { CapabilityFiles } from "./capability-files.js";
 import {
   SpecActivity,
   SpecAttention,
@@ -239,6 +238,14 @@ export function SpecsPage({
   // The person's tab holds for the spec they chose it on; another spec opens where its work is.
   const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
   // The spec a request asked to play: its next step starts once the spec is read.
+  const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reload = () => setRefresh((x) => x + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, []);
   const [autoPlay, setAutoPlay] = useState<string>();
   // The spec Add to Factory queue is asking a provider for.
   const [queueing, setQueueing] = useState<string>();
@@ -290,7 +297,7 @@ export function SpecsPage({
   const identity = pluginProjectIdentity(project, databaseEpoch);
   const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
   const detail = useLoaded<Spec>(
-    identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}`,
+    identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}:${refresh}`,
     () =>
       identity && selected
         ? api.get({ ...identity, id: selected.id })
@@ -333,18 +340,22 @@ export function SpecsPage({
   // The Work Owner names the spec's project by its folder; the project need not be loaded.
   const chatProject = chat ? project?.path : undefined;
   // What Generate asked for while the Work Owner was starting; it is sent once it is ready.
-  const [pendingWrite, setPendingWrite] = useState<{ specId: string; target: SpecWriteTarget }>();
+  const [pendingWrite, setPendingWrite] = useState<
+    { specId: string; target: SpecWriteTarget } | { specId: string; project: string; text: string }
+  >();
   const pendingStatus =
     pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
   // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
   useEffect(() => {
     if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
-    const { specId, target } = pendingWrite;
+    const { specId } = pendingWrite;
     setPendingWrite(undefined);
     const entry = all.find((each) => each.id === specId);
-    if (!entry) return;
+    if (!entry || ("project" in pendingWrite && chatProject !== pendingWrite.project)) return;
+    const message =
+      "text" in pendingWrite ? pendingWrite.text : specWriteRequest(entry, pendingWrite.target);
     void act("Could not send the request to the Work Owner.", () =>
-      chat.send(chatProject, specId, specWriteRequest(entry, target)),
+      chat.send(chatProject, specId, message),
     );
   }, [pendingWrite, pendingStatus]);
 
@@ -461,11 +472,35 @@ export function SpecsPage({
     );
 
   const chatStatus = chatProject && chat ? chat.status(chatProject, selected.id) : "none";
-  /** Approves the whole spec: every step at once. */
-  const approve = () =>
-    void act("Could not approve the spec.", async () => {
+  const combined =
+    offer.action?.kind === "approve" &&
+    !!work?.queue &&
+    (!work.line || gates?.settings["factory-queued"].control === "human");
+  const approve = (queue = false) =>
+    void act("Could not complete approval.", async () => {
       if (!identity || !spec) return;
-      await api.approve({ ...identity, id: spec.id, revision: spec.revision });
+      const approved = await api
+        .approve({ ...identity, id: spec.id, revision: spec.revision })
+        .catch((error: unknown) => {
+          setRefresh((x) => x + 1);
+          throw error;
+        });
+      if (!queue || !work?.queue) return;
+      try {
+        const task = await api.task({ ...identity, id: spec.id });
+        if (task.status === "ready")
+          await work.queue({
+            ...identity,
+            taskId: task.id,
+            revision: task.revision,
+            approvedRevision: approved.revision,
+          });
+      } catch (cause) {
+        setActionError(
+          "Approved. Check the queue before retrying. " +
+            errorMessage(cause, "Try again from Ready."),
+        );
+      }
     });
   /**
    * Asks the spec's Work Owner to write one step from the spec so far, or the rest of the spec in
@@ -507,7 +542,7 @@ export function SpecsPage({
       case "write":
         return write(spec.id, action.step);
       case "approve":
-        return approve();
+        return approve(combined);
       case "queue":
         if (queueAsks(work?.providers)) return setQueueing(spec.id);
         return void queueSpec();
@@ -559,11 +594,23 @@ export function SpecsPage({
                   : trajectoryLabel(place.stage)
                 : undefined
             }
+            actions={
+              combined
+                ? [
+                    {
+                      id: "approve-only",
+                      label: "Approve only",
+                      disabled: busy,
+                      run: () => approve(),
+                    },
+                  ]
+                : undefined
+            }
             primaryAction={
               spec
                 ? {
                     id: "spec-play",
-                    label: offer.label,
+                    label: combined ? "Approve and queue" : offer.label,
                     icon: "play--filled",
                     disabled: !offer.action || busy,
                     // Off, the label already says why.
@@ -596,10 +643,25 @@ export function SpecsPage({
             identity &&
             renderSpecDetails({
               project: identity,
+              drafts: drafts.current,
+              notify:
+                chat &&
+                chatProject &&
+                !pendingWrite &&
+                (chatStatus === "ready" || chatStatus === "none")
+                  ? async (text) => {
+                      if (chatStatus === "ready") return chat.send(chatProject, spec.id, text);
+                      await chat.start(chatProject, spec.id);
+                      setPendingWrite({ project: chatProject, specId: spec.id, text });
+                    }
+                  : undefined,
               spec,
               api,
               choice: tabChoice?.specId === spec.id ? tabChoice.tab : undefined,
-              onTab: (tab) => setTabChoice({ specId: spec.id, tab }),
+              onTab: (tab) => {
+                setTabChoice({ specId: spec.id, tab });
+                if (tab === "files" || tab === "intent") setRefresh((n) => n + 1);
+              },
               place,
               specTask,
               projectFactory,
@@ -633,6 +695,8 @@ export function SpecsPage({
 
 /** One loaded spec. The caller owns tab selection and binds Work Owner actions to this spec. */
 export function renderSpecDetails({
+  drafts,
+  notify,
   project,
   spec,
   api,
@@ -648,9 +712,13 @@ export function renderSpecDetails({
   changes,
 }: {
   project: SpecIdentity;
+  drafts?: Map<string, { text: string; expected: string | null }>;
+  notify?: ((text: string) => Promise<void>) | undefined;
   spec: Spec;
   api: Pick<
     SpecsApi,
+    | "files"
+    | "reveal"
     | "openWebLink"
     | "readWorkflow"
     | "addContext"
@@ -669,7 +737,12 @@ export function renderSpecDetails({
   busy?: boolean;
   changes?: Parameters<typeof SpecView>[0]["changes"];
 }) {
-  const tabs = shownSpecTabs({ context: true });
+  // Blank optional documents are just files. Keep a direct request (including
+  // a Work Owner write) reachable while the document is being drafted.
+  const tabs = shownSpecTabs({ context: true }).filter(
+    (tab) =>
+      tab === choice || !isSpecStep(tab) || tab === "intent" || spec.steps[tab].status !== "empty",
+  );
   const tab = shownSpecTab(choice, tabs, place);
   const item = projectFactory?.items.find((entry) => entry.specId === spec.id);
   const buildId = item?.workflowId ?? spec.run?.workflowId;
@@ -681,6 +754,17 @@ export function renderSpecDetails({
       place={place}
       onTab={onTab}
     >
+      {tab === "files" && (
+        <CapabilityFiles
+          key={JSON.stringify([project.databaseEpoch, project.projectId, spec.id])}
+          api={api}
+          project={project}
+          id={spec.id}
+          title={spec.title}
+          drafts={drafts ?? new Map()}
+          notify={notify}
+        />
+      )}
       {tab === "activity" && <SpecActivity task={specTask} item={item} />}
       {tab === "context" && (
         <SpecContextPanel
@@ -697,6 +781,7 @@ export function renderSpecDetails({
       {isSpecStep(tab) && (
         <SpecView
           key={tab}
+          lastApproved={specTask?.lastApproved}
           spec={spec}
           step={tab}
           place={place}
@@ -823,7 +908,7 @@ const isSpecStep = (tab: string): tab is SpecStep => tab in SPEC_STEP_LABELS;
 function specApproval(steps: Spec["steps"]): string | undefined {
   const who = specApprover(steps);
   if (!who) return undefined;
-  const at = steps.plan.approvedAt;
+  const at = steps.requirements.approvedAt;
   return at ? `${who} on ${formatDateTime(at)}` : who;
 }
 
@@ -875,6 +960,7 @@ function factoryStagePanel(
  * page's play button.
  */
 export function SpecView({
+  lastApproved,
   spec,
   step,
   place,
@@ -885,6 +971,7 @@ export function SpecView({
   changes: assistant,
 }: {
   spec: Spec;
+  lastApproved?: SpecTask["lastApproved"];
   /** The step shown. */
   step: SpecStep;
   /** Where the spec is on its trajectory. */
@@ -910,7 +997,7 @@ export function SpecView({
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active && step === "plan");
-  const problem = specStepsApproved(spec.steps) ? specPlanRunProblems(spec)[0] : undefined;
+
   const rest = stepsToGenerate(spec.steps);
   const label = SPEC_STEP_LABELS[step];
   const stepState = spec.steps[step];
@@ -921,7 +1008,6 @@ export function SpecView({
           ? [`An earlier step changed since the ${label.toLowerCase()} was written.`]
           : []),
         ...coverageWarnings(spec, step),
-        ...(step === "plan" && problem ? [problem] : []),
       ]
     : [];
   const assistantBusy = !assistant || assistant.status === "busy";
@@ -929,7 +1015,8 @@ export function SpecView({
   const drafting = isSpecStep(place.stage) && !place.stalled;
   const canEdit = written && !!assistant;
   // More than one step is left to write: one turn can write them all, from a step already reached.
-  const canWriteRest = rest.length > 1 && (written || step === place.stage);
+  const canWriteRest =
+    rest.includes("requirements") && (step === "requirements" || step === "intent");
   return (
     <article className="spec-document">
       <SpecStage
@@ -1003,14 +1090,82 @@ export function SpecView({
             ))}
           </div>
         )}
+        {step === "intent" && lastApproved && (
+          <ProposedChanges spec={spec} previous={lastApproved} />
+        )}
+        {step === "intent" && <h3>Intent</h3>}
         <StepContent
           spec={spec}
           step={step}
           openLink={openLink}
           tasks={planRun?.state === "ready" ? planRun.value.tasks : undefined}
         />
+        {step === "intent" && spec.steps.requirements.status !== "empty" && (
+          <>
+            <h3>Requirements</h3>
+            <StepContent spec={spec} step="requirements" openLink={openLink} />
+          </>
+        )}
       </SpecStage>
     </article>
+  );
+}
+
+/** Bound the review to the changed passage while preserving line order and repeated lines. */
+function ProposedChanges({
+  spec,
+  previous,
+}: {
+  spec: Spec;
+  previous: NonNullable<SpecTask["lastApproved"]>;
+}) {
+  const edits = [
+    ["intent.md", previous.intent, spec.intent],
+    ["requirements.md", previous.requirements, spec.requirementsMarkdown ?? ""],
+  ] as const;
+  const changes = edits.filter(([, before, after]) => before !== after);
+  if (!changes.length) return null;
+  return (
+    <details className="spec-comparison">
+      <summary>Changes since approval</summary>
+      {changes.map(([name, before, after]) => {
+        const a = before.split(/\r?\n/);
+        const b = after.split(/\r?\n/);
+        let start = 0;
+        while (start < a.length && a[start] === b[start]) start++;
+        let end = 0;
+        while (
+          end < Math.min(a.length, b.length) - start &&
+          a[a.length - end - 1] === b[b.length - end - 1]
+        )
+          end++;
+        const from = a.slice(start, a.length - end);
+        const to = b.slice(start, b.length - end);
+        return (
+          <section key={name}>
+            <h4>{name}</h4>
+            {!from.length && !to.length ? (
+              <p>Line endings changed.</p>
+            ) : (
+              <>
+                {from.length > 0 && (
+                  <>
+                    <strong>Approved</strong>
+                    <pre>{from.join("\n") || "(blank line)"}</pre>
+                  </>
+                )}
+                {to.length > 0 && (
+                  <>
+                    <strong>Proposed</strong>
+                    <pre>{to.join("\n") || "(blank line)"}</pre>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
+    </details>
   );
 }
 
@@ -1027,6 +1182,10 @@ function StepContent({
 }) {
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={openLink} />;
   if (spec.steps[step].status === "empty") return null;
+  if (step === "requirements" && spec.requirementsMarkdown)
+    return markdown(spec.requirementsMarkdown);
+  if (step === "design" && spec.designMarkdown) return markdown(spec.designMarkdown);
+  if (step === "plan" && spec.planMarkdown) return markdown(spec.planMarkdown);
   switch (step) {
     case "intent":
       // The Work Owner writes the intent, and each requirement, in Markdown.

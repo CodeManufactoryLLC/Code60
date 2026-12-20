@@ -637,6 +637,18 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "Layout is unversioned (VER-7.1.1).",
   },
   {
+    id: "capability-folders",
+    label: "Project capability folders (.code60_workspace/Capabilities)",
+    kind: "footprint",
+    scheme: "format",
+    public: true,
+    sources: [
+      source("src/application/plugins/specs/documents.ts", "CAPABILITY_FOLDER_FORMAT"),
+      source("src/application/projects.ts", '"Capabilities"'),
+    ],
+    mismatch: "Missing folders cannot be read. Saved approvals remain in the project database.",
+  },
+  {
     id: "repository-footprint",
     label: "Repository footprint (.code60/, .code60_workspace, code60/* branches, refs/code60/*)",
     kind: "footprint",

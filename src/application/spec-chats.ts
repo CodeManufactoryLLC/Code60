@@ -194,8 +194,7 @@ export class SpecChats {
   }
 
   /**
-   * The Factory moved the spec on its line. Its Work Owner hears of it; Done closes the Work Owner
-   * as read-only history and Needs attention reopens a closed one. A spec without one gets none.
+   * The Factory moved the spec on its line. Its Work Owner hears of it; Done ends the delivery and Needs attention reopens a closed one. A spec without one gets none.
    * With `current`, the escalation router's offer of a Needs attention stop: unreachable when no
    * Work Owner exists or a hold keeps it from a turn (REQ-4.4), busy when `current` says it is no
    * longer wanted, and reachable once the note is in the Work Owner's mailbox.
@@ -211,13 +210,8 @@ export class SpecChats {
     const session = this.find(specId);
     if (!session) return "unreachable";
     if (status === DONE) {
-      // The spec is done: its Work Owner's own items still waiting are withdrawn, so none of
-      // them reopens the closed chat.
+      // Retire delivery-specific requests without closing the capability conversation.
       this.withdrawItems(specId);
-      if (session.archived) return "reachable";
-      session.archived = true;
-      await this.ports.save(session);
-      this.ports.changed();
       return "reachable";
     }
     if (session.archived && status !== ATTENTION) return "reachable";

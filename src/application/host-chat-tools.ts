@@ -204,7 +204,7 @@ export interface HostChatToolsPorts {
   specTool(
     name: SpecTool,
     args: unknown,
-    scope: { project: string; epoch: number },
+    scope: { project: string; epoch: number; author?: string; signal?: AbortSignal | undefined },
   ): Promise<unknown>;
   /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.4.7). */
   factoryTool(
@@ -363,12 +363,22 @@ export class HostChatTools {
   }
 
   /** A spec tool in the scoped project. */
-  private specCall(name: SpecTool, args: unknown): Promise<unknown> {
+  private specCall(
+    name: SpecTool,
+    args: unknown,
+    author: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
     const project = this.ports.projects.current.state.workspace?.dir;
     if (!project) throw new Error("Open a project before working on a spec");
     // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
     // already queue through the database write, so holding the chat queue here would deadlock.
-    return this.ports.specTool(name, args, { project, epoch: this.ports.projects.databaseEpoch });
+    return this.ports.specTool(name, args, {
+      project,
+      epoch: this.ports.projects.databaseEpoch,
+      author,
+      signal,
+    });
   }
 
   /**
@@ -387,7 +397,7 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (!isProjectTool(name)) throw new Error(`${name} is not a project tool`);
-    if (isSpecTool(name)) return this.specCall(name, args);
+    if (isSpecTool(name)) return this.specCall(name, args, owner, signal);
     if (isFactoryTool(name)) {
       const project = this.ports.projects.current.state.workspace?.dir;
       if (!project) throw new Error("Open a project before working on its Factory");
@@ -484,7 +494,12 @@ export class HostChatTools {
     }
     if (isSpecTool(name)) {
       const spec = session.spec;
-      const result = await this.specCall(name, args);
+      const result = await this.specCall(
+        name,
+        args,
+        spec?.id ? "spec:" + spec.id : "Project chat",
+        signal,
+      );
       // A Work Owner started from New spec belongs to the spec it creates.
       if (spec && !spec.id && name === "code60_create_spec") {
         spec.id = (result as SpecToolResult).spec.id;
