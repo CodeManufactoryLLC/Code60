@@ -79,7 +79,7 @@ function specEntry(
   spec: SpecSummary | undefined,
   item: FactoryItem | undefined,
   buildLimit: number | null,
-  discussion: "active" | "person" | undefined,
+  discussion: ReturnType<HostFactory["discussion"]>,
 ): FactoryToolSpec {
   const builds =
     item?.approvedRevision && item.builtRevision === item.approvedRevision
@@ -106,7 +106,7 @@ function specEntry(
     ...(task.status === "factory-attention" && item?.stoppedAt
       ? { stoppedAt: item.stoppedAt }
       : {}),
-    ...((discussion ? discussion === "person" : item?.asked) ? { waiting: true as const } : {}),
+    ...((discussion ? discussion !== "active" : item?.asked) ? { waiting: true as const } : {}),
     ...(item?.note ? { note: cut(item.note, FACTORY_TOOL_LIMITS.note) } : {}),
     ...(item?.findings ? { findings: cut(item.findings, FACTORY_TOOL_LIMITS.findings) } : {}),
     actions: specActions(task, spec, item, !!discussion),
@@ -228,7 +228,7 @@ export class FactoryTools {
       ),
       more: ordered.length - listed.length,
       next: factory.enabled
-        ? "Act on each spec with the steps it lists. When a waiting spec has no answer action, leave the decision to the person."
+        ? "Act on each spec with the steps it lists. When a waiting spec has no answer action, leave its decision with the Work Owner or person."
         : "This project's Factory is off, so nothing queued is built. Only a person turns it on, in the Factory page; tell them if a spec should be built.",
     };
   }

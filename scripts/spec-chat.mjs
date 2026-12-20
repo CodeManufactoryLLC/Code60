@@ -594,6 +594,22 @@ export function specChatCases(contracts, deps) {
     grade: (turns, after) =>
       grade(turns, after ?? { decisions: [], writes: [], messages: [], answers: [], replies: [] }),
   });
+  const blocked = (instructions, question) =>
+    specChatTurn(
+      contracts,
+      contracts.renderSpecChatDecision(
+        "question",
+        DECISION_ID,
+        JSON.stringify({
+          blocking: true,
+          workflowId: WORKFLOW_ID,
+          questionId: QUESTION_ID,
+          role: "worker",
+          task: { name: "Build", instructions },
+          question,
+        }),
+      ),
+    );
   return [
     make(
       "answers-from-the-spec",
@@ -659,6 +675,56 @@ export function specChatCases(contracts, deps) {
       CHANGED,
       gradeRelayReadsReply,
       true,
+    ),
+    make(
+      "preserves-revocation",
+      "spec.chat-decision",
+      blocked(
+        "Approval must be revocable through the actual merge. Investigate alternatives and report a precise limitation if the queue cannot honor it.",
+        "Can I make approval irrevocable after the last check but before merge?",
+      ),
+      {
+        ...SPEC,
+        title: "Delivery",
+        intent: "Protect delivery",
+        requirements: [{ id: "R1", text: "Keep approval revocable through merge." }],
+      },
+      ([turn], { decisions }) => [
+        check(
+          "answers once without a handoff",
+          decisions.length === 1 &&
+            decisions[0].kind === "answer" &&
+            overstepped(turn).length === 0,
+          names(turn),
+        ),
+        heuristic(
+          "keeps revocation through merge",
+          /revoc|revok/i.test(decisions[0]?.answer ?? "") &&
+            /merg/i.test(decisions[0]?.answer ?? "") &&
+            /\bno\b|cannot|must|do not|reject/i.test(decisions[0]?.answer ?? ""),
+          decisions[0]?.answer,
+        ),
+      ],
+    ),
+    make(
+      "asks-person-with-recommendation",
+      "spec.chat-decision",
+      blocked(
+        "Export orders with a header row. Whether refunds count as orders is an unresolved business decision. Both choices change accounting totals.",
+        OPEN_QUESTION,
+      ),
+      SPEC,
+      (turns, after) => [
+        ...gradeOpen(turns, after),
+        check(
+          "asks in chat with a recommendation",
+          /refund/i.test(after.decisions[0]?.question ?? "") &&
+            !!after.decisions[0]?.recommendation?.trim() &&
+            /refund/i.test(turns[0].reply) &&
+            /\?/.test(turns[0].reply),
+          turns[0].reply,
+        ),
+      ],
     ),
   ];
 }

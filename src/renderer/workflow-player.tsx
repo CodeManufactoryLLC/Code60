@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import {
   type ApplicationClient,
   asSentence,
+  buildOwnerReview,
   isSignInRequired,
   type WorkflowEvent,
   type WorkflowRecord,
@@ -452,33 +453,69 @@ export function WorkflowPlayer({
       : null);
   const evidence = verdictFor(index);
   const close = () => setModal(null);
+  const ownerQuestion = snapshot?.decisions?.some((d) => buildOwnerReview(snapshot, d));
   const notices = (
     <>
       {waiting && (
         <p role="status" className="workflow-waiting">
           {workflowWaitingText(record)}
-          {record.origin?.kind === "factory" && !snapshot?.budget && openWorkflow && (
-            <AppButton
-              variant="quiet"
-              type="button"
-              onClick={(event) => {
-                const owner = event.currentTarget
-                  .closest(".specs-workspace")
-                  ?.querySelector<HTMLElement>(".specs-chat");
-                if (owner)
-                  (owner.querySelector<HTMLElement>("textarea:not([disabled])") ?? owner).focus();
-                else openWorkflow({ workflowId: record.id });
-              }}
-            >
-              Open Work Owner
-            </AppButton>
-          )}
+          {record.origin?.kind === "factory" &&
+            (!snapshot?.budget || (ownerQuestion && !snapshot.budget.extensionId)) &&
+            openWorkflow && (
+              <AppButton
+                variant="quiet"
+                type="button"
+                onClick={(event) => {
+                  const owner = event.currentTarget
+                    .closest(".specs-workspace")
+                    ?.querySelector<HTMLElement>(".specs-chat");
+                  if (owner)
+                    (owner.querySelector<HTMLElement>("textarea:not([disabled])") ?? owner).focus();
+                  else openWorkflow({ workflowId: record.id });
+                }}
+              >
+                Open Work Owner
+              </AppButton>
+            )}
         </p>
       )}
       {waiting &&
-        (snapshot?.decisions ?? []).map((decision) =>
-          // A person can answer a build decision here. Permission requests are excluded.
-          decision.kind === "choice" && decision.choices?.length ? (
+        (snapshot?.decisions ?? []).map((decision) => {
+          const review = buildOwnerReview(snapshot, decision);
+          if (review) {
+            if (snapshot?.budget?.extensionId || review.status === "reviewing") return null;
+            if (review.status === "unavailable")
+              return (
+                <AppButton
+                  key={decision.id}
+                  variant="secondary"
+                  type="button"
+                  disabled={!controllable || !allowed.includes("answer") || status === "paused"}
+                  onClick={() =>
+                    void act({
+                      action: "answer",
+                      id: record.id,
+                      questionId: decision.id,
+                      choice: "retry_owner",
+                      answer: "Retry Work Owner",
+                    })
+                  }
+                >
+                  Retry Work Owner
+                </AppButton>
+              );
+            return (
+              <section
+                key={decision.id}
+                className="workflow-choice-question"
+                aria-label="Work Owner"
+              >
+                <p className="workflow-question">{review.question}</p>
+                <p>{review.recommendation}</p>
+              </section>
+            );
+          }
+          return decision.kind === "choice" && decision.choices?.length ? (
             <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
               <p className="workflow-question">{decision.text}</p>
               <WorkflowChoiceQuestion
@@ -489,8 +526,8 @@ export function WorkflowPlayer({
                 act={act}
               />
             </section>
-          ) : null,
-        )}
+          ) : null;
+        })}
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice

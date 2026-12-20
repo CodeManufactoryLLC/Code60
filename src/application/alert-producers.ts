@@ -9,6 +9,7 @@ import type {
   WorkflowSnapshot,
 } from "../bridge/index.js";
 import {
+  buildOwnerReview,
   FINISHED_ALERT_PREFIX,
   isSignInRequired,
   pages,
@@ -346,32 +347,49 @@ export function collectWorkflowLiveAlerts(
   const waits =
     snapshot.status === "needs_input" ||
     (snapshot.status === "paused" && snapshot.decision !== undefined);
-  const open: { id: string; text: string; kind?: string | undefined }[] = snapshot.decisions?.length
-    ? snapshot.decisions
-    : snapshot.decision
-      ? [snapshot.decision]
-      : [];
+  const open: (NonNullable<WorkflowSnapshot["decision"]> & { kind?: string | undefined })[] =
+    snapshot.decisions?.length ? snapshot.decisions : snapshot.decision ? [snapshot.decision] : [];
   // A question at the person alerts even while other tasks of the workflow still run. An older
   // record does not say which kind a decision is; treat it as a permission.
-  // Budgeted builds send human decisions directly, even with an older saved holder.
-  const atPerson = open.filter((decision) =>
-    decision.kind === "question" || decision.kind === "choice"
+  // A worker's question is private to the Work Owner. Surface only its own request
+  // or a failure to reach it. Budget extensions always remain with the person.
+  const atPerson = open.filter((decision) => {
+    const review = buildOwnerReview(snapshot, decision);
+    if (review)
+      return (
+        !snapshot.budget?.extensionId &&
+        review.status !== "reviewing" &&
+        snapshot.status !== "paused"
+      );
+    return decision.kind === "question" || decision.kind === "choice"
       ? !!snapshot.budget || holderOf(decision.id) === null
-      : waits,
-  );
+      : waits;
+  });
   if (atPerson.length === 0 && !(waits && open.length === 0)) return [];
   // The question the workflow shows first, when the person holds it; else the first they hold.
   const shown = atPerson.find((decision) => decision.id === snapshot.decision?.id) ?? atPerson[0];
+  const review = buildOwnerReview(snapshot, shown);
+  const detail =
+    review?.status === "person"
+      ? review.question + "\n" + review.recommendation
+      : review?.status === "unavailable"
+        ? "Open Delivery to retry the Work Owner."
+        : shown?.text;
   const decisionKey = shown?.id ?? String(snapshot.eventCursor);
   return [
     {
       dedupeKey: `${ALERT_PREFIXES.workflowPrefix(recordId)}needs-input:${decisionKey}`,
       source: "workflow",
       severity: "warning",
-      title: isSignInRequired(shown?.text)
-        ? `Workflow needs sign-in: ${name}`
-        : `Workflow needs input: ${name}`,
-      ...(shown?.text ? { detail: shown.text } : {}),
+      title:
+        review?.status === "person"
+          ? `Work Owner needs your input: ${name}`
+          : review?.status === "unavailable"
+            ? `Work Owner unavailable: ${name}`
+            : isSignInRequired(shown?.text)
+              ? `Workflow needs sign-in: ${name}`
+              : `Workflow needs input: ${name}`,
+      ...(detail ? { detail } : {}),
       target: { kind: "workflow", id: recordId },
     },
   ];

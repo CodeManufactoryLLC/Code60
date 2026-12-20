@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type CommsDelivery,
+  MAILBOX_LIMITS,
   renderSpecChatDecision,
   renderSpecChatFactoryNote,
   type SPEC_CHAT_DECISION_REPLIES,
@@ -111,6 +112,7 @@ export class SpecChats {
   async decide(specId: string, decision: WorkflowChatDecision, workflowId: string) {
     if (decision.signal.aborted) return undefined;
     const session = await this.open(specId);
+    if (decision.signal.aborted || (decision.timeoutMs === 0 && held(session))) return undefined;
     if (session.specDecisions.size >= SPEC_CHAT_LIMITS.waiting) return undefined;
     const id = randomUUID();
     const setTimer = this.ports.setTimeout ?? ((callback, ms) => setTimeout(callback, ms));
@@ -139,7 +141,7 @@ export class SpecChats {
         postAutomatic(
           "spec.decision",
           `spec:${specId}`,
-          { text: renderSpecChatDecision(point, id, decision.data), key },
+          { text: decisionMessage(point, id, decision.data), key },
           mail,
         ),
       );
@@ -174,7 +176,10 @@ export class SpecChats {
     this.ports.changed();
     return {
       accepted: true,
-      next: "The build goes on with your decision. Say in your reply what you decided and why.",
+      next:
+        args.reply.kind === "escalate" && args.reply.question
+          ? "Ask the person your question in this chat with your recommendation. After they reply, pass their answer to the waiting build with code60_answer_workflow."
+          : "The build goes on with your decision. Say in your reply what you decided and why.",
     };
   }
 
@@ -426,4 +431,25 @@ function lastReply(session: ChatSession): string {
     if (event?.type === "message" && typeof event.text === "string") text = event.text + text;
   }
   return text.trim();
+}
+
+/** Keep the question and its routing intact even when a task exceeds the mailbox limit. */
+function decisionMessage(point: keyof typeof SPEC_CHAT_DECISION_REPLIES, id: string, data: string) {
+  const full = renderSpecChatDecision(point, id, data);
+  if (point !== "question" || full.length <= MAILBOX_LIMITS.text) return full;
+  const { task, ...question } = JSON.parse(data);
+  let preview = task.instructions;
+  for (;;) {
+    const text = renderSpecChatDecision(
+      point,
+      id,
+      JSON.stringify({
+        ...question,
+        contextTruncated: true,
+        task: { name: task.name, instructions: preview },
+      }),
+    );
+    if (text.length <= MAILBOX_LIMITS.text || !preview) return text;
+    preview = preview.slice(0, Math.floor(preview.length / 2));
+  }
 }

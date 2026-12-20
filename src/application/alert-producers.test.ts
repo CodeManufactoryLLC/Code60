@@ -607,6 +607,34 @@ describe("collectWorkflowLiveAlerts and the question's holder (REQ-6.3)", () => 
   };
   const key = (id: string) => `${ALERT_PREFIXES.workflowPrefix(wfId)}needs-input:${id}`;
 
+  it("only alerts on the Work Owner's recommendation, never the worker's request", () => {
+    const snapshot = { ...waiting, budget: { remainingMs: 1234, spent: {} } };
+    const original = question(first, "Raw worker request");
+    const pending = { ...original, choices: [{ id: "continue", label: "Answer this worker" }] };
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Delivery", { ...snapshot, decisions: [pending] }),
+    ).toEqual([]);
+    const ownerReview = {
+      status: "person" as const,
+      question: "Which accounts?",
+      recommendation: "Prefer paid.",
+    };
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Delivery", {
+        ...snapshot,
+        decisions: [{ ...original, ownerReview }],
+      }),
+    ).toMatchObject([
+      { detail: "Which accounts?\nPrefer paid.", title: "Work Owner needs your input: Delivery" },
+    ]);
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Delivery", {
+        ...snapshot,
+        decisions: [{ ...original, ownerReview: { status: "unavailable" } }],
+      }),
+    ).toMatchObject([{ title: "Work Owner unavailable: Delivery" }]);
+  });
+
   it("alerts the person directly on a budgeted build, even with a stale Relay holder", () => {
     const snapshot = { ...waiting, budget: { remainingMs: 1234, spent: { worker: 100 } } };
     expect(collectWorkflowLiveAlerts(wfId, "Delivery", snapshot, () => "relay")).toMatchObject([

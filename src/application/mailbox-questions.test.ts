@@ -7,6 +7,7 @@ import { MAILBOX_LIMITS, type MailAddress, type SpecChatBuildQuestion } from "..
 import type { AlertInput } from "./alerts.js";
 import { type EscalationItem, EscalationRouter } from "./escalation-router.js";
 import { HostMailbox } from "./host-mailbox.js";
+import { postAutomatic, specDecisionKey } from "./mail/post.js";
 import { mailAlertKey } from "./mailbox.js";
 import {
   mailWorkflowQuestion,
@@ -48,7 +49,13 @@ let relayState: "free" | "busy" | { unreachable: string };
 
 const sessions = [
   { run: { id: "run-chat" }, title: "Fix the build", chatGeneration: 1 },
-  { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
+  {
+    run: { id: "run-owner" },
+    spec: { id: SPEC_ID },
+    title: "",
+    chatGeneration: 2,
+    specDecisions: new Map(),
+  },
 ];
 
 const turn = (to: string, text: string, label?: string) => {
@@ -478,6 +485,24 @@ describe.skipIf(!sqliteAvailable())("a workflow's waiting question through the m
     holders[`${WORKFLOW_ID}:q-2`] = null;
     expect(settleMovedQuestionMail(mailbox, records, (itemId) => holders[itemId])).toHaveLength(1);
     expect(settleMovedQuestionMail(mailbox, records, (itemId) => holders[itemId])).toEqual([]);
+  });
+
+  it("releases a pending Work Owner decision if the mailbox closes before delivery", async () => {
+    const mailbox = host();
+    free = false;
+    const id = randomUUID();
+    const settle = vi.fn();
+    const decisions = sessions[1]!.specDecisions!;
+    decisions.set(id, { settle });
+    try {
+      postAutomatic("spec.decision", SPEC, { text: "Decide", key: specDecisionKey(id) }, mailbox);
+      await mailbox.closed(SPEC);
+      expect(settle).toHaveBeenCalledWith(undefined);
+      expect(held(mailbox)).toEqual([]);
+      expect(alerts).toEqual([]);
+    } finally {
+      decisions.delete(id);
+    }
   });
 
   it("hands a question whose tries are spent back to the router, which moves it on", async () => {

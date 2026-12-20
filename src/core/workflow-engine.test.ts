@@ -1074,7 +1074,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(3);
+      expect(RUN_RECORD_FORMAT).toBe(4);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);
@@ -3393,9 +3393,71 @@ describe("WorkflowEngine", () => {
       expect(verifierView).toEqual([]);
     });
 
-    it("routes explicit human input directly and refuses a chat answer without losing the worker", async () => {
+    it("recovers a 1A.1 worker question and returns the Work Owner decision to the same native session", async () => {
+      const prompts: string[] = [];
       const sessions: string[] = [];
-      const consult = vi.fn(async () => ({ kind: "answer", answer: "unauthorized" }));
+      const { agents } = createStubAgents(
+        ({ sessionId, prompt, emit }) => {
+          if (prompt.startsWith("Independently verify")) return accept(emit);
+          prompts.push(prompt);
+          sessions.push(sessionId);
+          emit({
+            type: "message",
+            text: JSON.stringify(
+              prompts.length === 1
+                ? { kind: "question", question: "Can approval freeze before merge?" }
+                : { kind: "result", summary: "Done" },
+            ),
+          });
+        },
+        { restore: true },
+      );
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const { runId } = await engine.start(build(), factory);
+      await until(() =>
+        expect(engine?.status(runId).decision?.ownerReview?.status).toBe("unavailable"),
+      );
+      const id = engine.status(runId).decision!.id;
+      await engine.close();
+      const path = join(stateDir, "runs", runId, "run.json");
+      const stored = JSON.parse(readFileSync(path, "utf8"));
+      expect(stored.format).toBe(4);
+      stored.format = 3;
+      const q = stored.workflow.slots[0].question;
+      delete q.ownerReview;
+      q.choices = [
+        { id: "continue", label: "Answer this worker" },
+        { id: "reassign", label: "Assign a new worker" },
+      ];
+      writeFileSync(path, JSON.stringify(stored));
+      const consult = vi.fn(async () => ({
+        kind: "answer",
+        answer: "No. Preserve revocation through merge.",
+      }));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        coordinatorChat: () => consult,
+      });
+      await engine.ready;
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(consult).toHaveBeenCalledOnce();
+      expect(consult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          point: "question",
+          data: expect.stringContaining(id),
+          timeoutMs: 0,
+        }),
+      );
+      expect(prompts[1]).toContain("Work Owner answer: No. Preserve revocation through merge.");
+      expect(sessions).toEqual([sessions[0], sessions[0]]);
+      expect(engine.status(runId).decision).toBeUndefined();
+    });
+    it("keeps the Work Owner recommendation across restart and refuses direct answers without losing the worker", async () => {
+      const sessions: string[] = [];
+      const consult = vi.fn(async () => ({
+        kind: "escalate",
+        question: "Which scope should we approve?",
+        recommendation: "Keep the existing scope.",
+      }));
       const { agents } = createStubAgents(
         ({ sessionId, prompt, emit }) => {
           if (prompt.startsWith("Independently verify")) return accept(emit);
@@ -3417,17 +3479,29 @@ describe("WorkflowEngine", () => {
         });
       engine = open();
       const { runId } = await engine.start(build(), factory);
-      await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+      await until(() => expect(engine?.status(runId).decision?.ownerReview?.status).toBe("person"));
       const id = engine.status(runId).decision!.id;
       await engine.close();
       engine = open();
       await engine.ready;
       expect(engine.status(runId).decision?.id).toBe(id);
-      expect(consult).not.toHaveBeenCalled();
+      expect(consult).toHaveBeenCalledOnce();
+      expect(engine.status(runId).decision?.ownerReview).toMatchObject({
+        status: "person",
+        recommendation: "Keep the existing scope.",
+      });
       expect(() =>
         engine?.answer(runId, id, "yes", { kind: "chat", chatId: randomUUID() }, "continue"),
-      ).toThrow(/person/);
-      engine.answer(runId, id, "No change", undefined, "continue");
+      ).toThrow(/Work Owner/);
+      expect(() => engine?.answer(runId, id, "Bypass")).toThrow(/Work Owner/);
+      engine.answer(
+        runId,
+        id,
+        "No change",
+        { kind: "chat", chatId: randomUUID() },
+        undefined,
+        true,
+      );
       await until(() => expect(engine?.status(runId).status).toBe("completed"));
       expect(new Set(sessions).size).toBe(1);
     });
@@ -3594,6 +3668,7 @@ describe("WorkflowEngine", () => {
         "Try a second approach",
         { kind: "chat", chatId: randomUUID() },
         "reassign",
+        true,
       );
       await until(() => expect(engine?.status(runId).status).toBe("completed"));
       expect(new Set(workers).size).toBe(2);

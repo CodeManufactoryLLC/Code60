@@ -28,6 +28,7 @@ import {
   agentActor,
   DEFAULT_PROMPT_TEMPLATES,
   isStagedWorkflow,
+  type OwnerReview,
   PERSON,
   planExtension,
   renderGlobalRules,
@@ -190,6 +191,15 @@ const coordinatorText = z.string().trim().min(1).max(8_192);
  * What the coordinator may answer at each decision point. No answer
  * accepts a task, changes the plan or decides a permission.
  */
+const ownerReply = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("answer"), answer: coordinatorText }),
+  z.object({
+    kind: z.literal("escalate"),
+    question: coordinatorText,
+    recommendation: coordinatorText,
+  }),
+]);
+
 const coordinatorReplies = {
   stage_start: z.object({
     kind: z.literal("briefing"),
@@ -962,6 +972,7 @@ export class WorkflowEngine {
       return;
     }
     if (outcome === "kept") return;
+    this.reviewPending(r);
     for (const slot of slots)
       this.note(r, "task_resumed", { task: r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "" });
     this.wake(r);
@@ -2087,6 +2098,7 @@ export class WorkflowEngine {
     answer: string,
     actor?: WorkflowActor,
     choice?: string,
+    workOwner = false,
   ): WorkflowSnapshot {
     const r = this.getRun(id);
     if (
@@ -2136,8 +2148,22 @@ export class WorkflowEngine {
     if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
-    if (actor && r.agentTime && slot.questionKind === "scope" && choice !== "reassign")
-      throw new Error("This build needs an answer from the person.");
+    if (r.agentTime && slot.questionKind === "scope") {
+      if (
+        !actor &&
+        !workOwner &&
+        choice === "retry_owner" &&
+        q.ownerReview?.status === "unavailable"
+      ) {
+        if (!isWorking(r.status) || r.pauseAt) throw new Error("Resume the build first.");
+        this.setOwnerReview(r, slot, { status: "reviewing" });
+        this.reviewPending(r);
+        return this.status(id);
+      }
+      if (!workOwner)
+        throw new Error("Only this capability's Work Owner can answer this question.");
+      if (!answer.trim()) throw new Error("The Work Owner must provide an answer.");
+    }
     if (choice !== undefined && !q.choices?.some((option) => option.id === choice))
       throw new Error("This question offers no such choice.");
     if (
@@ -2155,8 +2181,13 @@ export class WorkflowEngine {
     }
     const ask = this.asks.get(slot);
     const held = ask?.id === q.id ? ask : undefined;
-    this.apply(r, { type: "question_answered", slot, answer, held: held !== undefined });
-    this.note(r, "answered", { question: q, answer, ...by(actor) });
+    this.apply(r, { type: "question_answered", slot, answer, held: held !== undefined, workOwner });
+    this.note(r, "answered", {
+      question: q,
+      answer,
+      ...(workOwner ? { by: "work_owner" } : {}),
+      ...by(actor),
+    });
     if (held) {
       this.asks.delete(slot);
       // K3 answers the agent; the answer can only ever be allow or deny (SEC-2.2.1).
@@ -2278,6 +2309,7 @@ export class WorkflowEngine {
     }
     this.apply(r, { type: "resumed", changed });
     this.note(r, "resumed", by(actor));
+    this.reviewPending(r);
     this.wake(r);
     return this.status(id);
   }
@@ -3522,7 +3554,103 @@ export class WorkflowEngine {
     );
   }
 
-  /** An agent asked: the coordinator answers what the plan settles; the person decides the rest. */
+  /** The engine keeps the original question and worker while its owner investigates. */
+  private setOwnerReview(r: StoredRun, slot: TaskSlot, ownerReview: OwnerReview) {
+    const question = slot.question!;
+    const choices =
+      slot.phase === "worker" ? [{ id: "reassign", label: "Assign a new worker" }] : [];
+    if (ownerReview.status === "unavailable")
+      choices.push({ id: "retry_owner", label: "Retry Work Owner" });
+    this.apply(r, {
+      type: "asked",
+      slot,
+      kind: "scope",
+      question: {
+        id: question.id,
+        text: question.text,
+        ownerReview,
+        ...(choices.length ? { choices } : {}),
+      },
+    });
+    this.note(r, "owner_review", { id: question.id, ...ownerReview });
+  }
+
+  /** Also takes up unanswered pre-upgrade questions. A recorded recommendation waits for
+   * the person's reply in the capability chat. No elapsed time grants a decision. */
+  private readonly reviewing = new WeakMap<TaskSlot, { id: string; signal: AbortSignal }>();
+  private reviewPending(r: StoredRun) {
+    if (!r.agentTime || !isWorking(r.status) || r.pauseAt || this.closing) return;
+    for (const [index, slot] of r.slots.entries()) {
+      const q = slot.question;
+      if (
+        !q ||
+        slot.questionKind !== "scope" ||
+        (q.ownerReview && q.ownerReview.status !== "reviewing")
+      )
+        continue;
+      if (!q.ownerReview) this.setOwnerReview(r, slot, { status: "reviewing" });
+      const signal = this.permit(r);
+      const current = this.reviewing.get(slot);
+      if (current?.signal === signal && current.id === q.id) continue;
+      const attempt = { id: q.id, signal };
+      this.reviewing.set(slot, attempt);
+      const chat = this.chatFor(r);
+      const task = r.plan.tasks[index]!;
+      const review = async () => {
+        let result: unknown;
+        try {
+          result = await chat?.({
+            runId: r.id,
+            point: "question",
+            timeoutMs: 0,
+            signal,
+            data: JSON.stringify({
+              blocking: true,
+              questionId: q.id,
+              role: slot.phase,
+              question: q.text,
+              task: {
+                name: task.name,
+                instructions: task.instructions,
+                ...(!task.instructions.includes(task.verify) ? { verify: task.verify } : {}),
+              },
+              checkout: r.checkout,
+            }),
+            check: (value) =>
+              ownerReply.safeParse(value).success
+                ? undefined
+                : "Answer the question or provide a question and recommendation for the person.",
+          });
+        } catch {
+          // Keep this question available to the Work Owner even when its provider is offline.
+        }
+        if (this.reviewing.get(slot) === attempt) this.reviewing.delete(slot);
+        if (
+          signal.aborted ||
+          this.closing ||
+          !isWorking(r.status) ||
+          slot.question?.id !== q.id ||
+          slot.question.ownerReview?.status !== "reviewing"
+        )
+          return;
+        const reply = ownerReply.safeParse(result);
+        if (!reply.success) this.setOwnerReview(r, slot, { status: "unavailable" });
+        else if (reply.data.kind === "answer")
+          this.answer(r.id, q.id, reply.data.answer, undefined, undefined, true);
+        else
+          this.setOwnerReview(r, slot, {
+            status: "person",
+            question: reply.data.question,
+            recommendation: reply.data.recommendation,
+          });
+      };
+      void review().catch((error) =>
+        this.warn(`Could not resolve the Work Owner question: ${diagnostic(error)}`),
+      );
+    }
+  }
+
+  /** A Factory question belongs to the Work Owner. Standalone runs keep their coordinator. */
   private async question(
     r: StoredRun,
     slot: TaskSlot,
@@ -3531,19 +3659,30 @@ export class WorkflowEngine {
     question: string,
     permit: AbortSignal,
   ): Promise<void> {
-    // A Factory agent can already talk to colleagues directly. Its final question is for
-    // the person. Keep the unattended fallback for standalone runs without a chat host.
-    const direct = !!r.agentTime;
-    const answered = direct
-      ? undefined
-      : await this.step(
-          permit,
-          this.consult(r, "question", {
-            task: { id: task.id, name: task.name, instructions: task.instructions },
-            role,
-            question,
-          }),
-        );
+    if (r.agentTime) {
+      const pending: Question = {
+        id: randomUUID(),
+        text: question,
+        ownerReview: { status: "reviewing" },
+        ...(role === "worker"
+          ? { choices: [{ id: "reassign", label: "Assign a new worker" }] }
+          : {}),
+      };
+      this.apply(r, { type: "asked", slot, kind: "scope", question: pending });
+      if (await this.save(r, "needs_input", pending)) {
+        permit.throwIfAborted();
+        this.reviewPending(r);
+      }
+      return;
+    }
+    const answered = await this.step(
+      permit,
+      this.consult(r, "question", {
+        task: { id: task.id, name: task.name, instructions: task.instructions },
+        role,
+        question,
+      }),
+    );
     if (answered?.kind === "answer") {
       slot.guidance.push(`Decision: ${question}\nCoordinator answer: ${answered.answer}`);
       await this.save(r, "coordinator_answered", {
@@ -3553,7 +3692,7 @@ export class WorkflowEngine {
       });
       return;
     }
-    if (!direct && r.plan.unattended && !this.chatFor(r)) {
+    if (r.plan.unattended && !this.chatFor(r)) {
       // Nobody can answer, so the agent decides; the run never waits. An agent that
       // keeps asking after it was told to decide is ending its attempts, not making progress.
       const next = this.apply(r, { type: "decided_unattended", slot, limit: UNATTENDED_QUESTIONS });
@@ -3569,25 +3708,7 @@ export class WorkflowEngine {
       await this.save(r, "unattended_decision", { task: task.name, role, question });
       return;
     }
-    this.ask(r, slot, {
-      id: randomUUID(),
-      text: question,
-      ...(direct && role === "verifier"
-        ? { choices: [{ id: "continue", label: "Answer verifier" }] }
-        : {}),
-      ...(r.agentTime && role === "worker"
-        ? {
-            choices: [
-              { id: "continue", label: "Answer this worker" },
-              {
-                id: "reassign",
-                label: "Assign a new worker",
-                detail: "Keep the worktree and remaining budget. Explain the change in the note.",
-              },
-            ],
-          }
-        : {}),
-    });
+    this.ask(r, slot, { id: randomUUID(), text: question });
   }
 
   /** The worker handed in its work: it becomes the candidate a fresh verifier checks. */

@@ -107,6 +107,14 @@ export const workflowVerdictSchema = z.object({
     .max(30)
     .optional(),
 });
+/** A blocked Factory task stays with its capability's Work Owner, including across restart. */
+export const ownerReviewSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("reviewing") }),
+  z.object({ status: z.literal("unavailable") }),
+  z.object({ status: z.literal("person"), question: text, recommendation: text }),
+]);
+export type OwnerReview = z.infer<typeof ownerReviewSchema>;
+
 export const workflowSnapshotSchema = z.object({
   runId: id,
   provider: providerIdSchema.optional(),
@@ -165,6 +173,7 @@ export const workflowSnapshotSchema = z.object({
         .optional(),
       /** What the stopped step found, listed under the question. */
       findings: text.optional(),
+      ownerReview: ownerReviewSchema.optional(),
     })
     .optional(),
   /** Every question that waits for an answer, with the task that asked it. */
@@ -182,6 +191,7 @@ export const workflowSnapshotSchema = z.object({
           .max(32)
           .optional(),
         findings: text.optional(),
+        ownerReview: ownerReviewSchema.optional(),
         taskIndex: z.number().int().nonnegative(),
         /**
          * Whether the task asks for permission, asks a question, or offers choices (a stop
@@ -386,4 +396,18 @@ export interface WorkflowRead {
   error?: string;
   /** Said on the workflow while its record is held at its last saved copy. */
   note?: string;
+}
+
+/** A 1A/1A.1 build may still have a worker or verifier decision saved with the old buttons. */
+export function buildOwnerReview(
+  snapshot: Pick<WorkflowSnapshot, "budget"> | undefined,
+  decision: NonNullable<WorkflowSnapshot["decision"]> | undefined,
+): OwnerReview | undefined {
+  if (!snapshot?.budget || !decision) return;
+  return (
+    decision.ownerReview ??
+    (decision.choices?.some((c) => c.id === "continue" || c.id === "reassign")
+      ? { status: "reviewing" }
+      : undefined)
+  );
 }

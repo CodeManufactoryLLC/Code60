@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   isStagedWorkflow,
+  ownerReviewSchema,
   WORKFLOW_PARALLEL_LIMIT,
   type WorkflowSnapshot,
   workflowStageProblems,
@@ -122,6 +123,7 @@ const questionSchema = z.object({
     .optional(),
   /** What the stopped step found, shown under the question. */
   findings: z.string().optional(),
+  ownerReview: ownerReviewSchema.optional(),
 });
 /** An answer the engine recorded: its text, and for a question with choices the choice and note. */
 const answerSchema = z.object({

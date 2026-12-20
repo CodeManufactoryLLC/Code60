@@ -43,6 +43,8 @@ describe("spec-chat eval", () => {
       "agent.message/makes-relays-change",
       "context.spec-chat-tools/relay-messages-the-spec-chat",
       "agent.reply/relay-reports-the-reply",
+      "spec.chat-decision/preserves-revocation",
+      "spec.chat-decision/asks-person-with-recommendation",
     ]);
     expect(cases[0].turns[0]).toContain("--- Work Owner ---");
     expect(cases[0].turns[0]).toContain(`decision ${DECISION_ID}`);
