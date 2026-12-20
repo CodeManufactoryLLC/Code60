@@ -115,10 +115,10 @@ describe("The line's gates in words", () => {
     expect(lineAtLimit(gate({ backpressure: true, limit: 7 }), 7)).toBe(true);
     expect(lineAtLimit(gate({ limit: 1 }), 9)).toBe(false);
     expect(gateLabel("factory-review", gate({ control: "system" }))).toBe(
-      "System-controlled gate into In review: settings",
+      "System-controlled gate into Review: settings",
     );
     expect(backpressureWarning("factory-building", 3, 3)).toBe(
-      "Building holds 3 of its backpressure limit of 3. Pulling another spec in exceeds it.",
+      "Active holds 3 of its backpressure limit of 3. Pulling another spec in exceeds it.",
     );
   });
 
@@ -126,13 +126,13 @@ describe("The line's gates in words", () => {
     const offer = (action: NonNullable<LineRow["advance"]>["action"]) => ({
       advance: { action, label: "" },
     });
-    expect(playTarget({ ...offer({ kind: "write", step: "intent" }), stage: "intent" })).toBe(
-      "requirements",
-    );
     expect(
-      playTarget({ ...offer({ kind: "write", step: "plan" }), stage: "plan" }),
+      playTarget({ ...offer({ kind: "write", step: "intent" }), stage: "intent" }),
     ).toBeUndefined();
-    expect(playTarget({ ...offer({ kind: "approve" }), stage: "plan" })).toBe("ready");
+    expect(
+      playTarget({ ...offer({ kind: "write", step: "plan" }), stage: "intent" }),
+    ).toBeUndefined();
+    expect(playTarget({ ...offer({ kind: "approve" }), stage: "intent" })).toBe("ready");
     expect(playTarget({ ...offer({ kind: "queue" }), stage: "ready" })).toBe("factory-queued");
     expect(playTarget({ ...offer({ kind: "pull" }), stage: "factory-queued" })).toBe(
       "factory-building",
@@ -214,7 +214,7 @@ describe("A stage's gate on the line", () => {
     const onGate = vi.fn();
     const human = stage({ gate: gate(), onGate });
     expect(gateButton(human)?.props).toMatchObject({
-      "aria-label": "Human-controlled gate into Building: settings",
+      "aria-label": "Human-controlled gate into Active: settings",
       "aria-haspopup": "dialog",
       title: "Human-controlled gate",
       "data-control": "human",
@@ -298,8 +298,8 @@ describe("A gate's settings", () => {
   it("switches a gate to the system with its minutes, and backpressure apart from it", async () => {
     const { render, onSave, onClose } = dialog();
     let tree = render();
-    expect(tree.find((node) => node.type === Modal)?.props.title).toBe("7 Building gate");
-    expect(text(tree)).toContain("Who moves specs from Queued into Building.");
+    expect(tree.find((node) => node.type === Modal)?.props.title).toBe("4 Active gate");
+    expect(text(tree)).toContain("Who moves specs from Queued into Active.");
     expect(field(tree, "Pull a spec every (minutes)")).toBeUndefined();
     call(control(tree)?.props.onChange, "system");
     tree = render();
@@ -332,11 +332,9 @@ describe("A gate's settings", () => {
   });
 
   it("names the spec's Work Owner, not Relay, as the writer a system gate asks", () => {
-    const { render } = dialog({ stage: "design", gate: gate({ control: "system" }) });
+    const { render } = dialog({ stage: "ready", gate: gate({ control: "system" }) });
     const words = text(render());
-    expect(words).toContain(
-      "The Work Owner of the spec that waited longest writes its requirements.",
-    );
+    expect(words).toContain("The Work Owner completes missing requirements.");
     expect(words).not.toContain("Relay");
   });
 
@@ -358,7 +356,7 @@ describe("A gate's settings", () => {
     const { render } = dialog({ stage: "intent" });
     const tree = render();
     expect(control(tree)?.props.disabled).toBe(true);
-    expect(text(tree)).toContain("Specs enter Intent only when a person makes one.");
+    expect(text(tree)).toContain("New requests start in Draft.");
   });
 });
 

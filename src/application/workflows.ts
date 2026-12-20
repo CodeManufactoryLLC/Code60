@@ -55,6 +55,7 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
+import type { BuildFiles } from "./capability-resources.js";
 import type { EscalationRecord } from "./escalation-router.js";
 import { deriveOwner, needsDirectory, type OwnerDirectory } from "./owner-migration.js";
 import { workflowDirectoryIdentity } from "./workflow-context.js";
@@ -92,6 +93,12 @@ const recordSchema = z.strictObject({
   snapshot: workflowSnapshotSchema.optional(),
   updatedAt: z.string().max(100).optional(),
   state: z.enum(["preparing", "preparation_failed", "starting", "submitted", "uncertain"]),
+});
+// Dispatch authority lives only in the private registry. Never expose it in the
+// public record or accept commands from the workflow definition.
+const pendingChecksSchema = z.array(z.string().trim().min(1).max(65536)).max(30);
+const persistedRecordSchema = recordSchema.extend({
+  pendingChecks: pendingChecksSchema.optional(),
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
@@ -309,7 +316,7 @@ export class DesktopWorkflows {
     private readonly deps: CoreDeps,
     private readonly providers: WorkflowProviderPorts,
     private readonly codebaseTools?: {
-      sessionResources(repository: string): SessionResourceFactory | undefined;
+      sessionResources(repository: string, files?: BuildFiles): SessionResourceFactory | undefined;
       trackRepository?(repository: string): void;
     },
     /** Free bytes on the disk that holds a folder; undefined when unknown. */
@@ -391,7 +398,20 @@ export class DesktopWorkflows {
         join(this.root, "engine"),
         this.deps.agents,
         (providerId, cwd) => this.providers.resolve(providerId, cwd),
-        (repository) => this.codebaseTools?.sessionResources(repository),
+        (repository, role, submit) => {
+          const entry = this.entries.find((record) => record.worktree === repository);
+          const files =
+            entry?.origin?.kind === "factory"
+              ? {
+                  project: entry.repository,
+                  specId: entry.origin.specId,
+                  workflowId: entry.id,
+                  role,
+                  submit,
+                }
+              : undefined;
+          return this.codebaseTools?.sessionResources(repository, files);
+        },
         {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
@@ -782,6 +802,11 @@ export class DesktopWorkflows {
         createdAt: new Date().toISOString(),
         state: "preparing",
       };
+      if (input.origin.kind === "factory" || input.trustedChecks?.length)
+        this.trustedChecks.set(
+          record.id,
+          pendingChecksSchema.parse([...(input.trustedChecks ?? [])]),
+        );
       this.entries.push(record);
       await this.save(record.id);
       try {
@@ -805,15 +830,9 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
-      if (input.trustedChecks?.length) this.trustedChecks.set(record.id, [...input.trustedChecks]);
-      try {
-        const submitted = await this.submit(record);
-        if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
-        return submitted;
-      } finally {
-        // Once the engine holds the run, its record keeps the list.
-        this.trustedChecks.delete(record.id);
-      }
+      const submitted = await this.submit(record);
+      if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
+      return submitted;
     });
   }
 
@@ -1240,9 +1259,11 @@ export class DesktopWorkflows {
           const unreadable: typeof this.unreadable = [];
           registryEnvelopeSchema.parse(raw).entries.forEach((saved, index) => {
             // Older versions saved a repair task with a stage but no id or lane.
-            const parsed = recordSchema.safeParse(completeSavedRecord(saved));
+            const parsed = persistedRecordSchema.safeParse(completeSavedRecord(saved));
             if (parsed.success) {
-              entries.push(structuredClone(parsed.data) as WorkflowRecord);
+              const { pendingChecks, ...entry } = parsed.data;
+              if (pendingChecks && !entry.snapshot) this.trustedChecks.set(entry.id, pendingChecks);
+              entries.push(structuredClone(entry) as WorkflowRecord);
               return;
             }
             unreadable.push({ id: "", index, raw: saved, issue: firstIssue(parsed.error) });
@@ -1343,12 +1364,16 @@ export class DesktopWorkflows {
       for (const problem of raised) this.notifyProblemObservers(problem.workflowId, problem);
       const mine = changed === undefined ? undefined : this.refused.get(changed);
       const own = mine && mine.pass > since ? mine.issue : undefined;
+      const persisted: unknown[] = written.map((entry) => {
+        const checks = this.trustedChecks.get(entry.id);
+        return checks && !entry.snapshot ? { ...entry, pendingChecks: checks } : entry;
+      });
       // A record that could not be read on load goes back as it was found.
       for (const { index, raw } of this.unreadable)
-        written.splice(Math.min(index, written.length), 0, raw as WorkflowRecord);
-      if (written.length > WORKFLOW_HISTORY_LIMIT)
+        persisted.splice(Math.min(index, persisted.length), 0, raw);
+      if (persisted.length > WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
-      const normalized = { format: 2 as const, entries: written };
+      const normalized = { format: 2 as const, entries: persisted };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
       this.previous = normalized;
       for (const [id, copy] of valid) {
@@ -1444,6 +1469,10 @@ export class DesktopWorkflows {
   }
 
   private async submit(record: WorkflowRecord) {
+    if (record.origin?.kind === "factory" && !this.trustedChecks.has(record.id))
+      throw new Error(
+        "The saved check policy is unavailable. Start a new build from the approved requirements.",
+      );
     await this.target(record);
     this.codebaseTools?.trackRepository?.(record.repository);
     const providerId = record.definition.provider ?? this.providers.list().defaultProvider;
@@ -1483,6 +1512,7 @@ export class DesktopWorkflows {
       );
       this.snapshot(record, result);
       await this.save(record.id);
+      this.trustedChecks.delete(record.id);
       return structuredClone(record);
     } catch (error) {
       if (error instanceof WorkflowProviderError) {

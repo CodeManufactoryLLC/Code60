@@ -59,7 +59,7 @@ const quoted = (value: string): string => JSON.stringify(value);
 
 function header(spec: Spec): string[] {
   const approved = specStepsApproved(spec.steps);
-  const plan = spec.steps.plan;
+  const plan = spec.steps.requirements;
   return [
     "---",
     `code60_spec_format: ${SPEC_FILE_FORMAT}`,
@@ -170,9 +170,17 @@ export function specFileMarkdown(spec: Spec): string {
         "> Code60 never reads this file, so edits here are lost: change the spec in Code60.",
       ],
       section("## Intent", [spec.intent.trim() ? [block(spec.intent)] : notWritten]),
-      section("## Requirements", requirementsPart(spec.requirements)),
-      section("## Design", designPart(spec.design)),
-      section("## Plan", planPart(spec.plan)),
+      section(
+        "## Requirements",
+        spec.requirementsMarkdown
+          ? [[block(spec.requirementsMarkdown)]]
+          : requirementsPart(spec.requirements),
+      ),
+      section(
+        "## Design",
+        spec.designMarkdown ? [[block(spec.designMarkdown)]] : designPart(spec.design),
+      ),
+      section("## Plan", spec.planMarkdown ? [[block(spec.planMarkdown)]] : planPart(spec.plan)),
       context.length ? section("## Context", context) : [],
     ]),
   ];

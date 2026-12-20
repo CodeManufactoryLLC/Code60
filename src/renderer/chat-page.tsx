@@ -87,6 +87,7 @@ function chatTarget(id: string | undefined, chat: OrchestrationChat | undefined)
 export function ChatPage({
   api,
   chat,
+  startOnSend,
   hidden = false,
   events,
   database,
@@ -108,6 +109,8 @@ export function ChatPage({
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
+  /** An empty composer can create its conversation on the first explicit send. */
+  startOnSend?: { draftKey: string; open(): Promise<string> } | undefined;
   hidden?: boolean;
   selectionPending?: boolean;
   compact?: boolean;
@@ -145,7 +148,7 @@ export function ChatPage({
   const run = chat?.run;
   const relay = chat?.kind === "relay";
   const available = !!database || relay;
-  const key = chatDraftKey(chat);
+  const key = startOnSend?.draftKey ?? chatDraftKey(chat);
   const draftState = useChatDraft(key, run?.id, chat?.conversationId);
   const { draft } = draftState;
   const {
@@ -154,7 +157,8 @@ export function ChatPage({
     setError,
     action,
   } = useOrchestratorActions(api, database, key, relay);
-  const busy = pending !== null;
+  const [opening, setOpening] = useState(false);
+  const busy = opening || pending !== null;
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
   const [queuedSend, setQueuedSend] = useState<string | null>(null);
@@ -344,8 +348,9 @@ export function ChatPage({
     setFileNotices(notices);
   }
   async function send(submitted: string, delivery?: ChatDelivery) {
-    if (busy || !run || (!submitted.trim() && !draftState.attachments.length)) return false;
-    if (!ready && !turnRunning) {
+    if (busy || (!run && !startOnSend) || (!submitted.trim() && !draftState.attachments.length))
+      return false;
+    if (!startOnSend && !ready && !turnRunning) {
       if (connecting && !chat?.restored) setQueuedSend(submitted);
       return false;
     }
@@ -359,9 +364,26 @@ export function ChatPage({
       echo.begin(text);
       setFollow((count) => count + 1);
     }
+    // Use the returned run, even if a snapshot arrives before the open request resolves.
+    // The backend queues the message while the provider connects.
+    let targetId = run?.id;
+    if (!targetId && startOnSend) {
+      setOpening(true);
+      setError("");
+      try {
+        targetId = await startOnSend.open();
+      } catch (cause) {
+        setError(errorMessage(cause, "Could not start the Work Owner."));
+        echo.settle(false);
+        return false;
+      } finally {
+        setOpening(false);
+      }
+    }
+    if (!targetId) return false;
     const accepted = await action({
       type: "send",
-      id: run.id,
+      id: targetId,
       text,
       ...attachmentFields(sent.attachments),
       ...(shownPage ? { page: shownPage.page } : {}),
@@ -443,14 +465,19 @@ export function ChatPage({
   const switchTargetId = run?.id ?? (relay ? chat?.conversationId : undefined);
   const providerEditable =
     !busy && (ready || (relay && !run && !!chat?.conversationId && !undoing));
-  const controls = (
+  const attach = (
+    <AttachButton
+      disabled={!available || (!run && !startOnSend) || busy}
+      onFiles={(files) => void attachFiles(files)}
+    />
+  );
+  const controls = startOnSend ? (
+    attach
+  ) : (
     <SessionInfo
       leading={
         <>
-          <AttachButton
-            disabled={!available || !run || busy}
-            onFiles={(files) => void attachFiles(files)}
-          />
+          {attach}
           <ExportChatButton title={chat?.title ?? (relay ? "Relay" : "Chat")} blocks={blocks} />
         </>
       }
@@ -571,7 +598,7 @@ export function ChatPage({
           <Button
             type="button"
             className="chat-attachments-send"
-            disabled={!available || !run || busy || (!ready && !turnRunning)}
+            disabled={!available || busy || (!startOnSend && (!run || (!ready && !turnRunning)))}
             onClick={() => void send("", turnRunning ? "queue" : undefined)}
           >
             {turnRunning ? "Queue attachments" : "Send attachments"}
@@ -764,12 +791,12 @@ export function ChatPage({
           focus={composerFocus || undefined}
           canSend={
             !!available &&
-            !!run &&
             !busy &&
-            (!!ready || turnRunning || (!!connecting && !chat?.restored))
+            (!!startOnSend ||
+              (!!run && (!!ready || turnRunning || (!!connecting && !chat?.restored))))
           }
           busy={turnRunning}
-          disabled={!available || !run || pending === "undo-request"}
+          disabled={!available || (!run && !startOnSend) || pending === "undo-request"}
           commands={relay ? undefined : commands}
           onEdit={draftState.edit}
           onSend={send}

@@ -101,22 +101,25 @@ describe("the pie on each spec's card", () => {
   it("offers a Plan spec's step to write in the pie, and approval only once all four are written", () => {
     const writing = draw(
       {
-        stage: "plan",
+        stage: "intent",
         name: "Plan",
         rows: [
           row("p", {
-            stage: "plan",
-            steps: { ...approved, plan: { status: "empty" } },
-            advance: { action: { kind: "write", step: "plan" }, label: "Write plan" },
+            stage: "intent",
+            steps: { ...approved, requirements: { status: "empty" } },
+            advance: {
+              action: { kind: "write", step: "requirements" },
+              label: "Write requirements",
+            },
           }),
         ],
       },
       noop,
     );
     expect(writing).toContain("factory-line-play-work");
-    expect(writing).toContain('aria-label="Write plan: Spec p"');
-    expect(writing).toContain('aria-description="Plan: 3 of 4 done"');
-    expect(writing.match(/data-state="done"/g)).toHaveLength(3);
+    expect(writing).toContain('aria-label="Write requirements: Spec p"');
+    expect(writing).toContain('aria-description="Draft: 1 of 2 done"');
+    expect(writing.match(/data-state="done"/g)).toHaveLength(1);
     // No words go with a draft's pie, so nothing is drawn under its title.
     expect(writing).not.toContain("factory-line-row-progress");
   });
@@ -179,11 +182,9 @@ describe("the line's heading", () => {
       rows:
         id === "ready"
           ? [row("r", { stage: "ready", steps: approved })]
-          : id === "design"
-            ? [row("d", { stage: "design" })]
-            : id === "plan"
-              ? [row("p", { stage: "plan", steps: approved })]
-              : [],
+          : id === "intent"
+            ? [row("d", { stage: "intent" }), row("p", { stage: "intent", steps: approved })]
+            : [],
     }));
     const html = renderToStaticMarkup(
       <FactoryLineFlow groups={groups} openLink={noLink} onOpenSpec={noop} onNew={noop} />,
@@ -192,7 +193,7 @@ describe("the line's heading", () => {
     expect(html.split("factory-line-draft-count")).toHaveLength(2);
     // In Intent's heading, right after the stage's own count.
     const heading = html.slice(html.indexOf("<h2>"), html.indexOf("</h2>"));
-    expect(heading).toContain("Intent");
+    expect(heading).toContain("Draft");
     expect(heading).toMatch(new RegExp(`factory-line-count"[^>]*>[^<]*</span> ${count}$`));
   });
 });

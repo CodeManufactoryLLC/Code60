@@ -1,18 +1,14 @@
 import { z } from "zod";
-import { SPEC_STEPS, type SpecStep, type SpecSteps } from "./specs.js";
+import { OUTCOME_STEPS, SPEC_STEPS, type SpecStep, type SpecSteps } from "./specs.js";
 import type { ProjectTaskStatus } from "./tasks.js";
 
 z.config({ jitless: true });
 
 /**
- * The ten stages of the Factory line, in order: a spec's trajectory. The first four are the spec's
- * steps as it is written; the rest are its task's statuses.
+ * The seven states of a change. The intent key represents the whole draft.
  */
 export const FACTORY_LINE_STAGES = [
   "intent",
-  "requirements",
-  "design",
-  "plan",
   "ready",
   "factory-queued",
   "factory-building",
@@ -87,9 +83,6 @@ const gate = (control: FactoryLineGate["control"]): FactoryLineGate => ({
  */
 export const FACTORY_LINE_DEFAULTS: FactoryLineSettings = {
   intent: gate("human"),
-  requirements: gate("human"),
-  design: gate("human"),
-  plan: gate("human"),
   ready: gate("human"),
   "factory-queued": gate("human"),
   "factory-building": gate("system"),
@@ -169,7 +162,7 @@ const STOPPED_STAGE = {
 
 /** The first step that is not written or is out of date; none once all four stand. */
 export const lineStepToWrite = (steps: SpecSteps): SpecStep | undefined =>
-  SPEC_STEPS.find((step) => steps[step].status === "empty" || steps[step].outdated === true);
+  OUTCOME_STEPS.find((step) => steps[step].status === "empty" || steps[step].outdated === true);
 
 /**
  * The stage a spec is in, from its steps, its task's status and its Factory item. While a draft it
@@ -179,7 +172,7 @@ export const lineStepToWrite = (steps: SpecSteps): SpecStep | undefined =>
  * Building. Steps not read yet place a draft on Intent.
  */
 export function factoryLinePlace(
-  steps: SpecSteps | undefined,
+  _steps: SpecSteps | undefined,
   status: ProjectTaskStatus | undefined,
   item?:
     | {
@@ -201,7 +194,7 @@ export function factoryLinePlace(
   switch (status) {
     case undefined:
     case "spec":
-      return at(steps ? (lineStepToWrite(steps) ?? "plan") : "intent");
+      return at("intent");
     case "running":
       return at("factory-building", { byHand: true });
     case "factory-attention": {

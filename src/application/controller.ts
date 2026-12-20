@@ -59,6 +59,7 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
+import { type BuildFiles, buildResources } from "./capability-resources.js";
 import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
@@ -173,8 +174,11 @@ export class ApplicationHost {
   private readonly githubService: GithubService;
   /** Settings → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
-  codebaseSessionResources = (repositoryPath: string) =>
-    this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);
+  codebaseSessionResources = (path: string, files?: BuildFiles) => {
+    const expose = this.storage.mcpRuntime?.expose;
+    const code = this.codebase.sessionResources(path, expose);
+    return buildResources(code, expose, this.plugins, this.projectHost, files);
+  };
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;
@@ -1235,7 +1239,7 @@ export class ApplicationHost {
     return deliveredTextOf(this.deps.fs, sha256);
   }
 
-  /** The Factory moved a spec on its line: its chat hears of it, or closes at Done. */
+  /** The Factory moved a spec on its line: its chat stays available across deliveries. */
   specChatMoved(project: string, ...move: Parameters<SpecChats["moved"]>) {
     return this.inSpecChats(project, (chats) => chats.moved(...move)).catch((cause: unknown) =>
       process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {

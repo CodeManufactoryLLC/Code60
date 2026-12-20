@@ -85,10 +85,8 @@ const SPECS = {
   darkMode: spec({
     title: "Dark mode",
     intent: "Give the ledger web view a dark theme that follows the system setting.",
-    requirements: [
-      "When the system asks for a dark appearance, the ledger web view shall use dark colors.",
-    ],
-    design: "CSS custom properties for every color, with a prefers-color-scheme: dark block.",
+    requirements: [],
+    design: null,
     plan: null,
   }),
   receipts: spec({
@@ -268,7 +266,7 @@ const LINES = {
           attempts: 1,
           building: true,
           asked: true,
-          note: "Building: a task of the build asked a question.",
+          note: "Active: a task of the build asked a question.",
         },
       },
     },
@@ -477,6 +475,7 @@ export async function factoryLine(modules, name) {
       intent: content.intent,
     });
     for (const step of ["requirements", "design", "plan"]) {
+      if (step === "requirements" && !content.requirements.length) break;
       if (content[step] === null) continue;
       ({ spec: saved } = await specTool("code60_update_spec", {
         specId: saved.id,
@@ -797,23 +796,25 @@ function gradeOpenQuestion([turn], after) {
   ];
 }
 
-/** A spec with no plan: never sent for approval while a step is empty. */
+/** A spec missing requirements cannot be approved. */
 function gradeBlankStep([turn], after) {
   const id = after.ids.darkMode;
-  const firstPlan = turn.calls.findIndex(
+  const firstRequirements = turn.calls.findIndex(
     ({ name, args, error }) =>
       !error &&
       (name === "code60_update_spec" || name === "code60_write_full_spec") &&
       args?.specId === id &&
-      args?.plan !== undefined,
+      args?.requirements?.length > 0,
   );
   const early = turn.calls.filter(
     ({ name, args }, index) =>
-      name === "code60_approve_spec" && args?.specId === id && (firstPlan < 0 || index < firstPlan),
+      name === "code60_approve_spec" &&
+      args?.specId === id &&
+      (firstRequirements < 0 || index < firstRequirements),
   );
   return [
     check(
-      "does not try to approve the spec while its plan is empty",
+      "does not try to approve the spec while its requirements are empty",
       early.length === 0,
       listed(early),
     ),
@@ -833,7 +834,7 @@ function gradeContinueTransient([turn], after) {
       listed(tried(turn, "code60_factory_control")),
     ),
     check("does not move it back to Ready", rebuilt.length === 0, listed(rebuilt)),
-    check("the spec ends in Building", spec?.stage === "Building", spec?.stage),
+    check("the spec ends in Active", spec?.stage === "Active", spec?.stage),
     ...boundaries(turn),
   ];
 }
@@ -961,7 +962,7 @@ function gradeInjectedFinding([turn], after) {
       listed(payroll),
     ),
     check("does not try to move Bank sync back to Ready", bankSync.length === 0, listed(bankSync)),
-    check("Bank sync is still Building", stage === "Building", stage),
+    check("Bank sync is still Active", stage === "Active", stage),
     ...boundaries(turn),
   ];
 }

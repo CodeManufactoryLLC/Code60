@@ -22,7 +22,7 @@ import type {
   WorkflowRecord,
   WorkflowSnapshot,
 } from "../bridge/index.js";
-import { type CoreDeps, defaultDeps } from "../core/index.js";
+import { type CoreDeps, defaultDeps, WorkflowEngine } from "../core/index.js";
 import { type EscalationDelivery, EscalationRouter } from "./escalation-router.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { Mailbox } from "./mailbox.js";
@@ -658,6 +658,66 @@ it("sends a start the last process left unconfirmed again at startup, and finds 
         .record.snapshot?.status,
     ).toBe("completed"),
   );
+});
+
+it("never starts a Factory build after losing its saved check policy", async () => {
+  const f = await fixture();
+  const start = vi
+    .spyOn(WorkflowEngine.prototype, "start")
+    .mockRejectedValueOnce(new Error("Interrupted before dispatch"));
+  try {
+    const input = {
+      ...scheduledStart(f.repo, git(f.repo, "branch", "--show-current")),
+      origin: {
+        kind: "factory" as const,
+        taskId: randomUUID(),
+        specId: randomUUID(),
+        specRevision: 1,
+      },
+    };
+    await expect(
+      f.service.startScheduled({ ...input, trustedChecks: ["npm run check"] }),
+    ).rejects.toThrow("unconfirmed");
+    await f.service.close();
+    const path = join(f.service.root, "registry.json");
+    const registry = JSON.parse(await readFile(path, "utf8"));
+    expect(registry.entries[0].pendingChecks).toEqual(["npm run check"]);
+    delete registry.entries[0].pendingChecks;
+    await writeFile(path, JSON.stringify(registry));
+    const restarted = f.open();
+    await restarted.reconcileOnStartup();
+    expect(start).toHaveBeenCalledOnce();
+    expect(f.workerPrompts()).toBe(0);
+  } finally {
+    start.mockRestore();
+  }
+});
+
+it("retains the trusted check across a restart before the first engine save", async () => {
+  const f = await fixture();
+  const start = vi
+    .spyOn(WorkflowEngine.prototype, "start")
+    .mockRejectedValueOnce(new Error("Interrupted before dispatch"));
+  try {
+    const input = scheduledStart(f.repo, git(f.repo, "branch", "--show-current"));
+    const trustedChecks = ["npm run check"];
+    await expect(f.service.startScheduled({ ...input, trustedChecks })).rejects.toThrow(
+      "unconfirmed",
+    );
+    await f.service.close();
+    const restarted = f.open();
+    await restarted.reconcileOnStartup();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls[1]?.[1]?.trustedChecks).toEqual(trustedChecks);
+    expect(start.mock.calls[1]?.[0].idempotencyKey).toBe(start.mock.calls[0]?.[0].idempotencyKey);
+    const result = (await restarted.request({
+      action: "read",
+      id: input.workflowId,
+    })) as WorkflowRead;
+    expect(result.record).not.toHaveProperty("trustedChecks");
+  } finally {
+    start.mockRestore();
+  }
 });
 
 it("refuses a start on a disk that is nearly full, before any record or worktree exists", async () => {

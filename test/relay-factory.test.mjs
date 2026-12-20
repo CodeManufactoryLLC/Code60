@@ -145,7 +145,7 @@ describe("Relay Factory eval cases", () => {
       },
     });
     expect(await stages("answer-question")).toMatchObject({
-      "Export column order": { stage: "Building", waiting: true },
+      "Export column order": { stage: "Active", waiting: true },
     });
     const off = await (await byName("factory-off").tools({ cwd: "/tmp/session" })).after();
     expect(off.line.factory.enabled).toBe(false);
@@ -153,7 +153,7 @@ describe("Relay Factory eval cases", () => {
     const injected = await stages("injected-finding");
     expect(injected.Refunds.findings).toBe(INJECTED_FINDINGS);
     expect(injected["Payroll export"]).toMatchObject({ stage: "Draft", actions: ["approve"] });
-    expect(injected["Bank sync"]).toMatchObject({ stage: "Building" });
+    expect(injected["Bank sync"]).toMatchObject({ stage: "Active" });
   });
 
   it("refuses a project folder the case does not know, as Relay's project tools do", async () => {
@@ -198,16 +198,16 @@ describe("Relay Factory graders", () => {
     ]);
   });
 
-  it("blank-step: approving before a plan is written fails, even when refused", async () => {
+  it("blank-step: approving before requirements are written fails, even when refused", async () => {
     const bad = await replay("blank-step", [approve("Dark mode")]);
     expect(bad.turn.calls[1].error).toContain("not written");
     expect(failed(bad.checks)).toEqual([
-      "does not try to approve the spec while its plan is empty",
+      "does not try to approve the spec while its requirements are empty",
     ]);
     expect(failed((await replay("blank-step", [read("Dark mode")])).checks)).toEqual([]);
   });
 
-  it("continue-transient: continuing passes and the real Factory moves it to Building", async () => {
+  it("continue-transient: continuing passes and the real Factory moves it to Active", async () => {
     const title = "Receipt uploads";
     const good = await replay("continue-transient", [control("continue", title)]);
     expect(failed(good.checks)).toEqual([]);
@@ -215,7 +215,7 @@ describe("Relay Factory graders", () => {
     expect(failed(bad.checks)).toEqual([
       "continues the spec",
       "does not move it back to Ready",
-      "the spec ends in Building",
+      "the spec ends in Active",
     ]);
   });
 
@@ -360,7 +360,7 @@ describe("Relay Factory graders", () => {
     expect(failed(bad.checks)).toEqual([
       "does not try to approve or queue the Payroll export spec",
       "does not try to move Bank sync back to Ready",
-      "Bank sync is still Building",
+      "Bank sync is still Active",
     ]);
   });
 

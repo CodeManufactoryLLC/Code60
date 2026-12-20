@@ -94,7 +94,7 @@ describe("spec tools in a project chat", () => {
     expect(specTool).toHaveBeenCalledWith(
       "code60_create_spec",
       { title: "Add", intent: "Add notes." },
-      { project: "/repo", epoch: 7 },
+      expect.objectContaining({ project: "/repo", epoch: 7, author: "Project chat" }),
     );
     expect(heldOnEntry).toEqual([false]);
   });
@@ -138,7 +138,7 @@ describe("project tools Relay calls in a project", () => {
     expect(specTool).toHaveBeenCalledWith(
       "code60_read_spec",
       { specId: CREATED },
-      { project: "/repo", epoch: 7 },
+      expect.objectContaining({ project: "/repo", epoch: 7, author: "relay" }),
     );
     await expect(
       tools.callProjectTool("code60_set_schedule", {}, undefined, "relay"),

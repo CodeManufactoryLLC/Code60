@@ -46,11 +46,16 @@ export type AttachResult =
   | { ok: true; duplicate?: boolean }
   | { ok: false; reason: "not-open" | "limit-reached"; limit?: number };
 const drafts = new Map<string, ChatDraft>();
+/** The Work Owner has one draft even before the first message creates its run. */
+export const specDraftKey = (specId: string) => `code60.orchestrationDraft:spec:${specId}`;
+
 export function chatDraftKey(chat: OrchestrationChat | undefined): string {
   if (chat?.kind === "relay")
     return chat.customAgentId
       ? `code60.orchestrationDraft:custom:${chat.customAgentId}`
       : "code60.orchestrationDraft:relay";
+  if (chat?.kind === "project" && chat.spec?.id && !chat.archived)
+    return specDraftKey(chat.spec.id);
   const id = chat?.conversationId ?? chat?.run?.id;
   return id ? `code60.orchestrationDraft:${id}` : "";
 }

@@ -215,7 +215,7 @@ describe("HostProjectTasks", () => {
       {
         steps: {
           intent: { status: "approved", approvedAt: AT },
-          requirements: { status: "approved", approvedAt: AT },
+          requirements: { status: "draft" },
           design: { status: "approved", approvedAt: AT },
           plan: { status: "draft" },
         },

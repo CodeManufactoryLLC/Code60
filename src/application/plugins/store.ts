@@ -5,6 +5,7 @@ type SqlRow = Record<string, unknown>;
 
 /** The connected database as a plugin sees it: plain statements and one kind of transaction. */
 export interface PluginStore {
+  readonly capabilityRoot?: string | undefined;
   all(sql: string, ...params: SqlValue[]): SqlRow[];
   get(sql: string, ...params: SqlValue[]): SqlRow | undefined;
   /** Returns the number of changed rows. */
@@ -39,8 +40,9 @@ export interface PluginMigrations {
   readonly columns?: readonly PluginColumn[];
 }
 
-export function sqliteStore(database: DatabaseSync): PluginStore {
+export function sqliteStore(database: DatabaseSync, capabilityRoot?: string): PluginStore {
   return {
+    capabilityRoot,
     all: (sql, ...params) => database.prepare(sql).all(...params),
     get: (sql, ...params) => database.prepare(sql).get(...params),
     run: (sql, ...params) => Number(database.prepare(sql).run(...params).changes),

@@ -393,7 +393,11 @@ export interface WorkflowEngineOptions {
   coordinatorChat?: (runId: string) => WorkflowChatCoordinator | undefined;
 }
 
+interface TurnSubmission {
+  take?: () => unknown;
+}
 interface ManagedSession {
+  submission: TurnSubmission;
   session: AgentSession;
   child: ChildRun;
   gate: PermissionGate;
@@ -798,6 +802,7 @@ export class WorkflowEngine {
     private readonly sessionResources?: (
       repository: string,
       role: Role,
+      submit?: (value: unknown) => void,
     ) => SessionResourceFactory | undefined,
     options: WorkflowEngineOptions = {},
   ) {
@@ -1326,7 +1331,8 @@ export class WorkflowEngine {
           `Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
         ].join(" "),
       );
-    if (r.plan.askAtLimits) {
+    // Only the person may extend a Factory time budget.
+    if (r.plan.unattended || r.plan.askAtLimits) {
       hold();
       return;
     }
@@ -1490,7 +1496,10 @@ export class WorkflowEngine {
     const tries = r.deliveryTries?.[stage] ?? 0;
     const why = reason.slice(0, RETRY_REASON_LENGTH);
     let advice: string | undefined;
-    if (!r.plan.askAtLimits && tries < DELIVERY_RETRIES) {
+    // More reviews require fresh authority. A delivery retry must not grant them.
+    const reviewLimit =
+      r.plan.unattended && offered?.choices.some((choice) => choice.id === "repair");
+    if (!reviewLimit && !r.plan.askAtLimits && tries < DELIVERY_RETRIES) {
       // A completed run that decides a delivery step may ask its coordinator.
       this.delivering.add(id);
       this.permit(r);
@@ -2528,7 +2537,24 @@ export class WorkflowEngine {
         projectId: createHash("sha256").update(r.plan.repository).digest("hex").slice(0, 16),
       },
     };
-    const factory = this.sessionResources?.(cwd, role);
+    const submission: TurnSubmission = {};
+    // A submission belongs to exactly one live role, turn and candidate tree.
+    const submit = (value: unknown) => {
+      if (!managed.busy || !mayDecide() || slot.phase !== role || this.permit(r).aborted)
+        throw new Error("This turn is no longer active.");
+      const parsed = (role === "worker" ? workerReplySchema : verifierReplySchema).safeParse(
+        value,
+        { jitless: true },
+      );
+      if (!parsed.success || parsed.data.kind === "question")
+        throw new Error("Supply a complete result or verdict for this role.");
+      const revision = snapshotWorkflowTree(cwd, this.runDir(r));
+      submission.take = () => {
+        if (revision !== snapshotWorkflowTree(cwd, this.runDir(r))) return undefined;
+        return parsed.data;
+      };
+    };
+    const factory = this.sessionResources?.(cwd, role, coordinator ? undefined : submit);
     const turnLimit = r.plan.turnTimeoutMinutes * this.minuteMs;
     const open = {
       clock: this.clockPort,
@@ -2674,6 +2700,7 @@ export class WorkflowEngine {
       },
     });
     const managed: ManagedSession = {
+      submission,
       session,
       child: run,
       gate,
@@ -3130,6 +3157,11 @@ export class WorkflowEngine {
       ...(role === "verifier" ? { candidate: slot.candidate } : {}),
       ...(role === "worker" && slot.briefing ? { briefing: slot.briefing } : {}),
     };
+    delete managed.submission.take;
+    const before =
+      role === "worker" && r.plan.unattended
+        ? snapshotWorkflowTree(this.workdir(r, slot), this.runDir(r))
+        : undefined;
     const turnData = JSON.stringify(data);
     await this.step(
       permit,
@@ -3151,10 +3183,27 @@ export class WorkflowEngine {
     // Retain messages until a turn consumes them successfully.
     slot.messages.splice(0, messages.length);
 
-    const value = parseWorkflowAgentJson(raw);
+    const submitted = (managed.submission as TurnSubmission).take;
+    const value = submitted ? submitted() : parseWorkflowAgentJson(raw);
     if (role === "worker") {
       const reply = workerReplySchema.safeParse(value, { jitless: true });
-      if (!reply.success) return this.unreadable(r, slot, role, sessionId);
+      if (!reply.success) {
+        // A changed tree is a candidate, never evidence that the task passed.
+        if (
+          !submitted &&
+          before !== undefined &&
+          before !== snapshotWorkflowTree(this.workdir(r, slot), this.runDir(r))
+        ) {
+          this.apply(r, { type: "reply_read", slot });
+          return this.submit(
+            r,
+            slot,
+            sessionId,
+            raw.trim().slice(0, 65536) || "The worker changed the files without a summary.",
+          );
+        }
+        return this.unreadable(r, slot, role, sessionId);
+      }
       this.apply(r, { type: "reply_read", slot });
       if (reply.data.kind === "question")
         return this.question(r, slot, task, role, reply.data.question, permit);
@@ -3336,7 +3385,9 @@ export class WorkflowEngine {
       return;
     }
     const missing = task.checks?.filter(
-      (command) => !v.checks?.some((c) => c.command === command && c.passed),
+      (command) =>
+        !(r.plan.unattended && r.trustedChecks?.includes(command)) &&
+        !v.checks?.some((c) => c.command === command && c.passed),
     );
     let decision = v.decision;
     let reason = v.reason;

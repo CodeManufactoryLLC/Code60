@@ -543,7 +543,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       resolve: (providerId, cwd) => application.resolveWorkflowProvider(providerId, cwd),
     },
     {
-      sessionResources: (repository) => application.codebaseSessionResources(repository),
+      sessionResources: (repository, files) =>
+        application.codebaseSessionResources(repository, files),
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
   );

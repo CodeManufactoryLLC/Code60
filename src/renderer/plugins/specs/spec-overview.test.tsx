@@ -20,7 +20,6 @@ import {
 import {
   attentionAnswers,
   mergeWords,
-  nextSpecTab,
   pullRequestStage,
   pullRequestUrl,
   requestedSpecTab,
@@ -62,9 +61,6 @@ const at = (stage: TrajectoryStage, over: Partial<TrajectoryPlace> = {}): Trajec
 });
 const STAGES = [
   "intent",
-  "requirements",
-  "design",
-  "plan",
   "ready",
   "factory-queued",
   "factory-building",
@@ -75,23 +71,40 @@ const STAGES = [
 
 describe("shownSpecTabs", () => {
   it("shows a tab per stage in line order, then Activity, and Context where it can be changed", () => {
-    expect(shownSpecTabs({ context: false })).toEqual([...STAGES, "activity"]);
-    expect(shownSpecTabs({ context: true })).toEqual([...STAGES, "activity", "context"]);
+    expect(shownSpecTabs({ context: false })).toEqual([
+      ...STAGES,
+      "requirements",
+      "design",
+      "plan",
+      "files",
+      "delivery",
+      "activity",
+    ]);
+    expect(shownSpecTabs({ context: true })).toEqual([
+      ...STAGES,
+      "requirements",
+      "design",
+      "plan",
+      "files",
+      "delivery",
+      "activity",
+      "context",
+    ]);
   });
 
   it("names a stage's tab with its number and the others plainly", () => {
-    expect(specTabLabel("intent")).toBe("1 Intent");
-    expect(specTabLabel("factory-review")).toBe("8 In review");
-    expect(specTabLabel("done")).toBe("10 Done");
+    expect(specTabLabel("intent")).toBe("1 Draft");
+    expect(specTabLabel("factory-review")).toBe("5 Review");
+    expect(specTabLabel("done")).toBe("7 Done");
     expect(specTabLabel("activity")).toBe("Activity");
     expect(specTabLabel("context")).toBe("Context");
   });
 
   it("opens on the stage the spec is in unless a shown tab was chosen", () => {
     const shown = shownSpecTabs({ context: false });
-    expect(shownSpecTab(undefined, shown, at("design"))).toBe("design");
-    expect(shownSpecTab("activity", shown, at("design"))).toBe("activity");
-    expect(shownSpecTab("done", shown, at("design"))).toBe("done");
+    expect(shownSpecTab(undefined, shown, at("intent"))).toBe("intent");
+    expect(shownSpecTab("activity", shown, at("intent"))).toBe("activity");
+    expect(shownSpecTab("done", shown, at("intent"))).toBe("done");
     expect(shownSpecTab("context", shown, at("factory-review"))).toBe("factory-review");
   });
 
@@ -100,22 +113,10 @@ describe("shownSpecTabs", () => {
     expect(requestedSpecTab("plan")).toBe("plan");
   });
 
-  it("moves between tabs with the arrow keys, Home and End", () => {
+  it("keeps a requested delivery or document section selected as the Factory advances", () => {
     const shown = shownSpecTabs({ context: true });
-    expect(nextSpecTab(shown, "intent", "ArrowDown")).toBe("requirements");
-    expect(nextSpecTab(shown, "requirements", "ArrowUp")).toBe("intent");
-    // Where the page is narrow the tabs wrap in rows, so Left and Right move too.
-    expect(nextSpecTab(shown, "intent", "ArrowRight")).toBe("requirements");
-    expect(nextSpecTab(shown, "requirements", "ArrowLeft")).toBe("intent");
-    expect(nextSpecTab(shown, "intent", "ArrowLeft")).toBeUndefined();
-    expect(nextSpecTab(shown, "done", "ArrowDown")).toBe("activity");
-    expect(nextSpecTab(shown, "design", "Home")).toBe("intent");
-    expect(nextSpecTab(shown, "design", "End")).toBe("context");
-    // Nothing past either end, on the tab already shown, or for any other key.
-    expect(nextSpecTab(shown, "intent", "ArrowUp")).toBeUndefined();
-    expect(nextSpecTab(shown, "context", "ArrowDown")).toBeUndefined();
-    expect(nextSpecTab(shown, "intent", "Home")).toBeUndefined();
-    expect(nextSpecTab(shown, "design", "Enter")).toBeUndefined();
+    for (const section of ["delivery", "intent", "files", "requirements", "context"] as const)
+      expect(shownSpecTab(section, shown, at("factory-review"))).toBe(section);
   });
 
   it("leaves out a pull request with no repository", () => {
@@ -436,72 +437,68 @@ describe("spec page parts", () => {
     );
   });
 
-  it("names a stage for screen readers only, then shows its actions and content", () => {
+  it("labels the section with a visible heading alongside its actions", () => {
     const html = renderToStaticMarkup(
       <SpecStage stage="factory-review" actions={<button type="button">Edit</button>}>
         <p>content</p>
       </SpecStage>,
     );
-    // The selected tab names the stage on screen; the heading only labels the section.
-    expect(html).toContain('<h2 id="spec-stage-factory-review" class="sr-only">In review</h2>');
+    expect(html).toContain('<h2 id="spec-stage-factory-review">Review</h2>');
     expect(html).toContain(">Edit<");
     expect(html).toContain("<p>content</p>");
     expect(html).not.toContain("data-standing");
     expect(html).not.toContain("spec-stage-about");
   });
 
-  it("lists the stages as numbered tabs down the left, marked by how they stand, over one panel", () => {
-    const html = renderToStaticMarkup(
-      <SpecTabs
-        tab="design"
-        shown={shownSpecTabs({ context: true })}
-        place={at("design")}
-        onTab={() => undefined}
-      >
-        <p>Design panel</p>
+  const renderTabs = (
+    tab: Parameters<typeof SpecTabs>[0]["tab"],
+    place = at("intent"),
+    context = true,
+  ) =>
+    renderToStaticMarkup(
+      <SpecTabs tab={tab} shown={shownSpecTabs({ context })} place={place} onTab={() => undefined}>
+        <p>Selected panel</p>
       </SpecTabs>,
     );
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('aria-orientation="vertical"');
-    // Every stage is a tab, numbered from the top in line order.
-    const ids = [...html.matchAll(/<button[^>]*id="spec-tab-([a-z-]+)"/g)].map((match) => match[1]);
-    expect(ids).toEqual([...STAGES, "activity", "context"]);
-    const numbers = [...html.matchAll(/spec-trajectory-number">(\d+)</g)].map((match) => match[1]);
-    expect(numbers).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
-    const tab = (id: string) =>
-      html.match(new RegExp(`<button[^>]*id="spec-tab-${id}"[^>]*>`))?.[0];
-    expect(tab("intent")).toContain('data-standing="done"');
-    expect(tab("design")).toContain('data-standing="current"');
-    expect(tab("design")).toContain('aria-selected="true"');
-    expect(tab("design")).toContain('tabindex="0"');
-    expect(tab("plan")).toContain('data-standing="ahead"');
-    expect(tab("plan")).toContain('aria-selected="false"');
-    expect(tab("plan")).toContain('tabindex="-1"');
-    // A stage ahead still opens: it is a plain button, never disabled.
-    expect(html).not.toContain("disabled");
-    expect(html).toContain(", Not reached yet: this spec is at 3 Design<");
-    expect(tab("activity")).not.toContain("data-standing");
-    expect(html).toContain('class="spec-trajectory-rule"');
-    expect(html).toContain('aria-labelledby="spec-tab-design"');
-    expect(html).toContain("<p>Design panel</p>");
+
+  it("keeps documents together and reserves the seven stages for Delivery", () => {
+    const html = renderTabs("design");
+    expect(html).toContain('aria-label="Spec sections"');
+    expect([...html.matchAll(/data-spec-tab="([a-z-]+)"/g)].map((match) => match[1])).toEqual([
+      "intent",
+      "design",
+      "plan",
+      "files",
+      "delivery",
+      "activity",
+      "context",
+    ]);
+    expect(html).not.toContain('aria-label="Delivery stages"');
+    expect(html.match(/<button[^>]*data-spec-tab="design"[^>]*>/)?.[0]).toContain(
+      'aria-selected="true"',
+    );
+    expect(html.match(/<button[^>]*data-spec-tab="activity"[^>]*>/)?.[0]).toContain(
+      'aria-selected="false"',
+    );
+    expect(html.match(/Selected panel/g)).toHaveLength(1);
+    const delivery = renderTabs("delivery");
+    expect(delivery).toContain('aria-label="Delivery stages"');
+    expect([...delivery.matchAll(/data-stage="([a-z-]+)"/g)].map((match) => match[1])).toEqual(
+      STAGES,
+    );
+    expect(delivery).toContain('data-stage="intent" data-standing="current"');
+    expect(delivery).toContain('data-stage="ready" data-standing="ahead"');
+    expect(delivery).toContain(", Not reached yet: this spec is at 1 Draft<");
+    expect(delivery.match(/Selected panel/g)).toHaveLength(1);
   });
 
-  it("marks the stage where a spec stopped, and leaves out Context where it cannot change", () => {
-    const html = renderToStaticMarkup(
-      <SpecTabs
-        tab="activity"
-        shown={shownSpecTabs({ context: false })}
-        place={at("factory-review", { stalled: true })}
-        onTab={() => undefined}
-      >
-        <p>Activity panel</p>
-      </SpecTabs>,
-    );
-    expect(html).toMatch(/id="spec-tab-factory-review"[^>]*data-standing="stalled"/);
+  it("marks the stop even when reviewing a different stage and omits unavailable Context", () => {
+    const html = renderTabs("ready", at("factory-review", { stalled: true }), false);
+    expect(html).toContain('data-stage="factory-review" data-standing="stalled"');
     expect(html).toContain(", Needs attention: the work stopped here<");
-    expect(html).not.toContain("spec-tab-context");
-    expect(html).toMatch(
-      /id="spec-tab-activity"[^>]*aria-selected="true"|aria-selected="true"[^>]*id="spec-tab-activity"/,
+    expect(html).not.toContain('data-spec-tab="context"');
+    expect(html.match(/<button[^>]*data-stage="ready"[^>]*>/)?.[0]).toContain(
+      'aria-selected="true"',
     );
   });
 });

@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { IconName } from "./icons.js";
-import { renderCarbonMenuItems } from "./menu-items.js";
+import { renderCarbonMenuItems, useDialogMenuTarget } from "./menu-items.js";
 
 export interface PageAction {
   id: string;
@@ -25,6 +25,8 @@ export interface PageAction {
 }
 
 export interface PrimaryPageAction {
+  /** Other ways to complete the same action, grouped under its split button. */
+  alternatives?: { label: string; items: readonly PageAction[] } | undefined;
   id?: string | undefined;
   label: string;
   icon?: IconName | undefined;
@@ -146,14 +148,24 @@ export function ContentPageHeader({
   /** Above the title, on its own row. */
   breadcrumb?: ReactNode | undefined;
   /** Plain words beside the title, such as where the shown item stands. */
-  state?: string | undefined;
+  state?: ReactNode;
   portal: boolean | undefined;
   pending?: boolean | undefined;
 }) {
   const source = useRef<HTMLSpanElement>(null);
   const owner = useContentHeader(source, portal === true);
   const narrow = useNarrowViewport();
-  const collapsePrimary = narrow && Boolean(primaryAction) && actions.length > 0;
+  const { ref, menuProps } = useDialogMenuTarget();
+  const alternatives = primaryAction?.alternatives;
+  const collapsePrimary =
+    narrow && Boolean(primaryAction) && (actions.length > 0 || !!alternatives);
+  const compactAlternatives = collapsePrimary && !actions.length ? alternatives : undefined;
+  const primaryDisabled = pending || owner.disabled || Boolean(primaryAction?.disabled);
+  const related =
+    alternatives?.items.map((item) => ({
+      ...item,
+      disabled: primaryDisabled || item.disabled,
+    })) ?? [];
   const menuActions: PageAction[] = [
     ...(collapsePrimary && primaryAction
       ? [
@@ -167,6 +179,7 @@ export function ContentPageHeader({
           },
         ]
       : []),
+    ...(collapsePrimary ? related : []),
     ...actions.map((action) => ({
       ...action,
       disabled: owner.disabled || action.disabled,
@@ -177,18 +190,19 @@ export function ContentPageHeader({
     Boolean(actionBarItems) ||
     menuActions.length > 0 ||
     (Boolean(primaryAction) && !collapsePrimary);
+  const StateElement = typeof state === "string" ? "p" : "div";
   const heading = (
     <Heading id={id} className="content-page-title">
       <span className="page-title-text">{title}</span>
     </Heading>
   );
   const content = (
-    <header className="content-page-heading" inert={pending || undefined}>
+    <header ref={ref} className="content-page-heading" inert={pending || undefined}>
       {breadcrumb && <div className="content-page-breadcrumb">{breadcrumb}</div>}
       {state ? (
         <div className="content-page-title-group">
           {heading}
-          <p className="content-page-state">{state}</p>
+          <StateElement className="content-page-state">{state}</StateElement>
         </div>
       ) : (
         heading
@@ -198,28 +212,45 @@ export function ContentPageHeader({
           {actionBarItems && <div className="content-page-action-bar">{actionBarItems}</div>}
           {menuActions.length > 0 && (
             <MenuButton
+              {...menuProps}
               key={ownerKey}
-              label="Actions"
-              kind="ghost"
+              label={compactAlternatives?.label ?? "Actions"}
+              kind={compactAlternatives ? "primary" : "ghost"}
               size="md"
               menuAlignment="bottom-end"
-              disabled={pending}
+              disabled={compactAlternatives ? primaryDisabled : pending}
             >
               {renderCarbonMenuItems(menuActions)}
             </MenuButton>
           )}
           {primaryAction && !collapsePrimary && (
-            <CarbonButton
-              ref={_triggerRef}
-              type="button"
-              kind="primary"
-              size="md"
-              disabled={pending || owner.disabled || Boolean(primaryAction.disabled)}
-              title={owner.disabled ? "Connect to a database first" : primaryAction.reason}
-              onClick={primaryAction.run}
-            >
-              {primaryAction.label}
-            </CarbonButton>
+            <div className="page-primary-action">
+              <CarbonButton
+                ref={_triggerRef}
+                type="button"
+                kind="primary"
+                size="md"
+                disabled={primaryDisabled}
+                title={owner.disabled ? "Connect to a database first" : primaryAction.reason}
+                onClick={primaryAction.run}
+              >
+                {primaryAction.label}
+              </CarbonButton>
+              {alternatives && (
+                <MenuButton
+                  {...menuProps}
+                  key={primaryAction.id}
+                  label={alternatives.label}
+                  title={alternatives.label}
+                  kind="primary"
+                  size="md"
+                  menuAlignment="bottom-end"
+                  disabled={primaryDisabled}
+                >
+                  {renderCarbonMenuItems(related)}
+                </MenuButton>
+              )}
+            </div>
           )}
         </div>
       )}

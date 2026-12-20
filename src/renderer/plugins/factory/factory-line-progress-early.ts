@@ -2,8 +2,8 @@ import {
   FACTORY_WAITING_FOR_SLOT,
   type FactoryItem,
   type FactorySettings,
+  OUTCOME_STEPS,
   SPEC_STEP_LABELS,
-  SPEC_STEPS,
   type SpecStep,
   type SpecSteps,
   type WorkflowRecord,
@@ -42,10 +42,10 @@ const written = (step: SpecSteps[SpecStep]): boolean =>
  */
 export function draftProgress(
   steps: SpecSteps,
-  column: SpecStep,
+  _column: SpecStep,
   writing?: SpecStep | undefined,
 ): LineProgress {
-  const segments = SPEC_STEPS.slice(0, SPEC_STEPS.indexOf(column) + 1).map(
+  const segments = OUTCOME_STEPS.map(
     (step): LineSegment => ({
       key: step,
       name: `${SPEC_STEP_LABELS[step]} written`,
@@ -58,12 +58,12 @@ export function draftProgress(
             : "empty",
     }),
   );
-  return { segments, label: conditionsLabel(SPEC_STEP_LABELS[column], segments) };
+  return { segments, label: conditionsLabel("Draft", segments) };
 }
 
-/** A Ready spec's conditions: its four steps approved. */
+/** A Ready spec's conditions: its approved outcome. */
 export function readyProgress(steps: SpecSteps): LineProgress {
-  const segments = SPEC_STEPS.map(
+  const segments = OUTCOME_STEPS.map(
     (step): LineSegment => ({
       key: step,
       name: `${SPEC_STEP_LABELS[step]} approved`,
@@ -75,7 +75,7 @@ export function readyProgress(steps: SpecSteps): LineProgress {
 
 /** Whether every one of a spec's steps is approved. */
 const specApproved = (steps: SpecSteps): boolean =>
-  SPEC_STEPS.every((step) => steps[step].status === "approved");
+  OUTCOME_STEPS.every((step) => steps[step].status === "approved");
 
 /**
  * The Draft count beside the Intent card's name: how many of the Draft specs, Intent to Plan, are

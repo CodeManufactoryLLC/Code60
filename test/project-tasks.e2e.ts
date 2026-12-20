@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -84,7 +84,7 @@ test("browser: removing the last note after a lost reply reopens the committed s
     expect(attempts[1]?.creationId).toBe(attempts[0]?.creationId);
     expect(attempts[1]).not.toHaveProperty("context");
     const specs = specsPage(page);
-    await specs.locator("#spec-tab-context").click();
+    await specs.locator('[data-spec-tab="context"]').click();
     await expect(
       specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem"),
     ).toHaveText([/Original note/]);
@@ -148,7 +148,7 @@ test("browser: New spec keeps an unreadable file draft and retries once with all
     await field("Name").press("Control+Enter");
     await expect(editor).toHaveCount(0);
     const specs = specsPage(page);
-    await specs.locator("#spec-tab-context").click();
+    await specs.locator('[data-spec-tab="context"]').click();
     const rows = specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem");
     await expect(rows).toHaveCount(3);
     await expect(rows).toContainText(["Scope", "guide.md", "https://example.org/guide"]);
@@ -159,7 +159,7 @@ test("browser: New spec keeps an unreadable file draft and retries once with all
     await expect(projects.getByRole("row").filter({ hasText: "Review guide" })).toHaveCount(1);
     await writeFile(join(repo, "guide.md"), "Revised guide");
     await taskMenu(page, "Review guide", "Open spec");
-    await specs.locator("#spec-tab-context").click();
+    await specs.locator('[data-spec-tab="context"]').click();
     await expect(rows).toHaveCount(3);
     await taskMenu(page, "Scope", "Edit");
     const edit = page.getByRole("dialog", { name: "Edit note" });
@@ -277,19 +277,21 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
-    // The stage the spec is in sits beside its title: its intent is written, so it is on
-    // Requirements, the tab it opens on, and play at the upper right writes that step. No step
-    // is approved on its own, and the full spec can be written in one turn.
+    // The draft opens on the intent, with the next request to write requirements.
     await expect(
-      page.getByRole("tabpanel", { name: "Specs" }).getByText("2 Requirements", { exact: true }),
+      page
+        .getByRole("tabpanel", { name: "Specs" })
+        .locator(".content-page-state")
+        .filter({ hasText: /^Draft$/ }),
     ).toBeVisible();
-    const stageTab = (id: string) => specsPage(page).locator(`#spec-tab-${id}`);
-    await expect(specsPage(page).getByRole("tab")).toHaveCount(12);
-    await expect(stageTab("requirements")).toHaveAttribute("aria-selected", "true");
+    const stageTab = (id: string) => specsPage(page).locator(`[data-stage="${id}"]`);
+    const documentTab = specsPage(page).getByRole("tab", { name: "Specification", exact: true });
+    await expect(specsPage(page).getByRole("tab")).toHaveCount(5);
+    await expect(documentTab).toHaveAttribute("aria-selected", "true");
     await expect(
-      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
     ).toBeVisible();
-    await expect(stageTab("requirements")).toHaveAttribute("data-standing", "current");
+
     await expect(
       page.getByRole("button", { name: "Write requirements", exact: true }),
     ).toBeVisible();
@@ -297,31 +299,35 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       specsPage(page).getByRole("button", { name: "Generate full spec", exact: true }),
     ).toBeVisible();
-    // Every stage's tab opens. A finished one shows what was written.
-    await stageTab("intent").click();
+    await documentTab.click();
     await expect(
       specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
-    // One not reached yet opens too.
+    // Delivery separates the seven stages from the document and file views.
+    await documentTab.press("ArrowRight");
+    await expect(specsPage(page).getByRole("tab", { name: "Files", exact: true })).toBeFocused();
+    await specsPage(page).getByRole("tab", { name: "Delivery", exact: true }).click();
+    await expect(stageTab("intent")).toHaveAttribute("data-standing", "current");
+    await expect(
+      specsPage(page).getByRole("tablist", { name: "Delivery stages" }).getByRole("tab"),
+    ).toHaveCount(7);
     await stageTab("factory-building").click();
     await expect(
-      specsPage(page).getByRole("heading", { name: "Building", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Active", exact: true }),
     ).toBeVisible();
     // The arrow keys move between the tabs.
-    await stageTab("factory-building").press("ArrowUp");
+    await stageTab("factory-building").press("ArrowLeft");
     await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");
     await expect(stageTab("factory-queued")).toBeFocused();
 
     const owner = specsPage(page).getByRole("complementary", { name: "Work Owner" });
-    const start = owner.getByRole("button", { name: "Start Work Owner" });
-    await expect(start).toBeVisible();
+    await expect(owner.getByRole("button", { name: "Start Work Owner" })).toHaveCount(0);
     const details = specsPage(page).locator(".specs-main");
     const bounds = await details.boundingBox();
     expect((await owner.boundingBox())?.x).toBeGreaterThanOrEqual(
       (bounds?.x ?? 0) + (bounds?.width ?? 0),
     );
-    await start.click();
     const message = owner.getByRole("textbox", { name: "Message", exact: true });
     await expect(message).toBeEnabled();
     await message.fill("Work Owner draft");
@@ -427,26 +433,23 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     const stages = main.getByRole("heading", { level: 2 });
     // Each stage's name is followed by how many specs it holds: none yet.
     await expect(stages).toHaveText([
-      "1 Intent (0)",
-      "2 Requirements (0)",
-      "3 Design (0)",
-      "4 Plan (0)",
-      "5 Ready (0)",
-      "6 Queued (0)",
-      "7 Building (0)",
-      "8 In review (0)",
-      "9 Deploying (0)",
-      "10 Done (0)",
+      "1 Draft (0)",
+      "2 Ready (0)",
+      "3 Queued (0)",
+      "4 Active (0)",
+      "5 Review (0)",
+      "6 Merging (0)",
+      "7 Done (0)",
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
-    // The page has no title or header button: New spec is Intent's + button alone.
+    // The page has no title or header button: New spec is Draft's + button alone.
     const panel = page.locator("#panel-factory");
     await expect(panel.getByRole("heading", { level: 1 })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "New spec", exact: true })).toHaveCount(0);
     await expect(
       panel
-        .getByRole("region", { name: "1 Intent", exact: true })
+        .getByRole("region", { name: "1 Draft", exact: true })
         .getByRole("button", { name: "Add spec", exact: true }),
     ).toBeVisible();
 
@@ -507,7 +510,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
     await main
-      .getByRole("region", { name: "1 Intent", exact: true })
+      .getByRole("region", { name: "1 Draft", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -532,7 +535,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toHaveCount(0);
     await main
-      .getByRole("region", { name: "1 Intent", exact: true })
+      .getByRole("region", { name: "1 Draft", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
@@ -554,18 +557,18 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
 
-    await specsPage(page).locator("#spec-tab-context").click();
+    await specsPage(page).locator('[data-spec-tab="context"]').click();
     const retained = specsPage(page)
       .getByRole("region", { name: "Context", exact: true })
       .getByRole("listitem");
     await expect(retained).toHaveCount(3);
     await expect(retained).toContainText(["Columns", "orders.md", "https://example.org/orders"]);
 
-    // The line lists it by its title on Requirements, its next step to write, with its project
+    // The line lists it by its title in Draft, with its project
     // on hover; play at the card's upper right writes that step, and its Actions are the
     // Projects list's.
     main = await openFactoryPage();
-    const draft = main.getByRole("region", { name: "2 Requirements", exact: true });
+    const draft = main.getByRole("region", { name: "1 Draft", exact: true });
     const exportOrders = draft.getByRole("button", { name: "Export orders", exact: true });
     await expect(exportOrders).toBeVisible();
     await expect(
@@ -719,6 +722,305 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await expect(history("poll-one")).toHaveCount(0);
     await expect(history("poll-two")).toHaveCount(1);
     await expect(table.getByRole("row").filter({ hasText: "Agent config" })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+async function openReceiptDraft(fixture: Awaited<ReturnType<typeof browserApp>>) {
+  const repo = join(fixture.directory, "receipts");
+  await mkdir(repo);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  commitFixture(repo);
+  const { page } = await fixture.open();
+  await onboard(page);
+  await createSpecDatabase(page, fixture.directory);
+  await openProject(page, fixture.directory, "receipts");
+  const projects = await projectsTab(page);
+  await projects.getByRole("button", { name: "New spec", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New spec" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Receipt emails");
+  await dialog.getByLabel("Description", { exact: true }).fill("Send a receipt.");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  const specs = specsPage(page);
+  await expect(specs.locator('[data-spec-tab="intent"]')).toBeVisible();
+  const base = join(fixture.directory, ".code60_workspace", "Capabilities");
+  const [project] = await readdir(base);
+  if (!project) throw new Error("No project folder");
+  const [capability] = await readdir(join(base, project));
+  if (!capability) throw new Error("No capability folder");
+  const folder = join(base, project, capability);
+  expect(await readFile(join(folder, "intent.md"), "utf8")).toContain("Send a receipt.");
+  const path = join(folder, "requirements.md");
+  await writeFile(path, "- Include the order number.");
+  await specs.locator('[data-spec-tab="files"]').click();
+  return { page, specs, repo, path };
+}
+
+test("browser: the Factory spec dialog has the workspace's file, approval and queue actions", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await openReceiptDraft(fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Factory", exact: true }).click();
+    const factory = page.getByRole("main", { name: "Factory", exact: true });
+    await factory.getByRole("button", { name: "Receipt emails", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Receipt emails", exact: true });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    await expect(button("Edit intent")).toBeEnabled();
+    await expect(button("Edit requirements")).toBeEnabled();
+    await expect(button("Approve and queue")).toBeEnabled();
+    await page.screenshot({ path: test.info().outputPath("factory-actions.png") });
+    await button("Approval options").click();
+    const later = dialog.getByRole("menuitem", { name: "Approve now, queue later" });
+    await expect(later).toBeVisible();
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("tab", { name: "Files", exact: true }).click();
+    await expect(button("Approve and queue")).toHaveCount(0);
+    await button("New").click();
+    await dialog.getByRole("menuitem", { name: "New file" }).click();
+    await button("Cancel").click();
+    await dialog.getByRole("link", { name: "requirements.md", exact: true }).click();
+    await expect(button("Notify Work Owner")).toBeEnabled();
+    await button("More").click();
+    await dialog.getByRole("menuitem", { name: "Version history" }).click();
+    await button("Back to file").click();
+    await button("Edit").click();
+    await dialog.getByLabel("requirements.md").fill("Include the order date.");
+    await button("Save").click();
+    await expect(dialog.getByRole("status")).toContainText("Saved");
+    await dialog.locator('[data-spec-tab="intent"]').click();
+    await expect(dialog).toContainText("Include the order date.");
+    await button("Approval options").click();
+    await later.click();
+    await expect(dialog.locator(".content-page-state")).toHaveText("Ready");
+    await button("Add to Factory queue").click();
+    await expect(dialog.locator(".content-page-state")).toHaveText("Queued");
+    await dialog.getByRole("tab", { name: "Delivery", exact: true }).click();
+    await expect(dialog.locator('[data-stage="factory-queued"]')).toHaveAttribute(
+      "data-standing",
+      "current",
+    );
+    await dialog.getByRole("link", { name: "receipts", exact: true }).click();
+    await expect(page.locator("dialog:modal")).toHaveCount(0);
+    await expect(page.getByRole("main", { name: "Projects", exact: true })).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: a first Work Owner message survives a failed start and sends exactly once from Factory", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs } = await openReceiptDraft(fixture);
+    const starts: string[] = [];
+    const sent: string[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { operation, value } = route.request().postDataJSON();
+      if (operation === "orchestration-chat") {
+        if (value.type === "new" && value.spec?.id) {
+          starts.push(value.spec.id);
+          if (starts.length === 1) return route.abort("failed");
+        }
+        if (value.type === "send") sent.push(value.text);
+      }
+      await route.continue();
+    });
+    const draft = JSON.stringify([{ message: "First reply" }]);
+    const original = specs
+      .getByRole("complementary", { name: "Work Owner" })
+      .getByRole("textbox", { name: "Message", exact: true });
+    await original.fill(draft);
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Factory", exact: true }).click();
+    const card = page
+      .getByRole("main", { name: "Factory", exact: true })
+      .getByRole("button", { name: "Receipt emails", exact: true });
+    await card.click();
+    const dialog = page.getByRole("dialog", { name: "Receipt emails", exact: true });
+    const owner = dialog.getByRole("complementary", { name: "Work Owner" });
+    const input = owner.getByRole("textbox", { name: "Message", exact: true });
+    await expect(input).toHaveValue(draft);
+    expect(starts).toHaveLength(0);
+    await input.press("Enter");
+    await expect(owner.getByRole("alert")).toBeVisible();
+    await expect(input).toHaveValue(draft);
+    expect(sent).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await card.click();
+    await expect(input).toHaveValue(draft);
+    await owner.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(owner.getByRole("article", { name: "Assistant" })).toContainText("First reply");
+    await expect(input).toHaveValue("");
+    await expect(owner.getByRole("alert")).toHaveCount(0);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBe(starts[1]);
+    expect(sent).toEqual([draft]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: the Factory spec dialog resumes the same Work Owner across visits", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs } = await openReceiptDraft(fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    const workspace = specs.getByRole("complementary", { name: "Work Owner" });
+    await expect(workspace.getByRole("button", { name: "Start Work Owner" })).toHaveCount(0);
+    const message = workspace.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill(JSON.stringify([{ message: "The receipt includes the order number." }]));
+    await message.press("Enter");
+    await expect(workspace.getByRole("article", { name: "Assistant" })).toContainText(
+      "The receipt includes",
+    );
+    await message.fill("Also include the date.");
+
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Factory", exact: true }).click();
+    const factory = page.getByRole("main", { name: "Factory", exact: true });
+    const title = factory.getByRole("button", { name: "Receipt emails", exact: true });
+    await title.click();
+    const dialog = page.getByRole("dialog", { name: "Receipt emails", exact: true });
+    const owner = dialog.getByRole("complementary", { name: "Work Owner" });
+    const input = owner.getByRole("textbox", { name: "Message", exact: true });
+    await expect(owner).toContainText("The receipt includes");
+    await expect(input).toHaveValue("Also include the date.");
+    await expect(input).toBeInViewport();
+    await input.fill(JSON.stringify([{ message: "I added the date." }]));
+    await input.press("Enter");
+    await expect(owner.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "I added the date.",
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const composer = owner.locator(".chat-composer");
+    const controls = owner.getByRole("region", { name: "Session information" });
+    await expect(controls).toBeVisible();
+    const fits = () =>
+      composer.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return Array.from(element.querySelectorAll(".chat-composer-actions button")).every(
+          (button) => {
+            const rect = button.getBoundingClientRect();
+            return !rect.width || (rect.left >= box.left && rect.right <= box.right);
+          },
+        );
+      });
+    await expect.poll(fits).toBe(true);
+    await input.fill("What about the time zone?");
+    await page.screenshot({ path: test.info().outputPath("factory-work-owner.png") });
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(title).toBeFocused();
+
+    await factory.getByRole("button", { name: "1 Draft", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Draft (1)" })
+      .getByRole("button", { name: "Receipt emails" })
+      .click();
+    await expect(input).toHaveValue("What about the time zone?");
+    await expect(owner).toContainText("I added the date.");
+    await page.setViewportSize({ width: 650, height: 880 });
+    await expect(input).toBeInViewport();
+    await expect.poll(fits).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("factory-work-owner-narrow.png") });
+    await owner.getByRole("button", { name: "Open in Chats" }).click();
+    await expect(page.locator("dialog:modal")).toHaveCount(0);
+    await expect(page.locator("#panel-chat")).toContainText("I added the date.");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: approval options let a person keep a draft in Ready on a narrow screen", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs } = await openReceiptDraft(fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 600, height: 900 });
+    await specs.locator('[data-spec-tab="intent"]').click();
+    await expect(specs).toContainText("Include the order number.");
+    const options = page.getByRole("button", { name: "Approval options", exact: true });
+    await options.press("Enter");
+    await expect(
+      page.getByRole("menuitem", { name: "Approve and queue", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("approval-narrow.png") });
+    await page.getByRole("menuitem", { name: "Approve now, queue later" }).click();
+    await expect(page.locator("#panel-specs .content-page-state")).toHaveText("Ready");
+    await expect(page.getByRole("button", { name: "Add to Factory queue" })).toBeEnabled();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: capability files round trip between an external editor, Files and Draft", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs, repo, path } = await openReceiptDraft(fixture);
+    await page.emulateMedia({ colorScheme: "dark" });
+    const files = specs.getByRole("region", { name: "Capability files" });
+    const requirements = files.getByRole("link", { name: "requirements.md", exact: true });
+    await expect(requirements).toBeVisible();
+    const approve = page.getByRole("button", { name: "Approve and queue", exact: true });
+    await expect(approve).toHaveCount(0);
+    const search = files.getByRole("searchbox", { name: "Search all project capabilities" });
+    await search.fill("order number");
+    await search.press("Enter");
+    await expect(
+      files.getByRole("link", { name: "Receipt emails / requirements.md" }),
+    ).toBeVisible();
+    await files.getByRole("button", { name: "Clear search" }).click();
+    await expect(requirements).toBeVisible();
+    await files.getByRole("button", { name: "New", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "New folder" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: test.info().outputPath("capability-files.png") });
+    await requirements.click();
+    await expect(files).toContainText("Include the order number.");
+    await expect(approve).toHaveCount(0);
+    await files.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Version history" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: test.info().outputPath("capability-file.png") });
+    await files.getByRole("button", { name: "Edit", exact: true }).click();
+    await files.getByLabel("requirements.md").fill("- Include the invoice number.");
+    await files.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(files.getByRole("status")).toContainText("Saved");
+    expect(await readFile(path, "utf8")).toBe("- Include the invoice number.");
+    await specs.locator('[data-spec-tab="intent"]').click();
+    await expect(specs).toContainText("Include the invoice number.");
+    await expect(approve).toBeEnabled();
+    const options = page.getByRole("button", { name: "Approval options", exact: true });
+    await options.click();
+    await expect(page.getByRole("menuitem", { name: "Approve now, queue later" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("approval-options.png") });
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: test.info().outputPath("capability-draft.png") });
+    await approve.click();
+    const queued = page.locator("#panel-specs .content-page-state");
+    await expect(queued).toHaveText("Queued");
+    await writeFile(path, "- Include the invoice number and tax.");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const changes = specs.locator(".spec-comparison");
+    await changes.getByText("Changes since approval").click();
+    await expect(changes).toContainText("Include the invoice number.");
+    await expect(changes).toContainText("Include the invoice number and tax.");
+    await expect(queued).toHaveText("Queued");
+    await page.screenshot({ path: test.info().outputPath("capability-changes.png") });
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })).toBe(
+      "",
+    );
   } finally {
     await fixture.close();
   }

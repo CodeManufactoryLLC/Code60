@@ -131,8 +131,8 @@ describe("Factory token counts", () => {
     });
     expect(lineTokens({ specs: [{ specId, totalTokens: 7 }] }).get(specId)).toBe(7);
     expect(stageRows(spent)).toEqual([
-      { stage: "Building", tokens: "120,000" },
-      { stage: "In review", tokens: "32,340" },
+      { stage: "Active", tokens: "120,000" },
+      { stage: "Review", tokens: "32,340" },
     ]);
   });
 
@@ -207,9 +207,7 @@ describe("Factory token counts", () => {
   it("lists each stage with tokens and the total, or says none were spent", () => {
     const table = elements(TokenTable({ value: spent }));
     expect(text(table.find((node) => node.type === "thead"))).toBe("StageEstimated tokens");
-    expect(text(table.find((node) => node.type === "tbody"))).toBe(
-      "Building120,000In review32,340",
-    );
+    expect(text(table.find((node) => node.type === "tbody"))).toBe("Active120,000Review32,340");
     expect(text(table.find((node) => node.type === "tfoot"))).toBe("Total152,340");
     expect(text(TokenTable({ value: { totalTokens: 0, stages: [] } }))).toBe(
       "No tokens spent yet.",

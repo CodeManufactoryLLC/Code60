@@ -81,6 +81,8 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
     list: (input) => host.list(input),
     listAll: (input) => host.listAll(input),
     get: (input) => host.get(input),
+    files: (input) => host.files(input),
+    reveal: (input) => host.reveal(input),
     task: (input) => host.task(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
@@ -272,6 +274,10 @@ export class HostPlugins {
    * A project chat's spec tool call (Specs plugin). The chat names no project: `scope` is
    * the chat's own project and the database epoch it runs against.
    */
+  assertBuildScope(scope: SpecToolScope) {
+    this.#specs.assertFileScope(scope);
+  }
+
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
     return this.#specs.tool(name, args, scope);
   }

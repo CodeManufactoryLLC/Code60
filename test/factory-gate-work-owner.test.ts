@@ -231,7 +231,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
   it("starts a missing Work Owner and gives it an automatic Factory line turn, asked once per revision", async () => {
     const specId = await addSpec("Inbox alerts");
     expect(ownerOf(specId)).toBeUndefined();
-    await gates({ design: { control: "system", everyMinutes: 1 } });
+    await gates({ ready: { control: "system", everyMinutes: 1 } });
     await tick();
     // The spec had no Work Owner: one was started, and its turn is the line's request.
     const owner = ownerOf(specId);
@@ -239,18 +239,18 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     await vi.waitFor(() => expect(lineTurns()).toHaveLength(1), settled);
     const [turn] = lineTurns();
     expect(turn?.session).toBe(providerOf(owner));
-    expect(turn?.text).toContain("The Factory line's Design gate sent this request by itself");
+    expect(turn?.text).toContain("The Factory line's Ready gate sent this request by itself");
     expect(turn?.text).toContain(`Write the requirements for spec ${specId}`);
     await vi.waitFor(() => expect(owner?.run?.status).toBe("idle"), settled);
     // One ask per revision is recorded, and the card says the gate waits for a change.
     const { revision } = (await specTool("code60_read_spec", { specId })).spec;
     const asked = (await line()).asked;
     expect(asked).toEqual([
-      { specId, revision, step: "requirements", stage: "design", at: expect.any(String) },
+      { specId, revision, step: "requirements", stage: "ready", at: expect.any(String) },
     ]);
     await expect(answers()).resolves.toEqual([true]);
     const held = (await card(specId))?.asked;
-    expect(held).toMatchObject({ revision, step: "requirements", stage: "design" });
+    expect(held).toMatchObject({ revision, step: "requirements", stage: "ready" });
     expect(held && gateAskWords(held).text).toBe("Waits for a change");
     // The Work Owner's turn wrote nothing: later ticks ask nothing more of it.
     for (let more = 0; more < 5; more++) {
@@ -274,7 +274,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     const changed = (await specTool("code60_read_spec", { specId })).spec.revision;
     expect(changed).toBeGreaterThan(revision);
     expect((await line()).asked).toEqual([
-      { specId, revision: changed, step: "requirements", stage: "design", at: expect.any(String) },
+      { specId, revision: changed, step: "requirements", stage: "ready", at: expect.any(String) },
     ]);
     expect((await card(specId))?.asked).toMatchObject({ revision: changed });
     minutes += 2;
@@ -292,7 +292,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
       id: owner.run?.id as string,
     });
     expect(ownerOf(specId)?.archived).toBe(true);
-    await gates({ design: { control: "system" } });
+    await gates({ ready: { control: "system" } });
     await tick();
     expect(owner.archived).toBe(false);
     expect(sessions().filter((session) => session.spec?.id === specId)).toEqual([owner]);
@@ -312,13 +312,13 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
       text: "Keep working on the inbox",
     });
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
-    await gates({ design: { control: "system" } });
+    await gates({ ready: { control: "system" } });
     await tick();
     // Queued for the next free turn: the running turn was neither prompted into nor cancelled (a
     // fake provider session also refuses a prompt while its turn runs).
     expect(lineTurns()).toEqual([]);
     expect(provider.cancels).toBe(0);
-    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:ready:`)]);
     // The line still recorded its one ask: the request is the Work Owner's to take.
     expect((await line()).asked).toHaveLength(1);
     await expect(answers()).resolves.toEqual([true]);
@@ -361,9 +361,9 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
       text: "Keep working on the inbox",
     });
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
-    await gates({ design: { control: "system" } });
+    await gates({ ready: { control: "system" } });
     await tick();
-    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:ready:`)]);
     // The running turn writes the requirements itself.
     const spec = (await specTool("code60_read_spec", { specId })).spec;
     await specTool("code60_update_spec", {
@@ -398,10 +398,10 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
       text: "Keep working on the inbox",
     });
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
-    await gates({ design: { control: "system" } });
+    await gates({ ready: { control: "system" } });
     await tick();
-    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:design:`)]);
-    await gates({ design: { control: "human" } });
+    expect(ownerMail(specId)).toEqual([expect.stringMatching(`^waiting gate:${specId}:ready:`)]);
+    await gates({ ready: { control: "human" } });
     const prompts = provider.prompts.length;
     const asked = (await line()).asked;
     provider.endTurn("end_turn");
@@ -414,7 +414,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
 
   it("records no ask, and asks again later, when the project closed before its Work Owner was reached", async () => {
     const specId = await addSpec("Inbox alerts");
-    await gates({ design: { control: "system", everyMinutes: 1 } });
+    await gates({ ready: { control: "system", everyMinutes: 1 } });
     // The project unloads between the Factory loop reading the open projects and the gate's
     // request reaching the host: no Work Owner can take it here.
     const epoch = identity().databaseEpoch;
@@ -426,7 +426,7 @@ describe("A system gate's request goes to the spec's Work Owner, never Relay", (
     expect(ownerOf(specId)).toBeUndefined();
     expect(lineTurns()).toEqual([]);
     expect((await line()).asked).toEqual([]);
-    expect((await line()).pulledAt.design).toBeUndefined();
+    expect((await line()).pulledAt.ready).toBeUndefined();
     // Open again, the next period's tick asks, and starts the Work Owner.
     projectId = await controller.open(project);
     minutes += 2;

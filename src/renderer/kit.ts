@@ -3,6 +3,7 @@
  * lets `renderer/plugins` reach the rest of the renderer only through this file.
  */
 export { CardNode, CardNodeColumn, CardNodeTitle } from "@carbon/charts-react";
+export { Checkmark, Edit, FolderOpen, InProgress, WarningAltFilled } from "@carbon/icons-react";
 export { AnchoredMenu } from "./anchored-menu.js";
 export { randomId } from "./browser-platform.js";
 export { Button } from "./carbon/button.js";
@@ -19,13 +20,14 @@ export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
 export { Icon, type IconName } from "./icons.js";
+export { useDialogMenuTarget } from "./menu-items.js";
 export {
   isWorkflowInProgress,
   type WorkflowStageStatus,
   workflowStages,
 } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";
-export { PageTitle } from "./page-title.js";
+export { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 export {
   type PullRequestState,
   PullRequestStatusIcon,

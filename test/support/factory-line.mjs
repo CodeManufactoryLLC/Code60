@@ -115,13 +115,15 @@ function addressed(text) {
 function taskOf(text) {
   const name = /"task":\{"name":"((?:[^"\\]|\\.)*)"/.exec(text)?.[1] ?? "";
   const title = name.replace(/^T\d+: /, "");
-  return title in LINE_FILES ? title : "repair";
+  return title === LINE_TASK.spec.title || title in LINE_FILES ? title : "repair";
 }
 
 /** What each role says when the scenario has nothing else for it: the work goes through. */
 const DEFAULT = {
   worker: ({ task, session, turn }) => {
-    writeIn(session, LINE_FILES[task] ?? `repair-${turn}.txt`);
+    if (task === LINE_TASK.spec.title) {
+      for (const path of Object.values(LINE_FILES)) writeIn(session, path);
+    } else writeIn(session, LINE_FILES[task] ?? `repair-${turn}.txt`);
     return { kind: "result", summary: "Built" };
   },
   verifier: () => ({

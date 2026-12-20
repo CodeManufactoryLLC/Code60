@@ -233,7 +233,7 @@ describe("withProgress", () => {
     const item = { taskId: "a-task", specId: "a-spec", building: true };
     const groups: LineGroup[] = [
       { stage: "factory-building", name: "Building", rows: [row("a", P1), row("b", P1)] },
-      { stage: "plan", name: "Plan", rows: [row("c", P2), row("d", P3)] },
+      { stage: "intent", name: "Plan", rows: [row("c", P2), row("d", P3)] },
     ];
     const shown = withProgress(
       groups,

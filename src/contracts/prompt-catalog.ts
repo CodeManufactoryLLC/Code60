@@ -593,7 +593,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.spec-tools",
     "context",
     "Spec tool descriptions",
-    "Describes the tools that start, list, read and write the four steps of a spec.",
+    "Describes tools for project capability files, outcome drafts and optional guidance.",
     "Relay, Custom Assistants and project chats",
     "Tool descriptions state the spec rules Code60 enforces: one step at a time against the latest revision, and only a person approves a spec.",
     renderSpecToolText(),

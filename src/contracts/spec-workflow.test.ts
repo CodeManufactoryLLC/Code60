@@ -260,6 +260,7 @@ describe("running a spec's plan", () => {
     expect(specPlanRunProblems(base)).toEqual([]);
     const draft = {
       ...base.steps,
+      requirements: { status: "draft" as const },
       design: { status: "draft" as const, outdated: true as const },
       plan: { status: "draft" as const },
     };

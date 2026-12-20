@@ -33,6 +33,8 @@ import {
   lineDueAt,
   lineFull,
   NEW_PROJECT_TASK_STATUS,
+  outcomeRevision,
+  outcomeTasks,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
   type ProjectTaskBoard,
@@ -51,7 +53,6 @@ import {
   type Spec,
   specFileMarkdown,
   specFilePath,
-  specPlanWorkflow,
   type WorkflowProviderOption,
 } from "../../../bridge/index.js";
 import { specApproved as approved } from "../pairs.js";
@@ -1080,7 +1081,7 @@ export class HostFactory {
       );
       return;
     }
-    const spec = this.specOf(project, item.specId);
+    const spec = this.specOf(project, item.specId, item.builtRevision);
     // Saved before GitHub is asked, so a restart in between does not ask again.
     await this.change(project, item.taskId, "factory-building", { opening: true });
     const answer = await builds.openPullRequest(project, {
@@ -1259,7 +1260,7 @@ export class HostFactory {
           task.id,
           "You chose: Move back to Ready. The Factory stopped its work on this spec.",
         );
-        const spec = this.specOf(project, item.specId);
+        const spec = this.specOf(project, item.specId, item.builtRevision);
         this.tasks().placeProjectTask(
           project,
           {
@@ -1401,7 +1402,7 @@ export class HostFactory {
       );
       return;
     }
-    const spec = this.specOf(project, item.specId);
+    const spec = this.specOf(project, item.specId, item.builtRevision);
     if (!spec || !commit || !item.workflowId) {
       await this.attention(project, taskId, "The spec or the build of this task is gone.");
       return;
@@ -1511,7 +1512,7 @@ export class HostFactory {
   ): Promise<void> {
     const { taskId } = item;
     const settings = this.factory().state(project).settings;
-    const spec = this.specOf(project, item.specId);
+    const spec = this.specOf(project, item.specId, item.builtRevision);
     if (!spec || !item.findings || !item.headBranch || !item.builtRevision) {
       await this.attention(project, taskId, "The spec or the review of this task is gone.");
       return;
@@ -2003,6 +2004,7 @@ export class HostFactory {
         stage: undefined,
         doneAt: this.ports.now(),
         note: merged,
+        mergeEvidence: checks === "success" ? "passed" : "none",
       });
       // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
       await builds.tidy(taskId);
@@ -2051,8 +2053,8 @@ export class HostFactory {
       const item = this.factory().itemOfTask(project, task.id);
       // A card a person left in Queued while the Factory was off has no spec to build.
       if (!item) continue;
-      const spec = this.specOf(project, item.specId);
-      if (!spec || !approved(spec) || spec.revision !== item.approvedRevision) {
+      const spec = this.specOf(project, item.specId, item.approvedRevision);
+      if (!spec || !approved(spec) || outcomeRevision(spec) !== item.approvedRevision) {
         // The spec changed while nothing was watching: it needs a person again (KB-SUB-001).
         await this.change(project, task.id, NEW_PROJECT_TASK_STATUS, {
           approvedRevision: undefined,
@@ -2060,7 +2062,7 @@ export class HostFactory {
         });
         continue;
       }
-      const attempts = item.builtRevision === spec.revision ? (item.attempts ?? 0) : 0;
+      const attempts = item.builtRevision === outcomeRevision(spec) ? (item.attempts ?? 0) : 0;
       if (attempts >= settings.maxAttempts) {
         await this.change(project, task.id, "factory-attention", {
           note: `The Factory built this task ${plural(attempts, "time")}, which is the limit. Change the spec or raise the limit.`,
@@ -2083,9 +2085,9 @@ export class HostFactory {
         if (note !== item.note) await this.change(project, task.id, null, { note });
         continue;
       }
-      let tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
+      let tasks: ReturnType<typeof outcomeTasks>;
       try {
-        tasks = specPlanWorkflow(spec).tasks.map((entry) => ({
+        tasks = outcomeTasks(spec).map((entry) => ({
           ...entry,
           checks:
             settings.checkCommand && !entry.checks.includes(settings.checkCommand)
@@ -2119,7 +2121,7 @@ export class HostFactory {
       if (
         !this.factory().state(project).enabled ||
         this.task(project, task.id)?.status !== "factory-queued" ||
-        current?.approvedRevision !== spec.revision ||
+        current?.approvedRevision !== outcomeRevision(spec) ||
         current.provider !== item.provider ||
         this.factory().state(project).settings.baseBranch !== settings.baseBranch ||
         this.factory().state(project).settings.provider !== settings.provider
@@ -2137,7 +2139,7 @@ export class HostFactory {
         workflowId,
         workflowIds: [...(item.workflowIds ?? []), workflowId].slice(-FACTORY_WORKFLOW_HISTORY),
         builtWith: runWith,
-        builtRevision: spec.revision,
+        builtRevision: outcomeRevision(spec),
         attempts: attempts + 1,
         startedAt: now,
         // The first build of this revision starts the spec's total time, which Done shows.
@@ -2178,7 +2180,7 @@ export class HostFactory {
           workflowId,
           taskId: task.id,
           specId: spec.id,
-          specRevision: spec.revision,
+          specRevision: outcomeRevision(spec),
           name: spec.title,
           repository: project,
           baseBranch: settings.baseBranch,
@@ -2344,7 +2346,7 @@ export class HostFactory {
     project: string,
     taskId: string,
     status: ProjectTaskStatus | null,
-    patch: Partial<FactoryItem>,
+    patch: Partial<FactoryItem> & { mergeEvidence?: "passed" | "none" },
     only?: (item: FactoryItem) => boolean,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {
@@ -2362,12 +2364,13 @@ export class HostFactory {
           : status
             ? { stoppedAt: undefined, escalation: undefined }
             : {};
-      const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
+      const { mergeEvidence, ...changes } = patch;
+      const saved: FactoryItem = { ...item, building, ...stopped, ...changes };
       // The words behind a note belong to that note alone.
       if ("note" in patch && !("detail" in patch)) delete saved.detail;
       // A person's guidance belongs to the findings it was given for.
       if ("findings" in patch && !("guidance" in patch)) delete saved.guidance;
-      factory.saveItem(project, saved, at);
+      factory.saveItem(project, saved, at, mergeEvidence);
       // What is done with a finished build is recorded on its workflow, which is its one record.
       const delivering = saved.commit !== undefined || saved.stage !== undefined;
       if (
@@ -2513,6 +2516,11 @@ export class HostFactory {
         throw new Error("Only a Ready spec can be added to the Factory queue.");
       const spec = this.specOf(project, task.specId);
       if (!spec || !approved(spec)) throw new Error("Approve the spec before you queue it.");
+      if (
+        request.approvedRevision !== undefined &&
+        outcomeRevision(spec) !== request.approvedRevision
+      )
+        throw new Error("The approved target changed. Review it before queueing.");
       const { provider } = request;
       if (provider !== undefined) {
         const providers = this.builds()?.providers();
@@ -2556,10 +2564,10 @@ export class HostFactory {
         !item?.approvedRevision ||
         !spec ||
         !approved(spec) ||
-        spec.revision !== item.approvedRevision
+        outcomeRevision(spec) !== item.approvedRevision
       )
         return "The spec changed after it was approved, so a person approves it and queues it again.";
-      const attempts = item.builtRevision === spec.revision ? (item.attempts ?? 0) : 0;
+      const attempts = item.builtRevision === outcomeRevision(spec) ? (item.attempts ?? 0) : 0;
       const limit = this.factory().state(project).settings.maxAttempts;
       if (attempts >= limit)
         return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
@@ -2588,9 +2596,9 @@ export class HostFactory {
       {
         taskId: task.id,
         specId: spec.id,
-        approvedRevision: spec.revision,
+        approvedRevision: outcomeRevision(spec),
         // Builds of this revision still count toward the limit (SEC-2.4.3).
-        ...(linked?.builtRevision === spec.revision
+        ...(linked?.builtRevision === outcomeRevision(spec)
           ? {
               builtRevision: linked.builtRevision,
               attempts: linked.attempts,
@@ -2840,8 +2848,8 @@ export class HostFactory {
     builds: FactoryBuilds,
   ): Promise<FactorySpecFile | undefined> {
     if (this.factory().state(project).settings.specStorage !== "repository") return undefined;
-    const spec = this.specOf(project, item.specId);
-    if (spec && approved(spec) && spec.revision === item.builtRevision)
+    const spec = this.specOf(project, item.specId, item.builtRevision);
+    if (spec && approved(spec) && outcomeRevision(spec) === item.builtRevision)
       return { path: specFilePath(spec.id), text: specFileMarkdown(spec) };
     if (item.workflowId)
       await builds.report(
@@ -2852,9 +2860,11 @@ export class HostFactory {
     return undefined;
   }
 
-  private specOf(project: string, id: string): Spec | undefined {
+  private specOf(project: string, id: string, target?: number): Spec | undefined {
     try {
-      return this.specs().get(project, id);
+      const specs = this.specs();
+      if (target !== undefined) return specs.approved(project, id, target);
+      return specs.get(project, id);
     } catch {
       // The spec is gone or unreadable.
       return undefined;

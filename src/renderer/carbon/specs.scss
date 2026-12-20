@@ -172,10 +172,10 @@ $liquid-glass-shadow:
     color: var(--cds-text-secondary);
   }
 
-  // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
+  // The line as a board: a spec's seven stages in two rows, read left to right: writing
   // the spec, then building it. The cards have no borders or background; the page (or its
   // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
-  // $line-card-max, in five columns or stacked in one; past that the board sits centred, with the
+  // $line-card-max, in four columns or stacked in one; past that the board sits centred, with the
   // page (or its wallpaper) either side.
   $line-card-min: 11rem;
   $line-card-max: 24rem;
@@ -183,11 +183,11 @@ $liquid-glass-shadow:
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax($line-card-min, $line-card-max));
+    grid-template-columns: repeat(4, minmax($line-card-min, $line-card-max));
     justify-content: center;
     gap: space.$spacing-02;
     align-items: stretch;
-    // A board of ten stages takes the page's width, up to five columns at their widest.
+    // A board of seven stages takes the page's width, up to four columns at their widest.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -1092,6 +1092,65 @@ $liquid-glass-shadow:
   // Keep the header and spec at their usual reading width. Use the rest for the Work Owner.
   #panel-specs { container: spec-workspace / inline-size; }
 
+  // The spec and transcript scroll independently so the composer stays in view.
+  .code60-modal .cds--modal-container.factory-spec-modal:has(.specs-workspace) {
+    inline-size: min(96vw, 96rem);
+    block-size: min(90dvh, 64rem);
+    max-block-size: none;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+
+    .cds--dialog-container {
+      grid-template-rows: auto minmax(0, 1fr);
+      min-block-size: 0;
+    }
+
+    .cds--modal-header {
+      margin: 0;
+      padding: 0;
+      min-block-size: 0;
+      block-size: 0;
+    }
+
+    .cds--modal-close { z-index: 1; }
+    .cds--modal-header__heading { @include type.type-style('label-01'); }
+    .cds--modal-content {
+      display: flex;
+      overflow: hidden;
+      margin: 0;
+      padding: space.$spacing-05;
+      mask-image: none;
+    }
+    .specs-workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(22rem, 34%, 32rem);
+      grid-template-rows: minmax(0, 1fr);
+      gap: space.$spacing-05;
+      background: transparent;
+
+      @media (max-width: 56rem) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(20rem, 3fr) minmax(19rem, 2fr);
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+      }
+    }
+
+    .specs-main {
+      min-block-size: 0;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+    .specs-main > .table-controls { display: block; }
+    .content-page-heading { padding: 0; }
+    .content-page-title { margin: 0; }
+    .specs-chat { margin: space.$spacing-07 0 0; background: var(--cds-layer); }
+    @media (max-width: 56rem) {
+      .specs-chat { margin: 0; border-inline-start: 0; border-block-start: 1px solid var(--cds-border-subtle); }
+      .content-page-breadcrumb { padding-inline-end: space.$spacing-08; }
+    }
+  }
+
   #panel-specs > .specs-workspace {
     padding-inline-end: 0;
     flex-direction: row;
@@ -1141,18 +1200,16 @@ $liquid-glass-shadow:
     }
   }
 
-  .specs-chat-start {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: space.$spacing-05;
-    margin: 0;
-    padding: space.$spacing-06;
-    color: var(--cds-text-secondary);
+  // Attachments and session controls must remain inside the composer beside Send.
+  .specs-chat .chat-prompt-controls {
+    flex-wrap: wrap;
+    max-inline-size: 100%;
   }
 
-  .specs-chat-error {
-    color: var(--cds-text-error);
+  .spec-action-status {
+    @include type.type-style('body-compact-01');
+    color: var(--cds-text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .specs-main {
@@ -1445,11 +1502,47 @@ $liquid-glass-shadow:
   }
 }
 
-// An open spec: its header, then a tab per stage of its trajectory down the left. The page is the
-// one scroll.
+// The same Carbon tabs and document surface in the workspace and the Factory dialog.
 @layer carbon-app {
-  .spec-tab-panel {
-    padding: space.$spacing-06 0 space.$spacing-07;
+  .specs-details .spec-tab-panel {
+    min-inline-size: 0;
+    padding: space.$spacing-05 0 space.$spacing-07;
+  }
+  .specs-details .spec-paper {
+    padding: space.$spacing-06 space.$spacing-07 space.$spacing-07;
+    @container spec-details (max-width: 38rem) {
+      padding: space.$spacing-05;
+    }
+  }
+  .spec-paper .spec-document + .spec-document {
+    margin-block-start: space.$spacing-07;
+    padding-block-start: space.$spacing-06;
+    border-block-start: 1px solid var(--cds-border-subtle);
+  }
+  .spec-paper .spec-section > :not(.spec-section-head) {
+    max-inline-size: 76ch;
+    overflow-wrap: anywhere;
+  }
+  .spec-paper .spec-section > :is(.specs-plan, .specs-table) {
+    max-inline-size: 100%;
+  }
+  .specs-details .spec-delivery-panel {
+    padding: space.$spacing-06;
+    background: var(--cds-layer);
+  }
+  .specs-main > .table-controls:has(> span[hidden]:only-child) { margin: 0; }
+
+  .spec-comparison {
+    border-inline-start: 2px solid var(--cds-border-interactive);
+    padding: space.$spacing-04 space.$spacing-05;
+    background: var(--cds-layer);
+    summary { cursor: pointer; }
+    section { margin-block-start: space.$spacing-05; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin-block: space.$spacing-02 space.$spacing-04;
+    }
   }
 
   .spec-document {
@@ -1469,182 +1562,27 @@ $liquid-glass-shadow:
     }
   }
 
-  // An open spec: its stages as numbered tabs down the left, the shown tab's panel beside them.
-  .spec-trajectory {
-    display: grid;
-    grid-template-columns: 14rem minmax(0, 1fr);
-    gap: space.$spacing-07;
-    align-items: start;
-
-    .spec-tab-panel {
-      min-inline-size: 0;
-      padding-block-start: 0;
-    }
-  }
-
-  .spec-trajectory-tabs {
-    display: flex;
-    flex-direction: column;
-    // The tabs stay in view while a long panel scrolls with the page.
-    position: sticky;
-    inset-block-start: space.$spacing-05;
-  }
-
-  .spec-trajectory-tab {
-    @include type.type-style('body-compact-01');
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: space.$spacing-03;
-    min-block-size: space.$spacing-08;
-    padding: 0 space.$spacing-05;
-    border: 0;
-    border-inline-start: 3px solid var(--cds-border-subtle-01);
-    background: none;
-    color: var(--cds-text-secondary);
-    text-align: start;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--cds-layer-hover-01);
-      color: var(--cds-text-primary);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--cds-focus);
-      outline-offset: -2px;
-    }
-
-    &[aria-selected='true'] {
-      border-inline-start-color: var(--cds-border-interactive);
-      background: var(--cds-layer-selected-01);
-      color: var(--cds-text-primary);
-      font-weight: 600;
-    }
-
-    // A stage the spec has not reached is quieter; it still opens.
-    &[data-standing='ahead'] {
-      color: var(--cds-text-helper);
-    }
-
-    svg {
-      flex: none;
-      inline-size: 1rem;
-      block-size: 1rem;
-      margin-inline-start: auto;
-    }
-
-    &[data-standing='done'] svg {
-      fill: var(--cds-support-success);
-    }
-
-    &[data-standing='current'] svg {
-      fill: var(--cds-interactive);
-    }
-
-    &[data-standing='stalled'] svg {
-      fill: var(--cds-support-error);
-    }
-  }
-
-  .spec-trajectory-number {
-    flex: none;
-    min-inline-size: 1.5em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  // Under the stages: the tabs that belong to the whole spec.
-  .spec-trajectory-rule {
-    margin-block: space.$spacing-03;
-    border-block-start: 1px solid var(--cds-border-subtle-01);
-  }
-
-  // The Activity tab's empty state.
   .spec-stage-about {
     margin: 0;
     max-inline-size: 60ch;
     color: var(--cds-text-secondary);
   }
 
-  // Too narrow for a column of tabs beside a readable panel: they wrap in rows above the panel
-  // instead, so the panel starts near the top rather than below a long list.
-  @container spec-details (max-width: 46rem) {
-    .spec-trajectory {
-      grid-template-columns: minmax(0, 1fr);
-      gap: space.$spacing-06;
-    }
-
-    .spec-trajectory-tabs {
-      position: static;
-      flex-flow: row wrap;
-      align-items: stretch;
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-    }
-
-    // The shown tab is marked along its bottom edge, as a row of tabs is.
-    .spec-trajectory-tab {
-      min-block-size: space.$spacing-07;
-      padding: 0 space.$spacing-04;
-      border-inline-start: 0;
-      border-block-end: 3px solid transparent;
-
-      &[aria-selected='true'] {
-        border-block-end-color: var(--cds-border-interactive);
-      }
-
-      svg {
-        margin-inline-start: 0;
-      }
-    }
-
-    .spec-trajectory-number {
-      min-inline-size: 0;
-    }
-
-    // Between the stages and the spec's own tabs: a short upright rule.
-    .spec-trajectory-rule {
-      align-self: center;
-      block-size: space.$spacing-05;
-      margin: 0 space.$spacing-02;
-      border-block-start: 0;
-      border-inline-start: 1px solid var(--cds-border-subtle-01);
-    }
-  }
-
-  // A section's heading, with its state or Approve at the end of the row.
-  .spec-section-head {
+  .spec-section-head, .spec-section-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: space.$spacing-03 space.$spacing-05;
-    min-block-size: space.$spacing-08;
-
+    gap: space.$spacing-03;
+  }
+  .spec-section-head {
+    justify-content: space-between;
+    min-block-size: space.$spacing-07;
     h2 {
       @include type.type-style('heading-03');
-      flex: 1 1 auto;
       margin: 0;
     }
   }
 
-  // A stage's heading is for screen readers, so its actions sit alone at the row's end.
-  .spec-stage > .spec-section-head {
-    justify-content: flex-end;
-  }
-
-  // Edit and Approve (or Next) as one Carbon button set at the end of the heading row.
-  .spec-section-actions {
-    flex: 0 0 auto;
-    inline-size: auto;
-
-    // Carbon's set stretches each button to fill it; here each keeps its own width. The set's
-    // class outranks Carbon's rule.
-    &.cds--btn-set .cds--btn {
-      flex: 0 0 auto;
-      inline-size: auto;
-      min-inline-size: 8rem;
-      max-inline-size: none;
-    }
-  }
 
   // The changes a person asks for, under the section's heading, with its own Cancel and Send.
   .spec-section-changes {
@@ -1739,6 +1677,38 @@ $liquid-glass-shadow:
       @include type.type-style('helper-text-01');
       margin-block-start: calc(-1 * #{space.$spacing-03});
       color: var(--cds-text-secondary);
+    }
+  }
+}
+
+@layer carbon-app {
+  .capability-files {
+    display: grid;
+    gap: space.$spacing-05;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    pre { white-space: pre-wrap; }
+    [role='status']:empty { display: none; }
+    .capability-path {
+      justify-content: space-between;
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: space.$spacing-03;
+        min-inline-size: 0;
+      }
+    }
+    .capability-directory > form {
+      flex: 1 1 12rem;
+      min-inline-size: 0;
+    }
+    .capability-toolbar {
+      display: flex;
+      gap: space.$spacing-03;
+      align-items: center;
+      flex-wrap: wrap;
+      > .cds--form-item { flex: 1 1 14rem; }
     }
   }
 }

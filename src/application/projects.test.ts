@@ -536,8 +536,8 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
         .all(),
     ).toEqual([
       { key: "plugin:agent-messages:schema", value: "1" },
-      { key: "plugin:factory:schema", value: "3" },
-      { key: "plugin:specs:schema", value: "1" },
+      { key: "plugin:factory:schema", value: "4" },
+      { key: "plugin:specs:schema", value: "2" },
       { key: "plugin:task-specs:schema", value: "1" },
       { key: "plugin:tasks:schema", value: "4" },
     ]);

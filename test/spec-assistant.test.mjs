@@ -135,7 +135,8 @@ describe("spec assistant cases", () => {
     };
     const full = (content) =>
       tools.handler("code60_write_full_spec", { specId: id, revision: spec.revision, ...content });
-    await expect(full(rest)).rejects.toThrow("Supply Plan too");
+    ({ spec } = await full(rest));
+    expect(spec.steps.plan.status).toBe("empty");
     const task = {
       id: "T1",
       title: "Writer",

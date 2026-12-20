@@ -364,7 +364,11 @@ export function applicationOperations(
       controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
       controller.library.deleteCommand(request, databaseEpoch),
-    "plugin-call": (request) => controller.plugins.call(request),
+    "plugin-call": (request, context) => {
+      if (context.remote && request.plugin === "specs" && request.method === "reveal")
+        throw new Error("Open the folder from the local computer.");
+      return controller.plugins.call(request);
+    },
     action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (

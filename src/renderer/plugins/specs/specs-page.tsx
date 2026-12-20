@@ -2,7 +2,7 @@ import {
   Breadcrumb,
   BreadcrumbItem,
   Button,
-  ButtonSet,
+  preview__IconIndicator as IconIndicator,
   Link,
   Table,
   TableBody,
@@ -11,6 +11,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Tile,
 } from "@carbon/react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -33,12 +34,11 @@ import {
   type SpecIdentity,
   type SpecStep,
   type SpecTask,
-  specPlanRunProblems,
-  specStepsApproved,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ChatMarkdown,
+  Edit,
   ErrorNotice,
   errorMessage,
   formatDateTime,
@@ -46,8 +46,10 @@ import {
   PageTitle,
   Textarea,
 } from "../../kit.js";
+import type { LineGates } from "../factory/factory-line-gates.js";
 import { buildsWith, specProvider } from "../factory/factory-model.js";
 import {
+  type PluginProject,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
@@ -61,10 +63,11 @@ import {
   specAdvance,
   type TrajectoryPlace,
   type TrajectoryStage,
-  trajectoryLabel,
+  trajectoryName,
   trajectoryPlace,
 } from "../spec-trajectory.js";
 import { FactoryQueueDialog, type QueueProvider, queueAsks } from "../tasks/queue-dialog.js";
+import { CapabilityFiles } from "./capability-files.js";
 import {
   SpecActivity,
   SpecAttention,
@@ -136,6 +139,15 @@ export interface SpecChat {
 
 export type SpecChatStatus = "none" | "busy" | "ready";
 
+/** Both the workspace and the Factory dialog follow the saved spec's conversation. */
+function specOwnerPanel(chat: SpecChat, project: string, spec: Pick<Spec, "id" | "title">) {
+  return (
+    <aside className="specs-chat" aria-label="Work Owner" tabIndex={-1}>
+      {chat.bar(project, spec.id, { title: spec.title })}
+    </aside>
+  );
+}
+
 /**
  * The full view of a workflow: its tasks, activity, what it waits on, and controls such as pause,
  * resume and stop. The Building tab shows the one building the open spec.
@@ -194,9 +206,7 @@ export function pagePlay(
 }
 
 /**
- * System → Specs: one spec with a numbered tab per stage of its trajectory down the left, as the
- * Factory line numbers them, and play at the upper right, which takes the spec's next step; or the
- * list of every project's specs when none is chosen. The spec's Work Owner appears beside the spec.
+ * Show the project list or the selected spec and its Work Owner.
  */
 export function SpecsPage({
   api,
@@ -238,10 +248,8 @@ export function SpecsPage({
   const [selectedId, setSelectedId] = useState<string>();
   // The person's tab holds for the spec they chose it on; another spec opens where its work is.
   const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
-  // The spec a request asked to play: its next step starts once the spec is read.
+  const [refresh, reload] = useSpecRefresh(active);
   const [autoPlay, setAutoPlay] = useState<string>();
-  // The spec Add to Factory queue is asking a provider for.
-  const [queueing, setQueueing] = useState<string>();
   useEffect(() => {
     if (!focus) return;
     setSelectedId(focus.specId);
@@ -290,7 +298,7 @@ export function SpecsPage({
   const identity = pluginProjectIdentity(project, databaseEpoch);
   const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
   const detail = useLoaded<Spec>(
-    identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}`,
+    identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}:${refresh}`,
     () =>
       identity && selected
         ? api.get({ ...identity, id: selected.id })
@@ -299,15 +307,13 @@ export function SpecsPage({
   );
   // The spec's task, read again after any task write, such as the Factory's. Only a page that can
   // act on the task reads it.
-  const task = useLoaded<SpecTask>(
+  const specTask = useSpecTask(
+    api,
+    identity,
+    selected?.id,
     work && identityKey && selected
       ? `${identityKey}:${selected.id}:${selected.revision}:${taskRevision}:${factoryRevision}`
       : undefined,
-    () =>
-      identity && selected
-        ? api.task({ ...identity, id: selected.id })
-        : Promise.reject(new Error("Choose a spec")),
-    "Could not read the spec's status.",
   );
   // The project's Factory, for the open spec's pull request, build and activity.
   const factory = useLoaded<Factory>(
@@ -328,96 +334,35 @@ export function SpecsPage({
         : Promise.reject(new Error("Open a project")),
     "Could not read the Factory line.",
   );
-  const [actionError, setActionError] = useState("");
-  const [busy, setBusy] = useState(false);
-  // The Work Owner names the spec's project by its folder; the project need not be loaded.
-  const chatProject = chat ? project?.path : undefined;
-  // What Generate asked for while the Work Owner was starting; it is sent once it is ready.
-  const [pendingWrite, setPendingWrite] = useState<{ specId: string; target: SpecWriteTarget }>();
-  const pendingStatus =
-    pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
-  useEffect(() => {
-    if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
-    const { specId, target } = pendingWrite;
-    setPendingWrite(undefined);
-    const entry = all.find((each) => each.id === specId);
-    if (!entry) return;
-    void act("Could not send the request to the Work Owner.", () =>
-      chat.send(chatProject, specId, specWriteRequest(entry, target)),
-    );
-  }, [pendingWrite, pendingStatus]);
-
   // The open spec's work: its status, its Factory item, the tabs it shows and the build it follows.
   const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
-  const specTask =
-    spec && task.state === "ready" && task.value.specId === spec.id ? task.value : undefined;
   const projectFactory = factory.state === "ready" ? factory.value : undefined;
   const gates = line.state === "ready" ? line.value : undefined;
-  const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
-  const place = trajectoryPlace(spec?.steps, specTask?.status, item);
-  // Play: the spec's next step, as the Factory line offers it, and whether this page can take it.
-  const board =
-    statuses.state === "ready"
-      ? statuses.value.boards.find((entry) => entry.projectId === project?.id)
-      : undefined;
-  const queued = (board?.tasks ?? [])
-    .filter((entry) => entry.status === "factory-queued")
-    .sort((a, b) => a.position - b.position);
-  const assistantStatus =
-    chat && chatProject && selected
-      ? pendingWrite
-        ? "busy"
-        : chat.status(chatProject, selected.id)
-      : undefined;
-  const offer = pagePlay(
-    specAdvance(
-      place,
-      spec?.steps,
-      specTask?.status === "factory-queued"
-        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.loaded, gates))
-        : undefined,
-      projectFactory?.items.find((entry) => entry.taskId === specTask?.id)?.heldFor,
-    ),
-    {
-      assistant: assistantStatus,
-      queue: !!work?.queue,
-      pull: !!work?.pullNow,
-      resume: !!work?.resume,
-      advance: !!work?.advance,
+  const workspace = useSpecWorkspace({
+    api,
+    active,
+    project,
+    identity,
+    selected,
+    spec,
+    specTask,
+    projectFactory,
+    gates,
+    statuses: statuses.state === "ready" ? statuses.value : undefined,
+    choice: tabChoice?.specId === selected?.id ? tabChoice?.tab : undefined,
+    onTab: (tab) => {
+      if (selected) setTabChoice({ specId: selected.id, tab });
     },
-  );
-  /** Has the spec's Work Owner write `step`, starting it first when there is none. */
-  const write = (specId: string, step: SpecStep) => {
-    if (!chat || !chatProject) return;
-    setTabChoice({ specId, tab: step });
-    if (chat.status(chatProject, specId) === "none")
-      void act("Could not start the Work Owner.", async () => {
-        await chat.start(chatProject, specId);
-        setPendingWrite({ specId, target: step });
-      });
-    else setPendingWrite({ specId, target: step });
-  };
-  // Play on the Factory line opened this spec to write its next step: start once it is read.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it starts once, when the asked spec is read.
-  useEffect(() => {
-    if (!autoPlay || !spec || spec.id !== autoPlay) return;
-    setAutoPlay(undefined);
-    if (offer.action?.kind === "write") write(spec.id, offer.action.step);
-  }, [autoPlay, spec?.id]);
-
-  async function act(failure: string, action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setActionError("");
-    try {
-      await action();
-    } catch (cause) {
-      setActionError(`${failure} ${errorMessage(cause, "Try again.")}`);
-    } finally {
-      setBusy(false);
-    }
-  }
+    autoPlay,
+    clearPlay: () => setAutoPlay(undefined),
+    reload,
+    chat,
+    work,
+    workflow,
+    onOpenProjectsPage,
+    detailError: detail.state === "failed" ? detail.error : undefined,
+    factoryError: factory.state === "failed" ? factory.error : undefined,
+  });
 
   if (projects.length === 0)
     return (
@@ -460,12 +405,213 @@ export function SpecsPage({
       </main>
     );
 
+  return workspace;
+}
+
+export function useSpecTask(
+  api: SpecsApi | undefined,
+  identity: SpecIdentity | undefined,
+  id: string | undefined,
+  key: string | undefined,
+) {
+  const task = useLoaded<SpecTask>(
+    key,
+    () =>
+      identity && api && id
+        ? api.task({ ...identity, id })
+        : Promise.reject(new Error("Choose a spec")),
+    "Could not read the spec's status.",
+  );
+  return task.state === "ready" && task.value.specId === id ? task.value : undefined;
+}
+
+/** External edits become visible when the person returns from Finder. */
+export function useSpecRefresh(active: boolean) {
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const reload = () => setRefresh((x) => x + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [active]);
+  return [refresh, () => setRefresh((n) => n + 1)] as const;
+}
+
+/** One workspace for the full page and the Factory dialog. The caller owns selection and reads. */
+export function useSpecWorkspace({
+  api,
+  project,
+  identity,
+  selected,
+  spec,
+  specTask,
+  projectFactory,
+  gates,
+  statuses,
+  choice,
+  onTab,
+  reload,
+  active,
+  autoPlay,
+  clearPlay,
+  chat,
+  work,
+  workflow,
+  detailError,
+  factoryError,
+  onOpenProjectsPage,
+}: {
+  api: SpecsApi | undefined;
+  project: PluginProject | undefined;
+  identity: SpecIdentity | undefined;
+  selected: Pick<AllSpecs["specs"][number], "id" | "title" | "steps" | "contextItems"> | undefined;
+  spec: Spec | null | undefined;
+  specTask: SpecTask | undefined;
+  projectFactory: Factory | undefined;
+  gates: LineGates | undefined;
+  statuses: AllProjectTasks | undefined;
+  choice: SpecTab | undefined;
+  onTab(tab: SpecTab): void;
+  reload(): void;
+  active: boolean;
+  autoPlay?: string | undefined;
+  clearPlay?(): void;
+  chat?: SpecChat | undefined;
+  work?: SpecWork | undefined;
+  workflow?: SpecWorkflowView | undefined;
+  detailError?: string | undefined;
+  factoryError?: string | undefined;
+  onOpenProjectsPage?: ((projectId?: string) => void) | undefined;
+}) {
+  const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
+  // The spec Add to Factory queue is asking a provider for.
+  const [queueing, setQueueing] = useState<string>();
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+  // The Work Owner names the spec's project by its folder; the project need not be loaded.
+  const chatProject = chat ? project?.path : undefined;
+  // What Generate asked for while the Work Owner was starting; it is sent once it is ready.
+  const [pendingWrite, setPendingWrite] = useState<
+    { specId: string; target: SpecWriteTarget } | { specId: string; project: string; text: string }
+  >();
+  // The dialog can close without unmounting the Factory line.
+  useEffect(() => {
+    if (!selected?.id) {
+      setActionError("");
+      setQueueing(undefined);
+      setPendingWrite(undefined);
+    }
+  }, [selected?.id]);
+  const pendingStatus =
+    pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
+  useEffect(() => {
+    if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
+    const { specId } = pendingWrite;
+    setPendingWrite(undefined);
+    const entry = selected?.id === specId ? selected : undefined;
+    if (!entry || ("project" in pendingWrite && chatProject !== pendingWrite.project)) return;
+    const message =
+      "text" in pendingWrite ? pendingWrite.text : specWriteRequest(entry, pendingWrite.target);
+    void act("Could not send the request to the Work Owner.", () =>
+      chat.send(chatProject, specId, message),
+    );
+  }, [pendingWrite, pendingStatus]);
+
+  const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
+  const place = trajectoryPlace(spec?.steps, specTask?.status, item);
+  // Play: the spec's next step, as the Factory line offers it, and whether this page can take it.
+  const board = statuses?.boards.find((entry) => entry.projectId === project?.id);
+  const queued = (board?.tasks ?? [])
+    .filter((entry) => entry.status === "factory-queued")
+    .sort((a, b) => a.position - b.position);
+  const assistantStatus =
+    chat && chatProject && selected
+      ? pendingWrite
+        ? "busy"
+        : chat.status(chatProject, selected.id)
+      : undefined;
+  const offer = pagePlay(
+    specAdvance(
+      place,
+      spec?.steps,
+      specTask?.status === "factory-queued"
+        ? pullBlock(specTask, queued, nextPullOf(projectFactory, !!project?.loaded, gates))
+        : undefined,
+      projectFactory?.items.find((entry) => entry.taskId === specTask?.id)?.heldFor,
+    ),
+    {
+      assistant: assistantStatus,
+      queue: !!work?.queue,
+      pull: !!work?.pullNow,
+      resume: !!work?.resume,
+      advance: !!work?.advance,
+    },
+  );
+  /** Has the spec's Work Owner write `step`, starting it first when there is none. */
+  const write = (specId: string, step: SpecStep) => {
+    if (!chat || !chatProject) return;
+    onTab(step);
+    if (chat.status(chatProject, specId) === "none")
+      void act("Could not start the Work Owner.", async () => {
+        await chat.start(chatProject, specId);
+        setPendingWrite({ specId, target: step });
+      });
+    else setPendingWrite({ specId, target: step });
+  };
+  // Play on the Factory line opened this spec to write its next step: start once it is read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it starts once, when the asked spec is read.
+  useEffect(() => {
+    if (!autoPlay || !spec || spec.id !== autoPlay) return;
+    clearPlay?.();
+    if (offer.action?.kind === "write") write(spec.id, offer.action.step);
+  }, [autoPlay, spec?.id]);
+
+  async function act(failure: string, action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      await action();
+    } catch (cause) {
+      setActionError(`${failure} ${errorMessage(cause, "Try again.")}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!selected || !project || !api) return null;
   const chatStatus = chatProject && chat ? chat.status(chatProject, selected.id) : "none";
-  /** Approves the whole spec: every step at once. */
-  const approve = () =>
-    void act("Could not approve the spec.", async () => {
+  const viewingDraft = choice === "requirements" || (choice ?? place.stage) === "intent";
+  const combined =
+    offer.action?.kind === "approve" &&
+    !!work?.queue &&
+    (!work.line || gates?.settings["factory-queued"].control === "human");
+  const approve = (queue = false) =>
+    void act("Could not complete approval.", async () => {
       if (!identity || !spec) return;
-      await api.approve({ ...identity, id: spec.id, revision: spec.revision });
+      const approved = await api
+        .approve({ ...identity, id: spec.id, revision: spec.revision })
+        .catch((error: unknown) => {
+          reload();
+          throw error;
+        });
+      if (!queue || !work?.queue) return;
+      try {
+        const task = await api.task({ ...identity, id: spec.id });
+        if (task.status === "ready")
+          await work.queue({
+            ...identity,
+            taskId: task.id,
+            revision: task.revision,
+            approvedRevision: approved.revision,
+          });
+      } catch (cause) {
+        setActionError(
+          "Approved. Check the queue before retrying. " +
+            errorMessage(cause, "Try again from Ready."),
+        );
+      }
     });
   /**
    * Asks the spec's Work Owner to write one step from the spec so far, or the rest of the spec in
@@ -507,7 +653,7 @@ export function SpecsPage({
       case "write":
         return write(spec.id, action.step);
       case "approve":
-        return approve();
+        return approve(combined);
       case "queue":
         if (queueAsks(work?.providers)) return setQueueing(spec.id);
         return void queueSpec();
@@ -553,20 +699,61 @@ export function SpecsPage({
               </Breadcrumb>
             }
             state={
-              spec
-                ? place.stalled
-                  ? `${trajectoryLabel(place.stage)}: needs attention`
-                  : trajectoryLabel(place.stage)
-                : undefined
+              spec && (
+                <IconIndicator
+                  kind={
+                    place.stalled
+                      ? "caution-major"
+                      : place.stage === "done"
+                        ? "succeeded"
+                        : place.stage === "intent"
+                          ? "incomplete"
+                          : place.stage === "ready" || place.stage === "factory-queued"
+                            ? "pending"
+                            : "in-progress"
+                  }
+                  label={
+                    place.stalled
+                      ? `${trajectoryName(place.stage)} needs attention`
+                      : trajectoryName(place.stage)
+                  }
+                  size={16}
+                />
+              )
+            }
+            actionBarItems={
+              spec &&
+              choice !== "files" &&
+              !offer.action &&
+              offer.label &&
+              place.stage !== "done" ? (
+                <span className="spec-action-status" role="status">
+                  {offer.label}
+                </span>
+              ) : undefined
             }
             primaryAction={
-              spec
+              spec &&
+              choice !== "files" &&
+              offer.action &&
+              (offer.action.kind !== "approve" || viewingDraft)
                 ? {
                     id: "spec-play",
-                    label: offer.label,
-                    icon: "play--filled",
-                    disabled: !offer.action || busy,
-                    // Off, the label already says why.
+                    label: combined ? "Approve and queue" : offer.label,
+                    alternatives: combined
+                      ? {
+                          label: "Approval options",
+                          items: [
+                            {
+                              id: "approve-only",
+                              label: "Approve now, queue later",
+                              run: () => approve(),
+                            },
+                          ],
+                        }
+                      : undefined,
+                    icon: combined ? undefined : "play--filled",
+                    disabled: busy,
                     run: play,
                   }
                 : undefined
@@ -589,17 +776,32 @@ export function SpecsPage({
           />
         )}
         <section className="specs-details" aria-label={selected.title}>
-          {detail.state === "failed" && <ErrorNotice message={detail.error} />}
-          {factory.state === "failed" && <ErrorNotice message={factory.error} />}
-          {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
+          {detailError && <ErrorNotice message={detailError} />}
+          {factoryError && <ErrorNotice message={factoryError} />}
+          {!spec && !detailError && <p className="empty">Reading the spec…</p>}
           {spec &&
             identity &&
             renderSpecDetails({
               project: identity,
+              drafts: drafts.current,
+              notify:
+                chat &&
+                chatProject &&
+                !pendingWrite &&
+                (chatStatus === "ready" || chatStatus === "none")
+                  ? async (text) => {
+                      if (chatStatus === "ready") return chat.send(chatProject, spec.id, text);
+                      await chat.start(chatProject, spec.id);
+                      setPendingWrite({ project: chatProject, specId: spec.id, text });
+                    }
+                  : undefined,
               spec,
               api,
-              choice: tabChoice?.specId === spec.id ? tabChoice.tab : undefined,
-              onTab: (tab) => setTabChoice({ specId: spec.id, tab }),
+              choice,
+              onTab: (tab) => {
+                onTab(tab);
+                if (tab === "files" || tab === "intent") reload();
+              },
               place,
               specTask,
               projectFactory,
@@ -622,17 +824,15 @@ export function SpecsPage({
             })}
         </section>
       </div>
-      {chat && chatProject && (
-        <aside className="specs-chat" aria-label="Work Owner" tabIndex={-1}>
-          {chat.bar(chatProject, selected.id, { title: selected.title })}
-        </aside>
-      )}
+      {chat && chatProject && specOwnerPanel(chat, chatProject, selected)}
     </main>
   );
 }
 
 /** One loaded spec. The caller owns tab selection and binds Work Owner actions to this spec. */
 export function renderSpecDetails({
+  drafts,
+  notify,
   project,
   spec,
   api,
@@ -648,9 +848,13 @@ export function renderSpecDetails({
   changes,
 }: {
   project: SpecIdentity;
+  drafts?: Map<string, { text: string; expected: string | null }>;
+  notify?: ((text: string) => Promise<void>) | undefined;
   spec: Spec;
   api: Pick<
     SpecsApi,
+    | "files"
+    | "reveal"
     | "openWebLink"
     | "readWorkflow"
     | "addContext"
@@ -669,8 +873,20 @@ export function renderSpecDetails({
   busy?: boolean;
   changes?: Parameters<typeof SpecView>[0]["changes"];
 }) {
-  const tabs = shownSpecTabs({ context: true });
+  // Blank optional documents are just files. Keep a direct request (including
+  // a Work Owner write) reachable while the document is being drafted.
+  const tabs = shownSpecTabs({ context: true }).filter(
+    (tab) =>
+      tab === choice || !isSpecStep(tab) || tab === "intent" || spec.steps[tab].status !== "empty",
+  );
   const tab = shownSpecTab(choice, tabs, place);
+  // An in-progress request for requirements keeps the original intent in view.
+  const documents: SpecStep[] = [];
+  if (tab === "intent" || tab === "requirements") {
+    documents.push("intent");
+    if (tab === "requirements" || spec.steps.requirements.status !== "empty")
+      documents.push("requirements");
+  } else if (isSpecStep(tab)) documents.push(tab);
   const item = projectFactory?.items.find((entry) => entry.specId === spec.id);
   const buildId = item?.workflowId ?? spec.run?.workflowId;
   return (
@@ -681,6 +897,17 @@ export function renderSpecDetails({
       place={place}
       onTab={onTab}
     >
+      {tab === "files" && (
+        <CapabilityFiles
+          key={JSON.stringify([project.databaseEpoch, project.projectId, spec.id])}
+          api={api}
+          project={project}
+          id={spec.id}
+          title={spec.title}
+          drafts={drafts ?? new Map()}
+          notify={notify}
+        />
+      )}
       {tab === "activity" && <SpecActivity task={specTask} item={item} />}
       {tab === "context" && (
         <SpecContextPanel
@@ -695,17 +922,38 @@ export function renderSpecDetails({
         />
       )}
       {isSpecStep(tab) && (
-        <SpecView
-          key={tab}
-          spec={spec}
-          step={tab}
-          place={place}
-          busy={busy}
-          active={active}
-          openLink={api.openWebLink}
-          readRun={api.readWorkflow}
-          changes={changes}
-        />
+        <Tile className="spec-paper">
+          {documents.map((step) => (
+            <SpecView
+              key={step}
+              showGenerate={step === "intent"}
+              lastApproved={specTask?.lastApproved}
+              spec={spec}
+              step={step}
+              place={place}
+              busy={busy}
+              active={active}
+              openLink={api.openWebLink}
+              readRun={api.readWorkflow}
+              changes={changes}
+            />
+          ))}
+        </Tile>
+      )}
+      {tab === "delivery" && (
+        <SpecStage stage="delivery">
+          <p>
+            {specApproval(spec.steps) ??
+              (spec.steps.requirements.status === "empty"
+                ? "Waiting for requirements."
+                : "Waiting for approval.")}
+          </p>
+          <div>
+            <Button kind="ghost" size="sm" onClick={() => onTab("intent")}>
+              View specification
+            </Button>
+          </div>
+        </SpecStage>
       )}
       {isTrajectoryStage(tab) && !isSpecStep(tab) && (
         <SpecStage stage={tab}>
@@ -823,7 +1071,7 @@ const isSpecStep = (tab: string): tab is SpecStep => tab in SPEC_STEP_LABELS;
 function specApproval(steps: Spec["steps"]): string | undefined {
   const who = specApprover(steps);
   if (!who) return undefined;
-  const at = steps.plan.approvedAt;
+  const at = steps.requirements.approvedAt;
   return at ? `${who} on ${formatDateTime(at)}` : who;
 }
 
@@ -875,6 +1123,8 @@ function factoryStagePanel(
  * page's play button.
  */
 export function SpecView({
+  showGenerate = true,
+  lastApproved,
   spec,
   step,
   place,
@@ -885,6 +1135,8 @@ export function SpecView({
   changes: assistant,
 }: {
   spec: Spec;
+  showGenerate?: boolean;
+  lastApproved?: SpecTask["lastApproved"];
   /** The step shown. */
   step: SpecStep;
   /** Where the spec is on its trajectory. */
@@ -910,7 +1162,7 @@ export function SpecView({
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active && step === "plan");
-  const problem = specStepsApproved(spec.steps) ? specPlanRunProblems(spec)[0] : undefined;
+
   const rest = stepsToGenerate(spec.steps);
   const label = SPEC_STEP_LABELS[step];
   const stepState = spec.steps[step];
@@ -921,7 +1173,6 @@ export function SpecView({
           ? [`An earlier step changed since the ${label.toLowerCase()} was written.`]
           : []),
         ...coverageWarnings(spec, step),
-        ...(step === "plan" && problem ? [problem] : []),
       ]
     : [];
   const assistantBusy = !assistant || assistant.status === "busy";
@@ -929,7 +1180,8 @@ export function SpecView({
   const drafting = isSpecStep(place.stage) && !place.stalled;
   const canEdit = written && !!assistant;
   // More than one step is left to write: one turn can write them all, from a step already reached.
-  const canWriteRest = rest.length > 1 && (written || step === place.stage);
+  const canWriteRest =
+    showGenerate && rest.includes("requirements") && (step === "intent" || step === "requirements");
   return (
     <article className="spec-document">
       <SpecStage
@@ -938,11 +1190,13 @@ export function SpecView({
           drafting &&
           (canEdit || canWriteRest) &&
           changes?.step !== step && (
-            <ButtonSet className="spec-section-actions">
+            <div className="spec-section-actions">
               {canEdit && assistant && (
                 <Button
-                  kind="secondary"
-                  size="md"
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Edit}
+                  aria-label={`Edit ${label.toLowerCase()}`}
                   disabled={busy || assistant.status === "busy"}
                   onClick={() =>
                     assistant.status === "none" ? assistant.open() : setChanges({ step, text: "" })
@@ -953,8 +1207,8 @@ export function SpecView({
               )}
               {canWriteRest && (
                 <Button
-                  kind="tertiary"
-                  size="md"
+                  kind="ghost"
+                  size="sm"
                   disabled={busy || assistantBusy}
                   // Disabled, the hover text says why.
                   title={!assistant ? "Project closed" : undefined}
@@ -963,7 +1217,7 @@ export function SpecView({
                   Generate full spec
                 </Button>
               )}
-            </ButtonSet>
+            </div>
           )
         }
       >
@@ -993,6 +1247,9 @@ export function SpecView({
             </div>
           </div>
         )}
+        {!written && step === "requirements" && assistant?.status === "busy" && (
+          <p role="status">Writing requirements…</p>
+        )}
         {warnings.length > 0 && (
           <div className="specs-coverage" role="status">
             {warnings.map((warning) => (
@@ -1003,6 +1260,9 @@ export function SpecView({
             ))}
           </div>
         )}
+        {step === "intent" && lastApproved && (
+          <ProposedChanges spec={spec} previous={lastApproved} />
+        )}
         <StepContent
           spec={spec}
           step={step}
@@ -1011,6 +1271,64 @@ export function SpecView({
         />
       </SpecStage>
     </article>
+  );
+}
+
+/** Bound the review to the changed passage while preserving line order and repeated lines. */
+function ProposedChanges({
+  spec,
+  previous,
+}: {
+  spec: Spec;
+  previous: NonNullable<SpecTask["lastApproved"]>;
+}) {
+  const edits = [
+    ["intent.md", previous.intent, spec.intent],
+    ["requirements.md", previous.requirements, spec.requirementsMarkdown ?? ""],
+  ] as const;
+  const changes = edits.filter(([, before, after]) => before !== after);
+  if (!changes.length) return null;
+  return (
+    <details className="spec-comparison">
+      <summary>Changes since approval</summary>
+      {changes.map(([name, before, after]) => {
+        const a = before.split(/\r?\n/);
+        const b = after.split(/\r?\n/);
+        let start = 0;
+        while (start < a.length && a[start] === b[start]) start++;
+        let end = 0;
+        while (
+          end < Math.min(a.length, b.length) - start &&
+          a[a.length - end - 1] === b[b.length - end - 1]
+        )
+          end++;
+        const from = a.slice(start, a.length - end);
+        const to = b.slice(start, b.length - end);
+        return (
+          <section key={name}>
+            <h4>{name}</h4>
+            {!from.length && !to.length ? (
+              <p>Line endings changed.</p>
+            ) : (
+              <>
+                {from.length > 0 && (
+                  <>
+                    <strong>Approved</strong>
+                    <pre>{from.join("\n") || "(blank line)"}</pre>
+                  </>
+                )}
+                {to.length > 0 && (
+                  <>
+                    <strong>Proposed</strong>
+                    <pre>{to.join("\n") || "(blank line)"}</pre>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
+    </details>
   );
 }
 
@@ -1027,6 +1345,10 @@ function StepContent({
 }) {
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={openLink} />;
   if (spec.steps[step].status === "empty") return null;
+  if (step === "requirements" && spec.requirementsMarkdown)
+    return markdown(spec.requirementsMarkdown);
+  if (step === "design" && spec.designMarkdown) return markdown(spec.designMarkdown);
+  if (step === "plan" && spec.planMarkdown) return markdown(spec.planMarkdown);
   switch (step) {
     case "intent":
       // The Work Owner writes the intent, and each requirement, in Markdown.

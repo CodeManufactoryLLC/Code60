@@ -141,6 +141,9 @@ export function factoryLine(
       const ask = asks.get(task.specId);
       const held = ask && spec?.revision === ask.revision ? ask : undefined;
       const rows = byStage.get(place.stage) ?? [];
+      const advance = specAdvance(place, spec?.steps, blocked, item?.heldFor);
+      const combined =
+        advance.action?.kind === "approve" && gates?.settings["factory-queued"].control === "human";
       rows.push({
         projectId: board.projectId,
         project: projectLabel(project.path),
@@ -152,7 +155,7 @@ export function factoryLine(
         ...(place.stalled ? { stalled: true } : {}),
         ...(place.byHand ? { byHand: true } : {}),
         ...(pull ? { pull } : {}),
-        advance: specAdvance(place, spec?.steps, blocked, item?.heldFor),
+        advance: combined ? { ...advance, label: "Approve and queue" } : advance,
         stage: place.stage,
         ...(held ? { asked: held } : {}),
       });

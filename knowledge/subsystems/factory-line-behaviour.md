@@ -5,13 +5,16 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: How a spec moves along a project's Factory line today (approval, queue, gates, builds, questions, limits); product behaviour, not security policy.
-updated: 2026-12-18
+updated: 2026-12-19
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/application/plugins/factory/builds.ts
   - src/application/plugins/factory/line-gates.ts
   - src/application/plugins/factory/tools.ts
   - src/contracts/plugins/factory.ts
+  - src/application/plugins/specs/documents.ts
+  - src/application/plugins/specs/files.ts
+  - src/contracts/spec-workflow.ts
 related:
   - KB-SUB-002
   - KB-SUB-003
@@ -30,15 +33,17 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 ## 1. Approval and the queue
 
-- A spec has four steps. One approval covers all four, given by a person in the page or by the built-in Relay.
-- A task enters Queued through Add To Factory Queue, pressed by a person, called by Relay, or made by the system where a gate is the system's (section 2).
-- The Factory records the approved spec revision. When the spec changes, the task leaves Queued until it is approved and queued again.
+- Each capability has a folder under `.code60_workspace/Capabilities` beside the database, outside the checkout. Open it from **Specs → Files** in Finder, File Explorer or the system file manager. Its files survive worktree cleanup.
+- Edit `intent.md` and `requirements.md` in any editor. Code60 reads them when opening the spec and before approval. Approving captures the reviewed text. Design and plan are optional working notes. No Markdown template is required.
+- Project chats and active Factory agents can search and edit files across capabilities in their project with `code60_capability_files`. Saving a file sends no message. **Notify Work Owner** sends a separate message. A conflicting edit leaves your draft available to compare with disk.
+- With manual queueing, **Approve and queue** approves the intent and requirements and queues that exact change. **Approve only** leaves it Ready. The built-in Relay or a system gate can also act under their existing authority.
+- Editing the documents after queueing creates a draft. The queued build, review, repairs and optional Git export use the approved copy. The Work Owner stays available after merge. Activity retains the latest 50 merges with their check results. Merge alone establishes no production outcome.
 - The Debugger's `requeue-spec` repair queues a spec in Needs attention again. It runs while Retry failed work is on, once per stop of that spec, at the revision that was approved, and takes the task from its case.
 
 ## 2. Gates and backpressure
 
-- The line has ten stages and one gate for each, shared by every project. A gate says who moves a spec into its stage: a person or the system.
-- Gates default to a person, except Building, In review and Done. The gate into Intent stays a person's. A person saves gates in the Factory page.
+- The shared line has seven stages. Draft → Ready → Queued → Active → Review → Merging → Done.
+- Active, Review and Done default to system control. The other stages default to human control. Draft always belongs to the person.
 - A system gate moves one spec into its stage per period (five minutes by default, at most a day), oldest first, in open projects only, through the same host method as the page's button.
 - A person's gate holds the spec until a person presses play. The hold does not stop, fail or time out the build.
 - A stage can have backpressure: a limit of specs. While the stage holds that many, the system moves no more in, and the page warns a person before their own play or Pull now passes the limit.
@@ -46,18 +51,19 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 ## 3. Builds and limits
 
-- A Factory builds its first queued task as a workflow, in a worktree and on a branch of its own, started from the base branch as GitHub has it at that moment ([Factory GitHub Steps](factory-github-steps.md), `KB-SUB-002`).
+- The Factory starts from the current GitHub base in an isolated worktree. It gives the worker the approved outcome directly. It splits large inputs for the provider without a required staged plan.
+- A worker can call `submit_result` and an independent verifier can call `submit_verdict`. Providers can also return structured replies. Changed files can go to verification even if a worker returns prose. Acceptance still requires an independent verdict on the same tree and success of the saved checks run by Code60. See [Factory GitHub Steps](factory-github-steps.md) for the separate merge checks.
 - Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
 - A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
 - A person saves the minutes one build or repair can take, the minutes to wait for checks before and after a merge, the builds of one approved spec, and the reviews of one build.
-- Build minutes count running time, not waiting time. At the limit the build's workflow can allow as many minutes again (its coordinator's decision, or once by a fixed rule when no coordinator answers), recorded in the workflow's events. Otherwise the build pauses and asks. The same holds for a task's retries.
+- Build minutes count active time. An unattended build that exhausts its saved time pauses for a decision. The engine cannot grant itself another allowance.
 - Reaching any other limit moves the task to Needs attention.
 
 ## 4. Questions and the Work Owner
 
 - A build never asks a person for a permission. A request no saved rule allows is denied (`SEC-2.1.7`).
-- A build's coordinator is its spec's Work Owner: the one project chat that follows the spec from its writing to its merge. Merge conflicts are the exception; the engine's coordinator resolves them in the build's checkout.
-- Each decision point is posted to the Work Owner's mailbox and reaches it at its next free turn, with any other mail waiting for it (`KB-ARCH-009`). Its reply comes through `code60_decide_workflow` in that turn. When it does not answer in its turn or within ten minutes, or its answer cannot be read, the workflow's fixed default applies.
+- The Work Owner follows a capability across deliveries. The ordinary outcome build runs without stage briefings or a stage coordinator.
+- On a coordinated run the Work Owner receives decisions by mailbox and answers through `code60_decide_workflow` in its turn (KB-ARCH-009).
 - A build waits when the Work Owner cannot settle a worker or verifier question, or when Code60 asks about retries, limits, providers, stage checks or delivery.
 - Every spec, workflow and worker records one owner when it is created, taken from the session that creates it and never from a tool argument: `relay`, `assistant:<id>`, `chat:<runId>` or `spec:<specId>`. A record saved before owners existed gets one when it is loaded. A Factory build's owner is its spec's Work Owner.
 - A waiting question or Needs attention stop goes to the Work Owner first. It investigates and answers settled questions with `code60_answer_workflow`. Every blocker still open when that turn ends passes immediately to Relay, including unclear intent and scope. Only Relay asks the person for a decision it cannot make. A conversation may answer only as the recorded owner or current holder. Permission policy still applies.
@@ -75,7 +81,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 ## 6. Going on after a stop
 
 - A stopped step can be taken again from where it stopped: by a person (Continue, or an answer to the workflow's question), by Relay, or by the build's own workflow, which decides so at most three times per step and then asks.
-- After a retake the reviewer reads the pushed commit again. A task that stopped at its limit of reviews gets as many again.
+- After a retake the reviewer reads the pushed commit again. The engine asks before extending an exhausted review allowance.
 - A repair runs as further tasks of the workflow that built the task, in the same worktree and branch.
 
 ## 7. Stop

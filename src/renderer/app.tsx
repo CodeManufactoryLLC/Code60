@@ -137,7 +137,9 @@ export function App({
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
   const askState = useAskState(ask);
-  const specId = tabs.active === "specs" ? askPageSpec(askState.page) : undefined;
+  // Stream the visible Work Owner in both the workspace and the Factory spec dialog.
+  const specId =
+    tabs.active === "specs" || tabs.active === "factory" ? askPageSpec(askState.page) : undefined;
   const state = useShownView(
     useScopedDetails(
       transport,

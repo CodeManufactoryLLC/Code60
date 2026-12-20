@@ -3,35 +3,30 @@ import {
   canRunManually,
   type FactoryItem,
   NEW_PROJECT_TASK_STATUS,
+  outcomeRevision,
   type ProjectTask,
   type ProjectTaskIssue,
   type ProjectTaskStatus,
   QUEUE_STATUS,
   SPEC_LIMITS,
-  SPEC_STEPS,
   type Spec,
   type SpecContextItem,
+  specStepsApproved,
 } from "../../bridge/index.js";
 import { factoryStore } from "./factory/store.js";
 import { newSpec, specStore } from "./specs/store.js";
 import type { PluginMigrations, PluginStore } from "./store.js";
 import { projectTaskStore } from "./tasks/store.js";
 
-/** A person approved every step, so the spec may be built as it is (KB-SUB-001). */
-export const specApproved = (spec: Spec): boolean =>
-  SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
+/** A person approved the outcome, so the spec may be built as it is (KB-SUB-001). */
+export const specApproved = (spec: Spec): boolean => specStepsApproved(spec.steps);
 
 /**
  * Statuses a spec written again sends back to Spec: work on the task has not started, or it is
  * over. Building, In review, Deploying and Running keep going; the Factory checks the approved
  * revision itself before it builds.
  */
-const REOPENED: readonly ProjectTaskStatus[] = [
-  "ready",
-  "factory-queued",
-  "factory-attention",
-  "done",
-];
+const REOPENED: readonly ProjectTaskStatus[] = ["ready", "factory-attention", "done"];
 
 /** The status a task in `status` takes after its spec is saved as `spec`. */
 export function settledStatus(status: ProjectTaskStatus, spec: Spec): ProjectTaskStatus {
@@ -116,9 +111,8 @@ export class TaskSpecPairs {
   }
 
   /**
-   * A spec was saved: its task takes the spec's title, moves to Ready once every step is approved,
-   * and goes back to Spec when a step was written again (`settledStatus`). A queued task leaves the
-   * queue, so a person approves and queues the new revision (KB-SUB-001).
+   * A spec was saved: its task takes the spec's title, moves to Ready once the outcome is approved,
+   * and goes back to Spec when a step was written again (`settledStatus`). An existing queue entry retains the outcome it was granted.
    */
   specSaved(project: string, spec: Spec, at: string): void {
     const store = this.storage();
@@ -136,21 +130,6 @@ export class TaskSpecPairs {
     }
     const status = settledStatus(task.status, spec);
     if (status !== task.status) {
-      if (task.status === QUEUE_STATUS) {
-        const factory = factoryStore(store);
-        const item = factory.itemOfTask(project, task.id);
-        if (item) {
-          const { approvedRevision: _approved, ...rest } = item;
-          factory.saveItem(
-            project,
-            {
-              ...rest,
-              note: "The spec changed after it was queued. Approve it and queue it again.",
-            },
-            at,
-          );
-        }
-      }
       tasks.placeProjectTask(
         project,
         { id: task.id, revision: task.revision, status, index: 0 },
@@ -276,12 +255,18 @@ export function pairTasksAndSpecs(store: PluginStore): void {
     const item = factory.itemOfTask(project, String(row.id));
     if (item && item.specId !== row.specId)
       factory.saveItem(project, { taskId: item.taskId, specId: String(row.specId) }, at);
+    if (status === QUEUE_STATUS && item?.approvedRevision && item.specId === row.specId)
+      spec = specs.approved(project, item.specId, item.approvedRevision) ?? spec;
     const approved = !!spec && specApproved(spec);
     let next = status;
     if (status === NEW_PROJECT_TASK_STATUS && approved) next = spec?.run ? "running" : "ready";
     else if (
       status === QUEUE_STATUS &&
-      (!approved || !item || item.specId !== row.specId || item.approvedRevision !== spec?.revision)
+      (!approved ||
+        !item ||
+        item.specId !== row.specId ||
+        !spec ||
+        item.approvedRevision !== outcomeRevision(spec))
     )
       next = approved ? "ready" : NEW_PROJECT_TASK_STATUS;
     if (next !== status)

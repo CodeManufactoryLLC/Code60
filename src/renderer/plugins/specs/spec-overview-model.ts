@@ -9,15 +9,25 @@ import {
 
 type Status = ProjectTask["status"];
 
-/** The tabs under the numbered stages: they belong to the whole spec, not to one stage. */
-const SPEC_EXTRA_TABS = ["activity", "context"] as const;
+/** Documents, project resources and delivery are separate destinations. */
+const SPEC_EXTRA_TABS = [
+  "requirements",
+  "design",
+  "plan",
+  "files",
+  "delivery",
+  "activity",
+  "context",
+] as const;
 export type SpecExtraTab = (typeof SPEC_EXTRA_TABS)[number];
-/**
- * The tabs of an open spec: one per stage of its trajectory, numbered as on the Factory line, then
- * Activity and Context.
- */
+/** The delivery destination follows the live stage. A specific stage opens its history. */
 export type SpecTab = TrajectoryStage | SpecExtraTab;
 const SPEC_EXTRA_TAB_LABELS: Readonly<Record<SpecExtraTab, string>> = {
+  requirements: "Requirements",
+  design: "Design",
+  plan: "Plan",
+  files: "Files",
+  delivery: "Delivery",
   activity: "Activity",
   context: "Context",
 };
@@ -44,30 +54,6 @@ export const shownSpecTab = (
   shown: readonly SpecTab[],
   place: TrajectoryPlace,
 ): SpecTab => (choice && shown.includes(choice) ? choice : place.stage);
-
-/**
- * The tab an arrow key moves to from `tab`: the one below or above, or the first or last on Home
- * and End. Undefined for any other key and at either end.
- */
-export function nextSpecTab(
-  shown: readonly SpecTab[],
-  tab: SpecTab,
-  key: string,
-): SpecTab | undefined {
-  const index = shown.indexOf(tab);
-  // The tabs stand in a column, or wrap in rows where the page is narrow: both arrow pairs move.
-  const next = index + 1;
-  const previous = index - 1;
-  const to = {
-    ArrowDown: next,
-    ArrowRight: next,
-    ArrowUp: previous,
-    ArrowLeft: previous,
-    Home: 0,
-    End: shown.length - 1,
-  }[key];
-  return to === undefined || to === index ? undefined : shown[to];
-}
 
 /** The pull request's page on GitHub, when the Factory opened one. */
 export function pullRequestUrl(item: FactoryItem | undefined): string | undefined {

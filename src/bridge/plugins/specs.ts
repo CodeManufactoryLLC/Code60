@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   allSpecsSchema,
+  capabilityFileActionSchema,
+  capabilityFilesResultSchema,
   parseValue,
   specContextChangesSchema,
   specContextItemInputSchema,
@@ -14,11 +16,17 @@ import { pluginProjectFields } from "./project.js";
 export {
   ALL_SPECS_LIMIT,
   type AllSpecs,
+  CAPABILITY_FILE_TOOL,
+  type CapabilityFileAction,
+  type CapabilityFilesResult,
   canApproveSpec,
   canWriteSpecStep,
   fullSpecSteps,
   isSpecTool,
   nextSpecStepToWrite,
+  OUTCOME_STEPS,
+  outcomeRevision,
+  outcomeTasks,
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
@@ -74,6 +82,13 @@ const identitySchema = z.strictObject(pluginProjectFields);
 const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 const specRequestSchema = z.strictObject({ ...pluginProjectFields, id });
 /** Approves the whole spec at `revision`; a newer revision means the chat changed it. */
+const filesRequest = z.strictObject({
+  ...pluginProjectFields,
+  operation: capabilityFileActionSchema,
+});
+const revealRequest = z.strictObject({ ...pluginProjectFields, id, path: z.string().max(1024) });
+export type FilesRequest = z.infer<typeof filesRequest>;
+export type RevealRequest = z.infer<typeof revealRequest>;
 const approveSchema = z.strictObject({ ...pluginProjectFields, id, revision });
 
 /** Saves the workflow a person started from the plan of the spec at `revision`. */
@@ -147,6 +162,11 @@ export const SPECS_METHODS = {
   listAll: pluginMethod(parseAllSpecsRequest, allSpecsSchema),
   /** One spec with every step. */
   get: pluginMethod(parseSpecRequest, specSchema),
+  files: pluginMethod(
+    (input: unknown) => parseValue(filesRequest, input),
+    capabilityFilesResultSchema,
+  ),
+  reveal: pluginMethod((input: unknown) => parseValue(revealRequest, input), z.boolean()),
   /** The spec's task and whether its project's Factory is on. */
   task: pluginMethod(parseSpecRequest, specTaskSchema),
   /**

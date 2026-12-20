@@ -420,12 +420,7 @@ export function FactoryLineStage({
 }
 
 /** The stages a spec is written in, Draft, counted together by the Draft count. Not Ready. */
-const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
-  "intent",
-  "requirements",
-  "design",
-  "plan",
-]);
+const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>(["intent"]);
 
 /** A spec's running total of tokens; opens its tokens by stage. */
 function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
@@ -474,7 +469,12 @@ export function FactoryLineFlow({
   onSaveGate?: ((stage: TrajectoryStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
-  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
+  onOpenSpec(
+    projectId: string,
+    specId: string,
+    trigger: HTMLButtonElement,
+    closeList?: () => void,
+  ): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onWatch?: LineWatch | undefined;
   onPlay?: LinePlay | undefined;
@@ -545,7 +545,9 @@ export function FactoryLineFlow({
       {listing && (
         <FactoryStageSpecs
           group={listing}
-          onOpenSpec={onOpenSpec}
+          onOpenSpec={(project, spec, trigger) =>
+            onOpenSpec(project, spec, trigger, () => setListed(undefined))
+          }
           onClose={() => setListed(undefined)}
         />
       )}
@@ -597,7 +599,12 @@ export function FactoryLine({
   asides?: LineAsides | undefined;
   /** Opens a spec's pull request on GitHub, once main confirms the address. */
   openLink: OpenWebLink;
-  onOpenSpec(projectId: string, specId: string, trigger: HTMLButtonElement): void;
+  onOpenSpec(
+    projectId: string,
+    specId: string,
+    trigger: HTMLButtonElement,
+    closeList?: () => void,
+  ): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Opens a spec's stream in a dialog. */
   onWatch?: LineWatch | undefined;

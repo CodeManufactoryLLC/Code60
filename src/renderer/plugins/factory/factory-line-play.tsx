@@ -126,9 +126,6 @@ export function donutSegments(segments: readonly LineSegment[]): DonutSegment[] 
 /** The icon in the middle of each stage's donut: one of its own for every stage. */
 export const STAGE_ICONS = {
   intent: "idea",
-  requirements: "list--checked",
-  design: "pen--fountain",
-  plan: "roadmap",
   ready: "flag",
   "factory-queued": "hourglass",
   "factory-building": "tools",

@@ -878,6 +878,11 @@ $product-navigation-width: 10rem;
 
     .database-notice {position:static; margin:0;}
     .content-page-header-slot {margin:0; min-block-size:0;}
+  }
+  .specs-details .capability-files {
+    @include meta.load-css('@carbon/react/scss/components/link');
+  }
+  .app[data-product-screen], .code60-modal .factory-spec-modal {
     .content-page-heading {
       display: flex;
       flex-wrap: wrap;
@@ -935,6 +940,30 @@ $product-navigation-width: 10rem;
       align-items: center;
       gap: space.$spacing-03;
     }
+    .content-page-title {
+      @include type.type-style('heading-05');
+      flex: 1 0 auto;
+      justify-content: flex-start;
+      text-align: start;
+      font-family: inherit;
+      text-transform: none;
+      overflow-wrap: break-word;
+    }
+    // A split action needs a MenuButton so the menu can target a native dialog.
+    .page-primary-action {
+      display: flex;
+      gap: 1px;
+      .cds--menu-button__trigger {
+        inline-size: 2.5rem;
+        min-inline-size: 2.5rem;
+        padding: 0;
+        justify-content: center;
+        font-size: 0;
+        .cds--btn__icon { margin: 0; }
+      }
+    }
+  }
+  .app[data-product-screen] {
     .refresh-action {
       display: inline-flex;
       align-items: center;
@@ -996,15 +1025,6 @@ $product-navigation-width: 10rem;
     }
     .entity-metadata-value .cds--snippet--inline {
       max-inline-size: 100%;
-    }
-    .content-page-title {
-      @include type.type-style('heading-05');
-      flex: 1 0 auto;
-      justify-content: flex-start;
-      text-align: start;
-      font-family: inherit;
-      text-transform: none;
-      overflow-wrap: break-word;
     }
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section {margin-inline:0; align-items:flex-start;}
@@ -1172,6 +1192,8 @@ $product-navigation-width: 10rem;
       block-size: 2rem;
       background: transparent;
     }
+  }
+  .app[data-product-screen], .code60-modal .factory-spec-modal {
     .chat-prompt-controls {
       .composer-model, .session-option-picker {
         min-inline-size: 0;
@@ -1190,6 +1212,8 @@ $product-navigation-width: 10rem;
       }
       .mode-value { font-size: .75rem; }
     }
+  }
+  .app[data-product-screen] {
     .chat-conversations .worker-chat-heading {
       padding: space.$spacing-03 space.$spacing-04;
       margin-block-end: 0;

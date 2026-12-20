@@ -81,16 +81,16 @@ describe("project task contracts", () => {
       { id: "spec", name: "Draft" },
       { id: "ready", name: "Ready" },
       { id: "factory-queued", name: "Queued" },
-      { id: "factory-building", name: "Building" },
-      { id: "factory-review", name: "In review" },
-      { id: "factory-deploying", name: "Deploying" },
+      { id: "factory-building", name: "Active" },
+      { id: "factory-review", name: "Review" },
+      { id: "factory-deploying", name: "Merging" },
       { id: "running", name: "Running" },
       { id: "factory-attention", name: "Needs attention" },
       { id: "done", name: "Done" },
     ]);
     expect(PROJECT_TASK_STATUSES).toEqual(PROJECT_TASK_STATUS_LIST.map((entry) => entry.id));
     expect(NEW_PROJECT_TASK_STATUS).toBe("spec");
-    expect(projectTaskStatusName("factory-review")).toBe("In review");
+    expect(projectTaskStatusName("factory-review")).toBe("Review");
     expect(projectTaskStatusName("unknown")).toBe("unknown");
     expect(FACTORY_STATUS_IDS).toEqual([
       "factory-queued",

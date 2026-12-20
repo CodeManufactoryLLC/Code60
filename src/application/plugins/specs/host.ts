@@ -6,14 +6,17 @@ import {
   type ApproveSpec,
   canApproveSpec,
   canWriteSpecStep,
+  type FilesRequest,
   fullSpecSteps,
   type LinkSpecRun,
   nextSpecStepToWrite,
+  OUTCOME_STEPS,
   outdatedSpecSteps,
   PERSON,
   parseSpecToolArgs,
   type RefreshSpecContext,
   type RemoveSpecContext,
+  type RevealRequest,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
   type Spec,
@@ -39,17 +42,24 @@ import {
   type WorkflowSpec,
   type WorkflowSpecRequest,
 } from "../../../bridge/index.js";
+import { revealCapability } from "../../../platform/index.js";
 import { factoryStore } from "../factory/store.js";
 import type { TaskSpecPairs } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
 import { projectTaskStore } from "../tasks/store.js";
 import { buildContextItem, readContextFile } from "./context.js";
+import { folderFor } from "./documents.js";
+import { capabilityFiles } from "./files.js";
 import { type SpecStore, specStore } from "./store.js";
 
 /** Where a chat's spec tool call applies: the chat's own project and the database it saw. */
 export interface SpecToolScope {
   project: string;
   epoch: number;
+  author?: string;
+  signal?: AbortSignal | undefined;
+  build?: { specId: string; workflowId: string };
+  assertCurrent?: () => void;
 }
 
 const label = (step: SpecStep) => SPEC_STEP_LABELS[step];
@@ -71,7 +81,7 @@ function nextSpecAction(spec: Spec): string {
   const resync = resyncHint(spec);
   const step = nextSpecStepToWrite(spec.steps);
   if (step === null)
-    return `All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, and end your turn. If they ask for changes, write that step again with code60_update_spec.${resync}`;
+    return `Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, and end your turn. If they ask for changes, write that step again with code60_update_spec.${resync}`;
   // A step waits only for the steps before it to be written, never for an approval.
   if (resync) return resync.trim();
   return `${label(step)} is not written yet. When the person asks for it, write it with code60_update_spec, using revision ${spec.revision}. When they ask for the full spec, write every remaining step in one call with code60_write_full_spec. No step needs approval before the next one is written.`;
@@ -155,7 +165,8 @@ function writtenStep(spec: Spec, step: SpecStep, content: StepContent, at: strin
         : `Write ${label(stale as SpecStep)} again first: it is out of date.`,
     );
   }
-  const later = SPEC_STEPS.slice(SPEC_STEPS.indexOf(step) + 1);
+  const later =
+    step === "design" || step === "plan" ? [] : SPEC_STEPS.slice(SPEC_STEPS.indexOf(step) + 1);
   const steps: SpecSteps = { ...spec.steps, [step]: { status: "draft" } };
   // A change reopens every later step that has content and marks it out of date, until the
   // chat writes it again or the person approves the spec as it is.
@@ -168,6 +179,7 @@ function writtenStep(spec: Spec, step: SpecStep, content: StepContent, at: strin
     requirements: content.requirements ?? spec.requirements,
     design: content.design ?? spec.design,
     plan: content.plan ?? spec.plan,
+    planMarkdown: content.plan ? undefined : spec.planMarkdown,
     // Chats never change context; only the person does, through the context actions.
     context: spec.context,
     steps,
@@ -190,6 +202,69 @@ export class HostSpecs {
     private readonly pairs: TaskSpecPairs,
   ) {}
 
+  files(request: FilesRequest) {
+    return this.fileAction(request.operation, {
+      project: this.ports.project(request),
+      epoch: request.databaseEpoch,
+      author: "You",
+    });
+  }
+
+  assertFileScope(scope: SpecToolScope) {
+    scope.assertCurrent?.();
+    this.ports.assertDatabase(scope.epoch);
+    scope.signal?.throwIfAborted();
+    if (scope.build) {
+      const store = this.ports.storage();
+      const factory = factoryStore(store);
+      const item = factory.itemOfSpec(scope.project, scope.build.specId);
+      const task = projectTaskStore(store).projectTaskOfSpec(scope.project, scope.build.specId);
+      if (
+        !factory.state(scope.project).enabled ||
+        item?.workflowId !== scope.build.workflowId ||
+        !(
+          (task?.status === "factory-building" && item.building) ||
+          (task?.status === "factory-review" && item.repairing)
+        )
+      )
+        throw new Error("This build no longer has file access.");
+    }
+  }
+  private async fileAction(operation: FilesRequest["operation"], scope: SpecToolScope) {
+    const check = () => this.assertFileScope(scope);
+    const run = () => {
+      check();
+      return capabilityFiles(
+        this.ports.storage(),
+        scope.project,
+        operation,
+        scope.author ?? "Project agent",
+        this.ports.now(),
+        check,
+      );
+    };
+    if (
+      operation.action === "list" ||
+      operation.action === "search" ||
+      operation.action === "history" ||
+      operation.action === "read"
+    )
+      return run();
+    return this.ports.write(scope.epoch, async () => {
+      const result = await run();
+      this.ports.changed();
+      return result;
+    });
+  }
+
+  async reveal(request: RevealRequest) {
+    this.ports.assertDatabase(request.databaseEpoch);
+    await revealCapability(
+      folderFor(this.ports.storage(), this.ports.project(request), request.id),
+      request.path,
+    );
+    return true;
+  }
   list(request: SpecIdentity): SpecList {
     this.ports.assertDatabase(request.databaseEpoch);
     return { specs: this.specs().list(this.ports.project(request)) };
@@ -204,7 +279,8 @@ export class HostSpecs {
 
   get(request: SpecRequest): Spec {
     this.ports.assertDatabase(request.databaseEpoch);
-    return this.specs().get(this.ports.project(request), request.id);
+    const project = this.ports.project(request);
+    return this.specs().get(project, request.id);
   }
 
   /** The spec's task and whether its project's Factory is on. */
@@ -229,7 +305,13 @@ export class HostSpecs {
     const storage = this.ports.storage();
     const task = projectTaskStore(storage).projectTaskOfSpec(project, request.id);
     if (!task) throw new Error("This spec has no task");
+    const deliveries = factoryStore(storage).deliveries(project, request.id);
+    const last = this.specs().lastApproved(project, request.id);
     return {
+      ...(deliveries.length ? { deliveries } : {}),
+      ...(last?.requirementsMarkdown !== undefined
+        ? { lastApproved: { intent: last.intent, requirements: last.requirementsMarkdown } }
+        : {}),
       id: task.id,
       specId: task.specId,
       status: task.status,
@@ -239,7 +321,7 @@ export class HostSpecs {
   }
 
   /**
-   * Approves the whole spec: every step at once, once all four are written. The revision guards
+   * Approves the current intent and requirements together. The revision guards
    * against a chat edit in between. `by` is who approved, set by the caller's own code path and
    * never read from the request: the person on the Specs page, the built-in Relay's tool
    * (SEC-2.4.7) or the line's system gate.
@@ -250,7 +332,7 @@ export class HostSpecs {
       const project = this.ports.project(request);
       const spec = specs.get(project, request.id);
       if (spec.revision !== request.revision)
-        throw new Error("The chat changed this spec. Review the latest version, then approve.");
+        throw new Error("The spec changed. Review the latest version, then approve.");
       if (!canApproveSpec(spec.steps)) {
         const missing = nextSpecStepToWrite(spec.steps);
         throw new Error(
@@ -259,23 +341,22 @@ export class HostSpecs {
             : "This spec is already approved.",
         );
       }
-      for (const step of SPEC_STEPS) assertReferences(spec, step);
+      if (!spec.intent.trim() || !spec.requirements.some((item) => item.state !== "retired"))
+        throw new Error("Intent and requirements are required.");
       const at = this.ports.now();
-      const approved = { status: "approved", approvedAt: at, approvedBy: by } as const;
+      const approved = {
+        approvedRevision: spec.revision + 1,
+        status: "approved",
+        approvedAt: at,
+        approvedBy: by,
+      } as const;
       const next: Spec = {
         ...spec,
-        // A step approved earlier and not changed since keeps the time it was approved.
-        steps: {
-          intent: spec.steps.intent.status === "approved" ? spec.steps.intent : approved,
-          requirements:
-            spec.steps.requirements.status === "approved" ? spec.steps.requirements : approved,
-          design: spec.steps.design.status === "approved" ? spec.steps.design : approved,
-          plan: spec.steps.plan.status === "approved" ? spec.steps.plan : approved,
-        },
+        steps: { ...spec.steps, intent: approved, requirements: approved },
         revision: spec.revision + 1,
         updatedAt: at,
       };
-      specs.save(project, next);
+      this.ports.storage().transaction(() => specs.save(project, next));
       this.pairs.specSaved(project, next, at);
       this.ports.changed();
       return next;
@@ -391,6 +472,8 @@ export class HostSpecs {
   /** A project chat's spec tool call, in the chat's own project. */
   async tool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
     switch (name) {
+      case "code60_capability_files":
+        return this.fileAction(parseSpecToolArgs(name, args), scope);
       case "code60_list_specs":
         parseSpecToolArgs(name, args);
         this.ports.assertDatabase(scope.epoch);
@@ -450,7 +533,7 @@ export class HostSpecs {
         ? resync
         : unwritten
           ? ` ${label(unwritten)} is not written yet. If the person asked for that step too, write it now with code60_update_spec, using revision ${next.revision}; if they asked for the full spec, write every remaining step with code60_write_full_spec. Otherwise tell the person ${label(step)} is ready to review, and end your turn.`
-          : " All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, then end your turn.";
+          : " Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, then end your turn.";
       return {
         spec: next,
         next: `Saved ${label(step)} as a draft at revision ${next.revision}.${then}${coverageHint(next)}`,
@@ -477,12 +560,12 @@ export class HostSpecs {
       let next = spec;
       // The request holds every supplied step, so each is checked against the others as supplied.
       for (const step of fullSpecSteps(request)) next = writtenStep(next, step, request, at);
-      const left = SPEC_STEPS.filter(
+      const left = OUTCOME_STEPS.filter(
         (step) => next.steps[step].status === "empty" || next.steps[step].outdated,
       );
       if (left.length)
         throw new Error(
-          `A full spec write leaves no step unwritten or out of date. Supply ${left.map(label).join(" and ")} too, or write one step with code60_update_spec.`,
+          `A full spec needs current intent and requirements. Supply ${left.map(label).join(" and ")} too, or write one step with code60_update_spec.`,
         );
       // One save, so the spec moves one revision however many steps were written.
       next = { ...next, revision: spec.revision + 1 };
@@ -491,7 +574,7 @@ export class HostSpecs {
       this.ports.changed();
       return {
         spec: next,
-        next: `Saved ${fullSpecSteps(request).map(label).join(", ")} as drafts at revision ${next.revision}. All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, then end your turn.${coverageHint(next)}`,
+        next: `Saved ${fullSpecSteps(request).map(label).join(", ")} as drafts at revision ${next.revision}. Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, then end your turn.${coverageHint(next)}`,
       };
     });
   }
@@ -514,7 +597,7 @@ export class HostSpecs {
       const problem = specContextProblems(context);
       if (problem) throw new Error(problem);
       const next: Spec = { ...spec, context, revision: spec.revision + 1, updatedAt: at };
-      specs.save(project, next);
+      this.ports.storage().transaction(() => specs.save(project, next));
       this.pairs.specSaved(project, next, at);
       this.ports.changed();
       return next;
@@ -522,6 +605,9 @@ export class HostSpecs {
   }
 
   private specs(): SpecStore {
-    return specStore(this.ports.storage());
+    return specStore(this.ports.storage(), (project, spec) => {
+      this.pairs.specSaved(project, spec, spec.updatedAt);
+      this.ports.changed();
+    });
   }
 }

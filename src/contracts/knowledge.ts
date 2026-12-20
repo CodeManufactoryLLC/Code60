@@ -806,6 +806,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_update_memory: "memory",
   code60_promote_memory: "memory",
   code60_forget_memory: "memory",
+  code60_capability_files: "specs",
   code60_create_spec: "specs",
   code60_list_specs: "specs",
   code60_read_spec: "specs",
@@ -1023,7 +1024,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-021",
     title: "Capabilities: Specs",
     summary:
-      "Generated capability spec for the Specs plugin, which writes and approves a spec in four steps with the person's context. Factory is in KB-REF-024.",
+      "Generated capability spec for the Specs plugin, which stores a capability in project files and approves its intent and requirements. Factory is in KB-REF-024.",
     tags: ["capabilities", "plugins", "specs", "reference"],
     capabilities: ["specs"],
   },
@@ -1041,7 +1042,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-023",
     title: "Capabilities: Workflows",
     summary:
-      "Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Building tab.",
+      "Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Active tab.",
     tags: ["capabilities", "automation", "workflows", "reference"],
     capabilities: ["workflows"],
   },

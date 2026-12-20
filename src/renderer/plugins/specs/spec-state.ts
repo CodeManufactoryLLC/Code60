@@ -32,7 +32,7 @@ export function specState(steps: SpecSteps, status: Status | undefined): string 
  * (factory line)". Undefined before approval, and for a spec approved before Code60 recorded who.
  */
 export function specApprover(steps: SpecSteps): string | undefined {
-  const by = specStepsApproved(steps) ? steps.plan.approvedBy : undefined;
+  const by = specStepsApproved(steps) ? steps.requirements.approvedBy : undefined;
   if (!by) return undefined;
   return `Approved by ${by.kind === "person" ? "you" : actorLabel(by)}`;
 }

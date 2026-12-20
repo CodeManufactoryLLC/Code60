@@ -37,7 +37,7 @@ export function playTarget(row: Pick<LineRow, "advance"> & { stage: FactoryLineS
   const action = row.advance?.action;
   if (!action || action.kind === "continue") return undefined;
   if (action.kind === "release") return action.stage;
-  if (action.kind === "write" && action.step === "plan") return undefined;
+  if (action.kind === "write") return undefined;
   return lineDownstream(row.stage);
 }
 

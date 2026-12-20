@@ -83,9 +83,9 @@ const approvedSpec = (): Spec =>
     },
     steps: {
       intent: approved,
-      requirements: approved,
+      requirements: { ...approved, approvedBy: { kind: "agent", role: "relay" } },
       design: approved,
-      plan: { ...approved, approvedBy: { kind: "agent", role: "relay" } },
+      plan: approved,
     },
     context: [
       {
@@ -169,13 +169,13 @@ describe("spec files", () => {
 
   it("names a person as Person, never as the reader", () => {
     const spec = approvedSpec();
-    spec.steps.plan = { ...spec.steps.plan, approvedBy: { kind: "person" } };
+    spec.steps.requirements = { ...spec.steps.requirements, approvedBy: { kind: "person" } };
     expect(specFileMarkdown(spec)).toContain('approved_by: "Person"\n');
   });
 
   it("leaves out approval details the spec does not have", () => {
     const spec = approvedSpec();
-    spec.steps.plan = { status: "approved" };
+    spec.steps.requirements = { status: "approved" };
     const text = specFileMarkdown(spec);
     expect(text).toContain("status: approved\n");
     expect(text).not.toContain("approved_at");

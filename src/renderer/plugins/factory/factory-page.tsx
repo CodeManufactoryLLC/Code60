@@ -25,7 +25,11 @@ import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
-import { type FactorySpecSelection, unavailableSpec } from "./factory-spec-dialog.js";
+import {
+  type FactorySpecSelection,
+  type FactorySpecTools,
+  unavailableSpec,
+} from "./factory-spec-dialog.js";
 import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
@@ -76,6 +80,7 @@ export function FactoryPage({
   specs = {},
   specApi,
   specSelection,
+  specTools,
   snapshot,
   onOpenProject,
   connect,
@@ -91,6 +96,7 @@ export function FactoryPage({
   /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
   specs?: TaskSpecs;
   specSelection: FactorySpecSelection;
+  specTools?: FactorySpecTools;
   specApi?: SpecsApi;
   /** The app snapshot. */
   snapshot: Snapshot;
@@ -275,6 +281,7 @@ export function FactoryPage({
             specs={specs}
             specApi={specApi}
             specSelection={specSelection}
+            specTools={specTools}
             specsRevision={specsRevision}
             factories={factories}
             workflow={workflow}

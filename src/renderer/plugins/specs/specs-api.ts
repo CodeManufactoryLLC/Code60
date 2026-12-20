@@ -4,9 +4,12 @@ import type {
   AllSpecsRequest,
   ApplicationClient,
   ApproveSpec,
+  CapabilityFilesResult,
+  FilesRequest,
   LinkSpecRun,
   RefreshSpecContext,
   RemoveSpecContext,
+  RevealRequest,
   Spec,
   SpecIdentity,
   SpecList,
@@ -27,6 +30,8 @@ export interface SpecsApi {
   get(request: SpecRequest): Promise<Spec>;
   /** The spec's task and whether its project's Factory is on. */
   task(request: SpecRequest): Promise<SpecTask>;
+  files?(request: FilesRequest): Promise<CapabilityFilesResult>;
+  reveal?(request: RevealRequest): Promise<boolean>;
   approve(request: ApproveSpec): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
@@ -56,6 +61,8 @@ export function specsApi(
       list: (request) => client.pluginCall("specs", "list", request),
       listAll: (request) => client.pluginCall("specs", "listAll", request),
       get: (request) => client.pluginCall("specs", "get", request),
+      files: (request) => client.pluginCall("specs", "files", request),
+      reveal: (request) => client.pluginCall("specs", "reveal", request),
       task: (request) => client.pluginCall("specs", "task", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),

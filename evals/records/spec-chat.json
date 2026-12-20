@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-19T23:19:22.455Z",
+  "recordedAt": "2026-12-20T03:20:35.330Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,11 +9,11 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:cee2ef67d7ac21724250593d35cf287bb2550ec38366888d97bcb8aeecb96e21",
+    "contract.spec-chat": "sha256:0518612ef46856b888dc42563b945edeab1170f2d14565d6e4d09f59d84fac64",
     "spec.chat-decision": "sha256:d8764b96e07d0c53312329acee8bc615cf2f4323eb19ac11294c9db506929116",
     "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
-    "context.spec-chat-tools": "sha256:016a1b0974e67ca0f1131075a32fb5facf7def434829477641927715b0bdf67f",
+    "context.spec-chat-tools": "sha256:f44d8706b46a135b389d15cdf14eaee2b644b7fb2fa8263f662fe7dd4ef46f51",
     "context.comms-tools": "sha256:f01c187276ce7bb20393103ea3c9818c70514c646cb624c2575f226f3b325764",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
     "agent.reply": "sha256:34b12a4c3a8401bcf80a54fcaeea1481fac23d1e42f8f0d6bfab829601b6ac7b"
@@ -78,11 +78,11 @@
   ],
   "usage": {
     "calls": 24,
-    "inputTokens": 222,
-    "outputTokens": 25364,
-    "totalTokens": 3378392,
+    "inputTokens": 232,
+    "outputTokens": 25494,
+    "totalTokens": 3575847,
     "cost": {
-      "USD": 0.05030603
+      "USD": 0.07159836
     }
   }
 }
