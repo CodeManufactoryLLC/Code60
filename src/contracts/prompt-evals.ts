@@ -544,13 +544,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["workflow-coordinator"],
     claim:
-      "A workflow worker runs its checks, keeps earlier edits and ends with a result in the required JSON shape.",
+      "A worker runs its checks, keeps earlier edits, fixes related failures beyond the reported example and returns a valid result.",
   },
   "workflow.verifier": {
     kind: "eval",
     evals: ["workflow-coordinator"],
     claim:
-      "A verifier rejects a broken candidate, reports each check with its exact command, and answers a repair request with a valid verdict.",
+      "A verifier reports related defects together even when tests pass, reports each check with its exact command, and answers a repair request with a valid verdict.",
   },
   "workflow.coordinator": {
     kind: "eval",

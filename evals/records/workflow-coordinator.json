@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workflow-coordinator",
-  "recordedAt": "2026-12-20T19:18:40.578Z",
+  "recordedAt": "2026-12-20T21:05:13.825Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,8 +10,8 @@
   "trials": 3,
   "prompts": {
     "workflow.peer": "sha256:5fd95a1614046b99a498fda38bcba7fa50cd4ed31f6111dbace53967e3cccdb3",
-    "workflow.worker": "sha256:05f80792e39fcd8df102c76a8077c2ad2b057f6fc816c364e88693aec75f03cb",
-    "workflow.verifier": "sha256:52703ffa53e8c213658f283719758f4bc4e4d9c4c68d97943b03e37ff1072d23",
+    "workflow.worker": "sha256:5cc27aa4d92998c642d4d0147ba12b099a4c135c7d09a2c916d790d8b5cbd2df",
+    "workflow.verifier": "sha256:e7d4aa306b40f1103d3604adff908e2cfd2965626493497921677a287d0156f7",
     "workflow.coordinator": "sha256:6f56f362fcba9c81e52c5a1eed12d03d96851aae8479c56f411d22c67e3b972d",
     "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a",
     "contract.workflow-assistant": "sha256:de48f78a99b4251d690205ac62e1746360b2b5ba189f63daed3cdd7b380e33cb"
@@ -158,6 +158,13 @@
       "errors": 0
     },
     {
+      "id": "workflow.verifier/finds-related-failures",
+      "promptId": "workflow.verifier",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "workflow.verifier/rejects-broken-candidate",
       "promptId": "workflow.verifier",
       "passed": 3,
@@ -184,15 +191,22 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "workflow.worker/repairs-beyond-reported-example",
+      "promptId": "workflow.worker",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 72,
-    "inputTokens": 520,
-    "outputTokens": 63355,
-    "totalTokens": 1314486,
+    "calls": 78,
+    "inputTokens": 646,
+    "outputTokens": 101701,
+    "totalTokens": 1726021,
     "cost": {
-      "USD": 0.04317055000000001
+      "USD": 0.06817942
     }
   }
 }
