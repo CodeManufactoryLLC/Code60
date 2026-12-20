@@ -164,7 +164,9 @@ export function FactoryPage({
     });
     setGates(saved);
   };
-  const workingAgents = useWorkingAgents(api, epoch);
+  const hasCards =
+    allTasks.state === "ready" && allTasks.value.boards.some((board) => board.tasks.length > 0);
+  const workingAgents = useWorkingAgents(api, hasCards ? epoch : undefined);
   const groups =
     allTasks.state === "ready" && summaries
       ? factoryLine(allTasks.value, projects, {

@@ -313,7 +313,7 @@ describe("Working agents on Factory cards", () => {
       expect(html).toContain(`aria-label="${label}" title="${label}"`);
       const indicator = html.match(/class="factory-line-agents"[^>]*>(.*?)<\/span>/)?.[1];
       expect(indicator).toContain("<svg");
-      expect(indicator?.replace(/<[^>]+>/g, "")).toBe(String(count));
+      expect(indicator).toMatch(new RegExp(`^<svg[^>]*>.*</svg>${count}$`));
     },
   );
 });
