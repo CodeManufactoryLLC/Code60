@@ -2501,6 +2501,13 @@ export class HostFactory {
     return this.reviewStreams.read(project, taskId, request.databaseEpoch);
   }
 
+  /** A live read, independent of saved task states and historical token totals. */
+  workingAgents(request: AllFactoriesRequest): { specId: string; count: number }[] {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const counts = this.builds()?.workingAgents?.((id) => this.specs().ofRun(id)?.specId);
+    return Array.from(counts ?? [], ([specId, count]) => ({ specId, count }));
+  }
+
   /**
    * Estimated tokens spent building each spec the Factory built, for the line. None until the
    * gateway provides the workflow service.

@@ -105,6 +105,7 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
     resume: (input) => host.resume(input),
     pullNow: (input) => host.pullNow(input),
     reviewStream: (input) => host.reviewStream(input),
+    workingAgents: (input) => host.workingAgents(input),
     tokens: (input) => host.tokens(input),
     specTokens: (input) => host.specTokens(input),
     line: (input) => host.line(input),

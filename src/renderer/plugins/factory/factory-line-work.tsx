@@ -28,7 +28,6 @@ import {
   type LinePlay,
   type LineRead,
   type LineTokens,
-  type LineWatch,
 } from "./factory-line-view.js";
 import {
   type FactorySpecSelection,
@@ -58,7 +57,6 @@ export function FactoryLineWork({
   all,
   read,
   asides,
-  onWatch,
   onPull,
   tokens,
   gates,
@@ -94,8 +92,6 @@ export function FactoryLineWork({
   read: LineRead;
   /** What each stage shows at its card's upper right. */
   asides?: LineAsides | undefined;
-  /** Opens a spec's stream in a dialog. */
-  onWatch?: LineWatch | undefined;
   /** Each spec's tokens, and what opens their breakdown. */
   tokens?: LineTokens | undefined;
 }) {
@@ -208,7 +204,6 @@ export function FactoryLineWork({
         openLink={openLink}
         onOpenSpec={details.open}
         onActions={(row, bounds) => setMenu({ row, bounds })}
-        onWatch={onWatch}
         onPlay={play}
         playDisabled={session.busy}
         onNew={() => guard("intent", () => first && work.openEditor(first))}

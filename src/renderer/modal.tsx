@@ -20,6 +20,9 @@ const sectionFocusProps = {
   },
 };
 
+/** Native dialogs escape their page in the top layer. Keep the owning panel across portals. */
+export const ModalPanel = createContext<string | null>(null);
+
 const FooterTarget = createContext<HTMLElement | null>(null);
 
 /** Keep editor-owned validation beside its form while rendering actions in the modal footer. */
@@ -70,6 +73,30 @@ export function Modal({
   const [footerTarget, setFooterTarget] = useState<HTMLElement | null>(null);
   const header = useRef<HTMLDivElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
+  const panelId = useContext(ModalPanel);
+  useLayoutEffect(() => {
+    if (!panelId) return;
+    const panel = document.getElementById(panelId);
+    const overlay = header.current?.closest<HTMLElement>(".code60-modal");
+    if (!panel || !overlay) return;
+    const measure = () => {
+      const { top, left, bottom, right, width, height } = panel.getBoundingClientRect();
+      overlay.style.setProperty(
+        "--panel-inset",
+        `${top}px ${window.innerWidth - right}px ${window.innerHeight - bottom}px ${left}px`,
+      );
+      overlay.style.setProperty("--panel-width", `${width}px`);
+      overlay.style.setProperty("--panel-height", `${height}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [panelId]);
   useLayoutEffect(() => {
     // ModalHeader does not expose a disabled prop for its owned close control.
     const close = header.current?.querySelector("button");
@@ -150,7 +177,7 @@ export function Modal({
         }}
         preventCloseOnClickOutside={!passive || busy}
         size={size}
-        className="code60-modal"
+        className={panelId ? "code60-modal panel-modal" : "code60-modal"}
         containerClassName={className}
         aria-label={title}
         aria-busy={busy}

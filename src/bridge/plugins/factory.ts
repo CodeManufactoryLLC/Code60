@@ -208,6 +208,11 @@ export const FACTORY_METHODS = {
     (value: unknown): AdvanceFactoryTask => parseValue(resumeSchema, value),
     projectTaskBoardSchema,
   ),
+  /** Only specs with agents currently working. Idle specs have a count of zero. */
+  workingAgents: pluginMethod(
+    (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
+    z.array(z.strictObject({ specId: id, count: z.number().int().positive() })).max(10_000),
+  ),
   /** Estimated tokens spent building each spec the Factory built, for the line's specs. */
   tokens: pluginMethod(
     (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),

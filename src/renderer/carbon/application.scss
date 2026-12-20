@@ -308,6 +308,28 @@ $product-navigation-width: 10rem;
       @include bp.breakpoint(lg) { inline-size: 84%; }
       @include bp.breakpoint(xlg) { inline-size: 72%; }
     }
+    // The backdrop covers only the owning panel. Leave half a CSS inch around the
+    // dialog, reducing the inset on small screens to keep its controls usable.
+    .code60-modal.panel-modal {
+      --panel-gap: min(48px, calc(var(--panel-width) / 10), calc(var(--panel-height) / 10));
+      --dialog-width: calc(var(--panel-width) - 2 * var(--panel-gap));
+      --dialog-height: calc(var(--panel-height) - 2 * var(--panel-gap));
+      inset: var(--panel-inset);
+      inline-size: auto;
+      block-size: auto;
+
+      dialog.cds--modal-container {
+        inset: var(--panel-inset);
+        max-inline-size: var(--dialog-width);
+        max-block-size: var(--dialog-height);
+        min-inline-size: 0;
+        min-block-size: 0;
+
+        &::backdrop { inset: var(--panel-inset); }
+        .cds--dialog-container { max-block-size: var(--dialog-height); }
+      }
+    }
+
     .command-palette {
       .cds--modal-header {
         margin-block-end: 0;
@@ -879,6 +901,13 @@ $product-navigation-width: 10rem;
     .database-notice {position:static; margin:0;}
     .content-page-header-slot {margin:0; min-block-size:0;}
   }
+  // Shared page titles, including inline spec titles and the Mission Control heading.
+  .carbon-app .page-title-text,
+  .carbon-app .mission-control-page .mission-control-heading {
+    font-family: "IBM Plex Serif", Georgia, serif;
+    font-weight: 200;
+  }
+
   .specs-details .capability-files {
     @include meta.load-css('@carbon/react/scss/components/link');
   }

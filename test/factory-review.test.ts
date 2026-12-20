@@ -346,7 +346,18 @@ describe("the reviewer the gateway gives the Factory", () => {
     const reviewer = factoryReviewer(answering(approve), fake, () => "claude");
     const chunks: string[] = [];
     try {
-      await reviewer.review(input, (chunk) => chunks.push(chunk), "build-1", files);
+      const working: string[] = [];
+      await reviewer.review(
+        input,
+        (chunk) => {
+          working.push(...reviewer.reviewing);
+          chunks.push(chunk);
+        },
+        "build-1",
+        files,
+      );
+      expect(working).toEqual(["build-1"]);
+      expect(reviewer.reviewing.size).toBe(0);
       expect(chunks).toEqual([approve]);
     } finally {
       await reviewer.stop();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
 import type { TrajectoryStage } from "../spec-trajectory.js";
+import type { FactoryApi } from "./factory-api.js";
 import type { LineGroup } from "./factory-line.js";
 
 /** How the line reads the workflows building its specs. */
@@ -133,4 +134,41 @@ export function useLineRuns(
     };
   }, [available, wanted, epoch]);
   return found;
+}
+
+const AGENT_REFRESH_MS = 2_000;
+
+/** One read for the whole line. Do not show a stale count if the connection drops. */
+export function useWorkingAgents(
+  api: Pick<FactoryApi, "workingAgents">,
+  epoch: number | undefined,
+): ReadonlyMap<string, number> | undefined {
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>();
+  useEffect(() => {
+    setCounts(undefined);
+    if (epoch === undefined || !api.workingAgents) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        const rows = await api.workingAgents({ databaseEpoch: epoch });
+        if (!live) return;
+        setCounts((shown) =>
+          shown?.size === rows.length &&
+          rows.every(({ specId, count }) => shown.get(specId) === count)
+            ? shown
+            : new Map(rows.map(({ specId, count }) => [specId, count])),
+        );
+      } catch {
+        if (live) setCounts(undefined);
+      }
+      if (live) timer = setTimeout(read, AGENT_REFRESH_MS);
+    };
+    void read();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [api, epoch]);
+  return counts;
 }

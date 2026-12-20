@@ -1,4 +1,3 @@
-import { Tag } from "@carbon/react";
 import { useId } from "react";
 import { Icon, type IconName } from "../../kit.js";
 import type { AdvanceOffer, TrajectoryStage } from "../spec-trajectory.js";
@@ -26,23 +25,13 @@ export function segmentTitle({ name, state }: Pick<LineSegment, "name" | "state"
   return `${name}: ${SEGMENT_STATE_WORDS[state]}`;
 }
 
-/** The play button's size, in pixels: the donut has the same circumference. */
+/** The play icon size and donut viewBox in SVG units. */
 const PLAY_SIZE = 32;
 const CENTER = PLAY_SIZE / 2;
 /** The donut's outer radius in the button's own units. */
 const OUTER = 15;
 /** The donut's inner radius: the hole holds the stage's icon. */
 const INNER = 10.5;
-/** More segments than this draw without gaps, as one even ring. */
-const GAPS_UP_TO = 12;
-/**
- * The gap between two segments, in the button's units. It is as wide at the inner edge as at the
- * outer, so a gap reads as a clean cut rather than a thin wedge pointing at the middle.
- */
-const GAP = 1.5;
-
-/** The angle, in degrees, that half a gap takes at `radius`: wider near the middle. */
-const halfGap = (radius: number): number => (Math.asin(GAP / 2 / radius) * 180) / Math.PI;
 
 /** A point at `radius` from the middle, `degrees` clockwise from the top. */
 function point(radius: number, degrees: number): string {
@@ -59,30 +48,16 @@ const WHOLE_RING =
   `M ${point(INNER, 0)} A ${INNER} ${INNER} 0 1 0 ${point(INNER, 180)} ` +
   `A ${INNER} ${INNER} 0 1 0 ${point(INNER, 360)} Z`;
 
-/**
- * The path of one segment of the ring, from `start` to `end` degrees clockwise from the top, cut
- * back by half a gap at each end that has one. Empty when the gaps leave nothing to draw.
- */
-export function ringPath(
-  start: number,
-  end: number,
-  gaps: { start: boolean; end: boolean } = { start: false, end: false },
-): string {
-  if (!gaps.start && !gaps.end && end - start >= 360) return WHOLE_RING;
-  const cut = (radius: number) => [
-    start + (gaps.start ? halfGap(radius) : 0),
-    end - (gaps.end ? halfGap(radius) : 0),
-  ];
-  const [outerStart = start, outerEnd = end] = cut(OUTER);
-  const [innerStart = start, rawInnerEnd = end] = cut(INNER);
-  if (outerEnd <= outerStart) return "";
-  const innerEnd = Math.max(innerStart, rawInnerEnd);
-  const large = (sweep: number) => (sweep > 180 ? 1 : 0);
+/** Adjacent segments share both endpoints along their common edge. */
+export function ringPath(start: number, end: number): string {
+  if (end <= start) return "";
+  if (end - start >= 360) return WHOLE_RING;
+  const large = end - start > 180 ? 1 : 0;
   return (
-    `M ${point(OUTER, outerStart)} ` +
-    `A ${OUTER} ${OUTER} 0 ${large(outerEnd - outerStart)} 1 ${point(OUTER, outerEnd)} ` +
-    `L ${point(INNER, innerEnd)} ` +
-    `A ${INNER} ${INNER} 0 ${large(innerEnd - innerStart)} 0 ${point(INNER, innerStart)} Z`
+    `M ${point(OUTER, start)} ` +
+    `A ${OUTER} ${OUTER} 0 ${large} 1 ${point(OUTER, end)} ` +
+    `L ${point(INNER, end)} ` +
+    `A ${INNER} ${INNER} 0 ${large} 0 ${point(INNER, start)} Z`
   );
 }
 
@@ -94,30 +69,21 @@ export interface DonutSegment {
   timed?: true;
 }
 
-/**
- * The segments of a donut: one per condition, clockwise from the top, a gap of even width between
- * each while there are few. A timed condition draws its whole segment as not yet met, then the
- * part that has run in its state's colour.
- */
+/** Timed conditions draw their elapsed fraction over the pending segment. */
 export function donutSegments(segments: readonly LineSegment[]): DonutSegment[] {
   const count = segments.length;
   if (count === 0) return [];
-  const gapped = count > 1 && count <= GAPS_UP_TO;
-  const gaps = { start: gapped, end: gapped };
   const share = 360 / count;
   return segments.flatMap((segment, index): DonutSegment[] => {
     const start = index * share;
     const end = (index + 1) * share;
     if (segment.fill === undefined || segment.state !== "working")
-      return [{ key: segment.key, state: segment.state, d: ringPath(start, end, gaps) }];
+      return [{ key: segment.key, state: segment.state, d: ringPath(start, end) }];
     const fill = Number.isFinite(segment.fill) ? Math.min(1, Math.max(0, segment.fill)) : 0;
     const drawn: DonutSegment[] = [
-      { key: `${segment.key}-rest`, state: "empty", d: ringPath(start, end, gaps) },
+      { key: `${segment.key}-rest`, state: "empty", d: ringPath(start, end) },
     ];
-    const run = ringPath(start, start + (end - start) * fill, {
-      start: gapped,
-      end: fill >= 1 && gapped,
-    });
+    const run = ringPath(start, start + (end - start) * fill);
     if (fill > 0 && run) drawn.push({ key: segment.key, state: "working", d: run, timed: true });
     return drawn;
   });
@@ -142,8 +108,8 @@ function Donut({ progress }: { progress: LineProgress }) {
     <svg
       className="factory-line-donut"
       viewBox={`0 0 ${PLAY_SIZE} ${PLAY_SIZE}`}
-      width={PLAY_SIZE}
-      height={PLAY_SIZE}
+      width={24}
+      height={24}
       aria-hidden="true"
       focusable="false"
     >
@@ -200,7 +166,7 @@ export function playTitle(
 }
 
 /**
- * A spec's play button, at its card's upper right. While the spec has conditions left to meet, it
+ * A spec's play button, at its card's lower right. While the spec has conditions left to meet, it
  * is a donut of them: one segment per condition, filling as each is met. Once every one is met it
  * becomes play, the same circle, and play advances the spec (the rule: a card's progress is
  * complete before it may advance). Work the stage needs from a person (writing a step, continuing
@@ -291,21 +257,5 @@ export function FactoryLinePlay({
     >
       {face}
     </button>
-  );
-}
-
-/** The words under a spec's title: time, attempts, rounds or the next pull, and a badge. */
-export function FactoryLineCaption({ progress }: { progress: LineProgress }) {
-  const { caption, badge, warn } = progress;
-  if (!caption && !badge) return null;
-  return (
-    <div className="factory-line-progress" data-warn={warn ? "" : undefined}>
-      {caption && <span className="factory-line-caption">{caption}</span>}
-      {badge && (
-        <Tag size="sm" type="warm-gray" className="factory-line-badge">
-          {badge}
-        </Tag>
-      )}
-    </div>
   );
 }

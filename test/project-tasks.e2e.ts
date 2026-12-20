@@ -988,7 +988,10 @@ test("browser: the Factory spec dialog resumes the same Work Owner across visits
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(title).toBeFocused();
 
-    await factory.getByRole("button", { name: "1 Draft", exact: true }).click();
+    await factory
+      .getByRole("region", { name: "1 Draft", exact: true })
+      .getByRole("button", { name: "Draft", exact: true })
+      .click();
     await page
       .getByRole("dialog", { name: "Draft (1)" })
       .getByRole("button", { name: "Receipt emails" })

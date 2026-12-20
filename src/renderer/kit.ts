@@ -4,6 +4,7 @@
  */
 export { CardNode, CardNodeColumn, CardNodeTitle } from "@carbon/charts-react";
 export { Checkmark, Edit, FolderOpen, InProgress, WarningAltFilled } from "@carbon/icons-react";
+export { AgentLogo } from "./agent-logo.js";
 export { AnchoredMenu } from "./anchored-menu.js";
 export { randomId } from "./browser-platform.js";
 export { Button } from "./carbon/button.js";

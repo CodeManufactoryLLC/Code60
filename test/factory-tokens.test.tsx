@@ -126,7 +126,7 @@ describe("Factory token counts", () => {
     expect(compactTokens(999_950_000)).toBe("1B");
     expect(exactTokens(152_340.4)).toBe("152,340");
     expect(tokenButton("Login", 12_430)).toEqual({
-      text: "12.4K tokens",
+      text: "12.4K",
       label: "12,430 tokens spent on Login. Show by stage",
     });
     expect(lineTokens({ specs: [{ specId, totalTokens: 7 }] }).get(specId)).toBe(7);
@@ -189,7 +189,11 @@ describe("Factory token counts", () => {
     );
     const buttons = tree.filter((node) => node.props.className === "factory-line-tokens");
     // A spec that has spent none shows no count: "0 tokens" on every draft says nothing.
-    expect(buttons.map(text)).toEqual(["12.4K tokens"]);
+    expect(buttons.map(text)).toEqual(["12.4K"]);
+    expect(buttons[0]?.props.children).toMatchObject([
+      { props: { name: "business-metrics" } },
+      "12.4K",
+    ]);
     expect(buttons[0]?.props).toMatchObject({
       "aria-label": "12,430 tokens spent on Login. Show by stage",
       "aria-haspopup": "dialog",

@@ -60,6 +60,8 @@ export interface FactoryDelivery {
     number: number,
     body: string,
   ): Promise<{ done: boolean; uncertain: boolean }>;
+  /** Workflow IDs currently being read by a reviewer. */
+  reviewing?: ReadonlySet<string>;
   review: FactoryReviewRun;
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
   factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks>;
@@ -100,6 +102,8 @@ export function factoryBuilds(
     | "reportScheduled"
     | "stoppedScheduled"
     | "deliveryAnswerScheduled"
+    | "workingAgentsByWorkflow"
+    | "workflowOrigin"
     | "factorySpecWorkflows"
   > &
     Partial<Pick<DesktopWorkflows, "workflowSnapshot">>,
@@ -111,10 +115,22 @@ export function factoryBuilds(
   usage?: FactoryUsage,
   /** Absent, a spec's total counts only the workflows that built it. */
   specChats: FactorySpecChats = () => new Map(),
+  workingSpecAgents: () => Map<string, number> = () => new Map(),
 ): FactoryBuilds {
   return {
     providers,
     defaultProvider,
+    workingAgents: (manualSpec) => {
+      const counts = workingSpecAgents();
+      const active = workflows.workingAgentsByWorkflow();
+      for (const id of delivery.reviewing ?? []) active.set(id, (active.get(id) ?? 0) + 1);
+      for (const [id, count] of active) {
+        const origin = workflows.workflowOrigin(id);
+        const specId = origin?.kind === "factory" ? origin.specId : !origin && manualSpec(id);
+        if (specId) counts.set(specId, (counts.get(specId) ?? 0) + count);
+      }
+      return counts;
+    },
     tokens: async () => {
       if (!usage) return new Map<string, number>();
       const links = new Map<string, { workflowIds: string[]; conversationIds: string[] }>();
@@ -380,10 +396,12 @@ export function factoryReviewer(
   beginReview?: (
     workflowId: string,
   ) => Promise<{ signal: AbortSignal; finish(): void } | undefined>,
-): { review: FactoryReviewRun; stop(): Promise<void> } {
+): { review: FactoryReviewRun; reviewing: ReadonlySet<string>; stop(): Promise<void> } {
+  const reviewing = new Set<string>();
   const roots = new Set<string>();
   const stopped = new AbortController();
   return {
+    reviewing,
     review: async (input, onText, workflowId, files) => {
       stopped.signal.throwIfAborted();
       const provider = defaultProvider();
@@ -409,6 +427,7 @@ export function factoryReviewer(
         });
         const spec = resolve(provider, cwd);
         const charge = await beginReview?.(workflowId);
+        reviewing.add(workflowId);
         try {
           const review = await reviewFactoryChange(
             agents,
@@ -423,6 +442,7 @@ export function factoryReviewer(
           charge?.signal.throwIfAborted();
           return review;
         } finally {
+          reviewing.delete(workflowId);
           charge?.finish();
         }
       } finally {

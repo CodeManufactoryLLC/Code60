@@ -121,8 +121,10 @@ describe("Project task dialog and list", () => {
     );
     for (const text of ["New spec", "Name", "Tags", "Description", "Cancel", "Create"])
       expect(create).toContain(text);
-    // A new task's description starts its spec.
-    expect(create).toContain("Starts the spec: its Work Owner");
+    expect(create).not.toContain("Starts the spec: its Work Owner");
+    expect(create).not.toContain("Context (optional)");
+    expect(create).toContain('aria-label="Context"');
+    for (const action of ["Add note", "Add file", "Add link"]) expect(create).toContain(action);
     expect(create).toMatch(/<textarea/);
     expect(create).toContain('placeholder="Add a tag and press Enter"');
     expect(create).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);

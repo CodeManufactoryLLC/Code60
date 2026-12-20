@@ -52,7 +52,6 @@ import {
   factoryLine,
   type LineGroup,
   type LineRow,
-  lineTitle,
   withProviders,
 } from "../src/renderer/plugins/factory/factory-line.js";
 import { linePlace } from "../src/renderer/plugins/factory/factory-line-flow.js";
@@ -745,9 +744,9 @@ describe("Factory line", () => {
       tree.find((node) => "row" in node.props && "context" in node.props && "onPlay" in node.props);
     const building = stageOf(base);
     expect(play(building)?.props).toMatchObject({ row: base, disabled: false });
-    // Play is the last control of the card's head: its upper right corner.
-    const head = building.find((node) => node.props.className === "factory-line-spec-head");
-    const controls = ((head?.props.children ?? []) as (Node | false)[]).filter(Boolean) as Node[];
+    // Play sits at the right end of the footer.
+    const foot = building.find((node) => node.props.className === "factory-line-spec-foot");
+    const controls = ((foot?.props.children ?? []) as (Node | false)[]).filter(Boolean) as Node[];
     expect(controls.at(-1)).toBe(play(building));
     harness().unmount();
     // Stalled: marked under its title, and play continues it.
@@ -829,15 +828,6 @@ describe("Factory line", () => {
       groups: LineGroup[];
     };
     expect(read.groups.find((group) => group.stage === "intent")?.rows).toHaveLength(1);
-  });
-
-  it("cuts a card's title at 25 characters", () => {
-    expect(lineTitle("Login")).toBe("Login");
-    expect(lineTitle("a".repeat(25))).toBe("a".repeat(25));
-    expect(lineTitle("a".repeat(26))).toBe(`${"a".repeat(25)}…`);
-    // No space before the ellipsis, and an emoji counts as one character, never split.
-    expect(lineTitle(`${"a".repeat(24)} tail`)).toBe(`${"a".repeat(24)}…`);
-    expect(lineTitle(`${"🙂".repeat(26)}`)).toBe(`${"🙂".repeat(25)}…`);
   });
 
   it("opens on the line, which the page reads", async () => {
@@ -934,7 +924,11 @@ describe("Factory line", () => {
     };
     const providerOf = (stage: string) =>
       read.groups.find((group) => group.stage === stage)?.rows[0]?.provider;
-    expect(providerOf("factory-building")).toEqual({ name: "Codex", from: "build" });
+    expect(providerOf("factory-building")).toEqual({ id: "codex", name: "Codex", from: "build" });
+    const logoOf = (stage: string) =>
+      read.groups.find((group) => group.stage === stage)?.rows[0]?.providerLogo;
+    expect(logoOf("factory-building")).toEqual({ logo: "codex", name: "Codex" });
+    expect(logoOf("factory-queued")).toEqual({ logo: "claude", name: "Claude Code" });
     // Code60's default, as every spec without its own builds: no card names it.
     expect(providerOf("factory-queued")).toBeUndefined();
     // Draft and Ready name none: the provider is chosen when a spec is queued.
@@ -1071,7 +1065,7 @@ describe("Factory line", () => {
         FactoryLineStage({
           group: {
             ...building,
-            rows: [{ ...building0, provider: { name: "Codex", from: "spec" } }],
+            rows: [{ ...building0, provider: { id: "codex", name: "Codex", from: "spec" } }],
           },
           openLink: noLink,
           onOpenSpec,
@@ -1189,7 +1183,7 @@ describe("Factory line", () => {
     );
     expect(empty.some((node) => text(node).startsWith("No specs"))).toBe(false);
     harness().unmount();
-    // A title past 25 characters is cut there with an ellipsis; its full text stays its name.
+    // Keep the full title in the button so the browser can truncate it to the available width.
     const long = "Make the Factory line readable at a glance";
     const longStage = elements(
       harness().render(() =>
@@ -1200,7 +1194,7 @@ describe("Factory line", () => {
         }),
       ),
     );
-    const longOpen = button(longStage, "Make the Factory line rea…");
+    const longOpen = button(longStage, long);
     expect(longOpen?.props["aria-label"]).toBe(long);
     expect(longOpen?.props.title).toBe(`${long}\nProject: other`);
     harness().unmount();
@@ -1267,11 +1261,20 @@ describe("Factory line", () => {
     const wide = stageOf(4, true, onToggle);
     expect(wide.toggle?.props).toMatchObject({ "aria-expanded": true, title: "Close" });
     expect(wide.list?.props["data-open"]).toBe("");
-    // Nothing to open: a single spec has no button, and neither has a line without one.
-    expect(stageOf(1, true, onToggle).toggle).toBeUndefined();
-    expect(stageOf(1, true, onToggle).list?.props["data-open"]).toBeUndefined();
-    expect(stageOf(2, false, onToggle).toggle?.props["aria-expanded"]).toBe(false);
-    expect(stageOf(4, false).toggle).toBeUndefined();
+    // A remembered open state must not point the chevron up after the stack shrinks.
+    for (const count of [0, 1]) {
+      const single = stageOf(count, true, onToggle);
+      expect(single.toggle?.props).toMatchObject({ disabled: true, "aria-expanded": false });
+      expect(single.toggle?.props["aria-controls"]).toBeUndefined();
+      expect(single.toggle?.props.onClick).toBeUndefined();
+      expect(elements(single.toggle?.props.children)[0]?.props.name).toBe("chevron--down");
+      expect(single.list?.props["data-open"]).toBeUndefined();
+    }
+    expect(stageOf(2, false, onToggle).toggle?.props).toMatchObject({
+      disabled: false,
+      "aria-expanded": false,
+    });
+    expect(stageOf(4, false).toggle?.props.disabled).toBe(true);
     // The flowchart remembers which stages are open in the browser and tells each stage's card.
     const stored = new Map<string, string>([["code60.factoryLineOpen", '["done"]']]);
     vi.stubGlobal("localStorage", {
@@ -1311,10 +1314,14 @@ describe("Factory line", () => {
     );
     harness().unmount();
     const name = titled.find((node) => node.props.className === "factory-line-list");
-    expect(text(name)).toBe("4 Active");
+    const number = titled.find((node) => node.props.className === "factory-line-number");
+    expect(number?.type).toBe("span");
+    expect(number?.props.onClick).toBeUndefined();
+    expect(text(number)).toBe("4");
+    expect(text(name)).toBe("Active");
     expect(name?.props).toMatchObject({ type: "button", "aria-haspopup": "dialog" });
     expect(titled.find((node) => node.type === "section")?.props["aria-labelledby"]).toBe(
-      name?.props.id,
+      `${number?.props.id} ${name?.props.id}`,
     );
     click(name);
     expect(onList).toHaveBeenCalledTimes(1);

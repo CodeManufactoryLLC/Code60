@@ -167,6 +167,7 @@ type ProviderSource = "build" | "spec" | "factory" | "default";
 
 /** The provider that builds a spec, by name, and where that choice comes from. */
 export interface SpecProvider {
+  id: string;
   name: string;
   from: ProviderSource;
 }
@@ -193,8 +194,11 @@ export function specProvider(
   queued: boolean,
 ): SpecProvider | undefined {
   if (!item) return undefined;
-  const names = new Map((factory.providers ?? []).map(({ id, name }) => [id, name]));
-  const named = (id: string, from: ProviderSource) => ({ name: names.get(id) ?? id, from });
+  const named = (id: string, from: ProviderSource) => ({
+    id,
+    name: factory.providers?.find((provider) => provider.id === id)?.name ?? id,
+    from,
+  });
   if (!queued && item.builtWith) return named(item.builtWith, "build");
   if (item.provider) return named(item.provider, "spec");
   if (factory.settings.provider) return named(factory.settings.provider, "factory");

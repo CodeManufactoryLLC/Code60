@@ -4,6 +4,7 @@ import {
   type AllProjectTasks,
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
+  type OrchestrationChat,
   type ProjectTask,
 } from "../../../bridge/index.js";
 import { factoryLine, type LineGroup, withProviders } from "./factory-line.js";
@@ -269,6 +270,17 @@ describe("Factory line providers", () => {
   };
   const item = { taskId: "Login-task", specId: "Login-spec" };
 
+  it("uses the Work Owner's logo before queueing and the default if there is no owner", () => {
+    const groups = factoryLine(line({ app: [task("Login", "ready", 0)] }), projects);
+    const logo = (chats: OrchestrationChat[]) =>
+      rowsOf(withProviders(groups, new Map(), { defaultAgent: "claude", chats }), "ready")[0]
+        ?.providerLogo?.logo;
+    const owner = { spec: { id: item.specId }, run: { agent: "codex" } } as OrchestrationChat;
+    expect(logo([owner])).toBe("codex");
+    expect(logo([{ ...owner, archived: true }])).toBe("claude");
+    expect(logo([])).toBe("claude");
+  });
+
   it("names no provider when a spec builds with the Factory's usual one", () => {
     expect(named("factory-queued", item)).toBeUndefined();
     expect(named("factory-building", { ...item, builtWith: "claude" })).toBeUndefined();
@@ -282,4 +294,26 @@ describe("Factory line providers", () => {
     // A queued spec goes by what it would start with now, not by its last build.
     expect(named("factory-queued", { ...item, builtWith: "codex" })).toBeUndefined();
   });
+});
+
+describe("Working agents on Factory cards", () => {
+  it.each([0, 1, 3])(
+    "shows the icon and %i with words only in the tooltip and accessible name",
+    (count) => {
+      const workingAgents = new Map([["Other-spec", 4]]);
+      if (count) workingAgents.set("Login-spec", count);
+      const groups = factoryLine(line({ app: [task("Login", "ready", 0)] }), projects, {
+        workingAgents,
+      });
+      const group = groups.find((entry) => entry.stage === "ready") as LineGroup;
+      const html = renderToStaticMarkup(
+        <FactoryLineStage group={group} openLink={noLink} onOpenSpec={() => undefined} />,
+      );
+      const label = `${count} ${count === 1 ? "agent" : "agents"} currently working`;
+      expect(html).toContain(`aria-label="${label}" title="${label}"`);
+      const indicator = html.match(/class="factory-line-agents"[^>]*>(.*?)<\/span>/)?.[1];
+      expect(indicator).toContain("<svg");
+      expect(indicator).toMatch(new RegExp(`^<svg[^>]*>.*</svg>${count}$`));
+    },
+  );
 });

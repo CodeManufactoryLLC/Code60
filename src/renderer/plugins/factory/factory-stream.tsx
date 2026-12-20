@@ -18,7 +18,7 @@ const STREAM_STAGES: ReadonlySet<ProjectTaskStatus> = new Set([
   "done",
 ]);
 
-/** Whether a spec on the line has a stream that Watch can open. */
+/** Whether a spec on the line has a workflow stream. */
 export const hasStream = (stage: ProjectTaskStatus, row: LineRow): boolean =>
   STREAM_STAGES.has(stage) && (stage !== "running" || row.run !== undefined);
 

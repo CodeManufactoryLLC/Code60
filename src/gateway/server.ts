@@ -661,6 +661,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           application.githubPage.openFactoryPullRequest(...input),
         commentFactoryPullRequest: (...input) =>
           application.githubPage.commentFactoryPullRequest(...input),
+        reviewing: factoryReviewer.reviewing,
         review: factoryReviewer.review,
         factoryPull: (...input) => application.githubPage.factoryPull(...input),
         factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
@@ -671,6 +672,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage,
       // Spec chats of every project, open or closed, so their turns count for their spec.
       () => application.specChatIds(),
+      () => application.snapshots.workingSpecAgents(),
     ),
   );
   // The line's system gates have the spec's Work Owner write its next step, queued behind its

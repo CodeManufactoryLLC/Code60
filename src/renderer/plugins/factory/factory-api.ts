@@ -41,6 +41,7 @@ export interface FactoryApi {
   advance(request: AdvanceFactoryTask): Promise<ProjectTaskBoard>;
   /** What the reviewer has written so far in a task's running review; null when none runs. */
   reviewStream(request: FactoryTaskRequest): Promise<FactoryReviewStream>;
+  workingAgents(request: AllFactoriesRequest): Promise<{ specId: string; count: number }[]>;
   /** Estimated tokens spent building each spec the Factory built. */
   tokens(request: AllFactoriesRequest): Promise<FactoryTokens>;
   /** One spec's estimated tokens by the stage of the line it was in when they were spent. */
@@ -67,6 +68,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
       saveLine: (request) => client.pluginCall("factory", "saveLine", request),
       advance: (request) => client.pluginCall("factory", "advance", request),
       reviewStream: (request) => client.pluginCall("factory", "reviewStream", request),
+      workingAgents: (request) => client.pluginCall("factory", "workingAgents", request),
       tokens: (request) => client.pluginCall("factory", "tokens", request),
       specTokens: (request) => client.pluginCall("factory", "specTokens", request),
       allTasks: (request) => client.pluginCall("tasks", "listAll", request),
