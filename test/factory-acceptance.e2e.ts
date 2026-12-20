@@ -370,7 +370,15 @@ test.describe("Factory acceptance: four questions", () => {
       const done = stage(page, "7 Done");
       const list = done.locator(".factory-line-specs");
       const header = done.locator("h2");
+      const expectMatchingEdges = async (column: Locator) => {
+        const bar = await column.locator(".cds--cc--card-node__title").boundingBox();
+        const card = await column.locator(".factory-line-spec").first().boundingBox();
+        if (!bar || !card) throw new Error("Missing card or stage header");
+        expect(Math.abs(card.x - bar.x)).toBeLessThan(1);
+        expect(Math.abs(card.width - bar.width)).toBeLessThan(1);
+      };
       await expect(list).toBeVisible();
+      await expectMatchingEdges(draft);
       const first = await draft.boundingBox();
       const second = await done.boundingBox();
       const heading = await header.boundingBox();
@@ -388,6 +396,7 @@ test.describe("Factory acceptance: four questions", () => {
       await expect(draft.locator(".factory-line-specs")).toHaveCSS("scrollbar-color", hidden);
       await list.hover();
       await expect(list).not.toHaveCSS("scrollbar-color", hidden);
+      await expectMatchingEdges(done);
       expect(await list.evaluate((el) => el.clientWidth)).toBe(width);
       await page.mouse.wheel(0, 500);
       await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

@@ -32,22 +32,16 @@ const resume: AdvanceOffer = { action: { kind: "continue" }, label: "Continue" }
 const off: AdvanceOffer = { label: "The Factory is building it" };
 
 describe("donutSegments", () => {
-  it("draws one segment per condition clockwise from the top, with gaps while few", () => {
+  it("draws one segment per condition clockwise from the top, without gaps", () => {
     const drawn = donutSegments(progress("done", "working", "empty").segments);
     expect(drawn.map((segment) => segment.state)).toEqual(["done", "working", "empty"]);
-    expect(drawn[0]?.d).toBe(ringPath(0, 120, { start: true, end: true }));
+    expect(drawn[0]?.d).toBe(ringPath(0, 120));
   });
 
-  it("cuts gaps of even width, not wedges: a gap takes a wider angle nearer the middle", () => {
-    const d = ringPath(0, 120, { start: true, end: true });
-    const [outer, inner] = [...d.matchAll(/A ([\d.]+) [\d.]+ 0 \d [01] ([\d.]+) ([\d.]+)/g)];
-    // The outer arc starts its end later than the inner arc ends (clockwise), by the extra angle
-    // the same gap width takes at the smaller radius.
-    const angle = (x: string | undefined, y: string | undefined) =>
-      (Math.atan2(Number(y) - 16, Number(x) - 16) * 180) / Math.PI + 90;
-    expect(angle(outer?.[2], outer?.[3])).toBeGreaterThan(angle(inner?.[2], inner?.[3]) + 2);
-    expect(outer?.[1]).toBe("15");
-    expect(inner?.[1]).toBe("10.5");
+  it("joins adjacent halves at the same inner and outer points", () => {
+    const [first, second] = donutSegments(progress("done", "empty").segments);
+    expect(first?.d).toContain("16 31 L 16 26.5");
+    expect(second?.d).toMatch(/^M 16 31 .*16 26.5 Z$/);
   });
 
   it("draws many conditions without gaps, as one even ring", () => {
@@ -66,12 +60,12 @@ describe("donutSegments", () => {
     expect(donutSegments([])).toEqual([]);
   });
 
-  it("skips a run too short to show past its gap", () => {
+  it("draws even the first fraction of a timed segment", () => {
     const drawn = donutSegments([
       segment("quiet", "working", { fill: 0.001 }),
       segment("other", "empty"),
     ]);
-    expect(drawn.map((segment) => segment.key)).toEqual(["quiet-rest", "other"]);
+    expect(drawn.map((segment) => segment.key)).toEqual(["quiet-rest", "quiet", "other"]);
   });
 
   it("draws a whole ring with its hole open for one condition", () => {

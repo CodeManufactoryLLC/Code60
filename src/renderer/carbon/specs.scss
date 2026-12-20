@@ -155,7 +155,7 @@ $liquid-glass-shadow:
 
   .factory-line {
     // The flowchart stacks by the width it has, not the window's.
-    container-type: inline-size;
+    container: factory-line / inline-size;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -196,7 +196,7 @@ $liquid-glass-shadow:
   }
 
   // The two rows share the available height. Only the list below each header scrolls.
-  @container (width > 66rem) {
+  @container factory-line (width > 66rem) {
     .factory-line-flow {
       min-block-size: 0;
       grid-template-rows: repeat(2, minmax(0, 1fr));
@@ -218,6 +218,7 @@ $liquid-glass-shadow:
     }
 
     .factory-line-card-body {
+      container-type: inline-size;
       display: flex;
       flex-direction: column;
       min-block-size: 0;
@@ -230,13 +231,15 @@ $liquid-glass-shadow:
       > .factory-line-specs {
         flex: 1;
         min-block-size: 0;
+        // Match the header's width and leave the scrollbar in the outer padding.
+        grid-template-columns: 100cqi;
         grid-auto-rows: max-content;
         align-content: start;
         overflow-y: auto;
         scrollbar-gutter: stable;
         overscroll-behavior-y: contain;
         margin: 0 (0 - space.$spacing-05) (0 - space.$spacing-05);
-        padding: space.$spacing-04 space.$spacing-05 space.$spacing-05;
+        padding: space.$spacing-04 0 space.$spacing-05 space.$spacing-05;
       }
     }
   }
@@ -306,7 +309,6 @@ $liquid-glass-shadow:
     --workflow-stage-pending: var(--cds-layer-accent-02, #e0e0e0);
 
     > svg {
-      // Play is the same circle as the donut: the icon's size is set by its variable.
       --icon-size: 2rem;
       display: block;
       grid-area: 1 / 1;
@@ -344,7 +346,7 @@ $liquid-glass-shadow:
     color: var(--cds-icon-secondary);
 
     > svg {
-      --icon-size: 0.875rem;
+      --icon-size: 0.65625rem;
       vertical-align: middle;
     }
   }
@@ -786,7 +788,7 @@ $liquid-glass-shadow:
   }
 
   // On narrow screens the stages stack in one column and scroll with the page.
-  @container (max-width: 66rem) {
+  @container factory-line (max-width: 66rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, $line-card-max);
       grid-auto-rows: auto;
