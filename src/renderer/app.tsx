@@ -691,7 +691,6 @@ export function App({
               onMarkUnread: (id) => void alerts.markUnread(id),
               onMarkAllRead: () => void alerts.markAllRead(),
               onDismiss: (id) => void alerts.dismiss(id),
-              onClearRead: () => void alerts.clearRead(),
               onViewAll: () => selectPage("inbox"),
             }}
             commands={() => openPalette(null)}

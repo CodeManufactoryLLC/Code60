@@ -18,7 +18,7 @@
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
 // The product navigation's width, docked or opened over the page.
-$product-navigation-width: 10rem;
+$product-navigation-width: 12rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -753,6 +753,15 @@ $product-navigation-width: 10rem;
     [hidden] { display: none; }
 
   }
+  // Match the header on resting surfaces and fields while retaining state colors.
+  @media (forced-colors: none) {
+    .carbon-app[data-color-scheme='light'] {
+      --cds-layer-01: var(--cds-background);
+      --cds-layer-03: var(--cds-background);
+      --cds-field-01: var(--cds-background);
+      --cds-field-03: var(--cds-background);
+    }
+  }
   .carbon-app[data-color-scheme='dark'] {
     @include theme.theme(themes.$g100);
     @include accent.theme(themes.$g100, $dark: true);
@@ -1271,8 +1280,6 @@ $product-navigation-width: 10rem;
     }
   }
   .carbon-app .product-header {
-    @include theme.theme(themes.$g100);
-    @include accent.theme(themes.$g100, $dark: true);
     color:var(--cds-text-primary); background:var(--cds-background);
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
@@ -1298,7 +1305,7 @@ $product-navigation-width: 10rem;
         padding-inline:space.$spacing-04;
         line-height:1rem;
       }
-      > span + span {border-inline-start:1px solid var(--cds-border-strong-01);}
+      > span + span {border-inline-start:1px solid transparent;}
       @media(max-width:48rem) {
         font-size:.75rem;
         > span {padding-inline:space.$spacing-02;}
@@ -1319,6 +1326,9 @@ $product-navigation-width: 10rem;
     }
     // The bell is the last control; the margin keeps it off the window's edge.
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}
+    @media (min-width: 42rem) {
+      .product-utilities button {inline-size: 2.5rem; padding-inline: space.$spacing-03; justify-content: center;}
+    }
     .product-utilities .commands-icon {display:block;inline-size:1rem;block-size:1rem;}
     .product-utilities .alert-bell-trigger {
       position: relative;
@@ -1364,7 +1374,7 @@ $product-navigation-width: 10rem;
   .carbon-app .alert-popover {
     position: fixed;
     z-index: 8500;
-    inline-size: min(24rem, calc(100vw - 1rem));
+    inline-size: min(28rem, calc(100vw - 1rem));
     max-block-size: min(28rem, 70dvh);
     display: flex;
     flex-direction: column;
@@ -1412,6 +1422,7 @@ $product-navigation-width: 10rem;
     padding: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
     min-block-size: 0;
   }
   .carbon-app .alert-item {
@@ -1420,14 +1431,6 @@ $product-navigation-width: 10rem;
     gap: space.$spacing-02;
     border-block-end: 1px solid var(--cds-border-subtle-01);
     background: var(--cds-layer-01);
-    &:hover,
-    &:has(.alert-item-action[aria-expanded='true']) {
-      background: var(--cds-layer-hover-01);
-    }
-  }
-  .carbon-app .alert-item[data-read='false'] {
-    background: var(--cds-background);
-    box-shadow: inset 3px 0 var(--cds-border-interactive);
     &:hover,
     &:has(.alert-item-action[aria-expanded='true']) {
       background: var(--cds-layer-hover-01);
@@ -1524,11 +1527,6 @@ $product-navigation-width: 10rem;
   }
   .carbon-app .alert-item-menu {
     z-index: 9000;
-  }
-  .carbon-app .alert-popover-footer {
-    flex-shrink: 0;
-    padding: space.$spacing-02 space.$spacing-03;
-    border-block-start: 1px solid var(--cds-border-subtle-01);
   }
   // A close button shows no hover tooltip: its mark says what it does, and its name still reaches
   // screen readers through the hidden tooltip text.
@@ -1629,17 +1627,18 @@ $product-navigation-width: 10rem;
     .page-tab button[aria-selected=true],button[aria-current=true] {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 var(--cds-border-interactive);}
     button:not(:disabled):hover {background:var(--cds-layer-hover-01);}
 
-    // The rows are words alone: regular weight, set in capitals, with no icon.
+    // The rows are words alone: regular weight, with no icon.
     .product-nav-primary .page-tab .cds--btn {
-      @include type.type-style('body-compact-01');
+      @include type.type-style('body-compact-02');
       font-family: inherit;
       color: var(--cds-text-primary);
-      padding-inline: 1rem;
+      min-height: 2.5rem;
+      padding-inline: 1.5rem 1rem;
     }
     .product-nav-primary .page-tab-label {
-      @include type.type-style('body-compact-01');
+      @include type.type-style('body-compact-02');
       font-family: inherit;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
     }
     .page-tab-label { text-box: normal; }

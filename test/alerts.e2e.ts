@@ -157,7 +157,14 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
     await reloadedPopover.getByRole("button", { name: "Mark all read", exact: true }).click();
     await expect(reloadedBell.locator(".alert-bell-badge")).toHaveCount(0);
 
-    await reloadedPopover.getByRole("button", { name: "Clear read", exact: true }).click();
+    await expect(reloadedPopover.getByRole("button", { name: "Clear read" })).toHaveCount(0);
+    await reloadedPopover.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(reloadedPopover).toHaveCount(0);
+    const inbox = local.page.getByRole("main", { name: "Inbox" });
+    await expect(inbox).toBeVisible();
+    await local.page.getByRole("button", { name: "Actions", exact: true }).click();
+    await local.page.getByRole("menuitem", { name: "Clear read", exact: true }).click();
+    await reloadedBell.click();
     await expect(reloadedPopover).toContainText("No alerts.");
 
     // Reload once more to verify cleared state stays cleared on disk.
