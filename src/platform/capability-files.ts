@@ -75,40 +75,45 @@ function target(root: string, name: string) {
 
 export function readCapabilityText(root: string, name: string) {
   const path = target(root, name);
-  const before = lstatSync(path, { throwIfNoEntry: false });
-  if (!before) return null;
-  if (
-    !before.isFile() ||
-    before.nlink !== 1 ||
-    !hostPlatform().ownedByCurrentUser(path, before) ||
-    key(realpathSync(path)) !== key(path)
-  )
-    throw invalid();
-  if (before.size > limit) throw new Error("Open this large file in your editor.");
-  const handle = openSync(
-    path,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
-  );
+  // Check the open descriptor against the directory entry before reading any bytes.
+  // On Windows O_NOFOLLOW is unavailable, so reject links even if their target opened.
+  let handle: number;
   try {
-    const current = fstatSync(handle);
+    handle = openSync(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" && !lstatSync(path, { throwIfNoEntry: false })) return null;
+    if (code === "ENOENT" || code === "ELOOP" || code === "EISDIR") throw invalid();
+    throw error;
+  }
+  try {
+    const current = fstatSync(handle, { bigint: true });
+    const entry = lstatSync(path, { bigint: true });
     if (
       !current.isFile() ||
-      before.ino !== current.ino ||
-      before.dev !== current.dev ||
-      current.nlink !== 1 ||
-      current.size > limit ||
-      target(root, name) !== path
+      !entry.isFile() ||
+      entry.ino !== current.ino ||
+      entry.dev !== current.dev ||
+      entry.nlink !== 1n ||
+      current.nlink !== 1n ||
+      !hostPlatform().ownedByCurrentUser(path, current) ||
+      target(root, name) !== path ||
+      key(realpathSync(path)) !== key(path)
     )
       throw invalid();
-    const bytes = Buffer.alloc(current.size);
+    if (current.size > limit) throw new Error("Open this large file in your editor.");
+    const bytes = Buffer.alloc(Number(current.size));
     let used = 0;
     while (used < bytes.length) {
       const n = readSync(handle, bytes, used, bytes.length - used, null);
       if (!n) throw new Error("The file changed. Reopen it.");
       used += n;
     }
-    const end = fstatSync(handle);
-    if (end.size !== current.size || end.ctimeMs !== current.ctimeMs)
+    const end = fstatSync(handle, { bigint: true });
+    if (end.size !== current.size || end.ctimeNs !== current.ctimeNs)
       throw new Error("The file changed. Reopen it.");
     if (bytes.includes(0)) throw new Error("Open this file in its own application.");
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
