@@ -1,4 +1,5 @@
 import {
+  buildOwnerReview,
   type DraftSummary,
   type OwnerAddress,
   parseWorkflowToolArgs,
@@ -149,19 +150,19 @@ function boundedTasks(
 /** Field limits tried in turn until a read result fits the result limit. */
 const FIELD_STEPS = [WORKFLOW_TOOL_LIMITS.field, 1_000, 250, 60];
 
-function agentActions(record: WorkflowRecord) {
+function agentActions(record: WorkflowRecord, scope?: WorkflowToolScope) {
   const snapshot = record.snapshot;
   if (snapshot?.budget?.extensionId) return [];
   const actions = workflowActions(record);
-  const human =
-    snapshot?.budget &&
-    snapshot.decisions?.some((decision) =>
-      decision.choices?.some((choice) => choice.id === "continue" || choice.id === "reassign"),
-    );
-  return human ? actions.filter((action) => action !== "answer") : actions;
+  const owner =
+    record.origin?.kind === "factory" &&
+    scope?.specId === record.origin.specId &&
+    scope.owner === `spec:${record.origin.specId}`;
+  const restricted = snapshot?.decisions?.some((decision) => buildOwnerReview(snapshot, decision));
+  return restricted && !owner ? actions.filter((action) => action !== "answer") : actions;
 }
 
-function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
+function readWorkflow(record: WorkflowRecord, scope: WorkflowToolScope): WorkflowReadResult {
   const build = (limit: number): WorkflowReadResult => {
     const flag = { truncated: limit < WORKFLOW_TOOL_LIMITS.field };
     const snapshot = record.snapshot;
@@ -190,7 +191,17 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
             text: cut(decision.text, limit, flag),
             ...(decision.options ? { options: decision.options } : {}),
             ...(decision.choices ? { choices: decision.choices } : {}),
-            ...(decision.findings ? { findings: cut(decision.findings, limit, flag) } : {}),
+            ...(decision.ownerReview?.status === "person"
+              ? {
+                  findings: cut(
+                    decision.ownerReview.question + "\n" + decision.ownerReview.recommendation,
+                    limit,
+                    flag,
+                  ),
+                }
+              : decision.findings
+                ? { findings: cut(decision.findings, limit, flag) }
+                : {}),
             taskIndex: decision.taskIndex,
             kind: decision.kind ?? "permission",
           })),
@@ -199,7 +210,7 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
         ...(record.baseBranch ? { baseBranch: record.baseBranch } : {}),
         ...(snapshot?.reason ? { reason: cut(snapshot.reason, limit, flag) } : {}),
       },
-      actions: agentActions(record),
+      actions: agentActions(record, scope),
       link: workflowLink(record),
     };
     return flag.truncated ? { ...result, truncated: true } : result;
@@ -326,7 +337,10 @@ export class WorkflowChatTools {
         const input = parseWorkflowToolArgs(name, args);
         if (input.draftId)
           return readDraft(await this.service.projectDraft(identity, input.draftId));
-        return readWorkflow(await this.service.projectWorkflow(identity, input.workflowId ?? ""));
+        return readWorkflow(
+          await this.service.projectWorkflow(identity, input.workflowId ?? ""),
+          scope,
+        );
       }
       case "code60_read_workflow_events": {
         const input = parseWorkflowToolArgs(name, args);
@@ -427,6 +441,9 @@ export class WorkflowChatTools {
             {
               action: "answer",
               questionId: input.questionId,
+              ...(scope.specId && scope.owner === `spec:${scope.specId}`
+                ? { workOwnerSpecId: scope.specId }
+                : {}),
               // A choice without a note answers with its own id, which records no note.
               answer: input.answer ?? input.choice ?? "",
               ...(input.choice === undefined ? {} : { choice: input.choice }),

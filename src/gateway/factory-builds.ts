@@ -9,6 +9,7 @@ import {
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 import {
+  buildOwnerReview,
   FACTORY_CHECK_MS,
   FACTORY_LIMITS,
   FACTORY_REVIEW_DIFF_FILE,
@@ -287,6 +288,10 @@ export function factoryBuilds(
     discussion: (id) => {
       const snapshot = workflows.workflowSnapshot?.(id);
       if (!snapshot?.budget) return undefined;
+      const reviews = (snapshot.decisions ?? []).map((d) => buildOwnerReview(snapshot, d));
+      if (reviews.some((r) => r?.status === "person")) return "owner_question";
+      if (reviews.some((r) => r?.status === "unavailable")) return "unavailable";
+      if (reviews.some((r) => r?.status === "reviewing")) return "owner";
       return snapshot.decisions?.length || snapshot.decision ? "person" : "active";
     },
     health: async (workflowId) => (await workflows.readScheduledHealth(workflowId)) ?? undefined,

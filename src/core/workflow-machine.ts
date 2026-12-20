@@ -141,7 +141,13 @@ type ControlEvent =
   /** The person lets a stage pass whose check did not. */
   | { type: "barrier_answered"; answer: string }
   /** The person answered a task's question. `held` is true for a permission the agent waits on. */
-  | { type: "question_answered"; slot: TaskSlot; answer: string; held: boolean }
+  | {
+      type: "question_answered";
+      slot: TaskSlot;
+      answer: string;
+      held: boolean;
+      workOwner?: boolean;
+    }
   /**
    * The workflow was loaded after a restart. Result: what became of it, and the tasks that go
    * on in fresh sessions.
@@ -622,7 +628,9 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       draft.lastAnswer = { id: question.id, answer: event.answer };
       settle(run, ctx);
       if (!event.held)
-        slot.guidance.push(`Decision: ${question.text}\nUser answer: ${event.answer}`);
+        slot.guidance.push(
+          `Decision: ${question.text}\n${event.workOwner ? "Work Owner" : "User"} answer: ${event.answer}`,
+        );
       return undefined;
     }
     case "reloaded": {

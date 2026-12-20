@@ -1,4 +1,5 @@
 import {
+  buildOwnerReview,
   parseOwner,
   type SavedEscalation,
   type WorkflowRecord,
@@ -81,13 +82,20 @@ export function holderWaitingText(
  * What a waiting workflow waits on, in one line: who holds its question now and when it moves on.
  * With several questions, one at the person comes first, then the one that moves on soonest.
  * Until a holder is saved it names the workflow's owner, or for an older record what started it.
- * Budgeted Factory builds ask the person directly in Delivery.
+ * Factory workers and verifiers consult the Work Owner first.
  */
 export function workflowWaitingText(
   record: Pick<WorkflowRecord, "origin" | "owner" | "escalations" | "snapshot">,
   names: WaitingNames = {},
 ): string {
   if (record.snapshot?.budget?.extensionId) return "Waiting for you to extend the budget or stop";
+  const reviews =
+    record.snapshot?.decisions?.map((d) => buildOwnerReview(record.snapshot, d)) ?? [];
+  if (reviews.some((r) => r?.status === "person"))
+    return "Reply to the Work Owner in the capability chat";
+  if (reviews.some((r) => r?.status === "unavailable")) return "Work Owner unavailable";
+  if (reviews.some((r) => r?.status === "reviewing"))
+    return "The Work Owner is resolving a build question";
   if (record.snapshot?.budget) return "Waiting for your input";
   const held = record.escalations ?? [];
   const first =

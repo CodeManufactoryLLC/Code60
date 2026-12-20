@@ -249,6 +249,29 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(h.chat.specDecisions.size).toBe(0);
   });
 
+  it("keeps a blocking question reachable when the approved task exceeds the mailbox limit", async () => {
+    const h = harness();
+    const data = JSON.stringify({
+      question: "Allow a late merge?",
+      specRevision: 6,
+      questionId: "q",
+      task: { name: "Verify", instructions: "Long task".repeat(10000) },
+    });
+    const answer = h.specChats.decide(
+      SPEC,
+      decision("question", { timeoutMs: 0, data }),
+      "workflow-1",
+    );
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    const text = h.sent[0]?.delivered ?? "";
+    expect(text).toContain("Allow a late merge?");
+    expect(text).toContain('"contextTruncated":true');
+    expect(text).toContain('"specRevision":6');
+    const reply = { kind: "answer", answer: "No" };
+    h.specChats.answer(h.chat, { decision: idOf(text), reply });
+    await expect(answer).resolves.toEqual(reply);
+  });
+
   it("keeps a shared-budget question open until the build stops it", async () => {
     const h = harness();
     const controller = new AbortController();

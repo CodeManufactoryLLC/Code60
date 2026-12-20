@@ -574,7 +574,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "agent.message",
     ],
     claim:
-      "A Work Owner decides settled questions, hands unresolved blockers to Relay and answers Relay requests with code60_reply and the message id.",
+      "A Work Owner resolves build questions, brings genuine decisions to the person with a recommendation and answers Relay requests with code60_reply and the message id.",
   },
   "spec.chat-decision": {
     kind: "eval",

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   branchNameSchema,
+  buildOwnerReview,
   completeStagedTasks,
   formatOwner,
   isStagedWorkflow,
@@ -102,7 +103,7 @@ const persistedRecordSchema = recordSchema.extend({
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
-  format: z.union([z.literal(2), z.literal(3)]),
+  format: z.union([z.literal(2), z.literal(3), z.literal(4)]),
   entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
 /** Read by `deriveOwner` when no directory is needed. */
@@ -194,7 +195,13 @@ export type WorkflowControlRequest =
   | { action: "resume" }
   | { action: "stop" }
   | { action: "steer"; message: string; task?: number }
-  | { action: "answer"; questionId: string; answer: string; choice?: string };
+  | {
+      action: "answer";
+      questionId: string;
+      answer: string;
+      choice?: string;
+      workOwnerSpecId?: string;
+    };
 
 /** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
 export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
@@ -542,7 +549,21 @@ export class DesktopWorkflows {
       specId: record.origin.specId,
       workflowId: record.id,
     };
-    return (decision) => coordinator(target, decision);
+    const targetRevision = record.origin.specRevision;
+    return (decision) =>
+      coordinator(
+        target,
+        decision.point === "question"
+          ? {
+              ...decision,
+              data: JSON.stringify({
+                ...JSON.parse(decision.data),
+                workflowId: record.id,
+                specRevision: targetRevision,
+              }),
+            }
+          : decision,
+      );
   }
 
   /** Bound by the host to a real spec chat or its registered delegate. */
@@ -1407,7 +1428,11 @@ export class DesktopWorkflows {
       if (persisted.length > WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       const normalized = {
-        format: this.entries.some((entry) => entry.snapshot?.budget) ? 3 : 2,
+        format: this.entries.some((entry) => entry.snapshot?.decisions?.some((d) => d.ownerReview))
+          ? 4
+          : this.entries.some((entry) => entry.snapshot?.budget)
+            ? 3
+            : 2,
         entries: persisted,
       };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
@@ -1831,6 +1856,11 @@ export class DesktopWorkflows {
         const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
         // An older record does not say which kind a question is; treat it as a permission.
         // A stop question's choices are not a permission: assistants answer it (REQ-1.7).
+        if (
+          buildOwnerReview(record.snapshot, decision) &&
+          (record.origin?.kind !== "factory" || request.workOwnerSpecId !== record.origin.specId)
+        )
+          throw new Error("Only this capability's Work Owner can answer this question.");
         if (decision && decision.kind !== "question" && decision.kind !== "choice")
           throw new Error("Permission requests are answered by the person, never by a tool.");
         if (!decision && !ended(record)) throw new Error("This question is no longer open.");
@@ -1870,7 +1900,17 @@ export class DesktopWorkflows {
           next = engine.message(runId, request.message, request.task, actor);
           break;
         case "answer":
-          next = engine.answer(runId, request.questionId, request.answer, actor, request.choice);
+          next = engine.answer(
+            runId,
+            request.questionId,
+            request.answer,
+            actor,
+            request.choice,
+            record.origin?.kind === "factory" &&
+              request.workOwnerSpecId === record.origin.specId &&
+              record.owner === `spec:${record.origin.specId}`,
+          );
+
           break;
       }
       this.snapshot(record, next);

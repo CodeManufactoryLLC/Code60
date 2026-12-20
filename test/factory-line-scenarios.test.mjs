@@ -118,7 +118,30 @@ async function line(scenario = {}) {
         },
       }
     : modules;
-  const running = runFactoryArm(runtime, {
+  const reviews = [];
+  const hosted = {
+    ...runtime,
+    DesktopWorkflows: class extends DesktopWorkflows {
+      constructor(...args) {
+        super(...args);
+        if (baseline && !scenario.owner) return;
+        this.attachSpecCoordinator(async (_target, decision) => {
+          if (decision.point === "stage_barrier") return { kind: "stage", decision: "pass" };
+          if (decision.point !== "question") return;
+          const request = JSON.parse(decision.data);
+          reviews.push(request);
+          return (
+            scenario.owner?.(request) ?? {
+              kind: "escalate",
+              question: "Which scope?",
+              recommendation: "Keep the scope.",
+            }
+          );
+        });
+      }
+    },
+  };
+  const running = runFactoryArm(hosted, {
     task: LINE_TASK,
     codebaseTools: scenario.codebaseTools,
     root,
@@ -139,10 +162,28 @@ async function line(scenario = {}) {
       // The Factory says so on the spec's card at its next look at the build: a note for a
       // question the build asked, a mark for one the Factory put to it after the build.
       const note = item?.note ?? "";
-      if (!item?.asked && note !== WAITING_NOTE && !note.includes("Agent budget spent"))
+      if (
+        !item?.asked &&
+        note !== WAITING_NOTE &&
+        note !== OWNER_NOTE &&
+        !note.includes("Agent budget spent")
+      )
         return true;
       questions.push({ question, note, afterBuild: item.asked === true, told: told.length });
       if (answer === undefined || questions.length > answers || !decision) return false;
+      if (decision.ownerReview) {
+        const { identity } = await workflows.projectIdentity(
+          (await workflows.readScheduledState(workflowId)).repository,
+        );
+        const { origin } = await workflows.readScheduledState(workflowId);
+        await workflows.control(
+          identity,
+          workflowId,
+          { action: "answer", questionId: decision.id, answer, workOwnerSpecId: origin.specId },
+          { kind: "chat", chatId: "owner" },
+        );
+        return true;
+      }
       await workflows.request({
         action: "answer",
         id: workflowId,
@@ -156,10 +197,11 @@ async function line(scenario = {}) {
   const result = await running;
   const took = (role, key) =>
     agents.turns.filter((turn) => turn.role === role && (turn.task ?? turn.point) === key).length;
-  return { result, agents, questions, took };
+  return { result, agents, questions, took, reviews };
 }
 
 /** What the spec's card says while its build waits on a question the build asked. */
+const OWNER_NOTE = "The Work Owner needs your input. Reply in the capability chat.";
 const WAITING_NOTE = "The build needs your input. Open Delivery to answer.";
 const DONE = { reached: "done", quality: { passed: 3, total: 3 }, reviews: 1, repairs: 0 };
 
@@ -251,15 +293,22 @@ describe("Factory line: what it gets past on its own", () => {
   );
 
   it.each(["worker", "verifier"])(
-    "holds an explicit %s question for the person until answered",
+    "resolves a blocked %s through the Work Owner and consults the person only on request",
     async (role) => {
       const script = {
         [role]: on("Three files", { kind: "question", question: "May we change scope?" }, first),
       };
+      const settled = await line({
+        script,
+        owner: () => ({ kind: "answer", answer: "No. Keep the approved scope." }),
+      });
+      expect(settled.result).toMatchObject(DONE);
+      expect(settled.reviews).toMatchObject([{ role, blocking: true }]);
+      expect(settled.questions).toEqual([]);
       const stopped = await line({ script });
       expect(stopped.result.reached).toBe("question");
       expect(stopped.questions).toEqual([
-        { question: "May we change scope?", note: WAITING_NOTE, told: 0, afterBuild: false },
+        { question: "May we change scope?", note: OWNER_NOTE, told: 0, afterBuild: false },
       ]);
       const answered = await line({ script, answer: "Keep the approved scope." });
       expect(answered.questions).toHaveLength(1);
@@ -291,11 +340,11 @@ describe("Factory line: what it gets past on its own", () => {
   );
 
   it(
-    "gives the person's answer and the verifier's reason to the worker's next turn",
+    "gives the Work Owner answer and the verifier's reason to the worker's next turn",
     async () => {
       const prompts = [];
       const { result, took } = await line({
-        answer: "The plain one.",
+        owner: () => ({ kind: "answer", answer: "The plain one." }),
         script: {
           worker: (turn) => {
             prompts.push(`${turn.task} ${turn.turn}: ${turn.text}`);
@@ -306,6 +355,7 @@ describe("Factory line: what it gets past on its own", () => {
           coordinator: at("question", { kind: "answer", answer: "Wrong answer." }),
         },
       });
+      expect(result.note).toBe("");
       expect(result).toMatchObject(DONE);
       expect(took("coordinator", "question")).toBe(0);
       expect(prompts.find((text) => text.startsWith("Write a.txt 2:"))).toContain("The plain one.");

@@ -17,6 +17,7 @@ import type { AlertInput } from "./alerts.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostRuns } from "./host-runs.js";
+import { specDecisionOf } from "./mail/post.js";
 import {
   MAILBOX_STORE_ALERT,
   Mailbox,
@@ -225,8 +226,15 @@ export class HostMailbox {
       // The EscalationRouter takes a workflow's question back and posts to the next holder
       // itself; any other mail moves along the owner chain below, one holder at a time.
       delivered: (message) => this.delivered?.(message),
-      spent: (message) =>
-        this.relay.mailSpent?.(message) ? Promise.resolve("handled" as const) : this.spent(message),
+      spent: async (message) => {
+        // No owner turn will end to release an undeliverable build decision.
+        const id = specDecisionOf(message);
+        if (id && message.to.startsWith("spec:")) {
+          this.specChat(message.to.slice("spec:".length))?.specDecisions.get(id)?.settle(undefined);
+          return "handled";
+        }
+        return this.relay.mailSpent?.(message) ? "handled" : this.spent(message);
+      },
       next: (address) => this.next(address),
       // Every conversation but a worker ranks its own mail, so mail behind a head in backoff goes.
       picks: (address) => !address.startsWith("worker:"),

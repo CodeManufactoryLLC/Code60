@@ -111,8 +111,36 @@ describe("a Factory build's stop question in the workflow player", () => {
       ],
     });
 
+  it("shows the Work Owner's recommendation, or a way to retry when offline", () => {
+    const page = (ownerReview: object) =>
+      render(
+        record({
+          status: "needs_input",
+          budget: { spent: {}, remainingMs: 60000 },
+          decisions: [
+            {
+              id: questionId,
+              taskIndex: 0,
+              kind: "question",
+              text: "Raw worker request",
+              ownerReview,
+            },
+          ],
+        }),
+      );
+    const html = page({
+      status: "person",
+      question: "Which accounts?",
+      recommendation: "Include paid accounts.",
+    });
+    expect(html).toContain("Which accounts?");
+    expect(html).toContain("Include paid accounts.");
+    expect(html).not.toContain("Raw worker request");
+    expect(page({ status: "unavailable" })).toContain("Retry Work Owner");
+  });
+
   it.each([true, false])(
-    "asks for a real answer in Delivery without a timed handoff (spec view %s)",
+    "routes earlier pending questions through the Work Owner (spec view %s)",
     (specView) => {
       const html = render(
         record({
@@ -133,11 +161,11 @@ describe("a Factory build's stop question in the workflow player", () => {
         }),
         { specView },
       );
-      expect(html).toContain("Waiting for your input");
-      expect(html).toContain("Change approval?");
-      expect(html).toContain("Your answer");
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>Answer this worker/);
-      expect(html).not.toContain("Waiting on its Work Owner");
+      expect(html).toContain("The Work Owner is resolving a build question");
+      expect(html).not.toContain("Change approval?");
+      expect(html).not.toContain("Your answer");
+      expect(html).not.toContain("Answer this worker");
+      expect(html).not.toContain("Assign a new worker");
     },
   );
 

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-20T17:19:18.931Z",
+  "recordedAt": "2026-12-20T19:11:34.420Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,8 +9,8 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:65b2fd56f941c463b27a0f6ebdcef3a090856b5d24088a89cd3e7c02ae82906e",
-    "spec.chat-decision": "sha256:e668ce493bbb396d7bb66f7fb21396f73e6543cd513fd2567aefb3f0e0956b8f",
+    "contract.spec-chat": "sha256:0bbd214d57da6d5e12d131615f6e371e5ffa115499ad5e7e3a4b23b721d89193",
+    "spec.chat-decision": "sha256:98c646a4b3299bab5cd13e745972f1709ffa8b3934d4f4658c21f5b47f1bd37e",
     "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
     "context.spec-chat-tools": "sha256:f44d8706b46a135b389d15cdf14eaee2b644b7fb2fa8263f662fe7dd4ef46f51",
@@ -62,7 +62,21 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/asks-person-with-recommendation",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/escalates-open-intent",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/preserves-revocation",
       "promptId": "spec.chat-decision",
       "passed": 3,
       "trials": 3,
@@ -77,12 +91,12 @@
     }
   ],
   "usage": {
-    "calls": 24,
-    "inputTokens": 216,
-    "outputTokens": 23720,
-    "totalTokens": 3246875,
+    "calls": 30,
+    "inputTokens": 240,
+    "outputTokens": 27425,
+    "totalTokens": 3487147,
     "cost": {
-      "USD": 0.07115979
+      "USD": 0.05259248999999999
     }
   }
 }

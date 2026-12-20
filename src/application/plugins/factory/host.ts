@@ -199,11 +199,17 @@ const WAITING = {
   build: "The build is waiting on a question. Its Work Owner has it.",
   repair: "The repair is waiting on a question. Its Work Owner has it.",
 } as const;
-/** The waiting notes as earlier versions saved them, still read as waiting until rewritten. */
+/** A blocked agent stays with the capability Work Owner, even if the provider is unavailable. */
+const OWNER_WAIT = {
+  owner: "The Work Owner is resolving a build question.",
+  owner_question: "The Work Owner needs your input. Reply in the capability chat.",
+  unavailable: "The Work Owner is unavailable. Open Delivery to retry.",
+};
 const PERSON_WAIT = "The build needs your input. Open Delivery to answer.";
 const BUDGET_WAIT = "Agent budget spent. Open the spec’s Delivery tab to extend or stop.";
 const PAUSED = "Build paused. Resume from the spec’s Delivery tab.";
 const SAVED_WAITING = new Set<string>([
+  ...Object.values(OWNER_WAIT),
   WAITING.build,
   WAITING.repair,
   "The build is waiting on a question. Open the spec to answer it, or let Relay answer it.",
@@ -1020,10 +1026,13 @@ export class HostFactory {
         item.note === PAUSED ||
         item.note === BUDGET_WAIT ||
         SAVED_WAITING.has(item.note));
+    const discussion = this.discussion(item);
     const note =
       state === "waiting"
-        ? this.discussion(item)
-          ? PERSON_WAIT
+        ? discussion
+          ? discussion === "person" || discussion === "active"
+            ? PERSON_WAIT
+            : OWNER_WAIT[discussion]
           : waiting
         : saved
           ? undefined

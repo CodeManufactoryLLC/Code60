@@ -18,6 +18,7 @@ import {
   projectTaskStore,
   sqliteStore,
 } from "../src/application/plugins/index.js";
+import { WorkflowChatTools } from "../src/application/workflow-chat-tools.js";
 import type { FactoryReview, Spec, SpecToolResult, WorkflowRecord } from "../src/bridge/index.js";
 import {
   factoryStageTokens,
@@ -435,30 +436,81 @@ describe("Factory builds as workflows", () => {
     }
   });
 
-  it("resumes a direct Factory question in place without an escalation timer or a live Work Owner", async () => {
-    const { workflows, builds, input, ask } = await setup();
-    ask();
+  it("retries an unavailable Work Owner and resumes only from the capability chat", async () => {
+    const { workflows, builds, input, ask, repo } = await setup();
     const build = input();
     const id = build.workflowId;
+    ask();
     expect(await builds.start(build)).toBe("started");
-    await vi.waitFor(async () => expect(await builds.state(id)).toBe("waiting"), {
+    await vi.waitFor(() => expect(builds.discussion?.(id)).toBe("unavailable"), {
       timeout: BUILD_WAIT_MS,
     });
-    expect(builds.discussion?.(id)).toBe("person");
-    expect(workflows.escalationRecords().flatMap((record) => record.items)).toEqual([]);
-    const decision = workflows.workflowSnapshot(id)?.decision;
-    expect(decision?.text).toContain("approved outcome");
+    const questionId = workflows.workflowSnapshot(id)?.decision?.id ?? "";
+    expect(questionId).toBeTruthy();
+    let data: unknown;
+    workflows.attachSpecCoordinator(async (_target, decision) => {
+      data = JSON.parse(decision.data);
+      return {
+        kind: "escalate",
+        question: "Change the approved outcome?",
+        recommendation: "Keep it as approved.",
+      };
+    });
     await workflows.request({
       action: "answer",
       id,
-      questionId: decision!.id,
-      answer: "No. Keep approval revocable.",
-      choice: "continue",
+      questionId,
+      answer: "Retry",
+      choice: "retry_owner",
     });
+    await vi.waitFor(() => expect(builds.discussion?.(id)).toBe("owner_question"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    expect(data).toMatchObject({
+      workflowId: id,
+      questionId,
+      blocking: true,
+      specRevision: 7,
+      task: { instructions: "Add it" },
+    });
+    expect(workflows.escalationRecords().flatMap((record) => record.items)).toEqual([]);
+    const tools = new WorkflowChatTools(workflows);
+    const scope = {
+      projectDir: repo,
+      projectId: randomUUID(),
+      chatId: randomUUID(),
+      owner: "relay" as const,
+      factoryBuilds: "control" as const,
+    };
+    const args = { workflowId: id, questionId, answer: "Keep the approved scope." };
+    await expect(tools.call("code60_answer_workflow", args, scope)).rejects.toThrow(/Work Owner/);
+    const foreign = randomUUID();
+    await expect(
+      tools.call("code60_answer_workflow", args, {
+        ...scope,
+        owner: `spec:${foreign}`,
+        specId: foreign,
+        factoryBuilds: "read",
+      }),
+    ).rejects.toThrow();
+    const owner = {
+      ...scope,
+      owner: `spec:${build.specId}` as const,
+      specId: build.specId,
+      factoryBuilds: "read" as const,
+    };
+    expect(await tools.call("code60_read_workflow", { workflowId: id }, owner)).toMatchObject({
+      workflow: {
+        decisions: [
+          { id: questionId, findings: "Change the approved outcome?\nKeep it as approved." },
+        ],
+      },
+      actions: expect.arrayContaining(["answer"]),
+    });
+    await tools.call("code60_answer_workflow", args, owner);
     await vi.waitFor(async () => expect(await builds.state(id)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
     });
-    expect(builds.discussion?.(id)).toBe("active");
   });
 
   it("has the engine run only the check command saved in the Factory's settings", async () => {
