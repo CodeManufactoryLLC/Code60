@@ -6,6 +6,7 @@ import type {
   FactorySettings,
   ProjectSpecSummary,
   ProjectTask,
+  Snapshot,
   SpecSteps,
   WorkflowRecord,
 } from "../../../bridge/index.js";
@@ -32,6 +33,8 @@ export interface LineRow {
   updatedAt: string;
   /** The spec's task, which its Actions change. */
   task: ProjectTask;
+  /** Absent until the live agent count is known. */
+  workingAgents?: number | undefined;
   /** The workflow building or running the spec, once read; its progress shows on the card. */
   run?: WorkflowRecord | undefined;
   /**
@@ -39,7 +42,9 @@ export interface LineRow {
    * shows on the card. Not `run`, so the card keeps its stage's own progress and stream.
    */
   asking?: WorkflowRecord | undefined;
-  /** The provider that builds the spec, once its project's Factory is read. */
+  /** The footer identifies the provider even when it is the usual one. */
+  providerLogo?: { logo: string; name: string };
+  /** The card also names a build provider that differs from the usual one. */
   provider?: SpecProvider | undefined;
   /** The spec as the list of every spec has it: its steps and revision. Absent until read. */
   spec?: ProjectSpecSummary | undefined;
@@ -68,20 +73,6 @@ export interface LineRow {
   asked?: FactoryGateAsk | undefined;
 }
 
-/** The most characters of a spec's title a card of the line shows before its ellipsis. */
-const LINE_TITLE_LIMIT = 25;
-
-/**
- * A spec's title as its card shows it: whole when it fits in `LINE_TITLE_LIMIT` characters,
- * otherwise its first `LINE_TITLE_LIMIT` characters and an ellipsis. Characters are counted as
- * code points, so an emoji is never split.
- */
-export function lineTitle(title: string): string {
-  const characters = Array.from(title);
-  if (characters.length <= LINE_TITLE_LIMIT) return title;
-  return `${characters.slice(0, LINE_TITLE_LIMIT).join("").trimEnd()}…`;
-}
-
 /** A stage with more specs than this shows them as a stack that opens on hover or focus. */
 export const LINE_STACK_AFTER = 1;
 
@@ -94,6 +85,7 @@ export interface LineGroup {
 
 /** What the line reads besides every project's tasks; each may still be on its way. */
 export interface LineSources {
+  workingAgents?: ReadonlyMap<string, number> | undefined;
   /** Every spec's summary, by spec id: a draft's steps decide its stage. */
   specs?: ReadonlyMap<string, ProjectSpecSummary> | undefined;
   /** Each project's Factory, by project id: where a stalled spec stopped, and the next pull. */
@@ -115,7 +107,7 @@ export interface LineSources {
 export function factoryLine(
   all: AllProjectTasks,
   projects: readonly PluginProject[],
-  { specs, factories, gates, asked }: LineSources = {},
+  { specs, factories, gates, asked, workingAgents }: LineSources = {},
 ): LineGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const order = new Map(projects.map((project, index) => [project.id, index]));
@@ -149,6 +141,7 @@ export function factoryLine(
         project: projectLabel(project.path),
         specId: task.specId,
         title: task.name,
+        workingAgents: workingAgents && (workingAgents.get(task.specId) ?? 0),
         updatedAt: task.updatedAt,
         task,
         ...(spec ? { spec } : {}),
@@ -233,49 +226,47 @@ export function withProgress(
   }));
 }
 
-/**
- * Whether a card names its provider: only when it is not the one its Factory builds every spec
- * with, its Build with or else Code60's default, since that one would read the same on each card.
- * It follows `specProvider`'s order: a started build's provider, else the spec's own.
- */
-function namesProvider(
-  factory: Factory,
-  item: Factory["items"][number] | undefined,
-  queued: boolean,
-) {
-  const usual = factory.settings.provider ?? factory.defaultProvider;
-  const chosen = (!queued && item?.builtWith) || item?.provider;
-  return chosen !== undefined && chosen !== usual;
-}
-
-/**
- * The line's groups with each spec the Factory builds naming its provider, from its project's
- * Factory in `factories`, when it differs from the Factory's usual one; a spec whose Factory is
- * not read yet names none.
- */
+/** Prefer the recorded build provider, or the Work Owner for specs still being written. */
 export function withProviders(
   groups: readonly LineGroup[],
   factories: ReadonlyMap<string, Factory>,
+  snapshot?: Pick<Snapshot, "agentSetup" | "defaultAgent" | "chats">,
 ): LineGroup[] {
-  return groups.map((group) =>
-    PROVIDER_STAGES.has(group.stage)
-      ? {
-          ...group,
-          rows: group.rows.map((row) => {
-            const factory = factories.get(row.projectId);
-            const item = factory?.items.find((entry) => entry.taskId === row.task.id);
-            const queued = group.stage === "factory-queued";
-            const provider =
-              // A run by hand is not the Factory's build, so it names no provider.
-              factory &&
-              !row.byHand &&
-              namesProvider(factory, item, queued) &&
-              specProvider(factory, item, queued);
-            return provider ? { ...row, provider } : row;
-          }),
-        }
-      : group,
-  );
+  const owners = new Map<string, string>();
+  for (const chat of snapshot?.chats ?? []) {
+    if (chat.spec?.id && chat.run && !chat.archived) owners.set(chat.spec.id, chat.run.agent);
+  }
+  return groups.map((group) => ({
+    ...group,
+    rows: group.rows.map((row) => {
+      const factory = factories.get(row.projectId);
+      const builds = PROVIDER_STAGES.has(group.stage);
+      const item = factory?.items.find((entry) => entry.taskId === row.task.id);
+      const build =
+        factory && !row.byHand && (builds || group.stage === "done")
+          ? specProvider(factory, item, group.stage === "factory-queued")
+          : undefined;
+      const usual = factory?.settings.provider ?? factory?.defaultProvider;
+      const workflow = row.run?.snapshot?.provider ?? row.run?.definition?.provider;
+      const id =
+        build?.id ??
+        workflow ??
+        (builds && !row.byHand ? usual : owners.get(row.specId)) ??
+        snapshot?.defaultAgent;
+      if (!id) return row;
+      const provider = snapshot?.agentSetup?.providers.find((entry) => entry.id === id);
+      const name =
+        provider?.name ??
+        build?.name ??
+        factory?.providers?.find((entry) => entry.id === id)?.name ??
+        id;
+      return {
+        ...row,
+        providerLogo: { logo: provider?.logo ?? id, name },
+        ...(builds && build && build.id !== usual ? { provider: build } : {}),
+      };
+    }),
+  }));
 }
 
 /**

@@ -106,8 +106,7 @@ $liquid-glass-shadow:
     }
   }
 
-  // A page of the same kind whose content is one long column, such as the Factory: the page is
-  // its one scroll.
+  // Long pages, including the single-column Factory layout, scroll vertically.
   .specs-page--scroll {
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -148,8 +147,12 @@ $liquid-glass-shadow:
     padding-block-start: space.$spacing-05;
   }
 
-  // The Factory page's line: the flowchart fills the page below the app header, and the page is
-  // the one scroll when the cards need more room.
+  // Let the board fit below the app header even when a stage has a long list.
+  .factory-page > .specs-main,
+  .factory-line {
+    min-block-size: 0;
+  }
+
   .factory-line {
     // The flowchart stacks by the width it has, not the window's.
     container-type: inline-size;
@@ -189,12 +192,53 @@ $liquid-glass-shadow:
     align-items: stretch;
     // A board of seven stages takes the page's width, up to four columns at their widest.
     inline-size: 100%;
-    // The flowchart takes the page's height; its rows share what the cards leave over. Each row
-    // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
-    // row grow when one stack opened, which moved the open stack out from under the pointer.
     flex: 1;
-    grid-auto-rows: auto;
-    align-content: stretch;
+  }
+
+  // The two rows share the available height. Only the list below each header scrolls.
+  @container (width > 66rem) {
+    .factory-line-flow {
+      min-block-size: 0;
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+
+    .factory-line-place {
+      min-block-size: 0;
+    }
+
+    // Keep the scrollbar width constant so hovering anywhere in a stage never shifts its cards.
+    @media (forced-colors: none) {
+      .factory-line-specs {
+        scrollbar-color: transparent transparent;
+      }
+
+      .factory-line-stage:hover .factory-line-specs {
+        scrollbar-color: var(--scrollbar-thumb-hover) transparent;
+      }
+    }
+
+    .factory-line-card-body {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+
+      > .cds--cc--card-node__title {
+        flex: none;
+      }
+
+      // Extend the scroll area into the stage padding so card shadows and focus rings fit.
+      > .factory-line-specs {
+        flex: 1;
+        min-block-size: 0;
+        grid-auto-rows: max-content;
+        align-content: start;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        overscroll-behavior-y: contain;
+        margin: 0 (0 - space.$spacing-05) (0 - space.$spacing-05);
+        padding: space.$spacing-04 space.$spacing-05 space.$spacing-05;
+      }
+    }
   }
 
   .factory-line-place {
@@ -207,7 +251,7 @@ $liquid-glass-shadow:
 
   // A stage's number, before its name: the same number its tab has on an open spec.
   .factory-line-number {
-    display: inline-block;
+    flex: none;
     min-inline-size: 1.5em;
     margin-inline-end: space.$spacing-03;
     color: var(--cds-text-secondary);
@@ -232,44 +276,9 @@ $liquid-glass-shadow:
     }
   }
 
-  // The words that go with a spec's pie, under its title: time, attempts, rounds, the next pull.
-  .factory-line-progress {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: space.$spacing-02 space.$spacing-03;
-    min-inline-size: 0;
-  }
-
-  .factory-line-caption {
-    @include type.type-style('label-01');
-    flex: 0 1 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    color: var(--cds-text-secondary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  // A build past most of its time: the caption turns to the warning colour.
-  .factory-line-progress[data-warn] .factory-line-caption {
-    color: var(--cds-text-primary);
-    font-weight: 600;
-
-    &::before {
-      display: inline-block;
-      inline-size: 6px;
-      block-size: 6px;
-      margin-inline-end: space.$spacing-02;
-      border-radius: 50%;
-      background: stages.$waiting;
-      content: '';
-    }
-  }
-
   .factory-line-badge {
-    flex: none;
-    margin: 0;
+    align-self: flex-start;
+    margin: space.$spacing-02 0 0;
   }
 
   .factory-line-blocked {
@@ -278,11 +287,7 @@ $liquid-glass-shadow:
     color: var(--cds-support-error);
   }
 
-  .factory-line-row-progress {
-    margin-block-start: space.$spacing-02;
-  }
-
-  // Play at the card's upper right: a donut of the spec's conditions for leaving its stage, one
+  // Play at the card's lower right: a donut of the spec's conditions for leaving its stage, one
   // segment per condition around the stage's icon, which becomes play (the same circle) once
   // every one is met.
   .factory-line-play {
@@ -468,6 +473,12 @@ $liquid-glass-shadow:
     border: 0;
     background-color: transparent;
 
+    .cds--cc--card-node__title,
+    .factory-line-spec {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
     // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
     // glass, like the spec cards below it. The icon sits on the line of its name.
     .cds--cc--card-node__title {
@@ -496,7 +507,8 @@ $liquid-glass-shadow:
         margin-inline-end: auto;
         white-space: nowrap;
 
-        > :first-child {
+        .factory-line-list,
+        .factory-line-name {
           min-inline-size: 0;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -577,7 +589,7 @@ $liquid-glass-shadow:
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
+    padding: space.$spacing-02 space.$spacing-03 space.$spacing-02 space.$spacing-04;
     // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
     // beneath one.
     @include liquid-glass(var(--cds-layer-02));
@@ -586,6 +598,11 @@ $liquid-glass-shadow:
     min-inline-size: 0;
     // Steps not started yet must show against the card's own layer.
     --workflow-stage-pending: var(--cds-layer-accent-02);
+
+    // The play and Actions buttons already give these two rows vertical space.
+    &:has(> .factory-line-spec-head + .factory-line-spec-foot > .factory-line-tokens) {
+      gap: space.$spacing-02;
+    }
 
     .mission-control-workflow-stages {
       margin-block-end: space.$spacing-02;
@@ -761,14 +778,14 @@ $liquid-glass-shadow:
       display: block;
       flex: 1 1 auto;
       min-inline-size: 0;
+      min-block-size: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
   }
 
-  // Too narrow for five columns at their least, the cards stack in line order, in one column no
-  // wider than a column of five.
+  // On narrow screens the stages stack in one column and scroll with the page.
   @container (max-width: 66rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, $line-card-max);
@@ -822,35 +839,56 @@ $liquid-glass-shadow:
     }
   }
 
-  // A spec card's last row: its tokens at the start, Watch and Actions at the end.
   .factory-line-spec-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: space.$spacing-03;
+    gap: space.$spacing-04;
     min-inline-size: 0;
+  }
 
-    .factory-line-tokens {
-      align-self: center;
-    }
+  .factory-line-tokens,
+  .factory-line-agents,
+  .factory-line-provider-logo {
+    @include type.type-style('label-01');
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--cds-text-secondary);
+    --icon-size: 1em;
+    display: inline-flex;
+    align-items: center;
+    gap: space.$spacing-02;
+  }
+
+  .factory-line-provider-logo > .agent-logo {
+    flex: none;
+    inline-size: var(--icon-size);
+    block-size: var(--icon-size);
+  }
+
+  .factory-line-spec-foot > .factory-line-play {
+    margin-inline-start: auto;
   }
 
   .factory-line-spec-controls {
     display: flex;
-    flex: none;
-    margin-inline-start: auto;
+
+    > .cds--btn.icon-button {
+      inline-size: 2rem;
+      min-inline-size: 2rem;
+      block-size: calc(2.25rem * 0.65);
+      min-block-size: 0;
+      padding: 0;
+      justify-content: center;
+      align-items: center;
+    }
   }
 
   // A spec's running total of tokens, under its title: quiet secondary text that opens its
   // tokens by stage.
   .factory-line-tokens {
-    @include type.type-style('label-01');
-    align-self: flex-start;
     padding: 0;
     border: 0;
     background: none;
-    color: var(--cds-text-secondary);
-    font-variant-numeric: tabular-nums;
     cursor: pointer;
 
     &:hover {

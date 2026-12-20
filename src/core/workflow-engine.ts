@@ -1885,6 +1885,16 @@ export class WorkflowEngine {
     this.ledgers.delete(id);
   }
 
+  /** Live worker, verifier and coordinator turns by parent run, excluding idle and waiting sessions. */
+  workingAgentsByRun(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const { record } of this.children.values()) {
+      if (record.parent && record.status === "running")
+        counts.set(record.parent, (counts.get(record.parent) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   status(id: string): WorkflowSnapshot {
     const r = this.getRun(id);
     this.meters.get(id)?.sample();

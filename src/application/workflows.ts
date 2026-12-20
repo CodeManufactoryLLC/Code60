@@ -383,6 +383,18 @@ export class DesktopWorkflows {
     return this.entries.map((entry) => entry.worktree).filter((p) => p.length > 0);
   }
 
+  /** Translate live engine runs to the workflow IDs known to specs and the Factory. */
+  workingAgentsByWorkflow(): Map<string, number> {
+    const counts = new Map<string, number>();
+    const runs = this.engine?.workingAgentsByRun();
+    if (!runs?.size) return counts;
+    for (const entry of this.entries) {
+      const count = entry.snapshot && runs.get(entry.snapshot.runId);
+      if (count) counts.set(entry.id, count);
+    }
+    return counts;
+  }
+
   /** Number of workflow runs currently executing an agent task. */
   runningAgentCount(): number {
     let count = 0;

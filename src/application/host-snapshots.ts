@@ -171,6 +171,32 @@ export class HostSnapshots {
     return { liveWorkers, worktrees };
   }
 
+  /** Running Work Owners and the workers dispatched by their spec chats. */
+  workingSpecAgents(): Map<string, number> {
+    const counts = new Map<string, number>();
+    const seen = new Set<string>();
+    const add = (specId: string | undefined, runId: string) => {
+      if (!specId || seen.has(runId)) return;
+      seen.add(runId);
+      counts.set(specId, (counts.get(specId) ?? 0) + 1);
+    };
+    for (const { state } of this.ports.projects.all()) {
+      for (const session of state.conversations.sessions) {
+        if (!session.spec?.id) continue;
+        for (const run of session.chat?.runs() ?? [])
+          if (run.status === "running") add(session.spec.id, run.id);
+      }
+      for (const batch of state.batches.keys()) {
+        for (const run of batch.runs()) {
+          if (run.status !== "running") continue;
+          const owner = state.conversations.workerOwner(run.id, state.workspace?.dir);
+          add(owner?.spec?.id, run.id);
+        }
+      }
+    }
+    return counts;
+  }
+
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
   workingAgentCount(): number {
     let count = this.ports.relay.workingAgentCount() ?? 0;

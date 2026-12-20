@@ -18,6 +18,7 @@ import {
   lineHasRuns,
   runsBySpec,
   useLineRuns,
+  useWorkingAgents,
   withRuns,
 } from "../src/renderer/plugins/factory/factory-line-runs.js";
 
@@ -86,6 +87,23 @@ afterEach(() => {
 });
 
 describe("the line's runs", () => {
+  it("refreshes all counts together, clears stale counts and stops on unmount", async () => {
+    vi.useFakeTimers();
+    const api = { workingAgents: vi.fn(async () => [{ specId: SPEC_A, count: 2 }]) };
+    const read = () => harness().render(() => useWorkingAgents(api, 1));
+    expect(read()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read()?.get(SPEC_A)).toBe(2);
+    api.workingAgents.mockRejectedValueOnce(new Error("offline"));
+    await vi.advanceTimersToNextTimerAsync();
+    expect(read()).toBeUndefined();
+    api.workingAgents.mockResolvedValueOnce([]);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(read()?.size).toBe(0);
+    harness().unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("finds each spec's latest workflow, by its Factory origin or by lookup", () => {
     const old = factoryBuild("wf-old", "2026-12-14T01:00:00.000Z", SPEC_A);
     const repair = factoryBuild("wf-repair", "2026-12-14T02:00:00.000Z", SPEC_A);

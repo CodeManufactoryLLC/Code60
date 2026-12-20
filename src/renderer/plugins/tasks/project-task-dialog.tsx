@@ -214,7 +214,6 @@ export function ProjectTaskDialog({
         <CarbonTextArea
           labelText="Description"
           disabled={busy}
-          helperText="Starts the spec: its Work Owner writes the intent from it."
           hideLabel={false}
           rows={6}
           value={draft.description}

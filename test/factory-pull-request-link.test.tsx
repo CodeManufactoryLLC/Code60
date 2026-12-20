@@ -58,7 +58,6 @@ function stage(row: LineRow) {
     openLink: vi.fn(async () => true),
     onOpenSpec: vi.fn(),
     onPlay: vi.fn(),
-    onWatch: vi.fn(),
     onActions: vi.fn(),
   };
   const render = () => FactoryLineStage({ group: groupOf(row), ...handlers });
@@ -81,7 +80,6 @@ const expectOnlyOpened = (handlers: ReturnType<typeof stage>["handlers"]) => {
   expect(handlers.openLink).toHaveBeenCalledExactlyOnceWith({ url });
   expect(handlers.onOpenSpec).not.toHaveBeenCalled();
   expect(handlers.onPlay).not.toHaveBeenCalled();
-  expect(handlers.onWatch).not.toHaveBeenCalled();
   expect(handlers.onActions).not.toHaveBeenCalled();
 };
 

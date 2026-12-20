@@ -75,7 +75,8 @@ describe("the pie on each spec's card", () => {
     expect(waiting).not.toContain("Repairing");
     const running = renderRepair(true);
     expect(running).not.toContain("factory-line-blocked");
-    expect(running).toContain("Repairing");
+    expect(running).toContain('data-state="working"');
+    expect(running).not.toContain("Repairing");
   });
 
   it("turns a Ready spec's full pie into play, which queues it", () => {
@@ -95,7 +96,7 @@ describe("the pie on each spec's card", () => {
     );
     expect(html).toContain('aria-label="Add to Factory queue: Spec a"');
     expect(html).toContain("data-full");
-    expect(html).not.toContain("disabled");
+    expect(html).not.toMatch(/<button[^>]*class="factory-line-play"[^>]*disabled/);
   });
 
   it("offers a Plan spec's step to write in the pie, and approval only once all four are written", () => {
@@ -139,25 +140,49 @@ describe("the pie on each spec's card", () => {
       <FactoryLineStage group={group} openLink={noLink} onOpenSpec={noop} onPlay={noop} />,
     );
     expect(bare).not.toContain("factory-line-row-progress");
-    expect(bare).not.toContain("disabled");
+    expect(bare).not.toMatch(/<button[^>]*class="factory-line-play"[^>]*disabled/);
   });
 
-  it("warns in a building row's caption past 80 percent of its minutes", () => {
-    const startedAt = new Date(Date.now() - 90 * 60_000).toISOString();
+  it("keeps the pull request link and donut without a build caption", () => {
+    const url = "https://github.com/example/project/pull/42";
+    const html = draw(
+      {
+        stage: "factory-building",
+        name: "Building",
+        rows: [
+          row("b", {
+            stage: "factory-building",
+            item: { startedAt: "2026-12-16T00:00:00.000Z" } as LineRow["item"],
+            settings,
+            pull: { number: 42, state: "open", url },
+            advance: { label: "The Factory is building it" },
+          }),
+        ],
+      },
+      noop,
+    );
+    expect(html).toContain(`href="${url}"`);
+    expect(html).toContain("Pull request #42, open, opens GitHub in your browser");
+    expect(html).toContain("factory-line-donut");
+    expect(html).not.toContain("Attempt 1 of 3");
+    expect(html).not.toContain("factory-line-row-progress");
+    expect(html).not.toContain("data-warn");
+  });
+
+  it("keeps the waiting badge without the review caption", () => {
     const html = draw({
-      stage: "factory-building",
-      name: "Building",
+      stage: "factory-review",
+      name: "In review",
       rows: [
-        row("b", {
-          stage: "factory-building",
-          item: { startedAt } as never,
-          settings,
-          advance: { label: "The Factory is building it" },
+        row("c", {
+          stage: "factory-review",
+          settings: { ...settings, maxReviews: 3 },
+          item: { stage: "repair", reviews: 1, asked: true } as LineRow["item"],
         }),
       ],
     });
-    expect(html).toContain("data-warn");
-    expect(html).toContain("Attempt 1 of 3, 90 of 100 min");
+    expect(html).toContain("Waiting on its Work Owner");
+    expect(html).not.toContain("Round 1 of up to 3");
   });
 
   it("draws no pie for a spec in Done", () => {

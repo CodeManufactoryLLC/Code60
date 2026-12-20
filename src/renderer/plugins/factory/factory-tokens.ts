@@ -58,7 +58,7 @@ export const exactTokens = (tokens: number): string =>
 /** What a spec's token button says, then what a screen reader hears. */
 export function tokenButton(title: string, tokens: number): { text: string; label: string } {
   return {
-    text: `${compactTokens(tokens)} tokens`,
+    text: compactTokens(tokens),
     label: `${exactTokens(tokens)} tokens spent on ${title}. Show by stage`,
   };
 }

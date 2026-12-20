@@ -1219,6 +1219,14 @@ describe("Factory repair of a staged build, end to end", () => {
       );
       expect(new Set(running.map((entry) => entry.name)).size).toBe(2);
 
+      const agents = () =>
+        line.plugins.invoke("factory", "workingAgents", {
+          databaseEpoch: line.identity.databaseEpoch,
+        });
+      await vi.waitFor(
+        async () => expect(await agents()).toEqual([{ specId: task.specId, count: 1 }]),
+        { timeout: BUILD_WAIT_MS },
+      );
       // While the repair runs the spec stays in review, with nothing flagged and nothing pushed.
       for (let checks = 0; checks < 2; checks++) {
         expect(await statusOf(task.id)).toBe("factory-review");
@@ -1237,6 +1245,7 @@ describe("Factory repair of a staged build, end to end", () => {
       // The finished repair is pushed to the spec's branch and sent back to the reviewer.
       release();
       await line.completed(build);
+      expect(await agents()).toEqual([]);
       await line.change(build, "export const unread = 2;\n");
       await tick();
       // The branch the build delivered on, as the Factory saved it.

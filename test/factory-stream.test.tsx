@@ -102,9 +102,6 @@ const factory = (items: Factory["items"]): Factory => ({
   items,
 });
 const built = factory([{ taskId, specId: "01900000-0000-4000-8000-000000000040", workflowId }]);
-const watch = (tree: Node[]) =>
-  tree.find((node) => node.props["aria-label"] === "Watch Login" && "onClick" in node.props);
-
 describe("Factory stage streams", () => {
   it("offers a stream for every stage that runs work, and none before the build", () => {
     const shown: ProjectTaskStatus[] = [
@@ -123,42 +120,36 @@ describe("Factory stage streams", () => {
     expect(hasStream("running", { ...row, run })).toBe(true);
   });
 
-  it("puts Watch on each spec card with a stream, one click from the line", () => {
-    const onWatch = vi.fn();
-    const review: LineGroup = { stage: "factory-review", name: "In review", rows: [row] };
-    const stage = elements(
-      harness().render(() =>
-        FactoryLineStage({ group: review, openLink: noLink, onOpenSpec: vi.fn(), onWatch }),
-      ),
-    );
-    const button = watch(stage);
-    expect(button?.props).toMatchObject({ title: "Watch", "aria-haspopup": "dialog" });
-    call(button?.props.onClick);
-    expect(onWatch).toHaveBeenCalledWith(row);
-    harness().unmount();
-    // Queued runs nothing, and a line without Watch offers none.
-    const queued = elements(
-      harness().render(() =>
-        FactoryLineStage({
-          group: {
-            stage: "factory-queued",
-            name: "Queued",
-            rows: [{ ...row, task: { ...task, status: "factory-queued" } }],
-          },
-          openLink: noLink,
-          onOpenSpec: vi.fn(),
-          onWatch,
-        }),
-      ),
-    );
-    expect(watch(queued)).toBeUndefined();
-    harness().unmount();
-    const plain = elements(
-      harness().render(() =>
-        FactoryLineStage({ group: review, openLink: noLink, onOpenSpec: vi.fn() }),
-      ),
-    );
-    expect(watch(plain)).toBeUndefined();
+  it("keeps the active stage count plain and omits Watch from cards", () => {
+    const working: LineRow = {
+      ...row,
+      stage: "factory-review",
+      settings: FACTORY_DEFAULT_SETTINGS,
+      item: { taskId, specId: row.specId, workflowId, stage: "review" },
+    };
+    const stopped = { ...working, specId: "paused", title: "Paused", stalled: true };
+    const render = (rows: LineRow[]) => {
+      const group: LineGroup = { stage: "factory-review", name: "In review", rows };
+      return elements(
+        harness().render(() =>
+          FactoryLineStage({
+            group,
+            openLink: noLink,
+            onOpenSpec: vi.fn(),
+            progress: {},
+            onActions: vi.fn(),
+          }),
+        ),
+      );
+    };
+    const stage = render([stopped, working]);
+    expect(stage.some((node) => node.props.title === "Watch")).toBe(false);
+    expect(stage.some((node) => node.props.name === "maximize")).toBe(false);
+    expect(stage.some((node) => node.props["aria-label"] === "Actions for Login")).toBe(true);
+    const count = stage.find((node) => node.props.className === "factory-line-count");
+    expect(count?.type).toBe("span");
+    expect(count?.props.children).toBe("(2)");
+    expect(count?.props.onClick).toBeUndefined();
   });
 
   it("finds the workflow that records a spec's stream", async () => {
@@ -273,7 +264,7 @@ describe("Factory stage streams", () => {
     }
   });
 
-  it("opens Watch from the Factory page and closes it", async () => {
+  it("keeps workflows available in spec details without a separate Factory stream trigger", async () => {
     const all: AllProjectTasks = { boards: [{ projectId, tasks: [task] }], omitted: 0 } as never;
     const api = {
       get: vi.fn(async () => built),
@@ -312,19 +303,10 @@ describe("Factory stage streams", () => {
       );
     page(true);
     await settle();
-    let tree = page(true);
-    const onWatch = tree.find((node) => node.type === FactoryLineWork)?.props.onWatch;
-    expect(typeof onWatch).toBe("function");
+    const tree = page(true);
+    const line = tree.find((node) => node.type === FactoryLineWork);
+    expect(line?.props.workflow).toBe(workflow);
+    expect(line?.props.onWatch).toBeUndefined();
     expect(tree.some((node) => node.type === FactoryStream)).toBe(false);
-    call(onWatch, row);
-    tree = page(true);
-    const stream = tree.find((node) => node.type === FactoryStream);
-    expect(stream?.props).toMatchObject({ databaseEpoch: 3, row, workflow });
-    call(stream?.props.onClose);
-    expect(page(true).some((node) => node.type === FactoryStream)).toBe(false);
-    harness().unmount();
-    // Without a workflow view the line offers no Watch.
-    const plain = page(false);
-    expect(plain.find((node) => node.type === FactoryLineWork)?.props.onWatch).toBeUndefined();
   });
 });

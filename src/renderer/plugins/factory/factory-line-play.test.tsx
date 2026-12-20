@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { AdvanceOffer } from "../spec-trajectory.js";
 import {
   donutSegments,
-  FactoryLineCaption,
   FactoryLinePlay,
   playAllowed,
   playTitle,
@@ -204,24 +203,5 @@ describe("FactoryLinePlay", () => {
     });
     expect(html).not.toContain("disabled");
     expect(html).toContain('title="Approve spec"');
-  });
-});
-
-describe("FactoryLineCaption", () => {
-  it("shows the caption and badge, marks a warning, and draws nothing without words", () => {
-    const html = renderToStaticMarkup(
-      <FactoryLineCaption
-        progress={{
-          ...progress("done"),
-          caption: "Attempt 1 of 3",
-          badge: "Waiting on its Work Owner",
-          warn: true,
-        }}
-      />,
-    );
-    expect(html).toContain("data-warn");
-    expect(html).toContain(">Attempt 1 of 3<");
-    expect(html).toContain("Waiting on its Work Owner");
-    expect(renderToStaticMarkup(<FactoryLineCaption progress={progress("done")} />)).toBe("");
   });
 });

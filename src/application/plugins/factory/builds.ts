@@ -190,6 +190,10 @@ export interface FactoryBuilds {
    * builds, repairs and reviews. Display only.
    */
   tokens(): Promise<ReadonlyMap<string, number>>;
+  /** Live agent turns per spec, including workflows started by hand. */
+  workingAgents?(
+    manualSpec: (workflowId: string) => string | undefined,
+  ): ReadonlyMap<string, number>;
   /** Every recorded agent turn on the spec `specId`, oldest first. Display only. */
   tokenTurns(specId: string): Promise<FactoryTokenTurn[]>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */

@@ -1,4 +1,3 @@
-import { Tag } from "@carbon/react";
 import { useId } from "react";
 import { Icon, type IconName } from "../../kit.js";
 import type { AdvanceOffer, TrajectoryStage } from "../spec-trajectory.js";
@@ -200,7 +199,7 @@ export function playTitle(
 }
 
 /**
- * A spec's play button, at its card's upper right. While the spec has conditions left to meet, it
+ * A spec's play button, at its card's lower right. While the spec has conditions left to meet, it
  * is a donut of them: one segment per condition, filling as each is met. Once every one is met it
  * becomes play, the same circle, and play advances the spec (the rule: a card's progress is
  * complete before it may advance). Work the stage needs from a person (writing a step, continuing
@@ -291,21 +290,5 @@ export function FactoryLinePlay({
     >
       {face}
     </button>
-  );
-}
-
-/** The words under a spec's title: time, attempts, rounds or the next pull, and a badge. */
-export function FactoryLineCaption({ progress }: { progress: LineProgress }) {
-  const { caption, badge, warn } = progress;
-  if (!caption && !badge) return null;
-  return (
-    <div className="factory-line-progress" data-warn={warn ? "" : undefined}>
-      {caption && <span className="factory-line-caption">{caption}</span>}
-      {badge && (
-        <Tag size="sm" type="warm-gray" className="factory-line-badge">
-          {badge}
-        </Tag>
-      )}
-    </div>
   );
 }

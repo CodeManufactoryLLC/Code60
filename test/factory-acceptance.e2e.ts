@@ -59,6 +59,41 @@ const specRow = (region: Locator, title: string) =>
   region
     .getByRole("listitem")
     .filter({ has: region.page().getByRole("button", { name: title, exact: true }) });
+/** The counts and logo start at the left edge. Actions sits above the donut. */
+async function expectCardFooter(card: Locator, hasTokens: boolean) {
+  const selectors = [
+    ...(hasTokens ? [".factory-line-tokens"] : []),
+    ".factory-line-agents",
+    ".factory-line-provider-logo img",
+  ];
+  const boxOf = async (selector: string) => {
+    const element = card.locator(selector);
+    await expect(element).toBeVisible();
+    const box = await element.boundingBox();
+    if (!box) throw new Error(`Missing ${selector}`);
+    return box;
+  };
+  const footer = await boxOf(".factory-line-spec-foot");
+  const gap = await card
+    .locator(".factory-line-spec-foot")
+    .evaluate((element) => Number.parseFloat(getComputedStyle(element).columnGap));
+  let left = footer.x;
+  const menu = await boxOf(".factory-line-spec-controls svg path");
+  const pie = await boxOf(".factory-line-spec-foot .factory-line-play");
+  const centerY = pie.y + pie.height / 2;
+  for (const selector of selectors) {
+    const box = await boxOf(selector);
+    expect(Math.abs(box.x - left)).toBeLessThan(1);
+    left = box.x + box.width + gap;
+    expect(Math.abs(box.y + box.height / 2 - centerY)).toBeLessThan(1);
+  }
+  expect(pie.x).toBeGreaterThanOrEqual(left - 1);
+  const icon = await boxOf(".factory-line-agents svg");
+  expect(Math.abs(icon.y + icon.height / 2 - centerY)).toBeLessThan(1);
+  expect(menu.y + menu.height).toBeLessThan(pie.y);
+  expect(Math.abs(menu.x + menu.width / 2 - pie.x - pie.width / 2)).toBeLessThan(1);
+}
+
 /** The project a spec's title names when hovered. */
 const specProject = (region: Locator, title: string) =>
   expect(region.getByRole("button", { name: title, exact: true })).toHaveAttribute(
@@ -243,6 +278,151 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
+  test("card and header text resist selection and only the stage name opens the list", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      const draft = stage(page, DRAFT_STAGE);
+      const number = draft.locator(".factory-line-number");
+      await expect(number).toHaveCSS("user-select", "none");
+      await expect(draft.locator(".factory-line-count")).toHaveCSS("user-select", "none");
+      await expect(specRow(draft, DRAFT).locator(".factory-line-open")).toHaveCSS(
+        "user-select",
+        "none",
+      );
+      await number.click();
+      await expect(page.locator(".factory-stage-modal")).toHaveCount(0);
+      await draft.getByRole("button", { name: "Draft", exact: true }).click();
+      await expect(page.locator(".factory-stage-modal")).toBeVisible();
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a card without tokens left-aligns the agent count and provider logo", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      const card = specRow(stage(page, DRAFT_STAGE), DRAFT);
+      const agents = card.locator(".factory-line-agents");
+      await expect(agents).toHaveText("0");
+      await expect(agents.locator("svg")).toBeVisible();
+      await agents.hover();
+      await expect(agents).toHaveAttribute("title", "0 agents currently working");
+      await expect(card.locator(".factory-line-tokens")).toHaveCount(0);
+      await expect(card.locator(".factory-line-provider-logo")).toHaveAttribute("title", "Claude");
+      await expectCardFooter(card, false);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("card footer items share a centerline and Actions sits directly above the donut", async ({
+    browser,
+  }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      const card = specRow(stage(page, DRAFT_STAGE), DRAFT);
+      const specId = await card.getAttribute("data-spec-id");
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "plugin-call" && value.plugin === "factory" && value.method === "tokens")
+          return route.fulfill({ json: { specs: [{ specId, totalTokens: 320000 }] } });
+        await route.continue();
+      });
+      // The initial token read happens as soon as the Factory page mounts.
+      await page.reload();
+      await openFactory(page);
+      await expectCardFooter(card, true);
+      const fontOf = (element: Element) => {
+        const { fontFamily, fontSize, fontWeight, letterSpacing, fontVariantNumeric } =
+          getComputedStyle(element);
+        return { fontFamily, fontSize, fontWeight, letterSpacing, fontVariantNumeric };
+      };
+      const tokens = await card.locator(".factory-line-tokens").evaluate(fontOf);
+      const agents = card.locator(".factory-line-agents");
+      expect(await agents.evaluate(fontOf)).toEqual(tokens);
+      for (const icon of [
+        card.locator(".factory-line-tokens svg"),
+        agents.locator("svg"),
+        card.locator(".factory-line-provider-logo img"),
+      ]) {
+        await expect(icon).toHaveCSS("width", tokens.fontSize);
+        await expect(icon).toHaveCSS("height", tokens.fontSize);
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("a long stack scrolls below its header without moving either row", async ({ browser }) => {
+    const { fixture, page } = await seededLine(browser, ["Third", "Fourth", "Fifth"]);
+    try {
+      await page.setViewportSize({ width: 1600, height: 720 });
+      await openFactory(page);
+      const factory = factoryPage(page);
+      const draft = stage(page, DRAFT_STAGE);
+      const done = stage(page, "7 Done");
+      const list = done.locator(".factory-line-specs");
+      const header = done.locator("h2");
+      await expect(list).toBeVisible();
+      const first = await draft.boundingBox();
+      const second = await done.boundingBox();
+      const heading = await header.boundingBox();
+      if (!first || !second || !heading) throw new Error("Missing stage layout");
+      expect(Math.abs(first.height - second.height)).toBeLessThan(1);
+      expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+      await done.locator(".factory-line-toggle").click();
+      await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      const hidden = "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
+      await draft.hover();
+      await expect(list).toHaveCSS("scrollbar-color", hidden);
+      const width = await list.evaluate((el) => el.clientWidth);
+      await header.hover();
+      await expect(list).not.toHaveCSS("scrollbar-color", hidden);
+      await expect(draft.locator(".factory-line-specs")).toHaveCSS("scrollbar-color", hidden);
+      await list.hover();
+      await expect(list).not.toHaveCSS("scrollbar-color", hidden);
+      expect(await list.evaluate((el) => el.clientWidth)).toBe(width);
+      await page.mouse.wheel(0, 500);
+      await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await factory.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      expect(await draft.boundingBox()).toEqual(first);
+      expect(await done.boundingBox()).toEqual(second);
+      expect(await header.boundingBox()).toEqual(heading);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("stage chevrons follow the gate and toggle only stacks", async ({ browser }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      const line = factoryPage(page);
+      await expect(line.locator(".factory-line-gate + .factory-line-toggle")).toHaveCount(7);
+      const empty = line.locator('.factory-line-place[data-stage="ready"] .factory-line-toggle');
+      await expect(empty).toBeVisible();
+      await expect(empty).toBeDisabled();
+      const single = stage(page, DRAFT_STAGE).locator(".factory-line-toggle");
+      await expect(single).toBeVisible();
+      await expect(single).toBeDisabled();
+      const done = stage(page, "7 Done").locator(".factory-line-toggle");
+      await expect(done).toHaveAttribute("aria-expanded", "false");
+      await done.click();
+      await expect(done).toHaveAttribute("aria-expanded", "true");
+      await done.click();
+      await expect(done).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("where is spec X: the Factory row's line lists it under its stage in one click", async ({
     browser,
   }) => {
@@ -260,11 +440,11 @@ test.describe("Factory acceptance: four questions", () => {
           await expect(specRow(stage(page, STOPPED_STAGE), STOPPED)).toContainText(
             "Needs attention",
           );
-          // A title past 25 characters is cut short on its card, with an ellipsis. A draft sits
-          // on its next step to write.
-          await expect(specRow(stage(page, DRAFT_STAGE), DRAFT)).toContainText(
-            "Write the onboarding guid…",
-          );
+          // The browser truncates the full title only when it overflows the card.
+          const title = specRow(stage(page, DRAFT_STAGE), DRAFT).locator(".factory-line-open");
+          await expect(title).toHaveText(DRAFT);
+          await expect(title).toHaveCSS("text-overflow", "ellipsis");
+          await expect(title).toHaveCSS("flex-grow", "1");
           await specProject(stage(page, DRAFT_STAGE), DRAFT);
           expect(clicks.count).toBe(1);
         });

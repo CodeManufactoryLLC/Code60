@@ -224,7 +224,7 @@ describe("A stage's gate on the line", () => {
     expect(onGate).toHaveBeenCalledOnce();
     harness().unmount();
     const system = stage({ gate: gate({ control: "system" }), onGate });
-    expect(elements(gateButton(system)?.props.children)[0]?.props.name).toBe("bot");
+    expect(elements(gateButton(system)?.props.children)[0]?.props.name).toBe("workflow-automation");
     harness().unmount();
     // Without a way to open its settings, the gate shows no button.
     expect(gateButton(stage({ gate: gate() }))).toBeUndefined();

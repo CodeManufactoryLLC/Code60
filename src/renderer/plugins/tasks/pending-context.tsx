@@ -61,7 +61,6 @@ export function PendingContext({
   const disabled = busy || !!editor;
   return (
     <section className="pending-context" aria-label="Context">
-      <p>Context (optional)</p>
       {items.length > 0 && (
         <ol aria-label="Pending context">
           {items.map((item, index) => {

@@ -22,7 +22,13 @@ import { useLineFactories, useLineSpecSteps } from "./factory-line-factories.js"
 import { backpressureWarning, lineAtLimit } from "./factory-line-gates.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
-import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
+import {
+  type LineRuns,
+  lineHasRuns,
+  useLineRuns,
+  useWorkingAgents,
+  withRuns,
+} from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 import {
@@ -30,7 +36,7 @@ import {
   type FactorySpecTools,
   unavailableSpec,
 } from "./factory-spec-dialog.js";
-import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
+import type { FactoryWorkflowView } from "./factory-stream.js";
 import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 import { useFactoryWallpaper } from "./factory-wallpaper.js";
 
@@ -49,19 +55,6 @@ export function focusLineRow(root: ParentNode, specId: string): boolean {
   row.scrollIntoView({ block: "center" });
   row.querySelector<HTMLElement>(".factory-line-open")?.focus();
   return true;
-}
-
-/**
- * What the page does for a focus request: close the stream dialog only the first time it sees
- * the request, and look for the row until it was found, so a row the line does not show never
- * keeps closing the dialog a person opens later.
- */
-export function lineFocusStep(
-  focus: FactoryFocus | undefined,
-  handled: { closed?: FactoryFocus | undefined; found?: FactoryFocus | undefined },
-): { close: boolean; look: boolean } {
-  if (!focus || handled.found === focus) return { close: false, look: false };
-  return { close: handled.closed !== focus, look: true };
 }
 
 type TasksOverview =
@@ -105,13 +98,12 @@ export function FactoryPage({
   connect?: ReactNode;
   /** The workflows building and running the line's specs, whose progress the cards show. */
   runs?: LineRuns | undefined;
-  /** The full view of a workflow, which a spec's Watch opens in a dialog; absent, no Watch. */
+  /** The full workflow view for spec details. */
   workflow?: FactoryWorkflowView | undefined;
   /** The spec whose row the page shows and focuses, as a workflow's link asks; `at` repeats it. */
   focus?: FactoryFocus | undefined;
 }) {
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
-  const [watched, setWatched] = useState<LineRow>();
   const [counted, setCounted] = useState<LineRow>();
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
@@ -172,10 +164,12 @@ export function FactoryPage({
     });
     setGates(saved);
   };
+  const workingAgents = useWorkingAgents(api, epoch);
   const groups =
     allTasks.state === "ready" && summaries
       ? factoryLine(allTasks.value, projects, {
           specs: summaries,
+          workingAgents,
           factories,
           gates,
           asked: gates?.asked,
@@ -188,22 +182,20 @@ export function FactoryPage({
   const line: LineRead = groups
     ? {
         state: "ready",
-        groups: withProgress(withProviders(withRuns(groups, running), factories), factories, steps),
+        groups: withProgress(
+          withProviders(withRuns(groups, running), factories, snapshot),
+          factories,
+          steps,
+        ),
       }
     : allTasks.state === "failed"
       ? allTasks
       : { state: "loading" };
-  // A workflow's link opens the spec's row: the stream dialog closes and the row is shown.
-  const handled = useRef<{ closed?: FactoryFocus; found?: FactoryFocus }>({});
+  // Retry a workflow's focus request until its row appears, then leave focus alone.
+  const handled = useRef<FactoryFocus | undefined>(undefined);
   useEffect(() => {
-    const step = lineFocusStep(focus, handled.current);
-    if (!focus || !step.look) return;
-    if (step.close) {
-      handled.current.closed = focus;
-      setWatched(undefined);
-    }
-    if (line.state === "ready" && focusLineRow(document, focus.specId))
-      handled.current.found = focus;
+    if (!focus || handled.current === focus || line.state !== "ready") return;
+    if (focusLineRow(document, focus.specId)) handled.current = focus;
   }, [focus, line]);
   const pullNow = async (projectId: string) => {
     if (epoch === undefined) throw new Error("Connect to a database.");
@@ -290,22 +282,12 @@ export function FactoryPage({
             all={allTasks.state === "ready" ? allTasks.value : undefined}
             read={line}
             asides={asides}
-            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
             onPull={pullNow}
             tokens={spent && { spent, onOpen: setCounted }}
             gates={gates}
             onSaveGate={epoch === undefined ? undefined : saveGate}
             onAdvance={api.advance}
             pulls={pulls}
-          />
-        )}
-        {watched && workflow && epoch !== undefined && (
-          <FactoryStream
-            api={api}
-            databaseEpoch={epoch}
-            row={watched}
-            workflow={workflow}
-            onClose={() => setWatched(undefined)}
           />
         )}
         {pullWarning && (

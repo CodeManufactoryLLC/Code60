@@ -17,10 +17,7 @@ function flowValues(property: string): string[] {
   return values;
 }
 
-// A stack of specs opens while the pointer is over it. Rows sized in `fr` all take the height of
-// the tallest, so an open stack made every row above it grow too and moved itself out from under
-// the pointer: it shut, moved back under the pointer and opened again, without end.
-it("sizes each row of the Factory line by its own cards", () => {
-  expect(flowValues("grid-auto-rows")).toEqual(["auto", "auto"]);
-  expect(flowValues("grid-template-rows")).toEqual([]);
+it("shares the board between two equal rows and sizes narrow screens by content", () => {
+  expect(flowValues("grid-template-rows")).toEqual(["repeat(2, minmax(0, 1fr))"]);
+  expect(flowValues("grid-auto-rows")).toEqual(["auto"]);
 });
