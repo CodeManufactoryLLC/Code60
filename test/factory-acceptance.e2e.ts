@@ -301,6 +301,57 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
+  test("Factory dialogs stay inside the panel when the sidebar changes", async ({ browser }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await page.setViewportSize({ width: 1600, height: 860 });
+      await openFactory(page);
+      const draft = stage(page, DRAFT_STAGE);
+      const panel = page.locator("#panel-factory");
+      const check = async (dialog: Locator, fills = false) => {
+        await expect(dialog).toBeVisible();
+        await expect
+          .poll(async () => {
+            const area = await panel.boundingBox();
+            const box = await dialog.boundingBox();
+            if (!area || !box) return false;
+            const left = box.x - area.x;
+            const top = box.y - area.y;
+            const right = area.width - box.width - left;
+            const bottom = area.height - box.height - top;
+            return (
+              Math.min(left, right, top, bottom) >= 47 &&
+              Math.abs(left - right) < 1 &&
+              Math.abs(top - bottom) < 1 &&
+              (!fills || Math.max(left, right, top, bottom) <= 49)
+            );
+          })
+          .toBe(true);
+        const backdrop = await dialog.evaluate((el) => {
+          const style = getComputedStyle(el, "::backdrop");
+          return [parseFloat(style.left), parseFloat(style.top)];
+        });
+        const area = await panel.boundingBox();
+        expect(backdrop).toEqual([area?.x, area?.y]);
+      };
+      await draft.getByRole("button", { name: "Add spec" }).click();
+      await check(page.getByRole("dialog", { name: "New spec", exact: true }));
+      await page.keyboard.press("Escape");
+      await draft.locator(".factory-line-list").click();
+      await check(page.locator("dialog.factory-stage-modal"));
+      await page.keyboard.press("Escape");
+      await specRow(draft, DRAFT).locator(".factory-line-open").click();
+      const spec = page.locator("dialog.factory-spec-modal:has(.specs-workspace)");
+      await check(spec, true);
+      await page.setViewportSize({ width: 730, height: 680 });
+      await check(spec, true);
+      await page.setViewportSize({ width: 1860, height: 1100 });
+      await check(spec, true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("a card without tokens left-aligns the agent count and provider logo", async ({
     browser,
   }) => {

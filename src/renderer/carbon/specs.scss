@@ -1134,8 +1134,8 @@ $liquid-glass-shadow:
 
   // The spec and transcript scroll independently so the composer stays in view.
   .code60-modal .cds--modal-container.factory-spec-modal:has(.specs-workspace) {
-    inline-size: min(96vw, 96rem);
-    block-size: min(calc(100dvh - 4vw), 64rem);
+    inline-size: var(--dialog-width, min(96vw, 96rem));
+    block-size: var(--dialog-height, min(calc(100dvh - 4vw), 64rem));
     max-block-size: none;
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
@@ -1326,7 +1326,7 @@ $liquid-glass-shadow:
 
     .cds--btn--primary:enabled {
       background-color: var(--cds-support-success);
-      color: #161616;
+      color: white;
 
       &:hover { background-color: color-mix(in srgb, var(--cds-support-success), white 15%); }
     }

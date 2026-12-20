@@ -29,6 +29,7 @@ import { MemoriesPage } from "./memories.js";
 import { MemoryPage } from "./memory.js";
 import { MessagesPage } from "./messages.js";
 import { MissionControlPage } from "./mission-control-page.js";
+import { ModalPanel } from "./modal.js";
 import {
   isSettingsSection,
   pageDefinitions,
@@ -897,7 +898,11 @@ export function AppPages(props: AppPagesProps) {
                     }
                   />
                 )}
-                {views[id]}
+                {id === "factory" ? (
+                  <ModalPanel.Provider value="panel-factory">{views[id]}</ModalPanel.Provider>
+                ) : (
+                  views[id]
+                )}
               </PagePanelContent>
             </Column>
           );
