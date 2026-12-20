@@ -35,6 +35,7 @@ import {
   NEW_PROJECT_TASK_STATUS,
   outcomeRevision,
   outcomeTasks,
+  PERSON,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
   type ProjectTaskBoard,
@@ -51,12 +52,14 @@ import {
   type SaveFactorySettings,
   type SetFactoryEnabled,
   type Spec,
+  type SpecRequest,
   specFileMarkdown,
   specFilePath,
   type WorkflowProviderOption,
 } from "../../../bridge/index.js";
 import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
+import { approveOutcome } from "../specs/host.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
 import type {
@@ -117,6 +120,7 @@ export interface FactoryAttentionEscalation {
 }
 
 export interface FactoryNotices {
+  specs?(): void;
   tasks(): void;
   /**
    * The open projects changed, so the waiting list may have. Wakes the application's readers
@@ -293,6 +297,9 @@ export type FactoryActor = "person" | "relay" | "line";
  * only by the Debugger's catalog repair for a spec's case.
  */
 export class HostFactory {
+  // A tick may still be awaiting an old review even after a person has made a decision.
+  private readonly superseded = new Set<string>();
+  private readonly sending = new Set<string>();
   private ticking = false;
   /** When the loop last checked the queues, for the page's countdown to the next pull. */
   private checkedAt: string | undefined;
@@ -327,6 +334,228 @@ export class HostFactory {
      */
     private readonly wake: () => void = () => {},
   ) {}
+
+  private activeItem(project: string, specId: string) {
+    const item = this.factory().itemOfSpec(project, specId);
+    if (
+      !item?.workflowId ||
+      !item.builtRevision ||
+      item.approvedRevision !== item.builtRevision ||
+      !this.factory().state(project).enabled ||
+      !this.builds()?.amend
+    )
+      throw new Error("There is no active Factory build for this capability.");
+    if (
+      item.merging ||
+      item.mergeAsked ||
+      item.submissionStarted ||
+      item.mergeCommit ||
+      item.pullState === "merged" ||
+      item.stage === "deploy"
+    )
+      throw new Error("Submission has started. Save this change for a later delivery.");
+    const status = this.task(project, item.taskId)?.status;
+    if (
+      !(
+        (status === "factory-building" && item.building) ||
+        (status === "factory-review" && item.stage)
+      ) ||
+      item.asked ||
+      item.opening ||
+      item.commenting ||
+      this.sending.has(item.taskId)
+    )
+      throw new Error(
+        "A delivery step is in progress or stopped. Check the build before proposing again.",
+      );
+    return { ...item, workflowId: item.workflowId, builtRevision: item.builtRevision };
+  }
+
+  /** A person may also have submitted the PR outside Code60. Read GitHub outside
+   * the application write queue, then check the local submission flag again in it. */
+  private async beforeSubmission(project: string, specId: string) {
+    const item = this.activeItem(project, specId);
+    if (item.pull) {
+      const pull = await this.builds()?.pull(project, item.pull);
+      if (!pull || pull.state !== "open" || pull.inQueue)
+        throw new Error(
+          "The pull request is closed or already submitted. Save changes for a later delivery.",
+        );
+    }
+    return item;
+  }
+
+  /** The Work Owner can hold its own build, but cannot supply the approval or the outcome. */
+  async proposeAmendment(project: string, epoch: number, specId: string, revision: number) {
+    this.ports.assertDatabase(epoch);
+    const active = await this.beforeSubmission(project, specId);
+    if (!active.amendment) {
+      const state = await this.builds()?.state(active.workflowId);
+      if (
+        state !== "running" &&
+        state !== "completed" &&
+        (state !== "waiting" || this.builds()?.discussion?.(active.workflowId) === "person")
+      )
+        throw new Error("Resolve the existing stop before amending this build.");
+    }
+    return this.ports.write(epoch, async () => {
+      const item = this.activeItem(project, specId);
+      if (
+        item.workflowId !== active.workflowId ||
+        item.pull !== active.pull ||
+        item.builtRevision !== active.builtRevision
+      )
+        throw new Error("The active build changed.");
+      const spec = this.specs().get(project, specId);
+      if (
+        spec.revision !== revision ||
+        !spec.intent.trim() ||
+        !spec.requirements.some((r) => r.state !== "retired")
+      )
+        throw new Error("Read the latest draft and finish intent and requirements first.");
+      const base = this.specs().approved(project, specId, item.builtRevision);
+      if (
+        !base ||
+        (base.intent === spec.intent &&
+          base.requirementsMarkdown === spec.requirementsMarkdown &&
+          JSON.stringify(base.requirements) === JSON.stringify(spec.requirements))
+      )
+        throw new Error("The draft has no changed intent or requirements.");
+      const prior = item.amendment;
+      if (prior && prior.phase !== "pending" && prior.phase !== "holding")
+        throw new Error("A decision is already being applied.");
+      if (prior?.phase === "pending" && prior.revision === revision) return { pending: true };
+      const amendment = {
+        id: randomUUID(),
+        workflowId: item.workflowId,
+        base: item.builtRevision,
+        revision,
+        phase: "holding" as const,
+      };
+      const saved = { ...item, amendment };
+      if (this.ticking) this.superseded.add(item.taskId);
+      this.factory().saveItem(project, saved, this.ports.now());
+      this.ports.changed();
+      await this.applyAmendment(project, saved);
+      return { pending: true };
+    });
+  }
+
+  /** This path is only exposed on the person's Specs bridge. The proposal binds both documents. */
+  async decideAmendment(
+    request: SpecRequest & { proposal: string; revision: number; choice: "approved" | "declined" },
+  ) {
+    this.ports.assertDatabase(request.databaseEpoch);
+    if (request.choice === "approved")
+      await this.beforeSubmission(this.ports.project(request), request.id);
+    return this.soon(
+      this.ports.write(request.databaseEpoch, async () => {
+        const project = this.ports.project(request);
+        const item = this.activeItem(project, request.id);
+        const a = item.amendment;
+        if (
+          !a ||
+          a.id !== request.proposal ||
+          a.workflowId !== item.workflowId ||
+          a.base !== item.builtRevision ||
+          a.revision !== request.revision ||
+          a.phase !== "pending"
+        )
+          throw new Error("This proposal is no longer pending.");
+        const at = this.ports.now();
+        const saved: FactoryItem = { ...item, amendment: { ...a, phase: request.choice } };
+        const draft =
+          request.choice === "approved" ? this.specs().get(project, request.id) : undefined;
+        if (draft && draft.revision !== a.revision)
+          throw new Error("The draft changed. Ask the Work Owner to present the latest wording.");
+        this.ports.storage().transaction(() => {
+          if (draft) {
+            // Both files are presented together. Writing intent last marks the
+            // requirements outdated for drafting, but the person just reviewed both.
+            const next = approveOutcome(
+              {
+                ...draft,
+                steps: {
+                  ...draft.steps,
+                  intent: { status: "draft" },
+                  requirements: { status: "draft" },
+                },
+              },
+              PERSON,
+              at,
+            );
+            outcomeTasks(next);
+            this.specs().save(project, next);
+            // Keep the previous delivery frozen until the same engine has acknowledged the decision.
+          }
+          this.factory().saveItem(project, saved, at);
+        });
+        this.ports.changed();
+        await this.applyAmendment(project, saved);
+        return true;
+      }),
+    );
+  }
+
+  /** The durable choice is replayed after a restart until the workflow acknowledges its ID. */
+  private async applyAmendment(project: string, item: FactoryItem) {
+    const a = item.amendment;
+    const builds = this.builds();
+    if (
+      !a ||
+      a.phase === "pending" ||
+      !builds?.amend ||
+      item.workflowId !== a.workflowId ||
+      item.builtRevision !== a.base
+    )
+      return;
+    const revision = a.phase === "approved" ? a.revision + 1 : a.base;
+    const settings = this.factory().state(project).settings;
+    const outcome =
+      a.phase === "approved" ? this.specs().approved(project, item.specId, revision) : undefined;
+    if (a.phase === "approved" && !outcome)
+      throw new Error("The approved amendment cannot be read.");
+    await builds.amend({
+      workflowId: a.workflowId,
+      specId: item.specId,
+      repository: project,
+      proposal: a.id,
+      base: a.base,
+      revision,
+      choice: a.phase === "holding" ? "pending" : a.phase,
+      concurrent: settings.buildsAtOnce,
+      holding: this.holdingWorkflows(project),
+      ...(outcome ? { tasks: outcomeTasks(outcome) } : {}),
+    });
+    const next = { ...item };
+    if (a.phase === "holding") {
+      next.amendment = { ...a, phase: "pending" };
+    } else {
+      delete next.amendment;
+      if (outcome) {
+        next.approvedRevision = revision;
+        next.builtRevision = revision;
+        delete next.approvedCommit;
+        delete next.findings;
+        delete next.guidance;
+        delete next.heldFor;
+        delete next.releasedFor;
+        delete next.passed;
+        if (item.pull) {
+          next.stage = "repair";
+          next.repairing = true;
+          next.amendedReview = true;
+        } else {
+          delete next.commit;
+          delete next.specFileCommit;
+        }
+        next.note = "Amendment approved. Verifying the updated requirements.";
+      }
+    }
+    this.factory().saveItem(project, next, this.ports.now());
+    this.notices.specs?.();
+    this.ports.changed();
+  }
 
   /** Wakes the loop once `done` settles, for what a person just asked of it. */
   private soon<T>(done: Promise<T>): Promise<T> {
@@ -593,6 +822,7 @@ export class HostFactory {
           // The next tick reads the saved state again.
         }
     } finally {
+      this.superseded.clear();
       this.ticking = false;
     }
   }
@@ -628,18 +858,29 @@ export class HostFactory {
   }
 
   private async work(project: string, builds: FactoryBuilds): Promise<void> {
+    for (const item of this.factory().items(project)) {
+      if (!item.amendment || item.amendment.phase === "pending") continue;
+      await this.ports
+        .write(this.epoch, async () => {
+          const current = this.factory().itemOfTask(project, item.taskId);
+          if (current?.amendment?.id === item.amendment?.id && current)
+            await this.applyAmendment(project, current);
+        })
+        .catch(() => {}); // Keep delivery held. Retry the durable operation on the next tick.
+    }
     await this.stampDone(project);
     // Every spec's pull request is read first, so no step acts on one that was merged or closed.
     await this.trackPulls(project, builds);
     const reviewing = this.factory()
       .items(project)
-      .filter((entry) => entry.stage && !entry.building);
+      .filter((entry) => entry.stage && !entry.building && !entry.amendment);
     for (const item of this.factory()
       .items(project)
-      .filter((entry) => entry.building))
-      await this.follow(project, item, builds);
+      .filter((entry) => entry.building && !entry.amendment))
+      if (!this.superseded.has(item.taskId)) await this.follow(project, item, builds);
     // Read before this step's changes: a pull request opened now is reviewed at the next step.
-    for (const item of reviewing) await this.reviewStep(project, item, builds);
+    for (const item of reviewing)
+      if (!this.superseded.has(item.taskId)) await this.reviewStep(project, item, builds);
     const state = this.factory().state(project);
     if (!state.enabled) return;
     // Up to Builds at once, each until its review ends. A merge and its build need no worktree
@@ -778,7 +1019,7 @@ export class HostFactory {
       .items(project)
       .filter((item) => {
         const task = tasks.get(item.taskId);
-        if (!task || !item.pull || item.pullState === "merged") return false;
+        if (!task || item.amendment || !item.pull || item.pullState === "merged") return false;
         if (item.stage === "merge" || item.stage === "deploy") return false;
         const working = item.building || item.stage !== undefined || item.asked;
         // A closed pull request is read again only while the Factory still holds its spec.
@@ -818,7 +1059,15 @@ export class HostFactory {
     const item = this.factory().itemOfTask(project, taskId);
     const task = this.task(project, taskId);
     // The spec moved on while GitHub was read: a later step reads it again.
-    if (!item || !task || item.pull !== pull || item.stage === "merge" || item.stage === "deploy")
+    if (
+      !item ||
+      !task ||
+      item.amendment ||
+      this.superseded.has(taskId) ||
+      item.pull !== pull ||
+      item.stage === "merge" ||
+      item.stage === "deploy"
+    )
       return;
     const held = isFactoryStatus(task.status) && task.status !== "factory-deploying";
     const at = this.ports.now();
@@ -992,7 +1241,13 @@ export class HostFactory {
     if (await this.asking(project, item, builds)) return;
     const state = await builds.state(item.workflowId);
     if (state === "completed") {
-      await this.deliver(project, item, builds);
+      if (this.superseded.has(item.taskId)) return;
+      this.sending.add(item.taskId);
+      try {
+        await this.deliver(project, item, builds);
+      } finally {
+        this.sending.delete(item.taskId);
+      }
       return;
     }
     // The workflow itself measures its running time against the saved limit and asks for more
@@ -1405,8 +1660,16 @@ export class HostFactory {
     if (item.stage === "merge") await this.merge(project, item, builds);
     else if (item.stage === "deploy") await this.followBuild(project, item, builds);
     else if (item.stage === "review") await this.review(project, item, builds);
-    else if (item.repairing) await this.followRepair(project, item, builds);
-    else await this.startRepair(project, item, builds);
+    else {
+      if (this.superseded.has(item.taskId)) return;
+      this.sending.add(item.taskId);
+      try {
+        if (item.repairing) await this.followRepair(project, item, builds);
+        else await this.startRepair(project, item, builds);
+      } finally {
+        this.sending.delete(item.taskId);
+      }
+    }
   }
 
   /**
@@ -1500,6 +1763,9 @@ export class HostFactory {
       !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "review" ||
+      now.amendment ||
+      now.builtRevision !== item.builtRevision ||
+      this.superseded.has(taskId) ||
       now.commit !== commit
     )
       return;
@@ -1672,12 +1938,13 @@ export class HostFactory {
       );
       return;
     }
-    if (commit === item.commit) {
+    if (commit === item.commit && !item.amendedReview) {
       await this.attention(project, taskId, "The repair changed nothing.");
       return;
     }
     await this.change(project, taskId, "factory-review", {
       repairing: false,
+      amendedReview: undefined,
       stage: "review",
       commit,
       specFileCommit: specFile ? commit : undefined,
@@ -1734,6 +2001,8 @@ export class HostFactory {
     });
     let updated: Awaited<ReturnType<FactoryBuilds["update"]>>;
     try {
+      if (this.superseded.has(taskId)) return;
+      this.sending.add(taskId);
       const specFile = await this.specFileFor(project, item, builds);
       updated = await builds.update({
         repository: project,
@@ -1749,6 +2018,8 @@ export class HostFactory {
         { updating: false, ...detailOf(error) },
       );
       return;
+    } finally {
+      this.sending.delete(taskId);
     }
     // A person may have stopped the Factory while Git worked.
     const now = this.factory().itemOfTask(project, taskId);
@@ -1841,7 +2112,10 @@ export class HostFactory {
       return;
     }
     if (state.inQueue) {
-      await wait(`Pull request ${pull} is in the merge queue.`);
+      const note = `Pull request ${pull} is in the merge queue.`;
+      if (!item.submissionStarted)
+        await this.change(project, taskId, "factory-review", { submissionStarted: true, note });
+      else await wait(note);
       return;
     }
     const stale = state.mergeable === "conflict" || state.mergeable === "behind";
@@ -1946,7 +2220,10 @@ export class HostFactory {
       return;
     }
     // Saved before GitHub is asked, so a restart in between does not ask again.
-    await this.change(project, taskId, "factory-review", { merging: true });
+    await this.change(project, taskId, "factory-review", {
+      merging: true,
+      submissionStarted: true,
+    });
     const answer = await builds.merge(project, {
       number: pull,
       head: approvedCommit,
@@ -1957,6 +2234,7 @@ export class HostFactory {
       // Nothing was sent: the next step reads the pull request again.
       await this.change(project, taskId, "factory-review", {
         merging: false,
+        submissionStarted: undefined,
         note: `Not merged yet. ${answer.reason}`.slice(0, FACTORY_LIMITS.note),
       });
       return;
@@ -2172,6 +2450,9 @@ export class HostFactory {
       await this.change(project, task.id, "factory-building", {
         workflowId,
         workflowIds: [...(item.workflowIds ?? []), workflowId].slice(-FACTORY_WORKFLOW_HISTORY),
+        amendment: undefined,
+        amendedReview: undefined,
+        submissionStarted: undefined,
         builtWith: runWith,
         builtRevision: outcomeRevision(spec),
         attempts: attempts + 1,
@@ -2386,6 +2667,8 @@ export class HostFactory {
     return this.ports.write(this.epoch, async () => {
       const factory = this.factory();
       const item = factory.itemOfTask(project, taskId);
+      if (item?.amendment || this.superseded.has(taskId))
+        throw new Error("The build changed during this step.");
       if (!item || (only && !only(item))) return;
       const at = this.ports.now();
       const building = status === "factory-building";
@@ -2820,6 +3103,7 @@ export class HostFactory {
       commenting: _commenting,
       merging: _merging,
       approvedRevision: _approved,
+      amendment: _amendment,
       stoppedAt: _stopped,
       detail: _detail,
       guidance: _guidance,

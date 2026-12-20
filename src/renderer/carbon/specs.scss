@@ -1225,6 +1225,32 @@ $liquid-glass-shadow:
     }
   }
 
+  .spec-amendment {
+    max-block-size: 55%;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    padding: space.$spacing-04;
+    border-block-start: 1px solid var(--cds-border-subtle);
+
+    > * + * {
+      margin-block-start: space.$spacing-03;
+    }
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    button {
+      flex: 1 0 auto;
+    }
+
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .specs-chat {
     display: flex;
     flex-direction: column;

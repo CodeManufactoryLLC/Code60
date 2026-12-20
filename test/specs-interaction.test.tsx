@@ -45,6 +45,7 @@ import {
   SpecContextPanel,
 } from "../src/renderer/plugins/specs/specs-context.js";
 import {
+  BuildAmendment,
   renderSpecDetails,
   type SpecChatStatus,
   SpecList,
@@ -508,6 +509,52 @@ describe("Specs page", () => {
     await openFromList(page, written.id);
     return page;
   };
+
+  it.each(["approved", "declined"] as const)(
+    "sends the %s choice from chat for the displayed proposal only",
+    async (choice) => {
+      const decideAmendment = vi.fn(async () => true);
+      const amendment = {
+        phase: "pending" as const,
+        id: "proposal",
+        revision: written.revision,
+        base: 2,
+        workflowId: "build",
+      };
+      const page = await openWritten({
+        chat: chatPort(),
+        api: {
+          decideAmendment,
+          task: async (request) => ({
+            ...(await taskIn("factory-building", true)(request)),
+            lastApproved: { intent: "Before", requirements: "Old" },
+          }),
+        },
+        work: {
+          factory: async () => ({
+            enabled: true,
+            revision: 1,
+            settings: FACTORY_DEFAULT_SETTINGS,
+            items: [{ taskId, specId: written.id, building: true, amendment }],
+          }),
+        },
+      });
+      expect(page.play()).toBeUndefined();
+      const panel = page.find(BuildAmendment);
+      expect(panel?.previous).toMatchObject({ intent: "Before" });
+      if (!panel) throw new Error("Missing decision in Work Owner panel");
+      (panel.decide as (choice: string) => void)(choice);
+      await settle();
+      expect(decideAmendment).toHaveBeenCalledExactlyOnceWith({
+        ...identity,
+        id: written.id,
+        revision: written.revision,
+        proposal: "proposal",
+        choice,
+      });
+      expect(page.api.approve).not.toHaveBeenCalled();
+    },
+  );
 
   it("approves the spec with play, at the revision the person saw", async () => {
     const chat = chatPort();
@@ -1205,7 +1252,7 @@ describe("Specs page with the spec's Work Owner", () => {
     const tree = await openFromList(page);
     // The spec goes to the one assistant by its project folder.
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
-    expect(tree.find((node) => node.props.className === "specs-chat")?.props.children).toBe(
+    expect(tree.find((node) => node.props.className === "specs-chat")?.props.children).toContain(
       "chat bar",
     );
     expect(tree.find((node) => node.props["aria-label"] === "Specs")?.props.className).toBe(

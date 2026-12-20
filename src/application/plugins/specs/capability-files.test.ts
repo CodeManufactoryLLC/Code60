@@ -9,6 +9,7 @@ import {
   outcomeTasks,
   type SpecToolResult,
 } from "../../../bridge/index.js";
+import type { FactoryBuilds } from "../factory/builds.js";
 import { factoryStore } from "../factory/store.js";
 import {
   HostPlugins,
@@ -73,6 +74,83 @@ describe("project capability files", () => {
     ctx.db.close();
     await rm(base, { recursive: true, force: true });
   });
+  it("holds a build across restart and binds consent to the exact Markdown still on disk", async () => {
+    const { project, store } = ctx;
+    const { id } = await ctx.create("Receipts");
+    const path = join(folderFor(store, project, id), "requirements.md");
+    await writeFile(path, "Email every receipt.");
+    const approved = await ctx.approve(id, (await ctx.get(id)).revision);
+    const factory = factoryStore(store);
+    const now = new Date().toISOString();
+    const { settings, revision } = factory.state(project);
+    factory.save(project, { enabled: true, settings }, revision, now);
+    const tasks = projectTaskStore(store);
+    const task = tasks.projectTaskOfSpec(project, id);
+    if (!task) throw new Error("No task");
+    tasks.placeProjectTask(
+      project,
+      { id: task.id, revision: task.revision, status: "factory-building", index: 0 },
+      now,
+    );
+    const workflowId = randomUUID();
+    factory.saveItem(
+      project,
+      {
+        specId: id,
+        taskId: task.id,
+        workflowId,
+        building: true,
+        builtRevision: approved.revision,
+        approvedRevision: approved.revision,
+      },
+      now,
+    );
+    const decisions: string[] = [];
+    const builds: Partial<FactoryBuilds> = {
+      state: async () => "waiting",
+      amend: async ({ choice }) => {
+        decisions.push(choice);
+      },
+    };
+    ctx.plugins.attachFactoryBuilds(builds as FactoryBuilds);
+    const propose = async () => {
+      const draft = await ctx.get(id);
+      await ctx.plugins.proposeAmendment(project, 1, id, draft.revision);
+      const pending = factoryStore(ctx.store).itemOfSpec(project, id)?.amendment;
+      if (!pending) throw new Error("No proposal");
+      return {
+        ...identity,
+        id,
+        proposal: pending.id,
+        revision: draft.revision,
+        choice: "approved" as const,
+      };
+    };
+    await writeFile(path, "Email paid receipts.");
+    const first = await propose();
+    ctx.db.close();
+    ctx = open();
+    ctx.plugins.attachFactoryBuilds(builds as FactoryBuilds);
+    expect(
+      (await ctx.plugins.invoke("specs", "task", { ...identity, id })).lastApproved?.requirements,
+    ).toBe("Email every receipt.");
+    const text = "## Paid receipts\r\nInclude tax.\r\n";
+    await writeFile(path, text);
+    await expect(ctx.plugins.invoke("specs", "decideAmendment", first)).rejects.toThrow(/changed/);
+    const fresh = await propose();
+    await expect(ctx.plugins.invoke("specs", "decideAmendment", first)).rejects.toThrow(
+      /no longer pending/,
+    );
+    await ctx.plugins.invoke("specs", "decideAmendment", fresh);
+    const actual = specStore(ctx.store).approved(project, id, fresh.revision + 1);
+    expect(actual?.requirementsMarkdown).toBe(text);
+    expect(decisions).toEqual(["pending", "pending", "approved"]);
+    expect(factoryStore(ctx.store).itemOfSpec(project, id)).toMatchObject({
+      workflowId,
+      builtRevision: fresh.revision + 1,
+    });
+  });
+
   it("compares reviewed Markdown, captures it without a plan and dispatches the same outcome after restart", async () => {
     const { id } = await ctx.create("Receipts");
     const folder = folderFor(ctx.store, ctx.project, id);

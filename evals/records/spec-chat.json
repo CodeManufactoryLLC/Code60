@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-20T19:11:34.420Z",
+  "recordedAt": "2026-12-20T20:18:23.729Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,11 +9,11 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:0bbd214d57da6d5e12d131615f6e371e5ffa115499ad5e7e3a4b23b721d89193",
+    "contract.spec-chat": "sha256:062ecf0c78520fc198d5e736b76a701d3239ef259e22f8bd3d0575bc3f86f809",
     "spec.chat-decision": "sha256:98c646a4b3299bab5cd13e745972f1709ffa8b3934d4f4658c21f5b47f1bd37e",
     "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
-    "context.spec-chat-tools": "sha256:f44d8706b46a135b389d15cdf14eaee2b644b7fb2fa8263f662fe7dd4ef46f51",
+    "context.spec-chat-tools": "sha256:0ec68f0b9a0697d529596d919ce91fe3508388de16ac0e8a32e75fa7130c5250",
     "context.comms-tools": "sha256:f01c187276ce7bb20393103ea3c9818c70514c646cb624c2575f226f3b325764",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
     "agent.reply": "sha256:34b12a4c3a8401bcf80a54fcaeea1481fac23d1e42f8f0d6bfab829601b6ac7b"
@@ -29,6 +29,13 @@
     {
       "id": "agent.reply/relay-reports-the-reply",
       "promptId": "agent.reply",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.spec-chat-tools/proposes-saved-amendment",
+      "promptId": "context.spec-chat-tools",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -91,12 +98,12 @@
     }
   ],
   "usage": {
-    "calls": 30,
-    "inputTokens": 240,
-    "outputTokens": 27425,
-    "totalTokens": 3487147,
+    "calls": 33,
+    "inputTokens": 270,
+    "outputTokens": 28628,
+    "totalTokens": 3970296,
     "cost": {
-      "USD": 0.05259248999999999
+      "USD": 0.079232
     }
   }
 }

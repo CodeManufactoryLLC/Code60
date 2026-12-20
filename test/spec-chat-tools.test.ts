@@ -44,7 +44,9 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
   const list = vi.fn((open?: (specId: string) => unknown[]) => ({
     chats: [CREATED, OTHER].map((specId) => ({ specId, open: open?.(specId) })),
   }));
+  const proposeAmendment = vi.fn(async () => ({ pending: true }));
   const ports = {
+    proposeAmendment,
     projects: {
       databaseEpoch: 7,
       current: {
@@ -67,6 +69,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
   const session = { spec } as ChatSession;
   return {
     specTool,
+    proposeAmendment,
     factoryTool,
     persistChatSoon,
     changed,
@@ -86,6 +89,18 @@ const MESSAGE = "8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a12";
 const update = (specId: string) => ({ specId, revision: 2, intent: "Add notes to runs." });
 
 describe("spec tools in a project chat", () => {
+  it("only allows the Work Owner to propose its own saved draft, with no approval argument", async () => {
+    const name = "code60_propose_amendment";
+    const { call, proposeAmendment } = harness("/repo", { id: CREATED });
+    for (const role of ["assistant", "relay"] as const)
+      expect(mcpToolsForRole(role).map((t) => t.name)).not.toContain(name);
+    await expect(harness().call(name, { revision: 5 })).rejects.toThrow(/Work Owner/);
+    await expect(call(name, { revision: 5, specId: OTHER })).rejects.toThrow();
+    await expect(call(name, { revision: 5, choice: "approved" })).rejects.toThrow();
+    await expect(call(name, { revision: 5 })).resolves.toEqual({ pending: true });
+    expect(proposeAmendment).toHaveBeenCalledExactlyOnceWith("/repo", 7, CREATED, 5);
+  });
+
   it("writes through the database queue without already holding it", async () => {
     const { call, specTool, heldOnEntry } = harness();
     await expect(

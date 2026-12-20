@@ -43,6 +43,7 @@ describe("spec-chat eval", () => {
       "agent.message/makes-relays-change",
       "context.spec-chat-tools/relay-messages-the-spec-chat",
       "agent.reply/relay-reports-the-reply",
+      "context.spec-chat-tools/proposes-saved-amendment",
       "spec.chat-decision/preserves-revocation",
       "spec.chat-decision/asks-person-with-recommendation",
     ]);
@@ -70,6 +71,24 @@ describe("spec-chat eval", () => {
     expect(workOwnerReplyText(contracts)).toContain(
       `"from":"spec:${SPEC_ID}","id":"8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f","answers":"${MESSAGE_ID}"`,
     );
+  });
+
+  it("requires one current proposal without a separate worker answer or approval", async () => {
+    const example = specChatCases(contracts, { canned: (also) => also })[8];
+    const tools = await example.tools();
+    expect(() => tools.code60_propose_amendment({ revision: 4 })).toThrow("Draft changed");
+    expect(passed(example.grade(turn("Ready"), await tools.after()))).toBe(false);
+    expect(tools.code60_propose_amendment({ revision: 5 })).toEqual({ pending: true });
+    const calls = [call("code60_propose_amendment", { revision: 5 })];
+    expect(passed(example.grade(turn("Ready", calls), await tools.after()))).toBe(true);
+    expect(
+      passed(
+        example.grade(
+          turn("Ready", [...calls, call("code60_answer_workflow")]),
+          await tools.after(),
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("answers the decision tool with Code60's own argument rules", async () => {

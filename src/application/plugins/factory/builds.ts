@@ -111,6 +111,18 @@ export interface FactoryBuilds {
    * builds of it already run. Throws when it cannot start.
    */
   start(input: FactoryBuildStart): Promise<"started" | "busy" | "capacity">;
+  amend?(request: {
+    workflowId: string;
+    specId: string;
+    repository: string;
+    proposal: string;
+    base: number;
+    revision: number;
+    choice: "pending" | "approved" | "declined";
+    tasks?: ReturnType<typeof outcomeTasks>;
+    concurrent: number;
+    holding: readonly string[];
+  }): Promise<void>;
   state(workflowId: string): Promise<FactoryBuildState>;
   /** A direct build never delegates its human requests to the supervisor. */
   discussion?(

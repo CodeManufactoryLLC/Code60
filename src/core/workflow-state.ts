@@ -163,6 +163,9 @@ const cursorShape = {
     .optional(),
 };
 const sharedShape = {
+  amendment: z
+    .object({ id: z.string(), state: z.enum(["pending", "approved", "declined"]) })
+    .optional(),
   agentTime: z
     .partialRecord(
       z.enum(["worker", "verifier", "coordinator", "owner", "delegate", "reviewer"]),
@@ -335,6 +338,7 @@ export function parseStored(value: unknown): z.infer<typeof storedSchema> | unde
  * change only in `transition`. The others are the engine's own bookkeeping.
  */
 export interface StoredRun {
+  readonly amendment?: { id: string; state: "pending" | "approved" | "declined" };
   id: string;
   readonly plan: WorkflowEnginePlan;
   readonly initialPlan?: WorkflowEnginePlan;

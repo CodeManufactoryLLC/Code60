@@ -62,6 +62,32 @@ export interface SpecToolScope {
   assertCurrent?: () => void;
 }
 
+export function approveOutcome(spec: Spec, by: Actor, at: string): Spec {
+  if (!canApproveSpec(spec.steps)) {
+    const missing = nextSpecStepToWrite(spec.steps);
+    throw new Error(
+      missing
+        ? `The spec cannot be approved yet: ${label(missing)} is not written.`
+        : "This spec is already approved.",
+    );
+  }
+  if (!spec.intent.trim() || !spec.requirements.some((item) => item.state !== "retired"))
+    throw new Error("Intent and requirements are required.");
+
+  const approved = {
+    approvedRevision: spec.revision + 1,
+    status: "approved",
+    approvedAt: at,
+    approvedBy: by,
+  } as const;
+  return {
+    ...spec,
+    steps: { ...spec.steps, intent: approved, requirements: approved },
+    revision: spec.revision + 1,
+    updatedAt: at,
+  };
+}
+
 const label = (step: SpecStep) => SPEC_STEP_LABELS[step];
 
 /** For a spec with out-of-date steps, the one a resync writes next; empty when there is none. */
@@ -306,11 +332,21 @@ export class HostSpecs {
     const task = projectTaskStore(storage).projectTaskOfSpec(project, request.id);
     if (!task) throw new Error("This spec has no task");
     const deliveries = factoryStore(storage).deliveries(project, request.id);
-    const last = this.specs().lastApproved(project, request.id);
+    const amendment = factoryStore(storage).itemOfSpec(project, request.id)?.amendment;
+    const last = amendment
+      ? this.specs().approved(project, request.id, amendment.base)
+      : this.specs().lastApproved(project, request.id);
     return {
       ...(deliveries.length ? { deliveries } : {}),
-      ...(last?.requirementsMarkdown !== undefined
-        ? { lastApproved: { intent: last.intent, requirements: last.requirementsMarkdown } }
+      ...(last
+        ? {
+            lastApproved: {
+              intent: last.intent,
+              requirements:
+                last.requirementsMarkdown ??
+                last.requirements.map((r) => r.id + " " + r.title + "\n" + r.text).join("\n"),
+            },
+          }
         : {}),
       id: task.id,
       specId: task.specId,
@@ -333,29 +369,10 @@ export class HostSpecs {
       const spec = specs.get(project, request.id);
       if (spec.revision !== request.revision)
         throw new Error("The spec changed. Review the latest version, then approve.");
-      if (!canApproveSpec(spec.steps)) {
-        const missing = nextSpecStepToWrite(spec.steps);
-        throw new Error(
-          missing
-            ? `The spec cannot be approved yet: ${label(missing)} is not written.`
-            : "This spec is already approved.",
-        );
-      }
-      if (!spec.intent.trim() || !spec.requirements.some((item) => item.state !== "retired"))
-        throw new Error("Intent and requirements are required.");
+      if (this.activeBuild(project, request.id)?.amendment)
+        throw new Error("Decide the pending amendment in Work Owner chat.");
       const at = this.ports.now();
-      const approved = {
-        approvedRevision: spec.revision + 1,
-        status: "approved",
-        approvedAt: at,
-        approvedBy: by,
-      } as const;
-      const next: Spec = {
-        ...spec,
-        steps: { ...spec.steps, intent: approved, requirements: approved },
-        revision: spec.revision + 1,
-        updatedAt: at,
-      };
+      const next = approveOutcome(spec, by, at);
       this.ports.storage().transaction(() => specs.save(project, next));
       this.pairs.specSaved(project, next, at);
       this.ports.changed();
@@ -469,6 +486,21 @@ export class HostSpecs {
     });
   }
 
+  private activeBuild(project: string, id: string) {
+    const store = this.ports.storage();
+    const status = projectTaskStore(store).projectTaskOfSpec(project, id)?.status;
+    if (status !== "factory-building" && status !== "factory-review") return undefined;
+    return factoryStore(store).itemOfSpec(project, id);
+  }
+
+  private activeDraft(project: string, spec: Spec) {
+    const item = this.activeBuild(project, spec.id);
+    if (!item?.workflowId || (!item.building && !item.stage)) return undefined;
+    return item.submissionStarted || item.mergeAsked || item.merging || item.stage === "deploy"
+      ? "Submission has started. Changes are for a later delivery."
+      : "The active build still follows its approved requirements. Changes remain drafts until the person approves a proposed amendment in Work Owner chat.";
+  }
+
   /** A project chat's spec tool call, in the chat's own project. */
   async tool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
     switch (name) {
@@ -484,7 +516,7 @@ export class HostSpecs {
         const spec = this.specs().get(scope.project, request.specId);
         return {
           spec,
-          next: `${nextSpecAction(spec)}${coverageHint(spec)}${contextHint(spec)}`,
+          next: `${this.activeDraft(scope.project, spec) ?? nextSpecAction(spec)}${coverageHint(spec)}${contextHint(spec)}`,
         } satisfies SpecToolResult;
       }
       case "code60_create_spec":
@@ -536,7 +568,7 @@ export class HostSpecs {
           : " Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, then end your turn.";
       return {
         spec: next,
-        next: `Saved ${label(step)} as a draft at revision ${next.revision}.${then}${coverageHint(next)}`,
+        next: `Saved ${label(step)} as a draft at revision ${next.revision}. ${this.activeDraft(scope.project, next) ?? then.trim()}${coverageHint(next)}`,
       };
     });
   }
@@ -574,7 +606,7 @@ export class HostSpecs {
       this.ports.changed();
       return {
         spec: next,
-        next: `Saved ${fullSpecSteps(request).map(label).join(", ")} as drafts at revision ${next.revision}. Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, then end your turn.${coverageHint(next)}`,
+        next: `Saved ${fullSpecSteps(request).map(label).join(", ")} as drafts at revision ${next.revision}. ${this.activeDraft(scope.project, next) ?? "Intent and requirements are ready. Tell the person to review them and approve the outcome on the Specs page, then end your turn."}${coverageHint(next)}`,
       };
     });
   }

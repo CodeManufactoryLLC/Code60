@@ -66,7 +66,11 @@ async function fixtureWorktree(repo: string, workflowId: string, path: string | 
   return path;
 }
 
-async function setup(defaultProvider: string | null = "claude", spending?: SpecSpending) {
+async function setup(
+  defaultProvider: string | null = "claude",
+  spending?: SpecSpending,
+  freeBytes?: ConstructorParameters<typeof DesktopWorkflows>[4],
+) {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-factory-")));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   const repo = join(root, "repo");
@@ -127,13 +131,19 @@ async function setup(defaultProvider: string | null = "claude", spending?: SpecS
       return { exitCode: 0, durationMs: 3, timedOut: false, cancelled: false, output: "" };
     },
   };
-  const workflows = new DesktopWorkflows(env, deps, {
-    list: () => ({
-      providers: [{ id: "claude", name: "Claude", ready: true }],
-      defaultProvider: "claude",
-    }),
-    resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
-  });
+  const workflows = new DesktopWorkflows(
+    env,
+    deps,
+    {
+      list: () => ({
+        providers: [{ id: "claude", name: "Claude", ready: true }],
+        defaultProvider: "claude",
+      }),
+      resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
+    },
+    undefined,
+    freeBytes,
+  );
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
@@ -511,6 +521,48 @@ describe("Factory builds as workflows", () => {
     await vi.waitFor(async () => expect(await builds.state(id)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
     });
+  });
+
+  it("amends the same checked worktree and runs fresh checks even on an unchanged commit", async () => {
+    const { workflows, builds, input, checkCalls } = await setup();
+    const build = { ...input(), checkCommand: "npm run check" };
+    const { workflowId, specId, repository, concurrent, holding } = build;
+    expect(await builds.start(build)).toBe("started");
+    const complete = () =>
+      vi.waitFor(async () => expect(await builds.state(workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+    await complete();
+    const original = await workflows.readScheduledState(workflowId);
+    const request = {
+      workflowId,
+      specId,
+      repository,
+      concurrent,
+      holding,
+      proposal: randomUUID(),
+      base: 7,
+    };
+    await expect(
+      builds.amend!({ ...request, choice: "pending", revision: 7, specId: randomUUID() }),
+    ).rejects.toThrow(/changed/);
+    await builds.amend!({ ...request, choice: "pending", revision: 7 });
+    await builds.amend!({
+      ...request,
+      choice: "approved",
+      revision: 9,
+      tasks: [
+        { name: "New rules", instructions: "Keep the store", verify: "Check it", checks: [] },
+      ],
+    });
+    await complete();
+    const updated = await workflows.readScheduledState(workflowId);
+    expect(updated?.worktree).toBe(original?.worktree);
+    expect(updated?.snapshot?.runId).toBe(original?.snapshot?.runId);
+    expect(updated?.snapshot?.accepted).toHaveLength(1);
+    expect(checkCalls).toEqual(
+      Array(2).fill({ command: "npm run check", cwd: original?.worktree }),
+    );
   });
 
   it("has the engine run only the check command saved in the Factory's settings", async () => {
@@ -1040,9 +1092,14 @@ describe("Factory builds as workflows", () => {
   it(
     "runs six builds in separate worktrees and holds the seventh",
     async () => {
-      const { workflows, builds, input, hold, repo, git } = await setup();
-      hold();
       const concurrent = 6;
+      // Account for six worktrees independently of the machine running the suite.
+      const { workflows, builds, input, hold, repo, git } = await setup(
+        "claude",
+        undefined,
+        async () => BigInt(concurrent) * 2n * 1024n ** 3n,
+      );
+      hold();
       const holding: string[] = [];
       const first = input();
       for (const build of [first, ...Array.from({ length: concurrent - 1 }, () => input())]) {

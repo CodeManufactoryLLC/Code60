@@ -29,6 +29,7 @@ import type {
   FactoryBaseUpdated,
   FactoryBuildStart,
   FactoryBuildState,
+  FactoryBuilds,
   FactoryCommitChecks,
   FactoryMerge,
   FactoryMergeOutcome,
@@ -460,6 +461,9 @@ async function building(saved?: Partial<FactorySettings>) {
       states.set(input.workflowId, "running");
       return "started";
     }),
+    amend: vi.fn(async (input: Parameters<NonNullable<FactoryBuilds["amend"]>>[0]) => {
+      if (input.choice === "approved") states.set(input.workflowId, "running");
+    }),
     state: vi.fn(async (id: string) => states.get(id) ?? "missing"),
     cancel: vi.fn(async (id: string) => {
       states.set(id, "cancelled");
@@ -855,6 +859,167 @@ describe("Factory tick", () => {
     wait(1);
     await tick();
     expect(started).toHaveLength(1);
+  });
+
+  it("holds a proposal through a draft edit, rejects stale approval and resumes the original on decline", async () => {
+    const { plugins, queue, tick, tool, item, approve, builds, started, finish } = await building();
+    const { specId, id, revision } = await queue("Inbox alerts");
+    await tick();
+    finish("waiting");
+    const edit = async (rev: number, text: string) =>
+      tool("code60_update_spec", {
+        specId,
+        revision: rev,
+        requirements: [{ ...requirements[0], text }],
+      });
+    const draft = await edit(revision, "List all waiting runs.");
+    expect(draft.next).not.toContain("Specs page");
+    expect((await item(id))?.amendment).toBeUndefined();
+    await plugins.proposeAmendment("/repo", identity.databaseEpoch, specId, draft.spec.revision);
+    const proposal = (await item(id))!.amendment!;
+    const decide = (choice: "approved" | "declined") =>
+      plugins.invoke("specs", "decideAmendment", {
+        ...identity,
+        id: specId,
+        proposal: proposal.id,
+        revision: proposal.revision,
+        choice,
+      });
+    await expect(approve(draft.spec)).rejects.toThrow(/amendment/);
+    await edit(draft.spec.revision, "List every run.");
+    await expect(decide("approved")).rejects.toThrow(/draft changed/);
+    await tick();
+    expect(builds.push).not.toHaveBeenCalled();
+    await decide("declined");
+    await expect(decide("approved")).rejects.toThrow(/no longer pending/);
+    expect(builds.amend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ choice: "declined", revision, workflowId: started[0]?.workflowId }),
+    );
+    expect((await item(id))?.amendment).toBeUndefined();
+    expect(started).toHaveLength(1);
+    expect(builds.cancel).not.toHaveBeenCalled();
+  });
+
+  it("discards a late review when a person amends requirements and then intent during review", async () => {
+    const { plugins, queue, tick, tool, item, builds, finish } = await building();
+    const { specId, id, revision } = await queue("Inbox alerts");
+    await tick();
+    finish("completed");
+    await tick();
+    await tick();
+    const changed = await tool("code60_update_spec", {
+      specId,
+      revision,
+      requirements: [{ ...requirements[0], text: "List every run." }],
+    });
+    const draft = await tool("code60_update_spec", {
+      specId,
+      revision: changed.spec.revision,
+      intent: "Show all runs.",
+    });
+    const propose = () =>
+      plugins.proposeAmendment("/repo", identity.databaseEpoch, specId, draft.spec.revision);
+    builds.review.mockImplementationOnce(async () => {
+      await propose();
+      await propose();
+      const proposal = (await item(id))!.amendment!;
+      await plugins.invoke("specs", "decideAmendment", {
+        ...identity,
+        id: specId,
+        proposal: proposal.id,
+        revision: proposal.revision,
+        choice: "approved",
+      });
+      return { decision: "approve", summary: "Old target", findings: [] };
+    });
+    await tick();
+    expect(builds.amend).toHaveBeenCalledTimes(2);
+    expect((await item(id))?.approvedCommit).toBeUndefined();
+    expect((await item(id))?.stage).toBe("repair");
+    finish("completed");
+    await tick();
+    await tick();
+    expect(builds.review.mock.calls[1]?.[0].intent).toBe("Show all runs.");
+    expect(builds.review.mock.calls[1]?.[0].requirements.join(" ")).toContain("List every run.");
+  });
+
+  it("refuses an external queue submission before the next Factory poll", async () => {
+    const { plugins, queue, tick, tool, item, builds, finish, github } = await building();
+    const { specId, id, revision } = await queue("Inbox alerts");
+    await tick();
+    finish("completed");
+    await tick();
+    await tick();
+    const draft = await tool("code60_update_spec", { specId, revision, intent: "List every run." });
+    const propose = () =>
+      plugins.proposeAmendment("/repo", identity.databaseEpoch, specId, draft.spec.revision);
+    github.inQueue = true;
+    await expect(propose()).rejects.toThrow(/submitted/);
+    expect(builds.amend).not.toHaveBeenCalled();
+    github.inQueue = false;
+    await propose();
+    const proposal = (await item(id))!.amendment!;
+    github.inQueue = true;
+    await expect(
+      plugins.invoke("specs", "decideAmendment", {
+        ...identity,
+        id: specId,
+        proposal: proposal.id,
+        revision: proposal.revision,
+        choice: "approved",
+      }),
+    ).rejects.toThrow(/submitted/);
+    expect(builds.amend).toHaveBeenCalledOnce();
+    expect(builds.merge).not.toHaveBeenCalled();
+  });
+
+  it("replays a saved approval, reviews an unchanged commit again and closes amendments at submission", async () => {
+    const { plugins, queue, tick, tool, item, builds, started, finish } = await building({
+      autoMerge: true,
+    });
+    builds.merge.mockResolvedValue({ outcome: "queued" });
+    const { specId, id, revision } = await queue("Inbox alerts");
+    await tick();
+    finish("completed");
+    await tick();
+    await tick();
+    await tick();
+    expect((await item(id))?.approvedCommit).toBe(COMMIT);
+    const draft = await tool("code60_update_spec", {
+      specId,
+      revision,
+      requirements: [{ ...requirements[0], text: "List every run." }],
+    });
+    const propose = () =>
+      plugins.proposeAmendment("/repo", identity.databaseEpoch, specId, draft.spec.revision);
+    await propose();
+    const proposal = (await item(id))!.amendment!;
+    await tick();
+    expect(builds.merge).not.toHaveBeenCalled();
+    builds.amend.mockRejectedValueOnce(new Error("Lost acknowledgement"));
+    await expect(
+      plugins.invoke("specs", "decideAmendment", {
+        ...identity,
+        id: specId,
+        proposal: proposal.id,
+        revision: proposal.revision,
+        choice: "approved",
+      }),
+    ).rejects.toThrow(/acknowledgement/);
+    await tick();
+    expect(builds.amend).toHaveBeenCalledTimes(3);
+    expect(builds.amend.mock.calls[2]).toEqual(builds.amend.mock.calls[1]);
+    expect(JSON.stringify(builds.amend.mock.calls[2])).toContain("List every run.");
+    expect((await item(id))?.approvedCommit).toBeUndefined();
+    expect((await item(id))?.builtRevision).toBe(proposal.revision + 1);
+    finish("completed");
+    await tick();
+    await tick();
+    expect(builds.review).toHaveBeenCalledTimes(2);
+    expect(started).toHaveLength(1);
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    await expect(propose()).rejects.toThrow(/Submission/);
   });
 
   it("uses the queued approval even when the draft changes (KB-SUB-001)", async () => {

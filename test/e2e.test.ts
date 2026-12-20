@@ -92,7 +92,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       annotations: { readOnlyHint: boolean; destructiveHint: boolean };
     };
     const listed: Listed[] = responses.get(2).tools;
-    expect(listed).toHaveLength(81);
+    expect(listed).toHaveLength(82);
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "code60_github_pull_requests",
@@ -106,6 +106,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
         "code60_create_spec",
         "code60_capability_files",
         "code60_update_spec",
+        "code60_propose_amendment",
         "code60_set_schedule",
         "code60_list_schedules",
         "code60_report_run",

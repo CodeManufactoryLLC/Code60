@@ -121,6 +121,8 @@ type ControlEvent =
   | { type: "settled" }
   /** The coordinator is asked for a decision; each is its own attempt for automatic continues. */
   | { type: "decision_started"; slot: TaskSlot }
+  | { type: "amendment_pending"; id: string }
+  | { type: "amendment_decided"; id: string; tasks?: PlanTask[]; revision: number }
   | { type: "pause_requested"; at: PauseAt }
   /** The agents are stopped. `baselines` holds each paused task's snapshot, when one was taken. */
   | { type: "paused"; turnCutShort: boolean; baselines: ReadonlyMap<TaskSlot, string | undefined> }
@@ -460,6 +462,63 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     }
     case "settled":
       return settle(run, ctx);
+    case "amendment_pending": {
+      if (!run.agentTime || (run.status !== "paused" && run.status !== "completed"))
+        refuse(event, "the build has not stopped");
+      draft.amendment = { id: event.id, state: "pending" };
+      return undefined;
+    }
+    case "amendment_decided": {
+      if (
+        run.amendment?.id !== event.id ||
+        run.amendment.state !== "pending" ||
+        (run.status !== "paused" && run.status !== "completed")
+      )
+        refuse(event, "the proposal is no longer pending");
+      draft.amendment = { id: event.id, state: event.tasks ? "approved" : "declined" };
+      if (event.tasks) {
+        // The outcome changed even when the Git tree did not. Retain the worker's
+        // conversation, never an earlier candidate, verifier, or acceptance.
+        const previous =
+          run.slots.find((s) => s.state === "active" && s.worker) ??
+          run.slots.findLast((s) => s.worker);
+        const slots = event.tasks.map(() => newSlot());
+        if (previous?.worker && slots[0]) edit(slots[0]).worker = previous.worker;
+        slots[0]?.guidance.push(
+          "The person approved amended intent and requirements. The current task supersedes the previous outcome.",
+        );
+        draft.initialPlan ??= structuredClone(run.plan);
+        draft.plan = { ...run.plan, tasks: event.tasks };
+        if (run.budgetKey) {
+          const [taskId, specId] = JSON.parse(run.budgetKey);
+          draft.budgetKey = JSON.stringify([taskId, specId, event.revision]);
+        }
+        draft.slots = slots;
+        draft.planRevision = (run.planRevision ?? 0) + 1;
+        draft.accepted = [];
+        draft.attempts = [];
+        delete draft.checked;
+        delete draft.barrier;
+        delete draft.lastAnswer;
+        delete draft.deliveryAnswer;
+        delete draft.endedAt;
+        delete draft.pause;
+        setStatus(run, "running", ctx);
+      } else if (run.status === "paused") {
+        for (const slot of run.slots) {
+          if (slot.questionKind !== "scope" || !slot.question) continue;
+          slot.guidance.push(
+            `Decision: ${slot.question.text}\nWork Owner answer: The person declined the amendment. The original approved requirements still apply.`,
+          );
+          delete edit(slot).question;
+          delete edit(slot).questionKind;
+        }
+        delete draft.pause;
+        setStatus(run, "running", ctx);
+        settle(run, ctx);
+      }
+      return undefined;
+    }
     case "pause_requested": {
       if (isTerminal(run.status) || run.status === "paused")
         refuse(event, `the workflow is ${run.status}`);

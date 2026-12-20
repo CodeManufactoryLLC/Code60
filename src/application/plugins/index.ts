@@ -76,7 +76,7 @@ function tasksHandlers(host: HostProjectTasks): Handlers<"tasks"> {
   };
 }
 
-function specsHandlers(host: HostSpecs): Handlers<"specs"> {
+function specsHandlers(host: HostSpecs, factory: HostFactory): Handlers<"specs"> {
   return {
     list: (input) => host.list(input),
     listAll: (input) => host.listAll(input),
@@ -84,6 +84,7 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
     files: (input) => host.files(input),
     reveal: (input) => host.reveal(input),
     task: (input) => host.task(input),
+    decideAmendment: (input) => factory.decideAmendment(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
     ofWorkflow: (input) => host.ofWorkflow(input),
@@ -147,6 +148,7 @@ export class HostPlugins {
       scoped("factory"),
       {
         tasks: () => tasks.changed(),
+        specs: () => specs.changed(),
         opened: () => ports.changed(),
         moved: (...move) => this.#specMoved?.(...move),
       },
@@ -179,7 +181,7 @@ export class HostPlugins {
     });
     this.#handlers = {
       tasks: tasksHandlers(this.#tasks),
-      specs: specsHandlers(this.#specs),
+      specs: specsHandlers(this.#specs, factory),
       factory: factoryHandlers(factory),
     };
   }
@@ -277,6 +279,10 @@ export class HostPlugins {
    */
   assertBuildScope(scope: SpecToolScope) {
     this.#specs.assertFileScope(scope);
+  }
+
+  proposeAmendment(project: string, epoch: number, specId: string, revision: number) {
+    return this.#factory.proposeAmendment(project, epoch, specId, revision);
   }
 
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {

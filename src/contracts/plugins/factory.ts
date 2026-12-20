@@ -293,6 +293,17 @@ export type FactoryCheckRun = z.infer<typeof factoryCheckRunSchema>;
 
 /** A task the Factory queued, with the build it last started for it. */
 export const factoryItemSchema = z.strictObject({
+  amendment: z
+    .strictObject({
+      id: z.uuid(),
+      workflowId: z.uuid(),
+      base: z.number().int().positive(),
+      revision: z.number().int().positive(),
+      phase: z.enum(["holding", "pending", "approved", "declined"]),
+    })
+    .optional(),
+  amendedReview: z.boolean().optional(),
+  submissionStarted: z.boolean().optional(),
   taskId: z.string().uuid(),
   specId: z.string().uuid(),
   /** The spec revision a person fully approved; absent while the spec waits for approval. */

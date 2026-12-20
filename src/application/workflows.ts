@@ -986,6 +986,74 @@ export class DesktopWorkflows {
     });
   }
 
+  /** The Factory has serialized the proposal with the merge handoff and recorded the person's choice. */
+  async amendScheduled(input: {
+    workflowId: string;
+    repository: string;
+    specId: string;
+    proposal: string;
+    base: number;
+    revision: number;
+    choice: "pending" | "approved" | "declined";
+    tasks?: WorkflowDraft["tasks"];
+    concurrent: number;
+    holding: readonly string[];
+  }): Promise<void> {
+    await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === input.workflowId);
+      if (
+        !record?.snapshot?.budget ||
+        record.repository !== input.repository ||
+        record.origin?.kind !== "factory" ||
+        record.origin.specId !== input.specId ||
+        record.owner !== `spec:${input.specId}` ||
+        (record.origin.specRevision !== input.base && record.origin.specRevision !== input.revision)
+      )
+        throw new Error("The active build changed.");
+      const engine = await this.loadedEngine();
+      const id = record.snapshot.runId;
+      if (input.choice === "approved" && engine.status(id).status === "completed")
+        this.repositoryRoom(
+          record.repositoryIdentity,
+          true,
+          input.concurrent,
+          record,
+          input.holding,
+        );
+      await this.target(record);
+      const checks = record.definition.tasks[0]?.checks;
+      const placed = input.tasks
+        ? planExtension(
+            [],
+            input.tasks.map((task) => ({ ...task, checks: checks ?? task.checks })),
+          )
+        : undefined;
+      const origin = record.origin,
+        previous = record.definition.tasks;
+      if (input.choice === "approved" && placed) {
+        const updated = {
+          ...record,
+          definition: { ...record.definition, tasks: placed },
+          origin: { ...origin, specRevision: input.revision },
+        };
+        recordSchema.parse(updated);
+        record.definition.tasks = placed;
+        record.origin = updated.origin;
+      }
+      try {
+        const next = await engine.amend(id, input.proposal, input.revision, input.choice, placed);
+        this.snapshot(record, next);
+      } catch (error) {
+        record.definition.tasks = previous;
+        record.origin = origin;
+        throw error;
+      }
+      await this.save(record.id);
+      this.notifyWorkflowObservers(record.id, record.snapshot);
+    });
+  }
+
   /**
    * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
    * repair of what a review found. Refused while worktree isolation is uncertain or

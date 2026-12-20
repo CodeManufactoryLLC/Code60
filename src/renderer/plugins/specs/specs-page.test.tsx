@@ -27,6 +27,7 @@ import {
   requirementRows,
 } from "./specs-model.js";
 import {
+  BuildAmendment,
   PlanGrid,
   pagePlay,
   renderSpecDetails,
@@ -164,6 +165,32 @@ describe("Single spec details", () => {
     place: trajectoryPlace(spec.steps, "spec"),
     api: specsApi(client()),
     onTab: vi.fn(),
+  });
+
+  it("shows the proposed wording in Work Owner chat and blocks stale approval", () => {
+    const render = (revision: number) =>
+      renderToStaticMarkup(
+        <BuildAmendment
+          spec={{ ...spec, revision: 2, intent: "New intent", requirementsMarkdown: "New terms" }}
+          proposal={{ id: "proposal", workflowId: "build", revision, base: 1, phase: "pending" }}
+          previous={{ intent: "Original intent", requirements: "Original terms" }}
+          busy={false}
+          decide={vi.fn()}
+        />,
+      );
+    const current = render(2);
+    for (const label of [
+      "Original intent",
+      "New intent",
+      "Original terms",
+      "New terms",
+      "Approve and resume",
+      "Decline and resume",
+    ])
+      expect(current).toContain(label);
+    expect(current).not.toContain("disabled");
+    expect(render(3)).toContain("The draft changed");
+    expect(render(3)).toContain("disabled");
   });
 
   it("compares the proposal with the last approval without repeating unchanged text", () => {

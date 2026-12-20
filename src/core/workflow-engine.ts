@@ -781,6 +781,7 @@ export class WorkflowEngine {
   private readonly listeners = new Set<(snapshot: WorkflowSnapshot) => void>();
   private readonly shutdown = new AbortController();
   private readonly clocks = new Map<string, ActiveClock>();
+  private readonly proposing = new Set<string>();
   private readonly budgets = new Map<string, ActiveDeadline>();
   /** Workflows whose reached time limit is being decided; no new deadline is armed meanwhile. */
   private readonly deciding = new Set<string>();
@@ -1329,9 +1330,15 @@ export class WorkflowEngine {
     const r = this.getRun(id);
     const meter = this.meter(r);
     if (!meter) return;
+    if (r.amendment?.state === "pending" && role !== "owner")
+      throw new Error("Waiting on an amendment.");
     if (
       this.closing ||
-      !(isWorking(r.status) || (role === "reviewer" && r.status === "completed")) ||
+      !(
+        isWorking(r.status) ||
+        (role === "owner" && r.amendment?.state === "pending") ||
+        (role === "reviewer" && r.status === "completed")
+      ) ||
       r.pauseAt ||
       r.hold
     )
@@ -1358,12 +1365,16 @@ export class WorkflowEngine {
     if (
       meter &&
       (this.closing ||
+        r.amendment?.state === "pending" ||
         r.status === "paused" ||
         r.status === "pausing" ||
         r.status === "cancelled" ||
         r.status === "failed")
     )
-      meter.stop();
+      meter.stop(
+        !this.closing &&
+          (this.proposing.has(r.id) || (r.status === "paused" && r.amendment?.state === "pending")),
+      );
     r.activeMs = meter?.used ?? clock.elapsed;
     let budget = this.budgets.get(r.id);
     if (this.closing || isTerminal(r.status)) {
@@ -1539,12 +1550,57 @@ export class WorkflowEngine {
 
   // ----- Delivery: what is done with a completed run's work -----
 
+  /** Apply a durable Factory decision once, even if its database acknowledgement was lost. */
+  async amend(
+    id: string,
+    proposal: string,
+    revision: number,
+    choice: "pending" | "approved" | "declined",
+    tasks?: readonly unknown[],
+  ): Promise<WorkflowSnapshot> {
+    const r = this.getRun(id);
+    if (this.closing || !r.agentTime || r.hold || isStagedWorkflow(r.plan.tasks))
+      throw new Error("Resolve the existing stop before amending this build.");
+    if (r.amendment?.id === proposal && r.amendment.state === choice) {
+      // Replaying a committed decision after a registry or database write failed.
+      if (!(await this.persist(r))) throw new Error("Could not save the build decision.");
+      if (isWorking(r.status)) this.wake(r);
+      return this.status(id);
+    }
+    if (choice === "pending") {
+      this.proposing.add(id);
+      try {
+        if (r.status !== "completed") await this.pause(id);
+      } finally {
+        this.proposing.delete(id);
+      }
+      this.apply(r, { type: "amendment_pending", id: proposal });
+    } else {
+      const next =
+        choice === "approved"
+          ? planSchema.parse({ ...r.plan, tasks }, { jitless: true }).tasks
+          : undefined;
+      this.apply(r, {
+        type: "amendment_decided",
+        id: proposal,
+        revision,
+        ...(next ? { tasks: next } : {}),
+      });
+    }
+    if (!(await this.save(r, "amendment_" + choice, { proposal, revision })))
+      throw new Error("Could not save the build decision.");
+    if (isWorking(r.status)) this.wake(r);
+    return this.status(id);
+  }
+
   /**
    * Adds tasks to a completed run and works on them in the same checkout, under the same
    * coordinator: the repair of what a review of the run's work found.
    */
   extend(id: string, tasks: readonly unknown[], actor?: WorkflowActor): WorkflowSnapshot {
     const r = this.getRun(id);
+    if (r.amendment?.state === "pending")
+      throw new Error("Decide the amendment in Work Owner chat first.");
     if (this.closing) throw new Error("Workflow engine is stopping.");
     if (r.status !== "completed" || this.settling.has(id))
       throw new Error("Only a completed workflow can be given more tasks.");
@@ -2101,6 +2157,8 @@ export class WorkflowEngine {
     workOwner = false,
   ): WorkflowSnapshot {
     const r = this.getRun(id);
+    if (r.amendment?.state === "pending")
+      throw new Error("Decide the amendment in Work Owner chat first.");
     if (
       r.lastAnswer?.id === questionId &&
       r.lastAnswer.answer === answer &&
@@ -2285,6 +2343,8 @@ export class WorkflowEngine {
    */
   resume(id: string, actor?: WorkflowActor): WorkflowSnapshot {
     const r = this.getRun(id);
+    if (r.amendment?.state === "pending")
+      throw new Error("Decide the amendment in Work Owner chat first.");
     if (this.closing) throw new Error("Workflow engine is stopping.");
     if (isTerminal(r.status)) throw new Error("Workflow has ended.");
     if (r.status === "pausing" || r.pauseAt !== undefined)

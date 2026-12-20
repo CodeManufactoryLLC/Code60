@@ -32,6 +32,9 @@ export interface SpecsApi {
   task(request: SpecRequest): Promise<SpecTask>;
   files?(request: FilesRequest): Promise<CapabilityFilesResult>;
   reveal?(request: RevealRequest): Promise<boolean>;
+  decideAmendment?(
+    request: SpecRequest & { proposal: string; revision: number; choice: "approved" | "declined" },
+  ): Promise<boolean>;
   approve(request: ApproveSpec): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
@@ -64,6 +67,7 @@ export function specsApi(
       files: (request) => client.pluginCall("specs", "files", request),
       reveal: (request) => client.pluginCall("specs", "reveal", request),
       task: (request) => client.pluginCall("specs", "task", request),
+      decideAmendment: (request) => client.pluginCall("specs", "decideAmendment", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),
       ofWorkflow: (request) => client.pluginCall("specs", "ofWorkflow", request),
