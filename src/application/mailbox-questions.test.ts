@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAILBOX_LIMITS, type MailAddress, type SpecChatBuildQuestion } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
+import { type EscalationItem, EscalationRouter } from "./escalation-router.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { mailAlertKey } from "./mailbox.js";
 import {
@@ -193,6 +194,58 @@ afterEach(async () => {
 
 // Node.js 22.12 needs a flag for node:sqlite; the desktop app runs on Electron's newer Node.js.
 describe.skipIf(!sqliteAvailable())("a workflow's waiting question through the mailbox", () => {
+  it("hands each unresolved review stop to Relay once at turn end and drops answered ones", async () => {
+    const mailbox = host();
+    auto = undefined;
+    let items: EscalationItem[] = [];
+    const relay: string[] = [];
+    const router = new EscalationRouter(
+      {
+        records: () => [{ recordId: WORKFLOW_ID, items, saved: [] }],
+        save: () => {},
+      },
+      async (holder, item) => {
+        if (holder === "relay") relay.push(item.itemId);
+        else if (item.kind === "question")
+          postWorkflowQuestion(mailbox, { specId: SPEC_ID }, item.question);
+        return "reachable";
+      },
+      { now: () => new Date(time), every: () => () => {} },
+    );
+    mailbox.attachDelivered((row) => router.ownerTurnEnded(row));
+    router.start();
+    for (const id of ["first", "retry", "answered"]) {
+      const itemId = `${WORKFLOW_ID}:${id}`;
+      items = [
+        {
+          kind: "question",
+          itemId,
+          owner: SPEC,
+          repository: root,
+          question: {
+            ...question(id),
+            question: "The review did not finish. The reviewer's answer could not be read",
+          },
+        },
+      ];
+      router.sweep();
+      await vi.waitFor(() => expect(mailbox.list(SPEC, ["in_turn"])).toHaveLength(1));
+      expect(router.holderOf(itemId)?.holder).toBe(SPEC);
+      if (id === "answered") items = [];
+      turns.at(-1)?.end("ended");
+      await vi.waitFor(() => expect(mailbox.list(SPEC, OPEN)).toHaveLength(0));
+      router.sweep();
+      await flush();
+      expect(router.holderOf(itemId)?.holder).toBe(id === "answered" ? undefined : "relay");
+      items = [];
+      router.sweep();
+      expect(router.escalationsFor(WORKFLOW_ID)).toEqual([]);
+    }
+    expect(relay).toEqual([`${WORKFLOW_ID}:first`, `${WORKFLOW_ID}:retry`]);
+    expect(alerts).toEqual([]);
+    router.stop();
+  });
+
   it("reaches a Work Owner and a project chat once each, as a question shown as data", async () => {
     const mailbox = host();
     // Handed over twice, as a sweep after a restart does: the sender key keeps it to one row.

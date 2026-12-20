@@ -563,6 +563,9 @@ describe("Factory alerts", () => {
     expect(read(1)).toEqual({ attention: [stopped], waiting: [waiting] });
     expect(read(1)).toBeUndefined();
     expect(factoryWaiting).toHaveBeenCalledTimes(3);
+    // A holder can change before the Factory saves the new escalation.
+    expect(read(1, 1)).toEqual({ attention: [stopped], waiting: [waiting] });
+    expect(read(1, 1)).toBeUndefined();
   });
 
   it("keeps the shown alerts while no database can be read, and tries again", () => {

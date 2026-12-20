@@ -1903,6 +1903,28 @@ describe("Factory review and repair", () => {
       expect(seen.at(-1)).toBeNull();
     });
 
+    it("keeps the workflow and PR for Relay when the second review is unreadable", async () => {
+      const { plugins, builds, tick, item, task } = await opened();
+      const before = await item(task.id);
+      builds.review.mockRejectedValue(
+        new Error("The reviewer's answer could not be read: private details"),
+      );
+      builds.stopped.mockResolvedValueOnce("continue").mockResolvedValueOnce("asked");
+      await tick();
+      await tick();
+      expect(builds.review).toHaveBeenCalledTimes(2);
+      expect(plugins.factoryWaiting()).toMatchObject([
+        {
+          specId: task.specId,
+          workflowId: before?.workflowId,
+          pull: before?.pull,
+          step: "review",
+          unreadableReview: true,
+        },
+      ]);
+      expect(JSON.stringify(plugins.factoryWaiting())).not.toContain("private details");
+    });
+
     it("drops the stream of a review that did not finish", async () => {
       const { plugins, builds, tick, statusOf, task } = await opened();
       builds.review.mockImplementationOnce(async (_input, onText) => {

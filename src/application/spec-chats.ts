@@ -206,6 +206,7 @@ export class SpecChats {
     stage: string,
     note: string,
     current?: () => boolean,
+    attentionId?: string,
   ): Promise<Reachability> {
     const session = this.find(specId);
     if (!session) return "unreachable";
@@ -227,7 +228,7 @@ export class SpecChats {
     }
     if (current && !wanted(current)) return "busy";
     const text = renderSpecChatFactoryNote(stage, note.trim());
-    const key = specItemKey("note", randomUUID());
+    const key = specItemKey("note", attentionId ?? randomUUID());
     this.post((mail) => {
       const row = postAutomatic("spec.factory-note", `spec:${specId}`, { text, key }, mail);
       // A Needs attention stop is asked again just before its turn, while this process runs.

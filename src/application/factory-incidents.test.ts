@@ -807,7 +807,13 @@ describe("a Factory build waiting on a question in the Debugger", () => {
   it("opens one case for the spec, with no alert and no repair, and hands it to Relay", async () => {
     const { h, task } = await waiting();
     expect(h.plugins.factoryWaiting()).toEqual([
-      { projectId: h.identity.projectId, specId: task.specId, title: "Inbox alerts" },
+      {
+        projectId: h.identity.projectId,
+        specId: task.specId,
+        title: "Inbox alerts",
+        workflowId: h.started[0],
+        step: "push and pull request",
+      },
     ]);
     expect(h.plugins.factoryAttention()).toEqual([]);
     const note = (await h.item(task.id))?.note ?? "";
@@ -827,6 +833,7 @@ describe("a Factory build waiting on a question in the Debugger", () => {
     expect(open[0]).not.toHaveProperty("repair");
     expect(h.briefs).toHaveLength(1);
     expect(h.briefs[0]).not.toContain("requeue-spec");
+    expect(h.briefs[0]).toContain(`Workflow ${h.started[0]}. Step: push and pull request.`);
     // The note can hold the step's error, so it never enters the case.
     expect(JSON.stringify(open)).not.toContain("No network.");
     // Seen again unchanged, the same case stays.

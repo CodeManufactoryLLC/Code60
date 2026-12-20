@@ -292,6 +292,16 @@ export function collectFactoryIncidents(
     observedAt,
     link: { kind: "spec", id: spec.specId, projectId: spec.projectId, label: "Open spec" },
     ...fixed,
+    summary: [
+      fixed.summary,
+      spec.workflowId && `Workflow ${spec.workflowId}.`,
+      spec.pull && `PR #${spec.pull}.`,
+      spec.step && `Step: ${spec.step}.`,
+      spec.unreadableReview && "Unreadable review verdict.",
+      spec.retries !== undefined && `Automatic retries granted for this step: ${spec.retries}.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
   });
   return {
     events: [

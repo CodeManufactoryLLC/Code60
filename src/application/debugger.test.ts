@@ -1011,6 +1011,8 @@ describe("Supervisor ladder", () => {
     );
     expect(h.briefs).toHaveLength(1);
     expectSound(h.service);
+    // The snapshot changes before the queued pass finishes writing its state.
+    await h.service.stop();
   });
 
   it("goes to a person when Relay is off, unreachable or refuses the brief", async () => {

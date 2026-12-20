@@ -795,6 +795,9 @@ describe("Factory builds as workflows", () => {
       "asked",
     );
     expect(await builds.state(build.workflowId)).toBe("waiting");
+    expect(workflows.deliveryRetries(build.workflowId, "merge")).toBe(1);
+    expect(workflows.deliveryRetries(build.workflowId, "review")).toBe(0);
+    expect(workflows.deliveryRetries(randomUUID(), "merge")).toBeUndefined();
     const asked = await workflows.readScheduledState(build.workflowId);
     expect(asked?.snapshot?.decision?.text).toContain(
       'After the build, the step "merge" stopped: GitHub refused the merge.',
