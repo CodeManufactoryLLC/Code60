@@ -26,6 +26,7 @@ import { workflowRoleSummary } from "./workflow-roles.js";
  * polling is paused.
  */
 export function WorkflowView({
+  specView = false,
   api,
   workflowId,
   active,
@@ -33,6 +34,7 @@ export function WorkflowView({
   factoryItem,
   onOpenFactorySpec,
 }: {
+  specView?: boolean;
   api: ApplicationClient;
   workflowId: string;
   active: boolean;
@@ -186,6 +188,7 @@ export function WorkflowView({
       {!record && !error && <p role="status">Reading the workflow…</p>}
       {record && (
         <WorkflowPlayer
+          specView={specView}
           key={record.id}
           api={api}
           record={record}

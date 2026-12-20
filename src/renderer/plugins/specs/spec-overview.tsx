@@ -1,11 +1,23 @@
-import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
+import {
+  Button,
+  MenuButton,
+  Tab,
+  TabList,
+  TabListVertical,
+  TabPanel,
+  TabPanels,
+  Tabs,
+} from "@carbon/react";
 import type { ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
+import type { PrimaryPageAction } from "../../kit.js";
 import {
   Checkmark,
   formatDateTime,
   InProgress,
   PullRequestStatusIcon,
+  renderCarbonMenuItems,
+  useDialogMenuTarget,
   WarningAltFilled,
   webLink,
 } from "../../kit.js";
@@ -255,6 +267,7 @@ const stageIcons = {
 
 /** Keep the working document together. Only Delivery needs the seven Factory stages. */
 export function SpecTabs({
+  advance,
   tab,
   shown,
   place,
@@ -262,11 +275,13 @@ export function SpecTabs({
   children,
 }: {
   tab: SpecTab;
+  advance?: PrimaryPageAction | undefined;
   shown: readonly SpecTab[];
   place: TrajectoryPlace;
   onTab(tab: SpecTab): void;
   children: ReactNode;
 }) {
+  const { ref, menuProps } = useDialogMenuTarget();
   const stages = shown.filter(isTrajectoryStage);
   const sections = shown.filter(
     (id) => id !== "requirements" && (id === "intent" || !isTrajectoryStage(id)),
@@ -286,52 +301,85 @@ export function SpecTabs({
         if (next) onTab(next === "delivery" && place.stage !== "intent" ? place.stage : next);
       }}
     >
-      <TabList aria-label="Spec sections">
-        {sections.map((id) => (
-          <Tab key={id} data-spec-tab={id}>
-            {id === "intent" ? "Specification" : specTabLabel(id)}
-          </Tab>
-        ))}
-      </TabList>
+      <div className="spec-navigation">
+        <TabList aria-label="Spec sections">
+          {sections.map((id) => (
+            <Tab key={id} data-spec-tab={id}>
+              {id === "intent" ? "Spec" : specTabLabel(id)}
+            </Tab>
+          ))}
+        </TabList>
+        {advance && (
+          <div ref={ref} className="spec-advance">
+            <Button
+              size="md"
+              type="button"
+              disabled={Boolean(advance.disabled)}
+              onClick={advance.run}
+            >
+              {advance.label}
+            </Button>
+            {advance.alternatives && (
+              <MenuButton
+                {...menuProps}
+                label={advance.alternatives.label}
+                title={advance.alternatives.label}
+                kind="primary"
+                size="md"
+                menuAlignment="bottom-end"
+                disabled={Boolean(advance.disabled)}
+              >
+                {renderCarbonMenuItems(advance.alternatives.items)}
+              </MenuButton>
+            )}
+          </div>
+        )}
+      </div>
       <TabPanels>
         {sections.map((id) => (
           <TabPanel key={id} className="spec-tab-panel">
             {selected !== id ? null : id !== "delivery" ? (
               children
             ) : (
-              <Tabs
-                selectedIndex={stages.findIndex((id) => id === stage)}
-                onChange={({ selectedIndex }) => {
-                  const next = stages[selectedIndex];
-                  if (next) onTab(next === "intent" ? "delivery" : next);
-                }}
-              >
-                <TabList aria-label="Delivery stages" contained>
-                  {stages.map((id) => {
-                    const standing = stageStanding(id, place);
-                    const renderIcon = stageIcons[standing];
-                    return (
-                      <Tab
-                        key={id}
-                        data-stage={id}
-                        data-standing={standing}
-                        {...(renderIcon ? { renderIcon } : {})}
-                        aria-current={place.stage === id ? "step" : undefined}
-                      >
-                        {specTabLabel(id)}
-                        <span className="sr-only">, {standingWords(id, place)}</span>
-                      </Tab>
-                    );
-                  })}
-                </TabList>
-                <TabPanels>
-                  {stages.map((id) => (
-                    <TabPanel key={id} className="spec-delivery-panel">
-                      {stage === id && children}
-                    </TabPanel>
-                  ))}
-                </TabPanels>
-              </Tabs>
+              <div className="spec-delivery">
+                <Tabs
+                  selectedIndex={stages.findIndex((id) => id === stage)}
+                  onChange={({ selectedIndex }) => {
+                    const next = stages[selectedIndex];
+                    if (next) onTab(next === "intent" ? "delivery" : next);
+                  }}
+                >
+                  <TabListVertical
+                    aria-label="Delivery stages"
+                    aria-orientation="vertical"
+                    size="lg"
+                  >
+                    {stages.map((id) => {
+                      const standing = stageStanding(id, place);
+                      const renderIcon = stageIcons[standing];
+                      return (
+                        <Tab
+                          key={id}
+                          data-stage={id}
+                          data-standing={standing}
+                          {...(renderIcon ? { renderIcon } : {})}
+                          aria-current={place.stage === id ? "step" : undefined}
+                        >
+                          {specTabLabel(id)}
+                          <span className="sr-only">, {standingWords(id, place)}</span>
+                        </Tab>
+                      );
+                    })}
+                  </TabListVertical>
+                  <TabPanels>
+                    {stages.map((id) => (
+                      <TabPanel key={id} className="spec-delivery-panel">
+                        {stage === id && children}
+                      </TabPanel>
+                    ))}
+                  </TabPanels>
+                </Tabs>
+              </div>
             )}
           </TabPanel>
         ))}

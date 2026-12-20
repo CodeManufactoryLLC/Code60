@@ -23,7 +23,11 @@ export const hasStream = (stage: ProjectTaskStatus, row: LineRow): boolean =>
   STREAM_STAGES.has(stage) && (stage !== "running" || row.run !== undefined);
 
 /** The full view of one workflow, as the Specs page's Building tab shows it. */
-export type FactoryWorkflowView = (workflowId: string, active: boolean) => ReactNode;
+export type FactoryWorkflowView = (
+  workflowId: string,
+  active: boolean,
+  presentation?: "spec",
+) => ReactNode;
 
 type Found =
   | { state: "loading" }

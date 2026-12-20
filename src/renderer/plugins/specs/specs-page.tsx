@@ -1,9 +1,5 @@
 import {
-  Breadcrumb,
-  BreadcrumbItem,
   Button,
-  preview__IconIndicator as IconIndicator,
-  Link,
   Table,
   TableBody,
   TableCell,
@@ -13,7 +9,7 @@ import {
   TableRow,
   Tile,
 } from "@carbon/react";
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
@@ -35,6 +31,7 @@ import {
   type SpecStep,
   type SpecTask,
 } from "../../../bridge/index.js";
+import type { PrimaryPageAction } from "../../kit.js";
 import {
   Button as AppButton,
   ChatMarkdown,
@@ -63,7 +60,6 @@ import {
   specAdvance,
   type TrajectoryPlace,
   type TrajectoryStage,
-  trajectoryName,
   trajectoryPlace,
 } from "../spec-trajectory.js";
 import { FactoryQueueDialog, type QueueProvider, queueAsks } from "../tasks/queue-dialog.js";
@@ -152,7 +148,11 @@ function specOwnerPanel(chat: SpecChat, project: string, spec: Pick<Spec, "id" |
  * The full view of a workflow: its tasks, activity, what it waits on, and controls such as pause,
  * resume and stop. The Building tab shows the one building the open spec.
  */
-export type SpecWorkflowView = (workflowId: string, active: boolean) => ReactNode;
+export type SpecWorkflowView = (
+  workflowId: string,
+  active: boolean,
+  presentation?: "spec",
+) => ReactNode;
 
 /** What the Specs page reads about a spec's status. */
 export interface SpecWork {
@@ -214,7 +214,6 @@ export function SpecsPage({
   active,
   focus,
   onOpenProject,
-  onOpenProjectsPage,
   workflow,
   work,
   chat,
@@ -237,8 +236,6 @@ export function SpecsPage({
       }
     | undefined;
   onOpenProject(): void;
-  /** Opens the Projects page, on the Specs tab of `projectId` when it is named. */
-  onOpenProjectsPage?: ((projectId?: string) => void) | undefined;
   /** The full view of the workflow building the spec, shown on its Building tab. */
   workflow?: SpecWorkflowView | undefined;
   /** What the page does with the spec's status. */
@@ -359,7 +356,6 @@ export function SpecsPage({
     chat,
     work,
     workflow,
-    onOpenProjectsPage,
     detailError: detail.state === "failed" ? detail.error : undefined,
     factoryError: factory.state === "failed" ? factory.error : undefined,
   });
@@ -459,7 +455,6 @@ export function useSpecWorkspace({
   workflow,
   detailError,
   factoryError,
-  onOpenProjectsPage,
 }: {
   api: SpecsApi | undefined;
   project: PluginProject | undefined;
@@ -481,7 +476,6 @@ export function useSpecWorkspace({
   workflow?: SpecWorkflowView | undefined;
   detailError?: string | undefined;
   factoryError?: string | undefined;
-  onOpenProjectsPage?: ((projectId?: string) => void) | undefined;
 }) {
   const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
   // The spec Add to Factory queue is asking a provider for.
@@ -671,94 +665,11 @@ export function useSpecWorkspace({
         });
     }
   };
-  const name = projectLabel(project.path);
-  const follow = (event: MouseEvent, target?: string) => {
-    event.preventDefault();
-    onOpenProjectsPage?.(target);
-  };
-
   return (
     <main className="specs-page specs-workspace" aria-label="Specs">
       <div className="specs-main">
         <header className="table-controls">
-          <PageTitle
-            page="specs"
-            className="table-title"
-            breadcrumb={
-              <Breadcrumb noTrailingSlash aria-label="Spec location">
-                <BreadcrumbItem>
-                  <Link href="#" onClick={(event: MouseEvent) => follow(event)}>
-                    Projects
-                  </Link>
-                </BreadcrumbItem>
-                <BreadcrumbItem>
-                  <Link href="#" onClick={(event: MouseEvent) => follow(event, project.id)}>
-                    {name}
-                  </Link>
-                </BreadcrumbItem>
-              </Breadcrumb>
-            }
-            state={
-              spec && (
-                <IconIndicator
-                  kind={
-                    place.stalled
-                      ? "caution-major"
-                      : place.stage === "done"
-                        ? "succeeded"
-                        : place.stage === "intent"
-                          ? "incomplete"
-                          : place.stage === "ready" || place.stage === "factory-queued"
-                            ? "pending"
-                            : "in-progress"
-                  }
-                  label={
-                    place.stalled
-                      ? `${trajectoryName(place.stage)} needs attention`
-                      : trajectoryName(place.stage)
-                  }
-                  size={16}
-                />
-              )
-            }
-            actionBarItems={
-              spec &&
-              choice !== "files" &&
-              !offer.action &&
-              offer.label &&
-              place.stage !== "done" ? (
-                <span className="spec-action-status" role="status">
-                  {offer.label}
-                </span>
-              ) : undefined
-            }
-            primaryAction={
-              spec &&
-              choice !== "files" &&
-              offer.action &&
-              (offer.action.kind !== "approve" || viewingDraft)
-                ? {
-                    id: "spec-play",
-                    label: combined ? "Approve and queue" : offer.label,
-                    alternatives: combined
-                      ? {
-                          label: "Approval options",
-                          items: [
-                            {
-                              id: "approve-only",
-                              label: "Approve now, queue later",
-                              run: () => approve(),
-                            },
-                          ],
-                        }
-                      : undefined,
-                    icon: combined ? undefined : "play--filled",
-                    disabled: busy,
-                    run: play,
-                  }
-                : undefined
-            }
-          >
+          <PageTitle page="specs" className="spec-title" breadcrumbs={false}>
             {selected.title}
           </PageTitle>
         </header>
@@ -782,6 +693,31 @@ export function useSpecWorkspace({
           {spec &&
             identity &&
             renderSpecDetails({
+              advance:
+                spec &&
+                choice !== "files" &&
+                offer.action &&
+                (offer.action.kind !== "approve" || viewingDraft)
+                  ? {
+                      id: "spec-play",
+                      label: `Next: ${combined ? "Approve and queue" : offer.label}`,
+                      alternatives: combined
+                        ? {
+                            label: "Approval options",
+                            items: [
+                              {
+                                id: "approve-only",
+                                label: "Approve now, queue later",
+                                run: () => approve(),
+                              },
+                            ],
+                          }
+                        : undefined,
+                      icon: combined ? undefined : "play--filled",
+                      disabled: busy,
+                      run: play,
+                    }
+                  : undefined,
               project: identity,
               drafts: drafts.current,
               notify:
@@ -831,6 +767,7 @@ export function useSpecWorkspace({
 
 /** One loaded spec. The caller owns tab selection and binds Work Owner actions to this spec. */
 export function renderSpecDetails({
+  advance,
   drafts,
   notify,
   project,
@@ -848,6 +785,7 @@ export function renderSpecDetails({
   changes,
 }: {
   project: SpecIdentity;
+  advance?: PrimaryPageAction | undefined;
   drafts?: Map<string, { text: string; expected: string | null }>;
   notify?: ((text: string) => Promise<void>) | undefined;
   spec: Spec;
@@ -891,6 +829,7 @@ export function renderSpecDetails({
   const buildId = item?.workflowId ?? spec.run?.workflowId;
   return (
     <SpecTabs
+      advance={advance}
       key={`${project.databaseEpoch}:${project.projectId}:${spec.id}`}
       tab={tab}
       shown={tabs}
@@ -966,7 +905,7 @@ export function renderSpecDetails({
             deploying,
             item,
             openLink: api.openWebLink,
-            workflow: buildId && workflow?.(buildId, active && tab === "factory-building"),
+            workflow: buildId && workflow?.(buildId, active && tab === "factory-building", "spec"),
           })}
         </SpecStage>
       )}

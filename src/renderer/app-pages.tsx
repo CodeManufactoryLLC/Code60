@@ -191,12 +191,6 @@ export function AppPages(props: AppPagesProps) {
     setFactoryFocus({ specId, at: Date.now() });
     setTabs((current) => updateTabs(current, { type: "open", id: "factory" }));
   };
-  // The project the Projects page opens on, from a spec's breadcrumb.
-  const [projectFocus, setProjectFocus] = useState<{ project: string }>();
-  const onOpenProjectsPage = (projectId?: string) => {
-    if (projectId) setProjectFocus({ project: projectId });
-    setTabs((current) => updateTabs(current, { type: "open", id: "projects" }));
-  };
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
@@ -533,9 +527,9 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "specs"}
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
-          onOpenProjectsPage={onOpenProjectsPage}
-          workflow={(workflowId, shown) => (
+          workflow={(workflowId, shown, presentation) => (
             <WorkflowView
+              specView={presentation === "spec"}
               api={api}
               workflowId={workflowId}
               active={shown}
@@ -558,10 +552,6 @@ export function AppPages(props: AppPagesProps) {
         specSelection={factorySpec}
         specTools={{
           work: specWork(api, connectedProviders(snapshot.agentSetup)),
-          onOpenProjectsPage: (projectId) => {
-            leaveFactorySpec();
-            onOpenProjectsPage(projectId);
-          },
           chat: specChat(
             {
               api,
@@ -585,8 +575,9 @@ export function AppPages(props: AppPagesProps) {
         tasks={projectTasksApi(api)}
         specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
         runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
-        workflow={(workflowId, shown) => (
+        workflow={(workflowId, shown, presentation) => (
           <WorkflowView
+            specView={presentation === "spec"}
             api={api}
             workflowId={workflowId}
             active={shown && !splash && tabs.active === "factory"}
@@ -608,7 +599,6 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
-          focus={projectFocus}
           specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
           factory={{ api: factoryApi(api) }}
           github={projectGithubApi(api)}

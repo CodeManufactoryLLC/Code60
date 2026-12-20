@@ -88,10 +88,7 @@ test("browser: removing the last note after a lost reply reopens the committed s
     await expect(
       specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem"),
     ).toHaveText([/Original note/]);
-    await page
-      .getByRole("navigation", { name: "Spec location" })
-      .getByRole("link", { name: "retry-project" })
-      .click();
+    await projectsTab(page);
     await expect(projects.getByRole("row").filter({ hasText: "Lost reply" })).toHaveCount(1);
   } finally {
     await fixture.close();
@@ -152,10 +149,7 @@ test("browser: New spec keeps an unreadable file draft and retries once with all
     const rows = specs.getByRole("region", { name: "Context", exact: true }).getByRole("listitem");
     await expect(rows).toHaveCount(3);
     await expect(rows).toContainText(["Scope", "guide.md", "https://example.org/guide"]);
-    await page
-      .getByRole("navigation", { name: "Spec location" })
-      .getByRole("link", { name: "context-project" })
-      .click();
+    await projectsTab(page);
     await expect(projects.getByRole("row").filter({ hasText: "Review guide" })).toHaveCount(1);
     await writeFile(join(repo, "guide.md"), "Revised guide");
     await taskMenu(page, "Review guide", "Open spec");
@@ -278,14 +272,13 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
     // The draft opens on the intent, with the next request to write requirements.
-    await expect(
-      page
-        .getByRole("tabpanel", { name: "Specs" })
-        .locator(".content-page-state")
-        .filter({ hasText: /^Draft$/ }),
-    ).toBeVisible();
+    await expect(specsPage(page).locator(".spec-title")).toHaveCSS("font-size", "32px");
+    await expect(specsPage(page).locator(".specs-main > .table-controls")).toHaveCSS(
+      "margin-bottom",
+      "8px",
+    );
     const stageTab = (id: string) => specsPage(page).locator(`[data-stage="${id}"]`);
-    const documentTab = specsPage(page).getByRole("tab", { name: "Specification", exact: true });
+    const documentTab = specsPage(page).getByRole("tab", { name: "Spec", exact: true });
     await expect(specsPage(page).getByRole("tab")).toHaveCount(5);
     await expect(documentTab).toHaveAttribute("aria-selected", "true");
     await expect(
@@ -293,9 +286,9 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     ).toBeVisible();
 
     await expect(
-      page.getByRole("button", { name: "Write requirements", exact: true }),
+      page.getByRole("button", { name: "Next: Write requirements", exact: true }),
     ).toBeVisible();
-    await expect(specsPage(page).getByRole("button", { name: /^Approve/ })).toHaveCount(0);
+    await expect(specsPage(page).getByRole("button", { name: /^Next: Approve/ })).toHaveCount(0);
     await expect(
       specsPage(page).getByRole("button", { name: "Generate full spec", exact: true }),
     ).toBeVisible();
@@ -317,7 +310,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("heading", { name: "Active", exact: true }),
     ).toBeVisible();
     // The arrow keys move between the tabs.
-    await stageTab("factory-building").press("ArrowLeft");
+    await stageTab("factory-building").press("ArrowUp");
     await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");
     await expect(stageTab("factory-queued")).toBeFocused();
 
@@ -347,12 +340,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(ask).toBeHidden();
     await expect(message).toHaveValue("");
 
-    // The breadcrumb's project opens that project on Projects. There the spec is in Draft until
-    // every step of its spec is approved.
-    await page
-      .getByRole("navigation", { name: "Spec location", exact: true })
-      .getByRole("link", { name: "tasks-project", exact: true })
-      .click();
+    await projectsTab(page);
     projects = page.getByRole("main", { name: "Projects", exact: true });
     await expect(projects).toBeVisible();
     const row = projects.getByRole("row").filter({ hasText: "Write docs" });
@@ -772,14 +760,45 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     await expect(button("Edit intent")).toBeEnabled();
     await expect(button("Edit requirements")).toBeEnabled();
-    await expect(button("Approve and queue")).toBeEnabled();
+    await expect(button("Next: Approve and queue")).toBeEnabled();
+    const insets = await dialog.locator(".specs-workspace").evaluate((workspace) => {
+      const frame = workspace.closest("dialog")?.getBoundingClientRect();
+      if (!frame) throw new Error("Missing spec dialog");
+      const area = workspace.getBoundingClientRect();
+      return [
+        area.left - frame.left,
+        area.top - frame.top,
+        frame.right - area.right,
+        frame.bottom - area.bottom,
+      ];
+    });
+    expect(insets).toEqual([17, 9, 17, 17]);
+    const top = (selector: string) =>
+      dialog.locator(selector).evaluate((el) => el.getBoundingClientRect().top);
+    expect(await top(".specs-chat")).toBeCloseTo(await top(".spec-advance > button"), 0);
+    const chatLeft = await dialog
+      .locator(".specs-chat")
+      .evaluate((el) => el.getBoundingClientRect().left);
+    const gapToChat = async (selector: string) =>
+      chatLeft -
+      (await dialog.locator(selector).evaluate((el) => el.getBoundingClientRect().right));
+    expect(await gapToChat(".spec-paper")).toBe(insets[0]);
+    const sections = dialog.getByRole("tablist", { name: "Spec sections" });
+    await expect(sections.getByRole("tab", { name: "Spec", exact: true })).toBeVisible();
+    const widths = await sections
+      .getByRole("tab")
+      .evaluateAll((tabs) => tabs.map((tab) => tab.getBoundingClientRect().width));
+    expect(new Set(widths).size).toBe(1);
+    const bottom = (selector: string) =>
+      dialog.locator(selector).evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(await bottom(".spec-paper")).toBeCloseTo(await bottom(".specs-chat"), 0);
     await page.screenshot({ path: test.info().outputPath("factory-actions.png") });
     await button("Approval options").click();
     const later = dialog.getByRole("menuitem", { name: "Approve now, queue later" });
     await expect(later).toBeVisible();
     await page.keyboard.press("Escape");
     await dialog.getByRole("tab", { name: "Files", exact: true }).click();
-    await expect(button("Approve and queue")).toHaveCount(0);
+    await expect(button("Next: Approve and queue")).toHaveCount(0);
     await button("New").click();
     await dialog.getByRole("menuitem", { name: "New file" }).click();
     await button("Cancel").click();
@@ -796,17 +815,39 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     await expect(dialog).toContainText("Include the order date.");
     await button("Approval options").click();
     await later.click();
-    await expect(dialog.locator(".content-page-state")).toHaveText("Ready");
-    await button("Add to Factory queue").click();
-    await expect(dialog.locator(".content-page-state")).toHaveText("Queued");
+    await expect(dialog.locator(".spec-title")).toHaveCSS("font-size", "32px");
+    await expect(dialog.locator(".specs-main > .table-controls")).toHaveCSS("margin-bottom", "8px");
+    await button("Next: Add to Factory queue").click();
+    await expect(button("Next: Add to Factory queue")).toHaveCount(0);
     await dialog.getByRole("tab", { name: "Delivery", exact: true }).click();
     await expect(dialog.locator('[data-stage="factory-queued"]')).toHaveAttribute(
       "data-standing",
       "current",
     );
-    await dialog.getByRole("link", { name: "receipts", exact: true }).click();
-    await expect(page.locator("dialog:modal")).toHaveCount(0);
-    await expect(page.getByRole("main", { name: "Projects", exact: true })).toBeVisible();
+    const stages = dialog.getByRole("tablist", { name: "Delivery stages" });
+    await expect(stages).toHaveAttribute("aria-orientation", "vertical");
+    expect(await gapToChat(".spec-delivery")).toBe(insets[0]);
+    expect(await bottom(".spec-delivery")).toBeCloseTo(await bottom(".specs-chat"), 0);
+    await page.screenshot({ path: test.info().outputPath("delivery-stages.png") });
+    await page.setViewportSize({ width: 1600, height: 460 });
+    const panel = dialog.locator(".spec-tab-panel:visible");
+    const title = dialog.locator(".spec-title");
+    const navigation = dialog.locator(".spec-navigation");
+    const titleBox = await title.boundingBox();
+    const navBox = await navigation.boundingBox();
+    await panel.hover();
+    await page.mouse.wheel(0, 500);
+    await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await title.boundingBox()).toEqual(titleBox);
+    expect(await navigation.boundingBox()).toEqual(navBox);
+    await page.screenshot({ path: test.info().outputPath("scrolled-delivery.png") });
+    await stages.getByRole("tab", { selected: true }).press("ArrowUp");
+    await expect(stages.getByRole("tab", { selected: true })).toHaveAttribute(
+      "data-stage",
+      "ready",
+    );
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(factory).toBeVisible();
   } finally {
     await fixture.close();
   }
@@ -861,6 +902,34 @@ test("browser: a first Work Owner message survives a failed start and sends exac
     expect(starts).toHaveLength(2);
     expect(starts[0]).toBe(starts[1]);
     expect(sent).toEqual([draft]);
+    const layout = await owner.evaluate((panel) => {
+      const transcript = panel.querySelector<HTMLElement>(".chat-transcript");
+      const composer = panel.querySelector(".chat-composer")?.getBoundingClientRect();
+      const row = panel.querySelector(".chat-row");
+      if (!transcript || !composer || !row) throw new Error("Missing Work Owner chat layout");
+      const initiallyScrollable = transcript.scrollHeight > transcript.clientHeight;
+      const before = row.getBoundingClientRect();
+      const original = transcript.style.maxHeight;
+      transcript.style.maxHeight = "2rem";
+      const after = row.getBoundingClientRect();
+      const scrollable = transcript.scrollHeight > transcript.clientHeight;
+      transcript.style.maxHeight = original;
+      return {
+        initiallyScrollable,
+        before: before.width,
+        after: after.width,
+        scrollable,
+        right: after.right,
+        composerRight: composer.right,
+        leftGap: composer.left - panel.getBoundingClientRect().left,
+        rightGap: panel.getBoundingClientRect().right - composer.right,
+      };
+    });
+    expect(layout.initiallyScrollable).toBe(false);
+    expect(layout.scrollable).toBe(true);
+    expect(layout.after).toBe(layout.before);
+    expect(layout.right).toBeCloseTo(layout.composerRight, 0);
+    expect(layout.leftGap).toBeCloseTo(layout.rightGap, 0);
   } finally {
     await fixture.close();
   }
@@ -951,11 +1020,10 @@ test("browser: approval options let a person keep a draft in Ready on a narrow s
     const options = page.getByRole("button", { name: "Approval options", exact: true });
     await options.press("Enter");
     await expect(
-      page.getByRole("menuitem", { name: "Approve and queue", exact: true }),
+      page.getByRole("button", { name: "Next: Approve and queue", exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("approval-narrow.png") });
     await page.getByRole("menuitem", { name: "Approve now, queue later" }).click();
-    await expect(page.locator("#panel-specs .content-page-state")).toHaveText("Ready");
     await expect(page.getByRole("button", { name: "Add to Factory queue" })).toBeEnabled();
   } finally {
     await fixture.close();
@@ -972,7 +1040,7 @@ test("browser: capability files round trip between an external editor, Files and
     const files = specs.getByRole("region", { name: "Capability files" });
     const requirements = files.getByRole("link", { name: "requirements.md", exact: true });
     await expect(requirements).toBeVisible();
-    const approve = page.getByRole("button", { name: "Approve and queue", exact: true });
+    const approve = page.getByRole("button", { name: "Next: Approve and queue", exact: true });
     await expect(approve).toHaveCount(0);
     const search = files.getByRole("searchbox", { name: "Search all project capabilities" });
     await search.fill("order number");
@@ -1008,15 +1076,16 @@ test("browser: capability files round trip between an external editor, Files and
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("capability-draft.png") });
     await approve.click();
-    const queued = page.locator("#panel-specs .content-page-state");
-    await expect(queued).toHaveText("Queued");
+    const queued = specs.locator('[data-stage="factory-queued"]');
+    await expect(approve).toHaveCount(0);
     await writeFile(path, "- Include the invoice number and tax.");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const changes = specs.locator(".spec-comparison");
     await changes.getByText("Changes since approval").click();
     await expect(changes).toContainText("Include the invoice number.");
     await expect(changes).toContainText("Include the invoice number and tax.");
-    await expect(queued).toHaveText("Queued");
+    await specs.locator('[data-spec-tab="delivery"]').click();
+    await expect(queued).toHaveAttribute("data-standing", "current");
     await page.screenshot({ path: test.info().outputPath("capability-changes.png") });
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })).toBe(
       "",

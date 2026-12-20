@@ -1095,7 +1095,7 @@ $liquid-glass-shadow:
   // The spec and transcript scroll independently so the composer stays in view.
   .code60-modal .cds--modal-container.factory-spec-modal:has(.specs-workspace) {
     inline-size: min(96vw, 96rem);
-    block-size: min(90dvh, 64rem);
+    block-size: min(calc(100dvh - 4vw), 64rem);
     max-block-size: none;
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
@@ -1117,15 +1117,20 @@ $liquid-glass-shadow:
     .cds--modal-content {
       display: flex;
       overflow: hidden;
+      scrollbar-gutter: auto;
+      border-block-end: 0;
       margin: 0;
-      padding: space.$spacing-05;
+      padding: space.$spacing-03 space.$spacing-05 space.$spacing-05;
       mask-image: none;
     }
-    .specs-workspace {
+    .cds--modal-content > .specs-workspace {
+      margin: 0;
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(22rem, 34%, 32rem);
       grid-template-rows: minmax(0, 1fr);
-      gap: space.$spacing-05;
+      // The main panel's stable scrollbar gutter is part of the visible gap.
+      row-gap: space.$spacing-05;
+      column-gap: calc(#{space.$spacing-05} + 1px - 14px);
       background: transparent;
 
       @media (max-width: 56rem) {
@@ -1138,16 +1143,30 @@ $liquid-glass-shadow:
 
     .specs-main {
       min-block-size: 0;
-      overflow-y: auto;
-      scrollbar-gutter: stable;
     }
     .specs-main > .table-controls { display: block; }
     .content-page-heading { padding: 0; }
-    .content-page-title { margin: 0; }
-    .specs-chat { margin: space.$spacing-07 0 0; background: var(--cds-layer); }
+    .specs-chat { margin: 0; background: var(--cds-layer); }
+
+    @media (width > 56rem) {
+      .cds--modal-content > .specs-workspace {
+        grid-template-rows: auto auto minmax(0, 1fr);
+        row-gap: 0;
+      }
+
+      // Share the navigation's starting row even when the title wraps.
+      .specs-main {
+        display: grid;
+        grid-row: 1 / -1;
+        grid-template-rows: subgrid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .specs-details { grid-row: 3; }
+      .specs-chat { grid-area: 3 / 2; }
+    }
     @media (max-width: 56rem) {
       .specs-chat { margin: 0; border-inline-start: 0; border-block-start: 1px solid var(--cds-border-subtle); }
-      .content-page-breadcrumb { padding-inline-end: space.$spacing-08; }
+      .spec-title { padding-inline-end: space.$spacing-08; }
     }
   }
 
@@ -1160,8 +1179,7 @@ $liquid-glass-shadow:
     > .specs-main {
       max-inline-size: var(--page-content-max);
       min-block-size: 0;
-      overflow-y: auto;
-      scrollbar-gutter: stable;
+      margin-block-end: space.$spacing-05;
     }
   }
 
@@ -1189,14 +1207,22 @@ $liquid-glass-shadow:
       scrollbar-gutter: stable;
 
       > .specs-main {
-        flex: none;
-        overflow: visible;
+        flex: 1 0 22rem;
       }
     }
 
     .specs-chat {
       flex: none;
-      block-size: max(24rem, 70dvh);
+      block-size: max(19rem, 40%);
+    }
+  }
+
+  // Count the stable transcript gutter toward the Work Owner panel's end padding.
+  .specs-chat .chat-surface {
+    --chat-scrollbar: 0px;
+
+    .chat-transcript-list {
+      padding-inline-end: max(0px, var(--chat-inline) - (100cqi - 100%));
     }
   }
 
@@ -1204,12 +1230,6 @@ $liquid-glass-shadow:
   .specs-chat .chat-prompt-controls {
     flex-wrap: wrap;
     max-inline-size: 100%;
-  }
-
-  .spec-action-status {
-    @include type.type-style('body-compact-01');
-    color: var(--cds-text-secondary);
-    overflow-wrap: anywhere;
   }
 
   .specs-main {
@@ -1228,7 +1248,68 @@ $liquid-glass-shadow:
     }
   }
 
+  .specs-workspace .specs-main > .table-controls {
+    margin-block-end: space.$spacing-03;
+  }
+
+  .specs-main .spec-title {
+    @include type.type-style('heading-05');
+    margin: 0;
+  }
+
+  .spec-navigation {
+    // Match the panel gutter so the Next button aligns with the content.
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: space.$spacing-05;
+
+    > .cds--tabs {
+      inline-size: fit-content;
+      max-inline-size: 100%;
+      min-inline-size: 0;
+    }
+  }
+
+  .spec-navigation [data-spec-tab] {
+    inline-size: 5.5rem;
+    justify-content: center;
+  }
+
+  .spec-advance {
+    margin-inline-start: auto;
+    display: flex;
+    gap: 1px;
+
+    .cds--btn--primary:enabled {
+      background-color: var(--cds-support-success);
+      color: #161616;
+
+      &:hover { background-color: color-mix(in srgb, var(--cds-support-success), white 15%); }
+    }
+
+    .cds--btn.cds--menu-button__trigger:not(.cds--btn--ghost) {
+      inline-size: 2.5rem;
+      min-inline-size: 2.5rem;
+      padding: 0;
+      justify-content: center;
+      font-size: 0;
+      .cds--btn__icon {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+      }
+    }
+  }
+
   .specs-details {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-block-size: 0;
     min-width: 0;
     // The open spec lays out by the width it has, which the Ask drawer narrows, not the window's.
     container: spec-details / inline-size;
@@ -1505,8 +1586,17 @@ $liquid-glass-shadow:
 // The same Carbon tabs and document surface in the workspace and the Factory dialog.
 @layer carbon-app {
   .specs-details .spec-tab-panel {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     min-inline-size: 0;
-    padding: space.$spacing-05 0 space.$spacing-07;
+    margin-block-start: space.$spacing-05;
+    padding: 0;
+
+    > :is(.spec-paper, .spec-delivery) {
+      min-block-size: 100%;
+    }
   }
   .specs-details .spec-paper {
     padding: space.$spacing-06 space.$spacing-07 space.$spacing-07;
@@ -1526,7 +1616,24 @@ $liquid-glass-shadow:
   .spec-paper .spec-section > :is(.specs-plan, .specs-table) {
     max-inline-size: 100%;
   }
+  .spec-delivery {
+    display: flex;
+    background: var(--cds-layer);
+
+    > .cds--tabs--vertical {
+      flex: 0 0 9rem;
+    }
+
+    // Carbon switches to a horizontal tab list on small screens.
+    &:has(> .cds--tabs:not(.cds--tabs--vertical)) {
+      flex-direction: column;
+    }
+  }
+
   .specs-details .spec-delivery-panel {
+    flex: 1;
+    min-inline-size: 0;
+    container-type: inline-size;
     padding: space.$spacing-06;
     background: var(--cds-layer);
   }
