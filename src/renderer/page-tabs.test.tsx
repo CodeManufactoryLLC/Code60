@@ -450,7 +450,6 @@ describe("database connection navigation", () => {
           onMarkUnread: () => {},
           onMarkAllRead: () => {},
           onDismiss: () => {},
-          onClearRead: () => {},
         }}
       />,
     );

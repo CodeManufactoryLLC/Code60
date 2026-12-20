@@ -77,16 +77,16 @@ describe("AlertBellButton and AlertPopover", () => {
           onMarkUnread: () => {},
           onMarkAllRead: () => {},
           onDismiss: () => {},
-          onClearRead: () => {},
           onViewAll: () => {},
         }}
         onClose={() => {}}
       />,
     );
     expect(html).toContain('role="dialog"');
-    expect(html).toContain(">View all in Inbox</button>");
+    expect(html).toContain(">View all</button>");
     expect(html).toContain(">Mark all read</button>");
-    expect(html).toContain(">Clear read</button>");
+    expect(html).not.toContain("Clear read");
+    expect(html.indexOf(">View all</button>")).toBeLessThan(html.indexOf('class="alert-list"'));
     expect(html).toContain("Approval needed: Relay");
     expect(html).toContain("Run npm test");
     expect(html).toContain("Scheduled job failed: Nightly");
@@ -111,13 +111,12 @@ describe("AlertBellButton and AlertPopover", () => {
           onMarkUnread: () => {},
           onMarkAllRead: () => {},
           onDismiss: () => {},
-          onClearRead: () => {},
         }}
         onClose={() => {}}
       />,
     );
     expect(html).toContain("No alerts.");
-    expect(html).not.toContain("View all in Inbox");
+    expect(html).not.toContain("View all");
     expect(html).not.toContain("Mark all read");
     expect(html).not.toContain("Clear read");
   });
