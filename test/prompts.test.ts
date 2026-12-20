@@ -40,6 +40,7 @@ import {
   renderWorkflowBarrierRepair,
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
+  renderWorkflowPeer,
   renderWorkflowTurn,
   renderWorkflowUnattendedDecision,
   validatePromptTemplate,
@@ -48,12 +49,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(66);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(76);
-    expect(PROMPT_CATALOG).toHaveLength(76);
+    expect(READONLY_PROMPT_IDS).toHaveLength(67);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(77);
+    expect(PROMPT_CATALOG).toHaveLength(77);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(76);
+    expect(unique.size).toBe(77);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -92,6 +93,11 @@ describe("prompt catalog and canonical IDs", () => {
 describe("workflow turns", () => {
   it("sends exactly the text the catalog shows for each workflow role", () => {
     const data = JSON.stringify({ task: { name: "t" } });
+    const peer = findPromptCatalogEntry("workflow.peer");
+    if (peer?.editable !== false) throw new Error("workflow.peer must be read-only");
+    expect(renderWorkflowPeer("Why?")).toBe(
+      peer.builtInText.replace("{{dataJson}}", JSON.stringify({ message: "Why?" })),
+    );
     for (const role of ["worker", "verifier"] as const) {
       const entry = findPromptCatalogEntry(`workflow.${role}`);
       if (entry?.editable !== false) throw new Error(`workflow.${role} must be read-only`);

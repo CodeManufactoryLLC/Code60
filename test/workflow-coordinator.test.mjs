@@ -67,6 +67,7 @@ describe("workflow coordinator cases", () => {
       "contract.workflow-assistant",
       "workflow.coordinator",
       "workflow.coordinator-feedback",
+      "workflow.peer",
       "workflow.verifier",
       "workflow.worker",
     ]);

@@ -149,6 +149,18 @@ function boundedTasks(
 /** Field limits tried in turn until a read result fits the result limit. */
 const FIELD_STEPS = [WORKFLOW_TOOL_LIMITS.field, 1_000, 250, 60];
 
+function agentActions(record: WorkflowRecord) {
+  const snapshot = record.snapshot;
+  if (snapshot?.budget?.extensionId) return [];
+  const actions = workflowActions(record);
+  const human =
+    snapshot?.budget &&
+    snapshot.decisions?.some((decision) =>
+      decision.choices?.some((choice) => choice.id === "continue" || choice.id === "reassign"),
+    );
+  return human ? actions.filter((action) => action !== "answer") : actions;
+}
+
 function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
   const build = (limit: number): WorkflowReadResult => {
     const flag = { truncated: limit < WORKFLOW_TOOL_LIMITS.field };
@@ -187,7 +199,7 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
         ...(record.baseBranch ? { baseBranch: record.baseBranch } : {}),
         ...(snapshot?.reason ? { reason: cut(snapshot.reason, limit, flag) } : {}),
       },
-      actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
+      actions: agentActions(record),
       link: workflowLink(record),
     };
     return flag.truncated ? { ...result, truncated: true } : result;
@@ -367,7 +379,7 @@ export class WorkflowChatTools {
           ...untrusted,
           link: workflowLink(record),
           status: record.snapshot?.status ?? record.state,
-          actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
+          actions: agentActions(record),
           next: `Started on its own branch ${record.branch} from ${record.baseBranch ?? "the base branch"}. Agents work from committed files: uncommitted edits in the project folder are not included. Nothing is applied to the project folder; the person reviews the result in the Workflow, which this chat links to.`,
         } satisfies WorkflowChangeResult;
       }
@@ -432,7 +444,7 @@ export class WorkflowChatTools {
       ...untrusted,
       link: workflowLink(record),
       status: record.snapshot?.status ?? record.state,
-      actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
+      actions: agentActions(record),
       next,
     };
   }

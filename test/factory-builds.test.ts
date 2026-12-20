@@ -86,6 +86,7 @@ async function setup(defaultProvider: string | null = "claude", spending?: SpecS
     XDG_STATE_HOME: join(root, "state"),
   };
   let hang = false;
+  let ask = false;
   /** A staged plan's coordinator changes nothing: no briefings, and every stage passes. */
   const coordinated = (text: string) =>
     text.includes('"point":"stage_barrier"')
@@ -104,6 +105,14 @@ async function setup(defaultProvider: string | null = "claude", spending?: SpecS
     });
   const agents = new FakeAgents((text, session) => {
     if (hang) return "hang";
+    if (ask && text.startsWith("Implement")) {
+      ask = false;
+      session.update({
+        type: "message",
+        text: JSON.stringify({ kind: "question", question: "Can we change the approved outcome?" }),
+      });
+      return "end_turn";
+    }
     answer(text, session);
     return "end_turn";
   });
@@ -173,6 +182,9 @@ async function setup(defaultProvider: string | null = "claude", spending?: SpecS
     repo,
     delivery,
     checkCalls,
+    ask: () => {
+      ask = true;
+    },
     hold: () => {
       hang = true;
     },
@@ -421,6 +433,32 @@ describe("Factory builds as workflows", () => {
     for (const path of [missing?.worktree, "", ".", repo, `${repo}.worktrees-other`, alias]) {
       await expect(fixtureWorktree(repo, id, path)).rejects.toThrow("private fixture worktree");
     }
+  });
+
+  it("resumes a direct Factory question in place without an escalation timer or a live Work Owner", async () => {
+    const { workflows, builds, input, ask } = await setup();
+    ask();
+    const build = input();
+    const id = build.workflowId;
+    expect(await builds.start(build)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(id)).toBe("waiting"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    expect(builds.discussion?.(id)).toBe("person");
+    expect(workflows.escalationRecords().flatMap((record) => record.items)).toEqual([]);
+    const decision = workflows.workflowSnapshot(id)?.decision;
+    expect(decision?.text).toContain("approved outcome");
+    await workflows.request({
+      action: "answer",
+      id,
+      questionId: decision!.id,
+      answer: "No. Keep approval revocable.",
+      choice: "continue",
+    });
+    await vi.waitFor(async () => expect(await builds.state(id)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    expect(builds.discussion?.(id)).toBe("active");
   });
 
   it("has the engine run only the check command saved in the Factory's settings", async () => {

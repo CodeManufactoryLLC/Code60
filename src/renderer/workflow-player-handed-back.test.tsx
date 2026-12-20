@@ -112,6 +112,36 @@ describe("a Factory build's stop question in the workflow player", () => {
     });
 
   it.each([true, false])(
+    "asks for a real answer in Delivery without a timed handoff (spec view %s)",
+    (specView) => {
+      const html = render(
+        record({
+          status: "needs_input",
+          budget: { spent: { worker: 100 }, remainingMs: 60000 },
+          decisions: [
+            {
+              id: questionId,
+              text: "Change approval?",
+              taskIndex: 0,
+              kind: "choice",
+              choices: [
+                { id: "continue", label: "Answer this worker" },
+                { id: "reassign", label: "Assign a new worker" },
+              ],
+            },
+          ],
+        }),
+        { specView },
+      );
+      expect(html).toContain("Waiting for your input");
+      expect(html).toContain("Change approval?");
+      expect(html).toContain("Your answer");
+      expect(html).toMatch(/<button[^>]*disabled[^>]*>Answer this worker/);
+      expect(html).not.toContain("Waiting on its Work Owner");
+    },
+  );
+
+  it.each([true, false])(
     "shows who spent the budget and leaves the decision with the person (spec view %s)",
     (specView) => {
       const html = render(

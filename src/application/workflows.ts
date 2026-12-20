@@ -398,7 +398,7 @@ export class DesktopWorkflows {
         join(this.root, "engine"),
         this.deps.agents,
         (providerId, cwd) => this.providers.resolve(providerId, cwd),
-        (repository, role, submit) => {
+        (repository, role, submit, collaborate) => {
           const entry = this.entries.find((record) => record.worktree === repository);
           const files =
             entry?.origin?.kind === "factory"
@@ -408,6 +408,7 @@ export class DesktopWorkflows {
                   workflowId: entry.id,
                   role,
                   submit,
+                  collaborate,
                 }
               : undefined;
           return this.codebaseTools?.sessionResources(repository, files);
@@ -489,13 +490,17 @@ export class DesktopWorkflows {
       const snapshot = record.snapshot;
       if (!snapshot && saved.length === 0) return [];
       if (record.owner === undefined && !this.underived.has(record.id)) return [];
-      const live = snapshot && !["completed", "failed", "cancelled"].includes(snapshot.status);
+      // Direct Factory conversations have no escalation owner or expiry. Returning no
+      // items also retires saved timers when a pre-upgrade build is reopened.
+      const live =
+        snapshot &&
+        !snapshot.budget &&
+        !["completed", "failed", "cancelled"].includes(snapshot.status);
       const items = live
         ? (snapshot.decisions ?? []).flatMap((decision) =>
             // An older record does not say which kind a decision is; treat it as a permission. A
             // stop question's choices go to the owner too, which answers with one of them.
-            snapshot.budget?.extensionId !== decision.id &&
-            (decision.kind === "question" || decision.kind === "choice")
+            decision.kind === "question" || decision.kind === "choice"
               ? [
                   {
                     kind: "question" as const,

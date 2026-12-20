@@ -341,6 +341,37 @@ describe("Factory builds through the Workflow tools", () => {
     ["code60_answer_workflow", { workflowId, questionId: randomUUID(), answer: "Go on." }],
   ] as const;
 
+  it("shows a direct worker decision without advertising an answer action to Relay", async () => {
+    const question = {
+      id: randomUUID(),
+      text: "Change approval?",
+      kind: "choice",
+      taskIndex: 0,
+      choices: [{ id: "continue", label: "Answer this worker" }],
+    };
+    const factory = service(
+      { kind: "factory", taskId: randomUUID(), specId: randomUUID(), specRevision: 1 },
+      {
+        name: "Approval",
+        definition: { tasks: [] },
+        snapshot: {
+          status: "needs_input",
+          accepted: [],
+          tasks: [],
+          budget: { remainingMs: 1000, spent: {} },
+          decisions: [question],
+        },
+      },
+    );
+    const read = (await factory.tools.call(
+      "code60_read_workflow",
+      { workflowId },
+      { ...scope, factoryBuilds: "control" },
+    )) as WorkflowReadResult;
+    expect(read.workflow.decisions).toEqual([question]);
+    expect(read.actions).not.toContain("answer");
+  });
+
   it.each(changes)("refuses a project chat's %s of a Factory build", async (name, args) => {
     const factory = service({
       kind: "factory",

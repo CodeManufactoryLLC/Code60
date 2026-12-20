@@ -63,11 +63,10 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 - A build never asks a person for a permission. A request no saved rule allows is denied (`SEC-2.1.7`).
 - The Work Owner follows a capability across deliveries. The ordinary outcome build runs without stage briefings or a stage coordinator.
-- On a coordinated run the Work Owner receives decisions by mailbox and answers through `code60_decide_workflow` in its turn (KB-ARCH-009).
-- A build waits when the Work Owner cannot settle a worker or verifier question, or when Code60 asks about providers, stage checks or delivery.
-- Every spec, workflow and worker records one owner when it is created, taken from the session that creates it and never from a tool argument: `relay`, `assistant:<id>`, `chat:<runId>` or `spec:<specId>`. A record saved before owners existed gets one when it is loaded. A Factory build's owner is its spec's Work Owner.
-- A waiting question or Needs attention stop goes to the Work Owner first. It investigates and answers settled questions with `code60_answer_workflow`. Every blocker still open when that turn ends passes immediately to Relay, including unclear intent and scope. Only Relay asks the person for a decision it cannot make. A conversation may answer only as the recorded owner or current holder. Permission policy still applies.
-- Deliver once per holder, as data. An unreachable holder passes the item on immediately. An unresponsive Work Owner, project chat or Custom Assistant has ten minutes, Relay twenty. Only one holder at a time, with no Inbox alert before the person holds it.
+- A worker or verifier can use `code60_collaborate` to consult the Work Owner or ask a named adviser for independent analysis. It can continue working, read replies later or wait. Different conversations can run in parallel. Each adviser's active time comes from the same build allowance.
+- Advisers receive the supplied context and no build tools. Advice neither changes approved intent nor replaces verification. The worker and verifier have separate conversations. Delivery activity records exchanges. Reading a saved request after restart never resends it.
+- The Work Owner replies through its capability chat. An unavailable colleague or unresolved question leaves the next step to the requester.
+- When the agent needs a person, it asks directly in Delivery. A person can answer the same worker or assign a new one. No countdown, Work Owner handoff or Relay incident follows from that request.
 - While it waits, the build keeps its stage, shows that it waits, and still counts among the project's builds.
 - A workflow that a project chat, Relay or a Custom Assistant started sends its questions to that conversation first, then to the person. A workflow with no owner, such as a scheduled one, keeps its questions in the Inbox.
 
@@ -76,7 +75,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 - Relay answers for every project's Factory from an approved spec to Done. Its tools read a line, approve a written spec, and take the page's steps: Add To Factory Queue, Continue, Back to Ready and Pull now.
 - Each step names the spec by id and the revision Relay read, and is refused when the spec changed since. The Factory records on the task what Relay did.
 - Relay works through each spec's chat first (`code60_list_spec_chats` with each Work Owner's open requests, `code60_send` to `spec:<specId>`, messages of at most 8,000 characters; the Work Owner answers with `code60_reply`) and keeps its own steps as the fallback for a stuck Work Owner.
-- Relay can answer a build's waiting question, and is woken for one by an incident turn (`KB-SUB-003`). It is the fallback after the Work Owner, never beside it: the Debugger case that briefs Relay about a question or a stop opens only once the Work Owner's step has ended.
+- Relay can inspect a build and help with operational incidents (`KB-SUB-003`). A worker's request for a human decision remains with the person.
 
 ## 6. Going on after a stop
 

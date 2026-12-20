@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-20T03:20:35.330Z",
+  "recordedAt": "2026-12-20T17:19:18.931Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,8 +9,8 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.spec-chat": "sha256:0518612ef46856b888dc42563b945edeab1170f2d14565d6e4d09f59d84fac64",
-    "spec.chat-decision": "sha256:d8764b96e07d0c53312329acee8bc615cf2f4323eb19ac11294c9db506929116",
+    "contract.spec-chat": "sha256:65b2fd56f941c463b27a0f6ebdcef3a090856b5d24088a89cd3e7c02ae82906e",
+    "spec.chat-decision": "sha256:e668ce493bbb396d7bb66f7fb21396f73e6543cd513fd2567aefb3f0e0956b8f",
     "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
     "context.spec-chat-tools": "sha256:f44d8706b46a135b389d15cdf14eaee2b644b7fb2fa8263f662fe7dd4ef46f51",
@@ -78,11 +78,11 @@
   ],
   "usage": {
     "calls": 24,
-    "inputTokens": 232,
-    "outputTokens": 25494,
-    "totalTokens": 3575847,
+    "inputTokens": 216,
+    "outputTokens": 23720,
+    "totalTokens": 3246875,
     "cost": {
-      "USD": 0.07159836
+      "USD": 0.07115979
     }
   }
 }

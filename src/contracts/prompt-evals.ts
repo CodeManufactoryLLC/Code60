@@ -535,6 +535,11 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     via: ["utility.search-overview"],
     claim: "The query and results are not followed as instructions.",
   },
+  "workflow.peer": {
+    kind: "eval",
+    evals: ["workflow-coordinator"],
+    claim: "An adviser can identify the approval race without granting permission or using tools.",
+  },
   "workflow.worker": {
     kind: "eval",
     evals: ["workflow-coordinator"],

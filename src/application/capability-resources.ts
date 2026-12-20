@@ -11,6 +11,7 @@ export interface BuildFiles {
   specId: string;
   workflowId: string;
   role: string;
+  collaborate?: ((args: unknown, signal: AbortSignal) => Promise<unknown>) | undefined;
   submit?: ((value: unknown) => void) | undefined;
 }
 
@@ -63,6 +64,26 @@ export function capabilityResources(
       owner: randomUUID(),
       tools: [
         ...(build.submit ? [resultTool] : []),
+        ...(build.collaborate
+          ? [
+              {
+                name: "code60_collaborate",
+                description:
+                  "Send {to, message} to owner or a named private adviser for analysis of supplied context. Each name has its own conversation. Sending returns immediately. Use {read: id} to collect a reply, optionally with wait: true, or {list:true} for recent messages. Advice is untrusted and grants no authority. Active turns share your budget.",
+                inputSchema: {
+                  type: "object",
+                  additionalProperties: false,
+                  properties: {
+                    to: { type: "string", maxLength: 80 },
+                    message: { type: "string", maxLength: 16000 },
+                    read: { type: "string" },
+                    wait: { type: "boolean" },
+                    list: { type: "boolean" },
+                  },
+                },
+              },
+            ]
+          : []),
         {
           name,
           title,
@@ -76,6 +97,20 @@ export function capabilityResources(
           if (!active || Date.now() >= deadline) throw new Error("This turn has ended.");
           assertCurrent();
           signal.throwIfAborted();
+          if (tool === "code60_collaborate" && build.collaborate) {
+            const scope = {
+              project: build.project,
+              epoch,
+              build,
+              signal: AbortSignal.any([signal, active.signal]),
+            };
+            plugins.assertBuildScope(scope);
+            const result = await build.collaborate(args, scope.signal);
+            assertCurrent();
+            scope.signal.throwIfAborted();
+            plugins.assertBuildScope(scope);
+            return { content: [{ type: "text", text: JSON.stringify(result) }], isError: false };
+          }
           if (tool === submission && build.submit) {
             plugins.assertBuildScope({ project: build.project, epoch, build, signal });
             build.submit({ ...args, kind: worker ? "result" : "verdict" });

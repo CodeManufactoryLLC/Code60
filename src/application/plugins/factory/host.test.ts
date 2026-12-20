@@ -906,6 +906,28 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(1);
   });
 
+  it("shows a direct decision on Delivery without creating a Relay incident", async () => {
+    const { builds, queue, tick, finish, item, plugins } = await building();
+    Object.assign(builds, { discussion: () => "person" });
+    const task = await queue("Approval revocation");
+    await tick();
+    finish("waiting");
+    await tick();
+    expect((await item(task.id))?.note).toContain("Open Delivery to answer");
+    const status = (await plugins.factoryTool(
+      "code60_factory_status",
+      {},
+      scope,
+    )) as FactoryStatusResult;
+    expect(status.specs[0]).toMatchObject({ waiting: true, specId: task.specId });
+    expect(status.specs[0]?.actions).not.toContain("answer");
+    expect(plugins.factoryWaiting()).toEqual([]);
+    expect(plugins.factoryAttention()).toEqual([]);
+    finish("running");
+    await tick();
+    expect((await item(task.id))?.note).toBeUndefined();
+  });
+
   it("keeps a build that waits for an answer, and says so on its task", async () => {
     const { builds, started, queue, tick, finish, statusOf, item, plugins } = await building();
     const task = await queue("Inbox alerts");

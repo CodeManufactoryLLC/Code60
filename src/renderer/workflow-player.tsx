@@ -55,6 +55,10 @@ function eventDescription(event: WorkflowEvent) {
   const { detail } = event;
   if (detail.incomplete === true && typeof detail.excerpt === "string")
     return `${detail.excerpt} [excerpt]`;
+  if (event.kind === "collaboration_sent")
+    return `${detail.role} → ${detail.to}\n${detail.message}`;
+  if (event.kind === "collaboration_reply")
+    return `${detail.to} → ${detail.role}\n${detail.reply ?? detail.status}`;
   for (const field of [
     "reason",
     "summary",
@@ -417,7 +421,6 @@ export function WorkflowPlayer({
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const snapshot = record.snapshot;
-  // A question goes to the conversation that owns the workflow, never to the person here.
   const waiting = workflowWaitsForAnswer(record);
   useAskPage(
     {
@@ -454,7 +457,7 @@ export function WorkflowPlayer({
       {waiting && (
         <p role="status" className="workflow-waiting">
           {workflowWaitingText(record)}
-          {record.origin?.kind === "factory" && !snapshot?.budget?.extensionId && openWorkflow && (
+          {record.origin?.kind === "factory" && !snapshot?.budget && openWorkflow && (
             <AppButton
               variant="quiet"
               type="button"
@@ -474,7 +477,7 @@ export function WorkflowPlayer({
       )}
       {waiting &&
         (snapshot?.decisions ?? []).map((decision) =>
-          // Only a stop question offers choices here; a permission is never answered on this page.
+          // A person can answer a build decision here. Permission requests are excluded.
           decision.kind === "choice" && decision.choices?.length ? (
             <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
               <p className="workflow-question">{decision.text}</p>

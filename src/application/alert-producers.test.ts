@@ -607,6 +607,13 @@ describe("collectWorkflowLiveAlerts and the question's holder (REQ-6.3)", () => 
   };
   const key = (id: string) => `${ALERT_PREFIXES.workflowPrefix(wfId)}needs-input:${id}`;
 
+  it("alerts the person directly on a budgeted build, even with a stale Relay holder", () => {
+    const snapshot = { ...waiting, budget: { remainingMs: 1234, spent: { worker: 100 } } };
+    expect(collectWorkflowLiveAlerts(wfId, "Delivery", snapshot, () => "relay")).toMatchObject([
+      { dedupeKey: key(first), detail: "Which region?", target: { kind: "workflow", id: wfId } },
+    ]);
+  });
+
   it("raises none while an earlier step holds the question, for any owner", () => {
     for (const holder of [
       "relay",

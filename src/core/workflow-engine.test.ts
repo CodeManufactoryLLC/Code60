@@ -3290,6 +3290,148 @@ describe("WorkflowEngine", () => {
       tasks: [{ name: "Deliver", instructions: "I", verify: "V" }],
     });
 
+    it("lets the worker choose colleagues in parallel, preserves advice across restart and isolates verification", async () => {
+      const clock = manualClock();
+      const signal = new AbortController().signal;
+      type Channel = (args: unknown, signal: AbortSignal) => Promise<unknown>;
+      const channels = new Map<string, Channel>();
+      const call = (args: unknown) => channels.get("worker")!(args, signal);
+      const peers: string[] = [];
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let count = 0;
+      let verifierView: unknown;
+      const { agents, started } = createStubAgents(
+        async ({ sessionId, prompt, emit }) => {
+          if (prompt.startsWith("You are a colleague")) {
+            peers.push(sessionId);
+            if (peers.length === 1) await hold;
+            clock.advance(minuteMs);
+            emit({ type: "message", text: "Check for revocation after the final check." });
+            return;
+          }
+          if (prompt.startsWith("Independently verify")) {
+            verifierView = await channels.get("verifier")!({ list: true }, signal);
+            accept(emit);
+            return;
+          }
+          if (++count < 3) await hangForever();
+          emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "Done" }) });
+        },
+        { restore: true },
+      );
+      const owner = vi.fn(async () => ({
+        kind: "answer",
+        answer: "Revocation must remain effective through merge.",
+      }));
+      const start = () =>
+        new WorkflowEngine(
+          stateDir,
+          agents,
+          resolveProvider,
+          (_cwd, role, _submit, collaborate) => {
+            if (collaborate) channels.set(role, collaborate);
+            return undefined;
+          },
+          { minuteMs, clock, coordinatorChat: () => owner },
+        );
+      engine = start();
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(count).toBe(1));
+      const { id } = (await call({ to: "race analyst", message: "Find a race." })) as {
+        id: string;
+      };
+      await until(() => expect(peers).toHaveLength(1));
+      expect(await call({ read: id })).toMatchObject({ status: "pending" });
+      const second = (await call({ to: "owner", message: "May we freeze approval?" })) as {
+        id: string;
+      };
+      expect(await call({ read: second.id, wait: true })).toMatchObject({
+        reply: expect.stringContaining("through merge"),
+        untrusted: true,
+      });
+      expect(owner).toHaveBeenCalledOnce();
+      expect(engine.status(runId).status).toBe("running");
+      expect(engine.status(runId).decisions).toBeUndefined();
+      release();
+      expect(await call({ read: id, wait: true })).toMatchObject({
+        status: "answered",
+        reply: expect.stringContaining("revocation"),
+      });
+      expect(engine.status(runId).budget?.spent).toMatchObject({
+        delegate: minuteMs,
+        worker: minuteMs,
+      });
+      expect(await call({ list: true })).toHaveLength(2);
+      await expect(call({ read: randomUUID() })).rejects.toThrow(/No such message/);
+      await expect(call({ to: "owner", message: "x", workflowId: "foreign" })).rejects.toThrow();
+      await engine.pause(runId);
+      await expect(call({ to: "owner", message: "late" })).rejects.toThrow();
+      await engine.close();
+      engine = start();
+      await engine.ready;
+      engine.resume(runId);
+      await until(() => expect(count).toBe(2));
+      expect(await call({ read: id })).toMatchObject({ status: "answered" });
+      const next = (await call({ to: "race analyst", message: "Check again." })) as { id: string };
+      expect(await call({ read: next.id, wait: true })).toMatchObject({ status: "answered" });
+      expect(peers).toEqual([peers[0], peers[0]]);
+      expect(
+        started
+          .filter((s) => s.sessionId === peers[0])
+          .every((s) => s.spec.cwd !== repo && !s.spec.mcpServers?.length),
+      ).toBe(true);
+      expect(owner).toHaveBeenCalledOnce();
+      await engine.pause(runId);
+      engine.resume(runId);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(
+        (await engine.events(runId, 0)).filter((e) => e.kind === "collaboration_reply"),
+      ).toHaveLength(3);
+      expect(verifierView).toEqual([]);
+    });
+
+    it("routes explicit human input directly and refuses a chat answer without losing the worker", async () => {
+      const sessions: string[] = [];
+      const consult = vi.fn(async () => ({ kind: "answer", answer: "unauthorized" }));
+      const { agents } = createStubAgents(
+        ({ sessionId, prompt, emit }) => {
+          if (prompt.startsWith("Independently verify")) return accept(emit);
+          sessions.push(sessionId);
+          emit({
+            type: "message",
+            text: JSON.stringify(
+              sessions.length === 1
+                ? { kind: "question", question: "May we change the approved intent?" }
+                : { kind: "result", summary: "Done" },
+            ),
+          });
+        },
+        { restore: true },
+      );
+      const open = () =>
+        new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          coordinatorChat: () => consult,
+        });
+      engine = open();
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+      const id = engine.status(runId).decision!.id;
+      await engine.close();
+      engine = open();
+      await engine.ready;
+      expect(engine.status(runId).decision?.id).toBe(id);
+      expect(consult).not.toHaveBeenCalled();
+      expect(() =>
+        engine?.answer(runId, id, "yes", { kind: "chat", chatId: randomUUID() }, "continue"),
+      ).toThrow(/person/);
+      engine.answer(runId, id, "No change", undefined, "continue");
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(new Set(sessions).size).toBe(1);
+    });
+
     it("preserves one worker across five failures, a pause, a restart and review repair", async () => {
       const clock = manualClock();
       const workers: string[] = [];
