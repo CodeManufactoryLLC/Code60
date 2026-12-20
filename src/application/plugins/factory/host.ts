@@ -82,6 +82,24 @@ export interface FactoryAttention {
   projectId: string;
   specId: string;
   title: string;
+  workflowId?: string;
+  pull?: number;
+  step?: string;
+  unreadableReview?: boolean;
+  retries?: number;
+}
+
+/** Only stored identifiers and fixed classifications may enter a Relay brief (SEC-1.3.8). */
+function blockerDetails(item: FactoryItem | undefined) {
+  if (!item) return {};
+  const stage = item.stoppedAt ?? stoppedAt(item);
+  return {
+    ...(item.workflowId && { workflowId: item.workflowId }),
+    ...(item.pull && { pull: item.pull }),
+    ...(stage && { step: STEP_NAMES[stage] }),
+    ...(stage === "review" &&
+      item.note?.includes("The reviewer's answer could not be read") && { unreadableReview: true }),
+  };
 }
 
 /** A task the escalation router follows, with the escalation saved on it. */
@@ -356,7 +374,16 @@ export class HostFactory {
       .tasksWithStatus("factory-attention")
       .flatMap(({ project, task }) => {
         const projectId = known.get(project);
-        return projectId ? [{ projectId, specId: task.specId, title: task.name }] : [];
+        return projectId
+          ? [
+              {
+                projectId,
+                specId: task.specId,
+                title: task.name,
+                ...blockerDetails(this.factory().itemOfTask(project, task.id)),
+              },
+            ]
+          : [];
       });
   }
 
@@ -435,7 +462,9 @@ export class HostFactory {
         if (this.opened && !this.loaded.includes(project)) return [];
         const item = factory.itemOfTask(project, task.id);
         const waits = item?.asked || (item?.note !== undefined && SAVED_WAITING.has(item.note));
-        return waits ? [{ projectId, specId: task.specId, title: task.name }] : [];
+        return waits
+          ? [{ projectId, specId: task.specId, title: task.name, ...blockerDetails(item) }]
+          : [];
       },
     );
   }

@@ -65,6 +65,8 @@ export type MailReceiverResult =
 
 export interface MailboxPorts {
   receiver(address: MailAddress): Promise<MailReceiverResult>;
+  /** Only rows still in the batch when its receiver finished successfully. */
+  delivered?(message: MailRecord): void;
   /**
    * Asked first when a message cannot reach its receiver, so a router that owns the message's
    * item can take it over. `handled` means it did, and the Mailbox closes the row if the router
@@ -327,8 +329,9 @@ export class Mailbox {
         this.ports.changed(address);
         return;
       }
-      if (outcome === "ended") this.store.markDelivered(batch.id);
-      else this.store.returnBatch(batch.id, outcome.failed);
+      if (outcome === "ended") {
+        for (const row of this.store.markDelivered(batch.id)) this.ports.delivered?.(row);
+      } else this.store.returnBatch(batch.id, outcome.failed);
       this.ports.changed(address);
     }
   }

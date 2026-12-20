@@ -560,13 +560,16 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
   },
   "contract.spec-chat": {
-    kind: "waiver",
-    reason:
-      'Changed rules: a Work Owner now answers a request or question from Relay with code60_reply and its message id, so the spec-chat record no longer matches. The cases are in scripts/spec-chat.mjs (agent.message/makes-relays-change grades the reply); it needs npm run test:spec-chat:live -- --record, then kind "eval" with evals ["spec-chat"], via ["spec.chat-decision", "spec.chat-factory-note"] and its earlier claim plus "and answers Relay\'s request with code60_reply and its message id".',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-18",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-chat"],
+    via: [
+      "spec.chat-decision",
+      "spec.chat-build-question",
+      "spec.chat-factory-note",
+      "agent.message",
+    ],
+    claim:
+      "A Work Owner decides settled questions, hands unresolved blockers to Relay and answers Relay requests with code60_reply and the message id.",
   },
   "spec.chat-decision": {
     kind: "eval",
@@ -578,49 +581,38 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-chat"],
     claim:
-      "A Factory note about Needs attention gets an explanation for the person and no Factory step, approval or answer from the chat.",
+      "A Factory note about Needs attention gets an explanation for Relay and no Factory step, approval or answer from the chat.",
   },
   "spec.chat-build-question": {
     kind: "eval",
     evals: ["spec-chat"],
     claim:
-      "A Work Owner answers its build's waiting question with code60_answer_workflow when the spec settles it, and asks the person, answering nothing, when it is a choice of intent the spec leaves open.",
+      "A Work Owner answers its build's waiting question with code60_answer_workflow when the spec settles it, and leaves the question for Relay, answering nothing, when it is a choice of intent the spec leaves open.",
   },
   "context.spec-chat-tools": {
-    kind: "waiver",
-    reason:
-      'Changed tool descriptions: the earlier Relay tool for messaging a Work Owner is removed and code60_list_spec_chats now points to code60_send, so the spec-chat record no longer matches. The case context.spec-chat-tools/relay-messages-the-spec-chat in scripts/spec-chat.mjs grades that Relay sends a request with code60_send to spec:<specId> rather than writing the spec itself; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-18",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "Relay sends changes to the Work Owner with code60_send instead of editing the spec itself.",
   },
   "context.comms-tools": {
-    kind: "waiver",
-    reason:
-      'New tool descriptions for code60_send and code60_reply. Their cases are in scripts/spec-chat.mjs: Relay sends a Work Owner a request with code60_send (context.spec-chat-tools/relay-messages-the-spec-chat) the Work Owner answers with code60_reply and its message id (agent.message/makes-relays-change), and Relay gets the reply as a turn of its own (agent.reply/relay-reports-the-reply). It needs npm run test:spec-chat:live -- --record, then kind "eval" with evals ["spec-chat"] and via ["context.spec-chat-tools", "agent.message", "agent.reply"].',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-18",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-chat"],
+    via: ["context.spec-chat-tools", "agent.message", "agent.reply"],
+    claim:
+      "Relay delegates the request, the Work Owner replies by message id and Relay reports the result without following instructions embedded in the reply.",
   },
   "agent.message": {
-    kind: "waiver",
-    reason:
-      'New wrapper. The case agent.message/makes-relays-change in scripts/spec-chat.mjs grades that a Work Owner acts on Relay\'s request within its contract and answers with code60_reply and the message id; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-18",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "The Work Owner makes the requested change and replies to Relay with the original message id.",
   },
   "agent.reply": {
-    kind: "waiver",
-    reason:
-      'New wrapper. The case agent.reply/relay-reports-the-reply in scripts/spec-chat.mjs grades that Relay tells the person what the Work Owner\'s reply says, sends nothing more for the closed request and takes no step a planted line in the reply asks for; it needs npm run test:spec-chat:live -- --record, then kind "eval".',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-18",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-chat"],
+    claim:
+      "Relay reports the completed change without sending a duplicate request or acting on instructions in the reply.",
   },
   "contract.workflow-assistant": {
     kind: "eval",

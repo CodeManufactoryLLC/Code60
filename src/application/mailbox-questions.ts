@@ -151,13 +151,20 @@ export function settleMovedQuestionMail(
 }
 
 /**
- * The router's item and holder behind a workflow's question mail, so a message whose tries are
+ * The router's item and holder behind a workflow question or a Needs attention note, so a message whose tries are
  * spent is handed back to the router, which moves the question to the next step. Undefined for
  * any other mail.
  */
 export function questionMailItem(
   row: Pick<MailRecord, "from" | "to" | "key">,
 ): { itemId: string; holder: MailAddress } | undefined {
+  // Only a router-issued Factory note identifies a particular Needs attention stop.
+  if (
+    row.from === "code60" &&
+    row.to.startsWith("spec:") &&
+    row.key?.startsWith(`note:${row.to}:attention:`)
+  )
+    return { itemId: row.key.slice("note:".length), holder: row.to };
   const workflowId = row.from.startsWith("workflow:") ? row.from.slice("workflow:".length) : "";
   const suffix = `:${row.to}`;
   if (!workflowId || !row.key?.startsWith(KEY_PREFIX) || !row.key.endsWith(suffix)) return;

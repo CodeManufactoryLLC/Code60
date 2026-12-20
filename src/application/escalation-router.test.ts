@@ -78,6 +78,24 @@ const settled = async () => {
 };
 
 describe("EscalationRouter", () => {
+  it("hands off only the still-open Needs attention stop from the completed turn", async () => {
+    const h = harness(async () => "reachable");
+    const itemId = attentionItemId(SPEC_ID, "2026-12-18T10:00:00Z");
+    h.state.items = [{ ...attentionItem(), itemId }];
+    h.router.start();
+    await settled();
+    const note = { from: "code60", to: SPEC, key: `note:${itemId}` } as const;
+    h.router.ownerTurnEnded({ ...note, key: `note:${SPEC}:attention:1` });
+    expect(h.router.holderOf(itemId)?.holder).toBe(SPEC);
+    h.router.ownerTurnEnded(note);
+    h.router.ownerTurnEnded(note);
+    await settled();
+    expect(h.state.saved[0]?.history.map((entry) => entry.holder)).toEqual([SPEC, "relay"]);
+    h.state.items = [];
+    h.router.sweep();
+    expect(h.state.saved).toEqual([]);
+  });
+
   it("delivers at most once per holder: Work Owner, then Relay, then the person (REQ-4.1, REQ-4.3)", async () => {
     const deliver = vi.fn<EscalationDelivery>(async () => "reachable");
     const h = harness(deliver);

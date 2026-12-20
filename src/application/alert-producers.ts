@@ -295,9 +295,9 @@ export function factoryAttentionReader(
   >,
 ) {
   let last: string | undefined;
-  return (databaseEpoch: number | undefined): FactoryLists | undefined => {
+  return (databaseEpoch: number | undefined, holderRevision = 0): FactoryLists | undefined => {
     const revisions = plugins.revisions();
-    const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}:${plugins.factoryOpenedRevision()}`;
+    const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}:${plugins.factoryOpenedRevision()}:${holderRevision}`;
     if (key === last) return undefined;
     try {
       const lists = { attention: plugins.factoryAttention(), waiting: plugins.factoryWaiting() };

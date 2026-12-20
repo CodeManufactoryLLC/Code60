@@ -177,7 +177,23 @@ async function seededLine(browser: Parameters<typeof browserApp>[0], extraDone: 
         stopped.id,
         stopped.specId,
         at(60 * 60 * 1000),
-        JSON.stringify({ attempts: 1, startedAt: at(2 * 60 * 60 * 1000), note: NOTE }),
+        JSON.stringify({
+          attempts: 1,
+          startedAt: at(2 * 60 * 60 * 1000),
+          note: NOTE,
+          // Relay's window expired while offline. Startup must move the stop to the person.
+          escalation: {
+            itemId: `spec:${stopped.specId}:attention:${now - 60 * 60 * 1000}`,
+            holder: "relay",
+            since: at(50 * 60 * 1000),
+            movesAt: at(30 * 60 * 1000),
+            delivered: true,
+            history: [
+              { holder: `spec:${stopped.specId}`, at: at(60 * 60 * 1000), why: "start" },
+              { holder: "relay", at: at(50 * 60 * 1000), why: "timeout" },
+            ],
+          },
+        }),
       );
   } finally {
     database.close();

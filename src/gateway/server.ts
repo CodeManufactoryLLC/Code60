@@ -242,6 +242,35 @@ const mime: Record<string, string> = {
 const connectionChangedError = () =>
   new Error("This browser connection changed. Reconnect before continuing.");
 
+/** Use the same owner snapshot for the Supervisor's cases and the person's Inbox. */
+export function factoryReport(
+  lists: {
+    attention: Parameters<typeof collectFactoryIncidents>[0];
+    waiting: Parameters<typeof collectFactoryIncidents>[1];
+  },
+  chain: ReturnType<typeof factoryChainItems>,
+  workflows: Pick<DesktopWorkflows, "deliveryRetries">,
+) {
+  const withRetries = (spec: (typeof lists.attention)[number]) => {
+    if (!spec.workflowId || !spec.step) return spec;
+    const retries = workflows.deliveryRetries(spec.workflowId, spec.step);
+    return retries === undefined ? spec : { ...spec, retries };
+  };
+  const report = collectFactoryIncidents(
+    lists.attention.map(withRetries),
+    lists.waiting.map(withRetries),
+    new Date().toISOString(),
+    (specId) => factoryChainStep(chain, specId, "question"),
+    (specId) => factoryChainStep(chain, specId, "attention"),
+  );
+  const alerts = collectFactoryAlerts(
+    lists.attention.filter(
+      (spec) => factoryChainStep(chain, spec.specId, "attention") === "person",
+    ),
+  );
+  return { ...report, alerts };
+}
+
 export async function startGateway(options: GatewayOptions = {}) {
   if (
     options.developmentPort !== undefined &&
@@ -552,9 +581,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           ? Promise.resolve(debuggerService.relayReach(origin.specId))
           : application.escalation.conversations().workflowQuestion(address, question, current);
       },
-      attention: (repository, { specId, stage, note }, current) =>
+      attention: (repository, { itemId, specId, stage, note }, current) =>
         application
-          .specChatMoved(repository, specId, "factory-attention", stage, note, current)
+          .specChatMoved(repository, specId, "factory-attention", stage, note, current, itemId)
           .then((reach) => reach ?? "unreachable"),
       // The Supervisor's Factory case is how Relay hears of a stop, under the same limits.
       relayCase: (specId) => debuggerService.relayReach(specId),
@@ -576,19 +605,9 @@ export async function startGateway(options: GatewayOptions = {}) {
    * at its Work Owner's step. The router looks first, so a stop that just happened is with its
    * Work Owner before its case could open.
    */
-  const factoryIncidents = (lists: {
-    attention: Parameters<typeof collectFactoryIncidents>[0];
-    waiting: Parameters<typeof collectFactoryIncidents>[1];
-  }) => {
+  const factoryIncidents = (lists: Parameters<typeof factoryReport>[0]) => {
     escalations.sweep();
-    const chain = factoryChain();
-    return collectFactoryIncidents(
-      lists.attention,
-      lists.waiting,
-      new Date().toISOString(),
-      (specId) => factoryChainStep(chain, specId, "question"),
-      (specId) => factoryChainStep(chain, specId, "attention"),
-    );
+    return factoryReport(lists, factoryChain(), workflows);
   };
   // Before `start` the router does nothing, so no question moves on while startup is running.
   workflows.subscribeChanges(() => escalations.sweep());
@@ -605,14 +624,18 @@ export async function startGateway(options: GatewayOptions = {}) {
       /* The mailbox is off or not started yet: the next move settles it. */
     }
   };
+  // On turn completion the router re-reads the source. Answered questions and cleared
+  // stops disappear. Only a blocker still held by this Work Owner advances to Relay.
+  application.mailbox.attachDelivered((message) => escalations.ownerTurnEnded(message));
   application.mailbox.attachSpent(async (message) => {
+    const item = questionMailItem(message);
+    if (item && isOwnerAddress(item.holder)) {
+      escalations.release(item.itemId, item.holder);
+      return "handled";
+    }
     // A Work Owner's own item is withdrawn, never passed to Relay: a decision's default applies,
     // a line gate asks again later, and a note or Relay message is the Work Owner's only.
-    if (workOwnerItem(message)) return "handled";
-    const item = questionMailItem(message);
-    if (!item || !isOwnerAddress(item.holder)) return "default";
-    escalations.release(item.itemId, item.holder);
-    return "handled";
+    return workOwnerItem(message) ? "handled" : "default";
   });
   // Workflows saved before owners existed get theirs from who the conversations are (REQ-2.1).
   workflows.attachOwnerDirectory(() => application.ownerDirectory());
@@ -1037,6 +1060,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   let appAlertSyncInFlight = false;
   let finishedTurns = NO_FINISHED_TURNS;
+  let holderRevision = 0;
   const readFactoryAttention = factoryAttentionReader(application.plugins);
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
@@ -1053,15 +1077,11 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
-          const factoryLists = readFactoryAttention(current.databaseEpoch);
+          const factoryLists = readFactoryAttention(current.databaseEpoch, holderRevision);
           if (factoryLists) {
-            // Only Needs attention alerts: a waiting build's workflow already asks for input.
-            await alerts.syncSource(
-              ALERT_PREFIXES.factory,
-              collectFactoryAlerts(factoryLists.attention),
-            );
-            // Not awaited, like the run incidents below.
+            // A stop belongs in the Inbox only after Relay's step, like a workflow question.
             const report = factoryIncidents(factoryLists);
+            await alerts.syncSource(ALERT_PREFIXES.factory, report.alerts);
             void debuggerService
               .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
               .catch(devTelemetry().swallowed("gateway.factory_incidents"));
@@ -1144,7 +1164,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     failed: devTelemetry().swallowed("gateway.workflow_alerts"),
   });
   const disposers = [
-    escalations.onChange(() => workflowAlerts.moved()),
+    escalations.onChange(() => {
+      workflowAlerts.moved();
+      // The router may move a stop before its new holder is written to the Factory.
+      holderRevision++;
+      syncApplicationAlerts(application.snapshot(false, true));
+    }),
     escalations.onChange(settleQuestionMail),
     application.subscribe((snapshot) => {
       syncApplicationAlerts(snapshot);

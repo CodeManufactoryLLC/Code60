@@ -65,6 +65,7 @@ export class HostMailbox {
   private workers: ProjectWorkers | undefined;
   private systemTurns: SystemTurns | undefined;
   private relayHooks: Parameters<Relay["attachMail"]>[0] | undefined;
+  private delivered?: MailboxPorts["delivered"];
   private spent: MailboxPorts["spent"] = async () => "default";
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
@@ -88,6 +89,10 @@ export class HostMailbox {
       label: (sender) => this.label(sender),
       ...(options.now ? { now: options.now } : {}),
     });
+  }
+
+  attachDelivered(delivered: NonNullable<MailboxPorts["delivered"]>): void {
+    this.delivered = delivered;
   }
 
   attachAlerts(alerts: MailboxAlerts): void {
@@ -219,6 +224,7 @@ export class HostMailbox {
       receiver: (address) => this.receiver(address),
       // The EscalationRouter takes a workflow's question back and posts to the next holder
       // itself; any other mail moves along the owner chain below, one holder at a time.
+      delivered: (message) => this.delivered?.(message),
       spent: (message) =>
         this.relay.mailSpent?.(message) ? Promise.resolve("handled" as const) : this.spent(message),
       next: (address) => this.next(address),
