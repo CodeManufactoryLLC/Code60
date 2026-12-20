@@ -199,7 +199,14 @@ export function useFactorySpecDialog({
     specTools &&
       spec &&
       identity &&
-      JSON.stringify([identity, spec.id, spec.revision, task?.revision, factory?.revision]),
+      JSON.stringify([
+        identity,
+        spec.id,
+        spec.revision,
+        task?.revision,
+        factory?.revision,
+        factory?.items.find((item) => item.specId === spec.id)?.amendment?.id,
+      ]),
   );
   const workspace = useSpecWorkspace({
     api,

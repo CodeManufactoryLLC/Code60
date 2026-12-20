@@ -107,7 +107,7 @@ export function factoryBuilds(
     | "workflowOrigin"
     | "factorySpecWorkflows"
   > &
-    Partial<Pick<DesktopWorkflows, "workflowSnapshot">>,
+    Partial<Pick<DesktopWorkflows, "workflowSnapshot" | "amendScheduled">>,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
   /** Code60's providers, to check one a spec or its Factory names. */
@@ -300,6 +300,10 @@ export function factoryBuilds(
         throw error;
       }
       return "started";
+    },
+    amend: async (request) => {
+      if (!workflows.amendScheduled) throw new Error("The build cannot accept amendments.");
+      await workflows.amendScheduled(request);
     },
     discussion: (id) => {
       const snapshot = workflows.workflowSnapshot?.(id);

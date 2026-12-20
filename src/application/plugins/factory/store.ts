@@ -32,6 +32,8 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
       merge_commit TEXT NOT NULL,pull INTEGER NOT NULL,merged_at TEXT NOT NULL,
       checks TEXT NOT NULL,workflow_id TEXT,
       PRIMARY KEY(project_path,spec_id,merge_commit))`,
+    // Older hosts must never deliver a build while a human amendment is pending.
+    "CREATE INDEX IF NOT EXISTS code60_factory_active_builds ON code60_factory_items(project_path,approved_revision)",
   ],
   // The specs a system gate asked the spec's Work Owner about. Older readers ignore the column, so
   // it does not raise the format (VER-4.1.3).
@@ -84,6 +86,9 @@ type Build = Pick<
   | "builtWith"
   | "workflowId"
   | "workflowIds"
+  | "amendment"
+  | "amendedReview"
+  | "submissionStarted"
   | "builtRevision"
   | "attempts"
   | "startedAt"
@@ -152,6 +157,9 @@ const buildOf = ({
   builtWith,
   workflowId,
   workflowIds,
+  amendment,
+  amendedReview,
+  submissionStarted,
   builtRevision,
   attempts,
   startedAt,
@@ -233,6 +241,9 @@ const buildOf = ({
   ...(sent?.length ? { sent } : {}),
   ...(workflowId ? { workflowId } : {}),
   ...(workflowIds?.length ? { workflowIds } : {}),
+  ...(amendment ? { amendment } : {}),
+  ...(amendedReview ? { amendedReview } : {}),
+  ...(submissionStarted ? { submissionStarted } : {}),
   ...(builtRevision ? { builtRevision } : {}),
   ...(attempts ? { attempts } : {}),
   ...(startedAt ? { startedAt } : {}),

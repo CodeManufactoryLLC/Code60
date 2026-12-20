@@ -14,10 +14,11 @@ z.config({ jitless: true });
 export const SPEC_CHAT_DECISION_TOOL = "code60_decide_workflow" as const;
 export const RELAY_SPEC_CHAT_TOOLS = ["code60_list_spec_chats"] as const;
 export type RelaySpecChatTool = (typeof RELAY_SPEC_CHAT_TOOLS)[number];
-export type SpecChatTool = typeof SPEC_CHAT_DECISION_TOOL | RelaySpecChatTool;
+type OwnerTool = typeof SPEC_CHAT_DECISION_TOOL | "code60_propose_amendment";
+export type SpecChatTool = OwnerTool | RelaySpecChatTool;
 
-export const isSpecChatDecisionTool = (name: string): name is typeof SPEC_CHAT_DECISION_TOOL =>
-  name === SPEC_CHAT_DECISION_TOOL;
+export const isSpecChatDecisionTool = (name: string): name is OwnerTool =>
+  name === SPEC_CHAT_DECISION_TOOL || name === "code60_propose_amendment";
 export const isRelaySpecChatTool = (name: string): name is RelaySpecChatTool =>
   (RELAY_SPEC_CHAT_TOOLS as readonly string[]).includes(name);
 
@@ -40,6 +41,7 @@ export const SPEC_CHAT_UNTRUSTED_NOTICE =
 const uuid = z.uuid();
 
 const specChatToolSchemas = {
+  code60_propose_amendment: z.strictObject({ revision: z.number().int().positive() }),
   code60_decide_workflow: z.strictObject({
     decision: uuid,
     reply: z.record(z.string(), z.unknown()),
@@ -126,6 +128,16 @@ export const MCP_SPEC_CHAT_TOOL_DEFINITIONS = [
       },
     },
     required: ["decision", "reply"],
+    readOnly: false,
+  },
+  {
+    name: "code60_propose_amendment" as const,
+    kind: "spec-chat" as const,
+    title: "Propose an amendment to this build",
+    description:
+      "As this capability's Work Owner, present the saved draft intent and requirements for a person's decision in this chat. Use the current draft revision. This pauses active work and delivery until the person chooses. It cannot approve anything. Available before submission to the merge queue.",
+    properties: { revision: { type: "integer", minimum: 1 } },
+    required: ["revision"],
     readOnly: false,
   },
   {

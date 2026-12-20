@@ -201,6 +201,12 @@ export interface HostChatToolsPorts {
   /** Messages between agents, `code60_send` and `code60_reply`, for the connected database. */
   agentMessages(): import("./agent-messages.js").AgentMessages;
   /** A spec tool call in the chat's own open project and its database (Specs plugin). */
+  proposeAmendment?(
+    project: string,
+    epoch: number,
+    specId: string,
+    revision: number,
+  ): Promise<unknown>;
   specTool(
     name: SpecTool,
     args: unknown,
@@ -438,8 +444,21 @@ export class HostChatTools {
     if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
     // A Work Owner answers the decisions its own build sent it.
-    if (isSpecChatDecisionTool(name))
-      return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
+    if (isSpecChatDecisionTool(name)) {
+      if (name === "code60_decide_workflow")
+        return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
+      const project = this.ports.projects.current.state.workspace?.dir;
+      if (!project || !session.spec?.id || session.revoked || !this.ports.proposeAmendment)
+        throw new Error("Only the capability's Work Owner can propose an amendment.");
+      signal?.throwIfAborted();
+      const { revision } = parseSpecChatToolArgs(name, args);
+      return this.ports.proposeAmendment(
+        project,
+        this.ports.projects.databaseEpoch,
+        session.spec.id,
+        revision,
+      );
+    }
     // The spec a chat owns comes from the session Code60 keeps, never from the call.
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: "chat", specId: session.spec?.id });

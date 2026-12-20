@@ -16,6 +16,7 @@ import {
   type AllSpecs,
   type Factory,
   type FactoryIdentity,
+  type FactoryItem,
   type FactoryLine,
   type FactoryLineGate,
   loadedProjects,
@@ -136,10 +137,16 @@ export interface SpecChat {
 export type SpecChatStatus = "none" | "busy" | "ready";
 
 /** Both the workspace and the Factory dialog follow the saved spec's conversation. */
-function specOwnerPanel(chat: SpecChat, project: string, spec: Pick<Spec, "id" | "title">) {
+function specOwnerPanel(
+  chat: SpecChat,
+  project: string,
+  spec: Pick<Spec, "id" | "title">,
+  decision: ReactNode,
+) {
   return (
     <aside className="specs-chat" aria-label="Work Owner" tabIndex={-1}>
       {chat.bar(project, spec.id, { title: spec.title })}
+      {decision}
     </aside>
   );
 }
@@ -695,6 +702,7 @@ export function useSpecWorkspace({
             renderSpecDetails({
               advance:
                 spec &&
+                !item?.amendment &&
                 choice !== "files" &&
                 offer.action &&
                 (offer.action.kind !== "approve" || viewingDraft)
@@ -760,7 +768,37 @@ export function useSpecWorkspace({
             })}
         </section>
       </div>
-      {chat && chatProject && specOwnerPanel(chat, chatProject, selected)}
+      {chat &&
+        chatProject &&
+        specOwnerPanel(
+          chat,
+          chatProject,
+          selected,
+          item?.amendment && spec && identity && api?.decideAmendment && (
+            <BuildAmendment
+              proposal={item.amendment}
+              spec={spec}
+              previous={specTask?.lastApproved}
+              busy={busy}
+              decide={(choice) =>
+                void act("Could not resume the build.", async () => {
+                  if (!item.amendment || !api.decideAmendment) return;
+                  try {
+                    await api.decideAmendment({
+                      ...identity,
+                      id: spec.id,
+                      proposal: item.amendment.id,
+                      revision: item.amendment.revision,
+                      choice,
+                    });
+                  } finally {
+                    reload();
+                  }
+                })
+              }
+            />
+          ),
+        )}
     </main>
   );
 }
@@ -1227,22 +1265,76 @@ export function SpecView({
   );
 }
 
+export function BuildAmendment({
+  proposal,
+  spec,
+  previous,
+  busy,
+  decide,
+}: {
+  proposal: NonNullable<FactoryItem["amendment"]>;
+  spec: Spec;
+  previous: SpecTask["lastApproved"];
+  busy: boolean;
+  decide(choice: "approved" | "declined"): void;
+}) {
+  const stale = spec.revision !== proposal.revision;
+  return (
+    <section className="spec-amendment" aria-label="Build amendment">
+      <h3>Change this build?</h3>
+      {proposal.phase !== "pending" ? (
+        <p>{proposal.phase === "holding" ? "Pausing the build…" : "Applying your decision…"}</p>
+      ) : (
+        <>
+          <p>The build is paused. Declining keeps the original requirements.</p>
+          {stale ? (
+            <p>The draft changed. Ask the Work Owner to propose the latest wording.</p>
+          ) : previous ? (
+            <ProposedChanges spec={spec} previous={previous} expanded />
+          ) : (
+            <p>Loading changes…</p>
+          )}
+          <div>
+            <Button size="sm" kind="secondary" disabled={busy} onClick={() => decide("declined")}>
+              Decline and resume
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || stale || !previous}
+              onClick={() => decide("approved")}
+            >
+              Approve and resume
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Bound the review to the changed passage while preserving line order and repeated lines. */
 function ProposedChanges({
+  expanded = false,
   spec,
   previous,
 }: {
   spec: Spec;
+  expanded?: boolean;
   previous: NonNullable<SpecTask["lastApproved"]>;
 }) {
   const edits = [
     ["intent.md", previous.intent, spec.intent],
-    ["requirements.md", previous.requirements, spec.requirementsMarkdown ?? ""],
+    [
+      "requirements.md",
+      previous.requirements,
+      spec.requirementsMarkdown ??
+        spec.requirements.map((r) => r.id + " " + r.title + "\n" + r.text).join("\n"),
+    ],
   ] as const;
   const changes = edits.filter(([, before, after]) => before !== after);
   if (!changes.length) return null;
   return (
-    <details className="spec-comparison">
+    <details className="spec-comparison" open={expanded}>
       <summary>Changes since approval</summary>
       {changes.map(([name, before, after]) => {
         const a = before.split(/\r?\n/);

@@ -77,11 +77,14 @@ export class AgentBudget {
     };
   }
 
-  stop(): void {
+  stop(keepOwner = false): void {
     this.settle();
     this.clock.clearTimeout(this.timer);
-    const active = [...this.turns.keys()];
-    this.turns.clear();
-    for (const turn of active) turn.abort(new Error("Factory agent time stopped."));
+    for (const [turn, role] of [...this.turns]) {
+      if (keepOwner && role === "owner") continue;
+      this.turns.delete(turn);
+      turn.abort(new Error("Factory agent time stopped."));
+    }
+    if (this.turns.size) this.arm();
   }
 }

@@ -243,7 +243,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "was created by a newer version of Code60"),
     ],
     mismatch:
-      "Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
+      "Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
   },
   {
     id: "message-envelopes",

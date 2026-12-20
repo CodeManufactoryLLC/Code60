@@ -175,6 +175,21 @@ export const SPECS_METHODS = {
    * recorded as the approver.
    */
   approve: pluginMethod(parseApproveSpec, specSchema),
+  /** The person decides a particular held proposal from Work Owner chat. */
+  decideAmendment: pluginMethod(
+    (input: unknown) =>
+      parseValue(
+        z.strictObject({
+          ...pluginProjectFields,
+          id,
+          proposal: id,
+          revision,
+          choice: z.enum(["approved", "declined"]),
+        }),
+        input,
+      ),
+    z.boolean(),
+  ),
   /** Saves the workflow that runs the approved plan, so the spec page can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
   /**

@@ -981,6 +981,7 @@ export class ApplicationHost {
       liveBatch: (id) => this.runs.liveBatch(id),
       specChats: () => this.chats.specChats,
       agentMessages: () => this.chats.agentMessages,
+      proposeAmendment: (...args) => this.plugins.proposeAmendment(...args),
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),

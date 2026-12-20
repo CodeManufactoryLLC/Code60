@@ -816,6 +816,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_approve_spec: "factory",
   code60_factory_control: "factory",
   code60_list_spec_chats: "specs",
+  code60_propose_amendment: "specs",
   code60_decide_workflow: "specs",
   code60_send: "specs",
   code60_reply: "specs",
@@ -1024,7 +1025,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-021",
     title: "Capabilities: Specs",
     summary:
-      "Generated capability spec for the Specs plugin, which stores a capability in project files and approves its intent and requirements. Factory is in KB-REF-024.",
+      "Specs stores intent and requirements in project files. The Work Owner can propose active build amendments for a person to decide in chat. See KB-REF-024 for Factory.",
     tags: ["capabilities", "plugins", "specs", "reference"],
     capabilities: ["specs"],
   },

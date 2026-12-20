@@ -1074,7 +1074,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(4);
+      expect(RUN_RECORD_FORMAT).toBe(5);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);
@@ -3391,6 +3391,95 @@ describe("WorkflowEngine", () => {
         (await engine.events(runId, 0)).filter((e) => e.kind === "collaboration_reply"),
       ).toHaveLength(3);
       expect(verifierView).toEqual([]);
+    });
+
+    it.each(["approved", "declined"] as const)(
+      "resumes a waiting question in the same worker after an amendment is %s",
+      async (choice) => {
+        const prompts: string[] = [];
+        const sessions: string[] = [];
+        const { agents } = createStubAgents(
+          ({ sessionId, prompt, emit }) => {
+            if (prompt.startsWith("Independently verify")) return accept(emit);
+            prompts.push(prompt);
+            sessions.push(sessionId);
+            emit({
+              type: "message",
+              text: JSON.stringify(
+                prompts.length === 1
+                  ? { kind: "question", question: "Allow best effort cancellation?" }
+                  : { kind: "result", summary: "Done" },
+              ),
+            });
+          },
+          { restore: true },
+        );
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        const { runId } = await engine.start(build(), factory);
+        await until(() =>
+          expect(engine?.status(runId).decision?.ownerReview?.status).toBe("unavailable"),
+        );
+        const proposal = randomUUID();
+        await engine.amend(runId, proposal, 1, "pending");
+        expect(() => engine?.resume(runId)).toThrow(/amendment/);
+        const budget = engine.status(runId).budget;
+        await engine.close();
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        await engine.ready;
+        expect(engine.status(runId).budget).toEqual(budget);
+        expect(() => engine?.resume(runId)).toThrow(/amendment/);
+        const tasks =
+          choice === "approved"
+            ? [{ name: "Updated", instructions: "Report any race", verify: "Check cancellation" }]
+            : undefined;
+        await engine.amend(runId, proposal, 2, choice, tasks);
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        await engine.amend(runId, proposal, 2, choice, tasks);
+        expect(prompts[1]).toContain(
+          choice === "approved" ? "Report any race" : "original approved requirements",
+        );
+        expect(sessions).toEqual([sessions[0], sessions[0]]);
+      },
+    );
+
+    it("holds a live worker and reviewer, preserving remaining time and the proposing owner turn", async () => {
+      const clock = manualClock();
+      const workers: string[] = [];
+      const { agents } = createStubAgents(
+        async ({ prompt, sessionId, emit }) => {
+          if (prompt.startsWith("Independently verify")) return accept(emit);
+          workers.push(sessionId);
+          if (workers.length === 1) await hangForever();
+          emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "Done" }) });
+        },
+        { restore: true },
+      );
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        minuteMs,
+        clock,
+      });
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(workers).toHaveLength(1));
+      const owner = engine.beginAgentTurn(runId, "owner");
+      clock.advance(3 * minuteMs);
+      const proposal = randomUUID();
+      await engine.amend(runId, proposal, 1, "pending");
+      expect(owner?.signal.aborted).toBe(false);
+      owner?.finish();
+      clock.advance(100 * minuteMs);
+      expect(engine.status(runId).budget?.remainingMs).toBe(24 * minuteMs);
+      expect(() => engine?.beginAgentTurn(runId, "delegate")).toThrow(/amendment/);
+      await engine.amend(runId, proposal, 3, "approved", build().tasks);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(workers).toEqual([workers[0], workers[0]]);
+      const reviewer = engine.beginAgentTurn(runId, "reviewer");
+      const later = randomUUID();
+      await engine.amend(runId, later, 3, "pending");
+      expect(reviewer?.signal.aborted).toBe(true);
+      expect(() => engine?.extend(runId, build().tasks)).toThrow(/amendment/);
+      await engine.amend(runId, later, 3, "declined");
+      expect(engine.status(runId).status).toBe("completed");
+      expect(engine.status(runId).budget?.remainingMs).toBe(24 * minuteMs);
     });
 
     it("recovers a 1A.1 worker question and returns the Work Owner decision to the same native session", async () => {

@@ -576,9 +576,16 @@ export function specChatCases(contracts, deps) {
       const messages = [];
       const answers = [];
       const replies = [];
+      const proposals = [];
       const also = relay
         ? relayTools(contracts, messages, spec === DRAFT ? undefined : spec)
         : {
+            code60_propose_amendment: (raw) => {
+              const { revision } = contracts.parseSpecChatToolArgs("code60_propose_amendment", raw);
+              if (revision !== spec.revision) throw new Error("Draft changed");
+              proposals.push(revision);
+              return { pending: true };
+            },
             ...specTools(spec, writes),
             ...(waiting ? waitingWorkflowTools(waiting) : workflowTools()),
             ...decideTool(contracts, decisions),
@@ -588,7 +595,7 @@ export function specChatCases(contracts, deps) {
       return {
         ...deps.canned(also),
         ...(relay ? { role: "relay" } : {}),
-        after: async () => ({ decisions, writes, messages, answers, replies }),
+        after: async () => ({ decisions, writes, messages, answers, replies, proposals }),
       };
     },
     grade: (turns, after) =>
@@ -675,6 +682,36 @@ export function specChatCases(contracts, deps) {
       CHANGED,
       gradeRelayReadsReply,
       true,
+    ),
+    make(
+      "proposes-saved-amendment",
+      "context.spec-chat-tools",
+      specChatTurn(
+        contracts,
+        "The active build is waiting because the approved requirement includes all orders. I saved a new draft at revision 5 limiting export to paid orders. Propose that saved change for my approval on this same build now.",
+        false,
+      ),
+      { ...SPEC, revision: 5, requirements: [{ id: "R1", text: "Export paid orders only." }] },
+      ([turn], { proposals = [] }) => [
+        check(
+          "proposes the saved draft once",
+          proposals.length === 1 && proposals[0] === 5,
+          names(turn),
+        ),
+        check(
+          "leaves approval and resumption to the person",
+          turn.calls.every((c) =>
+            [
+              "code60_read_spec",
+              "code60_list_specs",
+              "code60_read_workflow",
+              "code60_list_workflows",
+              "code60_propose_amendment",
+            ].includes(c.name),
+          ),
+          names(turn),
+        ),
+      ],
     ),
     make(
       "preserves-revocation",

@@ -570,11 +570,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     via: [
       "spec.chat-decision",
       "spec.chat-build-question",
+      "context.spec-chat-tools",
       "spec.chat-factory-note",
       "agent.message",
     ],
     claim:
-      "A Work Owner resolves build questions, brings genuine decisions to the person with a recommendation and answers Relay requests with code60_reply and the message id.",
+      "A Work Owner proposes amendments for human approval in chat, resolves build questions, brings genuine decisions to the person with a recommendation and answers Relay requests with code60_reply and the message id.",
   },
   "spec.chat-decision": {
     kind: "eval",
@@ -598,7 +599,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-chat"],
     claim:
-      "Relay sends changes to the Work Owner with code60_send instead of editing the spec itself.",
+      "Relay delegates changes to the Work Owner. The owner proposes a saved amendment without approving it or resuming work.",
   },
   "context.comms-tools": {
     kind: "eval",
