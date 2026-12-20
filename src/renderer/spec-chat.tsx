@@ -1,6 +1,6 @@
-import { Chat, Maximize } from "@carbon/icons-react";
+import { Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import {
   type ApplicationClient,
   type ChatPage,
@@ -16,10 +16,9 @@ import {
   connectedProviders,
 } from "./ask-drawer-model.js";
 import { type AskStore, useAskPage } from "./ask-store.js";
-import { chatDraftKey } from "./chat-draft.js";
+import { specDraftKey } from "./chat-draft.js";
 import { ChatPage as Conversation } from "./chat-page.js";
 import { chatEventKey, conversationTitle } from "./chats.js";
-import { errorMessage } from "./error-message.js";
 import type { SpecChat } from "./plugins/index.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
@@ -68,11 +67,18 @@ export async function startSpecChat(
   snapshot: { knownProjects?: KnownProject[] | undefined; databaseEpoch?: number | undefined },
   project: string,
   specId: string,
-): Promise<void> {
+): Promise<string> {
   const loaded = loadedProjects(snapshot).find((entry) => entry.path === project)?.id;
   const projectId = loaded ?? (await api.openProject(project, snapshot.databaseEpoch));
   // A spec has one Work Owner: this opens the one it has, or starts it.
-  await api.orchestrationChatAction({ type: "new", projectId, spec: { id: specId } });
+  const opened = await api.orchestrationChatAction({
+    type: "new",
+    projectId,
+    spec: { id: specId },
+  });
+  if (opened?.type !== "chat-opened" || opened.projectId !== projectId || !opened.id)
+    throw new Error("Could not open the Work Owner for this spec.");
+  return opened.id;
 }
 
 /**
@@ -170,59 +176,27 @@ function SpecConversation({
           />
         )}
       </div>
-      {chat ? (
-        <Conversation
-          key={chatDraftKey(chat)}
-          api={api}
-          compact
-          chat={{ ...chat, title: conversationTitle(chats, chat) }}
-          events={state?.chatEventsByRun[chatEventKey(chat)] ?? []}
-          database={snapshot?.database ?? null}
-          runs={snapshot?.runs ?? []}
-          reviews={snapshot?.reviews ?? []}
-          providers={providers}
-          onRevisionPreview={open}
-          active={active}
-          onCopied={() => notify("Copied.")}
-        />
-      ) : (
-        <StartSpecChat start={() => startSpecChat(api, snapshot ?? {}, project, specId)} />
-      )}
+      <Conversation
+        api={api}
+        compact
+        chat={chat && { ...chat, title: conversationTitle(chats, chat) }}
+        startOnSend={
+          !chat
+            ? {
+                draftKey: specDraftKey(specId),
+                open: () => startSpecChat(api, snapshot ?? {}, project, specId),
+              }
+            : undefined
+        }
+        events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
+        database={snapshot?.database ?? null}
+        runs={snapshot?.runs ?? []}
+        reviews={snapshot?.reviews ?? []}
+        providers={providers}
+        onRevisionPreview={open}
+        active={active}
+        onCopied={() => notify("Copied.")}
+      />
     </>
-  );
-}
-
-/**
- * Starts the conversation that stays with this capability across deliveries.
- */
-function StartSpecChat({ start }: { start(): Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const run = () => {
-    setBusy(true);
-    setError("");
-    void start()
-      .catch((cause: unknown) => setError(errorMessage(cause, "Could not start the Work Owner.")))
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div className="specs-chat-start">
-      <p>What would you like to change?</p>
-      {error && (
-        <p className="specs-chat-error" role="alert">
-          {error}
-        </p>
-      )}
-      <Button
-        type="button"
-        kind="tertiary"
-        size="md"
-        renderIcon={Chat}
-        disabled={busy}
-        onClick={run}
-      >
-        {busy ? "Starting" : "Start Work Owner"}
-      </Button>
-    </div>
   );
 }

@@ -322,14 +322,12 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(stageTab("factory-queued")).toBeFocused();
 
     const owner = specsPage(page).getByRole("complementary", { name: "Work Owner" });
-    const start = owner.getByRole("button", { name: "Start Work Owner" });
-    await expect(start).toBeVisible();
+    await expect(owner.getByRole("button", { name: "Start Work Owner" })).toHaveCount(0);
     const details = specsPage(page).locator(".specs-main");
     const bounds = await details.boundingBox();
     expect((await owner.boundingBox())?.x).toBeGreaterThanOrEqual(
       (bounds?.x ?? 0) + (bounds?.width ?? 0),
     );
-    await start.click();
     const message = owner.getByRole("textbox", { name: "Message", exact: true });
     await expect(message).toBeEnabled();
     await message.fill("Work Owner draft");
@@ -814,6 +812,60 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
   }
 });
 
+test("browser: a first Work Owner message survives a failed start and sends exactly once from Factory", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs } = await openReceiptDraft(fixture);
+    const starts: string[] = [];
+    const sent: string[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { operation, value } = route.request().postDataJSON();
+      if (operation === "orchestration-chat") {
+        if (value.type === "new" && value.spec?.id) {
+          starts.push(value.spec.id);
+          if (starts.length === 1) return route.abort("failed");
+        }
+        if (value.type === "send") sent.push(value.text);
+      }
+      await route.continue();
+    });
+    const draft = JSON.stringify([{ message: "First reply" }]);
+    const original = specs
+      .getByRole("complementary", { name: "Work Owner" })
+      .getByRole("textbox", { name: "Message", exact: true });
+    await original.fill(draft);
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Factory", exact: true }).click();
+    const card = page
+      .getByRole("main", { name: "Factory", exact: true })
+      .getByRole("button", { name: "Receipt emails", exact: true });
+    await card.click();
+    const dialog = page.getByRole("dialog", { name: "Receipt emails", exact: true });
+    const owner = dialog.getByRole("complementary", { name: "Work Owner" });
+    const input = owner.getByRole("textbox", { name: "Message", exact: true });
+    await expect(input).toHaveValue(draft);
+    expect(starts).toHaveLength(0);
+    await input.press("Enter");
+    await expect(owner.getByRole("alert")).toBeVisible();
+    await expect(input).toHaveValue(draft);
+    expect(sent).toHaveLength(0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await card.click();
+    await expect(input).toHaveValue(draft);
+    await owner.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(owner.getByRole("article", { name: "Assistant" })).toContainText("First reply");
+    await expect(input).toHaveValue("");
+    await expect(owner.getByRole("alert")).toHaveCount(0);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBe(starts[1]);
+    expect(sent).toEqual([draft]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: the Factory spec dialog resumes the same Work Owner across visits", async ({
   browser,
 }) => {
@@ -822,7 +874,7 @@ test("browser: the Factory spec dialog resumes the same Work Owner across visits
     const { page, specs } = await openReceiptDraft(fixture);
     await page.emulateMedia({ colorScheme: "dark" });
     const workspace = specs.getByRole("complementary", { name: "Work Owner" });
-    await workspace.getByRole("button", { name: "Start Work Owner" }).click();
+    await expect(workspace.getByRole("button", { name: "Start Work Owner" })).toHaveCount(0);
     const message = workspace.getByRole("textbox", { name: "Message", exact: true });
     await message.fill(JSON.stringify([{ message: "The receipt includes the order number." }]));
     await message.press("Enter");

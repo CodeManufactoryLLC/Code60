@@ -597,11 +597,7 @@ export function WorkflowPlayer({
                   .closest(".specs-workspace")
                   ?.querySelector<HTMLElement>(".specs-chat");
                 if (owner)
-                  (
-                    owner.querySelector<HTMLElement>(
-                      "textarea:not([disabled]), .specs-chat-start button",
-                    ) ?? owner
-                  ).focus();
+                  (owner.querySelector<HTMLElement>("textarea:not([disabled])") ?? owner).focus();
                 else openWorkflow({ workflowId: record.id });
               }}
             >

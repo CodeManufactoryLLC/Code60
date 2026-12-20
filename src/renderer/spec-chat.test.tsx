@@ -34,7 +34,11 @@ const knownProjects = [
 const context = (relay: OrchestrationChat | undefined, ...others: OrchestrationChat[]) => {
   const ask = { setOpen: vi.fn() };
   const api = {
-    orchestrationChatAction: vi.fn(async () => ({})),
+    orchestrationChatAction: vi.fn(async (action: { projectId?: string }) => ({
+      type: "chat-opened",
+      projectId: action.projectId,
+      id: "spec-run",
+    })),
     openProject: vi.fn(async () => "instance-2"),
   };
   return {
@@ -116,7 +120,11 @@ describe("the Specs page's one assistant", () => {
   it("starts a spec's Work Owner in its loaded project without opening it again", async () => {
     const api = {
       openProject: vi.fn(async () => "unused"),
-      orchestrationChatAction: vi.fn(async () => ({})),
+      orchestrationChatAction: vi.fn(async (action: { projectId?: string }) => ({
+        type: "chat-opened",
+        projectId: action.projectId,
+        id: "spec-run",
+      })),
     };
     await startSpecChat(api as never, { knownProjects } as never, "/repo", SPEC);
     expect(api.openProject).not.toHaveBeenCalled();
@@ -165,12 +173,31 @@ describe("the Specs page's one assistant", () => {
     ).rejects.toThrow("Relay is not ready.");
   });
 
-  it("offers to start the Work Owner only on a saved spec without one", () => {
-    const chat = specChat(context(relayChat()).context, true);
-    expect(renderToStaticMarkup(chat.bar("/repo", SPEC, { title: "T" }))).toContain(
-      "Start Work Owner",
-    );
+  it("shows a writable composer before the first message without starting a session", () => {
+    const shown = context(relayChat());
+    const chat = specChat(shown.context, true);
+    const html = renderToStaticMarkup(chat.bar("/repo", SPEC, { title: "T" }));
+    expect(html).not.toContain("Start Work Owner");
+    const box = html.slice(html.indexOf("<textarea"), html.indexOf("</textarea>"));
+    expect(box).toContain('aria-label="Message"');
+    expect(box).not.toContain("disabled");
+    expect(shown.api.orchestrationChatAction).not.toHaveBeenCalled();
     expect(renderToStaticMarkup(chat.bar("/repo", undefined, { title: undefined }))).toBe("");
+  });
+
+  it("targets only the run confirmed by the spec's own project", async () => {
+    const { api, context: ctx } = context(undefined);
+    await expect(startSpecChat(ctx.api, { knownProjects } as never, "/repo", SPEC)).resolves.toBe(
+      "spec-run",
+    );
+    api.orchestrationChatAction.mockResolvedValueOnce({
+      type: "chat-opened",
+      projectId: "another",
+      id: "other-run",
+    });
+    await expect(startSpecChat(ctx.api, { knownProjects } as never, "/repo", SPEC)).rejects.toThrow(
+      "Could not open",
+    );
   });
 
   it("embeds the saved spec's writable chat without Relay's page tag", () => {

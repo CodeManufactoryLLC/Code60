@@ -1174,34 +1174,26 @@ describe("Specs api", () => {
 });
 
 describe("Specs page with the spec's Work Owner", () => {
-  it("lets a person retry a failed start in place without opening Relay", async () => {
+  it("opens only on first send and retries in the original project without opening Relay", async () => {
     const action = vi
       .fn()
       .mockRejectedValueOnce(new Error("Could not start the Work Owner."))
-      .mockResolvedValue({});
+      .mockResolvedValue({ type: "chat-opened", projectId, id: "work-owner" });
     const ask = { setOpen: vi.fn() };
     const context = {
       api: { orchestrationChatAction: action },
       state: { snapshot: { ...twoProjects, chats: [] } },
       ask,
     } as unknown as SpecChatContext;
-    const render = () =>
-      harness().render(() => {
-        const [bar] = elements(specChat(context, true).bar(APP, first.id, { title: first.title }));
-        const start = elements(invoke(bar?.type, bar?.props)).find((node) => node.props.start);
-        return elements(invoke(start?.type, start?.props));
-      });
-    const click = () => invoke(render().find((node) => node.props.onClick)?.props.onClick);
+    const start = harness().render(() => {
+      const [bar] = elements(specChat(context, true).bar(APP, first.id, { title: first.title }));
+      return elements(invoke(bar?.type, bar?.props)).find((node) => node.props.startOnSend)?.props
+        .startOnSend as { open(): Promise<string> };
+    });
     expect(action).not.toHaveBeenCalled();
-    click();
-    expect(text(render())).toContain("Starting");
-    await settle();
-    expect(render().find((node) => node.props.role === "alert")?.props.children).toBe(
-      "Could not start the Work Owner.",
-    );
-    click();
-    await settle();
-    expect(render().some((node) => node.props.role === "alert")).toBe(false);
+    await expect(start.open()).rejects.toThrow("Could not start the Work Owner.");
+    await expect(start.open()).resolves.toBe("work-owner");
+    expect(action).toHaveBeenCalledTimes(2);
     expect(action).toHaveBeenLastCalledWith({ type: "new", projectId, spec: { id: first.id } });
     expect(ask.setOpen).not.toHaveBeenCalled();
   });
