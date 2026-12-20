@@ -13,6 +13,7 @@ export { Switch } from "./carbon/switch.js";
 export { Textarea } from "./carbon/textarea.js";
 export { ChatMarkdown } from "./chat-markdown.js";
 export { messageAgeText } from "./chat-presentation.js";
+export type { PrimaryPageAction } from "./content-page-header.js";
 export { DataTable, orderedRows, type TableOptions } from "./data-table.js";
 export { formatDateTime } from "./date-format.js";
 export { errorMessage } from "./error-message.js";
@@ -20,7 +21,7 @@ export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
 export { Icon, type IconName } from "./icons.js";
-export { useDialogMenuTarget } from "./menu-items.js";
+export { renderCarbonMenuItems, useDialogMenuTarget } from "./menu-items.js";
 export {
   isWorkflowInProgress,
   type WorkflowStageStatus,

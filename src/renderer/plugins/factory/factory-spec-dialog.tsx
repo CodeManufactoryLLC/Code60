@@ -17,7 +17,6 @@ import type { LineGates } from "./factory-line-gates.js";
 export interface FactorySpecTools {
   work: SpecWork;
   chat: SpecChat;
-  onOpenProjectsPage(projectId?: string): void;
 }
 
 interface Opening {

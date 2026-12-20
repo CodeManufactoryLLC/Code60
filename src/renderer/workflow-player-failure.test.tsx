@@ -14,6 +14,7 @@ function render(
   reason: string,
   openPage?: (page: string) => void,
   recordNote?: string,
+  specView = false,
 ) {
   const record = {
     id: "workflow-1",
@@ -25,11 +26,12 @@ function render(
     definition: { name: "Release", tasks: [] },
     state: "submitted",
     createdAt: "2026-11-27T12:00:00.000Z",
-    snapshot: { status, reason, tasks: [], accepted: [], attempts: [] },
+    snapshot: { status, reason, tasks: [], accepted: [], attempts: ["retry"] },
   } as unknown as WorkflowRecord;
   return renderToStaticMarkup(
     <OpenPageContext.Provider value={openPage}>
       <WorkflowPlayer
+        specView={specView}
         api={{} as ApplicationClient}
         record={record}
         providerLabel="Claude"
@@ -47,6 +49,20 @@ function render(
 }
 
 describe("workflow failure", () => {
+  it("keeps failures visible above the spec panels without workflow details", () => {
+    const html = render("failed", "Build failed", undefined, undefined, true);
+    expect(html).toContain("Build failed");
+    expect(html).toContain("Execution status");
+    expect(html).toContain("Activity");
+    for (const detail of [
+      "workflow-task-list",
+      "Repair and retry feedback",
+      "Workflow details",
+      "Accepted diff",
+    ]) {
+      expect(html).not.toContain(detail);
+    }
+  });
   it("shows a failed workflow's reason as an error, with Open Providers for sign-in", () => {
     const html = render("failed", signInRequiredMessage("claude"), () => {});
     expect(html).toContain("cds--actionable-notification--error");

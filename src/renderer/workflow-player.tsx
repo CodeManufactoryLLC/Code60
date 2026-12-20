@@ -376,6 +376,7 @@ function AcceptedDiff({
 }
 
 export function WorkflowPlayer({
+  specView = false,
   api,
   record,
   providerLabel,
@@ -391,6 +392,7 @@ export function WorkflowPlayer({
   factoryItem,
   onOpenFactorySpec,
 }: {
+  specView?: boolean;
   api: ApplicationClient;
   record: WorkflowRecord;
   providerLabel: string;
@@ -447,6 +449,61 @@ export function WorkflowPlayer({
       : null);
   const evidence = verdictFor(index);
   const close = () => setModal(null);
+  const notices = (
+    <>
+      {waiting && (
+        <p role="status" className="workflow-waiting">
+          {workflowWaitingText(record)}
+          {record.origin?.kind === "factory" && openWorkflow && (
+            <AppButton
+              variant="quiet"
+              type="button"
+              onClick={(event) => {
+                const owner = event.currentTarget
+                  .closest(".specs-workspace")
+                  ?.querySelector<HTMLElement>(".specs-chat");
+                if (owner)
+                  (owner.querySelector<HTMLElement>("textarea:not([disabled])") ?? owner).focus();
+                else openWorkflow({ workflowId: record.id });
+              }}
+            >
+              Open Work Owner
+            </AppButton>
+          )}
+        </p>
+      )}
+      {waiting &&
+        (snapshot?.decisions ?? []).map((decision) =>
+          // Only a stop question offers choices here; a permission is never answered on this page.
+          decision.kind === "choice" && decision.choices?.length ? (
+            <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
+              <p className="workflow-question">{decision.text}</p>
+              <WorkflowChoiceQuestion
+                workflowId={record.id}
+                questionId={decision.id}
+                choices={decision.choices}
+                disabled={!controllable || !allowed.includes("answer")}
+                act={act}
+              />
+            </section>
+          ) : null,
+        )}
+      {snapshot?.reason &&
+        (status === "failed" ? (
+          <ErrorNotice
+            title="Could not finish the workflow."
+            message={asSentence(snapshot.reason)}
+            action={
+              isSignInRequired(snapshot.reason) && openPage
+                ? { label: "Open Providers", onClick: () => openPage("providers") }
+                : undefined
+            }
+          />
+        ) : (
+          <p role="status">{snapshot.reason}</p>
+        ))}
+    </>
+  );
   return (
     <section aria-label="Workflow status">
       {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
@@ -456,6 +513,7 @@ export function WorkflowPlayer({
           Retry start
         </AppButton>
       )}
+      {specView && notices}
       <section className="workflow-player">
         <h2>Execution status</h2>
         {record.origin?.kind === "scheduled" && (
@@ -531,148 +589,113 @@ export function WorkflowPlayer({
           </div>
           <ActivityStream {...activity} />
         </div>
-        {(!snapshot || terminal || record.stopPending || busy === "cancel" || busy === "pause") && (
-          <p role="status">
-            {busy === "cancel"
-              ? "Stopping workflow…"
-              : record.stopPending
-                ? "Stopping…"
-                : busy === "pause"
-                  ? "Pausing…"
-                  : (handedBack?.text ?? statusLabel(status ?? record.state))}
-          </p>
-        )}
-        {handedBack && onOpenFactorySpec && !busy && !record.stopPending && (
-          <AppButton
-            variant="quiet"
-            type="button"
-            onClick={() => onOpenFactorySpec(handedBack.specId)}
-          >
-            Open in the Factory
-          </AppButton>
-        )}
-        <ol className="workflow-task-list">
-          {record.definition.tasks.map((item, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: Approved task order is immutable.
-            <li key={i}>
-              <details
-                data-current={
-                  snapshot?.activeTaskIndex === i ||
-                  workflowTaskIsCurrent(snapshot?.tasks[i]?.state)
-                }
+        {!specView && (
+          <>
+            {(!snapshot ||
+              terminal ||
+              record.stopPending ||
+              busy === "cancel" ||
+              busy === "pause") && (
+              <p role="status">
+                {busy === "cancel"
+                  ? "Stopping workflow…"
+                  : record.stopPending
+                    ? "Stopping…"
+                    : busy === "pause"
+                      ? "Pausing…"
+                      : (handedBack?.text ?? statusLabel(status ?? record.state))}
+              </p>
+            )}
+            {handedBack && onOpenFactorySpec && !busy && !record.stopPending && (
+              <AppButton
+                variant="quiet"
+                type="button"
+                onClick={() => onOpenFactorySpec(handedBack.specId)}
               >
-                <summary>
-                  <b>{i + 1}</b>
-                  <strong>{item.name}</strong>
-                  {workflowTaskPlace(item) && <span>{workflowTaskPlace(item)}</span>}
-                  <span>{statusLabel(snapshot?.tasks[i]?.state ?? "Unconfirmed")}</span>
-                </summary>
-                <div>
-                  <AppButton
-                    type="button"
-                    onClick={() => setModal({ kind: "configuration", task: i })}
+                Open in the Factory
+              </AppButton>
+            )}
+            <ol className="workflow-task-list">
+              {record.definition.tasks.map((item, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Approved task order is immutable.
+                <li key={i}>
+                  <details
+                    data-current={
+                      snapshot?.activeTaskIndex === i ||
+                      workflowTaskIsCurrent(snapshot?.tasks[i]?.state)
+                    }
                   >
-                    View Configuration
-                  </AppButton>
-                  {verdictFor(i) && (
-                    <AppButton type="button" onClick={() => setModal({ kind: "results", task: i })}>
-                      View Results
-                    </AppButton>
-                  )}
-                </div>
-              </details>
-            </li>
-          ))}
-        </ol>
-      </section>
-      {waiting && (
-        <p role="status" className="workflow-waiting">
-          {workflowWaitingText(record)}
-          {record.origin?.kind === "factory" && openWorkflow && (
-            <AppButton
-              variant="quiet"
-              type="button"
-              onClick={(event) => {
-                const owner = event.currentTarget
-                  .closest(".specs-workspace")
-                  ?.querySelector<HTMLElement>(".specs-chat");
-                if (owner)
-                  (owner.querySelector<HTMLElement>("textarea:not([disabled])") ?? owner).focus();
-                else openWorkflow({ workflowId: record.id });
-              }}
-            >
-              Open Work Owner
-            </AppButton>
-          )}
-        </p>
-      )}
-      {waiting &&
-        (snapshot?.decisions ?? []).map((decision) =>
-          // Only a stop question offers choices here; a permission is never answered on this page.
-          decision.kind === "choice" && decision.choices?.length ? (
-            <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
-              <p className="workflow-question">{decision.text}</p>
-              <WorkflowChoiceQuestion
-                workflowId={record.id}
-                questionId={decision.id}
-                choices={decision.choices}
-                disabled={!controllable || !allowed.includes("answer")}
-                act={act}
-              />
-            </section>
-          ) : null,
+                    <summary>
+                      <b>{i + 1}</b>
+                      <strong>{item.name}</strong>
+                      {workflowTaskPlace(item) && <span>{workflowTaskPlace(item)}</span>}
+                      <span>{statusLabel(snapshot?.tasks[i]?.state ?? "Unconfirmed")}</span>
+                    </summary>
+                    <div>
+                      <AppButton
+                        type="button"
+                        onClick={() => setModal({ kind: "configuration", task: i })}
+                      >
+                        View Configuration
+                      </AppButton>
+                      {verdictFor(i) && (
+                        <AppButton
+                          type="button"
+                          onClick={() => setModal({ kind: "results", task: i })}
+                        >
+                          View Results
+                        </AppButton>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
-      {snapshot?.reason &&
-        (status === "failed" ? (
-          <ErrorNotice
-            title="Could not finish the workflow."
-            message={asSentence(snapshot.reason)}
-            action={
-              isSignInRequired(snapshot.reason) && openPage
-                ? { label: "Open Providers", onClick: () => openPage("providers") }
-                : undefined
-            }
-          />
-        ) : (
-          <p role="status">{snapshot.reason}</p>
-        ))}
-      {!!snapshot?.attempts.length && (
-        <details>
-          <summary>Repair and retry feedback</summary>
-          <pre>{snapshot.attempts.join("\n\n")}</pre>
-        </details>
+      </section>
+      {!specView && (
+        <>
+          {notices}
+          {!!snapshot?.attempts.length && (
+            <details>
+              <summary>Repair and retry feedback</summary>
+              <pre>{snapshot.attempts.join("\n\n")}</pre>
+            </details>
+          )}
+          <details>
+            <summary>Workflow details</summary>
+            <dl>
+              <dt>Provider</dt>
+              <dd>{providerLabel}</dd>
+              {roles.map((row) => (
+                <div key={row.label} className="workflow-review-value">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+              <dt>Repository</dt>
+              <dd>{record.repository}</dd>
+              <dt>Execution worktree</dt>
+              <dd>{record.worktree}</dd>
+              <dt>Permission approvals</dt>
+              <dd>{record.definition.autoApprove ? "Automatic" : "Denied"}</dd>
+              <dt>When a limit is reached</dt>
+              <dd>{record.definition.askAtLimits ? "Ask its owner" : "The workflow decides"}</dd>
+              {[
+                ...workflowLimitRows(snapshot, record.definition.tasks),
+                ...workflowDeliveryRows(snapshot),
+              ].map((row) => (
+                <div key={row.label} className="workflow-review-value">
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+          <AcceptedDiff api={api} record={record} connected={connected} />
+        </>
       )}
-      <details>
-        <summary>Workflow details</summary>
-        <dl>
-          <dt>Provider</dt>
-          <dd>{providerLabel}</dd>
-          {roles.map((row) => (
-            <div key={row.label} className="workflow-review-value">
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-          <dt>Repository</dt>
-          <dd>{record.repository}</dd>
-          <dt>Execution worktree</dt>
-          <dd>{record.worktree}</dd>
-          <dt>Permission approvals</dt>
-          <dd>{record.definition.autoApprove ? "Automatic" : "Denied"}</dd>
-          <dt>When a limit is reached</dt>
-          <dd>{record.definition.askAtLimits ? "Ask its owner" : "The workflow decides"}</dd>
-          {[
-            ...workflowLimitRows(snapshot, record.definition.tasks),
-            ...workflowDeliveryRows(snapshot),
-          ].map((row) => (
-            <div key={row.label} className="workflow-review-value">
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
-      <AcceptedDiff api={api} record={record} connected={connected} />
       {active && modal?.kind === "configuration" && task && (
         <WorkflowDialog title={`Task ${index + 1} configuration`} task={task.name} close={close}>
           <h3>Instructions</h3>
