@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { emptyUserKeymap, PLUGINS, type UserKeymap } from "../bridge/index.js";
+import { emptyUserKeymap, type HeaderMetrics, PLUGINS, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
 import { hubChildren } from "./navigation-tree.js";
@@ -8,7 +8,9 @@ import { hubPages } from "./page-icons.js";
 import {
   BackendStatus,
   escapeClosesNavigation,
+  HeaderCounts,
   PageTabBar,
+  pollHeaderMetrics,
   ServiceStatus,
   statusDestinations,
   statusOpener,
@@ -17,7 +19,7 @@ import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** The header under an explicit keymap, so the shortcut badge never depends on the host. */
+/** The header under an explicit keymap, so the shortcut tooltip never depends on the host. */
 function headerWithKeymap(
   platform: "mac" | "other",
   user: UserKeymap = emptyUserKeymap,
@@ -166,15 +168,66 @@ describe("database connection navigation", () => {
     },
   );
   it.each([
-    [null, "—", "worktrees"],
-    [0, "0", "worktrees"],
-    [1, "1", "worktree"],
-    [12, "12", "worktrees"],
-  ] as const)("shows the worktree total in the header for %s", (count, value, unit) => {
+    [null, "…"],
+    [0, "0"],
+    [1, "1"],
+    [12, "12"],
+  ] as const)("shows the worktree total in the header for %s", (count, value) => {
     const header = headerWithKeymap("other", emptyUserKeymap, undefined, count).split(
       "</header>",
     )[0];
-    expect(header).toContain(`</svg>${value} <span>${unit}</span>`);
+    expect(header).toContain('title="Number of worktrees"');
+    expect(header).toContain(`</svg>${value}</span>`);
+  });
+
+  it("pauses hidden header reads, recovers after an error and stops on disposal", async () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { hidden: true });
+    vi.stubGlobal("document", page);
+    const sample = { workingAgents: 2, runningAgents: 4, diskUsedPercent: 71 };
+    const readings: (HeaderMetrics | null)[] = [];
+    const read = vi.fn(async () => sample).mockRejectedValueOnce(new Error("Disconnected"));
+    const stop = pollHeaderMetrics(read, (value) => readings.push(value));
+    try {
+      expect(read).not.toHaveBeenCalled();
+      page.hidden = false;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readings).toEqual([null]);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(readings).toEqual([null, sample]);
+      page.hidden = true;
+      page.dispatchEvent(new Event("visibilitychange"));
+      expect(vi.getTimerCount()).toBe(0);
+      stop();
+      page.hidden = false;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readings).toEqual([null, sample]);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows only icons and values, with a tooltip for each reading", () => {
+    const html = renderToStaticMarkup(
+      <HeaderCounts
+        metrics={{ workingAgents: 3, runningAgents: 5, diskUsedPercent: 62.7 }}
+        worktrees={12}
+        projects={4}
+      />,
+    );
+    expect(html.match(/<svg/g)).toHaveLength(4);
+    expect(Array.from(html.matchAll(/<\/svg>([^<]*)<\/span>/g), (match) => match[1])).toEqual([
+      "3/5",
+      "12",
+      "63%",
+      "4",
+    ]);
+    expect(html).toContain('title="Working agents / active agents"');
+    expect(html).toContain('title="Disk space used"');
+    expect(html).toContain('title="Number of projects in this factory"');
   });
 
   it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
@@ -267,9 +320,8 @@ describe("database connection navigation", () => {
     );
     expect(reconnecting).toContain('data-tooltip="Reconnecting… Open Services."');
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
-    // The brand carries the wordmark badge, and Commands shows its shortcut beside its icon.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
-    expect(header).toMatch(/<\/svg><kbd class="commands-kbd">Ctrl\+Shift\+P<\/kbd>/);
+    expect(header).not.toContain("<kbd");
   });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
     for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {
@@ -346,27 +398,27 @@ describe("database connection navigation", () => {
       "page:settings",
     ]);
   });
-  it("shows the Commands shortcut from the user's keymap, and no badge once it is cleared", () => {
+  it("keeps the Commands shortcut in the tooltip and follows keymap changes", () => {
     const mac = headerWithKeymap("mac");
     expect(mac).toContain('title="Commands (⇧⌘P)"');
-    expect(mac).toContain('<kbd class="commands-kbd">⇧⌘P</kbd>');
+    expect(mac).not.toContain("<kbd");
     const rebound = headerWithKeymap("mac", {
       version: 1,
       bindings: [{ command: "palette.open", keys: ["Mod+P"] }],
     });
-    expect(rebound).toContain('<kbd class="commands-kbd">⌘P</kbd>');
+    expect(rebound).toContain('title="Commands (⌘P)"');
     const cleared = headerWithKeymap("mac", {
       version: 1,
       bindings: [{ command: "palette.open", keys: [] }],
     });
-    expect(cleared).not.toContain("commands-kbd");
+    expect(cleared).not.toContain("<kbd");
     expect(cleared).toContain('title="Commands"');
   });
   it("offers Ask in the header with its shortcut, expanded while the drawer is open", () => {
     expect(headerWithKeymap("mac")).not.toContain('aria-label="Ask"');
     const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
     expect(closed).toMatch(/aria-expanded="false"[^>]*title="Ask \(⌘K\)"[^>]*aria-label="Ask"/);
-    expect(closed).toContain('</svg><kbd class="commands-kbd">⌘K</kbd>');
+    expect(closed).not.toContain("<kbd");
     expect(closed).not.toContain('aria-controls="ask-drawer"');
     const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });
     expect(open).toContain('aria-expanded="true" aria-controls="ask-drawer"');
