@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, Relay working state and fresh sessions, and automatic context handoff.
-updated: 2026-12-17
+updated: 2026-12-19
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.23` · **Last update:** `2026-12-19`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -81,12 +81,13 @@ Yes. **Relay** saves every message to its private journal, so the conversation i
 
 ### How does Code60 interact with an Agent Provider's context compaction?
 
-Code60 neither triggers nor blocks an Agent Provider's internal context compaction. If a harness compacts its own context during a turn, Code60 lets it run normally.
+Providers can compact context during a turn. Code60 neither triggers nor blocks this.
 
 - **Live context gauge:** The composer footer shows the token count and capacity that the provider reports over ACP and never guesses from transcript length. When a provider compacts context, the gauge can drop to match the new report.
 - **Chat notice:** When a provider reports a compaction or a notice over ACP, the chat shows it inline at that point in the history.
 - **Interaction with Code60 context handoff:** Between turns, Code60 starts automatic context handoff at 70% of context capacity. That check uses the higher of the provider's report and Code60's own session estimate. Code60's 70% rollover often occurs before late-window provider compaction, while early provider compaction still runs inside the harness.
 - **Safety and continuity:** Neither provider compaction nor Code60's context handoff deletes local transcripts, restores old permissions, or replays past tool calls. Code60 also carries explicit in-session **Model** choices into the fresh handoff session.
+- Boolean session settings appear as toggles in **Model settings**.
 
 ### How does Vector Codebase Search work?
 
