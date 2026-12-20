@@ -105,12 +105,14 @@ export function FactoryFields({
         </p>
         <div className="factory-numbers">
           {number("buildsAtOnce", "Builds at once")}
-          {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
-          {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
+          {number("maxMinutes", "Agent-minutes per build", FACTORY_LIMITS.maxMinutes)}
+          {number("maxAttempts", "Builds per spec (optional)", FACTORY_LIMITS.maxAttempts)}
         </div>
         <p className="factory-gate-note">
-          Each build at once has its own worktree. Approved pull requests merge one at a time, and
-          each is brought up to the base branch first.
+          Every active agent draws from the same build allowance, including parallel work, reviews
+          and repairs. Pauses and waits for you are free. Leave optional counts blank to use the
+          allowance alone. Each build at once has its own worktree. Approved pull requests merge one
+          at a time, and each is brought up to the base branch first.
         </p>
         <Checkbox
           id="factory-auto-approve"
@@ -135,7 +137,7 @@ export function FactoryFields({
       <section className="factory-group" {...label}>
         {title}
         <div className="factory-numbers">
-          {number("maxReviews", "Reviews per spec", FACTORY_LIMITS.maxReviews)}
+          {number("maxReviews", "Reviews per spec (optional)", FACTORY_LIMITS.maxReviews)}
         </div>
         <Textarea
           labelText="Reviewer notes"

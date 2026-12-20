@@ -905,7 +905,13 @@ export function renderSpecDetails({
             deploying,
             item,
             openLink: api.openWebLink,
-            workflow: buildId && workflow?.(buildId, active && tab === "factory-building", "spec"),
+            workflow:
+              buildId &&
+              workflow?.(
+                buildId,
+                active && (tab === "factory-building" || tab === "factory-review"),
+                "spec",
+              ),
           })}
         </SpecStage>
       )}
@@ -1047,7 +1053,15 @@ function factoryStagePanel(
       return <SpecWorkflow factory={factory} item={item} view={workflow} />;
     case "factory-review":
       return (
-        <SpecPullRequest factory={factory} deploying={deploying} item={item} openLink={openLink} />
+        <>
+          <SpecPullRequest
+            factory={factory}
+            deploying={deploying}
+            item={item}
+            openLink={openLink}
+          />
+          {workflow}
+        </>
       );
     case "factory-deploying":
     case "done":

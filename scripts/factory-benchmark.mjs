@@ -422,7 +422,12 @@ export async function runFactoryArm(modules, context) {
   );
   const reviewer = context.review
     ? { review: context.review, stop: async () => {} }
-    : modules.factoryReviewer(deps.agents, resolve, () => provider);
+    : modules.factoryReviewer(
+        deps.agents,
+        resolve,
+        () => provider,
+        (id) => workflows.beginReview(id),
+      );
   const reviewsAt = [];
   const delivery = localDelivery({
     origin,
@@ -516,7 +521,7 @@ export async function runFactoryArm(modules, context) {
         note = item?.note ?? "";
         break;
       }
-      if (workflowId && (await builds.state(workflowId)) === "waiting") {
+      if (workflowId && ["waiting", "budget"].includes(await builds.state(workflowId))) {
         const asked = (await workflows.readScheduledState(workflowId))?.snapshot;
         const question = asked?.decision?.text ?? asked?.reason ?? "";
         const told = plugins.factoryWaiting();

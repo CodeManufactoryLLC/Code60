@@ -128,7 +128,7 @@ export class SpecChats {
         check: decision.check,
         settle: resolve,
       });
-      timer = setTimer(() => resolve(undefined), decision.timeoutMs);
+      if (decision.timeoutMs > 0) timer = setTimer(() => resolve(undefined), decision.timeoutMs);
       onAbort = () => resolve(undefined);
       decision.signal.addEventListener("abort", onAbort, { once: true });
       if (decision.signal.aborted) resolve(undefined);
@@ -148,7 +148,7 @@ export class SpecChats {
       // A chat that could not be reached leaves the point's default.
       return undefined;
     } finally {
-      clearTimer(timer);
+      if (timer !== undefined) clearTimer(timer);
       decision.signal.removeEventListener("abort", onAbort);
       session.specDecisions.delete(id);
       this.withdraw(key);

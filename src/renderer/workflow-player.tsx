@@ -454,7 +454,7 @@ export function WorkflowPlayer({
       {waiting && (
         <p role="status" className="workflow-waiting">
           {workflowWaitingText(record)}
-          {record.origin?.kind === "factory" && openWorkflow && (
+          {record.origin?.kind === "factory" && !snapshot?.budget?.extensionId && openWorkflow && (
             <AppButton
               variant="quiet"
               type="button"
@@ -516,6 +516,27 @@ export function WorkflowPlayer({
       {specView && notices}
       <section className="workflow-player">
         <h2>Execution status</h2>
+        {snapshot?.budget && (
+          <>
+            <EntityMetadataCard
+              compact
+              label="Build budget"
+              fields={[
+                {
+                  label: "Agent-minutes left",
+                  value: String(Math.ceil(snapshot.budget.remainingMs / 6000) / 10),
+                },
+                ...Object.entries(snapshot.budget.spent).map(([role, ms]) => ({
+                  label:
+                    role === "owner" ? "Work Owner" : role.charAt(0).toUpperCase() + role.slice(1),
+                  value:
+                    ms < 60000 ? `${Math.ceil(ms / 1000)} sec` : `${(ms / 60000).toFixed(1)} min`,
+                })),
+              ]}
+            />
+            {snapshot.budget.workerChange && <p>{snapshot.budget.workerChange}</p>}
+          </>
+        )}
         {record.origin?.kind === "scheduled" && (
           <EntityMetadataCard
             compact
@@ -558,7 +579,7 @@ export function WorkflowPlayer({
               <Transport
                 icon="play"
                 label="Resume workflow"
-                disabled={!allowed.includes("resume")}
+                disabled={!!snapshot?.budget?.extensionId || !allowed.includes("resume")}
                 onClick={() => void command("resume")}
               />
               <Transport

@@ -76,7 +76,7 @@ function specEntry(
   task: ProjectTask,
   spec: SpecSummary | undefined,
   item: FactoryItem | undefined,
-  buildLimit: number,
+  buildLimit: number | null,
 ): FactoryToolSpec {
   const builds =
     item?.approvedRevision && item.builtRevision === item.approvedRevision

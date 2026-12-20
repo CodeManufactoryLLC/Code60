@@ -59,6 +59,7 @@ import {
   type ShellCommandResult,
   withTemporaryFolder,
 } from "../platform/index.js";
+import { AgentBudget, type BudgetRole } from "./agent-budget.js";
 import {
   ActiveClock,
   type ActiveDeadline,
@@ -232,7 +233,7 @@ export interface WorkflowChatDecision {
   data: string;
   /** Checks a reply: what to fix, or undefined when the point accepts it. */
   check(reply: unknown): string | undefined;
-  /** Milliseconds the chat has; after that the point's default applies. */
+  /** Milliseconds the chat has. Zero uses the shared budget and the abort signal alone. */
   timeoutMs: number;
   /** Aborts once the workflow may not work any more (it pauses, stops or ends). */
   signal: AbortSignal;
@@ -1277,6 +1278,52 @@ export class WorkflowEngine {
 
   // ----- Active time and limits -----
 
+  private readonly meters = new Map<string, AgentBudget>();
+
+  private meter(r: StoredRun) {
+    if (!r.agentTime) return;
+    let meter = this.meters.get(r.id);
+    if (!meter) {
+      meter = new AgentBudget(
+        this.clockPort,
+        r.agentTime,
+        () => timeLimitMinutes(r) * this.minuteMs,
+        () => {
+          r.activeMs = this.meters.get(r.id)?.used ?? 0;
+          void this.persist(r).then((saved) => {
+            if (!saved && isWorking(r.status) && !r.hold)
+              this.holdFor(
+                r,
+                "provider",
+                "Could not save the build budget. Check available disk space before resuming.",
+              );
+          });
+          this.notifyListeners(r.id);
+        },
+        () => this.budgetSpent(r),
+      );
+      this.meters.set(r.id, meter);
+    }
+    return meter;
+  }
+
+  /** External Factory turns use exactly the same admission and stop signal as task turns. */
+  beginAgentTurn(id: string, role: BudgetRole) {
+    const r = this.getRun(id);
+    const meter = this.meter(r);
+    if (!meter) return;
+    if (
+      this.closing ||
+      !(isWorking(r.status) || (role === "reviewer" && r.status === "completed")) ||
+      r.pauseAt ||
+      r.hold
+    )
+      throw new Error("The Factory build is not active.");
+    const turn = meter.start(role);
+    turn.signal.throwIfAborted();
+    return turn;
+  }
+
   private clock(r: StoredRun): ActiveClock {
     let clock = this.clocks.get(r.id);
     if (!clock) {
@@ -1290,7 +1337,17 @@ export class WorkflowEngine {
   private track(r: StoredRun): void {
     const clock = this.clock(r);
     clock.set(!this.closing && r.status === "running" && this.driving.has(r.id));
-    r.activeMs = clock.elapsed;
+    const meter = this.meter(r);
+    if (
+      meter &&
+      (this.closing ||
+        r.status === "paused" ||
+        r.status === "pausing" ||
+        r.status === "cancelled" ||
+        r.status === "failed")
+    )
+      meter.stop();
+    r.activeMs = meter?.used ?? clock.elapsed;
     let budget = this.budgets.get(r.id);
     if (this.closing || isTerminal(r.status)) {
       budget?.clear();
@@ -1298,7 +1355,7 @@ export class WorkflowEngine {
     } else {
       // The whole-workflow budget is this layer's own, measured on the kernel's active clock.
       const limit = timeLimitMinutes(r) * this.minuteMs;
-      if (!budget && limit > 0 && !this.deciding.has(r.id)) {
+      if (!meter && !budget && limit > 0 && !this.deciding.has(r.id)) {
         budget = activeDeadline(this.clockPort, clock, Math.max(0, limit - clock.elapsed), () =>
           this.budgetSpent(r),
         );
@@ -1319,7 +1376,39 @@ export class WorkflowEngine {
    */
   private budgetSpent(r: StoredRun): void {
     this.budgets.delete(r.id);
-    if (this.closing || r.status !== "running") return;
+    if (
+      r.agentTime &&
+      !this.closing &&
+      !r.hold &&
+      (isWorking(r.status) || r.status === "completed")
+    ) {
+      const task = r.plan.tasks[currentIndex(r)]?.name ?? "Independent review";
+      const progress =
+        r.accepted.at(-1)?.result ??
+        r.slots.find((s) => s.candidate)?.candidate?.summary ??
+        "No submission yet.";
+      const finding = r.attempts.at(-1);
+      const question = {
+        id: randomUUID(),
+        text: [
+          `Budget spent (${timeLimitMinutes(r)} agent-minute${timeLimitMinutes(r) === 1 ? "" : "s"}). Work is saved.`,
+          `Accepted ${r.accepted.length} of ${r.slots.length}. ${progress.slice(0, 600)}`,
+          `Remaining work — ${task}.`,
+          ...(finding ? [`Latest finding — ${finding.slice(0, 800)}`] : []),
+          "Extend to continue from this work and verify the result, or stop and keep the worktree.",
+        ].join("\n"),
+        choices: [
+          { id: "extend", label: `Add ${r.plan.workflowTimeoutMinutes} agent-minutes` },
+          { id: "stop", label: "Stop build" },
+        ],
+      };
+      this.apply(r, { type: "held", kind: "time", question });
+      this.note(r, "needs_input", question);
+      if (r.status !== "paused")
+        void this.pause(r.id).catch((error) => this.warn(diagnostic(error)));
+      return;
+    }
+    if (this.closing || r.status !== "running" || r.agentTime) return;
     const reason = `Workflow time limit of ${minutes(timeLimitMinutes(r))} reached.`;
     const hold = (why?: string) =>
       this.holdFor(
@@ -1414,6 +1503,8 @@ export class WorkflowEngine {
     const hold = r.hold;
     if (!hold) return;
     if (hold.kind === "time") {
+      if (r.agentTime && (actor || pick.choice !== "extend"))
+        throw new Error("Only a person can explicitly extend the build budget.");
       // The deadline armed while the workflow was paused still measures the old limit.
       this.budgets.get(r.id)?.clear();
       this.budgets.delete(r.id);
@@ -1445,9 +1536,14 @@ export class WorkflowEngine {
     const added = planExtension(r.plan.tasks, tasks as readonly WorkflowTaskPlacement[]).map(
       (task) => taskSchema.parse(task, { jitless: true }),
     );
-    if (added.length === 0 || r.plan.tasks.length + added.length > 100)
+    const rotate =
+      !!r.agentTime &&
+      added.length === 1 &&
+      r.plan.tasks.length === 100 &&
+      !isStagedWorkflow(r.plan.tasks);
+    if (added.length === 0 || (!rotate && r.plan.tasks.length + added.length > 100))
       throw new Error("A workflow holds at most 100 tasks.");
-    this.apply(r, { type: "extended", tasks: added });
+    this.apply(r, { type: "extended", tasks: added, rotate });
     this.note(r, "plan_extended", { tasks: added.map((task) => task.name), ...by(actor) });
     this.wake(r);
     return this.status(id);
@@ -1499,7 +1595,7 @@ export class WorkflowEngine {
     // More reviews require fresh authority. A delivery retry must not grant them.
     const reviewLimit =
       r.plan.unattended && offered?.choices.some((choice) => choice.id === "repair");
-    if (!reviewLimit && !r.plan.askAtLimits && tries < DELIVERY_RETRIES) {
+    if (!r.agentTime && !reviewLimit && !r.plan.askAtLimits && tries < DELIVERY_RETRIES) {
       // A completed run that decides a delivery step may ask its coordinator.
       this.delivering.add(id);
       this.permit(r);
@@ -1693,10 +1789,37 @@ export class WorkflowEngine {
     const { baseline } = await bindBaseline({
       capture: async () => snapshotWorkflowTree(checkout, dir),
     });
+    // Requeueing the same approval (including a Debugger retry) must never mint time.
+    const budgetKey =
+      origin?.kind === "factory" && plan.workflowTimeoutMinutes > 0
+        ? JSON.stringify([origin.taskId, origin.specId, origin.specRevision])
+        : undefined;
+    const previous = budgetKey
+      ? [...this.runs.values()]
+          .filter((run) => run.budgetKey === budgetKey)
+          .sort(
+            (a, b) =>
+              (b.activeMs ?? 0) - (a.activeMs ?? 0) ||
+              (b.extraMinutes ?? 0) - (a.extraMinutes ?? 0),
+          )[0]
+      : undefined;
+    const capped = previous && previous.plan.workflowTimeoutMinutes < plan.workflowTimeoutMinutes;
+    if (previous && !isTerminal(previous.status))
+      throw new Error("This approved change already has a live build.");
     const r: StoredRun = {
       id,
-      plan,
+      plan: capped
+        ? { ...plan, workflowTimeoutMinutes: previous.plan.workflowTimeoutMinutes }
+        : plan,
+      ...(capped ? { initialPlan: plan } : {}),
       planRevision: 0,
+      ...(budgetKey
+        ? {
+            budgetKey,
+            agentTime: { ...previous?.agentTime },
+            extraMinutes: previous?.extraMinutes ?? 0,
+          }
+        : {}),
       baseline,
       slots: plan.tasks.map(newSlot),
       status: "running",
@@ -1758,6 +1881,7 @@ export class WorkflowEngine {
 
   status(id: string): WorkflowSnapshot {
     const r = this.getRun(id);
+    this.meters.get(id)?.sample();
     const over = isTerminal(r.status);
     const status: Status = r.pauseAt !== undefined && !over ? "pausing" : r.status;
     const lastAccepted = r.accepted.at(-1);
@@ -1774,7 +1898,9 @@ export class WorkflowEngine {
                 kind:
                   slot.questionKind === "permission" || slot.question.options
                     ? ("permission" as const)
-                    : ("question" as const),
+                    : slot.question.choices
+                      ? ("choice" as const)
+                      : ("question" as const),
               },
             ]
           : [],
@@ -1835,7 +1961,20 @@ export class WorkflowEngine {
       ...(decisions.length > 0 ? { decisions } : {}),
       ...(pause ? { pause } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
-      attempts: [...r.attempts],
+      attempts: r.attempts.slice(-2000),
+      ...(r.agentTime
+        ? {
+            budget: {
+              spent: r.agentTime,
+              remainingMs: Math.max(
+                0,
+                timeLimitMinutes(r) * this.minuteMs - (this.meter(r)?.used ?? 0),
+              ),
+              ...(r.workerChange ? { workerChange: r.workerChange } : {}),
+              ...(r.hold?.kind === "time" ? { extensionId: r.hold.question.id } : {}),
+            },
+          }
+        : {}),
       ...(limits.length > 0 ? { limits } : {}),
       ...(r.delivery?.length ? { delivery: r.delivery } : {}),
       // The step a person or assistant chose for the caller to take, while nothing else waits.
@@ -1860,7 +1999,7 @@ export class WorkflowEngine {
    */
   private limits(r: StoredRun): NonNullable<WorkflowSnapshot["limits"]> {
     const allowedMinutes = timeLimitMinutes(r);
-    const elapsed = this.clocks.get(r.id)?.elapsed ?? r.activeMs ?? 0;
+    const elapsed = this.meter(r)?.used ?? this.clocks.get(r.id)?.elapsed ?? r.activeMs ?? 0;
     return [
       ...(allowedMinutes > 0
         ? [
@@ -1873,6 +2012,7 @@ export class WorkflowEngine {
           ]
         : []),
       ...r.slots.flatMap((slot, taskIndex) =>
+        !r.agentTime &&
         slot.state !== "accepted" &&
         (slot.generation > 0 || (slot.extraRetries ?? 0) > 0 || slot.retryQuestion !== undefined)
           ? [
@@ -1947,13 +2087,22 @@ export class WorkflowEngine {
         throw new Error(
           choices ? "Select one of the offered choices." : "This question offers no choices.",
         );
+      if (r.agentTime && r.hold.kind === "time" && choice === "stop" && !actor) {
+        this.apply(r, { type: "cancelled" });
+        this.note(r, "cancelled", { questionId });
+        return this.status(id);
+      }
       // The answer lets the workflow go on.
       // Only a delivery question's answer is read back (`deliveryAnswer`); others keep their text.
       this.release(
         r,
         answer,
         actor,
-        r.hold.kind === "delivery" ? pickOf(choices ?? [], answer, choice) : {},
+        r.hold.kind === "delivery"
+          ? pickOf(choices ?? [], answer, choice)
+          : choice
+            ? { choice }
+            : {},
       );
       return isTerminal(r.status) ? this.status(id) : this.resume(id, actor);
     }
@@ -1971,7 +2120,18 @@ export class WorkflowEngine {
     if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
-    if (choice !== undefined) throw new Error("This question offers no choices.");
+    if (choice !== undefined && !q.choices?.some((option) => option.id === choice))
+      throw new Error("This question offers no such choice.");
+    if (
+      choice === "reassign" &&
+      r.agentTime &&
+      slot.phase === "worker" &&
+      slot.questionKind === "scope"
+    ) {
+      const reason = `${actor ? "The authorized agent" : "You"} requested a new worker. ${answer.slice(0, 500)}`;
+      this.apply(r, { type: "worker_changed", slot, reason });
+      this.note(r, "worker_changed", { reason, ...by(actor) });
+    }
     if (q.options && !q.options.some((opt) => opt.id === answer)) {
       throw new Error("Select one of the offered option IDs.");
     }
@@ -2106,6 +2266,8 @@ export class WorkflowEngine {
 
   async cancel(id: string, actor?: WorkflowActor): Promise<WorkflowSnapshot> {
     const r = this.getRun(id);
+    if (actor && r.agentTime && r.hold?.kind === "time")
+      throw new Error("Only a person may stop an exhausted build.");
     const cancelling = !isTerminal(r.status);
     if (cancelling) this.apply(r, { type: "cancelled" });
     if (r.status === "cancelled") {
@@ -2147,7 +2309,7 @@ export class WorkflowEngine {
     // Save the active time of unfinished workflows, and any record a failed write left behind.
     await Promise.all(
       [...this.runs.values()]
-        .filter((r) => !isTerminal(r.status) || this.unsaved.has(r.id))
+        .filter((r) => r.agentTime || !isTerminal(r.status) || this.unsaved.has(r.id))
         .map((r) => this.persist(r)),
     );
     await this.settled();
@@ -2583,6 +2745,12 @@ export class WorkflowEngine {
       ({ session, restored } = await reopenSession(this.agents, spec, {
         ...open,
         sessionId: savedSession,
+        ...(r.agentTime
+          ? {
+              mayReplace: (error: unknown) =>
+                error instanceof AgentStartError && error.restoreUnavailable,
+            }
+          : {}),
       }));
 
     let child = restored && savedChild !== undefined ? await this.child(savedChild) : undefined;
@@ -2749,6 +2917,13 @@ export class WorkflowEngine {
 
     bucket[role] = managed;
     const notes: string[] = [];
+    if (r.agentTime && savedSession !== undefined && !restored && role === "worker" && !coordinator)
+      this.apply(r, {
+        type: "worker_changed",
+        slot,
+        reason:
+          "The provider could not restore the previous worker session. Worktree and budget retained.",
+      });
     if (savedSession !== undefined && !restored)
       notes.push(
         `The earlier ${role} session could not be restored, so this is a new session. ${INSPECT_FIRST}`,
@@ -2866,7 +3041,7 @@ export class WorkflowEngine {
   /** True once the workflow's active time has reached its whole-workflow limit. */
   private budgetReached(r: StoredRun): boolean {
     const limit = timeLimitMinutes(r) * this.minuteMs;
-    if (limit <= 0 || this.clock(r).elapsed < limit) return false;
+    if (limit <= 0 || (this.meter(r)?.used ?? this.clock(r).elapsed) < limit) return false;
     this.budgetSpent(r);
     return true;
   }
@@ -2886,7 +3061,7 @@ export class WorkflowEngine {
     const { child, session } = managed;
     const active = this.clock(r);
     const controller = new AbortController();
-    const turnMinutes = limitMinutes ?? r.plan.turnTimeoutMinutes;
+    const turnMinutes = r.agentTime ? 0 : (limitMinutes ?? r.plan.turnTimeoutMinutes);
     let timedOut = false;
     const turn: ActiveTurn = {
       controller,
@@ -2941,10 +3116,20 @@ export class WorkflowEngine {
     this.track(r);
     let stopReason: StopReason | undefined;
     try {
-      stopReason = await promptTurn(session, promptText, controller.signal, {
-        exitError: () => new Error("Agent process exited unexpectedly."),
-      });
-      return stopReason;
+      const charge = this.beginAgentTurn(r.id, workflowRole(child.record.role));
+      try {
+        stopReason = await promptTurn(
+          session,
+          promptText,
+          charge ? AbortSignal.any([controller.signal, charge.signal]) : controller.signal,
+          {
+            exitError: () => new Error("Agent process exited unexpectedly."),
+          },
+        );
+        return stopReason;
+      } finally {
+        charge?.finish();
+      }
     } finally {
       turn.deadline?.clear();
       permit.removeEventListener("abort", halt);
@@ -3133,6 +3318,7 @@ export class WorkflowEngine {
     }
     const role = slot.phase;
 
+    if (r.agentTime && this.budgetReached(r)) return;
     const managed = await this.step(permit, this.ensureSession(r, slot, role));
     if (slot.question) return;
 
@@ -3286,7 +3472,22 @@ export class WorkflowEngine {
       await this.save(r, "unattended_decision", { task: task.name, role, question });
       return;
     }
-    this.ask(r, slot, { id: randomUUID(), text: question });
+    this.ask(r, slot, {
+      id: randomUUID(),
+      text: question,
+      ...(r.agentTime && role === "worker"
+        ? {
+            choices: [
+              { id: "continue", label: "Answer this worker" },
+              {
+                id: "reassign",
+                label: "Assign a new worker",
+                detail: "Keep the worktree and remaining budget. Explain the change in the note.",
+              },
+            ],
+          }
+        : {}),
+    });
   }
 
   /** The worker handed in its work: it becomes the candidate a fresh verifier checks. */
@@ -3645,7 +3846,7 @@ export class WorkflowEngine {
           const where = issue?.path.length ? ` at ${issue.path.join(".")}` : "";
           return `The reply does not fit ${point}${where}: ${issue?.message ?? "check its shape"}`;
         },
-        timeoutMs: minutesAllowed * this.minuteMs,
+        timeoutMs: r.agentTime ? 0 : minutesAllowed * this.minuteMs,
         signal: this.permit(r),
       });
     } catch (error) {
@@ -3792,7 +3993,7 @@ export class WorkflowEngine {
         : -1;
       const slot = r.slots[at];
       const task = r.plan.tasks[at];
-      if (reply && slot && task && used < r.plan.repairs) {
+      if (reply && slot && task && (r.agentTime || used < r.plan.repairs)) {
         this.apply(r, {
           type: "stage_repair",
           stage,
@@ -3822,6 +4023,14 @@ export class WorkflowEngine {
    * shown to the person, who decides (section 2.6).
    */
   private async giveUp(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
+    if (r.agentTime) {
+      this.holdFor(
+        r,
+        "provider",
+        `${reason.slice(0, RETRY_REASON_LENGTH)} Resume to restore this session or stop the build.`,
+      );
+      return;
+    }
     const permit = this.permit(r);
     const task = r.plan.tasks[r.slots.indexOf(slot)];
     let proposal: string | undefined;

@@ -102,7 +102,7 @@ const persistedRecordSchema = recordSchema.extend({
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
-  format: z.literal(2),
+  format: z.union([z.literal(2), z.literal(3)]),
   entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
 /** Read by `deriveOwner` when no directory is needed. */
@@ -494,7 +494,8 @@ export class DesktopWorkflows {
         ? (snapshot.decisions ?? []).flatMap((decision) =>
             // An older record does not say which kind a decision is; treat it as a permission. A
             // stop question's choices go to the owner too, which answers with one of them.
-            decision.kind === "question" || decision.kind === "choice"
+            snapshot.budget?.extensionId !== decision.id &&
+            (decision.kind === "question" || decision.kind === "choice")
               ? [
                   {
                     kind: "question" as const,
@@ -537,6 +538,27 @@ export class DesktopWorkflows {
       workflowId: record.id,
     };
     return (decision) => coordinator(target, decision);
+  }
+
+  /** Bound by the host to a real spec chat or its registered delegate. */
+  beginSpecTurn(specId: string, role: "owner" | "delegate") {
+    const record = this.entries.find(
+      (entry) =>
+        entry.origin?.kind === "factory" &&
+        entry.origin.specId === specId &&
+        entry.snapshot?.budget &&
+        !ended(entry),
+    );
+    if (!record?.snapshot || !this.engine) return;
+    return this.engine.beginAgentTurn(record.snapshot.runId, role);
+  }
+
+  async beginReview(workflowId: string) {
+    const record = this.entries.find(
+      (entry) => entry.id === workflowId && entry.origin?.kind === "factory",
+    );
+    if (!record?.snapshot?.budget) return;
+    return (await this.loadedEngine()).beginAgentTurn(record.snapshot.runId, "reviewer");
   }
 
   /** The engine once its saved workflows are loaded. */
@@ -956,14 +978,20 @@ export class DesktopWorkflows {
       // Placed once, so the record and the run hold the same ids, stages and lanes.
       const placed = planExtension(record.definition.tasks, tasks);
       const previous = record.definition.tasks;
+      const rotate =
+        !!record.snapshot.budget &&
+        placed.length === 1 &&
+        previous.length === 100 &&
+        !isStagedWorkflow(previous);
+      const updated = [...previous.slice(rotate ? 1 : 0), ...placed];
       const extended = recordSchema.safeParse({
         ...record,
-        definition: { ...record.definition, tasks: [...previous, ...placed] },
+        definition: { ...record.definition, tasks: updated },
       });
       if (!extended.success) throw new Error(workflowRecordProblemNote(firstIssue(extended.error)));
       // Saved before the run is given the tasks: a repair never runs without a record of it.
       // Changed in place, because the engine listener holds this record.
-      record.definition.tasks = [...previous, ...placed];
+      record.definition.tasks = updated;
       try {
         await this.save(record.id);
       } catch (error) {
@@ -1373,7 +1401,10 @@ export class DesktopWorkflows {
         persisted.splice(Math.min(index, persisted.length), 0, raw);
       if (persisted.length > WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
-      const normalized = { format: 2 as const, entries: persisted };
+      const normalized = {
+        format: this.entries.some((entry) => entry.snapshot?.budget) ? 3 : 2,
+        entries: persisted,
+      };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
       this.previous = normalized;
       for (const [id, copy] of valid) {
@@ -1806,6 +1837,11 @@ export class DesktopWorkflows {
       await this.target(record);
       const engine = await this.loadedEngine();
       const runId = record.snapshot.runId;
+      if (
+        record.snapshot.budget?.extensionId &&
+        ["stop", "resume", "answer"].includes(request.action)
+      )
+        throw new Error("Only a person may extend or stop an exhausted Factory build.");
       if (request.action === "stop" && !record.stopPending) {
         record.stopPending = true;
         await this.save();

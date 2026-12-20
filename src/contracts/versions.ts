@@ -243,7 +243,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "was created by a newer version of Code60"),
     ],
     mismatch:
-      "A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
+      "Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
   },
   {
     id: "message-envelopes",
@@ -352,8 +352,8 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/workflows.ts", "format: z.literal(2)")],
-    mismatch: "A registry in another format fails validation.",
+    sources: [source("src/application/workflows.ts", "z.literal(3)")],
+    mismatch: "Format 3 preserves agent budgets. Format 2 remains readable.",
   },
   {
     id: "custom-agents",

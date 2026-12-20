@@ -52,6 +52,7 @@ import { type CodebaseIndexService, composeSessionResources } from "./codebase-s
 import type { DesktopDialogs } from "./controller.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
+import { FactoryTurns } from "./factory-turns.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostGit } from "./host-git.js";
 import type { HostPlans } from "./host-plans.js";
@@ -200,6 +201,17 @@ export function settleHistory(
 
 /** Project worker runs: batches, event publication, recovery, handoff, diffs and human run actions. */
 export class HostRuns {
+  readonly factoryTurns = new FactoryTurns();
+
+  private meterWorker(event: RunEvent, orchestrator: Orchestrator) {
+    const conversations = this.ports.projects.current.state.conversations;
+    const worker = event.type === "prompt" ? conversations.workers.get(event.runId) : undefined;
+    const specId = worker
+      ? conversations.sessions.find((s) => s.chatGeneration === worker.generation)?.spec?.id
+      : undefined;
+    this.factoryTurns.observe(event, orchestrator, specId);
+  }
+
   constructor(private readonly ports: HostRunsPorts) {}
 
   /** Human replies queued while a project worker's turn runs. */
@@ -382,7 +394,10 @@ export class HostRuns {
       active: true,
       disposers: [
         orchestrator.onEvent(
-          this.ports.projects.bind((event, delivery) => this.publishEvent(event, delivery)),
+          this.ports.projects.bind((event, delivery) => {
+            this.meterWorker(event, orchestrator);
+            this.publishEvent(event, delivery);
+          }),
         ),
         orchestrator.onChange(this.ports.projects.bind(() => this.ports.changed())),
         orchestrator.onWarning(
@@ -397,6 +412,7 @@ export class HostRuns {
     this.ports.poller.context(this.ports.active());
     this.ports.changed();
     void orchestrator.done.then(() => {
+      this.factoryTurns.close(orchestrator);
       batch.active = false;
       this.ports.poller.context(this.ports.active());
       for (const dispose of batch.disposers) dispose();
@@ -514,7 +530,10 @@ export class HostRuns {
       throw new Error("The app is stopping");
     }
     this.publishPriorEvents(id, priorEvents);
-    for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
+    for (const [event, delivery] of emitted) {
+      this.meterWorker(event, prepared.orchestrator);
+      this.publishEvent(event, delivery);
+    }
     this.activateBatch(prepared.orchestrator, workspace);
     try {
       replaceHistory(
@@ -573,7 +592,10 @@ export class HostRuns {
       throw new Error("The app is stopping");
     }
     this.publishPriorEvents(id, priorEvents);
-    for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
+    for (const [event, delivery] of emitted) {
+      this.meterWorker(event, prepared.orchestrator);
+      this.publishEvent(event, delivery);
+    }
     this.activateBatch(prepared.orchestrator, workspace);
     try {
       replaceHistory(

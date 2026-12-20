@@ -36,7 +36,12 @@ describe("factory settings draft", () => {
   const draft = settingsDraft(FACTORY_DEFAULT_SETTINGS);
 
   it("turns what was typed into settings", () => {
-    expect(draft).toMatchObject({ everyMinutes: "15", maxMinutes: "120", maxAttempts: "3" });
+    expect(draft).toMatchObject({
+      everyMinutes: "15",
+      maxMinutes: "120",
+      maxAttempts: "",
+      maxReviews: "",
+    });
     expect(draftSettings(draft)).toEqual(FACTORY_DEFAULT_SETTINGS);
     expect(
       draftSettings({

@@ -72,6 +72,7 @@ const handedBack = { choice: "repair", label: "Repair the findings" };
 function render(
   value: WorkflowRecord,
   options: {
+    specView?: boolean;
     factoryItem?: { asked?: boolean };
     onOpenFactorySpec?: (specId: string) => void;
   } = {},
@@ -88,6 +89,7 @@ function render(
       activity={{ events: [], trimmed: false, clock: emptyWorkflowClock }}
       busy=""
       act={async () => true}
+      specView={options.specView ?? false}
       factoryItem={options.factoryItem}
       onOpenFactorySpec={options.onOpenFactorySpec}
     />,
@@ -108,6 +110,46 @@ describe("a Factory build's stop question in the workflow player", () => {
         },
       ],
     });
+
+  it.each([true, false])(
+    "shows who spent the budget and leaves the decision with the person (spec view %s)",
+    (specView) => {
+      const html = render(
+        record({
+          status: "paused",
+          budget: {
+            spent: { owner: 30000, worker: 1770000 },
+            remainingMs: 0,
+            extensionId: questionId,
+            workerChange: "The original session was unavailable.",
+          },
+          decisions: [
+            {
+              id: questionId,
+              text: "Budget spent. Review still pending.",
+              taskIndex: 0,
+              kind: "choice",
+              choices: [
+                { id: "extend", label: "Add 30 agent-minutes" },
+                { id: "stop", label: "Stop build" },
+              ],
+            },
+          ],
+        }),
+        { specView },
+      );
+      expect(html).toContain("Budget spent. Review still pending.");
+      expect(html).toContain("Agent-minutes left");
+      expect(html).toContain("Work Owner");
+      expect(html).toContain("30 sec");
+      expect(html).toContain("29.5 min");
+      expect(html).toContain("The original session was unavailable.");
+      expect(html).toContain(">Add 30 agent-minutes</button>");
+      expect(html).toContain(">Stop build</button>");
+      expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Add 30 agent-minutes/);
+      expect(html).not.toContain("Waiting on its Work Owner");
+    },
+  );
 
   it("shows each choice as a button labelled with what it does (REQ-1.1)", () => {
     const html = render(stopped("choice", { choices }));

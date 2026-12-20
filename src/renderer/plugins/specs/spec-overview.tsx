@@ -58,7 +58,9 @@ export function SpecWorkflow({
   if (!view) return null;
   const facts = [
     item?.startedAt && `Started ${formatDateTime(item.startedAt)}`,
-    factory && item?.attempts ? `Build ${item.attempts} of ${factory.settings.maxAttempts}` : "",
+    factory && item?.attempts
+      ? `Build ${item.attempts}${factory.settings.maxAttempts ? ` of ${factory.settings.maxAttempts}` : ""}`
+      : "",
   ].filter(Boolean);
   return (
     <div className="spec-workflow">
@@ -104,7 +106,8 @@ export function SpecPullRequest({
       {stage && <p>{stage}</p>}
       {factory && item.reviews ? (
         <p>
-          Review {item.reviews} of {factory.settings.maxReviews}
+          Review {item.reviews}
+          {factory.settings.maxReviews ? ` of ${factory.settings.maxReviews}` : ""}
         </p>
       ) : null}
       {item.approvedCommit && <p>Approved {item.approvedCommit.slice(0, 7)}</p>}

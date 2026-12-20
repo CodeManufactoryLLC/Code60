@@ -289,6 +289,9 @@ export function factoryBuilds(
       if (!record) return "missing";
       if (record.state === "preparation_failed") return "failed";
       const status = record.snapshot?.status;
+      if (record.snapshot?.budget?.extensionId) return "budget";
+      if (record.snapshot?.budget && status === "paused" && !record.snapshot.decision)
+        return "paused";
       if (status === "completed" || status === "failed" || status === "cancelled") return status;
       // A workflow the engine paused for a question waits as one that needs input does.
       const held = status === "paused" && record.snapshot?.decision !== undefined;
@@ -368,6 +371,9 @@ export function factoryReviewer(
   agents: Agents,
   resolve: (provider: string, cwd: string) => AgentSpec,
   defaultProvider: () => string | null,
+  beginReview?: (
+    workflowId: string,
+  ) => Promise<{ signal: AbortSignal; finish(): void } | undefined>,
 ): { review: FactoryReviewRun; stop(): Promise<void> } {
   const roots = new Set<string>();
   const stopped = new AbortController();
@@ -396,15 +402,23 @@ export function factoryReviewer(
           flag: "wx",
         });
         const spec = resolve(provider, cwd);
-        return await reviewFactoryChange(
-          agents,
-          // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
-          { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } },
-          input,
-          stopped.signal,
-          undefined,
-          onText,
-        );
+        const charge = await beginReview?.(workflowId);
+        try {
+          const review = await reviewFactoryChange(
+            agents,
+            // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
+            { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } },
+            input,
+            charge ? AbortSignal.any([stopped.signal, charge.signal]) : stopped.signal,
+            charge ? null : undefined,
+            onText,
+          );
+          charge?.finish();
+          charge?.signal.throwIfAborted();
+          return review;
+        } finally {
+          charge?.finish();
+        }
       } finally {
         roots.delete(root);
         await rm(root, { recursive: true, force: true });

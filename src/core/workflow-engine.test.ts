@@ -1066,7 +1066,7 @@ describe("WorkflowEngine", () => {
 
       const parent = readRecord(run.runId);
       expect(parent).toMatchObject({
-        format: RUN_RECORD_FORMAT,
+        format: 2,
         status: "finished",
         agent: "claude",
         worktree: repo,
@@ -1074,7 +1074,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(2);
+      expect(RUN_RECORD_FORMAT).toBe(3);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);
@@ -3273,6 +3273,303 @@ describe("WorkflowEngine", () => {
         },
       };
     };
+
+    const factory = {
+      origin: { kind: "factory" as const, taskId: "task", specId: "spec", specRevision: 1 },
+    };
+    const build = () => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      unattended: true,
+      idempotencyKey: "budget",
+      workflowTimeoutMinutes: 30,
+      repairs: 0,
+      retries: 0,
+      autoContinues: 0,
+      tasks: [{ name: "Deliver", instructions: "I", verify: "V" }],
+    });
+
+    it("preserves one worker across five failures, a pause, a restart and review repair", async () => {
+      const clock = manualClock();
+      const workers: string[] = [];
+      const verifiers: string[] = [];
+      const feedback: string[] = [];
+      const { agents } = createStubAgents(
+        async ({ prompt, emit, sessionId }) => {
+          if (prompt.startsWith("Implement")) {
+            workers.push(sessionId);
+            feedback.push(prompt);
+            if (workers.length === 3) await hangForever();
+            writeFileSync(join(repo, "changes"), String(workers.length));
+            emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "changes" }) });
+          } else {
+            verifiers.push(sessionId);
+            emit({
+              type: "message",
+              text: JSON.stringify({
+                kind: "verdict",
+                decision: verifiers.length <= 5 ? "reject" : "accept",
+                reason: `finding-${verifiers.length}`,
+              }),
+            });
+          }
+        },
+        { restore: true },
+      );
+      const start = () =>
+        new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs, clock });
+      engine = start();
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(workers.length).toBe(3));
+      await engine.pause(runId);
+      await engine.close();
+      engine = start();
+      await engine.ready;
+      engine.resume(runId);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      engine.extend(runId, [
+        { name: "Repair review", instructions: "review finding", verify: "V" },
+      ]);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(new Set(workers).size).toBe(1);
+      expect(new Set(verifiers).size).toBe(7);
+      expect(verifiers).not.toContain(workers[0]);
+      for (let i = 1; i <= 5; i++) expect(feedback.join(" ")).toContain(`finding-${i}`);
+      expect(feedback.at(-1)).toContain("review finding");
+      expect(engine.status(runId).accepted).toHaveLength(2);
+    });
+
+    it("adds concurrent turns, stops at zero, persists the question and requires human consent", async () => {
+      const clock = manualClock();
+      let worker = 0;
+      let verifying = false;
+      const { agents } = createStubAgents(
+        async ({ prompt, emit }) => {
+          if (prompt.startsWith("Implement")) {
+            worker++;
+            if (worker === 1) await hangForever();
+            emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "work" }) });
+          } else {
+            if (!verifying) {
+              verifying = true;
+              await hangForever();
+            }
+            accept(emit);
+          }
+        },
+        { restore: true },
+      );
+      const start = () =>
+        new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs, clock });
+      engine = start();
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(worker).toBe(1));
+      const owner = engine.beginAgentTurn(runId, "owner");
+      clock.advance(10 * minuteMs);
+      owner?.finish();
+      await engine.pause(runId);
+      expect(engine.status(runId).budget?.remainingMs).toBe(10 * minuteMs);
+      clock.advance(100 * minuteMs);
+      await engine.close();
+      engine = start();
+      await engine.ready;
+      engine.resume(runId);
+      await until(() => expect(verifying).toBe(true));
+      clock.advance(5 * minuteMs);
+      const delegate = engine.beginAgentTurn(runId, "delegate");
+      expect(engine.status(runId).budget?.remainingMs).toBe(5 * minuteMs);
+      clock.advance(5 * minuteMs);
+      await until(() => expect(engine?.status(runId).status).toBe("paused"));
+      expect(delegate?.signal.aborted).toBe(true);
+      const snapshot = engine.status(runId);
+      expect(snapshot.budget).toMatchObject({
+        remainingMs: 0,
+        spent: { owner: 1000, worker: 1000, verifier: 750, delegate: 250 },
+      });
+      expect(snapshot.decisions).toHaveLength(1);
+      const id = snapshot.decision!.id;
+      await engine.close();
+      engine = start();
+      await engine.ready;
+      expect(engine.status(runId).decision?.id).toBe(id);
+      expect(() => engine?.resume(runId)).toThrow(/person/);
+      expect(() => engine?.answer(runId, id, "yes")).toThrow(/person/);
+      expect(() =>
+        engine?.answer(runId, id, "extend", { kind: "chat", chatId: randomUUID() }, "extend"),
+      ).toThrow(/person/);
+      expect(engine.status(runId).budget?.remainingMs).toBe(0);
+      engine.answer(runId, id, "extend", undefined, "extend");
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(engine.status(runId).budget?.remainingMs).toBe(30 * minuteMs);
+      const review = engine.beginAgentTurn(runId, "reviewer");
+      clock.advance(30 * minuteMs);
+      expect(review?.signal.aborted).toBe(true);
+      const paused = engine.status(runId);
+      expect(paused.status).toBe("paused");
+      engine.answer(runId, paused.decision!.id, "extend", undefined, "extend");
+      expect(engine.status(runId).status).toBe("completed");
+      expect(engine.status(runId).accepted).toHaveLength(1);
+    });
+    it("keeps files and time when an authorized agent deliberately reassigns a worker", async () => {
+      const clock = manualClock();
+      const workers: string[] = [];
+      const { agents } = createStubAgents(
+        async ({ prompt, emit, sessionId }) => {
+          if (!prompt.startsWith("Implement")) return accept(emit);
+          workers.push(sessionId);
+          if (workers.length === 1) {
+            clock.advance(3 * minuteMs);
+            writeFileSync(join(repo, "progress"), "saved");
+            emit({
+              type: "message",
+              text: JSON.stringify({ kind: "question", question: "Which approach?" }),
+            });
+          } else {
+            emit({
+              type: "message",
+              text: JSON.stringify({
+                kind: "result",
+                summary: readFileSync(join(repo, "progress"), "utf8"),
+              }),
+            });
+          }
+        },
+        { restore: true },
+      );
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        minuteMs,
+        clock,
+        coordinatorChat: () => async () => undefined,
+      });
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+      const question = engine.status(runId).decision;
+      expect(question?.choices?.map((c) => c.id)).toContain("reassign");
+      engine.answer(
+        runId,
+        question!.id,
+        "Try a second approach",
+        { kind: "chat", chatId: randomUUID() },
+        "reassign",
+      );
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(new Set(workers).size).toBe(2);
+      expect(engine.status(runId)).toMatchObject({
+        result: "saved",
+        budget: {
+          remainingMs: 27 * minuteMs,
+          workerChange: expect.stringContaining("Try a second approach"),
+        },
+      });
+    });
+
+    it("retries a temporary restore failure and replaces only a genuinely lost session", async () => {
+      const clock = manualClock();
+      const workers: string[] = [];
+      const { agents } = createStubAgents(
+        async ({ prompt, emit, sessionId }) => {
+          if (!prompt.startsWith("Implement")) return accept(emit);
+          workers.push(sessionId);
+          if (workers.length === 1) {
+            writeFileSync(join(repo, "progress"), "saved");
+            await hangForever();
+          }
+          emit({
+            type: "message",
+            text: JSON.stringify({
+              kind: "result",
+              summary: readFileSync(join(repo, "progress"), "utf8"),
+            }),
+          });
+        },
+        { restore: true },
+      );
+      const restored: string[] = [];
+      const restoring: Agents = {
+        ...agents,
+        restore: async (_spec, id) => {
+          restored.push(id);
+          throw new AgentStartError("Restore failed", "", false, restored.length > 1);
+        },
+      };
+      const start = () =>
+        new WorkflowEngine(stateDir, restoring, resolveProvider, undefined, { minuteMs, clock });
+      engine = start();
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(workers).toHaveLength(1));
+      clock.advance(4 * minuteMs);
+      await engine.close();
+      clock.advance(80 * minuteMs);
+      engine = start();
+      await engine.ready;
+      await until(() => expect(engine?.status(runId).status).toBe("paused"));
+      expect(workers).toHaveLength(1);
+      engine.resume(runId);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(restored).toEqual([workers[0], workers[0]]);
+      expect(new Set(workers).size).toBe(2);
+      expect(engine.status(runId)).toMatchObject({
+        result: "saved",
+        budget: {
+          remainingMs: 26 * minuteMs,
+          workerChange: expect.stringContaining("could not restore"),
+        },
+      });
+    });
+
+    it("keeps the original worker through repeated output limits and invalid replies", async () => {
+      const workers: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit, sessionId }) => {
+        if (workers.length === 9 && sessionId !== workers[0]) return accept(emit);
+        workers.push(sessionId);
+        if (workers.length <= 4) return "max_tokens";
+        emit({
+          type: "message",
+          text: workers.length <= 8 ? "?" : JSON.stringify({ kind: "result", summary: "done" }),
+        });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const { runId } = await engine.start(build(), factory);
+      await until(() => expect(engine?.status(runId).status).toBe("completed"));
+      expect(new Set(workers).size).toBe(1);
+      expect(workers).toHaveLength(9);
+    });
+    it("retains the spent balance on requeue and leaves stopped work untouched", async () => {
+      const clock = manualClock();
+      let prompts = 0;
+      const { agents } = createStubAgents(async () => {
+        prompts++;
+        writeFileSync(join(repo, "started"), "in progress");
+        await hangForever();
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        clock,
+        minuteMs,
+      });
+      const first = await engine.start(build(), factory);
+      await until(() => expect(prompts).toBe(1));
+      clock.advance(10 * minuteMs);
+      await engine.cancel(first.runId);
+      const second = await engine.start(
+        { ...build(), workflowTimeoutMinutes: 90, idempotencyKey: "again" },
+        factory,
+      );
+      expect(second.budget?.remainingMs).toBe(20 * minuteMs);
+      const replay = await engine.start(
+        { ...build(), workflowTimeoutMinutes: 90, idempotencyKey: "again" },
+        factory,
+      );
+      expect(replay.runId).toBe(second.runId);
+      await until(() => expect(prompts).toBe(2));
+      clock.advance(20 * minuteMs);
+      await until(() => expect(engine?.status(second.runId).status).toBe("paused"));
+      const question = engine.status(second.runId).decision;
+      const stopped = engine.answer(second.runId, question!.id, "Stop build", undefined, "stop");
+      expect(stopped.status).toBe("cancelled");
+      expect(stopped.budget?.remainingMs).toBe(0);
+      expect(readFileSync(join(repo, "started"), "utf8")).toBe("in progress");
+    });
 
     it("cancels a turn that exceeds its limit and retries in a fresh session", async () => {
       let workerTurns = 0;

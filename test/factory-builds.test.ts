@@ -786,16 +786,12 @@ describe("Factory builds as workflows", () => {
       { stage: "review", note: "Waiting for the reviewer." },
     ]);
 
-    // A stopped step is taken again once by the run's own rule; after that the run asks.
-    expect(await builds.stopped(build.workflowId, "merge", "GitHub refused the merge.")).toBe(
-      "continue",
-    );
-    expect(await builds.state(build.workflowId)).toBe("completed");
+    // The external refusal goes to the owner without a blind delivery retry.
     expect(await builds.stopped(build.workflowId, "merge", "GitHub refused the merge.")).toBe(
       "asked",
     );
     expect(await builds.state(build.workflowId)).toBe("waiting");
-    expect(workflows.deliveryRetries(build.workflowId, "merge")).toBe(1);
+    expect(workflows.deliveryRetries(build.workflowId, "merge")).toBe(0);
     expect(workflows.deliveryRetries(build.workflowId, "review")).toBe(0);
     expect(workflows.deliveryRetries(randomUUID(), "merge")).toBeUndefined();
     const asked = await workflows.readScheduledState(build.workflowId);
@@ -851,6 +847,40 @@ describe("Factory builds as workflows", () => {
     );
     await builds.cancel(other.workflowId);
   });
+
+  it(
+    "charges only the active spec and shares its balance with isolated review",
+    async () => {
+      const { workflows, builds, input, hold, release } = await setup();
+      const build = input();
+      hold();
+      await builds.start(build);
+      const before = await workflows.readScheduledState(build.workflowId);
+      expect(before?.snapshot?.budget).toBeDefined();
+      expect(workflows.beginSpecTurn(randomUUID(), "owner")).toBeUndefined();
+      const owner = workflows.beginSpecTurn(build.specId, "owner");
+      const delegate = workflows.beginSpecTurn(build.specId, "delegate");
+      expect(owner?.signal.aborted).toBe(false);
+      expect(delegate?.signal.aborted).toBe(false);
+      owner?.finish();
+      delegate?.finish();
+      release();
+      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      const review = await workflows.beginReview(build.workflowId);
+      expect(review?.signal.aborted).toBe(false);
+      review?.finish();
+      const after = await workflows.readScheduledState(build.workflowId);
+      expect(after?.snapshot?.budget?.spent).toMatchObject({
+        owner: expect.any(Number),
+        delegate: expect.any(Number),
+        reviewer: expect.any(Number),
+      });
+      expect(after?.snapshot?.budget?.remainingMs).toBeLessThanOrEqual(90 * 60000);
+    },
+    BUILD_WAIT_MS,
+  );
 
   it("reports the build limit while another build runs, and cancels a build", async () => {
     const { builds, input, hold } = await setup();
@@ -1287,9 +1317,8 @@ describe("Factory repair of a staged build, end to end", () => {
       await tick();
       await tick();
       expect(await item(first.id)).toMatchObject({ stage: "merge" });
-      // Its merge stopped twice: the run took it again once, then asked a person. The workflow is
+      // Its merge stopped and asked for a decision. The workflow is
       // live again, paused on the question, while the spec stays past Building.
-      expect(await builds.stopped(firstBuild, "merge", "A check failed.")).toBe("continue");
       expect(await builds.stopped(firstBuild, "merge", "A check failed.")).toBe("asked");
       expect(await builds.state(firstBuild)).toBe("waiting");
 

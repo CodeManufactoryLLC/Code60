@@ -1033,7 +1033,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-024",
     title: "Capabilities: Factory",
     summary:
-      "Generated capability spec for the Factory plugin, which builds a project's approved specs unattended. Specs are in KB-REF-021.",
+      "Generated capability spec for the Factory plugin, which builds approved specs under a shared agent-minute budget. Specs are in KB-REF-021.",
     tags: ["capabilities", "plugins", "factory", "reference"],
     capabilities: ["factory"],
   },

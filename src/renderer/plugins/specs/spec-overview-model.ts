@@ -165,8 +165,12 @@ export function attentionAnswers(
 ): AttentionAnswer[] | undefined {
   if (status !== "factory-attention") return undefined;
   const retries = [
-    item?.attempts && factory ? `${item.attempts} of ${factory.settings.maxAttempts} builds` : "",
-    item?.reviews && factory ? `${item.reviews} of ${factory.settings.maxReviews} reviews` : "",
+    item?.attempts && factory
+      ? `${item.attempts}${factory.settings.maxAttempts ? ` of ${factory.settings.maxAttempts}` : ""} builds`
+      : "",
+    item?.reviews && factory
+      ? `${item.reviews}${factory.settings.maxReviews ? ` of ${factory.settings.maxReviews}` : ""} reviews`
+      : "",
   ].filter(Boolean);
   return [
     { label: "Detected", value: item?.note ?? "The Factory stopped work on this spec." },

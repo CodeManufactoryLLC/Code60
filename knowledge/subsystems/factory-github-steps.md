@@ -60,7 +60,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 - The Factory fetches the base branch again when GitHub reports that its approved pull request conflicts with the base or has to hold it first, and when the pull request is first in the merge order and another one merged since its branch last took the base.
 - It merges the fetched commit into the build's own branch in the build's worktree, as a merge commit and never a rebase. Files Git could not combine are committed as Git left them and resolved only by a repair.
 - The result goes out with an ordinary push, as a step of its own. The earlier approval does not count: the reviewer reads the new commit before any merge. A base update allows one review more.
-- This happens at most three times for one build where the merge left conflicts and at most ten times where it left none. Then the task moves to Needs attention, and a Continue allows as many again.
+- Conflict repairs and further reviews spend the remaining agent-minutes of the same build. A moving base does not reset that allowance.
 
 ## 6. Protected paths
 
