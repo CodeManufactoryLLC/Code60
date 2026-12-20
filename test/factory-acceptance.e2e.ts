@@ -342,6 +342,8 @@ test.describe("Factory acceptance: four questions", () => {
           .click();
         const details = page.getByRole("dialog", { name: STOPPED, exact: true });
         await expect(details.getByText(NOTE, { exact: true })).toBeVisible();
+        const owner = page.getByRole("complementary", { name: "Work Owner", exact: true });
+        await expect(owner).toBeVisible();
         const before = await page.evaluate(() => window.code60.snapshot());
         if (change === "database switch") {
           // Use the browser session so the gateway can ask it to confirm replacement.
@@ -379,6 +381,7 @@ test.describe("Factory acceptance: four questions", () => {
         await expect(error.getByRole("tab")).toHaveCount(0);
         await expect(error).not.toContainText(NOTE);
         await expect(details).toHaveCount(0);
+        await expect(owner).toHaveCount(0);
         const close = error.getByRole("button", { name: "Close", exact: true });
         await expect(close).toBeFocused();
         await close.click();
@@ -409,7 +412,7 @@ test.describe("Factory acceptance: four questions", () => {
       const details = page.getByRole("dialog", { name: STOPPED, exact: true });
       const focusTab = async () => {
         await title.click();
-        const tab = details.locator("#spec-tab-factory-building");
+        const tab = details.locator('[data-stage="factory-building"]');
         await tab.focus();
         await expect(tab).toBeFocused();
       };
@@ -640,7 +643,7 @@ test.describe("Factory acceptance: four questions", () => {
     try {
       const activity = async (spec: Locator) => {
         // The spec opens on the tab of the stage where it stopped.
-        await expect(spec.locator("#spec-tab-factory-building")).toHaveAttribute(
+        await expect(spec.locator('[data-stage="factory-building"]')).toHaveAttribute(
           "aria-selected",
           "true",
         );
@@ -651,7 +654,7 @@ test.describe("Factory acceptance: four questions", () => {
         await expect(answer("Detected").getByRole("definition")).toHaveText(NOTE);
         await expect(answer("Escalated to").getByRole("definition")).toHaveText("You");
         // The run: the build the Factory started, on Activity under the stages.
-        await spec.locator("#spec-tab-activity").click();
+        await spec.getByRole("tab", { name: "Activity", exact: true }).click();
         await expect(spec.locator(".spec-activity .spec-timeline li")).toContainText([
           "Started build 1.",
         ]);

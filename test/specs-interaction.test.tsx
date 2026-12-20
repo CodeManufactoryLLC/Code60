@@ -23,7 +23,8 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks, useEffectEvent: (callback: unknown) => callback };
 });
 
-import { Link } from "@carbon/react";
+import { Link, MenuItem } from "@carbon/react";
+import type { PrimaryPageAction } from "../src/renderer/content-page-header.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { TrajectoryPlace } from "../src/renderer/plugins/spec-trajectory.js";
@@ -282,10 +283,7 @@ function setup({ api: result = {}, open = true, snapshot: fields = {}, ...props 
   /** The page header: its title, breadcrumb, state and actions. */
   const title = () => find(PageTitle);
   /** Play, at the header's upper right. */
-  const play = () =>
-    title()?.primaryAction as
-      | { id: string; label: string; icon: string; disabled: boolean; run(): void }
-      | undefined;
+  const play = () => title()?.primaryAction as PrimaryPageAction | undefined;
   const crumbs = () =>
     elements(title()?.breadcrumb)
       .filter((node) => node.type === Link)
@@ -515,7 +513,7 @@ describe("Specs page", () => {
   it("shows the stage the spec is in beside its title, numbered as on the Factory line", async () => {
     const page = setup();
     await openFromList(page);
-    expect(page.title()?.state).toBe("1 Draft");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Draft" } });
   });
 
   /** A page open on a spec whose four steps are written and wait for approval. */
@@ -536,7 +534,7 @@ describe("Specs page", () => {
     const chat = chatPort();
     const page = await openWritten({ chat, work: { resume: vi.fn() } });
     expect(chat.bar).toHaveBeenLastCalledWith(APP, written.id, { title: written.title });
-    expect(page.title()?.state).toBe("1 Draft");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Draft" } });
     expect(page.play()).toMatchObject({ label: "Approve spec", disabled: false });
     page.play()?.run();
     await settle();
@@ -555,6 +553,22 @@ describe("Specs page", () => {
     page.play()?.run();
     await settle();
     expect(queue).toHaveBeenCalledWith({ ...identity, taskId, revision: 1, approvedRevision: 5 });
+  });
+
+  it("groups approval for later with queueing and leaves the approved task out of the queue", async () => {
+    const queue = vi.fn();
+    const page = await openWritten({ work: { queue } });
+    expect(page.title()?.actions).toBeUndefined();
+    const option = page.play()?.alternatives?.items[0];
+    expect(option?.label).toBe("Approve now, queue later");
+    option?.run();
+    await settle();
+    expect(page.api.approve).toHaveBeenCalledExactlyOnceWith({
+      ...identity,
+      id: written.id,
+      revision: 4,
+    });
+    expect(queue).not.toHaveBeenCalled();
   });
   it("says why when approval fails", async () => {
     const page = await openWritten({
@@ -580,7 +594,7 @@ describe("Specs page", () => {
     });
     await openFromList(page);
     // With nothing recorded of where it stopped, it stopped while building.
-    expect(page.title()?.state).toBe("4 Active: needs attention");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Active needs attention" } });
     expect(page.play()).toMatchObject({ label: "Continue", disabled: false });
     page.play()?.run();
     await settle();
@@ -602,15 +616,14 @@ describe("Specs page", () => {
     // Without the spec's Work Owner, writing waits for its project.
     const closed = setup({ api: { get: vi.fn(async () => approvedIntent) } });
     await openFromList(closed);
-    expect(closed.play()).toMatchObject({
-      label: "Project closed: open it to write this step",
-      disabled: true,
-    });
+    expect(closed.play()).toBeUndefined();
+    expect(text(closed.title()?.actionBarItems)).toBe("Project closed: open it to write this step");
     harness().unmount();
     // While the assistant writes, play waits.
     const busy = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat: chatPort("busy") });
     await openFromList(busy);
-    expect(busy.play()).toMatchObject({ label: "The Work Owner is writing", disabled: true });
+    expect(busy.play()).toBeUndefined();
+    expect(text(busy.title()?.actionBarItems)).toBe("The Work Owner is writing");
   });
 
   it("shows why the list could not be read", async () => {
@@ -690,17 +703,27 @@ describe("Spec page tabs", () => {
     const { page, factory } = withFactory("factory-review", 8);
     await page.load();
     expect(factory).toHaveBeenCalledWith(identity);
-    expect(page.title()?.state).toBe("5 Review");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Review" } });
     // Every stage is a tab, in line order, then Activity and Context.
     expect(page.find(SpecTabs)).toMatchObject({
       tab: "factory-review",
-      shown: [...STAGES, "requirements", "design", "plan", "files", "activity", "context"],
+      shown: [
+        ...STAGES,
+        "requirements",
+        "design",
+        "plan",
+        "files",
+        "delivery",
+        "activity",
+        "context",
+      ],
       place: placed("factory-review"),
     });
     expect(page.find(SpecStage)).toMatchObject({ stage: "factory-review" });
     expect(page.find(SpecPullRequest)).toMatchObject({ item: { pull: 8 } });
     expect(page.find(SpecAttention)).toBeUndefined();
-    expect(page.play()).toMatchObject({ label: "The Factory is reviewing it", disabled: true });
+    expect(page.play()).toBeUndefined();
+    expect(text(page.title()?.actionBarItems)).toBe("The Factory is reviewing it");
   });
 
   it("shows the workflow's full view on the Building tab the person chooses", async () => {
@@ -720,9 +743,10 @@ describe("Spec page tabs", () => {
   it("opens on Building while the spec builds, with play off", async () => {
     const { page } = withFactory("factory-building");
     await page.load();
-    expect(page.title()?.state).toBe("4 Active");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Active" } });
     expect(page.find(SpecTabs)).toMatchObject({ tab: "factory-building" });
-    expect(page.play()).toMatchObject({ label: "The Factory is building it", disabled: true });
+    expect(page.play()).toBeUndefined();
+    expect(text(page.title()?.actionBarItems)).toBe("The Factory is building it");
   });
 
   it("opens a workflow link's spec on Building, where its workflow is shown", async () => {
@@ -762,7 +786,7 @@ describe("Spec page tabs", () => {
     const resume = vi.fn(async () => ({}));
     const { page } = withFactory("factory-attention", 8, { stoppedAt: "repair" }, { resume });
     await page.load();
-    expect(page.title()?.state).toBe("5 Review: needs attention");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Review needs attention" } });
     expect(page.find(SpecTabs)).toMatchObject({
       tab: "factory-review",
       place: placed("factory-review", { stalled: true }),
@@ -780,19 +804,18 @@ describe("Spec page tabs", () => {
   it("shows the merge on Deploying and on Done", async () => {
     const deploying = withFactory("factory-deploying", 8, { stage: "deploy" });
     await deploying.page.load();
-    expect(deploying.page.title()?.state).toBe("6 Merging");
+    expect(deploying.page.title()?.state).toMatchObject({ props: { label: "Merging" } });
     expect(deploying.page.find(SpecDeploy)).toMatchObject({ item: { pull: 8 } });
-    expect(deploying.page.play()).toMatchObject({
-      label: "The Factory is deploying it",
-      disabled: true,
-    });
+    expect(deploying.page.play()).toBeUndefined();
+    expect(text(deploying.page.title()?.actionBarItems)).toBe("The Factory is deploying it");
     harness().unmount();
     const done = withFactory("done", 8);
     await done.page.load();
-    expect(done.page.title()?.state).toBe("7 Done");
+    expect(done.page.title()?.state).toMatchObject({ props: { label: "Done" } });
     expect(done.page.find(SpecTabs)?.tab).toBe("done");
     expect(done.page.find(SpecDeploy)).toBeDefined();
-    expect(done.page.play()).toMatchObject({ label: "Done", disabled: true });
+    expect(done.page.play()).toBeUndefined();
+    expect(done.page.title()?.actionBarItems).toBeUndefined();
   });
 });
 
@@ -839,7 +862,7 @@ describe("Spec page play", () => {
   it("adds a Ready spec to the Factory queue", async () => {
     const queue = vi.fn(async () => ({}));
     const page = await open("ready", { queue });
-    expect(page.title()?.state).toBe("2 Ready");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Ready" } });
     expect(page.play()).toMatchObject({ label: "Add to Factory queue", disabled: false });
     page.play()?.run();
     await settle();
@@ -889,7 +912,7 @@ describe("Spec page play", () => {
     const pullNow = vi.fn(async () => ({}));
     const statuses = vi.fn(async () => board([{ id: taskId, name: runnable.title, position: 0 }]));
     const page = await open("factory-queued", { pullNow, statuses, factory: factoryOf(true) });
-    expect(page.title()?.state).toBe("3 Queued");
+    expect(page.title()?.state).toMatchObject({ props: { label: "Queued" } });
     expect(page.play()).toMatchObject({ label: "Pull now", disabled: false });
     page.play()?.run();
     await settle();
@@ -906,33 +929,28 @@ describe("Spec page play", () => {
         ]),
       ),
     });
-    expect(behind.play()).toMatchObject({ label: "Waits behind Desktop alerts", disabled: true });
+    expect(behind.play()).toBeUndefined();
+    expect(text(behind.title()?.actionBarItems)).toBe("Waits behind Desktop alerts");
     harness().unmount();
     // A Factory that is off, or already building, pulls nothing.
     const off = await open("factory-queued", { pullNow, statuses, factory: factoryOf(false) });
-    expect(off.play()).toMatchObject({
-      label: "The Factory of this project is off",
-      disabled: true,
-    });
+    expect(off.play()).toBeUndefined();
+    expect(text(off.title()?.actionBarItems)).toBe("The Factory of this project is off");
     harness().unmount();
     const building = await open("factory-queued", {
       pullNow,
       statuses,
       factory: factoryOf(true, [{ taskId: other, specId: other, building: true }]),
     });
-    expect(building.play()).toMatchObject({
-      label: "The Factory is building another spec",
-      disabled: true,
-    });
+    expect(building.play()).toBeUndefined();
+    expect(text(building.title()?.actionBarItems)).toBe("The Factory is building another spec");
     expect(pullNow).toHaveBeenCalledTimes(1);
   });
 
   it("points to the Factory page for a step this page was not given", async () => {
     const page = await open("ready", {});
-    expect(page.play()).toMatchObject({
-      label: "Add to Factory queue from the Factory page",
-      disabled: true,
-    });
+    expect(page.play()).toBeUndefined();
+    expect(text(page.title()?.actionBarItems)).toBe("Add to Factory queue from the Factory page");
   });
 
   it("starts writing the next step when play on the Factory line opened the spec", async () => {
@@ -963,7 +981,8 @@ describe("Spec page play", () => {
     await waiting.load();
     expect(fresh.start).toHaveBeenCalledWith(APP, first.id);
     expect(fresh.send).not.toHaveBeenCalled();
-    expect(waiting.play()).toMatchObject({ label: "The Work Owner is writing", disabled: true });
+    expect(waiting.play()).toBeUndefined();
+    expect(text(waiting.title()?.actionBarItems)).toBe("The Work Owner is writing");
     fresh.state.status = "ready";
     await waiting.load();
     expect(fresh.send).toHaveBeenCalledTimes(1);
@@ -1354,7 +1373,11 @@ describe("the files of a capability", () => {
       return n.props;
     };
     const control = (name: string) =>
-      pick((n) => text(n.props.children) === name && !!n.props.onClick);
+      pick(
+        (n) =>
+          (n.type === MenuItem ? n.props.label : text(n.props.children)) === name &&
+          !!n.props.onClick,
+      );
     const event = { preventDefault: vi.fn() };
     const click = async (name: string) => {
       invoke(control(name).onClick, event);

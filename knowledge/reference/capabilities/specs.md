@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `specs`
 - Status: experimental
 - Purpose: Describe a lasting capability in intent.md and requirements.md. Its Work Owner can refine them with you. Approve these two documents for delivery. Design and plan are optional guidance. Editing shared files never changes a queued or active target.
-- Access: Open Specs, choose a capability and review Draft. Approve and queue starts delivery when queueing is manual. Approve only leaves the change ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.
+- Access: Open Specs and choose a capability. Specification shows intent and requirements together. Delivery shows the seven Factory stages. Activity records the work and Context holds supporting material. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.
 - Prerequisite: database
 - Agent access: existing-tools
 - Confirmation: Deleting a spec from its Actions on the Projects list requires browser confirmation; Remove on a context item asks for confirmation first.

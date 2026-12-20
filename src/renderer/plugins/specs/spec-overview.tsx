@@ -1,20 +1,25 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
+import type { ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
-import { formatDateTime, Icon, PullRequestStatusIcon, webLink } from "../../kit.js";
+import {
+  Checkmark,
+  formatDateTime,
+  InProgress,
+  PullRequestStatusIcon,
+  WarningAltFilled,
+  webLink,
+} from "../../kit.js";
 import {
   isTrajectoryStage,
-  type StageStanding,
   stageStanding,
   standingWords,
   type TrajectoryPlace,
   type TrajectoryStage,
   trajectoryName,
-  trajectoryNumber,
 } from "../spec-trajectory.js";
 import {
   attentionAnswers,
   mergeWords,
-  nextSpecTab,
   pullRequestStage,
   type SpecPull,
   type SpecTab,
@@ -211,45 +216,44 @@ export function SpecActivity({
   );
 }
 
-/**
- * One stage of an open spec, as its tab shows it: its actions, then what the stage has to show.
- * The selected tab beside it already names the stage, so its heading is for screen readers only.
- */
+/** Label each document section and keep its controls on the same row. */
 export function SpecStage({
   stage,
   actions,
   children,
 }: {
-  stage: TrajectoryStage | "requirements" | "design" | "plan";
+  stage: TrajectoryStage | "requirements" | "design" | "plan" | "delivery";
   /** The stage's own controls, at the end of its heading's row. */
   actions?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <section className="spec-section spec-stage" aria-labelledby={`spec-stage-${stage}`}>
-      <h2 id={`spec-stage-${stage}`} className="sr-only">
-        {isTrajectoryStage(stage) ? trajectoryName(stage) : specTabLabel(stage)}
-      </h2>
-      {actions && <div className="spec-section-head">{actions}</div>}
+      <div className="spec-section-head">
+        <h2 id={`spec-stage-${stage}`}>
+          {stage === "intent"
+            ? "Intent"
+            : stage === "delivery"
+              ? "Draft"
+              : isTrajectoryStage(stage)
+                ? trajectoryName(stage)
+                : specTabLabel(stage)}
+        </h2>
+        {actions}
+      </div>
       {children}
     </section>
   );
 }
 
-const STANDING_ICONS = {
-  done: "checkmark",
-  current: "play--filled",
-  stalled: "warning--alt--filled",
-} as const satisfies Partial<Record<StageStanding, string>>;
+const stageIcons = {
+  done: Checkmark,
+  current: InProgress,
+  stalled: WarningAltFilled,
+  ahead: undefined,
+};
 
-const tabId = (tab: SpecTab) => `spec-tab-${tab}`;
-
-/**
- * An open spec's tabs, down the left: the stages of its trajectory, numbered from the top as on
- * the Factory line, each marked finished, current or stopped, then the `extras` under a rule. Every
- * tab opens, whether the spec has reached its stage or not. The arrow keys move between tabs. The
- * shown tab's panel is passed in, so the page decides what each one reads.
- */
+/** Keep the working document together. Only Delivery needs the seven Factory stages. */
 export function SpecTabs({
   tab,
   shown,
@@ -259,73 +263,79 @@ export function SpecTabs({
 }: {
   tab: SpecTab;
   shown: readonly SpecTab[];
-  /** Where the spec is, which marks each stage's tab. */
   place: TrajectoryPlace;
   onTab(tab: SpecTab): void;
-  /** The shown tab's panel. */
   children: ReactNode;
 }) {
   const stages = shown.filter(isTrajectoryStage);
-  const extras = shown.filter((each) => !isTrajectoryStage(each));
-  const move = (event: KeyboardEvent) => {
-    const to = nextSpecTab(shown, tab, event.key);
-    if (!to) return;
-    event.preventDefault();
-    onTab(to);
-    document.getElementById(tabId(to))?.focus();
-  };
-  const button = (each: SpecTab, content: ReactNode, standing?: StageStanding) => (
-    <button
-      key={each}
-      type="button"
-      role="tab"
-      id={tabId(each)}
-      className="spec-trajectory-tab"
-      aria-selected={each === tab}
-      aria-controls="spec-tab-panel"
-      tabIndex={each === tab ? 0 : -1}
-      data-standing={standing}
-      onClick={() => onTab(each)}
-    >
-      {content}
-    </button>
+  const sections = shown.filter(
+    (id) => id !== "requirements" && (id === "intent" || !isTrajectoryStage(id)),
   );
+  const selected =
+    tab === "requirements"
+      ? "intent"
+      : isTrajectoryStage(tab) && tab !== "intent"
+        ? "delivery"
+        : tab;
+  const stage = tab === "delivery" ? "intent" : tab;
   return (
-    <div className="spec-trajectory">
-      <div
-        role="tablist"
-        aria-label="Spec stages"
-        aria-orientation="vertical"
-        className="spec-trajectory-tabs"
-        onKeyDown={move}
-      >
-        {stages.map((stage) => {
-          const standing = stageStanding(stage, place);
-          const icon = standing === "ahead" ? undefined : STANDING_ICONS[standing];
-          return button(
-            stage,
-            <>
-              <span className="spec-trajectory-number">{trajectoryNumber(stage)}</span>{" "}
-              <span className="spec-trajectory-name">{trajectoryName(stage)}</span>
-              {icon && <Icon name={icon} />}
-              <span className="sr-only">, {standingWords(stage, place)}</span>
-            </>,
-            standing,
-          );
-        })}
-        {extras.length > 0 && <div className="spec-trajectory-rule" role="presentation" />}
-        {extras.map((extra) =>
-          button(extra, <span className="spec-trajectory-name">{specTabLabel(extra)}</span>),
-        )}
-      </div>
-      <div
-        role="tabpanel"
-        id="spec-tab-panel"
-        aria-labelledby={tabId(tab)}
-        className="spec-tab-panel"
-      >
-        {children}
-      </div>
-    </div>
+    <Tabs
+      selectedIndex={sections.indexOf(selected)}
+      onChange={({ selectedIndex }) => {
+        const next = sections[selectedIndex];
+        if (next) onTab(next === "delivery" && place.stage !== "intent" ? place.stage : next);
+      }}
+    >
+      <TabList aria-label="Spec sections">
+        {sections.map((id) => (
+          <Tab key={id} data-spec-tab={id}>
+            {id === "intent" ? "Specification" : specTabLabel(id)}
+          </Tab>
+        ))}
+      </TabList>
+      <TabPanels>
+        {sections.map((id) => (
+          <TabPanel key={id} className="spec-tab-panel">
+            {selected !== id ? null : id !== "delivery" ? (
+              children
+            ) : (
+              <Tabs
+                selectedIndex={stages.findIndex((id) => id === stage)}
+                onChange={({ selectedIndex }) => {
+                  const next = stages[selectedIndex];
+                  if (next) onTab(next === "intent" ? "delivery" : next);
+                }}
+              >
+                <TabList aria-label="Delivery stages" contained>
+                  {stages.map((id) => {
+                    const standing = stageStanding(id, place);
+                    const renderIcon = stageIcons[standing];
+                    return (
+                      <Tab
+                        key={id}
+                        data-stage={id}
+                        data-standing={standing}
+                        {...(renderIcon ? { renderIcon } : {})}
+                        aria-current={place.stage === id ? "step" : undefined}
+                      >
+                        {specTabLabel(id)}
+                        <span className="sr-only">, {standingWords(id, place)}</span>
+                      </Tab>
+                    );
+                  })}
+                </TabList>
+                <TabPanels>
+                  {stages.map((id) => (
+                    <TabPanel key={id} className="spec-delivery-panel">
+                      {stage === id && children}
+                    </TabPanel>
+                  ))}
+                </TabPanels>
+              </Tabs>
+            )}
+          </TabPanel>
+        ))}
+      </TabPanels>
+    </Tabs>
   );
 }

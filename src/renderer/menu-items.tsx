@@ -1,6 +1,15 @@
 import { MenuItem, MenuItemDivider, MenuItemSelectable } from "@carbon/react";
-import type { ReactElement } from "react";
+import { type ReactElement, useCallback, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
+
+/** Menus portalled outside a native modal are inert. Keep them in the owning dialog. */
+export function useDialogMenuTarget() {
+  const [target, setTarget] = useState<HTMLDialogElement | null>(null);
+  const ref = useCallback((element: HTMLElement | null) => {
+    setTarget(element?.closest("dialog") ?? null);
+  }, []);
+  return { ref, menuProps: target ? { menuTarget: target } : {} };
+}
 
 export interface MenuActionItem {
   id?: string | undefined;

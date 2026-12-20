@@ -1,11 +1,33 @@
-import { Button, Link, TextArea, TextInput } from "@carbon/react";
+import {
+  Button,
+  Link,
+  MenuButton,
+  MenuItem,
+  Search,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "@carbon/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   CapabilityFileAction,
   CapabilityFilesResult,
   SpecIdentity,
 } from "../../../bridge/index.js";
-import { ChatMarkdown, ErrorNotice, errorMessage, formatDateTime } from "../../kit.js";
+import {
+  ChatMarkdown,
+  ErrorNotice,
+  errorMessage,
+  FolderOpen,
+  formatDateTime,
+  useDialogMenuTarget,
+} from "../../kit.js";
 import type { SpecsApi } from "./specs-api.js";
 
 type Draft = { text: string; expected: string | null };
@@ -29,6 +51,7 @@ export function CapabilityFiles({
   notify?: ((text: string) => Promise<void>) | undefined;
 }) {
   const home = { specId: id, path: "", capability: title };
+  const { ref, menuProps } = useDialogMenuTarget();
   const [location, setLocation] = useState<Focus>(home);
   const [file, setFile] = useState<File>();
   const [items, setItems] = useState<CapabilityFilesResult>();
@@ -147,39 +170,46 @@ export function CapabilityFiles({
     setAction(kind);
   };
   return (
-    <section className="capability-files" aria-label="Capability files">
-      <div className="capability-toolbar">
-        <Link
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            go(home);
-          }}
-        >
-          Files
-        </Link>
-        {specId !== id && (
-          <Button kind="ghost" size="sm" onClick={() => go({ ...location, path: "" })}>
-            {capability}
-          </Button>
-        )}
-        {directory
-          .split("/")
-          .filter(Boolean)
-          .map((part, i, parts) => (
-            <Button
-              key={parts.slice(0, i + 1).join("/")}
-              kind="ghost"
-              size="sm"
-              onClick={() => go({ ...location, path: parts.slice(0, i + 1).join("/") })}
+    <section ref={ref} className="capability-files" aria-label="Capability files">
+      <div className="capability-toolbar capability-path">
+        <nav aria-label="File location">
+          {specId === id && !path && !query ? (
+            <strong>Files</strong>
+          ) : (
+            <Link
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                go(home);
+              }}
             >
-              / {part}
+              Files
+            </Link>
+          )}
+          {specId !== id && (
+            <Button kind="ghost" size="sm" onClick={() => go({ ...location, path: "" })}>
+              {capability}
             </Button>
-          ))}
-        {file && <strong>/ {leaf(path)}</strong>}
+          )}
+          {directory
+            .split("/")
+            .filter(Boolean)
+            .map((part, i, parts) => (
+              <Button
+                key={parts.slice(0, i + 1).join("/")}
+                kind="ghost"
+                size="sm"
+                onClick={() => go({ ...location, path: parts.slice(0, i + 1).join("/") })}
+              >
+                / {part}
+              </Button>
+            ))}
+          {file && <strong>/ {leaf(path)}</strong>}
+        </nav>
         {api.reveal && items && (
           <Button
             kind="ghost"
+            renderIcon={FolderOpen}
             size="sm"
             disabled={busy}
             onClick={() =>
@@ -197,58 +227,70 @@ export function CapabilityFiles({
         {status}
         {items?.incomplete && "Some results were omitted. Narrow your search or open the folder."}
       </div>
-      {!file && (
-        <form
-          className="capability-toolbar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(() => show(location, true, query.trim()));
-          }}
-        >
-          <TextInput
-            id="capability-search"
-            labelText="Search all project capabilities"
-            hideLabel
-            placeholder="Search all capabilities"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <Button kind="tertiary" size="sm" type="submit" disabled={busy}>
-            Search
-          </Button>
-          <Button kind="ghost" size="sm" disabled={busy} onClick={() => open("folder")}>
-            New folder
-          </Button>
-          <Button size="sm" disabled={busy} onClick={() => open("file")}>
-            New file
-          </Button>
-        </form>
+      {!file && !action && (
+        <div className="capability-toolbar capability-directory">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void run(() => show(location, true, query.trim()));
+            }}
+          >
+            <Search
+              id="capability-search"
+              labelText="Search all project capabilities"
+              size="md"
+              closeButtonLabelText="Clear search"
+              placeholder="Search all capabilities"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onClear={() => go(location)}
+            />
+          </form>
+          <MenuButton
+            {...menuProps}
+            label="New"
+            size="md"
+            menuAlignment="bottom-end"
+            disabled={busy}
+          >
+            <MenuItem label="New file" onClick={() => open("file")} />
+            <MenuItem label="New folder" onClick={() => open("folder")} />
+          </MenuButton>
+        </div>
       )}
       {file && !draft && !action && (
         <div className="capability-toolbar">
-          <Button size="sm" onClick={() => edit({ text: file.text, expected: file.digest })}>
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => edit({ text: file.text, expected: file.digest })}
+          >
             Edit
           </Button>
-          <Button kind="ghost" size="sm" onClick={() => open("rename")}>
-            Rename
-          </Button>
           {notify && (
-            <Button kind="ghost" size="sm" onClick={() => open("notify")}>
+            <Button kind="ghost" size="sm" disabled={busy} onClick={() => open("notify")}>
               Notify Work Owner
             </Button>
           )}
-          <Button
+          <MenuButton
+            {...menuProps}
+            label="More"
             kind="ghost"
             size="sm"
-            onClick={() =>
-              void run(async () => {
-                setItems(await call({ action: "history", specId, path }));
-                open("history");
-              })
-            }
+            menuAlignment="bottom-end"
+            disabled={busy}
           >
-            Version history
-          </Button>
+            <MenuItem label="Rename" onClick={() => open("rename")} />
+            <MenuItem
+              label="Version history"
+              onClick={() =>
+                void run(async () => {
+                  setItems(await call({ action: "history", specId, path }));
+                  open("history");
+                })
+              }
+            />
+          </MenuButton>
         </div>
       )}
       {action && action !== "history" && (
@@ -274,7 +316,7 @@ export function CapabilityFiles({
           <Button size="sm" type="submit" disabled={busy}>
             {action === "notify" ? "Send" : action === "rename" ? "Rename" : "Create"}
           </Button>
-          <Button kind="ghost" size="sm" onClick={() => setAction(undefined)}>
+          <Button type="button" kind="ghost" size="sm" onClick={() => setAction(undefined)}>
             Cancel
           </Button>
         </form>
@@ -360,41 +402,45 @@ export function CapabilityFiles({
           <pre>{file.text}</pre>
         ))
       ) : (
-        <table className="specs-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Modified</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items?.entries.map((entry) => (
-              <tr key={entry.specId + entry.path}>
-                <td>
-                  <Link
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      go(entry, entry.directory);
-                    }}
-                  >
-                    {entry.specId !== id || query
-                      ? entry.capability + " / " + entry.path
-                      : leaf(entry.path)}
-                    {entry.directory ? "/" : ""}
-                  </Link>
-                  {entry.excerpt && <p>{entry.excerpt}</p>}
-                </td>
-                <td>{formatDateTime(entry.modified)}</td>
-              </tr>
-            ))}
-            {items && !items.entries.length && (
-              <tr>
-                <td colSpan={2}>{query ? "No matching files." : "This folder is empty."}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+        <TableContainer>
+          <Table size="md" aria-label="Capability files">
+            <TableHead>
+              <TableRow>
+                <TableHeader>Name</TableHeader>
+                <TableHeader>Modified</TableHeader>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {items?.entries.map((entry) => (
+                <TableRow key={entry.specId + entry.path}>
+                  <TableCell>
+                    <Link
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        go(entry, entry.directory);
+                      }}
+                    >
+                      {entry.specId !== id || query
+                        ? entry.capability + " / " + entry.path
+                        : leaf(entry.path)}
+                      {entry.directory ? "/" : ""}
+                    </Link>
+                    {entry.excerpt && <p>{entry.excerpt}</p>}
+                  </TableCell>
+                  <TableCell>{formatDateTime(entry.modified)}</TableCell>
+                </TableRow>
+              ))}
+              {items && !items.entries.length && (
+                <TableRow>
+                  <TableCell colSpan={2}>
+                    {query ? "No matching files." : "This folder is empty."}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
     </section>
   );

@@ -48,7 +48,7 @@ export function PageTitle({
   /** Where the page sits, above its title, such as a Carbon `Breadcrumb`. */
   breadcrumb?: ReactNode | undefined;
   /** What the page shows stands as, in plain words beside its title. */
-  state?: string | undefined;
+  state?: ReactNode;
 }) {
   const navigation = useContext(PageTitleNavigationContext);
   const label =

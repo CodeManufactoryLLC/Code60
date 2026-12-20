@@ -30,7 +30,11 @@ import {
   type LineTokens,
   type LineWatch,
 } from "./factory-line-view.js";
-import { type FactorySpecSelection, useFactorySpecDialog } from "./factory-spec-dialog.js";
+import {
+  type FactorySpecSelection,
+  type FactorySpecTools,
+  useFactorySpecDialog,
+} from "./factory-spec-dialog.js";
 
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
@@ -45,6 +49,7 @@ export function FactoryLineWork({
   specs,
   specApi,
   specSelection,
+  specTools,
   specsRevision,
   factories,
   workflow,
@@ -77,6 +82,7 @@ export function FactoryLineWork({
   openLink: OpenWebLink;
   specs: TaskSpecs;
   specSelection: FactorySpecSelection;
+  specTools?: FactorySpecTools | undefined;
   specApi?: SpecsApi | undefined;
   specsRevision?: number | undefined;
   factories?: ReadonlyMap<string, Factory> | undefined;
@@ -106,6 +112,7 @@ export function FactoryLineWork({
   };
   const details = useFactorySpecDialog({
     selection: specSelection,
+    specTools,
     api: specApi,
     projects,
     databaseEpoch,

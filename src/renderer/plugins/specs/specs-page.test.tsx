@@ -195,7 +195,8 @@ describe("Single spec details", () => {
   it("shows only the selected panel without the page or list", () => {
     const props = details();
     const current = renderToStaticMarkup(renderSpecDetails(props));
-    expect(current).toContain(`aria-labelledby="spec-tab-${props.place.stage}"`);
+    expect(current).toContain('aria-label="Spec sections"');
+    expect(current).toContain('aria-labelledby="spec-stage-intent"');
     expect(current).not.toContain("<main");
     expect(current).not.toContain("specs-list");
     const requirements = renderToStaticMarkup(
@@ -236,7 +237,7 @@ describe("Spec view", () => {
   it("shows one step on its tab: its heading, then what is written", () => {
     const html = render(spec);
     // Intent, requirements and design are written, so the spec is at the plan and Design is behind it.
-    expect(html).toContain('<h2 id="spec-stage-design" class="sr-only">Design</h2>');
+    expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
     expect(html).not.toContain("Finished.");
     expect(html).not.toContain("How the work will meet the requirements.");
     expect(html).toContain("A store in core keeps the list.");
@@ -251,13 +252,13 @@ describe("Spec view", () => {
     expect(html).not.toContain("spec-section-actions");
     // A new spec's intent offers the rest of the spec in one turn.
     const fresh = render({ ...spec, steps: steps("draft", "empty") });
-    expect(fresh).toContain('<h2 id="spec-stage-intent" class="sr-only">Draft</h2>');
+    expect(fresh).toContain('<h2 id="spec-stage-intent">Intent</h2>');
     expect(offered(fresh)).toEqual(["Generate full spec"]);
     // A step ahead opens too. No text sits under a stage's heading.
     const here = render({ ...spec, steps: steps("draft", "empty") }, "requirements");
     expect(here).not.toContain("specs-table");
     const ahead = render({ ...spec, steps: steps("draft", "empty") }, "plan");
-    expect(ahead).toContain('<h2 id="spec-stage-plan" class="sr-only">Plan</h2>');
+    expect(ahead).toContain('<h2 id="spec-stage-plan">Plan</h2>');
     for (const gone of [
       "This spec is here.",
       "Not reached yet: this spec is at",
@@ -305,7 +306,7 @@ describe("Spec view", () => {
     const whole = { ...spec, steps: steps("draft", "draft", "draft", "draft"), plan };
     const written = render(whole);
     // The plan is where the spec waits for approval; nothing is left to generate.
-    expect(written).toContain('<h2 id="spec-stage-plan" class="sr-only">Plan</h2>');
+    expect(written).toContain('<h2 id="spec-stage-plan">Plan</h2>');
     expect(written).not.toContain("Approve spec");
     expect(written).not.toContain("Generate");
     const html = render({
@@ -317,7 +318,7 @@ describe("Spec view", () => {
       plan,
     });
     // The spec is back on the outdated design, which says so; play writes it again.
-    expect(html).toContain('<h2 id="spec-stage-design" class="sr-only">Design</h2>');
+    expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
     expect(html).toContain('role="status"');
     expect(html).toContain("An earlier step changed since the design was written.");
     expect(offered(html)).toEqual([]);

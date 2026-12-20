@@ -1,4 +1,4 @@
-import { Maximize } from "@carbon/icons-react";
+import { Chat, Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -207,16 +207,20 @@ function StartSpecChat({ start }: { start(): Promise<void> }) {
   };
   return (
     <div className="specs-chat-start">
-      <p>
-        Describe what you want to the Work Owner. It helps refine the requirements, follows the
-        build and stays available after merge.
-      </p>
+      <p>What would you like to change?</p>
       {error && (
         <p className="specs-chat-error" role="alert">
           {error}
         </p>
       )}
-      <Button type="button" size="sm" disabled={busy} onClick={run}>
+      <Button
+        type="button"
+        kind="tertiary"
+        size="md"
+        renderIcon={Chat}
+        disabled={busy}
+        onClick={run}
+      >
         {busy ? "Starting" : "Start Work Owner"}
       </Button>
     </div>

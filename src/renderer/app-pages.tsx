@@ -130,6 +130,10 @@ export function AppPages(props: AppPagesProps) {
   const directory = scope.project;
   const databaseKey = JSON.stringify([database, state?.databaseGeneration ?? 0]);
   const factorySpec = useFactorySpecSelection(databaseKey);
+  const leaveFactorySpec = () => {
+    factorySpec.opening?.closeList?.();
+    factorySpec.setOpening(undefined);
+  };
   const {
     theme,
     setTheme,
@@ -552,6 +556,28 @@ export function AppPages(props: AppPagesProps) {
     factory: snapshot ? (
       <FactoryPage
         specSelection={factorySpec}
+        specTools={{
+          work: specWork(api, connectedProviders(snapshot.agentSetup)),
+          onOpenProjectsPage: (projectId) => {
+            leaveFactorySpec();
+            onOpenProjectsPage(projectId);
+          },
+          chat: specChat(
+            {
+              api,
+              state,
+              ask,
+              notify,
+              openConversation:
+                openConversation &&
+                ((id) => {
+                  leaveFactorySpec();
+                  openConversation(id);
+                }),
+            },
+            !splash && tabs.active === "factory",
+          ),
+        }}
         key={databaseKey}
         api={factoryApi(api)}
         specApi={specsApi(api)}
