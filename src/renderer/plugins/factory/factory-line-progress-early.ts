@@ -191,11 +191,19 @@ export function buildingProgress(
           state: built ? "done" : TASK_STATE[task.status],
         }))
       : [{ key: "build", name: "Build", state: built ? "done" : "working" }];
-  const attempt = `Attempt ${item.attempts ?? 1} of ${settings.maxAttempts}`;
+  const attempt = settings.maxAttempts
+    ? `Attempt ${item.attempts ?? 1} of ${settings.maxAttempts}`
+    : `Build ${item.attempts ?? 1}`;
   const started = item.startedAt ? Date.parse(item.startedAt) : Number.NaN;
   const label = conditionsLabel("Building", segments);
   const badge = run && !built && workflowWaitsForAnswer(run) ? workflowWaitingText(run) : "";
   const waiting = badge ? { badge } : {};
+  const budget = run?.snapshot?.budget;
+  if (budget) {
+    const minutes = Math.ceil(budget.remainingMs / 60000);
+    const caption = `${minutes} agent-min left`;
+    return { segments, caption, label: `${label}, ${caption}`, ...waiting };
+  }
   if (Number.isNaN(started) || built) return { segments, caption: attempt, label, ...waiting };
   const used = Math.max(0, now - started);
   const share = used / (settings.maxMinutes * 60_000);

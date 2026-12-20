@@ -307,6 +307,25 @@ describe("the reviewer the gateway gives the Factory", () => {
     }
   });
 
+  it("rejects even approval when review consumes the remaining allowance", async () => {
+    const control = new AbortController();
+    const reviewer = factoryReviewer(
+      answering(approve),
+      fake,
+      () => "claude",
+      async () => ({
+        signal: control.signal,
+        finish: () => control.abort(new Error("No time left")),
+      }),
+    );
+    try {
+      await expect(reviewer.review(input, undefined, "build-1", files)).rejects.toThrow(
+        "No time left",
+      );
+    } finally {
+      await reviewer.stop();
+    }
+  });
   it("records the build it reviews with its usage, and nothing of it for the reviewer", async () => {
     const agents = answering(approve);
     const reviewer = factoryReviewer(agents, fake, () => "claude");

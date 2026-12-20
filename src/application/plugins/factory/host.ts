@@ -200,6 +200,8 @@ const WAITING = {
   repair: "The repair is waiting on a question. Its Work Owner has it.",
 } as const;
 /** The waiting notes as earlier versions saved them, still read as waiting until rewritten. */
+const BUDGET_WAIT = "Agent budget spent. Open the spec’s Delivery tab to extend or stop.";
+const PAUSED = "Build paused. Resume from the spec’s Delivery tab.";
 const SAVED_WAITING = new Set<string>([
   WAITING.build,
   WAITING.repair,
@@ -998,9 +1000,17 @@ export class HostFactory {
     state: FactoryBuildState,
     waiting: string,
   ): Promise<boolean> {
+    if (state === "budget" || state === "paused") {
+      const note = state === "budget" ? BUDGET_WAIT : PAUSED;
+      if (item.note !== note)
+        await this.change(project, item.taskId, null, { building: item.building, note });
+      return true;
+    }
     if (state !== "waiting" && state !== "running") return false;
     if (state === "running" && (await this.stalled(project, item))) return true;
-    const saved = item.note !== undefined && SAVED_WAITING.has(item.note);
+    const saved =
+      item.note !== undefined &&
+      (item.note === PAUSED || item.note === BUDGET_WAIT || SAVED_WAITING.has(item.note));
     const note = state === "waiting" ? waiting : saved ? undefined : item.note;
     // The task keeps its column and the item its build: only the note changes.
     if (note !== item.note)
@@ -1188,6 +1198,7 @@ export class HostFactory {
     const limit = this.factory().state(project).settings.maxReviews;
     const { findings } = item;
     if (
+      limit !== null &&
       item.stoppedAt === "review" &&
       findings !== undefined &&
       (item.reviews ?? 0) >= limit + (item.extraReviews ?? 0)
@@ -1394,7 +1405,7 @@ export class HostFactory {
       });
       return;
     }
-    if (done >= settings.maxReviews + (item.extraReviews ?? 0)) {
+    if (settings.maxReviews !== null && done >= settings.maxReviews + (item.extraReviews ?? 0)) {
       await this.attention(
         project,
         taskId,
@@ -1405,6 +1416,17 @@ export class HostFactory {
     const spec = this.specOf(project, item.specId, item.builtRevision);
     if (!spec || !commit || !item.workflowId) {
       await this.attention(project, taskId, "The spec or the build of this task is gone.");
+      return;
+    }
+    const status = await builds.state(item.workflowId);
+    if (status === "budget" || status === "paused") {
+      await this.waits(project, item, status, WAITING.repair);
+      return;
+    }
+    if (status === "cancelled") {
+      await this.change(project, taskId, "factory-attention", {
+        note: "Review stopped by request.",
+      });
       return;
     }
     let review: FactoryReview;
@@ -1437,6 +1459,10 @@ export class HostFactory {
         commit,
       );
     } catch (error) {
+      if ((await builds.state(item.workflowId)) === "budget") {
+        await this.waits(project, item, "budget", WAITING.repair);
+        return;
+      }
       await this.attention(project, taskId, `The review did not finish. ${message(error)}`);
       return;
     } finally {
@@ -1494,7 +1520,7 @@ export class HostFactory {
       : "failed";
     const record = { commenting: false, sent: sent({ kind: "comment", commit, outcome }) };
     // The comment is for people; the repair goes on whether or not it arrived.
-    if (reviews >= settings.maxReviews + (item.extraReviews ?? 0))
+    if (settings.maxReviews !== null && reviews >= settings.maxReviews + (item.extraReviews ?? 0))
       await this.attention(
         project,
         taskId,
@@ -1647,7 +1673,7 @@ export class HostFactory {
    * no longer merge (KB-SUB-002). The base branch is read from GitHub and merged into the build's
    * branch on this computer. A clean merge is pushed at the next step; files Git could not
    * combine become a repair in the build's own workflow first. Either way the reviewer reads the
-   * new commit before anything is merged, and the number of updates of one build is limited.
+   * new commit before anything is merged.
    */
   private async updateBase(
     project: string,
@@ -1661,6 +1687,7 @@ export class HostFactory {
     const done = item.updates ?? 0;
     const clean = item.cleanUpdates ?? 0;
     const why = read.mergeable === "conflict" ? "conflicts with" : "is behind";
+
     if (!workflowId) {
       await this.attention(project, taskId, "The record of this task's build is missing.");
       return;
@@ -1670,22 +1697,6 @@ export class HostFactory {
         project,
         taskId,
         `Pull request ${pull} merges into ${read.base.slice(0, 100)}, but the Factory's base branch is ${name}. Change one of them.`,
-      );
-      return;
-    }
-    if (done >= FACTORY_LIMITS.baseUpdates) {
-      await this.attention(
-        project,
-        taskId,
-        `Pull request ${pull} still ${why} ${name} after merging ${name} into it left conflicts ${plural(done, "time")}, which is the limit.`,
-      );
-      return;
-    }
-    if (clean >= FACTORY_LIMITS.cleanUpdates) {
-      await this.attention(
-        project,
-        taskId,
-        `Pull request ${pull} ${why} ${name} again after Code60 brought it up to ${name} ${plural(clean, "time")} as other specs merged first, which is the limit.`,
       );
       return;
     }
@@ -1733,8 +1744,6 @@ export class HostFactory {
       findings: findings || undefined,
       baseCommit: updated.base,
       baseAt: this.ports.now(),
-      // Only an update that left conflicts counts toward the three a build is allowed; one that
-      // merged cleanly because other specs merged first has a limit of its own (KB-SUB-002).
       ...(findings === "" ? { cleanUpdates: clean + 1 } : { updates: done + 1 }),
       // The reviewer reads the new commit, on top of the reviews a person allowed.
       extraReviews: (item.extraReviews ?? 0) + 1,
@@ -2063,7 +2072,7 @@ export class HostFactory {
         continue;
       }
       const attempts = item.builtRevision === outcomeRevision(spec) ? (item.attempts ?? 0) : 0;
-      if (attempts >= settings.maxAttempts) {
+      if (settings.maxAttempts !== null && attempts >= settings.maxAttempts) {
         await this.change(project, task.id, "factory-attention", {
           note: `The Factory built this task ${plural(attempts, "time")}, which is the limit. Change the spec or raise the limit.`,
         });
@@ -2569,7 +2578,7 @@ export class HostFactory {
         return "The spec changed after it was approved, so a person approves it and queues it again.";
       const attempts = item.builtRevision === outcomeRevision(spec) ? (item.attempts ?? 0) : 0;
       const limit = this.factory().state(project).settings.maxAttempts;
-      if (attempts >= limit)
+      if (limit !== null && attempts >= limit)
         return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
       // Queued again as it was: with the provider it was queued with.
       this.enqueue(project, task, spec, undefined, item.provider);
@@ -2730,7 +2739,7 @@ export class HostFactory {
         if (!pull || !commit) return undefined;
         const limit = this.factory().state(project).settings.maxReviews;
         const extra = item.extraReviews ?? 0;
-        const more = (item.reviews ?? 0) >= limit + extra ? limit : 0;
+        const more = limit !== null && (item.reviews ?? 0) >= limit + extra ? limit : 0;
         return {
           status: "factory-review",
           // After a reviewer asked for changes the next step is the repair of what it found.

@@ -161,6 +161,14 @@ const cursorShape = {
     .optional(),
 };
 const sharedShape = {
+  agentTime: z
+    .partialRecord(
+      z.enum(["worker", "verifier", "coordinator", "owner", "delegate", "reviewer"]),
+      z.number().int().nonnegative(),
+    )
+    .optional(),
+  workerChange: z.string().optional(),
+  budgetKey: z.string().optional(),
   plan: planSchema,
   initialPlan: planSchema.optional(),
   planRevision: z.number().int().optional(),
@@ -366,6 +374,9 @@ export interface StoredRun {
   readonly pause?: NonNullable<RunRecord["pause"]>;
   /** Milliseconds spent running, excluding pauses and waits for operator input. */
   activeMs?: number;
+  agentTime?: import("./agent-budget.js").Spending;
+  readonly workerChange?: string;
+  readonly budgetKey?: string;
 }
 
 export const isTerminal = (status: Status): boolean =>

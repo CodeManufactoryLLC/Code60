@@ -208,6 +208,14 @@ export const workflowSnapshotSchema = z.object({
    * what it allows was added (by the person, the coordinator or the engine's own rule) after the plan's own limit was reached. `time` counts minutes of
    * running time; `retries` counts one task's fresh-session retries. Absent in older records.
    */
+  budget: z
+    .object({
+      remainingMs: z.number().nonnegative(),
+      spent: z.record(z.string(), z.number().nonnegative()),
+      workerChange: z.string().optional(),
+      extensionId: z.string().optional(),
+    })
+    .optional(),
   limits: z
     .array(
       z.object({

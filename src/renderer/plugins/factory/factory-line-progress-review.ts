@@ -1,5 +1,4 @@
 import {
-  FACTORY_LIMITS,
   FACTORY_WAITING_FOR_SLOT,
   type FactoryItem,
   type FactorySettings,
@@ -67,7 +66,7 @@ export function reviewProgress(
   asking?: Waiting | undefined,
 ): LineProgress {
   const finished = item.reviews ?? 0;
-  const allowed = Math.max(1, settings.maxReviews + (item.extraReviews ?? 0), finished);
+  const allowed = Math.max(1, (settings.maxReviews ?? 0) + (item.extraReviews ?? 0), finished);
   const approved = item.stage === "merge" || item.stage === "deploy";
   // Posting findings comes before the stage moves on to the repair.
   const reviewing =
@@ -122,7 +121,7 @@ export function reviewProgress(
       : reviewing
         ? REVIEWING
         : item.updating
-          ? `Base update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
+          ? `Base update ${baseUpdate(item)}`
           : item.commenting
             ? POSTING
             : repairing
@@ -132,7 +131,10 @@ export function reviewProgress(
                 : merge === "working"
                   ? MERGING
                   : undefined;
-  const round = `Round ${Math.min(reviewing ? finished + 1 : Math.max(1, finished), allowed)} of up to ${allowed}`;
+  const round =
+    settings.maxReviews === null
+      ? `Round ${Math.max(1, finished + Number(reviewing))}`
+      : `Round ${Math.min(reviewing ? finished + 1 : Math.max(1, finished), allowed)} of up to ${allowed}`;
   return {
     segments,
     ...(waitingForSlot ? { blocked: FACTORY_WAITING_FOR_SLOT } : {}),
@@ -149,7 +151,7 @@ export function reviewProgress(
 function baseUpdate(item: Pick<FactoryItem, "stage" | "updates">): number {
   const updates = item.updates ?? 0;
   const under = item.stage === "merge" ? updates + 1 : Math.max(1, updates);
-  return Math.min(under, FACTORY_LIMITS.baseUpdates);
+  return under;
 }
 
 /**

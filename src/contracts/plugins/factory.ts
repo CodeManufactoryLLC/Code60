@@ -58,13 +58,6 @@ export const FACTORY_LIMITS = {
   everyMinutes: 1_440,
   maxMinutes: 10_080,
   maxAttempts: 10,
-  /**
-   * Times the Factory merges the base branch into one build's branch and leaves conflicts, before
-   * it asks a person (KB-SUB-002).
-   */
-  baseUpdates: 3,
-  /** Times it does so without conflicts, before it asks a person: other builds merged first. */
-  cleanUpdates: 10,
   /** Files of one base update that conflict, as listed in its repair task. */
   conflictFiles: 100,
   /** Characters of a running review's reply kept in memory to watch; the latest are kept. */
@@ -145,7 +138,7 @@ export const factorySettingsSchema = z.strictObject({
   /** Minutes one build may take before the Factory stops it (SEC-2.4.3). */
   maxMinutes: z.number().int().min(1).max(FACTORY_LIMITS.maxMinutes),
   /** How many times the Factory builds one task before it refuses (SEC-2.4.3). */
-  maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts),
+  maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts).nullable(),
   /**
    * How many of the project's specs may build at once, each in its own worktree (SEC-2.4.3).
    * One unless a person raises it: a project's checks may not survive running side by side.
@@ -154,7 +147,7 @@ export const factorySettingsSchema = z.strictObject({
   /** Allow what agents ask for without a person; otherwise every ask is denied. */
   autoApprove: z.boolean(),
   /** How many times the reviewer reads one task's pull request before the Factory stops. */
-  maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
+  maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews).nullable(),
   /** Extra rules a person gives the reviewer; empty for none. */
   reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
   /** Merge an approved pull request without a person; otherwise wait for one. */
@@ -185,10 +178,10 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   checkCommand: "",
   everyMinutes: 15,
   maxMinutes: 120,
-  maxAttempts: 3,
+  maxAttempts: null,
   buildsAtOnce: 1,
   autoApprove: false,
-  maxReviews: 3,
+  maxReviews: null,
   reviewNotes: "",
   autoMerge: false,
   mergeMethod: "squash",
@@ -631,7 +624,7 @@ export const FACTORY_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in, and never builds from a local branch. It changes only its own code60: stage labels; a label it cannot set is tried up to four times and never stops a build. Deploying's gate is a person's by default (the system's where a person had turned merging on before), so merging waits for Merge; it never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person only where a setting says so. Permissions a build asks for are denied unless a setting allows all. A system gate pulls at most one spec every 1 to 1,440 minutes; backpressure limits run from 1 to 999 specs; at most 10,080 minutes per build, 10 builds per spec. Gates act only for open projects. A system gate asks the spec's Work Owner to write a step once per spec change, in its next free turn; an unchanged spec shows Waits for a change. Only a person saves the gates or lets a held spec through. A spec queued while its Factory is off waits until it is on. A spec can be queued only with a connected provider; while the provider it names is not connected it waits in Queued, uncounted, and the next spec may build first. The reviewer always uses Code60's default provider, as a read-only agent: it reads the whole diff and the reviewed commit's files in a private copy, and can change nothing, run nothing and reach no network, so a change of any size is reviewed. Only the Factory moves a spec out of Queued, except Back to Ready, which also stops a build. A spec rewritten after it was queued goes back to Draft, to be approved and queued again. No agent can turn it on or change its settings or limits. Relay alone answers for its result: it may approve a fully written spec, queue an approved one (with a connected provider when you ask it for one), continue or move back to Ready a stopped one, pull now and answer a waiting build's question, with the same checks as the page, and the spec's note says when Relay acted. Custom Assistants and project chats cannot. With Retry failed work on, the Debugger's repair may also queue a stopped spec again. A spec's tokens are Usage's estimates, kept 90 days; reviews from before Code60 recorded which build they read are not counted, and turns from before Code60 kept a spec's stages count in Building.",
+      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in, and never builds from a local branch. It changes only its own code60: stage labels; a label it cannot set is tried up to four times and never stops a build. Deploying's gate is a person's by default (the system's where a person had turned merging on before), so merging waits for Merge; it never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person only where a setting says so. Permissions a build asks for are denied unless a setting allows all. A system gate pulls at most one spec every 1 to 1,440 minutes; backpressure limits run from 1 to 999 specs; one allowance of up to 10,080 active agent-minutes per build. Optional project caps still apply. Worker, verifier, Work Owner, subagent and review turns share the balance. Only a person may add time under Delivery. Gates act only for open projects. A system gate asks the spec's Work Owner to write a step once per spec change, in its next free turn; an unchanged spec shows Waits for a change. Only a person saves the gates or lets a held spec through. A spec queued while its Factory is off waits until it is on. A spec can be queued only with a connected provider; while the provider it names is not connected it waits in Queued, uncounted, and the next spec may build first. The reviewer always uses Code60's default provider, as a read-only agent: it reads the whole diff and the reviewed commit's files in a private copy, and can change nothing, run nothing and reach no network, so a change of any size is reviewed. Only the Factory moves a spec out of Queued, except Back to Ready, which also stops a build. A spec rewritten after it was queued goes back to Draft, to be approved and queued again. No agent can turn it on or change its settings or limits. Relay alone answers for its result: it may approve a fully written spec, queue an approved one (with a connected provider when you ask it for one), continue or move back to Ready a stopped one, pull now and answer a waiting build's question, with the same checks as the page, and the spec's note says when Relay acted. Custom Assistants and project chats cannot. With Retry failed work on, the Debugger's repair may also queue a stopped spec again. A spec's tokens are Usage's estimates, kept 90 days; reviews from before Code60 recorded which build they read are not counted, and turns from before Code60 kept a spec's stages count in Building.",
     confirmation: "None.",
     status: "experimental",
   },

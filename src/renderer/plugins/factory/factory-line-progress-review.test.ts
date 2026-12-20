@@ -89,7 +89,7 @@ describe("reviewProgress", () => {
     const progress = reviewProgress({ stage: "merge", reviews: 1, updating: true }, settings);
     expect(keys(progress)).toEqual(["review-1", "base", "approved"]);
     expect(states(progress)).toBe("dw.");
-    expect(progress.caption).toBe("Round 1 of up to 3, Base update 1 of 3");
+    expect(progress.caption).toBe("Round 1 of up to 3, Base update 1");
     const updated = reviewProgress({ stage: "merge", reviews: 1, updates: 1 }, settings);
     expect(states(updated)).toBe("ddd");
   });

@@ -84,9 +84,10 @@ export function holderWaitingText(
  * No view answers the question itself.
  */
 export function workflowWaitingText(
-  record: Pick<WorkflowRecord, "origin" | "owner" | "escalations">,
+  record: Pick<WorkflowRecord, "origin" | "owner" | "escalations" | "snapshot">,
   names: WaitingNames = {},
 ): string {
+  if (record.snapshot?.budget?.extensionId) return "Waiting for you to extend the budget or stop";
   const held = record.escalations ?? [];
   const first =
     held.find((entry) => entry.holder === null) ??
@@ -103,7 +104,7 @@ export function workflowWaitingText(
  * much of that a person allowed after the plan's own limit was reached.
  */
 export function workflowLimitRows(
-  snapshot: Pick<WorkflowSnapshot, "limits"> | undefined,
+  snapshot: Pick<WorkflowSnapshot, "limits" | "budget"> | undefined,
   tasks: readonly { name: string }[],
 ): { label: string; value: string }[] {
   return (snapshot?.limits ?? []).map((limit) => {
@@ -113,7 +114,14 @@ export function workflowLimitRows(
         : `${value} ${value === 1 ? "retry" : "retries"}`;
     const task = limit.taskIndex === undefined ? "" : (tasks[limit.taskIndex]?.name ?? "");
     return {
-      label: limit.kind === "time" ? "Running time" : task ? `Retries: ${task}` : "Retries",
+      label:
+        limit.kind === "time"
+          ? snapshot?.budget
+            ? "Agent time"
+            : "Running time"
+          : task
+            ? `Retries: ${task}`
+            : "Retries",
       value: `${limit.used} of ${units(limit.allowed)}${limit.added > 0 ? ` (${units(limit.added)} added)` : ""}`,
     };
   });

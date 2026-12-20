@@ -47,6 +47,7 @@ import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
+import { FactoryTurns } from "./factory-turns.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import { hostAgentMessages } from "./host-agent-messages.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
@@ -128,6 +129,7 @@ export interface HostChatsPorts {
 
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
 export class HostChats {
+  readonly factoryTurns = new FactoryTurns();
   constructor(private readonly ports: HostChatsPorts) {}
 
   readonly messages = new ChatMessages({
@@ -708,6 +710,7 @@ export class HostChats {
     session.chat = chat;
     const gateway = session.mcpGateway;
     void chat.done
+      .finally(() => this.factoryTurns.close(chat))
       .then(async () => {
         const browser = session.browserChat === chat ? session.browser : undefined;
         await Promise.all([gateway?.close(), browser?.shutdown()]);
@@ -723,6 +726,7 @@ export class HostChats {
       chat.onEvent(
         this.ports.projects.bind((event) => {
           if (session.chat === chat) {
+            this.factoryTurns.observe(event, chat, session.spec?.id);
             if (event.type === "prompt") session.browserTurn = event.turn;
             if (
               event.type === "turnEnd" ||

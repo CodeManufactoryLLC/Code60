@@ -24,11 +24,14 @@ export async function reviewFactoryChange(
   spec: AgentSpec,
   input: FactoryReviewInput,
   signal: AbortSignal,
-  timeoutMs: number = REVIEW_TIMEOUT_MS,
+  timeoutMs: number | null = REVIEW_TIMEOUT_MS,
   onText?: (chunk: string) => void,
 ): Promise<FactoryReview> {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(new Error("The review timed out")), timeoutMs);
+  const timer =
+    timeoutMs === null
+      ? undefined
+      : setTimeout(() => abort.abort(new Error("The review timed out")), timeoutMs);
   try {
     const { stopReason, text } = await oneShot(
       agents,

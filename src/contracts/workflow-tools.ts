@@ -225,6 +225,7 @@ export interface WorkflowReadResult extends WorkflowToolUntrusted {
     tasks: WorkflowReadTask[];
     settings: Omit<WorkflowDraftDefinition, "name" | "tasks">;
     decisions: WorkflowReadDecision[];
+    budget?: WorkflowSnapshot["budget"];
     /** While pausing, how it was asked to pause; once paused, since when and whether a turn was cut short. */
     pause?: WorkflowSnapshot["pause"];
     branch: string;

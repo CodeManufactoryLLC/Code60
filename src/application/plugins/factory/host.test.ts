@@ -229,8 +229,9 @@ async function readyTask(context: ReturnType<typeof host>, name: string, descrip
 describe("Factory", () => {
   it("is off for a project until a person turns it on (SEC-2.4.1)", async () => {
     const { factory, turnOn } = host();
-    expect(await factory()).toEqual({ enabled: false, revision: 0, settings, items: [] });
-    expect(await turnOn()).toEqual({ enabled: true, revision: 1, settings, items: [] });
+    const defaults = { ...settings, maxAttempts: null, maxReviews: null };
+    expect(await factory()).toEqual({ enabled: false, revision: 0, settings: defaults, items: [] });
+    expect(await turnOn()).toEqual({ enabled: true, revision: 1, settings: defaults, items: [] });
   });
 
   it("refuses a stale switch and stays off", async () => {
@@ -884,6 +885,25 @@ describe("Factory tick", () => {
       note: "The spec changed after it was queued. Approve it and queue it again.",
     });
     expect((await item(unseen.id))?.approvedRevision).toBeUndefined();
+  });
+
+  it("keeps the same build waiting for a human budget decision across ticks", async () => {
+    const { started, queue, tick, finish, item, plugins } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    finish("budget");
+    await tick();
+    await tick();
+    expect(await item(task.id)).toMatchObject({
+      building: true,
+      workflowId: started[0]?.workflowId,
+      note: expect.stringContaining("Agent budget spent"),
+    });
+    expect(plugins.factoryWaiting()).toEqual([]);
+    finish("running");
+    await tick();
+    expect((await item(task.id))?.note).toBeUndefined();
+    expect(started).toHaveLength(1);
   });
 
   it("keeps a build that waits for an answer, and says so on its task", async () => {
@@ -2569,7 +2589,7 @@ describe("Factory merge and build", () => {
     expect(builds.merge).toHaveBeenCalledOnce();
   });
 
-  it("stops at the limit of base updates, for another base branch and when Git fails", async () => {
+  it("keeps updating within budget and stops for a different base or Git failure", async () => {
     const limit = await approved();
     limit.github.mergeable = "conflict";
     for (let round = 0; round < 3; round++) {
@@ -2586,18 +2606,14 @@ describe("Factory merge and build", () => {
       await limit.tick();
       expect(await limit.item(limit.task.id)).toMatchObject({ stage: "merge", updates: round + 1 });
     }
+    limit.builds.update.mockResolvedValueOnce({ base: BASE, conflicts: ["src/inbox.ts"] });
     await limit.tick();
-    expect(limit.builds.update).toHaveBeenCalledTimes(3);
-    expect(await limit.statusOf(limit.task.id)).toBe("factory-attention");
-    expect((await limit.item(limit.task.id))?.note).toBe(
-      "Pull request 12 still conflicts with main after merging main into it left conflicts 3 times, which is the limit.",
-    );
+    expect(await limit.item(limit.task.id)).toMatchObject({ stage: "repair", updates: 4 });
     expect(limit.builds.merge).not.toHaveBeenCalled();
 
-    // Merges that leave no conflicts, as other specs merge first, have a limit of their own.
     const clean = await approved();
     clean.github.mergeable = "behind";
-    for (let round = 0; round < FACTORY_LIMITS.cleanUpdates; round++) {
+    for (let round = 0; round < 10; round++) {
       await clean.tick();
       const next = String(round + 1)
         .repeat(40)
@@ -2613,10 +2629,8 @@ describe("Factory merge and build", () => {
       });
     }
     await clean.tick();
-    expect(clean.builds.update).toHaveBeenCalledTimes(FACTORY_LIMITS.cleanUpdates);
-    expect((await clean.item(clean.task.id))?.note).toBe(
-      "Pull request 12 is behind main again after Code60 brought it up to main 10 times as other specs merged first, which is the limit.",
-    );
+    expect(await clean.item(clean.task.id)).toMatchObject({ stage: "repair", cleanUpdates: 11 });
+    expect(clean.builds.merge).not.toHaveBeenCalled();
 
     const other = await approved();
     Object.assign(other.github, { mergeable: "conflict", base: "release" });
@@ -3920,7 +3934,7 @@ describe("Relay's Factory tools (SEC-2.4.7)", () => {
     expect((await status(plugins)).specs[0]).toMatchObject({
       stage: "Needs attention",
       stoppedAt: "build",
-      builds: { done: 1, limit: 3 },
+      builds: { done: 1, limit: null },
       actions: ["continue", "back_to_ready"],
     });
     expect(

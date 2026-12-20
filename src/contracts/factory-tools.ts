@@ -93,7 +93,7 @@ export interface FactoryToolSpec {
   /** Every step is approved. */
   approved: boolean;
   /** Builds of the approved revision, and how many the Factory allows. */
-  builds?: { done: number; limit: number };
+  builds?: { done: number; limit: number | null };
   /** The build's workflow, for code60_read_workflow and code60_answer_workflow. */
   workflowId?: string;
   /** The pull request the Factory opened. */
@@ -125,8 +125,8 @@ export interface FactoryStatusResult {
     /** Building's gate on the line: one start every this many minutes, when the system's. */
     minutesBetweenBuilds: number;
     minutesPerBuild: number;
-    buildsPerSpec: number;
-    reviewsPerBuild: number;
+    buildsPerSpec: number | null;
+    reviewsPerBuild: number | null;
     /** Whether Deploying's gate on the line is the system's, so merges need no person. */
     merges: boolean;
     /** The Factory's own provider, its Build with setting; absent for Code60's default. */

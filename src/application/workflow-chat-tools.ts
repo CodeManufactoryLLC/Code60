@@ -169,22 +169,25 @@ function readWorkflow(record: WorkflowRecord): WorkflowReadResult {
           ...(snapshot?.tasks[index] ? { state: snapshot.tasks[index].state } : {}),
         })),
         settings,
+        ...(snapshot?.budget ? { budget: snapshot.budget } : {}),
         // An older record does not say which kind a question is; treat it as a permission.
-        decisions: (snapshot?.decisions ?? []).map((decision) => ({
-          id: decision.id,
-          text: cut(decision.text, limit, flag),
-          ...(decision.options ? { options: decision.options } : {}),
-          ...(decision.choices ? { choices: decision.choices } : {}),
-          ...(decision.findings ? { findings: cut(decision.findings, limit, flag) } : {}),
-          taskIndex: decision.taskIndex,
-          kind: decision.kind ?? "permission",
-        })),
+        decisions: (snapshot?.decisions ?? [])
+          .filter((d) => d.id !== snapshot?.budget?.extensionId)
+          .map((decision) => ({
+            id: decision.id,
+            text: cut(decision.text, limit, flag),
+            ...(decision.options ? { options: decision.options } : {}),
+            ...(decision.choices ? { choices: decision.choices } : {}),
+            ...(decision.findings ? { findings: cut(decision.findings, limit, flag) } : {}),
+            taskIndex: decision.taskIndex,
+            kind: decision.kind ?? "permission",
+          })),
         ...(snapshot?.pause ? { pause: snapshot.pause } : {}),
         branch: record.branch,
         ...(record.baseBranch ? { baseBranch: record.baseBranch } : {}),
         ...(snapshot?.reason ? { reason: cut(snapshot.reason, limit, flag) } : {}),
       },
-      actions: workflowActions(record),
+      actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
       link: workflowLink(record),
     };
     return flag.truncated ? { ...result, truncated: true } : result;
@@ -364,7 +367,7 @@ export class WorkflowChatTools {
           ...untrusted,
           link: workflowLink(record),
           status: record.snapshot?.status ?? record.state,
-          actions: workflowActions(record),
+          actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
           next: `Started on its own branch ${record.branch} from ${record.baseBranch ?? "the base branch"}. Agents work from committed files: uncommitted edits in the project folder are not included. Nothing is applied to the project folder; the person reviews the result in the Workflow, which this chat links to.`,
         } satisfies WorkflowChangeResult;
       }
@@ -429,7 +432,7 @@ export class WorkflowChatTools {
       ...untrusted,
       link: workflowLink(record),
       status: record.snapshot?.status ?? record.state,
-      actions: workflowActions(record),
+      actions: record.snapshot?.budget?.extensionId ? [] : workflowActions(record),
       next,
     };
   }

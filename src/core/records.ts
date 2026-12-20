@@ -198,14 +198,15 @@ function parseRecord(text: string, id: string): RunRecord {
 
 /**
  * The format a record is written with: the lowest one whose readers understand it. Only parent
- * and child records need format 2, so older versions keep reading every other run.
+ * and child records need format 2. Format 3 protects Factory spending on downgrade.
  */
 function recordFormat(record: RunRecord): number {
+  if (record.workflow?.agentTime) return RUN_RECORD_FORMAT;
   return record.parent !== undefined ||
     record.children !== undefined ||
     record.role !== undefined ||
     record.workflow !== undefined
-    ? RUN_RECORD_FORMAT
+    ? 2
     : 1;
 }
 

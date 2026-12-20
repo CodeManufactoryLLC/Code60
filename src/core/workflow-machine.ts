@@ -62,6 +62,7 @@ type WorkEvent =
    * on) or `spent` when the attempt has used its automatic continues.
    */
   | { type: "turn_limited"; slot: TaskSlot }
+  | { type: "worker_changed"; slot: TaskSlot; reason: string }
   /** Nobody attends and an agent asked. Result: `decide` (it decides itself) or `spent`. */
   | { type: "decided_unattended"; slot: TaskSlot; limit: number }
   /** A task asks the person a question or for a permission. */
@@ -136,7 +137,7 @@ type ControlEvent =
   /** A step taken with a completed workflow's work stopped, and the person is asked. */
   | { type: "delivery_held"; question: Question }
   /** A completed workflow is given more tasks. */
-  | { type: "extended"; tasks: readonly PlanTask[] }
+  | { type: "extended"; tasks: readonly PlanTask[]; rotate?: boolean }
   /** The person lets a stage pass whose check did not. */
   | { type: "barrier_answered"; answer: string }
   /** The person answered a task's question. `held` is true for a permission the agent waits on. */
@@ -179,6 +180,7 @@ const WORK: ReadonlySet<WorkflowTransition["type"]> = new Set<WorkEvent["type"]>
   "reply_unreadable",
   "reply_read",
   "turn_limited",
+  "worker_changed",
   "decided_unattended",
   "asked",
   "permission_withdrawn",
@@ -294,7 +296,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       return undefined;
     }
     case "reply_unreadable": {
-      if (event.slot.formatErrors >= formatRetries(run.plan)) return "spent";
+      if (!run.agentTime && event.slot.formatErrors >= formatRetries(run.plan)) return "spent";
       const slot = edit(event.slot);
       slot.formatErrors++;
       slot.feedback = event.feedback;
@@ -304,8 +306,16 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       edit(event.slot).formatErrors = 0;
       return undefined;
     }
+    case "worker_changed": {
+      draft.workerChange = event.reason;
+      const slot = edit(event.slot);
+      delete slot.worker;
+      if (slot.childRuns) delete slot.childRuns.worker;
+      slot.generation++;
+      return undefined;
+    }
     case "turn_limited": {
-      if (event.slot.autoContinues >= run.plan.autoContinues) return "spent";
+      if (!run.agentTime && event.slot.autoContinues >= run.plan.autoContinues) return "spent";
       edit(event.slot).autoContinues++;
       return "continue";
     }
@@ -316,7 +326,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     case "decided_unattended": {
       const asked = (event.slot.unattendedQuestions ?? 0) + 1;
       edit(event.slot).unattendedQuestions = asked;
-      return asked > event.limit ? "spent" : "decide";
+      return !run.agentTime && asked > event.limit ? "spent" : "decide";
     }
     case "asked": {
       const slot = edit(event.slot);
@@ -339,7 +349,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       return undefined;
     }
     case "repair": {
-      if (event.slot.repairsUsed >= run.plan.repairs) return "spent";
+      if (!run.agentTime && event.slot.repairsUsed >= run.plan.repairs) return "spent";
       const slot = edit(event.slot);
       slot.repairsUsed++;
       draft.attempts = [...run.attempts, event.reason];
@@ -358,7 +368,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       draft.accepted = [...run.accepted, event.accepted];
       reset(event.slot, { state: "accepted" });
       const slot = edit(event.slot);
-      delete slot.worker;
+      if (!run.agentTime) delete slot.worker;
       delete slot.verifier;
       delete slot.childRuns;
       delete slot.resumed;
@@ -509,7 +519,11 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       return undefined;
     }
     case "held": {
-      if (isTerminal(run.status)) refuse(event, `the workflow is ${run.status}`);
+      if (run.agentTime && run.status === "completed" && event.kind === "time") {
+        delete draft.endedAt;
+        draft.pause = { at: ctx.now, turnCutShort: true };
+        setStatus(run, "paused", ctx);
+      } else if (isTerminal(run.status)) refuse(event, `the workflow is ${run.status}`);
       draft.hold = { kind: event.kind, question: event.question };
       return undefined;
     }
@@ -520,10 +534,15 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       if (event.choice !== undefined && !choices.some((choice) => choice.id === event.choice))
         refuse(event, "the question offers no such choice");
       // At its time limit the workflow is allowed as much time again as the plan set.
+      if (hold.kind === "time" && run.agentTime && event.choice !== "extend")
+        refuse(event, "explicit extension required");
       if (hold.kind === "time")
         draft.extraMinutes = (run.extraMinutes ?? 0) + run.plan.workflowTimeoutMinutes;
       delete draft.hold;
-      if (hold.kind === "delivery") {
+      if (
+        hold.kind === "delivery" ||
+        (hold.kind === "time" && run.agentTime && run.slots.every((s) => s.state === "accepted"))
+      ) {
         // Nothing of the run itself waits: its tasks are done, and the step is the caller's to take.
         delete draft.pause;
         setStatus(run, "completed", ctx);
@@ -555,8 +574,23 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       if (run.status !== "completed") refuse(event, `the workflow is ${run.status}`);
       // A repeated start with the run's key still finds the plan it was started with.
       draft.initialPlan ??= structuredClone(run.plan);
-      draft.plan = { ...run.plan, tasks: [...run.plan.tasks, ...event.tasks] };
-      draft.slots = [...run.slots, ...event.tasks.map(() => newSlot())];
+      // Retain prior submissions in the event log when the bounded snapshot fills.
+      const offset = event.rotate ? 1 : 0;
+      draft.plan = { ...run.plan, tasks: [...run.plan.tasks.slice(offset), ...event.tasks] };
+      if (offset) draft.accepted = run.accepted.slice(offset);
+      const repair = event.tasks.map(() => newSlot());
+      const previous = run.slots.at(-1);
+      const next = repair[0];
+      if (
+        run.agentTime &&
+        next &&
+        repair.length === 1 &&
+        previous?.worker &&
+        !event.tasks[0]?.lane &&
+        !run.plan.tasks.at(-1)?.lane
+      )
+        edit(next).worker = previous.worker;
+      draft.slots = [...run.slots.slice(offset), ...repair];
       draft.planRevision = (run.planRevision ?? 0) + 1;
       delete draft.endedAt;
       setStatus(run, "running", ctx);
@@ -596,7 +630,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       if (run.status === "pausing" || run.pauseAt !== undefined) {
         // The owner died mid-pause: the workflow ends up paused, never interrupted.
         for (const slot of run.slots) withdrawPermission(slot);
-        for (const slot of activeSlots(run)) retire(slot);
+        if (!run.agentTime) for (const slot of activeSlots(run)) retire(slot);
         draft.pause = event.pause;
         delete draft.pauseAt;
         setStatus(run, "paused", ctx);
@@ -612,7 +646,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       if (run.status === "needs_input" && asked.length > 0) {
         // A permission request does not outlive the session that made it.
         for (const slot of run.slots) withdrawPermission(slot);
-        for (const slot of activeSlots(run)) retire(slot);
+        if (!run.agentTime) for (const slot of activeSlots(run)) retire(slot);
         setStatus(run, "running", ctx);
         for (const slot of asked)
           edit(slot).feedback +=
@@ -620,8 +654,9 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
         return { outcome: "resumed", slots: asked } satisfies Reloaded;
       }
       const open = run.slots.filter((slot) => slot.worker || slot.verifier);
-      if (open.length > 0) for (const slot of activeSlots(run)) retire(slot);
-      for (const slot of open) edit(slot).feedback += `\nCode60 restarted. ${event.notice}`;
+      if (open.length > 0 && !run.agentTime) for (const slot of activeSlots(run)) retire(slot);
+      if (!run.agentTime)
+        for (const slot of open) edit(slot).feedback += `\nCode60 restarted. ${event.notice}`;
       return { outcome: "resumed", slots: open } satisfies Reloaded;
     }
   }

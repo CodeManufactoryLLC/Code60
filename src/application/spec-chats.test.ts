@@ -249,6 +249,21 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     expect(h.chat.specDecisions.size).toBe(0);
   });
 
+  it("keeps a shared-budget question open until the build stops it", async () => {
+    const h = harness();
+    const controller = new AbortController();
+    const answer = h.specChats.decide(
+      SPEC,
+      decision("question", { timeoutMs: 0, signal: controller.signal }),
+      "workflow-1",
+    );
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    expect(h.chat.specDecisions.size).toBe(1);
+    controller.abort();
+    await expect(answer).resolves.toBeUndefined();
+    expect(h.chat.specDecisions.size).toBe(0);
+  });
+
   it("sends a decision first, in a turn of its own, when the Work Owner is free", async () => {
     const h = harness();
     const answer = h.specChats.decide(SPEC, decision("question"), "workflow-1");

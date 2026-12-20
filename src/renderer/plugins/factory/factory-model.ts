@@ -36,9 +36,9 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   checkCommand: settings.checkCommand,
   everyMinutes: String(settings.everyMinutes),
   maxMinutes: String(settings.maxMinutes),
-  maxAttempts: String(settings.maxAttempts),
+  maxAttempts: String(settings.maxAttempts ?? ""),
   buildsAtOnce: String(settings.buildsAtOnce),
-  maxReviews: String(settings.maxReviews),
+  maxReviews: String(settings.maxReviews ?? ""),
   reviewNotes: settings.reviewNotes,
   mergeMethod: settings.mergeMethod,
   protectedPaths: settings.protectedPaths,
@@ -122,12 +122,16 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   if (typeof everyMinutes !== "number") return everyMinutes;
   const maxMinutes = whole(draft, "maxMinutes", FACTORY_LIMITS.maxMinutes);
   if (typeof maxMinutes !== "number") return maxMinutes;
-  const maxAttempts = whole(draft, "maxAttempts", FACTORY_LIMITS.maxAttempts);
-  if (typeof maxAttempts !== "number") return maxAttempts;
+  const maxAttempts = !draft.maxAttempts.trim()
+    ? null
+    : whole(draft, "maxAttempts", FACTORY_LIMITS.maxAttempts);
+  if (maxAttempts !== null && typeof maxAttempts !== "number") return maxAttempts;
   const buildsAtOnce = whole(draft, "buildsAtOnce");
   if (typeof buildsAtOnce !== "number") return buildsAtOnce;
-  const maxReviews = whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
-  if (typeof maxReviews !== "number") return maxReviews;
+  const maxReviews = !draft.maxReviews.trim()
+    ? null
+    : whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
+  if (maxReviews !== null && typeof maxReviews !== "number") return maxReviews;
   const reviewNotes = draft.reviewNotes.trim();
   if (reviewNotes.length > FACTORY_LIMITS.reviewNotes)
     return longest("reviewNotes", FACTORY_LIMITS.reviewNotes);

@@ -41,14 +41,17 @@ export async function reopenSession(
   options: Omit<OpenSessionOptions, "restoreId"> & {
     sessionId?: string | undefined;
     beforeFresh?(): void | Promise<void>;
+    /** A transient restore failure must not silently discard a recoverable session. */
+    mayReplace?(error: unknown): boolean;
   },
 ): Promise<ReopenedSession> {
-  const { sessionId, beforeFresh, ...open } = options;
+  const { sessionId, beforeFresh, mayReplace, ...open } = options;
   if (sessionId !== undefined && agents.restore && !open.signal?.aborted) {
     try {
       const session = await openSession(agents, spec, { ...open, restoreId: sessionId });
       return { session, restored: true };
-    } catch {
+    } catch (error) {
+      if (mayReplace && !mayReplace(error)) throw error;
       // The provider could not restore it; a fresh session takes over below.
     }
   }

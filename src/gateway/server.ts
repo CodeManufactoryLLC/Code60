@@ -549,6 +549,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
+  application.chats.factoryTurns.begin = (specId) => workflows.beginSpecTurn(specId, "owner");
+  application.runs.factoryTurns.begin = (specId) => workflows.beginSpecTurn(specId, "delegate");
   // One chat per spec coordinates its build and hears where the Factory moves it.
   workflows.attachSpecCoordinator((target, decision) =>
     application.specChatDecision(target, decision),
@@ -646,6 +648,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
     () => application.workflowProviders().defaultProvider,
+    (workflowId) => workflows.beginReview(workflowId),
   );
   application.plugins.attachFactoryBuilds(
     factoryBuilds(

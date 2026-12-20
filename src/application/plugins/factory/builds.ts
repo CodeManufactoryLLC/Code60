@@ -17,6 +17,8 @@ import type {
 export type FactoryBuildState =
   | "running"
   | "waiting"
+  | "paused"
+  | "budget"
   | "completed"
   | "failed"
   | "cancelled"

@@ -11,7 +11,7 @@ describe("version", () => {
     expect(CODE60_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("reads and writes run record formats up to 2 (parent and child records)", () => {
-    expect(RUN_RECORD_FORMAT).toBe(2);
+  it("reads and writes run record formats up to 3 (Factory agent time)", () => {
+    expect(RUN_RECORD_FORMAT).toBe(3);
   });
 });

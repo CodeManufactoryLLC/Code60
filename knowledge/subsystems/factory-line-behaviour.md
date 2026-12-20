@@ -55,16 +55,16 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 - A worker can call `submit_result` and an independent verifier can call `submit_verdict`. Providers can also return structured replies. Changed files can go to verification even if a worker returns prose. Acceptance still requires an independent verdict on the same tree and success of the saved checks run by Code60. See [Factory GitHub Steps](factory-github-steps.md) for the separate merge checks.
 - Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
 - A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
-- A person saves the minutes one build or repair can take, the minutes to wait for checks before and after a merge, the builds of one approved spec, and the reviews of one build.
-- Build minutes count active time. An unattended build that exhausts its saved time pauses for a decision. The engine cannot grant itself another allowance.
-- Reaching any other limit moves the task to Needs attention.
+- Set Agent-minutes per build in Factory settings. Each active worker, verifier, Work Owner, delegated worker and reviewer draws from the same allowance. Two agents working for ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
+- Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
+- A rejected candidate returns to its worker with the finding. Another independent verifier checks each submission. A pause or restart restores the provider session when supported. A missing session or deliberate reassignment keeps the work and budget. A transient restore error waits for recovery.
 
 ## 4. Questions and the Work Owner
 
 - A build never asks a person for a permission. A request no saved rule allows is denied (`SEC-2.1.7`).
 - The Work Owner follows a capability across deliveries. The ordinary outcome build runs without stage briefings or a stage coordinator.
 - On a coordinated run the Work Owner receives decisions by mailbox and answers through `code60_decide_workflow` in its turn (KB-ARCH-009).
-- A build waits when the Work Owner cannot settle a worker or verifier question, or when Code60 asks about retries, limits, providers, stage checks or delivery.
+- A build waits when the Work Owner cannot settle a worker or verifier question, or when Code60 asks about providers, stage checks or delivery.
 - Every spec, workflow and worker records one owner when it is created, taken from the session that creates it and never from a tool argument: `relay`, `assistant:<id>`, `chat:<runId>` or `spec:<specId>`. A record saved before owners existed gets one when it is loaded. A Factory build's owner is its spec's Work Owner.
 - A waiting question or Needs attention stop goes to the Work Owner first. It investigates and answers settled questions with `code60_answer_workflow`. Every blocker still open when that turn ends passes immediately to Relay, including unclear intent and scope. Only Relay asks the person for a decision it cannot make. A conversation may answer only as the recorded owner or current holder. Permission policy still applies.
 - Deliver once per holder, as data. An unreachable holder passes the item on immediately. An unresponsive Work Owner, project chat or Custom Assistant has ten minutes, Relay twenty. Only one holder at a time, with no Inbox alert before the person holds it.

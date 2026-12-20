@@ -139,7 +139,12 @@ async function line(scenario = {}) {
       // The Factory says so on the spec's card at its next look at the build: a note for a
       // question the build asked, a mark for one the Factory put to it after the build.
       const note = item?.note ?? "";
-      if (!item?.asked && !note.includes("is waiting on a question")) return true;
+      if (
+        !item?.asked &&
+        !note.includes("is waiting on a question") &&
+        !note.includes("Agent budget spent")
+      )
+        return true;
       questions.push({ question, note, afterBuild: item.asked === true, told: told.length });
       if (answer === undefined || questions.length > answers || !decision) return false;
       await workflows.request({
@@ -229,7 +234,15 @@ describe("Factory line: what it gets past on its own", () => {
       "a verifier asks something nobody is there to answer",
       { verifier: on("Three files", { kind: "question", question: "Which b?" }, first) },
     ],
-    ["a worker's process dies once", { worker: on("Three files", crash, first) }],
+    [
+      "a worker repeats an unanswered choice",
+      { worker: on("Three files", { kind: "question", question: "Which a?" }, (t) => t.turn <= 8) },
+    ],
+    ["a verifier rejects eight times", { verifier: on("Three files", reject, (t) => t.turn <= 8) }],
+    [
+      "a verifier returns malformed verdicts eight times",
+      { verifier: on("Three files", "It looks fine to me.", (t) => t.turn <= 8) },
+    ],
     ["a verifier rejects the work once", { verifier: on("Three files", reject, first) }],
     ["the coordinator's briefings cannot be read", { coordinator: at("stage_start", "no JSON") }],
     [
@@ -239,13 +252,6 @@ describe("Factory line: what it gets past on its own", () => {
     [
       "the coordinator sends a stage back for repair once",
       { coordinator: at("stage_barrier", repairStage, first) },
-    ],
-    [
-      "a task fails its first tries and the coordinator allows it more",
-      {
-        worker: on("Write a.txt", crash, (turn) => turn.turn <= 3),
-        coordinator: at("limit", { kind: "limit", decision: "allow" }),
-      },
     ],
     [
       "two lanes of a stage change the same file",
@@ -295,27 +301,7 @@ describe("Factory line: where it stops for a person", () => {
     [
       "a worker's process dies every time",
       { script: { worker: on("Three files", crash) } },
-      /Three files did not finish after 5 tries\.\nWhy: agent exited with code 1/,
-    ],
-    [
-      "a worker keeps asking in a run nobody attends",
-      { script: { worker: on("Three files", { kind: "question", question: "Which a?" }) } },
-      /Three files did not finish[\s\S]*kept asking questions in a run nobody attends/,
-    ],
-    [
-      "a verifier rejects the work every time",
-      { script: { verifier: on("Three files", reject) } },
-      /Three files did not finish after 5 tries\.\nWhy: The text of the file is wrong\./,
-    ],
-    [
-      "a verifier never gives a verdict that can be read",
-      { script: { verifier: on("Three files", "It looks fine to me.") } },
-      /Three files did not finish[\s\S]*The verifier did not return a valid verdict\./,
-    ],
-    [
-      "the coordinator keeps sending a stage back for repair",
-      { script: { coordinator: at("stage_barrier", repairStage) } },
-      /The coordinator's check of stage 1 still fails: Look at a\.txt again\./,
+      /agent exited with code 1/,
     ],
     [
       "a repair changes nothing",
@@ -344,7 +330,7 @@ describe("Factory line: where it stops for a person", () => {
   it(
     "stops at the review limit when the reviewer never approves, with each repair made",
     async () => {
-      const { result, took } = await line({ review: askForChanges });
+      const { result, took } = await line({ review: askForChanges, settings: { maxReviews: 3 } });
       expect(result).toMatchObject({ reached: "question", reviews: 3, repairs: 2 });
       expect(result.note).toMatch(/still asked for changes after 3 reviews, which is the limit/);
       expect(took("worker", "repair")).toBe(2);
@@ -374,14 +360,13 @@ describe("Factory line: going on once a person answers", () => {
   );
 
   it(
-    "gives a task more tries when asked to, and reaches Done once its worker can be read",
+    "gets past fifteen unreadable worker responses without asking for retries",
     async () => {
       const { result, questions, took } = await line({
         script: { worker: on("Three files", "I did it.", (turn) => turn.turn <= 15) },
         answer: "Try again.",
       });
-      expect(questions).toHaveLength(1);
-      expect(questions[0].question).toMatch(/The worker did not return a valid result\./);
+      expect(questions).toHaveLength(0);
       expect(took("worker", "Three files")).toBe(16);
       expect(result).toMatchObject(DONE);
     },
@@ -391,22 +376,24 @@ describe("Factory line: going on once a person answers", () => {
   it(
     "runs the check itself after the verifier accepts, and goes on once the work passes it",
     async () => {
+      const feedback = [];
       const { result, questions } = await line({
         script: {
-          // Leaves a file that fails the check until the task has used its first five tries.
           worker: on("Three files", (turn) => {
             if (turn.turn <= 15) writeIn(turn.session, "broken");
             else removeIn(turn.session, "broken");
-            return undefined;
+            if (turn.turn > 1) feedback.push(turn.text);
           }),
         },
-        answer: "Try again.",
       });
-      expect(questions).toHaveLength(1);
-      expect(questions[0].question).toMatch(
-        /The check command "node check\.mjs" exited with code 1 when Code60 ran it after the verifier accepted/,
-      );
-      expect(questions[0].question).toContain("The file named broken is in the way.");
+      expect(questions).toHaveLength(0);
+      expect(feedback).toHaveLength(15);
+      for (const prompt of feedback) {
+        expect(prompt).toContain(
+          "exited with code 1 when Code60 ran it after the verifier accepted",
+        );
+        expect(prompt).toContain("The file named broken is in the way.");
+      }
       expect(result).toMatchObject(DONE);
     },
     LINE_TEST_MS,
@@ -417,13 +404,14 @@ describe("Factory line: going on once a person answers", () => {
     async () => {
       let reviews = 0;
       const { result, questions } = await line({
+        answer: "Try again.",
         review: async () => {
           reviews += 1;
           if (reviews === 1) throw new Error("The reviewer could not be started.");
           return approve();
         },
       });
-      expect(questions).toHaveLength(0);
+      expect(questions).toHaveLength(1);
       expect(reviews).toBe(2);
       expect(result).toMatchObject({ ...DONE, reviews: 2 });
     },
@@ -454,10 +442,10 @@ describe("Factory line: a worker that never answers", () => {
       expect(result.reached).toBe("question");
       expect(questions).toEqual([
         {
-          question: expect.stringContaining("Workflow time limit of 1 minute reached."),
-          note: WAITING_NOTE,
+          question: expect.stringContaining("Budget spent (1 agent-minute)."),
+          note: expect.stringContaining("Agent budget spent"),
           afterBuild: false,
-          told: 1,
+          told: 0,
         },
       ]);
     },
@@ -469,17 +457,27 @@ describe("Factory line: a coordinator that always says go on", () => {
   const allow = { kind: "limit", decision: "allow" };
 
   it(
-    "gives a task that cannot pass more tries twice, then asks a person",
+    "preserves progress when an external provider failure is resolved",
+    async () => {
+      const { result, questions, took } = await line({
+        script: { worker: on("Three files", crash, first) },
+        answer: "Provider is back.",
+      });
+      expect(questions).toHaveLength(1);
+      expect(took("worker", "Three files")).toBe(2);
+      expect(result).toMatchObject(DONE);
+    },
+    LINE_TEST_MS,
+  );
+  it(
+    "does not allow a coordinator to force a retry after a provider failure",
     async () => {
       const { result, questions, took } = await line({
         script: { worker: on("Write a.txt", crash), coordinator: at("limit", allow) },
       });
       expect(result.reached).toBe("question");
-      expect(questions).toHaveLength(1);
-      expect(questions[0].question).toMatch(/T1: Write a\.txt did not finish after 7 tries\./);
-      // Three tries of its own and two more for each of the coordinator's two raises.
-      expect(took("worker", "Write a.txt")).toBe(7);
-      expect(took("coordinator", "limit")).toBe(2);
+      expect(questions[0].question).toContain("agent exited with code 1");
+      expect(took("coordinator", "limit")).toBe(0);
     },
     LINE_TEST_MS,
   );
@@ -504,7 +502,7 @@ describe("Factory line: a coordinator that always says go on", () => {
         },
       });
       expect(result.reached).toBe("question");
-      expect(questions[0].question).toContain("Workflow time limit of 1 minute reached.");
+      expect(questions[0].question).toContain("Budget spent (1 agent-minute).");
       expect(took("coordinator", "limit")).toBe(0);
     },
     LINE_TEST_MS,
