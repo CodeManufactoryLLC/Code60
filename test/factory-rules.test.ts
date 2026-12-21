@@ -92,9 +92,25 @@ describe("Project Factory rules", () => {
     const model = { configId: "model", category: "model", value: "two" };
     const request = { ...task, provider: "codex", modelSettings: [model] };
     expect(FACTORY_METHODS.queue.parse(request)).toEqual(request);
+    const verifier = { provider: "claude", modelSettings: [model] };
+    expect(FACTORY_METHODS.queue.parse({ ...task, verifier })).toEqual({ ...task, verifier });
+    expect(() =>
+      FACTORY_METHODS.queue.parse({ ...task, verifier: { modelSettings: [model] } }),
+    ).toThrow();
+    expect(() =>
+      parseFactoryToolArgs("code60_factory_control", {
+        action: "queue",
+        specId: id,
+        revision: 1,
+        verifier,
+      }),
+    ).toThrow();
     expect(() => FACTORY_METHODS.queue.parse({ ...task, modelSettings: [model] })).toThrow();
     for (const modelSettings of [[], [model, model], [{ ...model, category: "mode" }]]) {
       expect(() => FACTORY_METHODS.queue.parse({ ...request, modelSettings })).toThrow();
+      expect(() =>
+        FACTORY_METHODS.queue.parse({ ...task, verifier: { ...verifier, modelSettings } }),
+      ).toThrow();
     }
     expect(() =>
       parseFactoryToolArgs("code60_factory_control", {

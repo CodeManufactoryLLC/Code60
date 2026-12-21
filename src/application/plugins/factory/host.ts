@@ -773,10 +773,11 @@ export class HostFactory {
   }
 
   async saveSettings(request: SaveFactorySettings): Promise<Factory> {
-    const { provider, modelSettings } = request.settings;
+    const { provider, modelSettings, verification } = request.settings;
+    const verifier = verification.skipIndependentVerification ? undefined : verification.verifier;
+    const saved = this.factory().state(this.ports.project(request)).settings;
     if (modelSettings) {
       if (!provider) throw new Error("Choose a provider for model settings.");
-      const saved = this.factory().state(this.ports.project(request)).settings;
       // Validate new choices outside the write lock. Unrelated edits still work offline.
       if (
         provider !== saved.provider ||
@@ -784,12 +785,20 @@ export class HostFactory {
       )
         await this.modelOptions({ ...request, provider, modelSettings });
     }
+    if (
+      verifier?.modelSettings &&
+      (saved.verification.skipIndependentVerification ||
+        JSON.stringify(verifier) !== JSON.stringify(saved.verification.verifier))
+    )
+      await this.modelOptions({ ...request, ...verifier });
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const factory = this.factory();
       const providers = this.builds()?.providers();
-      if (provider !== undefined && providers && !providers.some((entry) => entry.id === provider))
-        throw new Error(`Code60 has no provider named ${provider.slice(0, 100)}.`);
+      for (const id of [provider, verifier?.provider]) {
+        if (id && providers && !providers.some((entry) => entry.id === id))
+          throw new Error(`Code60 has no provider named ${id.slice(0, 100)}.`);
+      }
       // Refused now rather than at a build's first push, when Git would leave the file out.
       if (
         request.settings.specStorage === "repository" &&
@@ -2407,12 +2416,19 @@ export class HostFactory {
       const provider = item.provider ?? settings.provider;
       // Choosing a provider at queue time replaces the whole default, even for the same provider.
       const modelSettings = item.provider ? item.modelSettings : settings.modelSettings;
+      const { verifier: defaultVerifier, ...policy } = settings.verification;
+      const verifier = policy.skipIndependentVerification
+        ? undefined
+        : (item.verifier ?? defaultVerifier);
+      const workerProblem = provider && providerProblem(builds.providers(), provider);
       const problem =
-        provider === undefined ? undefined : providerProblem(builds.providers(), provider);
+        workerProblem || (verifier && providerProblem(builds.providers(), verifier.provider));
       if (problem) {
-        const how = item.provider
+        const how = (workerProblem ? item.provider : item.verifier)
           ? "or take the spec Back to Ready and queue it with another provider."
-          : "or change Build with in the Factory's settings.";
+          : workerProblem
+            ? "or change Build with in the Factory's settings."
+            : "or change Verify with in the Factory's settings.";
         const note = `Waiting: ${problem} Connect it on the Providers page, ${how}`.slice(
           0,
           FACTORY_LIMITS.note,
@@ -2446,6 +2462,7 @@ export class HostFactory {
         this.task(project, task.id)?.status !== "factory-queued" ||
         current?.approvedRevision !== outcomeRevision(spec) ||
         current.provider !== item.provider ||
+        JSON.stringify(current.verifier) !== JSON.stringify(item.verifier) ||
         JSON.stringify(current.modelSettings) !== JSON.stringify(item.modelSettings) ||
         JSON.stringify(latest.settings.verification) !== JSON.stringify(settings.verification) ||
         latest.settings.baseBranch !== settings.baseBranch ||
@@ -2531,12 +2548,13 @@ export class HostFactory {
           holding: this.holdingWorkflows(project).filter((id) => id !== workflowId),
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
-          ...(settings.verification.skipIndependentVerification ||
-          settings.verification.enforceMaxRounds ||
-          settings.verification.untilResolved ||
-          settings.verification.monotonicScope ||
-          !settings.verification.newVerifierPerRound
-            ? { verification: settings.verification }
+          ...(verifier ||
+          policy.skipIndependentVerification ||
+          policy.enforceMaxRounds ||
+          policy.untilResolved ||
+          policy.monotonicScope ||
+          !policy.newVerifierPerRound
+            ? { verification: { ...policy, ...(verifier ? { verifier } : {}) } }
             : {}),
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
@@ -2872,7 +2890,12 @@ export class HostFactory {
   }
 
   private async queueTask(request: QueueFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
-    // Probe outside the write lock. Recheck the captured task and provider inside it.
+    // Probe outside the write lock. Recheck the captured task and providers inside it.
+    if (request.verifier) {
+      if (by !== "person") throw new Error("Only a person can choose the verifier.");
+      if (request.verifier.modelSettings)
+        await this.modelOptions({ ...request, ...request.verifier });
+    }
     if (request.modelSettings) {
       if (!request.provider || by !== "person") throw new Error("Choose a provider first.");
       await this.modelOptions({ ...request, provider: request.provider });
@@ -2892,12 +2915,18 @@ export class HostFactory {
         outcomeRevision(spec) !== request.approvedRevision
       )
         throw new Error("The approved target changed. Review it before queueing.");
-      const { provider } = request;
-      if (provider !== undefined) {
+      const { provider, verifier } = request;
+      if (
+        verifier &&
+        this.factory().state(project).settings.verification.skipIndependentVerification
+      )
+        throw new Error("Independent verification is off. Reopen the queue dialog.");
+      for (const choice of [provider, verifier?.provider]) {
+        if (!choice) continue;
         const providers = this.builds()?.providers();
         if (!providers)
           throw new Error("Code60 cannot check its providers yet. Try again shortly.");
-        const problem = providerProblem(providers, provider);
+        const problem = providerProblem(providers, choice);
         if (problem)
           throw new Error(
             `${problem} Connect it on the Providers page, or queue the spec with another provider.`,
@@ -2909,7 +2938,7 @@ export class HostFactory {
           : by === "line"
             ? "Queued by the line: Queued's gate is the system's."
             : undefined;
-      this.enqueue(project, task, spec, note, provider, request.modelSettings);
+      this.enqueue(project, task, spec, note, provider, request.modelSettings, verifier);
       return { tasks: this.tasks().projectTasks(project) };
     });
   }
@@ -2950,6 +2979,7 @@ export class HostFactory {
         undefined,
         item.provider,
         item.provider ? item.modelSettings : undefined,
+        item.verifier,
       );
       return undefined;
     });
@@ -2966,6 +2996,7 @@ export class HostFactory {
     note?: string,
     provider?: string,
     modelSettings?: ModelSettings,
+    verifier?: FactoryItem["verifier"],
   ): void {
     const at = this.ports.now();
     const factory = this.factory();
@@ -2990,6 +3021,7 @@ export class HostFactory {
         ...(note ? { note } : {}),
         ...(provider ? { provider } : {}),
         ...(modelSettings ? { modelSettings } : {}),
+        ...(verifier ? { verifier } : {}),
       },
       at,
     );

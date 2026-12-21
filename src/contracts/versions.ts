@@ -233,7 +233,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
     ],
     mismatch:
-      "Factory format 7 protects per-project verification settings, including skipping independent verification. Format 6 retains project model defaults and per-spec overrides. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
+      "Factory format 7 protects per-project verification settings, including skipped verification, verifier model defaults and per-spec overrides. Format 6 retains project model defaults and per-spec overrides. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
   },
   {
     id: "run-records",
@@ -246,7 +246,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "was created by a newer version of Code60"),
     ],
     mismatch:
-      "Factory verification settings, including skipped verification, require format 7. Pinned model settings require format 6. Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
+      "Factory verification settings, including skipped verification and verifier model settings, require format 7. Pinned model settings require format 6. Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
   },
   {
     id: "message-envelopes",
@@ -358,7 +358,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/application/workflows.ts", "z.literal(6)")],
     mismatch:
-      "Format 6 retains verification settings, including skipped verification. Format 5 retains model settings. Format 4 preserves Work Owner decisions. Formats 2 and 3 remain readable.",
+      "Format 6 retains verification settings, including skipped verification and verifier model settings. Format 5 retains model settings. Format 4 preserves Work Owner decisions. Formats 2 and 3 remain readable.",
   },
   {
     id: "custom-agents",

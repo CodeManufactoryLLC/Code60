@@ -193,13 +193,14 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     for (const [step, fields] of [
       [],
       ["Base branch", "Check command"],
-      [],
+      ["Verify with"],
       ["Merge method"],
     ].entries()) {
       await checkLayout(page, dialog, `Factory wizard ${step}`, fields);
       if (step === 2) {
         await dialog.getByText("Skip independent verification", { exact: true }).click();
         await expect(dialog.locator("#factory-new-verifier")).toHaveCount(0);
+        await expect(dialog.getByLabel("Verify with", { exact: true })).toHaveCount(0);
         await checkLayout(page, dialog, "Factory without independent verification", [
           "Reviews per spec (optional)",
         ]);
@@ -216,7 +217,7 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       page,
       panel,
       "Factory",
-      ["Base branch", "Build with", "Check command", "Merge method"],
+      ["Base branch", "Build with", "Check command", "Verify with", "Merge method"],
       1,
     );
     await openFactory(page);

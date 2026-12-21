@@ -1,6 +1,8 @@
 import { SelectItem } from "@carbon/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
+  Factory,
+  FactorySettings,
   ModelSettings,
   PluginProjectRequest,
   QueueFactoryTask,
@@ -8,7 +10,7 @@ import type {
 import { Button as AppButton, Select as CarbonSelect, ErrorNotice, Modal } from "../../kit.js";
 import { type ReadModels, useBuildModels } from "../build-models.js";
 
-export type QueueBuild = Pick<QueueFactoryTask, "provider" | "modelSettings">;
+export type QueueBuild = Pick<QueueFactoryTask, "provider" | "modelSettings" | "verifier">;
 export type { ReadModels } from "../build-models.js";
 
 /** A connected provider a spec can be queued with. */
@@ -38,6 +40,8 @@ export function FactoryQueueDialog({
   name,
   identity,
   modelOptions,
+  readFactory,
+  settings,
   approve = false,
   providers,
   busy,
@@ -49,6 +53,8 @@ export function FactoryQueueDialog({
   name: string;
   identity: PluginProjectRequest;
   modelOptions?: ReadModels | undefined;
+  readFactory?: ((request: PluginProjectRequest) => Promise<Factory>) | undefined;
+  settings?: FactorySettings | undefined;
   approve?: boolean;
   providers: readonly QueueProvider[];
   busy: boolean;
@@ -69,6 +75,52 @@ export function FactoryQueueDialog({
     onChange: setChosen,
     busy,
   });
+  const { projectId, databaseEpoch } = identity;
+  const [loaded, setLoaded] = useState<FactorySettings | null>();
+
+  useEffect(() => {
+    if (!readFactory || loaded !== undefined) return;
+    let active = true;
+    readFactory({ projectId, databaseEpoch }).then(
+      (factory) => {
+        if (active) setLoaded(factory.settings);
+      },
+      () => {
+        if (active) setLoaded(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [readFactory, projectId, databaseEpoch, loaded]);
+  const defaults = settings ?? loaded;
+  const showVerifier =
+    (!readFactory || !!defaults) && !defaults?.verification.skipIndependentVerification;
+  const [verifier, setVerifier] = useState<QueueBuild["verifier"]>();
+  const verifyWith = showVerifier ? verifier : undefined;
+  const verifierConnected = !verifyWith || providers.some(({ id }) => id === verifyWith.provider);
+  const verify = useBuildModels({
+    identity,
+    modelOptions,
+    provider: verifyWith?.provider ?? "",
+    connected: verifierConnected,
+    chosen: verifyWith?.modelSettings ?? [],
+    onChange: (modelSettings) => {
+      if (verifyWith)
+        setVerifier({
+          provider: verifyWith.provider,
+          ...(modelSettings.length ? { modelSettings } : {}),
+        });
+    },
+    busy,
+    verifier: true,
+  });
+  const describe = (choice: Pick<QueueBuild, "provider" | "modelSettings">) =>
+    [
+      providers.find(({ id }) => id === choice.provider)?.name ?? choice.provider,
+      ...(choice.modelSettings?.map(({ value }) => value) ?? []),
+    ].join(", ");
+  const defaultVerifier = defaults?.verification.verifier;
   const title = approve ? "Approve and queue" : "Add to Factory queue";
   return (
     <Modal
@@ -85,11 +137,19 @@ export function FactoryQueueDialog({
           <AppButton
             type="button"
             variant="primary"
-            disabled={busy || pending || !connected}
+            disabled={
+              busy ||
+              pending ||
+              !connected ||
+              (!!readFactory && !defaults) ||
+              verify.pending ||
+              !verifierConnected
+            }
             onClick={() =>
               onQueue({
                 ...(provider ? { provider } : {}),
                 ...(chosen.length ? { modelSettings: chosen } : {}),
+                ...(verifyWith ? { verifier: verifyWith } : {}),
               })
             }
           >
@@ -107,8 +167,10 @@ export function FactoryQueueDialog({
           disabled={busy}
           helperText={
             provider
-              ? "This replaces the Factory defaults for this build only."
-              : "Choose a provider to select a model, or keep the Factory default."
+              ? "This developer choice applies to this build only."
+              : defaults?.provider
+                ? `Factory default — ${describe(defaults)}`
+                : "Choose a provider to select a model, or keep the Factory default."
           }
           value={provider}
           onChange={(event) => {
@@ -124,6 +186,48 @@ export function FactoryQueueDialog({
           <ErrorNotice message="This provider disconnected. Choose another provider." />
         )}
         {fields}
+        {readFactory && loaded === undefined && <p role="status">Loading Factory defaults…</p>}
+        {readFactory && loaded === null && (
+          <>
+            <ErrorNotice message="Could not load the Factory defaults." />
+            <AppButton type="button" variant="secondary" onClick={() => setLoaded(undefined)}>
+              Retry
+            </AppButton>
+          </>
+        )}
+        {defaults?.verification.skipIndependentVerification && (
+          <p>Independent verification is off for this project.</p>
+        )}
+        {showVerifier && (
+          <>
+            <CarbonSelect
+              className="field-name"
+              labelText="Verify with"
+              disabled={busy}
+              helperText={
+                verifyWith
+                  ? "This verifier choice applies to this build only."
+                  : defaultVerifier
+                    ? `Factory default — ${describe(defaultVerifier)}`
+                    : "The verifier uses this build’s developer model and settings."
+              }
+              value={verifyWith?.provider ?? ""}
+              onChange={(event) => {
+                const provider = event.target.value;
+                setVerifier(provider ? { provider } : undefined);
+              }}
+            >
+              <SelectItem value="" text="Factory verifier default" />
+              {providers.map(({ id, name }) => (
+                <SelectItem key={id} value={id} text={name} />
+              ))}
+            </CarbonSelect>
+            {!verifierConnected && (
+              <ErrorNotice message="The verifier provider disconnected. Choose another provider." />
+            )}
+            {verify.fields}
+          </>
+        )}
       </div>
     </Modal>
   );

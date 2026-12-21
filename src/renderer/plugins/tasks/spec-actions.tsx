@@ -3,6 +3,7 @@ import type {
   AllSpecs,
   AllSpecsRequest,
   ApproveSpec,
+  Factory,
   PluginProjectRequest,
   ProjectTask,
   ProjectTaskBoard,
@@ -45,6 +46,7 @@ export interface TaskSpecs {
   resume?(request: ResumeFactoryTask): Promise<unknown>;
   /** Adds a Ready task to the end of the project's Factory queue. */
   queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  factory?(request: PluginProjectRequest): Promise<Factory>;
   modelOptions?: ReadModels;
   providers?: readonly QueueProvider[];
 }
@@ -189,9 +191,11 @@ export function useSpecActions({
     editing: !!editor || !!queueing,
     queueDialog: queueing && (
       <FactoryQueueDialog
+        key={queueing.task.id}
         name={queueing.task.name}
         approve={!!queueing.approve}
         identity={queueing.identity}
+        readFactory={specs.factory}
         modelOptions={specs.modelOptions}
         providers={specs.providers ?? []}
         busy={session.busy}

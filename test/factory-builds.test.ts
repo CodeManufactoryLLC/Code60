@@ -28,6 +28,7 @@ import type {
   WorkflowRecord,
 } from "../src/bridge/index.js";
 import {
+  FACTORY_DEFAULT_SETTINGS,
   factoryStageTokens,
   projectTaskStatusName,
   type UsageTurnObservation,
@@ -149,7 +150,10 @@ async function setup(
     deps,
     {
       list: () => ({
-        providers: [{ id: "claude", name: "Claude", ready: true }],
+        providers: [
+          { id: "claude", name: "Claude", ready: true },
+          { id: "codex", name: "Codex", ready: true },
+        ],
         defaultProvider: "claude",
       }),
       resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
@@ -450,43 +454,50 @@ const STAGED_SPEC = {
   },
 };
 
+function trackModelChoices(agents: FakeAgents) {
+  const providers: string[] = [];
+  const start = agents.start.bind(agents);
+  const applied: string[][] = [];
+  agents.start = async (spec: AgentSpec, signal?: AbortSignal) => {
+    const session = await start(spec, signal);
+    providers.push(spec.name);
+    const changes: string[] = [];
+    applied.push(changes);
+    const control = (id: string, category: string, values: string[]) => ({
+      id,
+      name: id,
+      category,
+      currentValue: values[0] ?? "",
+      options: values.map((value) => ({ value, name: value })),
+    });
+    const model = control("model", "model", ["one", "two", "three"]);
+    const effort = control("effort", "thought_level", ["low"]);
+    const settings = {
+      confirmed: true,
+      reportedAt: new Date().toISOString(),
+      controls: [model, effort, control("permissions", "mode", ["ask", "allow"])],
+    };
+    return Object.assign(session, {
+      sessionState: { settings, model: null, usage: null, modes: null },
+      setMode: async ({ configId, value }) => {
+        changes.push(value);
+        if (configId === "model") {
+          model.currentValue = value;
+          Object.assign(effort, control("effort", "thought_level", ["auto", "high"]));
+        } else effort.currentValue = value;
+      },
+    } satisfies Pick<AgentSession, "sessionState" | "setMode">);
+  };
+  return { applied, providers };
+}
+
 describe("Factory builds as workflows", () => {
   it(
     "pins a model and its dependent reasoning setting from the queue through both build roles",
     async () => {
       const line = await factoryLine();
       const { agents, plugins, identity } = line;
-      const start = agents.start.bind(agents);
-      const applied: string[][] = [];
-      agents.start = async (spec: AgentSpec, signal?: AbortSignal) => {
-        const session = await start(spec, signal);
-        const changes: string[] = [];
-        applied.push(changes);
-        const control = (id: string, category: string, values: string[]) => ({
-          id,
-          name: id,
-          category,
-          currentValue: values[0] ?? "",
-          options: values.map((value) => ({ value, name: value })),
-        });
-        const model = control("model", "model", ["one", "two"]);
-        const effort = control("effort", "thought_level", ["low"]);
-        const settings = {
-          confirmed: true,
-          reportedAt: new Date().toISOString(),
-          controls: [model, effort, control("permissions", "mode", ["ask", "allow"])],
-        };
-        return Object.assign(session, {
-          sessionState: { settings, model: null, usage: null, modes: null },
-          setMode: async ({ configId, value }) => {
-            changes.push(value);
-            if (configId === "model") {
-              model.currentValue = value;
-              Object.assign(effort, control("effort", "thought_level", ["auto", "high"]));
-            } else effort.currentValue = value;
-          },
-        } satisfies Pick<AgentSession, "sessionState" | "setMode">);
-      };
+      const { applied } = trackModelChoices(agents);
       const request = { ...identity, provider: "claude" };
       const controls = await plugins.invoke("factory", "modelOptions", request);
       expect(controls.map((c) => c.id)).toEqual(["model", "effort"]);
@@ -526,6 +537,52 @@ describe("Factory builds as workflows", () => {
         ["two", "high"],
       ]);
       expect(agents.sessions.slice(3).map((session) => session.prompts.length)).toEqual([1, 1]);
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
+  it.each([
+    { provider: "claude", override: true },
+    { provider: "codex", override: true },
+    { provider: "claude", override: false },
+  ])(
+    "keeps verifier model choices across repairs on $provider (pinned $override)",
+    async ({ provider, override }) => {
+      const { agents, builds, input, workflows, rejectOnce } = await setup();
+      const { providers, applied } = trackModelChoices(agents);
+      const modelSettings: ModelSettings = [
+        { configId: "model", category: "model", value: "two" },
+        { configId: "effort", category: "thought_level", value: "high" },
+      ];
+      const verifier = {
+        provider,
+        ...(override
+          ? { modelSettings: [{ configId: "model", category: "model" as const, value: "three" }] }
+          : {}),
+      };
+      const verification = {
+        ...FACTORY_DEFAULT_SETTINGS.verification,
+        newVerifierPerRound: false,
+        untilResolved: true,
+        verifier,
+      };
+      const build = { ...input(), modelSettings, verification };
+      rejectOnce({
+        kind: "verdict",
+        decision: "reject",
+        reason: "Missing validation.",
+        findings: [{ issue: "Validation", severity: "high", reason: "Invalid values pass." }],
+      });
+      expect(await builds.start(build)).toBe("started");
+      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      expect((await workflows.readScheduledState(build.workflowId))?.verification).toEqual(
+        verification,
+      );
+      expect(providers).toEqual(["claude", provider]);
+      expect(applied).toEqual([["two", "high"], override ? ["three"] : []]);
+      expect(agents.sessions.map((session) => session.prompts.length)).toEqual([2, 2]);
     },
     STAGED_LINE_TEST_MS,
   );

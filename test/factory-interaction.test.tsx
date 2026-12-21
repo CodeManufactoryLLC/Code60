@@ -2605,6 +2605,41 @@ describe("Factory fields", () => {
       expect(draftSettings({ ...draft, buildsAtOnce })).toMatchObject({ field: "buildsAtOnce" });
   });
 
+  it("saves a verifier provider separately, keeps it while skipped and can return to the developer model", async () => {
+    const { settingsDraft, draftSettings } = await import(
+      "../src/renderer/plugins/factory/factory-model.js"
+    );
+    const verifier = {
+      provider: "codex",
+      modelSettings: [{ configId: "m", category: "model" as const, value: "two" }],
+    };
+    const draft = settingsDraft({
+      ...settings,
+      provider: "claude",
+      verification: { ...settings.verification, verifier },
+    });
+    const fields = () =>
+      elements(
+        FactoryFields({
+          group: "review",
+          draft,
+          problem: undefined,
+          providers: [{ id: "codex", name: "Codex", ready: true }],
+          onChange: (patch) => Object.assign(draft, patch),
+        }),
+      );
+    const select = () => fields().find((node) => node.props.labelText === "Verify with");
+    expect(select()?.props.value).toBe("codex");
+    draft.skipIndependentVerification = true;
+    expect(select()).toBeUndefined();
+    expect(draftSettings(draft)).toMatchObject({ provider: "claude", verification: { verifier } });
+    draft.skipIndependentVerification = false;
+    call(select()?.props.onChange, { target: { value: "" } });
+    expect(draftSettings(draft)).not.toHaveProperty("verification.verifier");
+    call(select()?.props.onChange, { target: { value: "codex" } });
+    expect(draft.verifier).toEqual({ provider: "codex" });
+  });
+
   it("shows the task round limit and severity slider only when enabled", async () => {
     const { settingsDraft, draftSettings } = await import(
       "../src/renderer/plugins/factory/factory-model.js"

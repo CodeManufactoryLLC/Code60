@@ -489,6 +489,7 @@ interface TurnSubmission {
   take?: () => unknown;
 }
 interface ManagedSession {
+  modelSettings: WorkflowEnginePlan["modelSettings"];
   conversations?: BuildConversations;
   submission: TurnSubmission;
   session: AgentSession;
@@ -3008,7 +3009,14 @@ export class WorkflowEngine {
           : {}),
       }));
 
-    const settings = provider === r.plan.provider ? r.plan.modelSettings : undefined;
+    // Explicitly choosing the same provider may still mean a different model, or its defaults.
+    const verifier =
+      label === "verifier" && r.agentTime ? r.plan.verification?.verifier : undefined;
+    const settings = verifier
+      ? verifier.modelSettings
+      : provider === r.plan.provider
+        ? r.plan.modelSettings
+        : undefined;
     const configure = async (target: AgentSession) => {
       if (!settings) return;
       try {
@@ -3136,6 +3144,7 @@ export class WorkflowEngine {
       },
     });
     const managed: ManagedSession = {
+      modelSettings: settings,
       submission,
       session,
       child: run,
@@ -3398,11 +3407,7 @@ export class WorkflowEngine {
     managed.messageId = undefined;
     managed.sawToolCall = false;
     const { child, session } = managed;
-    if (
-      r.plan.modelSettings &&
-      child.record.agent === r.plan.provider &&
-      !modelSettingsConfirmed(session, r.plan.modelSettings)
-    )
+    if (managed.modelSettings && !modelSettingsConfirmed(session, managed.modelSettings))
       throw new WorkflowProviderError("The provider changed the selected model settings.");
     const active = this.clock(r);
     const controller = new AbortController();

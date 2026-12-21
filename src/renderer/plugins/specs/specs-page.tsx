@@ -709,6 +709,9 @@ export function useSpecWorkspace({
           <FactoryQueueDialog
             approve={queueing.approve}
             identity={identity}
+            key={selected.id}
+            settings={projectFactory?.settings}
+            readFactory={projectFactory ? undefined : work?.factory}
             modelOptions={work?.modelOptions}
             name={selected.title}
             providers={work?.providers ?? []}

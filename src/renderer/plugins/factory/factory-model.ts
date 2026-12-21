@@ -71,6 +71,7 @@ export interface ProviderChoice {
 export function buildWithChoices(
   providers: NonNullable<Factory["providers"]>,
   saved: string,
+  defaultLabel = "Code60's default provider",
 ): ProviderChoice[] {
   const listed = providers.map(({ id, name, ready }) => ({
     value: id,
@@ -80,7 +81,7 @@ export function buildWithChoices(
     saved && !providers.some((entry) => entry.id === saved)
       ? [{ value: saved, label: `${saved} (not available)` }]
       : [];
-  return [{ value: "", label: "Code60's default provider" }, ...listed, ...kept];
+  return [{ value: "", label: defaultLabel }, ...listed, ...kept];
 }
 
 /** The merge methods GitHub offers, in the order the form lists them. */
@@ -175,6 +176,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     maxAttempts,
     buildsAtOnce,
     verification: {
+      ...(draft.verifier ? { verifier: draft.verifier } : {}),
       skipIndependentVerification: draft.skipIndependentVerification,
       newVerifierPerRound: draft.newVerifierPerRound,
       monotonicScope: draft.monotonicScope,
@@ -348,6 +350,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
     "specInRepository",
   ],
   review: [
+    "verifier",
     "skipIndependentVerification",
     "newVerifierPerRound",
     "monotonicScope",

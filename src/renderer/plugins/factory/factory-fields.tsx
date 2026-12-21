@@ -77,6 +77,7 @@ export function FactoryFields({
       invalidText={wholeNumberMessage(max)}
     />
   );
+  const verifier = draft.verifier;
   const levelIndex = VERIFICATION_LEVELS.indexOf(draft.level);
   const title = heading && <h3 id={`factory-${group}`}>{GROUP_TITLES[group]}</h3>;
   const label = heading ? { "aria-labelledby": `factory-${group}` } : {};
@@ -176,6 +177,44 @@ export function FactoryFields({
           </p>
         ) : (
           <>
+            {providers && (
+              <Select
+                className="field-name"
+                labelText="Verify with"
+                value={verifier?.provider ?? ""}
+                helperText="Choose a separate provider and model for task verification, or follow the developer’s settings."
+                onChange={(event) => {
+                  const provider = event.target.value;
+                  onChange({ verifier: provider ? { provider } : undefined });
+                }}
+              >
+                {buildWithChoices(providers, verifier?.provider ?? "", "Same as developer").map(
+                  (choice) => (
+                    <SelectItem key={choice.value} value={choice.value} text={choice.label} />
+                  ),
+                )}
+              </Select>
+            )}
+            {models && verifier && (
+              <DefaultModelFields
+                key={verifier.provider}
+                {...models}
+                verifier
+                provider={verifier.provider}
+                connected={
+                  !!providers?.some((entry) => entry.id === verifier.provider && entry.ready)
+                }
+                chosen={verifier.modelSettings ?? []}
+                onChange={(modelSettings) =>
+                  onChange({
+                    verifier: {
+                      provider: verifier.provider,
+                      ...(modelSettings.length ? { modelSettings } : {}),
+                    },
+                  })
+                }
+              />
+            )}
             <Checkbox
               id="factory-new-verifier"
               labelText="New verifier per round"

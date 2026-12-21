@@ -68,8 +68,8 @@ Schema version: 1
 
 - ID: `model-settings`
 - Status: shipped
-- Purpose: Set model and reasoning defaults for a project’s Factory or choose them for one build when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.
-- Access: Projects → Settings → Factory → Build. Factory → Add to Factory queue or Approve and queue → Build with. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
+- Purpose: Set Factory model and reasoning defaults per role or override either when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.
+- Access: Projects → Settings → Factory → Build or Review. Add to Factory queue or Approve and queue → Build with or Verify with. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Human selection only; no model-switching MCP tool. Main derives saved values from the owned session.

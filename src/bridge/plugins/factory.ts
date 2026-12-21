@@ -9,6 +9,7 @@ import {
   factorySettingsSchema,
   factorySpecTokensSchema,
   factoryTokensSchema,
+  factoryVerifierSchema,
   modelControlsSchema,
   modelSettingsSchema,
   parseValue,
@@ -112,6 +113,7 @@ const queueSchema = z
     revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     approvedRevision: z.number().int().positive().optional(),
     provider: factoryProviderSchema.optional(),
+    verifier: factoryVerifierSchema.optional(),
     modelSettings: modelSettingsSchema.optional(),
   })
   .refine(

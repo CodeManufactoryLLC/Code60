@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectTask, Snapshot } from "../src/bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type ProjectTask, type Snapshot } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -1336,6 +1336,130 @@ describe("Add to Factory queue dialog", () => {
     await settle();
     call(primary(), "onClick");
     expect(onQueue).toHaveBeenLastCalledWith({ provider: "claude" });
+  });
+
+  it("loads task queue defaults before submission and retries a failed read", async () => {
+    const readFactory = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValue({
+        settings: {
+          ...FACTORY_DEFAULT_SETTINGS,
+          verification: {
+            ...FACTORY_DEFAULT_SETTINGS.verification,
+            skipIndependentVerification: true,
+          },
+        },
+      });
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Inbox alerts",
+          identity,
+          providers,
+          readFactory,
+          busy: false,
+          error: "",
+          onClose: vi.fn(),
+          onQueue: vi.fn(),
+        }),
+      ) as unknown as Node;
+    const submit = () =>
+      elements(render().props.footer).find((n) => text(n) === "Add to queue")?.props;
+    expect(submit()?.disabled).toBe(true);
+    await settle();
+    expect(submit()?.disabled).toBe(true);
+    call(
+      elements(render()).find((n) => n.props.onClick && text(n) === "Retry")?.props as Props,
+      "onClick",
+    );
+    render();
+    await settle();
+    expect(readFactory).toHaveBeenCalledTimes(2);
+    expect(submit()?.disabled).toBe(false);
+    expect(elements(render()).some((n) => n.props.labelText === "Verify with")).toBe(false);
+  });
+
+  it("offers the saved verifier or an independent model and reasoning level, including on the same provider", async () => {
+    const onQueue = vi.fn();
+    const modelOptions = vi.fn(async () => [
+      {
+        id: "m",
+        category: "model" as const,
+        name: "Model",
+        currentValue: "one",
+        options: ["one", "two"].map((value) => ({ value, name: value })),
+      },
+      {
+        id: "effort",
+        category: "thought_level" as const,
+        name: "Reasoning",
+        currentValue: "low",
+        options: [{ value: "high", name: "High" }],
+      },
+    ]);
+    const model = (value: string) => ({ configId: "m", category: "model" as const, value });
+    const verifier = { provider: "claude", modelSettings: [model("two")] };
+    const settings = {
+      ...FACTORY_DEFAULT_SETTINGS,
+      verification: { ...FACTORY_DEFAULT_SETTINGS.verification, verifier },
+    };
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Inbox alerts",
+          identity,
+          providers,
+          approve: true,
+          busy: false,
+          error: "",
+          onClose: vi.fn(),
+          onQueue,
+          modelOptions,
+          settings,
+        }),
+      ) as unknown as Node;
+    const field = (label: string) =>
+      elements(render()).find((n) => n.props.labelText === label)?.props;
+    const choose = async (label: string, value: string) => {
+      call(field(label) as Props, "onChange", { target: { value } });
+      render();
+      await settle();
+    };
+    const submit = () =>
+      call(
+        elements(render().props.footer).find((n) => text(n) === "Approve and queue")
+          ?.props as Props,
+        "onClick",
+      );
+    expect(field("Verify with")?.helperText).toContain("Claude Code, two");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith({});
+    await choose("Build with", "codex");
+    await choose("Model", "one");
+    await choose("Verify with", "codex");
+    await choose("Verifier Model", "two");
+    await choose("Verifier Reasoning", "high");
+    submit();
+    const worker = { provider: "codex", modelSettings: [model("one")] };
+    expect(onQueue).toHaveBeenLastCalledWith({
+      ...worker,
+      verifier: {
+        provider: "codex",
+        modelSettings: [
+          model("two"),
+          { configId: "effort", category: "thought_level", value: "high" },
+        ],
+      },
+    });
+    await choose("Verify with", "claude");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith({ ...worker, verifier: { provider: "claude" } });
+    await choose("Verify with", "");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith(worker);
+    settings.verification.skipIndependentVerification = true;
+    expect(field("Verify with")).toBeUndefined();
   });
 
   it("queues with the provider chosen, or with none for the Factory's", () => {
