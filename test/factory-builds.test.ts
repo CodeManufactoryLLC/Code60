@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AgentSession, AgentSpec } from "../src/agents/index.js";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { dispatchOrigin } from "../src/application/host-chat-tools.js";
 import {
@@ -19,7 +20,13 @@ import {
   sqliteStore,
 } from "../src/application/plugins/index.js";
 import { WorkflowChatTools } from "../src/application/workflow-chat-tools.js";
-import type { FactoryReview, Spec, SpecToolResult, WorkflowRecord } from "../src/bridge/index.js";
+import type {
+  FactoryReview,
+  ModelSettings,
+  Spec,
+  SpecToolResult,
+  WorkflowRecord,
+} from "../src/bridge/index.js";
 import {
   factoryStageTokens,
   projectTaskStatusName,
@@ -169,7 +176,7 @@ async function setup(
     workflows,
     () => defaultProvider,
     delivery,
-    () => [],
+    () => [{ id: "claude", name: "Claude", ready: true }],
     spending?.usage,
     spending?.specChats,
   );
@@ -192,6 +199,7 @@ async function setup(
   });
   return {
     root,
+    agents,
     workflows,
     builds,
     input,
@@ -329,7 +337,7 @@ async function factoryLine(spending?: SpecSpending) {
     return task;
   };
   /** A spec whose plan has two stages, written by a chat, approved and queued by a person. */
-  const queue = async (name: string) => {
+  const queue = async (name: string, modelSettings?: ModelSettings) => {
     const board = await plugins.invoke("tasks", "save", {
       ...identity,
       name,
@@ -355,6 +363,7 @@ async function factoryLine(spending?: SpecSpending) {
     await plugins.invoke("factory", "queue", {
       ...identity,
       taskId: task.id,
+      ...(modelSettings ? { provider: "claude", modelSettings } : {}),
       revision: (await taskOf(task.id)).revision,
     });
     return { id: task.id, specId: task.specId, branch: `code60/factory-${task.id}` };
@@ -442,6 +451,106 @@ const STAGED_SPEC = {
 };
 
 describe("Factory builds as workflows", () => {
+  it(
+    "pins a model and its dependent reasoning setting from the queue through both build roles",
+    async () => {
+      const line = await factoryLine();
+      const { agents, plugins, identity } = line;
+      const start = agents.start.bind(agents);
+      const applied: string[][] = [];
+      agents.start = async (spec: AgentSpec, signal?: AbortSignal) => {
+        const session = await start(spec, signal);
+        const changes: string[] = [];
+        applied.push(changes);
+        const control = (id: string, category: string, values: string[]) => ({
+          id,
+          name: id,
+          category,
+          currentValue: values[0] ?? "",
+          options: values.map((value) => ({ value, name: value })),
+        });
+        const model = control("model", "model", ["one", "two"]);
+        const effort = control("effort", "thought_level", ["low"]);
+        const settings = {
+          confirmed: true,
+          reportedAt: new Date().toISOString(),
+          controls: [model, effort, control("permissions", "mode", ["ask", "allow"])],
+        };
+        return Object.assign(session, {
+          sessionState: { settings, model: null, usage: null, modes: null },
+          setMode: async ({ configId, value }) => {
+            changes.push(value);
+            if (configId === "model") {
+              model.currentValue = value;
+              Object.assign(effort, control("effort", "thought_level", ["auto", "high"]));
+            } else effort.currentValue = value;
+          },
+        } satisfies Pick<AgentSession, "sessionState" | "setMode">);
+      };
+      const request = { ...identity, provider: "claude" };
+      const controls = await plugins.invoke("factory", "modelOptions", request);
+      expect(controls.map((c) => c.id)).toEqual(["model", "effort"]);
+      await expect(
+        plugins.invoke("factory", "modelOptions", {
+          ...request,
+          modelSettings: [{ configId: "permissions", category: "model_config", value: "allow" }],
+        }),
+      ).rejects.toThrow("Could not confirm");
+      expect(applied).toEqual([[], []]);
+      const modelSettings: ModelSettings = [
+        { configId: "effort", category: "thought_level", value: "high" },
+        { configId: "model", category: "model", value: "two" },
+      ];
+      const task = await line.queue("Inbox alerts", modelSettings);
+      expect(await line.item(task.id)).toMatchObject({ provider: "claude", modelSettings });
+      expect(agents.sessions.map((session) => session.prompts)).toEqual([[], [], []]);
+      expect(agents.sessions.every((session) => session.stops.length === 1)).toBe(true);
+      await line.tick();
+      const id = (await line.item(task.id)).workflowId ?? "";
+      await line.completed(id);
+      const saved = (await line.savedRegistry()).find((entry) => entry.id === id);
+      expect(saved?.modelSettings).toEqual(modelSettings);
+      const runId = saved?.snapshot?.runId;
+      if (!runId) throw new Error("Missing saved build");
+      const record = await fs.readFile(
+        join(line.workflows.root, "engine", "runs", runId, "run.json"),
+        "utf8",
+      );
+      expect(JSON.parse(record)).toMatchObject({
+        format: 6,
+        workflow: { plan: { modelSettings } },
+      });
+      expect(applied.slice(2)).toEqual([
+        ["two", "high"],
+        ["two", "high"],
+        ["two", "high"],
+      ]);
+      expect(agents.sessions.slice(3).map((session) => session.prompts.length)).toEqual([1, 1]);
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
+  it(
+    "holds a build before its first prompt when the selected model disappears",
+    async () => {
+      const { builds, input, agents, workflows } = await setup();
+      const build = input();
+      await builds.start({
+        ...build,
+        modelSettings: [{ configId: "model", category: "model", value: "gone" }],
+      });
+      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("waiting"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      expect(agents.sessions.map((session) => session.prompts)).toEqual([[]]);
+      expect(agents.sessions[0]?.stops).toHaveLength(1);
+      expect(
+        (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision?.text,
+      ).toContain("model settings");
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
   it("rejects missing or misplaced worktrees before resolving fixture filenames", async () => {
     const { repo, workflows } = await setup();
     const id = randomUUID();

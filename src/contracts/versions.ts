@@ -233,7 +233,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
     ],
     mismatch:
-      "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
+      "Factory format 6 retains per-spec model settings. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
   },
   {
     id: "run-records",
@@ -246,7 +246,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "was created by a newer version of Code60"),
     ],
     mismatch:
-      "Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
+      "Pinned model settings require format 6. Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
   },
   {
     id: "message-envelopes",
@@ -356,8 +356,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/workflows.ts", "z.literal(4)")],
-    mismatch: "Format 4 preserves Work Owner decisions. Formats 2 and 3 remain readable.",
+    sources: [source("src/application/workflows.ts", "z.literal(5)")],
+    mismatch:
+      "Format 5 retains model settings. Format 4 preserves Work Owner decisions. Formats 2 and 3 remain readable.",
   },
   {
     id: "custom-agents",

@@ -196,7 +196,14 @@ export function specProvider(
   if (!item) return undefined;
   const named = (id: string, from: ProviderSource) => ({
     id,
-    name: factory.providers?.find((provider) => provider.id === id)?.name ?? id,
+    name: [
+      factory.providers?.find((provider) => provider.id === id)?.name ?? id,
+      ...(item.modelSettings ?? []).map(({ category, configId, value }) =>
+        category === "model"
+          ? value
+          : `${category === "thought_level" ? "reasoning" : configId} ${value}`,
+      ),
+    ].join(", "),
     from,
   });
   if (!queued && item.builtWith) return named(item.builtWith, "build");

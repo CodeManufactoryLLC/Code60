@@ -581,6 +581,32 @@ describe("Specs page", () => {
     expect(queue).toHaveBeenCalledWith({ ...identity, taskId, revision: 1, approvedRevision: 5 });
   });
 
+  it("asks before approval even with one provider and keeps the choices on the fresh task", async () => {
+    const queue = vi.fn(async () => ({}));
+    const task = vi.fn(taskIn("spec", true));
+    const page = await openWritten({
+      api: { task, approve: vi.fn(async () => ({ ...written, revision: 5 })) },
+      work: { queue, providers: [{ id: "codex", name: "Codex" }] },
+    });
+    page.play()?.run();
+    page.render();
+    expect(page.api.approve).not.toHaveBeenCalled();
+    task.mockImplementation(taskIn("ready", true));
+    const build = {
+      provider: "codex",
+      modelSettings: [{ configId: "model", category: "model", value: "two" }],
+    };
+    invoke(page.find(FactoryQueueDialog)?.onQueue, build);
+    await settle();
+    expect(queue).toHaveBeenCalledWith({
+      ...identity,
+      taskId,
+      revision: 1,
+      approvedRevision: 5,
+      ...build,
+    });
+  });
+
   it("groups approval for later with queueing and leaves the approved task out of the queue", async () => {
     const queue = vi.fn();
     const page = await openWritten({ work: { queue } });
@@ -926,7 +952,7 @@ describe("Spec page play", () => {
     page.render();
     expect(queue).not.toHaveBeenCalled();
     expect(page.find(FactoryQueueDialog)).toMatchObject({ name: runnable.title, providers });
-    invoke(page.find(FactoryQueueDialog)?.onQueue, "codex");
+    invoke(page.find(FactoryQueueDialog)?.onQueue, { provider: "codex" });
     await settle();
     expect(queue).toHaveBeenCalledWith({ ...identity, taskId, revision: 1, provider: "codex" });
     page.render();

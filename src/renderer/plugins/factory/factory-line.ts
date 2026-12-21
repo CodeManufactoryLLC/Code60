@@ -263,7 +263,9 @@ export function withProviders(
       return {
         ...row,
         providerLogo: { logo: provider?.logo ?? id, name },
-        ...(builds && build && build.id !== usual ? { provider: build } : {}),
+        ...(builds && build && (build.id !== usual || item?.modelSettings)
+          ? { provider: build }
+          : {}),
       };
     }),
   }));

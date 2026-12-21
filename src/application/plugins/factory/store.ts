@@ -2,6 +2,7 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   type FactoryItem,
   type FactorySettings,
+  modelSettingsSchema,
   type SpecTask,
 } from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
@@ -34,6 +35,8 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
       PRIMARY KEY(project_path,spec_id,merge_commit))`,
     // Older hosts must never deliver a build while a human amendment is pending.
     "CREATE INDEX IF NOT EXISTS code60_factory_active_builds ON code60_factory_items(project_path,approved_revision)",
+    // Older readers would drop pinned model settings and run a different model.
+    "ALTER TABLE code60_factory_items ADD COLUMN model_settings TEXT",
   ],
   // The specs a system gate asked the spec's Work Owner about. Older readers ignore the column, so
   // it does not raise the format (VER-4.1.3).
@@ -78,7 +81,7 @@ export interface FactoryStore {
 }
 
 const itemColumns =
-  "task_id AS taskId, spec_id AS specId, approved_revision AS approvedRevision, build";
+  "task_id AS taskId, spec_id AS specId, approved_revision AS approvedRevision, build, model_settings";
 
 type Build = Pick<
   FactoryItem,
@@ -150,6 +153,9 @@ const readItem = (row: Record<string, unknown>): FactoryItem => ({
     ? {}
     : { approvedRevision: Number(row.approvedRevision) }),
   ...(json(row.build) as Build),
+  ...(typeof row.model_settings === "string"
+    ? { modelSettings: modelSettingsSchema.parse(JSON.parse(row.model_settings)) }
+    : {}),
 });
 
 const buildOf = ({
@@ -349,15 +355,16 @@ export function factoryStore(store: PluginStore): FactoryStore {
       const save = () => {
         const build = buildOf(entry);
         store.run(
-          "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, build, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
+          "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, build, model_settings, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
             "spec_id = excluded.spec_id, approved_revision = excluded.approved_revision, " +
-            "build = excluded.build, updated_at = excluded.updated_at",
+            "build = excluded.build, model_settings = excluded.model_settings, updated_at = excluded.updated_at",
           project,
           entry.taskId,
           entry.specId,
           entry.approvedRevision ?? null,
           Object.keys(build).length ? JSON.stringify(build) : null,
+          entry.modelSettings ? JSON.stringify(entry.modelSettings) : null,
           at,
         );
         if (checks && entry.mergeCommit && entry.mergedAt && entry.pull && entry.builtRevision) {

@@ -22,6 +22,7 @@ export function specWork(
 ): Required<SpecWork> {
   const factory = factoryApi(client);
   return {
+    modelOptions: factory.modelOptions,
     resume: (request) => factory.resume(request),
     queue: (request) => factory.queue(request),
     pullNow: (request) => factory.pullNow(request),
@@ -43,6 +44,7 @@ export function taskSpecs(
   providers: readonly QueueProvider[] = [],
 ): Required<TaskSpecs> {
   return {
+    modelOptions: factoryApi(client).modelOptions,
     open: (spec) => openSpec(spec.project, spec.specId, spec.play),
     summaries: (request) => specsApi(client).listAll(request),
     approve: (request) => specsApi(client).approve(request),

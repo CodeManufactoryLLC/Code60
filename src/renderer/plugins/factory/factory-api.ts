@@ -8,10 +8,12 @@ import type {
   Factory,
   FactoryIdentity,
   FactoryLine,
+  FactoryModelRequest,
   FactoryReviewStream,
   FactorySpecTokens,
   FactoryTaskRequest,
   FactoryTokens,
+  ModelControls,
   ProjectTaskBoard,
   QueueFactoryTask,
   ResumeFactoryTask,
@@ -22,6 +24,7 @@ import type {
 
 /** The Factory plugin's methods, as its page and the Projects page call them. */
 export interface FactoryApi {
+  modelOptions(request: FactoryModelRequest): Promise<ModelControls>;
   get(request: FactoryIdentity): Promise<Factory>;
   /** Every known project whose Factory was saved; the rest are off. */
   listAll(request: AllFactoriesRequest): Promise<AllFactories>;
@@ -57,6 +60,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
   let api = adapters.get(client);
   if (!api) {
     api = {
+      modelOptions: (request) => client.pluginCall("factory", "modelOptions", request),
       get: (request) => client.pluginCall("factory", "get", request),
       listAll: (request) => client.pluginCall("factory", "listAll", request),
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),

@@ -9,6 +9,8 @@ import {
   factorySettingsSchema,
   factorySpecTokensSchema,
   factoryTokensSchema,
+  modelControlsSchema,
+  modelSettingsSchema,
   parseValue,
   projectTaskBoardSchema,
 } from "../../contracts/index.js";
@@ -73,6 +75,9 @@ export {
   lineFull,
   lineStepToWrite,
   lineUpstream,
+  type ModelControls,
+  type ModelSettings,
+  modelSettingsSchema,
   parseFactoryToolArgs,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
@@ -97,13 +102,26 @@ const settingsSchema = z.strictObject({
  * Adds a Ready task, at `revision`, to the end of the Factory's queue, to be built with `provider`
  * or, without one, with the Factory's provider.
  */
-const queueSchema = z.strictObject({
+const queueSchema = z
+  .strictObject({
+    ...pluginProjectFields,
+    taskId: id,
+    revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    approvedRevision: z.number().int().positive().optional(),
+    provider: factoryProviderSchema.optional(),
+    modelSettings: modelSettingsSchema.optional(),
+  })
+  .refine(
+    (input) => !input.modelSettings || !!input.provider,
+    "Choose a provider for model settings.",
+  );
+
+const modelOptionsSchema = z.strictObject({
   ...pluginProjectFields,
-  taskId: id,
-  revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  approvedRevision: z.number().int().positive().optional(),
-  provider: factoryProviderSchema.optional(),
+  provider: factoryProviderSchema,
+  modelSettings: modelSettingsSchema.optional(),
 });
+export type FactoryModelRequest = z.infer<typeof modelOptionsSchema>;
 /** Lets the Factory go on with a task in Needs attention, at `revision`. */
 const resumeSchema = z.strictObject({
   ...pluginProjectFields,
@@ -157,6 +175,10 @@ export const FACTORY_METHODS = {
   saveSettings: pluginMethod(
     (value: unknown): SaveFactorySettings => parseValue(settingsSchema, value),
     factorySchema,
+  ),
+  modelOptions: pluginMethod(
+    (value: unknown): FactoryModelRequest => parseValue(modelOptionsSchema, value),
+    modelControlsSchema,
   ),
   /** A person adds a Ready task to the end of Queued; returns the project's tasks. */
   queue: pluginMethod(

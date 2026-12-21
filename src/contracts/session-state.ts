@@ -38,7 +38,38 @@ const settingControlSchema = modeControlSchema.extend({
 });
 
 /** Categories whose confirmed values may be saved as a role default for new sessions. */
-const DEFAULTABLE_CATEGORIES: readonly string[] = ["model", "thought_level", "model_config"];
+const modelCategory = z.enum(["model", "thought_level", "model_config"]);
+
+/** Only model controls may be pinned to a build. Never include harness permissions. */
+export const modelControlsSchema = z
+  .array(settingControlSchema.extend({ category: modelCategory }))
+  .max(32);
+export type ModelControls = z.infer<typeof modelControlsSchema>;
+export const modelSettingsSchema = z
+  .array(
+    z.strictObject({
+      configId: sessionValueSchema,
+      category: modelCategory,
+      value: sessionValueSchema,
+    }),
+  )
+  .min(1)
+  .max(32)
+  .refine((items) => new Set(items.map((item) => item.configId)).size === items.length);
+export type ModelSettings = z.infer<typeof modelSettingsSchema>;
+
+export function modelControls(state: SessionState | undefined): ModelControls {
+  const settings = state?.settings;
+  if (!settings?.confirmed) return [];
+  return settings.controls
+    .flatMap((control) => {
+      const category = modelCategory.safeParse(control.category);
+      return category.success && control.options.length
+        ? [{ ...control, category: category.data }]
+        : [];
+    })
+    .sort((a, b) => Number(b.category === "model") - Number(a.category === "model"));
+}
 
 export const sessionStateSchema = z.object({
   model: z.object({ id: sessionValueSchema, name: label, reportedAt }).nullable(),
@@ -114,22 +145,17 @@ export function supportsModeChange(state: SessionState, change: ModeChange): boo
 export function defaultableSelections(
   state: SessionState | undefined,
 ): { configId: string; value: string; name: string; category: string }[] {
-  const settings = state?.settings;
-  if (!settings?.confirmed) return [];
-  return settings.controls
-    .filter((control) => DEFAULTABLE_CATEGORIES.includes(control.category ?? ""))
-    .sort((a, b) => Number(b.category === "model") - Number(a.category === "model"))
-    .flatMap((control) => {
-      const option = control.options.find((item) => item.value === control.currentValue);
-      return option
-        ? [
-            {
-              configId: control.id,
-              value: option.value,
-              name: option.name,
-              category: control.category as string,
-            },
-          ]
-        : [];
-    });
+  return modelControls(state).flatMap((control) => {
+    const option = control.options.find((item) => item.value === control.currentValue);
+    return option
+      ? [
+          {
+            configId: control.id,
+            value: option.value,
+            name: option.name,
+            category: control.category,
+          },
+        ]
+      : [];
+  });
 }

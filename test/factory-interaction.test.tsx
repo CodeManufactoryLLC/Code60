@@ -95,6 +95,7 @@ import { SpecView } from "../src/renderer/plugins/specs/specs-page.js";
 import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
 import type { TaskAction } from "../src/renderer/plugins/tasks/project-tasks-model.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
+import { FactoryQueueDialog } from "../src/renderer/plugins/tasks/queue-dialog.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -1769,6 +1770,45 @@ describe("Actions and New spec on the line", () => {
     },
   );
 
+  it("collects the build settings before approving and queueing from the card", async () => {
+    const line = lineSetup();
+    const approve = vi.fn(async () => ({}));
+    Object.assign(line.specs, { approve, providers: [{ id: "codex", name: "Codex" }] });
+    Object.assign(line.scope, {
+      gates: { settings: FACTORY_LINE_DEFAULTS, revision: 1, pulledAt: {} },
+    });
+    const play = () => {
+      line.render();
+      call(line.find(FactoryLine)?.onPlay, {
+        projectId,
+        task: ready,
+        spec: { id: ready.specId, revision: 7 },
+        advance: { action: { kind: "approve" }, label: "Approve" },
+      });
+      line.render();
+    };
+    play();
+    call(line.find(FactoryQueueDialog)?.onClose);
+    expect(approve).not.toHaveBeenCalled();
+    play();
+    expect(line.find(FactoryQueueDialog)?.approve).toBe(true);
+    const build = {
+      provider: "codex",
+      modelSettings: [{ configId: "model", category: "model", value: "two" }],
+    };
+    line.pluginCall.mockResolvedValueOnce({ ...ready, revision: 3 });
+    call(line.find(FactoryQueueDialog)?.onQueue, build);
+    await settle();
+    expect(approve).toHaveBeenCalledExactlyOnceWith({ ...identity, id: ready.specId, revision: 7 });
+    expect(line.specs.queue).toHaveBeenCalledExactlyOnceWith({
+      ...identity,
+      taskId: ready.id,
+      revision: 3,
+      approvedRevision: 8,
+      ...build,
+    });
+  });
+
   it("takes a spec's next step when play is pressed on its card", async () => {
     const line = lineSetup();
     line.render();
@@ -2033,6 +2073,17 @@ describe("a spec's provider", () => {
     expect(shown("factory-queued", { taskId, specId, provider: "codex" })).toBe(
       "Builds with Codex (chosen when queued)",
     );
+    expect(
+      shown("factory-queued", {
+        taskId,
+        specId,
+        provider: "codex",
+        modelSettings: [
+          { configId: "model", category: "model", value: "two" },
+          { configId: "effort", category: "thought_level", value: "high" },
+        ],
+      }),
+    ).toBe("Builds with Codex, two, reasoning high (chosen when queued)");
     const setting = { settings: { ...building.settings, provider: "codex" } };
     expect(shown("factory-queued", { taskId, specId }, setting)).toBe(
       "Builds with Codex (the Factory's Build with)",

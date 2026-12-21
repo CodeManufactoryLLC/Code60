@@ -288,6 +288,21 @@ describe("Factory line providers", () => {
     expect(named("factory-building", { ...item, builtWith: "codex" }, setting)).toBeUndefined();
   });
 
+  it("shows a pinned model and reasoning even with the usual provider", () => {
+    const pinned = {
+      ...item,
+      provider: "claude",
+      modelSettings: [
+        { configId: "model", category: "model", value: "two" },
+        { configId: "effort", category: "thought_level", value: "high" },
+      ],
+    } satisfies Factory["items"][number];
+    expect(named("factory-queued", pinned)).toBe("Claude Code, two, reasoning high");
+    expect(named("factory-building", { ...pinned, builtWith: "claude" })).toBe(
+      "Claude Code, two, reasoning high",
+    );
+  });
+
   it("names the provider a spec chose, or a build started with, when it differs", () => {
     expect(named("factory-queued", { ...item, provider: "codex" })).toBe("Codex");
     expect(named("factory-building", { ...item, builtWith: "codex" })).toBe("Codex");

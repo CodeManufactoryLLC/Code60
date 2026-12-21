@@ -8,6 +8,8 @@ import {
   completeStagedTasks,
   formatOwner,
   isStagedWorkflow,
+  type ModelSettings,
+  modelSettingsSchema,
   type OwnerAddress,
   ownerAddressSchema,
   parseWorkflowRequest,
@@ -39,6 +41,7 @@ import {
   type DeliveryOffer,
   type Escalation,
   escalationSchema,
+  inspectModelOptions,
   type OwnFile,
   type SessionResourceFactory,
   traced,
@@ -86,6 +89,7 @@ const recordSchema = z.strictObject({
   repositoryGitIdentity: z.string().max(40_000),
   worktreeIdentity: z.string().max(40_000),
   definition: workflowDraftSchema,
+  modelSettings: modelSettingsSchema.optional(),
   origin: workflowOriginSchema.optional(),
   owner: ownerAddressSchema.optional(),
   escalations: z.array(escalationSchema).max(WORKFLOW_ESCALATION_LIMIT).optional(),
@@ -103,7 +107,7 @@ const persistedRecordSchema = recordSchema.extend({
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
-  format: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+  format: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
   entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
 /** Read by `deriveOwner` when no directory is needed. */
@@ -232,6 +236,7 @@ export interface ScheduledWorkflowStartInput {
   /** Minutes of running time for the whole workflow; absent for no limit. */
   workflowTimeoutMinutes?: number;
   provider: string;
+  modelSettings?: ModelSettings;
   tasks: WorkflowDraft["tasks"];
   repairs: number;
   retries: number;
@@ -801,6 +806,19 @@ export class DesktopWorkflows {
     return this.entries.some((record) => record.repositoryIdentity === identity && !ended(record));
   }
 
+  async modelOptions(project: string, provider: string, settings?: ModelSettings) {
+    if (this.closed) throw new Error("Workflows is closing");
+    const spec = this.providers.resolve(provider, project);
+    const env =
+      spec.env ??
+      Object.fromEntries(
+        Object.entries(this.env).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined,
+        ),
+      );
+    return inspectModelOptions(this.deps, { ...spec, env }, this.startup.signal, settings);
+  }
+
   async startScheduled(input: ScheduledWorkflowStartInput): Promise<WorkflowRecord> {
     if (this.closed) throw new Error("Workflows is closing");
     return this.queueAction(async () => {
@@ -853,6 +871,7 @@ export class DesktopWorkflows {
         definition,
         baseBranch: input.baseBranch,
         origin: structuredClone(input.origin),
+        ...(input.modelSettings ? { modelSettings: structuredClone(input.modelSettings) } : {}),
         ...ownerAtStart(input),
         worktree: join(`${path}.worktrees`, `workflow-${input.workflowId}`),
         worktreeIdentity: "",
@@ -1508,11 +1527,13 @@ export class DesktopWorkflows {
       if (persisted.length > WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       const normalized = {
-        format: this.entries.some((entry) => entry.snapshot?.decisions?.some((d) => d.ownerReview))
-          ? 4
-          : this.entries.some((entry) => entry.snapshot?.budget)
-            ? 3
-            : 2,
+        format: this.entries.some((entry) => entry.modelSettings)
+          ? 5
+          : this.entries.some((entry) => entry.snapshot?.decisions?.some((d) => d.ownerReview))
+            ? 4
+            : this.entries.some((entry) => entry.snapshot?.budget)
+              ? 3
+              : 2,
         entries: persisted,
       };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
@@ -1627,6 +1648,7 @@ export class DesktopWorkflows {
         {
           repository: record.worktree,
           provider: providerId,
+          ...(record.modelSettings ? { modelSettings: record.modelSettings } : {}),
           tasks: record.definition.tasks,
           confirmed: true,
           idempotencyKey: record.key,

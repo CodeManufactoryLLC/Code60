@@ -107,7 +107,7 @@ export function factoryBuilds(
     | "workflowOrigin"
     | "factorySpecWorkflows"
   > &
-    Partial<Pick<DesktopWorkflows, "workflowSnapshot" | "amendScheduled">>,
+    Partial<Pick<DesktopWorkflows, "workflowSnapshot" | "amendScheduled" | "modelOptions">>,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
   /** Code60's providers, to check one a spec or its Factory names. */
@@ -121,6 +121,7 @@ export function factoryBuilds(
   return {
     providers,
     defaultProvider,
+    ...(workflows.modelOptions ? { modelOptions: workflows.modelOptions.bind(workflows) } : {}),
     workingAgents: (manualSpec) => {
       const counts = workingSpecAgents();
       const active = workflows.workingAgentsByWorkflow();
@@ -285,6 +286,7 @@ export function factoryBuilds(
           baseCommit: input.baseCommit,
           branch: input.branch,
           provider,
+          ...(input.modelSettings ? { modelSettings: input.modelSettings } : {}),
           tasks: input.tasks,
           repairs: ATTEMPTS,
           retries: ATTEMPTS,

@@ -21,6 +21,7 @@ import {
   type FactoryItem,
   type FactoryLine,
   type FactoryLineStage,
+  type FactoryModelRequest,
   type FactoryReview,
   type FactoryReviewStream,
   type FactorySpecTokens,
@@ -32,6 +33,7 @@ import {
   isFactoryStatus,
   lineDueAt,
   lineFull,
+  type ModelSettings,
   NEW_PROJECT_TASK_STATUS,
   outcomeRequirements,
   outcomeRevision,
@@ -2431,6 +2433,7 @@ export class HostFactory {
         this.task(project, task.id)?.status !== "factory-queued" ||
         current?.approvedRevision !== outcomeRevision(spec) ||
         current.provider !== item.provider ||
+        JSON.stringify(current.modelSettings) !== JSON.stringify(item.modelSettings) ||
         this.factory().state(project).settings.baseBranch !== settings.baseBranch ||
         this.factory().state(project).settings.provider !== settings.provider
       )
@@ -2514,6 +2517,7 @@ export class HostFactory {
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
+          ...(item.modelSettings ? { modelSettings: item.modelSettings } : {}),
         });
         if (outcome !== "started") {
           await this.change(project, task.id, "factory-queued", {
@@ -2829,12 +2833,26 @@ export class HostFactory {
     return factoryStageTokens(turns, this.tasks().stageMoves(project, task.id));
   }
 
+  async modelOptions(request: FactoryModelRequest) {
+    const project = this.ports.project(request);
+    const builds = this.builds();
+    if (!builds?.modelOptions) throw new Error("Model settings are unavailable.");
+    const problem = providerProblem(builds.providers(), request.provider);
+    if (problem) throw new Error(problem);
+    return builds.modelOptions(project, request.provider, request.modelSettings);
+  }
+
   /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.4.7). */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.soon(this.queueTask(request, by));
   }
 
-  private queueTask(request: QueueFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
+  private async queueTask(request: QueueFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
+    // Probe outside the write lock. Recheck the captured task and provider inside it.
+    if (request.modelSettings) {
+      if (!request.provider || by !== "person") throw new Error("Choose a provider first.");
+      await this.modelOptions({ ...request, provider: request.provider });
+    }
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -2867,7 +2885,7 @@ export class HostFactory {
           : by === "line"
             ? "Queued by the line: Queued's gate is the system's."
             : undefined;
-      this.enqueue(project, task, spec, note, provider);
+      this.enqueue(project, task, spec, note, provider, request.modelSettings);
       return { tasks: this.tasks().projectTasks(project) };
     });
   }
@@ -2901,7 +2919,7 @@ export class HostFactory {
       if (limit !== null && attempts >= limit)
         return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
       // Queued again as it was: with the provider it was queued with.
-      this.enqueue(project, task, spec, undefined, item.provider);
+      this.enqueue(project, task, spec, undefined, item.provider, item.modelSettings);
       return undefined;
     });
   }
@@ -2916,6 +2934,7 @@ export class HostFactory {
     spec: Spec,
     note?: string,
     provider?: string,
+    modelSettings?: ModelSettings,
   ): void {
     const at = this.ports.now();
     const factory = this.factory();
@@ -2939,6 +2958,7 @@ export class HostFactory {
         ...(linked?.workflowIds ? { workflowIds: linked.workflowIds } : {}),
         ...(note ? { note } : {}),
         ...(provider ? { provider } : {}),
+        ...(modelSettings ? { modelSettings } : {}),
       },
       at,
     );

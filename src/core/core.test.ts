@@ -374,7 +374,7 @@ describe("record store", () => {
     expect(await store.read("r1")).toEqual(original);
     await fs.writeFile(path, JSON.stringify(original));
     expect(await store.read("r1")).toEqual(original);
-    await fs.writeFile(path, JSON.stringify({ ...original, format: 6 }));
+    await fs.writeFile(path, JSON.stringify({ ...original, format: 7 }));
     await expect(store.read("r1")).rejects.toThrow("created by a newer version of Code60");
     expect(await store.list()).toEqual([]);
   });

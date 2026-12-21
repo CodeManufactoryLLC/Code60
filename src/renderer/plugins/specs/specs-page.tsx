@@ -63,7 +63,13 @@ import {
   type TrajectoryStage,
   trajectoryPlace,
 } from "../spec-trajectory.js";
-import { FactoryQueueDialog, type QueueProvider, queueAsks } from "../tasks/queue-dialog.js";
+import {
+  FactoryQueueDialog,
+  type QueueBuild,
+  type QueueProvider,
+  queueAsks,
+  type ReadModels,
+} from "../tasks/queue-dialog.js";
 import { CapabilityFiles } from "./capability-files.js";
 import {
   SpecActivity,
@@ -172,7 +178,7 @@ export interface SpecWork {
   pullNow?(request: FactoryIdentity): Promise<unknown>;
   /** Lets a spec a gate of the line holds go on: the push, the merge or Done. */
   advance?(request: ResumeFactoryTask): Promise<unknown>;
-  /** The connected providers; with more than one, Add to Factory queue asks which builds it. */
+  modelOptions?: ReadModels;
   providers?: readonly QueueProvider[];
   /** Reads the project's Factory: the open spec's pull request, build and activity. */
   factory?(request: FactoryIdentity): Promise<Factory>;
@@ -488,7 +494,11 @@ export function useSpecWorkspace({
   const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
   const [attachment, setAttachment] = useState<{ specId: string; path: string }>();
   // The spec Add to Factory queue is asking a provider for.
-  const [queueing, setQueueing] = useState<string>();
+  const [queueing, setQueueing] = useState<{
+    id: string;
+    approve: boolean;
+    submit(build: QueueBuild): void;
+  }>();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   // The Work Owner names the spec's project by its folder; the project need not be loaded.
@@ -588,7 +598,7 @@ export function useSpecWorkspace({
     offer.action?.kind === "approve" &&
     !!work?.queue &&
     (!work.line || gates?.settings["factory-queued"].control === "human");
-  const approve = (queue = false) =>
+  const approve = (queue = false, build: QueueBuild = {}) =>
     void act("Could not complete approval.", async () => {
       if (!identity || !spec) return;
       const approved = await api
@@ -606,6 +616,7 @@ export function useSpecWorkspace({
             taskId: task.id,
             revision: task.revision,
             approvedRevision: approved.revision,
+            ...build,
           });
       } catch (cause) {
         setActionError(
@@ -640,10 +651,10 @@ export function useSpecWorkspace({
     identity && specTask
       ? { ...identity, taskId: specTask.id, revision: specTask.revision }
       : undefined;
-  const queueSpec = (provider?: string) =>
+  const queueSpec = (build: QueueBuild = {}) =>
     act("Could not add the spec to the Factory queue.", async () => {
       if (!taskRequest) return;
-      await work?.queue?.({ ...taskRequest, ...(provider ? { provider } : {}) });
+      await work?.queue?.({ ...taskRequest, ...build });
       setQueueing(undefined);
     });
   /** Play: takes the spec's one next step. */
@@ -654,9 +665,19 @@ export function useSpecWorkspace({
       case "write":
         return write(spec.id, action.step);
       case "approve":
+        if (combined && queueAsks(work?.providers))
+          return setQueueing({
+            id: spec.id,
+            approve: true,
+            submit: (build) => {
+              setQueueing(undefined);
+              approve(true, build);
+            },
+          });
         return approve(combined);
       case "queue":
-        if (queueAsks(work?.providers)) return setQueueing(spec.id);
+        if (queueAsks(work?.providers))
+          return setQueueing({ id: spec.id, approve: false, submit: queueSpec });
         return void queueSpec();
       case "pull":
         return void act("Could not pull from the queue.", async () => {
@@ -681,8 +702,11 @@ export function useSpecWorkspace({
           </PageTitle>
         </header>
         {actionError && <ErrorNotice message={actionError} />}
-        {queueing === selected.id && (
+        {identity && queueing?.id === selected.id && (
           <FactoryQueueDialog
+            approve={queueing.approve}
+            identity={identity}
+            modelOptions={work?.modelOptions}
             name={selected.title}
             providers={work?.providers ?? []}
             busy={busy}
@@ -690,7 +714,7 @@ export function useSpecWorkspace({
             onClose={() => {
               if (!busy) setQueueing(undefined);
             }}
-            onQueue={(provider) => void queueSpec(provider)}
+            onQueue={queueing.submit}
           />
         )}
         <section className="specs-details" aria-label={selected.title}>

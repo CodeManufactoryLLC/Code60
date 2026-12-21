@@ -1004,6 +1004,14 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     await expect(dialog.locator(".spec-title")).toHaveCSS("font-size", "32px");
     await expect(dialog.locator(".specs-main > .table-controls")).toHaveCSS("margin-bottom", "8px");
     await button("Next: Add to Factory queue").click();
+    const queue = page.getByRole("dialog", { name: "Add to Factory queue", exact: true });
+    await queue.getByLabel("Build with").selectOption("claude");
+    await queue.getByLabel("Model", { exact: true }).selectOption("fixture-two");
+    await queue.getByLabel("Reasoning").selectOption("high");
+    await expect(queue.getByLabel("Permissions")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("factory-build-model.png") });
+    await queue.getByRole("button", { name: "Add to queue" }).click();
+    await expect(queue).toHaveCount(0);
     await expect(button("Next: Add to Factory queue")).toHaveCount(0);
     await dialog.getByRole("tab", { name: "Delivery", exact: true }).click();
     await expect(dialog.locator('[data-stage="factory-queued"]')).toHaveAttribute(
@@ -1265,6 +1273,10 @@ test("browser: capability files round trip between an external editor, Files and
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("capability-draft.png") });
     await approve.click();
+    await page
+      .getByRole("dialog", { name: "Approve and queue", exact: true })
+      .getByRole("button", { name: "Approve and queue", exact: true })
+      .click();
     const queued = specs.locator('[data-stage="factory-queued"]');
     await expect(approve).toHaveCount(0);
     await writeFile(path, "- Include the invoice number and tax.");

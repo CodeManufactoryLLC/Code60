@@ -201,8 +201,10 @@ function parseRecord(text: string, id: string): RunRecord {
  * and child records need format 2. Format 3 protects Factory spending on downgrade.
  */
 function recordFormat(record: RunRecord): number {
+  if ((record.workflow?.plan as { modelSettings?: unknown } | undefined)?.modelSettings)
+    return RUN_RECORD_FORMAT;
   if (record.workflow?.agentTime) {
-    if (record.workflow.amendment) return RUN_RECORD_FORMAT;
+    if (record.workflow.amendment) return 5;
     const slots = record.workflow.slots;
     return Array.isArray(slots) && slots.some((slot) => slot?.question?.ownerReview) ? 4 : 3;
   }
