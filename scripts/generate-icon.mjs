@@ -1,24 +1,20 @@
-import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 /** Sizes Windows asks for: tray and title bar (16 to 32), taskbar and lists (48, 64), large views (256). */
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 
 /** The application icon drawn at one size, as PNG bytes. */
-async function render(browser, size) {
+async function render(browser, source, size) {
   const page = await browser.newPage({
     viewport: { width: size, height: size },
     deviceScaleFactor: 1,
   });
   try {
-    const bytes = await readFile(new URL("../packaging/icon.png", import.meta.url));
-    const source = `data:image/png;base64,${bytes.toString("base64")}`;
     await page.setContent(
-      `<style>html,body{margin:0;background:transparent}img{display:block;width:${size}px;height:${size}px}</style><img src="${source}">`,
+      `<style>body{margin:0}img{display:block;width:100vw;height:100vh;object-fit:contain}</style><img src="${source}">`,
     );
-    await page.waitForFunction(() => document.images[0]?.complete);
+    await page.locator("img").evaluate((image) => image.decode());
     return { size, png: await page.screenshot({ omitBackground: true }) };
   } finally {
     await page.close();
@@ -44,25 +40,21 @@ export function icoFile(images) {
   return Buffer.concat([header, ...images.map((image) => image.png)]);
 }
 
+// Render every size from the approved outlines. Keep the 400:316 frame centered
+// in each square icon without rescaling an already rasterized image.
+const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url));
+const source = `data:image/svg+xml;base64,${drawing.toString("base64")}`;
 const browser = await chromium.launch({ headless: true });
 try {
-  // The drawing is the source when it is present; otherwise the existing PNG is.
-  const drawing = new URL("../packaging/icon.svg", import.meta.url);
-  if (existsSync(drawing)) {
-    const page = await browser.newPage({
-      viewport: { width: 1024, height: 1024 },
-      deviceScaleFactor: 1,
-    });
-    await page.goto(drawing.href);
-    await page.screenshot({
-      path: fileURLToPath(new URL("../packaging/icon.png", import.meta.url)),
-      omitBackground: true,
-    });
-  }
-  await writeFile(
-    fileURLToPath(new URL("../packaging/icon.ico", import.meta.url)),
-    icoFile(await Promise.all(ICO_SIZES.map((size) => render(browser, size)))),
+  const [desktop, ...windows] = await Promise.all(
+    [1024, ...ICO_SIZES].map((size) => render(browser, source, size)),
   );
+  await Promise.all([
+    writeFile(new URL("../packaging/icon.png", import.meta.url), desktop.png),
+    writeFile(new URL("../packaging/icon.ico", import.meta.url), icoFile(windows)),
+    writeFile(new URL("../src/renderer/favicon.svg", import.meta.url), drawing),
+    writeFile(new URL("../src/renderer/agent-logos/code60.svg", import.meta.url), drawing),
+  ]);
 } finally {
   await browser.close();
 }

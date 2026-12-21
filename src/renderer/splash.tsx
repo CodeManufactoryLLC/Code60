@@ -82,9 +82,8 @@ export function Splash({
           )}
           <div className="splash-logo">
             <div className="splash-lockup">
-              {/* The badge is inline-block, which would make browsers name the heading "Code 60". */}
-              <h1 id={`${id}-title`} className="wordmark splash-title" aria-label="Code60">
-                Code<b>60</b>
+              <h1 id={`${id}-title`} className="wordmark splash-title">
+                Code60
               </h1>
               {ready && (
                 <>

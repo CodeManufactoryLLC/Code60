@@ -398,15 +398,13 @@ export function PageTabBar({
           <HeaderName
             prefix=""
             href="#panel-home"
-            // The badge is inline-block, which would make browsers name the link "Code 60".
-            aria-label="Code60"
             onClick={(event) => {
               event.preventDefault();
               closeNavigation();
               onSelect(startPage(database));
             }}
           >
-            Code<b className="wordmark-badge">60</b>
+            <span className="wordmark">Code60</span>
           </HeaderName>
         )}
         <HistoryControls
