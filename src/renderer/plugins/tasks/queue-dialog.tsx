@@ -129,7 +129,6 @@ export function FactoryQueueDialog({
   const fields = (
     <>
       <CarbonSelect
-        className="field-name"
         labelText="Provider"
         disabled={busy}
         value={active.choice?.provider ?? ""}

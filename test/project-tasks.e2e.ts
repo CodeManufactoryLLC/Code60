@@ -1086,6 +1086,16 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     const provider = queue.getByLabel("Provider", { exact: true });
     const model = queue.getByLabel("Model", { exact: true });
     const reasoning = queue.getByLabel("Reasoning", { exact: true });
+    const expectMatchingWidths = async () => {
+      const [providerWidth, modelWidth, reasoningWidth] = await Promise.all(
+        [provider, model, reasoning].map((field) =>
+          field.evaluate((element) => element.getBoundingClientRect().width),
+        ),
+      );
+      expect(providerWidth).toBeGreaterThan(0);
+      expect(providerWidth).toBe(modelWidth);
+      expect(providerWidth).toBe(reasoningWidth);
+    };
     await expect(buildTab).toHaveAttribute("aria-selected", "true");
     await provider.selectOption("claude");
     await model.selectOption("fixture-two");
@@ -1100,11 +1110,13 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     await expect(queue.getByRole("tabpanel", { name: "Build" })).toBeVisible();
     await expect(model).toHaveValue("fixture-two");
     await expect(reasoning).toHaveValue("high");
+    await expectMatchingWidths();
     await page.screenshot({ path: test.info().outputPath("factory-build.png") });
     await verifyTab.click();
     await expect(model).toHaveValue("fixture-model");
     await expect(reasoning).toHaveValue("low");
     await expect(queue.getByLabel("Permissions")).toHaveCount(0);
+    await expectMatchingWidths();
     await page.screenshot({ path: test.info().outputPath("factory-build-model.png") });
     await queue.getByRole("button", { name: "Add to queue" }).click();
     await expect(queue).toHaveCount(0);
