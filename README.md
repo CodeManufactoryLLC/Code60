@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="packaging/icon.png" width="96" height="96" alt="Code60 icon">
-</p>
-
-<h1 align="center">Code60</h1>
+<h1 align="center">
+  <img src="media/brand/code60.svg" width="100" height="79" alt="Code60">
+</h1>
 
 <p align="center">
   <strong>The open source software factory for coding agents.</strong>

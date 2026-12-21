@@ -2,7 +2,6 @@
 
 /* Splash and logo */
 .splash {
-  --splash-logo-text: var(--text);
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -93,40 +92,10 @@
   color: var(--primary-text);
 }
 
-.wordmark {
-  font-family: var(--font);
-  font-weight: 400;
-  --letter-spacing: 0.02em;
-  text-transform: none;
-  white-space: nowrap;
-}
-
-/* A small 45-degree corner cut keeps the visible side padding balanced. */
-.wordmark b,
-b.wordmark-badge {
-  --wordmark-chamfer: 0.25em;
-  display: inline-block;
-  margin-left: 0.1em;
-  padding: 0.227em 0.16em 0.182em 0.136em;
-  line-height: 1;
-  font-weight: 400;
-  background: var(--primary);
-  color: var(--primary-text);
-  text-box: trim-both cap alphabetic;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--wordmark-chamfer)) 0,
-    100% var(--wordmark-chamfer),
-    100% 100%,
-    0 100%
-  );
-}
-
 .splash-title {
-  font-size: 64px;
+  font-size: min(64px, 16vw);
   padding: 16px 24px;
   background: transparent;
-  color: var(--splash-logo-text);
 }
 
 .splash-overlay[data-ready="true"] .splash-lockup {

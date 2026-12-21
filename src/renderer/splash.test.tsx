@@ -139,10 +139,8 @@ describe("splash entry", () => {
     expect(html).toMatch(/<button[^>]*class="splash-secondary[^"]*cds--btn--ghost/);
   });
 
-  it("draws the wordmark with its 60 badge", () => {
-    expect(render()).toContain(
-      'class="wordmark splash-title" aria-label="Code60">Code<b>60</b></h1>',
-    );
+  it("sets the full Code60 name as one text wordmark", () => {
+    expect(render()).toContain('class="wordmark splash-title">Code60</h1>');
   });
 
   it("preserves the database warning and permits entry without a database", () => {

@@ -852,6 +852,34 @@ $product-navigation-width: 12rem;
     transform: none; inline-size: 100vw; block-size: 100dvh; max-block-size: none;
     background: var(--cds-background); color: var(--cds-text-primary);
   }
+  // The full name is set as a single word, independent of the user's accent.
+  .carbon-app .wordmark {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 600;
+    letter-spacing: .00714em;
+    text-transform: none;
+    white-space: nowrap;
+    color: #000;
+  }
+  .carbon-app[data-color-scheme='dark'] .wordmark { color: #fff; }
+  // Use the Carbon bot for the built-in agent wherever the product name is
+  // already displayed. The native title bar has no wordmark.
+  .carbon-app:has(.wordmark) {
+    .agent-logo-code60 { content: url('../icons/carbon/bot.svg'); }
+    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
+      background-image: url('../icons/carbon/bot.svg');
+    }
+    &[data-color-scheme='dark'] :is(.agent-logo-code60, [data-agent='code60']) {
+      --icon-base-filter: invert(1);
+    }
+  }
+  .carbon-app[data-color-scheme='dark']:has(.product-header--title-bar) {
+    .agent-logo-code60,
+    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
+      background-color: #f4f4f4;
+      box-shadow: 0 0 0 1px #f4f4f4;
+    }
+  }
   .carbon-app .splash-title { margin: 0; }
   .carbon-app .splash-brand { background: var(--cds-background); }
 }
@@ -1319,10 +1347,7 @@ $product-navigation-width: 12rem;
       }
     }
     @media(max-width:32rem) {
-      // Keep the home link as the compact 60 badge beside the history controls.
       .cds--header__name {padding-inline:.25rem;}
-      .cds--header__name > span {font-size:0;}
-      .cds--header__name .wordmark-badge {font-size:.875rem;}
     }
     // The bell is the last control; the margin keeps it off the window's edge.
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;margin-inline-end:space.$spacing-05;}

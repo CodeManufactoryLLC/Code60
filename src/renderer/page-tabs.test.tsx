@@ -320,7 +320,7 @@ describe("database connection navigation", () => {
     );
     expect(reconnecting).toContain('data-tooltip="Reconnecting… Open Services."');
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
-    expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
+    expect(header).toContain('<span class="wordmark">Code60</span>');
     expect(header).not.toContain("<kbd");
   });
   it("shows each background service as a dot, and a glyph only once it is down", () => {

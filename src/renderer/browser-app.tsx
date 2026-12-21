@@ -343,7 +343,7 @@ export function BrowserApp() {
   if (!ready)
     return (
       <main className="browser-pairing">
-        <h1>{error ? "Code60" : "Connecting…"}</h1>
+        <h1 className={error ? "wordmark" : undefined}>{error ? "Code60" : "Connecting…"}</h1>
         {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
           <ErrorNotice
