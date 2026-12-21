@@ -346,8 +346,7 @@ export function MissionControlPage({
       <div className="mission-control-layout">
         {active && chatContext && (
           <ChatHistoryPanel
-            open={historyOpen}
-            onOpenChange={setHistoryOpen}
+            collapsible={{ open: historyOpen, onClose: () => setHistoryOpen(false) }}
             chatOpen={active && chatDrawerOpen}
             conversationVisible={active && chatDrawerOpen && !chatContext.navigation.projectPending}
             chats={chatSnapshot?.chats ?? []}

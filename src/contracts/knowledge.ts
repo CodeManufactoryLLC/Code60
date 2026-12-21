@@ -255,7 +255,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Navigation sidebar, docked in a desktop-sized window (Hide sidebar beside Back / Forward) or opened from the header menu button in a narrow one, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
+    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -1025,7 +1025,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-021",
     title: "Capabilities: Specs",
     summary:
-      "Search project capability folders and open current Intent attachments. The Work Owner can propose active build amendments for a person to decide in chat. See KB-REF-024 for Factory.",
+      "Open specs in a dialog and search project files and Intent attachments. The Work Owner can propose active build amendments for a person to decide in chat. See KB-REF-024 for Factory.",
     tags: ["capabilities", "plugins", "specs", "reference"],
     capabilities: ["specs"],
   },

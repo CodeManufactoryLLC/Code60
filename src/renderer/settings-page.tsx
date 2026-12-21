@@ -99,6 +99,7 @@ export function SettingsPage({
           <SettingsCard title="Color theme">
             <div className="settings-row">
               <CarbonSelect
+                className="field-choice"
                 labelText={<>Theme</>}
                 aria-label="Theme"
                 value={theme}

@@ -82,8 +82,8 @@
   --field-fill: var(--surface);
   --surface-band: var(--surface);
   --footer-bg: var(--bg);
-  --scrollbar-thumb: color-mix(in srgb, var(--surface) 78%, var(--muted));
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--surface) 60%, var(--muted));
+  --scrollbar-thumb: var(--cds-border-strong-01, var(--control-border));
+  --scrollbar-thumb-hover: var(--cds-icon-secondary, var(--muted));
   --overlay-shadow: 4px 4px 0 var(--shadow-color);
   color-scheme: light;
   --bg: #f3f9f8;

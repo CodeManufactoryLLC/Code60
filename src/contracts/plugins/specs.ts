@@ -8,7 +8,7 @@ z.config({ jitless: true });
 
 /**
  * Specs: a chat writes a spec in four steps (intent, requirements, design, plan), one at a time
- * or all in one turn, and the person approves the whole spec once on the Specs page.
+ * or all in one turn, and the person approves the whole spec once in the spec dialog.
  */
 export const SPEC_STEPS = ["intent", "requirements", "design", "plan"] as const;
 export type SpecStep = (typeof SPEC_STEPS)[number];
@@ -326,7 +326,7 @@ export const specStepStateSchema = z.strictObject({
   approvedAt: timestamp.optional(),
   approvedRevision: z.number().int().positive().optional(),
   /**
-   * Who approved the step: the person on the Specs page, the built-in Relay's tool (SEC-2.4.7)
+   * Who approved the step: the person in the spec dialog, the built-in Relay's tool (SEC-2.4.7)
    * or the line's system gate. Absent on steps approved before this was kept.
    */
   approvedBy: actorSchema.optional(),
@@ -470,7 +470,7 @@ export const specContextItemSize = (item: { kind: SpecContextKind; text?: string
 const characters = (count: number) => count.toLocaleString("en-US");
 
 /**
- * The first context limit `context` breaks, as a sentence the Specs page can show, or undefined
+ * The first context limit `context` breaks, as a sentence the spec dialog can show, or undefined
  * when it keeps every limit. The host checks the context a change would leave before saving it.
  */
 export function specContextProblems(
@@ -547,7 +547,7 @@ export const specListSchema = z.strictObject({
 export type SpecList = z.infer<typeof specListSchema>;
 
 /**
- * A spec's task as the Specs page shows it: every spec has exactly one. `factoryOn`
+ * A spec's task as the spec dialog shows it: every spec has exactly one. `factoryOn`
  * says whether the project's Factory is on, so the page can say a queued task waits.
  */
 export const specTaskSchema = z.strictObject({
@@ -628,7 +628,7 @@ export const SPECS_PLUGIN = {
     purpose:
       "Describe a lasting capability in intent.md and requirements.md. Its Work Owner can refine them with you. Approve these two documents for delivery. Design and plan are optional guidance. Editing shared files never changes a queued or active target. Before merge submission, ask the Work Owner to amend the active build. Review both documents in chat and choose Approve and resume or Decline and resume.",
     access:
-      "Open Specs and choose a capability. Specification shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Under Intent, add notes, project text files and links. Open the same files in Files or reveal them in your file manager. Search by name or text across this project even with Memory off. Choose Continue search or Show more results to reach later matches. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Saving is silent. Notify Work Owner sends the file’s capability and relative path to its Work Owner.",
+      "Choose a capability in System → Specs to open its dialog. New spec in Projects and Add spec in Factory open the same dialog after creation. Close it to return to the list. Spec shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Under Intent, add notes, project text files and links. Open the same files in Files or reveal them in your file manager. Search by name or text across this project even with Memory off. Choose Continue search or Show more results to reach later matches. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Saving is silent. Notify Work Owner sends the file’s capability and relative path to its Work Owner.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:

@@ -102,6 +102,7 @@ export function FactoryQueueDialog({
         {error && <ErrorNotice message={error} />}
         <p className="factory-queue-spec">{name}</p>
         <CarbonSelect
+          className="field-name"
           labelText="Build with"
           disabled={busy}
           helperText={

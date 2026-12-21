@@ -449,7 +449,7 @@
 .table-column-choices label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   min-height: 36px;
   margin: 0;

@@ -33,7 +33,7 @@ import {
 /** What a list of specs asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
   /**
-   * Shows the spec on the Specs page, in its project named by stored ID. With `play`, the page
+   * Opens a spec dialog for the project named by stored ID. With `play`, the dialog
    * takes the spec's next step as it opens, as its own play button would.
    */
   open?(spec: { project: string; specId: string; play?: boolean }): void;

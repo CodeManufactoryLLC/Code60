@@ -40,10 +40,15 @@ export function icoFile(images) {
   return Buffer.concat([header, ...images.map((image) => image.png)]);
 }
 
-// Render every size from the approved outlines. Keep the 400:316 frame centered
-// in each square icon without rescaling an already rasterized image.
-const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url));
-const source = `data:image/svg+xml;base64,${drawing.toString("base64")}`;
+// Let the original SVG center its outlines at their native aspect ratio. Extend
+// the black background to every edge of the square for desktop and browser icons.
+const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url), "utf8");
+const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Code60">
+  <rect width="100%" height="100%" fill="#000000"/>
+  ${drawing}
+</svg>
+`;
+const source = `data:image/svg+xml;base64,${Buffer.from(appIcon).toString("base64")}`;
 const browser = await chromium.launch({ headless: true });
 try {
   const [desktop, ...windows] = await Promise.all(
@@ -52,7 +57,7 @@ try {
   await Promise.all([
     writeFile(new URL("../packaging/icon.png", import.meta.url), desktop.png),
     writeFile(new URL("../packaging/icon.ico", import.meta.url), icoFile(windows)),
-    writeFile(new URL("../src/renderer/favicon.svg", import.meta.url), drawing),
+    writeFile(new URL("../src/renderer/favicon.svg", import.meta.url), appIcon),
     writeFile(new URL("../src/renderer/agent-logos/code60.svg", import.meta.url), drawing),
   ]);
 } finally {

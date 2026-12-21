@@ -544,7 +544,8 @@
       position: relative;
       display: flex;
       align-items: center;
-      flex: 0 0 auto;
+      flex: 1 0 8rem;
+      min-inline-size: 0;
       max-inline-size: 14rem;
       background: transparent;
       color: var(--cds-text-secondary);
@@ -573,6 +574,8 @@
 
     .mission-control-tab-button {
       @include type.type-style('body-compact-01');
+      flex: 1;
+      text-align: start;
       overflow: hidden;
       block-size: 100%;
       padding: 0 space.$spacing-02 0 space.$spacing-04;
@@ -591,6 +594,7 @@
 
     .mission-control-tab-close {
       display: inline-flex;
+      flex: none;
       align-items: center;
       justify-content: center;
       inline-size: 1.5rem;

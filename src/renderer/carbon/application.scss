@@ -18,7 +18,7 @@
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
 // The product navigation's width, docked or opened over the page.
-$product-navigation-width: 12rem;
+$product-navigation-width: 24rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -150,6 +150,23 @@ $product-navigation-width: 12rem;
 
     body { @include type.type-style('body-01'); font-family: inherit; }
     .cds--btn { translate: none; box-shadow: none; white-space: normal; }
+    // Size each horizontal group to its longest label. Carbon scrolls the list
+    // when the equal columns reach their minimum width.
+    .cds--tabs:not(.cds--tabs--vertical) > .cds--tab--list {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(9rem, 1fr);
+      column-gap: 1px;
+
+      // Carbon renders a hidden close control after each non-dismissible tab.
+      > .cds--tabs__nav-item--close--hidden { display: none; }
+
+      > .cds--tabs__nav-item {
+        margin-inline-start: 0;
+        min-inline-size: 0;
+      }
+    }
+    .cds--tabs.cds--tabs--contained > .cds--tab--list { column-gap: 0; }
     // Give Carbon ContentSwitcher a single crisp outer border and radius (removing
     // Carbon's overlapping outline + button border/inset-shadow and base.css min-height).
     .cds--content-switcher {
@@ -173,6 +190,8 @@ $product-navigation-width: 12rem;
       min-block-size: 0;
       block-size: 100%;
       box-sizing: border-box;
+      flex: 1 1 0;
+      min-inline-size: 0;
       border: 0;
       border-radius: 0;
       box-shadow: none;
@@ -203,7 +222,22 @@ $product-navigation-width: 12rem;
     .cds--list-box__menu-item {
       list-style: none;
     }
-    .code60-switch { display: flex; inline-size: 100%; align-items: center; justify-content: space-between; gap: 1rem; }
+    // Keep labels and switches together even in full-width settings rows.
+    .code60-switch {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-05;
+      min-inline-size: 0;
+
+      > label { min-inline-size: 0; overflow-wrap: anywhere; }
+      > .cds--form-item { flex: none; }
+    }
+
+    // Cap the Carbon wrapper so labels, validation and controls resize together.
+    .cds--form-item.field-count { max-inline-size: 12rem; }
+    .cds--form-item.field-choice { max-inline-size: 16rem; }
+    .cds--form-item.field-name { max-inline-size: 24rem; }
+    .cds--form-item.field-command { max-inline-size: 36rem; }
     .code60-surface { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; }
     :is(.page-panel, .chat-main, .file-panel, .workspace-breadcrumbs, .sidebar-navigation-card) {
       border-radius: 0;
@@ -308,8 +342,8 @@ $product-navigation-width: 12rem;
       @include bp.breakpoint(lg) { inline-size: 84%; }
       @include bp.breakpoint(xlg) { inline-size: 72%; }
     }
-    // The backdrop covers only the owning panel. Leave half a CSS inch around the
-    // dialog, reducing the inset on small screens to keep its controls usable.
+    // Keep the dialog inside its panel. The native backdrop dims the whole window,
+    // including the header and sidebar that are inert while the dialog is open.
     .code60-modal.panel-modal {
       --panel-gap: min(48px, calc(var(--panel-width) / 10), calc(var(--panel-height) / 10));
       --dialog-width: calc(var(--panel-width) - 2 * var(--panel-gap));
@@ -325,7 +359,6 @@ $product-navigation-width: 12rem;
         min-inline-size: 0;
         min-block-size: 0;
 
-        &::backdrop { inset: var(--panel-inset); }
         .cds--dialog-container { max-block-size: var(--dialog-height); }
       }
     }
@@ -924,8 +957,8 @@ $product-navigation-width: 12rem;
     .page-panel:not([hidden]) { display: flex; }
     // A page keeps the standard content width; only the pages `page-width.ts` lists span the
     // workspace. The body still fills the panel so its scrollbar stays at the edge: the padding
-    // takes what lies past the content width. Settings forms keep their narrower column, and
-    // their header follows it.
+    // takes what lies past the content width. System and Settings share a narrower column
+    // for their headings and content.
     --page-content-max: 64rem;
     .page-panel:not([data-page-width='full']) {
       > .content-page-header-slot { max-inline-size: var(--page-content-max); }
@@ -933,6 +966,7 @@ $product-navigation-width: 12rem;
         padding-inline-end: max(0px, 100% - var(--page-content-max));
       }
     }
+    #panel-system,
     #panel-settings:has(.settings-section) { --page-content-max: 46rem; }
 
     .database-notice {position:static; margin:0;}
@@ -1447,7 +1481,6 @@ $product-navigation-width: 12rem;
     padding: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
-    scrollbar-width: thin;
     min-block-size: 0;
   }
   .carbon-app .alert-item {
@@ -1564,10 +1597,10 @@ $product-navigation-width: 12rem;
   .carbon-app :is(.cds--modal-content, .cds--dialog-content, .cds--data-table--sticky-header, .cds--header-panel--expanded, .cds--tile-content__below-the-fold) {
     scrollbar-gutter: stable;
   }
-  // Seven short rows need less than Carbon's 16rem navigation.
+  // Keep the overlay within the viewport on narrow screens.
   .carbon-app .product-navigation.cds--side-nav--expanded {
     inline-size: $product-navigation-width;
-    max-inline-size: $product-navigation-width;
+    max-inline-size: min($product-navigation-width, 100vw);
   }
   .carbon-app .product-navigation {
     background:var(--cds-layer-01);
@@ -1658,7 +1691,7 @@ $product-navigation-width: 12rem;
       font-family: inherit;
       color: var(--cds-text-primary);
       min-height: 2.5rem;
-      padding-inline: 1.5rem 1rem;
+      padding-inline: 3rem 1rem;
     }
     .product-nav-primary .page-tab-label {
       @include type.type-style('body-compact-02');

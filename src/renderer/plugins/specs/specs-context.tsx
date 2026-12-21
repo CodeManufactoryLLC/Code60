@@ -311,6 +311,7 @@ export function ContextFields({
       {draft.kind === "note" && (
         <>
           <TextInput
+            className="field-name"
             labelText="Title"
             value={draft.title}
             maxLength={SPEC_LIMITS.contextTitle}
@@ -347,6 +348,7 @@ export function ContextFields({
             onChange={(event) => onChange({ ...draft, url: event.target.value })}
           />
           <TextInput
+            className="field-name"
             labelText="Label (optional)"
             value={draft.label}
             maxLength={SPEC_LIMITS.contextTitle}

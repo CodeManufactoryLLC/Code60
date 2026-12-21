@@ -690,6 +690,7 @@ export function AgentSetupWizard({
                 )}
                 {canStartLogin && (candidate.loginMethods?.length ?? 0) > 1 && (
                   <Select
+                    className="field-choice"
                     labelText="Sign-in method"
                     aria-label="Sign-in method"
                     value={method}

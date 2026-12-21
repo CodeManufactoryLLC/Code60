@@ -159,8 +159,8 @@ $liquid-glass-shadow:
     display: flex;
     flex: 1;
     flex-direction: column;
-    // The stage cards fill the content area from edge to edge.
-    padding: 0;
+    // Add two more card insets above the first row only.
+    padding: (2 * space.$spacing-05) 0 0;
   }
 
   // What the line says before or beside its board keeps the page's margin.
@@ -204,17 +204,6 @@ $liquid-glass-shadow:
 
     .factory-line-place {
       min-block-size: 0;
-    }
-
-    // Keep the scrollbar width constant so hovering anywhere in a stage never shifts its cards.
-    @media (forced-colors: none) {
-      .factory-line-specs {
-        scrollbar-color: transparent transparent;
-      }
-
-      .factory-line-stage:hover .factory-line-specs {
-        scrollbar-color: var(--scrollbar-thumb-hover) transparent;
-      }
     }
 
     .factory-line-card-body {
@@ -1098,13 +1087,6 @@ $liquid-glass-shadow:
     display: flex;
     flex-direction: column;
     gap: space.$spacing-05;
-
-    // The switch's label sits next to it, at the start of the row. The class outranks the shared
-    // switch rule.
-    .factory-dialog & .code60-switch {
-      inline-size: auto;
-      justify-content: flex-start;
-    }
   }
 
   .factory-group {
@@ -1130,9 +1112,6 @@ $liquid-glass-shadow:
     grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
     gap: space.$spacing-05;
   }
-
-  // Keep the header and spec at their usual reading width. Use the rest for the Work Owner.
-  #panel-specs { container: spec-workspace / inline-size; }
 
   // The spec and transcript scroll independently so the composer stays in view.
   .code60-modal .cds--modal-container.factory-spec-modal:has(.specs-workspace) {
@@ -1212,19 +1191,6 @@ $liquid-glass-shadow:
     }
   }
 
-  #panel-specs > .specs-workspace {
-    padding-inline-end: 0;
-    flex-direction: row;
-    gap: space.$spacing-07;
-    overflow: hidden;
-
-    > .specs-main {
-      max-inline-size: var(--page-content-max);
-      min-block-size: 0;
-      margin-block-end: space.$spacing-05;
-    }
-  }
-
   .spec-amendment {
     max-block-size: 55%;
     overflow: auto;
@@ -1265,23 +1231,6 @@ $liquid-glass-shadow:
       flex: 1;
       min-block-size: 0;
       min-inline-size: 0;
-    }
-  }
-
-  @container spec-workspace (max-width: 60rem) {
-    #panel-specs > .specs-workspace {
-      flex-direction: column;
-      overflow-y: auto;
-      scrollbar-gutter: stable;
-
-      > .specs-main {
-        flex: 1 0 22rem;
-      }
-    }
-
-    .specs-chat {
-      flex: none;
-      block-size: max(19rem, 40%);
     }
   }
 
@@ -1334,17 +1283,27 @@ $liquid-glass-shadow:
     align-items: center;
     flex-wrap: wrap;
     gap: space.$spacing-05;
-
-    > .cds--tabs {
-      inline-size: fit-content;
-      max-inline-size: 100%;
-      min-inline-size: 0;
-    }
   }
 
-  .spec-navigation [data-spec-tab] {
-    inline-size: 5.5rem;
-    justify-content: center;
+  .spec-section-switcher {
+    max-inline-size: 100%;
+    overflow-x: auto;
+
+    .cds--content-switcher {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 5.5rem;
+      inline-size: max-content;
+    }
+
+    [data-spec-tab] { justify-content: center; }
+
+    @container spec-details (max-width: 40rem) {
+      .cds--content-switcher { grid-auto-columns: 4.25rem; }
+      .cds--content-switcher .cds--content-switcher-btn[data-spec-tab] {
+        padding-inline: space.$spacing-02;
+      }
+    }
   }
 
   .spec-advance {
@@ -1656,7 +1615,7 @@ $liquid-glass-shadow:
   }
 }
 
-// The same Carbon tabs and document surface in the workspace and the Factory dialog.
+// The same section panels and document surface in the workspace and the Factory dialog.
 @layer carbon-app {
   .specs-details .spec-tab-panel {
     flex: 1;
@@ -1778,8 +1737,7 @@ $liquid-glass-shadow:
   }
 
   .spec-pull-request,
-  .spec-activity,
-  .spec-workflow {
+  .spec-activity {
     display: grid;
     gap: space.$spacing-04;
     max-width: 48rem;
@@ -1794,12 +1752,29 @@ $liquid-glass-shadow:
     }
   }
 
-  .spec-workflow {
-    max-width: none;
+  // Use the available stage height for the activity log. Smaller screens still scroll the stage.
+  .spec-delivery-panel:has(> .spec-workflow) {
+    display: flex;
+    flex-direction: column;
 
-    > .spec-workflow-facts {
-      @include type.type-style('body-compact-01');
-      color: var(--cds-text-secondary);
+    .spec-workflow, .workflow-content, .workflow-content > section, .workflow-player {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+    }
+
+    .workflow-player {
+      padding: 0;
+      margin: 0;
+    }
+
+    .workflow-player-panels {
+      flex: 1 0 auto;
+    }
+
+    .workflow-player-left {
+      inline-size: auto;
+      align-self: start;
     }
   }
 

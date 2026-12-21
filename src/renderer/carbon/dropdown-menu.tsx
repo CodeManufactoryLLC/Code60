@@ -43,8 +43,16 @@ export function DropdownMenu({
     if (!active || disabled) setPosition(undefined);
   }, [active, disabled]);
   const open = (last = false) => {
-    const bounds = trigger.current?.getBoundingClientRect();
-    if (bounds) setPosition({ x: bounds.right, y: bounds.bottom + 4, last });
+    const button = trigger.current;
+    if (!button) return;
+    const bounds = button.getBoundingClientRect();
+    // The transformed Carbon dialog is the containing block for its portalled menu.
+    const dialog = button.closest("dialog.cds--modal-container")?.getBoundingClientRect();
+    setPosition({
+      x: bounds.right - (dialog?.left ?? 0),
+      y: bounds.bottom + 4 - (dialog?.top ?? 0),
+      last,
+    });
   };
   return (
     <>

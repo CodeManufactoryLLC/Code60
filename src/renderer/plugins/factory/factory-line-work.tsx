@@ -39,7 +39,7 @@ import {
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
  * its own project, and New spec asks for the project, the first known one until another is
- * chosen. A new spec opens on the Specs page. Play on a spec's card takes its next step: approving,
+ * chosen. A new spec opens in a dialog. Play on a spec's card takes its next step: approving,
  * queueing, pulling and continuing happen here; writing a step opens the spec, where its assistant
  * writes it.
  */

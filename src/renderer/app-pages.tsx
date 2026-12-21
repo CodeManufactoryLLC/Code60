@@ -55,6 +55,7 @@ import {
   ProjectTasksPage,
   projectGithubApi,
   projectTasksApi,
+  SpecDialog,
   SpecsPage,
   specsApi,
   specWork,
@@ -73,7 +74,6 @@ import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
-import type { SpecRequest } from "./spec-alert.js";
 import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { SystemPage } from "./system-page.js";
@@ -113,8 +113,8 @@ export function AppPages(props: AppPagesProps) {
     showProject,
     fileAction,
     accept,
-    onChatHistoryOpenChange,
     requestedSpec,
+    requestSpec,
   } = props;
   const snapshot = state?.snapshot;
   // Opens a chat as the chat history does, for the Projects page's Chats tab.
@@ -176,16 +176,9 @@ export function AppPages(props: AppPagesProps) {
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
 
-  // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
-  const [specFocus, setSpecFocus] = useState<SpecRequest>();
-  // Opens a spec on the Specs page, from any page that names one.
-  const openSpec = (project: string, specId: string, play?: boolean) => {
-    setSpecFocus({ project, specId, ...(play ? { play } : {}) });
-    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-  };
-  useEffect(() => {
-    if (requestedSpec) setSpecFocus(requestedSpec);
-  }, [requestedSpec]);
+  const openSpec = (project: string, specId: string, play?: boolean) =>
+    requestSpec({ project, specId, play });
+  const closeSpec = () => requestSpec(undefined);
   // The spec row on the Factory line a workflow's Handed back link opens (REQ-3.2).
   const [factoryFocus, setFactoryFocus] = useState<FactoryFocus>();
   const openFactorySpec = (specId: string) => {
@@ -216,7 +209,6 @@ export function AppPages(props: AppPagesProps) {
         (chat) => chat.projectId === searchTarget.projectId && !chat.archived,
       );
       const id = projectChat && conversationId(projectChat);
-      onChatHistoryOpenChange(true);
       if (id) void navigation.open({ kind: "conversation", id });
       else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
@@ -241,7 +233,6 @@ export function AppPages(props: AppPagesProps) {
     navigation,
     setSelected,
     openChat,
-    onChatHistoryOpenChange,
   ]);
   // Pages that read per-project data reload when a project opens or closes or the database changes.
   const projectsKey = JSON.stringify([
@@ -525,25 +516,9 @@ export function AppPages(props: AppPagesProps) {
           key={databaseKey}
           api={specsApi(api)}
           snapshot={snapshot}
-          active={!splash && tabs.active === "specs"}
-          focus={specFocus}
+          onOpenSpec={openSpec}
           onOpenProject={() => void openProjectFolder()}
-          workflow={(workflowId, shown, presentation) => (
-            <WorkflowView
-              specView={presentation === "spec"}
-              api={api}
-              workflowId={workflowId}
-              active={shown}
-              paused={snapshot.polling.paused}
-              factoryItem={workflowFactoryItem(api, snapshot.databaseEpoch)}
-              onOpenFactorySpec={openFactorySpec}
-            />
-          )}
           work={specWork(api, connectedProviders(snapshot.agentSetup))}
-          chat={specChat(
-            { api, state, ask, openConversation, notify },
-            !splash && tabs.active === "specs",
-          )}
         />
       ) : (
         noDatabase
@@ -908,6 +883,47 @@ export function AppPages(props: AppPagesProps) {
           );
         })}
       </Grid>
+      {database && snapshot && requestedSpec && (
+        <ModalPanel.Provider value={`panel-${tabs.active}`}>
+          <SpecDialog
+            key={JSON.stringify(requestedSpec)}
+            api={specsApi(api)}
+            snapshot={snapshot}
+            focus={requestedSpec}
+            onClose={closeSpec}
+            workflow={(workflowId, shown, presentation) => (
+              <WorkflowView
+                specView={presentation === "spec"}
+                api={api}
+                workflowId={workflowId}
+                active={shown}
+                paused={snapshot.polling.paused}
+                factoryItem={workflowFactoryItem(api, snapshot.databaseEpoch)}
+                onOpenFactorySpec={(id) => {
+                  closeSpec();
+                  openFactorySpec(id);
+                }}
+              />
+            )}
+            work={specWork(api, connectedProviders(snapshot.agentSetup))}
+            chat={specChat(
+              {
+                api,
+                state,
+                ask,
+                notify,
+                openConversation:
+                  openConversation &&
+                  ((id) => {
+                    closeSpec();
+                    openConversation(id);
+                  }),
+              },
+              !splash,
+            )}
+          />
+        </ModalPanel.Provider>
+      )}
     </PageTitleNavigationContext.Provider>
   );
 }

@@ -3,8 +3,8 @@ import { errorMessage } from "./error-message.js";
 import { pageAvailable } from "./navigation.js";
 
 /**
- * The spec the Specs page should open on: its project's stored ID and the spec's id, on the tab
- * that shows its workflow when a workflow link asked for it. With `play`, the page takes the spec's
+ * The spec the dialog should show: its project's stored ID and the spec's id, on the tab
+ * that shows its workflow when a workflow link asked for it. With `play`, the dialog takes the spec's
  * next step as it opens.
  */
 export interface SpecRequest {
@@ -18,23 +18,20 @@ export interface SpecRequest {
 export interface SpecAlertActions {
   notify(message: string): void;
   request(spec: SpecRequest): void;
-  openSpecs(): void;
 }
 
-/** The app's ways to tell the person, ask the Specs page for a spec, and open that page. */
+/** Open the spec dialog or show an error. */
 export function specAlertActions(
   notify: (message: string, tone: "error") => void,
   request: (spec: SpecRequest) => void,
-  open: (target: { kind: "page"; id: "specs" }) => unknown,
 ): SpecAlertActions {
   return {
     notify: (message) => notify(message, "error"),
     request,
-    openSpecs: () => void open({ kind: "page", id: "specs" }),
   };
 }
 
-/** Opens a spec alert's spec on the Specs page, or says a database is needed first. */
+/** Opens a spec alert's spec in a dialog, or says a database is needed first. */
 export function openSpecAlert(
   target: Extract<AlertTarget, { kind: "spec" }>,
   database: string | null,
@@ -45,7 +42,6 @@ export function openSpecAlert(
     return;
   }
   app.request({ project: target.projectId, specId: target.specId });
-  app.openSpecs();
 }
 
 /** The spec a workflow builds, as `workflowSpec` finds it; nothing when it builds none. */
@@ -76,7 +72,6 @@ export async function openWorkflowSpec(
       return;
     }
     app.request({ project: spec.projectId, specId: spec.specId, tab: "workflow" });
-    app.openSpecs();
   } catch (cause) {
     app.notify(errorMessage(cause, "Could not find the workflow's spec."));
   }

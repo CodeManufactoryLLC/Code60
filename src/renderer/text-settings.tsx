@@ -17,6 +17,7 @@ export function TextSettings({
       <SettingsHeader page="text" id={id} />
       <SettingsCard title="Reading">
         <Select
+          className="field-choice"
           labelText="Interface text size"
           value={size ?? ""}
           onChange={(e) =>

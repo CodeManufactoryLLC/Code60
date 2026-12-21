@@ -1039,6 +1039,7 @@ function ItemDialog({
               Merges {dialog.branch} into {dialog.base} at commit {dialog.head.slice(0, 7)}.
             </p>
             <Select
+              className="field-choice"
               labelText="Merge method"
               value={method}
               disabled={busy}

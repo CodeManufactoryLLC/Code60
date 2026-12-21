@@ -272,27 +272,15 @@ describe("attentionAnswers", () => {
 });
 
 describe("spec page parts", () => {
-  it("shows the build's start and attempt over the workflow's full view", () => {
-    expect(
-      renderToStaticMarkup(<SpecWorkflow factory={undefined} item={undefined} view={undefined} />),
-    ).toBe("");
+  it("opens directly on the workflow and keeps the Active heading for an empty stage", () => {
     const html = renderToStaticMarkup(
-      <SpecWorkflow
-        factory={factory()}
-        item={item({ attempts: 1, startedAt: "2026-12-01T10:00:00.000Z" })}
-        view={<p>workflow view</p>}
-      />,
+      <SpecWorkflow view={<p>workflow view</p>}>
+        <p>Needs attention</p>
+      </SpecWorkflow>,
     );
-    expect(html).toContain("Build 1 of 3");
-    expect(html).toContain("Started ");
-    expect(html).toContain("workflow view");
-    expect(html).not.toContain("Open workflow");
-    // A workflow started outside the Factory shows its view alone.
-    expect(
-      renderToStaticMarkup(
-        <SpecWorkflow factory={undefined} item={undefined} view={<p>workflow view</p>} />,
-      ),
-    ).not.toContain("spec-workflow-facts");
+    expect(html).toContain("<p>Needs attention</p><p>workflow view</p>");
+    expect(html).not.toContain("spec-section-head");
+    expect(renderToStaticMarkup(<SpecWorkflow view={undefined} />)).toContain(">Active</h2>");
   });
 
   it("shows the pull request, its stage, approval, merge and the last review", () => {
@@ -464,6 +452,10 @@ describe("spec page parts", () => {
   it("keeps documents together and reserves the seven stages for Delivery", () => {
     const html = renderTabs("design");
     expect(html).toContain('aria-label="Spec sections"');
+    expect(html).toContain("cds--content-switcher");
+    const design = html.match(/<button[^>]*data-spec-tab="design"[^>]*>/)?.[0];
+    const panelId = design?.match(/aria-controls="([^"]+)"/)?.[1];
+    expect(html).toContain(`role="tabpanel" id="${panelId}"`);
     expect([...html.matchAll(/data-spec-tab="([a-z-]+)"/g)].map((match) => match[1])).toEqual([
       "intent",
       "design",
@@ -474,9 +466,7 @@ describe("spec page parts", () => {
       "context",
     ]);
     expect(html).not.toContain('aria-label="Delivery stages"');
-    expect(html.match(/<button[^>]*data-spec-tab="design"[^>]*>/)?.[0]).toContain(
-      'aria-selected="true"',
-    );
+    expect(design).toContain('aria-selected="true"');
     expect(html.match(/<button[^>]*data-spec-tab="activity"[^>]*>/)?.[0]).toContain(
       'aria-selected="false"',
     );

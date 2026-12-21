@@ -50,7 +50,7 @@ export interface CarbonChatHistoryProps {
   /** An app action is running; project and database actions wait for it. */
   busy?: boolean | undefined;
   navigation: NavigationActions;
-  onClose(): void;
+  onClose?: (() => void) | undefined;
   onOpenProject(): void;
   onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   stayOnPage?: boolean | undefined;
@@ -204,12 +204,14 @@ export default function CarbonChatHistory({
   return (
     <>
       <HistoryShell className="carbon-chat-history-shell">
-        <HistoryHeader
-          headerTitle="Chats"
-          showCloseAction
-          closeButtonLabel="Close chat history"
-          onClose={onClose}
-        />
+        {onClose && (
+          <HistoryHeader
+            headerTitle="Chats"
+            showCloseAction
+            closeButtonLabel="Close chat history"
+            onClose={onClose}
+          />
+        )}
         <HistoryToolbar
           newChatLabel="New chat"
           searchAttributes={searchAttributes}

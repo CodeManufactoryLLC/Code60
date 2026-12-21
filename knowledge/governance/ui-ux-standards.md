@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
-updated: 2026-12-15
+updated: 2026-12-21
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -29,7 +29,7 @@ tags:
 
 This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md) governs trust boundaries and [Testing and Verification Standards](testing-standards.md) governs verification.
 
-> The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119), as mandated by [CONSTITUTION.md](../../CONSTITUTION.md). Each normative stipulation appears on its own line with a unique identifier (`UX-<section>.<subsection>.<number>`).
+> [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) applies per [CONSTITUTION.md](../../CONSTITUTION.md).
 
 ## 1. Layout, navigation, and visual hierarchy
 
@@ -100,9 +100,10 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 ### 4.1 Interaction, keyboard focus, and themes
 
 - `UX-4.1.1` UI components, layout patterns, and visual styling MUST follow IBM Carbon Design System rules, except where Code60 has a clearly established precedent or a documented exception.
-- `UX-4.1.2` Text and numerical inputs SHOULD be sized to accommodate the reasonably high end of expected real-world input length and SHOULD NOT expand to 100% container width by default.
+- `UX-4.1.2` Text inputs, numeric fields and selectors MUST cap their width to fit longer typical values and shrink on narrow screens. Long-form content, paths and URLs MAY use the full row.
 - `UX-4.1.3` Large actions or large collections of actions SHOULD NOT be triggered automatically simply by loading or navigating to a page; they SHOULD require an explicit user trigger.
 - `UX-4.1.4` Tags and pills MUST NOT be used to display attributes or metadata about an entity; entity information SHOULD instead be presented in a card with clearly labeled fields (for example, key-value pairs).
+- `UX-4.1.5` To keep each label visually paired with its control, controls MUST sit directly below or beside their labels with an inline gap no greater than Carbon `$spacing-05` (1rem), even in wide rows.
 
 ### 4.2 Tooltips
 

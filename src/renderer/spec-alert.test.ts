@@ -8,24 +8,20 @@ const target = {
 };
 
 describe("spec alerts", () => {
-  it("opens the alert's spec on the Specs page", () => {
+  it("opens the alert's spec in a dialog", () => {
     const notify = vi.fn();
     const request = vi.fn();
-    const open = vi.fn();
-    openSpecAlert(target, "/data/projects.sqlite", specAlertActions(notify, request, open));
+    openSpecAlert(target, "/data/projects.sqlite", specAlertActions(notify, request));
     expect(request).toHaveBeenCalledWith({ project: target.projectId, specId: target.specId });
-    expect(open).toHaveBeenCalledWith({ kind: "page", id: "specs" });
     expect(notify).not.toHaveBeenCalled();
   });
 
   it("asks for a database before it can open a spec", () => {
     const notify = vi.fn();
     const request = vi.fn();
-    const open = vi.fn();
-    openSpecAlert(target, null, specAlertActions(notify, request, open));
+    openSpecAlert(target, null, specAlertActions(notify, request));
     expect(notify).toHaveBeenCalledWith("Connect to a database first.", "error");
     expect(request).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -33,8 +29,7 @@ describe("opening a workflow", () => {
   const app = () => {
     const notify = vi.fn();
     const request = vi.fn();
-    const open = vi.fn();
-    return { notify, request, open, actions: specAlertActions(notify, request, open) };
+    return { notify, request, actions: specAlertActions(notify, request) };
   };
 
   it("opens the spec it builds on its Workflow tab", async () => {
@@ -47,7 +42,6 @@ describe("opening a workflow", () => {
       specId: target.specId,
       tab: "workflow",
     });
-    expect(shown.open).toHaveBeenCalledWith({ kind: "page", id: "specs" });
   });
 
   it("says why it cannot: no database, no spec, or a failed lookup", async () => {
@@ -75,6 +69,6 @@ describe("opening a workflow", () => {
       failed.actions,
     );
     expect(failed.notify).toHaveBeenCalledWith("The database is closed.", "error");
-    expect([missing, failed].some((shown) => shown.open.mock.calls.length > 0)).toBe(false);
+    expect([missing, failed].some((shown) => shown.request.mock.calls.length > 0)).toBe(false);
   });
 });

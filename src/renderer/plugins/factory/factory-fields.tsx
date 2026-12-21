@@ -79,6 +79,7 @@ export function FactoryFields({
       <section className="factory-group" {...label}>
         {title}
         <TextInput
+          className="field-name"
           labelText="Base branch"
           value={draft.baseBranch}
           onChange={(event) => onChange({ baseBranch: event.target.value })}
@@ -86,6 +87,7 @@ export function FactoryFields({
         />
         {providers && (
           <Select
+            className="field-name"
             labelText="Build with"
             helperText={
               draft.provider
@@ -112,6 +114,7 @@ export function FactoryFields({
           />
         )}
         <TextInput
+          className="field-command"
           labelText="Check command"
           value={draft.checkCommand}
           onChange={(event) => onChange({ checkCommand: event.target.value })}
@@ -173,6 +176,7 @@ export function FactoryFields({
         Deploying's gate on the Factory line decides whether merges wait for a person.
       </p>
       <Select
+        className="field-choice"
         labelText="Merge method"
         value={draft.mergeMethod}
         onChange={(event) => onChange({ mergeMethod: event.target.value })}

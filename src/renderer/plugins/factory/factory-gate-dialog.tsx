@@ -116,6 +116,7 @@ export function FactoryGateDialog({
             <>
               <p className="factory-gate-help">{SYSTEM_PULLS[stage]}</p>
               <NumberInput
+                className="field-count"
                 id={`${id}-minutes`}
                 label="Pull a spec every (minutes)"
                 min={1}
@@ -141,6 +142,7 @@ export function FactoryGateDialog({
         </p>
         {draft.backpressure && (
           <NumberInput
+            className="field-count"
             id={`${id}-limit`}
             label="Limit (specs)"
             min={1}

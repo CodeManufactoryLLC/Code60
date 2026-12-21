@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   openChat,
@@ -218,8 +218,18 @@ test("browser: approved conversation continues with no browser and reattaches wi
     // The live status is one row, and it is always the last row of the transcript.
     await expect(status).toHaveCount(1);
     await expect.poll(rowKinds).toEqual(["prompt", "status"]);
+    const checkScrollbar = async () => {
+      const thumb = await chat.locator(".chat-transcript").evaluate((el) => {
+        const style = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+        return { color: style.backgroundColor, radius: style.borderRadius };
+      });
+      expect(thumb.radius).toBe("0px");
+      expect(thumb.color).not.toBe("rgba(0, 0, 0, 0)");
+    };
+    await checkScrollbar();
     await first.page.emulateMedia({ colorScheme: "dark" });
     await status.hover();
+    await checkScrollbar();
     await expect(circle.locator(".cds--loading__svg")).toHaveCSS("fill", "none");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await first.page.screenshot({ path: test.info().outputPath("chat-activity-circle-dark.png") });
@@ -290,6 +300,15 @@ test("browser: approved conversation continues with no browser and reattaches wi
 test("browser: Relay keeps its conversation across a backend restart and scrolls back through saved pages", async ({
   browser,
 }) => {
+  const checkAlignment = async (row: Locator, role: "human" | "agent") => {
+    const gap = await row.evaluate((element, role) => {
+      const bounds = element.getBoundingClientRect();
+      const message = element.querySelector(`[data-variant="${role}"]`)?.getBoundingClientRect();
+      if (!message) throw new Error(`Missing ${role} message`);
+      return role === "human" ? bounds.right - message.right : message.left - bounds.left;
+    }, role);
+    expect(Math.abs(gap)).toBeLessThanOrEqual(2);
+  };
   const fixture = await browserApp(browser);
   try {
     const first = await fixture.open();
@@ -302,6 +321,8 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
       "Reply before restart",
     );
+    await checkAlignment(chat.locator('.chat-row[data-kind="prompt"]'), "human");
+    await checkAlignment(chat.locator('.chat-row[data-kind="reply"]'), "agent");
     await expect(composer).toBeEditable();
     await first.context.close();
     // A long earlier conversation, saved after the first request, as Relay's journal records it.
@@ -332,6 +353,8 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     // The newest page is shown at once, below nothing but older saved pages.
     await expect(saved.last()).toContainText("Saved message 118");
     await expect(saved).toHaveCount(50);
+    await checkAlignment(saved.last(), "human");
+    await checkAlignment(saved.nth(-2), "agent");
     await expect(chat.getByRole("button", { name: /earlier|older/i })).toHaveCount(0);
     const transcript = chat.locator(".chat-transcript");
     const reading = saved.filter({ hasText: "Saved message 69" });
@@ -345,6 +368,8 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
       JSON.stringify([{ message: "Reply before restart" }]),
     );
     await expect(saved.nth(1)).toContainText("Reply before restart");
+    await checkAlignment(saved.first(), "human");
+    await checkAlignment(saved.nth(1), "agent");
     await expect(saved.first().getByRole("button", { name: /copy/i })).toHaveCount(0);
     await expect(chat.getByRole("textbox", { name: "Message", exact: true })).toBeEditable();
   } finally {
@@ -479,6 +504,11 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const navigation = page.getByRole("navigation", { name: "Product navigation" });
     const dock = page.locator("#navigation-dock-button");
     await expect(navigation).toBeVisible();
+    await expect(navigation).toHaveCSS("width", "384px");
+    await expect(navigation.getByRole("tab", { name: "System", exact: true })).toHaveCSS(
+      "padding-inline-start",
+      "48px",
+    );
     await expect(page.locator("#navigation-menu-button")).toHaveCount(0);
     await expect(dock).toHaveAccessibleName("Hide sidebar");
     await dock.click();
@@ -599,11 +629,22 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Specs",
       "Usage",
     ]);
+    // At desktop width the two navigation lists share the same content limit.
+    const systemWidth = await systemPage
+      .locator(".navigation-list")
+      .evaluate((list) => list.getBoundingClientRect().width);
     await openSettings(page);
     const settingsPage = page.locator("#panel-settings");
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
     ).toBeVisible();
+    await expect
+      .poll(() =>
+        settingsPage
+          .locator(".navigation-list")
+          .evaluate((list) => list.getBoundingClientRect().width),
+      )
+      .toBe(systemWidth);
     await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
@@ -2552,15 +2593,29 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     expect(Number.parseFloat(messageAlignment.userRadius)).toBeGreaterThan(0);
     expect(messageAlignment.userBg).not.toBe("rgba(0, 0, 0, 0)");
 
-    // Collapse Chat History rail and reopen via the sidebar Chat button (no floating reopen icon).
-    await page.locator("cds-aichat-history-header cds-icon-button").click();
-    await expect(page.locator("cds-aichat-history-shell")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Open chat history", exact: true })).toHaveCount(
-      0,
-    );
-    await openNavigation(page);
-    await page.locator("#tab-chat").click();
-    await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
+    // Chats keeps history open, with search directly at the top, across page and size changes.
+    const historyRail = page.getByRole("complementary", { name: "Chat history" });
+    await expect(historyRail.locator("cds-aichat-history-header")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(open|close) chat history$/i })).toHaveCount(0);
+    await expect(historyRail.locator("cds-aichat-history-toolbar")).toBeVisible();
+    await expect
+      .poll(() =>
+        historyRail.evaluate((rail) => {
+          const toolbar = rail.querySelector("cds-aichat-history-toolbar");
+          return toolbar && toolbar.getBoundingClientRect().top - rail.getBoundingClientRect().top;
+        }),
+      )
+      .toBe(0);
+    await searchInput.fill("");
+    await openSystem(page);
+    await expect(page.locator("#panel-system")).toBeVisible();
+    await openChat(page);
+    await expect(historyRail).toBeVisible();
+    const desktopSize = page.viewportSize();
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(searchInput).toBeVisible();
+    await expect(projectMenu).toBeVisible();
+    if (desktopSize) await page.setViewportSize(desktopSize);
 
     // The project group's header "+" starts a new chat in that project directly, on its row.
     const projectNewChat = page.getByRole("button", {

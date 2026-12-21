@@ -18,6 +18,7 @@ const testMatch = applyQuarantine(
     "mcp-recovery.e2e.ts",
     "development.e2e.ts",
     "browser-features.e2e.ts",
+    "control-layout.e2e.ts",
     "file-browser.e2e.ts",
     "renderer-replay.e2e.ts",
     "carbon-tables.e2e.ts",

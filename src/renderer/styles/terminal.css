@@ -76,7 +76,3 @@
   height: 100%;
   width: 100%;
 }
-
-.terminal-viewport .xterm-viewport {
-  scrollbar-width: thin;
-}

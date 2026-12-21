@@ -274,6 +274,7 @@ export function McpForm({
               Agents can send this server your prompts, code and files. Remove it any time.
             </SharingNotice>
             <Select
+              className="field-name"
               labelText="Starting definition"
               aria-label="Starting definition"
               defaultValue="blank"
@@ -324,6 +325,7 @@ export function McpForm({
           </>
         )}
         <TextInput
+          className="field-name"
           labelText="Server ID"
           aria-label="Server ID"
           value={fields.id}
@@ -334,6 +336,7 @@ export function McpForm({
           onChange={(e) => change("id", e.target.value)}
         />
         <TextInput
+          className="field-name"
           labelText="Label"
           aria-label="Label"
           value={fields.label}
@@ -342,6 +345,7 @@ export function McpForm({
           onChange={(e) => change("label", e.target.value)}
         />
         <Select
+          className="field-choice"
           labelText="Transport"
           aria-label="Transport"
           value={fields.type}
@@ -427,6 +431,7 @@ export function McpForm({
               onChange={(rows) => change("headers", rows)}
             />
             <Select
+              className="field-choice"
               labelText="Authentication"
               aria-label="Authentication"
               value={fields.oauth ? "oauth" : "none"}
@@ -453,6 +458,7 @@ export function McpForm({
                   onChange={(e) => change("clientId", e.target.value)}
                 />
                 <Select
+                  className="field-choice"
                   labelText="Client ID type"
                   aria-label="Client ID type"
                   value={fields.clientIdType}
