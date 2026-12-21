@@ -80,7 +80,7 @@ export function ProjectTasksPage({
   useEffect(() => {
     if (!focus) return;
     setChosen(focus.project);
-    setTab("specs");
+    setTab((tab) => (tab === "chats" ? tab : "specs"));
   }, [focus]);
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
   const [selected, setSelected] = useState<string>();
