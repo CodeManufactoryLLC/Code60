@@ -108,6 +108,7 @@ import {
   resolveWorkflowRepository,
   snapshotWorkflowTree,
   workflowChangedFiles,
+  workflowRoundDiff,
   writeWorkflowPatch,
 } from "./workflow-repository.js";
 import {
@@ -176,6 +177,7 @@ const verifierReplySchema = z.discriminatedUnion("kind", [
         z.object({
           issue: text,
           severity: z.enum(VERIFICATION_LEVELS),
+          introducedThisRound: z.boolean().optional(),
           reason: text,
         }),
       )
@@ -3654,7 +3656,14 @@ export class WorkflowEngine {
         r.plan.coordinator && task.id !== undefined
           ? (await this.step(permit, this.brief(r, stageOf(task)))).get(task.id)
           : undefined;
-      this.apply(r, { type: "task_started", slot, ...(briefing ? { briefing } : {}) });
+      this.apply(r, {
+        type: "task_started",
+        slot,
+        ...(briefing ? { briefing } : {}),
+        ...(r.agentTime && r.plan.verification?.monotonicScope
+          ? { roundBase: snapshotWorkflowTree(this.workdir(r, slot), this.runDir(r)) }
+          : {}),
+      });
     }
     const role = slot.phase;
 
@@ -3685,8 +3694,8 @@ export class WorkflowEngine {
         ? {
             reviewEvidence: {
               revision: review.revision,
-              findings: review.findings,
-              reason: review.verifierReason,
+              findings: ownerRepair ? (review.currentFindings ?? review.findings) : review.findings,
+              reason: ownerRepair && review.currentFindings ? review.reason : review.verifierReason,
               checks: review.checks,
               ...(role === "verifier" ? { previousDecision: decision } : {}),
             },
@@ -3708,6 +3717,16 @@ export class WorkflowEngine {
       feedback: ownerRepair ? decision.reason : slot.feedback,
       operatorGuidance: slot.guidance.join("\n").slice(-65_536),
       ...(role === "verifier" ? { candidate: slot.candidate } : {}),
+      ...(role === "verifier" && slot.roundBase && slot.candidate
+        ? {
+            monotonicScope: workflowRoundDiff(
+              this.workdir(r, slot),
+              this.runDir(r),
+              slot.roundBase,
+              slot.candidate.revision,
+            ),
+          }
+        : {}),
       ...(role === "worker" && slot.briefing ? { briefing: slot.briefing } : {}),
     };
     delete managed.submission.take;
@@ -3726,7 +3745,11 @@ export class WorkflowEngine {
         r,
         slot,
         managed,
-        renderWorkflowTurn(role === "worker" ? "worker" : "verifier", turnData, !!r.agentTime),
+        renderWorkflowTurn(
+          role === "worker" ? "worker" : "verifier",
+          turnData,
+          slot.roundBase ? "monotonic" : !!r.agentTime,
+        ),
         undefined,
         turnData.length,
       ),
@@ -3763,7 +3786,13 @@ export class WorkflowEngine {
       return this.submit(r, slot, sessionId, reply.data.summary);
     }
     const reply = verifierReplySchema.safeParse(value, { jitless: true });
-    if (!reply.success) return this.unreadable(r, slot, role, sessionId);
+    if (
+      !reply.success ||
+      (slot.roundBase &&
+        reply.data.kind === "verdict" &&
+        reply.data.findings?.some((f) => f.introducedThisRound === undefined))
+    )
+      return this.unreadable(r, slot, role, sessionId);
     this.apply(r, { type: "reply_read", slot });
     if (reply.data.kind === "question")
       return this.question(r, slot, task, role, reply.data.question, permit);
@@ -4100,11 +4129,17 @@ export class WorkflowEngine {
     let decision = v.decision;
     let reason = v.reason;
     let ownerDecision: z.infer<typeof verificationReply> | undefined;
+    // Preserve the full report in history. Only current causes can request a repair.
+    const inScope = slot.roundBase
+      ? (v.findings ?? []).filter(
+          (f) => f.introducedThisRound && slot.roundBase !== candidate.revision,
+        )
+      : v.findings;
     if (r.agentTime) {
-      const findings = v.findings ?? [];
+      const findings = inScope ?? [];
       const policy = r.plan.verification;
       const threshold = policy?.untilResolved ? policy.level : "high";
-      if (findings.length) {
+      if (findings.length || slot.roundBase) {
         decision = findings.some(
           (f) => VERIFICATION_LEVELS.indexOf(f.severity) <= VERIFICATION_LEVELS.indexOf(threshold),
         )
@@ -4112,7 +4147,9 @@ export class WorkflowEngine {
           : "accept";
         reason = [
           ...findings.map((f) => `[${f.severity}] ${f.issue} — ${f.reason}`),
-          v.reason,
+          slot.roundBase && findings.length !== (v.findings?.length ?? 0)
+            ? "See the verifier report for advisory findings from outside this round."
+            : v.reason,
         ].join("\n");
       }
       if (
@@ -4123,7 +4160,11 @@ export class WorkflowEngine {
         !slot.messages.length &&
         !messages.length
       ) {
-        ownerDecision = await this.step(permit, this.reviewRejection(r, slot, task, v, permit));
+        const report = slot.roundBase ? { ...v, findings, reason } : v;
+        ownerDecision = await this.step(
+          permit,
+          this.reviewRejection(r, slot, task, report, permit),
+        );
         revision = snapshotWorkflowTree(cwd, this.runDir(r));
         if (ownerDecision?.decision === "accept") decision = "accept";
         const note = ownerDecision
@@ -4175,6 +4216,7 @@ export class WorkflowEngine {
               proposedDecision: v.decision,
               verifierReason: v.reason,
               findings: v.findings,
+              ...(slot.roundBase ? { roundBase: slot.roundBase, currentFindings: inScope } : {}),
               ...(ownerDecision ? { ownerDecision } : {}),
             }
           : {}),
@@ -4198,7 +4240,7 @@ export class WorkflowEngine {
           : candidate.revision !== revision
             ? "Source changed during verification. Submit the current candidate."
             : renderWorkflowGuidanceFirst([...messages, ...slot.messages]),
-        v.findings,
+        inScope,
         missing?.length ? "Missing passing evidence for " + missing.join(", ") : checkFailure,
       );
       return;

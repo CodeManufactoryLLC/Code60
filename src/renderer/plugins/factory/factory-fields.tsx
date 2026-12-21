@@ -200,6 +200,16 @@ export function FactoryFields({
             }}
           />
         )}
+        <Checkbox
+          id="factory-monotonic-scope"
+          labelText="Monotonic Scope"
+          checked={draft.monotonicScope}
+          onChange={(_event, { checked }) => onChange({ monotonicScope: checked })}
+        />
+        <p className="factory-gate-note">
+          Only defects introduced in the latest round can block verification. Earlier defects stay
+          in the report. Required checks still apply.
+        </p>
         <h4>Pull request review</h4>
         <div className="factory-numbers">
           {number("maxReviews", "Reviews per spec (optional)", FACTORY_LIMITS.maxReviews)}

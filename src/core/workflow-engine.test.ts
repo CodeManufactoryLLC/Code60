@@ -3326,19 +3326,25 @@ describe("WorkflowEngine", () => {
           required?: boolean;
           standalone?: boolean;
           verification?: import("../contracts/index.js").FactoryVerification;
+          edits?: string[];
         } = {},
       ) {
         const workers: { id: string; prompt: string }[] = [];
+        const scopes: { baseRevision: string; patch: string; truncated: boolean }[] = [];
         let cwd = "";
         let count = 0;
         const { agents } = createStubAgents(({ sessionId, prompt, emit, spec }) => {
           if (prompt.startsWith("Independently verify")) {
             cwd = spec.cwd;
+            const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+            if (data.monotonicScope) scopes.push(data.monotonicScope);
             const report = reports[count++];
             if (!report) return accept(emit);
             emit({ type: "message", text: JSON.stringify(report) });
             return;
           }
+          const edit = options.edits?.[workers.length];
+          if (edit !== undefined) writeFileSync(join(spec.cwd, "export.txt"), edit);
           workers.push({ id: sessionId, prompt });
           emit({
             type: "message",
@@ -3371,16 +3377,152 @@ describe("WorkflowEngine", () => {
         const events = (await engine.events(runId, 0))
           .filter((e) => e.kind === "verdict")
           .map((e) => e.detail);
-        return { workers, chat, checks, events, accepted: engine.status(runId).accepted[0] };
+        return {
+          workers,
+          scopes,
+          chat,
+          checks,
+          events,
+          accepted: engine.status(runId).accepted[0],
+        };
       }
 
       const verification = {
         newVerifierPerRound: false,
+        monotonicScope: false,
         enforceMaxRounds: true,
         maxRounds: 2,
         untilResolved: true,
         level: "medium" as const,
       };
+
+      const monotonic = { ...verification, monotonicScope: true, enforceMaxRounds: false };
+      const older = {
+        ...finding("critical"),
+        issue: "A1 lost headings",
+        introducedThisRound: false,
+      };
+      const current = { ...finding("high"), introducedThisRound: true };
+      const scoped = (...findings: (typeof current)[]) => ({ ...verdict(), findings });
+
+      it.each([true, false])(
+        "keeps a newly discovered A1 defect advisory in A2 (fresh verifier %s)",
+        async (newVerifierPerRound) => {
+          const { workers, scopes, events, chat } = await run(
+            [scoped(current), scoped(older)],
+            undefined,
+            {
+              edits: ["headings missing\nrow missing\n", "headings missing\nrow restored\n"],
+              verification: { ...monotonic, newVerifierPerRound, enforceMaxRounds: true },
+            },
+          );
+          expect(workers).toHaveLength(2);
+          expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+          expect(scopes[0]?.patch).toContain("+headings missing");
+          expect(scopes[1]?.baseRevision).toBe(events[0]?.revision);
+          expect(scopes[1]?.patch).toContain("-row missing\n+row restored");
+          expect(scopes[1]?.patch).not.toContain("+headings missing");
+          expect(events[1]).toMatchObject({
+            findings: [older],
+            currentFindings: [],
+            roundBase: events[0]?.revision,
+          });
+          expect(chat).not.toHaveBeenCalled();
+        },
+      );
+
+      it("routes only new causes to the owner and worker, keeping older findings in history", async () => {
+        const regression = { ...current, issue: "A2 duplicated rows" };
+        const { workers, chat, events } = await run(
+          [scoped(current), scoped(older, regression)],
+          () => ({ ...override, decision: "repair", reason: "Export each row once." }),
+          {
+            edits: ["one", "one two two", "one two"],
+            verification: { ...monotonic, untilResolved: false },
+          },
+        );
+        expect(events.map((e) => e.decision)).toEqual(["reject", "reject", "accept"]);
+        expect(JSON.parse(chat.mock.calls[1]![0].data).findings).toEqual([regression]);
+        expect(workers[2]?.prompt).not.toContain(older.issue);
+        expect(workers[2]?.prompt).toContain(regression.issue);
+        expect(events[1]?.findings).toEqual([older, regression]);
+      });
+
+      it("asks again for attribution and still requires checks for advisory findings", async () => {
+        const { workers, scopes, events } = await run(
+          [
+            verdict("high"),
+            scoped(older),
+            { ...scoped(current), checks: [{ command: "required", passed: true, evidence: "ok" }] },
+          ],
+          undefined,
+          { edits: ["x".repeat(80_000)], verification: monotonic, required: true },
+        );
+        expect(scopes[0]?.truncated).toBe(true);
+        expect(scopes[0]?.patch.length).toBeLessThanOrEqual(65_536);
+        expect(scopes[1]).toEqual(scopes[0]);
+        expect(scopes[2]?.patch).toBe("");
+        expect(events[0]?.reason).toContain("Missing passing verifier evidence");
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(workers).toHaveLength(2);
+      });
+
+      it("still runs the project's saved checks when all findings are advisory", async () => {
+        const { events, checks } = await run([scoped(older), scoped(older)], undefined, {
+          edits: ["first", "fixed"],
+          verification: monotonic,
+          trusted: true,
+        });
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(events[0]?.reason).toContain("failed required check");
+        expect(checks.calls).toHaveLength(2);
+      });
+
+      it("ignores attribution when Monotonic Scope is off", async () => {
+        const { scopes, events } = await run([scoped(older)], undefined, { verification });
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(scopes).toEqual([]);
+      });
+
+      it("lists only current issues at the cap and compares against that candidate after restart", async () => {
+        const scopes: { baseRevision: string; patch: string }[] = [];
+        const { agents } = createStubAgents(
+          ({ prompt, spec, emit }) => {
+            if (prompt.startsWith("Implement")) {
+              writeFileSync(join(spec.cwd, "export.txt"), scopes.length ? "fixed\n" : "broken\n");
+              emit({
+                type: "message",
+                text: JSON.stringify({ kind: "result", summary: "Changed export" }),
+              });
+              return;
+            }
+            scopes.push(JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)).monotonicScope);
+            emit({
+              type: "message",
+              text: JSON.stringify(scopes.length === 1 ? scoped(older, current) : scoped(older)),
+            });
+          },
+          { restore: true },
+        );
+        const open = () => new WorkflowEngine(stateDir, agents, resolveProvider);
+        engine = open();
+        const { runId } = await engine.start(
+          { ...build(), verification: { ...monotonic, enforceMaxRounds: true, maxRounds: 1 } },
+          factory,
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+        const q = engine.status(runId).decision!;
+        expect(q.findings).toBe("[high] Missing CSV row");
+        const revision = (await engine.events(runId, 0)).find((e) => e.kind === "verdict")?.detail
+          .revision;
+        await engine.close();
+        engine = open();
+        await engine.ready;
+        engine.answer(runId, q.id, "Continue reviews", undefined, "extend_reviews");
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(scopes[1]?.baseRevision).toBe(revision);
+        expect(scopes[1]?.patch).toContain("-broken\n+fixed");
+      });
 
       it("keeps the verifier and requests a human decision for each full batch, even after restart", async () => {
         const verifiers: string[] = [];

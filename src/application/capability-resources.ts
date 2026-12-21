@@ -53,6 +53,7 @@ export function capabilityResources(
                       issue: text,
                       severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
                       reason: text,
+                      introducedThisRound: { type: "boolean" },
                     },
                     required: ["issue", "severity", "reason"],
                     additionalProperties: false,

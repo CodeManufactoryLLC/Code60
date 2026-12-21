@@ -149,6 +149,8 @@ const cursorShape = {
   childRuns: z
     .object({ worker: z.string().optional(), verifier: z.string().optional() })
     .optional(),
+  /** Private Git tree before this task or its latest repair. */
+  roundBase: z.string().optional(),
   candidate: z.object({ summary: z.string(), revision: z.string() }).optional(),
   feedback: z.string(),
   messages: z.array(z.string()),

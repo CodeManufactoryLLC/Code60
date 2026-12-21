@@ -52,6 +52,7 @@ describe("Factory settings migration", () => {
         reviewNotes: "Check types",
         verification: {
           newVerifierPerRound: true,
+          monotonicScope: false,
           enforceMaxRounds: false,
           untilResolved: false,
           maxRounds: 3,

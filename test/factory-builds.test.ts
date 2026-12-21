@@ -572,6 +572,7 @@ describe("Factory builds as workflows", () => {
       const { settings, revision } = await plugins.invoke("factory", "get", identity);
       const verification = {
         newVerifierPerRound: false,
+        monotonicScope: false,
         enforceMaxRounds: true,
         maxRounds: 1,
         untilResolved: true,

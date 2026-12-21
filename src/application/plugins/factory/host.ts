@@ -2533,6 +2533,7 @@ export class HostFactory {
           maxMinutes: settings.maxMinutes,
           ...(settings.verification.enforceMaxRounds ||
           settings.verification.untilResolved ||
+          settings.verification.monotonicScope ||
           !settings.verification.newVerifierPerRound
             ? { verification: settings.verification }
             : {}),

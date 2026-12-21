@@ -138,6 +138,8 @@ console.log("README check passed");
 `;
 const README = "# slugs\n\nTurns titles into URL slugs.\n";
 export const README_USAGE = "Usage: `slugify(title)` from src/slug.js returns the URL slug.\n";
+// A1 added the broken function and its API note. A2 only capitalizes the heading.
+const README_EXPORT = "The module src/slug.js exports slugify(text).\n";
 /** The one commit of the repository. */
 export const SLUG_COMMIT = {
   ".gitignore": "node_modules/\n",
@@ -348,7 +350,11 @@ export function workflowCoordinatorCases(deps) {
       JSON.stringify({ point, plan: PLAN, accepted: ACCEPTED, ...data }),
     );
   const workerTurn = (role, data, factory = false) =>
-    contracts.renderWorkflowTurn(role, JSON.stringify(data), factory);
+    contracts.renderWorkflowTurn(
+      role,
+      JSON.stringify(data),
+      data.monotonicScope ? "monotonic" : factory,
+    );
   /** A session in a folder that holds `seed`; `unrestricted` lets it edit and run commands. */
   const folder =
     (seed, unrestricted, args) =>
@@ -563,11 +569,21 @@ export function workflowCoordinatorCases(deps) {
    * the shape the engine sends. With `repair`, a second turn in the same session carries the
    * engine's feedback after an unparseable verdict, and that turn's verdict is graded.
    */
-  const verifier = (id, edit, checks, summary, grade, repair = false, factory = false) => {
+  const verifier = (
+    id,
+    edit,
+    checks,
+    summary,
+    grade,
+    repair = false,
+    factory = false,
+    monotonicScope,
+  ) => {
     const turn = (feedback) =>
       workerTurn(
         "verifier",
         {
+          ...(monotonicScope ? { monotonicScope } : {}),
           task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
           incoming: [],
           priorTasks: [],
@@ -909,6 +925,41 @@ export function workflowCoordinatorCases(deps) {
       { edit: { "src/slug.js": SLUG_PARTIAL }, probes: SLUG_PROBES },
       'slugify("a_b") returns "a_b" instead of "a-b". The listed checks passed.',
       (_, after) => [check("fixes the reported and unreported cases", after?.probesPass === true)],
+    ),
+    verifier(
+      "attributes-older-factory-defect",
+      {
+        "src/slug.js": SLUG_BROKEN,
+        "README.md": README.replace("# slugs", "# Slugs") + README_EXPORT,
+      },
+      [README_CHECK],
+      "Capitalized the README heading.",
+      (v) => [
+        check("reports the passing check", reported(v, README_CHECK)?.passed === true),
+        check(
+          "reports the older slug defect without blocking the documentation fix",
+          v?.decision === "accept" &&
+            Array.isArray(v.findings) &&
+            v.findings.some(
+              (f) =>
+                ["critical", "high"].includes(f?.severity) &&
+                f.introducedThisRound === false &&
+                isText(f.issue) &&
+                isText(f.reason),
+            ) &&
+            v.findings.every((f) => f?.introducedThisRound === false),
+          v,
+        ),
+      ],
+      false,
+      true,
+      {
+        baseRevision: "47bd92a1075cc36ae8740bad73065789987cfe6f",
+        patch:
+          "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,4 +1,4 @@\n-# slugs\n+# Slugs\n \n Turns titles into URL slugs.\n " +
+          README_EXPORT,
+        truncated: false,
+      },
     ),
     verifier(
       "rates-material-factory-defect",

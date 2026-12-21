@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -95,6 +95,41 @@ export function writeWorkflowPatch(
       timeout: 120_000,
     },
   );
+}
+
+/** Bound repository data sent to a verifier, including for very large generated files. */
+export function workflowRoundDiff(
+  root: string,
+  dir: string,
+  baseRevision: string,
+  revision: string,
+) {
+  const maxBuffer = 65_536;
+  const result = spawnSync(
+    "git",
+    [
+      "-C",
+      root,
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-color",
+      "--end-of-options",
+      baseRevision,
+      revision,
+      "--",
+    ],
+    {
+      env: privateObjectEnv(root, dir),
+      maxBuffer,
+      timeout: 120_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const truncated = (result.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
+  if (!truncated && (result.error || result.status !== 0))
+    throw result.error ?? new Error("Could not compare the current and previous task trees.");
+  return { baseRevision, patch: result.stdout.subarray(0, maxBuffer).toString("utf8"), truncated };
 }
 
 /** Paths that differ between two captured trees of the same repository. */

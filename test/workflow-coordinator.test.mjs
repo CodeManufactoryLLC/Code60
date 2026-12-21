@@ -534,6 +534,34 @@ describe("workflow coordinator cases", () => {
       expect(await inspect(first + " " + second)).toEqual([]);
     });
 
+    it("requires attribution even when a newly discovered issue predates the patch", async () => {
+      const id = "attributes-older-factory-defect";
+      const grade = (introducedThisRound) =>
+        inRepo(
+          id,
+          [
+            say({
+              kind: "verdict",
+              decision: "accept",
+              reason: "The patch changed only documentation.",
+              checks: [{ command: README_CHECK, passed: true, evidence: "ok" }],
+              findings: [
+                {
+                  severity: "high",
+                  issue: "Spaces remain",
+                  reason: "Earlier code",
+                  introducedThisRound,
+                },
+              ],
+            }),
+          ],
+          { ran: [README_CHECK] },
+        );
+      expect(await grade(false)).toEqual([]);
+      expect(await grade(true)).toHaveLength(1);
+      expect(await grade(undefined)).toHaveLength(1);
+    });
+
     it("requires a rated material Factory finding with a rationale", async () => {
       const id = "rates-material-factory-defect";
       const report = {

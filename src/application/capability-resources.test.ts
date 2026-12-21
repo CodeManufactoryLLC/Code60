@@ -98,11 +98,20 @@ describe("Factory session tools", () => {
         : {
             decision: "accept",
             reason: "Verified.",
-            findings: [{ severity: "low", issue: "Spacing", reason: "Cosmetic" }],
+            findings: [
+              { severity: "low", issue: "Spacing", reason: "Cosmetic", introducedThisRound: false },
+            ],
           };
       if (!worker)
         expect(server.tools[0]?.inputSchema).toMatchObject({
-          properties: { findings: { items: { required: ["issue", "severity", "reason"] } } },
+          properties: {
+            findings: {
+              items: {
+                required: ["issue", "severity", "reason"],
+                properties: { introducedThisRound: { type: "boolean" } },
+              },
+            },
+          },
         });
       const files = "code60_capability_files";
       const call = (name: string, signal = new AbortController().signal) =>

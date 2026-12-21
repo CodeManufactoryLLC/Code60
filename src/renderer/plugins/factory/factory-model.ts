@@ -175,6 +175,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     buildsAtOnce,
     verification: {
       newVerifierPerRound: draft.newVerifierPerRound,
+      monotonicScope: draft.monotonicScope,
       enforceMaxRounds: draft.enforceMaxRounds,
       maxRounds:
         typeof maxRounds === "number" ? maxRounds : FACTORY_DEFAULT_SETTINGS.verification.maxRounds,
@@ -346,6 +347,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
   ],
   review: [
     "newVerifierPerRound",
+    "monotonicScope",
     "enforceMaxRounds",
     "maxRounds",
     "untilResolved",

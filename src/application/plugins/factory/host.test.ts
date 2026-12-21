@@ -583,6 +583,14 @@ async function building(saved?: Partial<FactorySettings>) {
 }
 
 describe("Factory tick", () => {
+  it("sends Monotonic Scope to a new build even with every other review setting at default", async () => {
+    const verification = { ...settings.verification, monotonicScope: true };
+    const { started, queue, tick } = await building({ verification });
+    await queue("Export orders");
+    await tick();
+    expect(started[0]?.verification).toEqual(verification);
+  });
+
   it("records each check, so the page can count down to the next pull", async () => {
     const { tick, factory } = await building({});
     expect((await factory()).checkedAt).toBeUndefined();

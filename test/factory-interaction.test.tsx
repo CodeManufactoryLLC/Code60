@@ -2623,6 +2623,8 @@ describe("Factory fields", () => {
     expect(byId("maxRounds")).toBeUndefined();
     expect(byId("verification-level")).toBeUndefined();
     expect(byId("new-verifier")?.props.checked).toBe(true);
+    expect(byId("monotonic-scope")?.props.checked).toBe(false);
+    call(byId("monotonic-scope")?.props.onChange, {}, { checked: true });
     call(byId("new-verifier")?.props.onChange, {}, { checked: false });
     call(byId("enforce-rounds")?.props.onChange, {}, { checked: true });
     call(byId("until-resolved")?.props.onChange, {}, { checked: true });
@@ -2634,6 +2636,7 @@ describe("Factory fields", () => {
       expect(draftSettings(draft)).toMatchObject({
         verification: {
           newVerifierPerRound: false,
+          monotonicScope: true,
           enforceMaxRounds: true,
           maxRounds: 4,
           untilResolved: true,

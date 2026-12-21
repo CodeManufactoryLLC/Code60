@@ -39,7 +39,7 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
     "ALTER TABLE code60_factory_items ADD COLUMN model_settings TEXT",
     // An older Factory would silently start builds without the project's verification policy.
     `UPDATE code60_factory SET settings = json_insert(settings, '$.verification',
-      json('{"newVerifierPerRound":true,"enforceMaxRounds":false,"maxRounds":3,"untilResolved":false,"level":"high"}'))
+      json('{"newVerifierPerRound":true,"monotonicScope":false,"enforceMaxRounds":false,"maxRounds":3,"untilResolved":false,"level":"high"}'))
       WHERE json_valid(settings)`,
   ],
   // The specs a system gate asked the spec's Work Owner about. Older readers ignore the column, so
@@ -271,12 +271,14 @@ export function factoryStore(store: PluginStore): FactoryStore {
       project,
     );
     if (!row) return { enabled: false, revision: 0, settings: { ...FACTORY_DEFAULT_SETTINGS } };
+    const settings = json(row.settings) as Partial<FactorySettings>;
     return {
       enabled: Number(row.enabled) === 1,
       revision: Number(row.revision),
       settings: {
         ...FACTORY_DEFAULT_SETTINGS,
-        ...(json(row.settings) as Partial<FactorySettings>),
+        ...settings,
+        verification: { ...FACTORY_DEFAULT_SETTINGS.verification, ...settings?.verification },
       },
       ...(typeof row.lastStartedAt === "string" ? { lastStartedAt: row.lastStartedAt } : {}),
     };

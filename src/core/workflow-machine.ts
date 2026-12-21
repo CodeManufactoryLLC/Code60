@@ -53,7 +53,7 @@ export interface TransitionContext {
 /** Events of the workflow's own work. Refused with `WorkflowHalted` unless the workflow may work. */
 type WorkEvent =
   /** A task that was not started is now being worked on. */
-  | { type: "task_started"; slot: TaskSlot; briefing?: string }
+  | { type: "task_started"; slot: TaskSlot; briefing?: string; roundBase?: string }
   /** A reply could not be read. Result: `again` (the role is asked again) or `spent`. */
   | { type: "reply_unreadable"; slot: TaskSlot; feedback: string }
   /** A reply could be read. */
@@ -292,6 +292,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     case "task_started": {
       if (event.slot.state !== "pending") refuse(event, `the task is ${event.slot.state}`);
       const slot = edit(event.slot);
+      if (event.roundBase !== undefined) slot.roundBase = event.roundBase;
       if (event.briefing !== undefined) slot.briefing = event.briefing;
       slot.state = "active";
       return undefined;
@@ -351,6 +352,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     }
     case "submitted": {
       const slot = edit(event.slot);
+      if (slot.roundBase && slot.candidate) slot.roundBase = slot.candidate.revision;
       slot.candidate = event.candidate;
       if (!reuseVerifier(run)) dropVerifier(event.slot);
       slot.phase = "verifier";
@@ -374,6 +376,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     }
     case "conflict_resolved": {
       const slot = edit(event.slot);
+      if (slot.roundBase && slot.candidate) slot.roundBase = slot.candidate.revision;
       slot.candidate = event.candidate;
       slot.feedback = event.feedback;
       return undefined;
@@ -386,6 +389,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       delete slot.verifier;
       delete slot.childRuns;
       delete slot.resumed;
+      delete slot.roundBase;
       delete slot.candidate;
       delete slot.briefing;
       delete slot.unattendedQuestions;
