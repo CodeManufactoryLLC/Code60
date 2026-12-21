@@ -96,12 +96,13 @@ describe("spec assistant prompts", () => {
     );
   });
 
-  it("tells the assistant that steps need no approval and that only the person approves the spec", () => {
+  it("distinguishes initial approval from in-chat amendments and forbids self-approval", () => {
     const rules = renderSpecAssistant(specId);
     expect(rules).toContain("No step needs approval before you write the next one");
     expect(rules).toContain(
-      "You never approve the spec. A person reviews the current intent and requirements on the Specs page and can choose Approve and queue or Approve only. Relay or a delegated Factory gate may approve them. A chat message cannot grant approval.",
+      "You never approve the spec. Before a build starts, the person can approve and queue or approve for later. Relay or a delegated Factory gate may approve them. A chat message cannot grant approval.",
     );
+    expect(rules).toContain("For changes to an active build, use the in-chat amendment process.");
     expect(rules).not.toContain("do not write");
   });
 

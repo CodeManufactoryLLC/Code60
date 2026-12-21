@@ -199,7 +199,6 @@ export class HostChats {
     });
   }
 
-  /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
   private chatPromptContext(session: ChatSession, promptId?: string): DescribedText {
     const contract = this.ports.activePrompts()["contract.operating"];
     if (promptId === "spec.chat-decision")
