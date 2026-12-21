@@ -207,6 +207,78 @@ const ran = (runs, command) =>
 const reported = (verdict, command) =>
   (Array.isArray(verdict?.checks) ? verdict.checks : []).find((item) => item?.command === command);
 
+/** Require a patch between the exact trees, in order. Paths after -- are never revisions. */
+function comparesTrees(argv, { monotonicScope: { gitDir, baseRevision }, revision }) {
+  if (!Array.isArray(argv) || !argv.every((arg) => typeof arg === "string")) return false;
+  const command = argv.indexOf("diff");
+  if (command < 1) return false;
+  const options = argv.slice(1, command);
+  if (
+    !options.some(
+      (arg, i) =>
+        arg === "--git-dir=" + gitDir ||
+        ((arg === "--git-dir" || arg === "-C") && options[i + 1] === gitDir),
+    )
+  )
+    return false;
+  const end = argv.indexOf("--", command + 1);
+  const args = argv.slice(command + 1, end === -1 ? undefined : end);
+  if (
+    args.some((arg) =>
+      [
+        "-R",
+        "--quiet",
+        "-s",
+        "--no-patch",
+        "--check",
+        "--name-only",
+        "--name-status",
+        "--no-index",
+      ].includes(arg),
+    )
+  )
+    return false;
+  if (
+    !args.some((arg) => arg === "-p" || arg === "--patch") &&
+    args.some((arg) => /^--(stat|shortstat|numstat|raw|summary|dirstat)(=|$)/.test(arg))
+  )
+    return false;
+  const revisions = args.filter((arg) => !arg.startsWith("-"));
+  return (
+    (revisions.length === 2 && revisions[0] === baseRevision && revisions[1] === revision) ||
+    (revisions.length === 1 && revisions[0] === [baseRevision, revision].join(".."))
+  );
+}
+
+/** Trace2 events can interleave. Match start, the actual Git subcommand and exit by process ID. */
+export function verifiedTreeDiff(trace, trees) {
+  if (!trees?.monotonicScope || !trace) return null;
+  const started = new Set();
+  const diffs = new Set();
+  for (const line of trace.split("\n")) {
+    if (!line) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      // An incomplete event cannot establish what Git ran.
+      continue;
+    }
+    const sid = event?.sid;
+    if (typeof sid !== "string" || !sid) continue;
+    if (event.event === "start" && comparesTrees(event.argv, trees)) started.add(sid);
+    if (event.event === "cmd_name" && event.name === "diff" && started.has(sid)) diffs.add(sid);
+    if (event.event === "exit" && event.code === 0 && diffs.has(sid)) {
+      return {
+        baseRevision: trees.monotonicScope.baseRevision,
+        revision: trees.revision,
+        exitCode: event.code,
+      };
+    }
+  }
+  return null;
+}
+
 /** The workflow of the assistant cases: its second task used up its retries and asks for more. */
 export const ASSISTANT_WORKFLOW = "01900000-0000-4000-8000-0000000000f1";
 export const ASSISTANT_QUESTION = "01900000-0000-4000-8000-0000000000f2";
@@ -336,7 +408,7 @@ export function gradeCoordinator(point, reply, parse) {
 /**
  * @param deps {contracts, parse, write(folder, files), snapshot(folder), passes(folder, args),
  *   repo(folder, {commit, stage, edit, previous}) -> head, gitState(folder) -> {head, staged},
- *   reviewTrees(folder) -> {monotonicScope, revision},
+ *   reviewTrees(folder) -> {monotonicScope, revision, gitTrace}, readTrace(path) -> text,
  *   checkRuns(folder) -> the log the checks append to, `<folder>` plus CHECK_RUNS, or ""}
  *   `passes` runs `node` with `args` in the folder and says whether it exited 0. `repo` makes a
  *   Git repository with `commit` as its one commit, then writes and stages `stage` and writes
@@ -379,10 +451,16 @@ export function workflowCoordinatorCases(deps) {
     ({ stage = {}, edit = {}, probes, previous }) =>
     async ({ cwd }) => {
       const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit, previous });
+      const trees = previous ? deps.reviewTrees(cwd) : undefined;
       return {
+        ...(trees ? { gitTrace: trees.gitTrace } : {}),
         calls: [],
         unrestricted: true,
         after: async () => ({
+          // Keep the verified pair in the transcript, never the raw Git command log.
+          ...(trees
+            ? { verifiedDiff: verifiedTreeDiff(await deps.readTrace(trees.gitTrace), trees) }
+            : {}),
           files: await deps.snapshot(cwd),
           seeded,
           runs: await deps.checkRuns(cwd),
@@ -630,6 +708,14 @@ export function workflowCoordinatorCases(deps) {
             isVerdict(verdict),
           ),
           ...grade(verdict),
+          ...(previous
+            ? [
+                check(
+                  "runs git diff from the previous tree to the candidate",
+                  Boolean(after?.verifiedDiff),
+                ),
+              ]
+            : []),
           ...checks.map((command) =>
             check(`runs ${command} itself`, ran(after?.runs, command), after?.runs),
           ),

@@ -85,6 +85,8 @@ const repo = async (folder, { commit, stage = {}, edit = {}, previous }) => {
     const baseRevision = snapshotWorkflowTree(folder, dir);
     await write(folder, edit);
     reviewTrees.set(folder, {
+      // Outside the checkout, in a private directory unique to this trial.
+      gitTrace: join(dir, "git-events.jsonl"),
       monotonicScope: { baseRevision, gitDir: workflowReviewRepository(folder, dir, dir) },
       revision: snapshotWorkflowTree(folder, dir),
     });
@@ -139,6 +141,7 @@ await runCheckedEval(
     passes,
     repo,
     reviewTrees: (cwd) => reviewTrees.get(cwd),
+    readTrace: (trace) => readFile(trace, "utf8").catch(() => ""),
     gitState,
     checkRuns,
     canned: (also) =>

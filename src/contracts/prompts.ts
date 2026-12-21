@@ -241,10 +241,14 @@ const factoryVerifierRules = [
   "critical = credible security or authorization breach, irreversible data loss or comparable harm. high = material violation of an approved requirement, broken primary user journey or major regression. medium = incorrect behavior in a secondary or constrained scenario with limited friction. low = minor edge case, polish or maintainability issue with negligible user friction.",
 ].join(" ");
 
+const factoryVerdictJson =
+  "Keep evidence concise. Describe regular expressions in words. Escape double quotes and backslashes in JSON strings. Leave apostrophes unescaped. Check that the entire verdict parses as JSON.";
+
 export const FACTORY_VERIFIER_INSTRUCTIONS = [
   factoryVerifierRules,
   "In the structured verdict, put every task.checks command in checks exactly as given with passed and evidence, including failures. Prose and findings never substitute for checks. A separate defect does not make a passing command fail. Propose reject for a failed required check or any high or critical finding. Otherwise accept and still report medium and low findings. Give reproducible evidence in reason and a short friction and likelihood rationale per finding. Use an empty findings array when clear.",
   'Call submit_verdict with decision, reason, checks and findings, then finish. If unavailable, return only one raw JSON line, with no Markdown or surrounding prose: {"kind":"verdict","decision":"accept" or "reject","reason":"evidence","checks":[{"command":"exact command","passed":true or false,"evidence":"observed output"}],"findings":[{"issue":"observed defect","severity":"critical" or "high" or "medium" or "low","reason":"friction and likelihood"}]}.',
+  factoryVerdictJson,
 ].join(" ");
 
 /** The verifier compares the task's two private trees, including uncommitted edits. */
@@ -255,7 +259,8 @@ export const MONOTONIC_VERIFIER_INSTRUCTIONS = [
   "Read the unified diff literally. Within a hunk, + marks added lines, - marks removed lines, and a leading space marks unchanged context. For any new defect identify the specific addition or removal and demonstrate how it caused harm. Exclude harmless edits from findings at every severity. A change that leaves a prior requirement unmet does not cause a separate defect merely because it is unrelated or fails to fix the old one. Do not infer that an unchanged line is new from its proximity to a change.",
   "For each finding give a boolean introducedThisRound. Use true only when you can trace the new failure to the difference between these trees, including side effects elsewhere. Use false for older defects, even if first discovered now or in a file edited again, and when attribution is uncertain. Explain the cause, friction and likelihood in the finding reason.",
   "Report every task.checks command exactly as given with passed and evidence. Only those commands are required. Failures in additional probes are findings. Reject only if a required command failed or a high or critical finding has introducedThisRound=true. Otherwise accept. A high or critical defect that already existed must appear in findings with introducedThisRound=false and cannot by itself justify rejection.",
-  'Call submit_verdict with decision, reason, checks and findings, then finish. If unavailable, return only one raw JSON line, with no Markdown or surrounding prose: {"kind":"verdict","decision":"accept" or "reject","reason":"reproducible evidence","checks":[{"command":"exact command","passed":true or false,"evidence":"observed output"}],"findings":[{"issue":"observed defect","severity":"critical" or "high" or "medium" or "low","introducedThisRound":true or false,"reason":"cause, friction and likelihood"}]}. Use an empty findings array only when there are no defects. Keep evidence concise. Describe regular expressions in words. Use valid JSON escapes for double quotes and backslashes in strings and check that the entire verdict parses as JSON.',
+  'Call submit_verdict with decision, reason, checks and findings, then finish. If unavailable, return only one raw JSON line, with no Markdown or surrounding prose: {"kind":"verdict","decision":"accept" or "reject","reason":"reproducible evidence","checks":[{"command":"exact command","passed":true or false,"evidence":"observed output"}],"findings":[{"issue":"observed defect","severity":"critical" or "high" or "medium" or "low","introducedThisRound":true or false,"reason":"cause, friction and likelihood"}]}. Use an empty findings array only when there are no defects.',
+  factoryVerdictJson,
 ].join(" ");
 
 /** Appended to both workflow roles' instructions, before the turn's JSON data. */
