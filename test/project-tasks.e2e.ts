@@ -851,6 +851,7 @@ test("browser: identical capability titles and filenames have distinct links and
     const { page, specs, path } = await openReceiptDraft(fixture);
     const first = dirname(path);
     await writeFile(join(first, "Tax.md"), "Original receipt");
+    await closeSpec(page);
     const projects = await projectsTab(page);
     await projects.getByRole("button", { name: "New spec", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -886,7 +887,7 @@ test("browser: identical capability titles and filenames have distinct links and
   }
 });
 
-test("browser: Intent and Files share attachments on the Specs page and Factory dialog", async ({
+test("browser: Intent and Files share attachments in the Projects and Factory dialogs", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -928,6 +929,7 @@ test("browser: Intent and Files share attachments on the Specs page and Factory 
       "Include tax.",
     );
     await writeFile(note, "Edited in Finder.");
+    await closeSpec(page);
     const nav = await openNavigation(page);
     await nav.getByRole("tab", { name: "Factory", exact: true }).click();
     await page

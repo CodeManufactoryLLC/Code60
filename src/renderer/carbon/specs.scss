@@ -1237,6 +1237,7 @@ $liquid-glass-shadow:
   // Count the stable transcript gutter toward the Work Owner panel's end padding.
   .specs-chat .chat-surface {
     --chat-scrollbar: 0px;
+    --chat-inline: #{space.$spacing-05};
 
     .chat-transcript-list {
       padding-inline-end: max(0px, var(--chat-inline) - (100cqi - 100%));
@@ -1298,7 +1299,7 @@ $liquid-glass-shadow:
 
     [data-spec-tab] { justify-content: center; }
 
-    @container spec-details (max-width: 40rem) {
+    @container spec-details (max-width: 48rem) {
       .cds--content-switcher { grid-auto-columns: 4.25rem; }
       .cds--content-switcher .cds--content-switcher-btn[data-spec-tab] {
         padding-inline: space.$spacing-02;
