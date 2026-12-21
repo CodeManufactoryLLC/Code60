@@ -249,6 +249,7 @@ export function followPlanRun(
 
 /** "1 character", "20,000 characters" for a note or a file; nothing for a link. */
 export function contextSize(item: SpecContextItem): string | undefined {
+  if (item.fileOnly) return "Open in Files";
   if (item.kind === "link") return undefined;
   const size = specContextItemSize(item);
   return `${size.toLocaleString("en-US")} ${size === 1 ? "character" : "characters"}`;
@@ -290,6 +291,15 @@ export interface ContextRow {
   actions: ContextAction[];
 }
 
+/** HTML collapses whitespace. Quote escaped paths and distinguish a literal space symbol. */
+export function contextPathLabel(path: string): string {
+  if (!/(^|\/) | (\/|$)| {2}|[^\S ]|["\\]/u.test(path)) return path;
+  return JSON.stringify(path)
+    .replaceAll("␠", "\\u2420")
+    .replaceAll(" ", "␠")
+    .replace(/\s/gu, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
 /** The Context panel's rows, in the order the person added them. */
 export function contextRows(context: readonly SpecContextItem[]): ContextRow[] {
   return context.map((item) => ({
@@ -298,11 +308,11 @@ export function contextRows(context: readonly SpecContextItem[]): ContextRow[] {
       item.kind === "note"
         ? item.title
         : item.kind === "file"
-          ? item.path
-          : (item.label ?? item.url),
+          ? contextPathLabel(item.path)
+          : (item.label ?? (item.fileOnly ? (item.fileName ?? "Link") : item.url)),
     size: contextSize(item),
     copiedAt: item.kind === "file" ? item.copiedAt : undefined,
-    actions: CONTEXT_ACTIONS[item.kind],
+    actions: item.fileOnly && item.kind !== "file" ? ["remove"] : CONTEXT_ACTIONS[item.kind],
   }));
 }
 
@@ -320,6 +330,7 @@ export function newContextDraft(kind: SpecContextKind): ContextDraft {
 
 /** The Edit dialog's fields for a saved note or link. Files change only by Refresh. */
 export function editContextDraft(item: SpecContextItem): ContextDraft | undefined {
+  if (item.fileOnly) return undefined;
   if (item.kind === "note")
     return { kind: "note", itemId: item.id, title: item.title, text: item.text };
   if (item.kind === "link")
@@ -337,7 +348,8 @@ export type ContextSave =
  */
 export function contextSave(draft: ContextDraft, saved?: SpecContextItem): ContextSave | undefined {
   if (draft.kind === "file") {
-    const path = draft.path.trim();
+    // Spaces are part of the native path and may select a different file.
+    const { path } = draft;
     return path ? { action: "add", item: { kind: "file", path } } : undefined;
   }
   if (draft.kind === "note") {

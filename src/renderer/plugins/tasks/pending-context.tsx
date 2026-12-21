@@ -6,7 +6,12 @@ import {
 } from "../../../bridge/index.js";
 import { Button, ErrorNotice } from "../../kit.js";
 import { ContextFields } from "../specs/specs-context.js";
-import { type ContextDraft, contextSave, newContextDraft } from "../specs/specs-model.js";
+import {
+  type ContextDraft,
+  contextPathLabel,
+  contextSave,
+  newContextDraft,
+} from "../specs/specs-model.js";
 
 export interface PendingEditor {
   draft: ContextDraft;
@@ -15,7 +20,7 @@ export interface PendingEditor {
 
 function label(item: SpecContextItemInput) {
   if (item.kind === "note") return item.title;
-  if (item.kind === "file") return item.path;
+  if (item.kind === "file") return contextPathLabel(item.path);
   return item.label ? `${item.label} (${item.url})` : item.url;
 }
 

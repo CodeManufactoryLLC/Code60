@@ -105,6 +105,8 @@ export function posixHost(
     arch,
     target: `${spec.os}-${arch}`,
     nullDevice: "/dev/null",
+    isFileName: (name) =>
+      name !== "" && name !== "." && name !== ".." && !name.includes("/") && !name.includes("\0"),
     permissionModes: true,
     scriptShell: SCRIPT_SHELL,
     shellCommand(line) {

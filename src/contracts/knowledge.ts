@@ -1025,7 +1025,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-021",
     title: "Capabilities: Specs",
     summary:
-      "Specs stores intent and requirements in project files. The Work Owner can propose active build amendments for a person to decide in chat. See KB-REF-024 for Factory.",
+      "Import project text files and search by name or content without Memory. Read large files in pages. Workers get current files alongside the approved outcome. See KB-REF-024 for Factory.",
     tags: ["capabilities", "plugins", "specs", "reference"],
     capabilities: ["specs"],
   },

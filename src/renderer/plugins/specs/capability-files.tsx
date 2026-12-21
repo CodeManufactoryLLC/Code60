@@ -15,10 +15,12 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type {
-  CapabilityFileAction,
-  CapabilityFilesResult,
-  SpecIdentity,
+import {
+  type CapabilityFileAction,
+  type CapabilityFilesResult,
+  capabilityOwnerLabel,
+  capabilityOwnerRefs,
+  type SpecIdentity,
 } from "../../../bridge/index.js";
 import {
   ChatMarkdown,
@@ -29,10 +31,24 @@ import {
   useDialogMenuTarget,
 } from "../../kit.js";
 import type { SpecsApi } from "./specs-api.js";
+import { contextPathLabel } from "./specs-model.js";
 
 type Draft = { text: string; expected: string | null };
 type File = NonNullable<CapabilityFilesResult["file"]>;
-type Focus = { specId: string; path: string; capability: string };
+type Focus = { specId: string; path: string; capability: string; ownerRef?: string | undefined };
+// Resolve visible collisions across all loaded pages when an older response
+// lacks project-wide references. Keep the host's IDs for single matches.
+function labeledResults(result: CapabilityFilesResult): CapabilityFilesResult {
+  const refs = capabilityOwnerRefs(result.entries);
+  if (!refs.size) return result;
+  return {
+    ...result,
+    entries: result.entries.map((entry) => ({
+      ...entry,
+      ownerRef: refs.get(entry.specId),
+    })),
+  };
+}
 const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 const leaf = (path: string) => path.split("/").at(-1);
 export function CapabilityFiles({
@@ -41,6 +57,7 @@ export function CapabilityFiles({
   id,
   title,
   drafts,
+  initialPath,
   notify,
 }: {
   api: Pick<SpecsApi, "files" | "reveal" | "openWebLink">;
@@ -48,17 +65,21 @@ export function CapabilityFiles({
   id: string;
   title: string;
   drafts: Map<string, Draft>;
-  notify?: ((text: string) => Promise<void>) | undefined;
+  initialPath?: string | undefined;
+  notify?: ((text: string, ownerId: string) => Promise<void>) | undefined;
 }) {
   const home = { specId: id, path: "", capability: title };
   const { ref, menuProps } = useDialogMenuTarget();
   const [location, setLocation] = useState<Focus>(home);
+  const [page, setPage] = useState(0);
   const [file, setFile] = useState<File>();
+  const paged = page > 0 || !!file?.nextPage;
   const [items, setItems] = useState<CapabilityFilesResult>();
   const [draft, setDraft] = useState<Draft>();
   const [action, setAction] = useState<"file" | "folder" | "rename" | "notify" | "history">();
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -82,24 +103,49 @@ export function CapabilityFiles({
       setBusy(false);
     }
   };
-  const show = async (target: Focus, directory = true, search = "") => {
+  const show = async (target: Focus, directory = true, search = "", requestedPage?: number) => {
     const ticket = ++seq.current;
     const data = await call(
       search
         ? { action: "search", query: search }
-        : { action: directory ? "list" : "read", specId: target.specId, path: target.path },
+        : directory
+          ? { action: "list", specId: target.specId, path: target.path }
+          : {
+              action: "read",
+              specId: target.specId,
+              path: target.path,
+              ...(requestedPage === undefined ? {} : { page: requestedPage }),
+            },
     );
     if (ticket !== seq.current) return;
+    if (requestedPage !== undefined && data.file?.digest !== file?.digest)
+      throw new Error("This file changed. Reopen it before continuing.");
+    setPage(requestedPage ?? 0);
     setLocation(target);
-    setItems(data);
+    setItems(search ? labeledResults(data) : data);
     setFile(data.file);
     setDraft(directory ? undefined : drafts.get(key(target)));
     setQuery(search);
+    setSearched(search);
     setAction(undefined);
     setName("");
   };
+  const more = () =>
+    void run(async () => {
+      if (!items?.nextPage || !searched) return;
+      const ticket = ++seq.current;
+      const data = await call({ action: "search", query: searched, page: items.nextPage });
+      if (ticket !== seq.current) return;
+      const entries = new Map(
+        [...items.entries, ...data.entries].map((entry) => [entry.specId + entry.path, entry]),
+      );
+      setItems(labeledResults({ ...data, entries: [...entries.values()] }));
+    });
   const go = (target: Focus, directory = true) => void run(() => show(target, directory));
-  const showHome = useEffectEvent(() => go(home));
+  const turn = (number: number) => void run(() => show(location, false, "", number));
+  const showHome = useEffectEvent(() =>
+    initialPath ? go({ ...home, path: initialPath }, false) : go(home),
+  );
   useEffect(() => {
     showHome();
     return () => {
@@ -135,7 +181,10 @@ export function CapabilityFiles({
         if (current.file?.digest !== file.digest)
           throw new Error("This file changed. Review the current file before notifying.");
         await notify(
-          [capability + " / " + path, "Capability " + specId, name].filter(Boolean).join("\n"),
+          [capability + " / " + contextPathLabel(path), "Capability " + specId, name]
+            .filter(Boolean)
+            .join("\n"),
+          specId,
         );
         setStatus("Sent to the Work Owner.");
         setAction(undefined);
@@ -186,9 +235,9 @@ export function CapabilityFiles({
               Files
             </Link>
           )}
-          {specId !== id && (
+          {(specId !== id || location.ownerRef) && (
             <Button kind="ghost" size="sm" onClick={() => go({ ...location, path: "" })}>
-              {capability}
+              {capabilityOwnerLabel(location)}
             </Button>
           )}
           {directory
@@ -201,10 +250,10 @@ export function CapabilityFiles({
                 size="sm"
                 onClick={() => go({ ...location, path: parts.slice(0, i + 1).join("/") })}
               >
-                / {part}
+                / {contextPathLabel(part)}
               </Button>
             ))}
-          {file && <strong>/ {leaf(path)}</strong>}
+          {file && <strong>/ {contextPathLabel(leaf(path) ?? "")}</strong>}
         </nav>
         {api.reveal && items && (
           <Button
@@ -214,7 +263,12 @@ export function CapabilityFiles({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await api.reveal?.({ ...project, id: specId, path: directory });
+                await api.reveal?.({
+                  ...project,
+                  id: specId,
+                  path: file ? path : directory,
+                  ...(file ? { file: true } : {}),
+                });
               })
             }
           >
@@ -225,14 +279,14 @@ export function CapabilityFiles({
       {error && <ErrorNotice message={error} />}
       <div role="status">
         {status}
-        {items?.incomplete && "Some results were omitted. Narrow your search or open the folder."}
+        {items?.incomplete && !items.nextPage && "Some files could not be searched."}
       </div>
       {!file && !action && (
         <div className="capability-toolbar capability-directory">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!busy) void run(() => show(location, true, query.trim()));
+              if (!busy) void run(() => show(location, true, query));
             }}
           >
             <Search
@@ -260,37 +314,52 @@ export function CapabilityFiles({
       )}
       {file && !draft && !action && (
         <div className="capability-toolbar">
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => edit({ text: file.text, expected: file.digest })}
-          >
-            Edit
-          </Button>
+          {paged ? (
+            <>
+              <Button size="sm" disabled={busy || !page} onClick={() => turn(page - 1)}>
+                Previous page
+              </Button>
+              <span>Page {page + 1}</span>
+              <Button size="sm" disabled={busy || !file.nextPage} onClick={() => turn(page + 1)}>
+                Next page
+              </Button>
+              <span>Use an external editor to edit this file.</span>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => edit({ text: file.text, expected: file.digest })}
+            >
+              Edit
+            </Button>
+          )}
           {notify && (
             <Button kind="ghost" size="sm" disabled={busy} onClick={() => open("notify")}>
               Notify Work Owner
             </Button>
           )}
-          <MenuButton
-            {...menuProps}
-            label="More"
-            kind="ghost"
-            size="sm"
-            menuAlignment="bottom-end"
-            disabled={busy}
-          >
-            <MenuItem label="Rename" onClick={() => open("rename")} />
-            <MenuItem
-              label="Version history"
-              onClick={() =>
-                void run(async () => {
-                  setItems(await call({ action: "history", specId, path }));
-                  open("history");
-                })
-              }
-            />
-          </MenuButton>
+          {!paged && (
+            <MenuButton
+              {...menuProps}
+              label="More"
+              kind="ghost"
+              size="sm"
+              menuAlignment="bottom-end"
+              disabled={busy}
+            >
+              <MenuItem label="Rename" onClick={() => open("rename")} />
+              <MenuItem
+                label="Version history"
+                onClick={() =>
+                  void run(async () => {
+                    setItems(await call({ action: "history", specId, path }));
+                    open("history");
+                  })
+                }
+              />
+            </MenuButton>
+          )}
         </div>
       )}
       {action && action !== "history" && (
@@ -359,7 +428,7 @@ export function CapabilityFiles({
         >
           <TextArea
             id="capability-text"
-            labelText={path}
+            labelText={contextPathLabel(path)}
             rows={14}
             disabled={busy}
             value={draft.text}
@@ -396,7 +465,7 @@ export function CapabilityFiles({
         </form>
       ) : file ? (
         action !== "history" &&
-        (path.endsWith(".md") ? (
+        (!paged && path.endsWith(".md") ? (
           <ChatMarkdown text={file.text} openLink={api.openWebLink} />
         ) : (
           <pre>{file.text}</pre>
@@ -421,9 +490,9 @@ export function CapabilityFiles({
                         go(entry, entry.directory);
                       }}
                     >
-                      {entry.specId !== id || query
-                        ? entry.capability + " / " + entry.path
-                        : leaf(entry.path)}
+                      {entry.specId !== id || searched
+                        ? capabilityOwnerLabel(entry) + " / " + contextPathLabel(entry.path)
+                        : contextPathLabel(leaf(entry.path) ?? "")}
                       {entry.directory ? "/" : ""}
                     </Link>
                     {entry.excerpt && <p>{entry.excerpt}</p>}
@@ -440,6 +509,11 @@ export function CapabilityFiles({
               )}
             </TableBody>
           </Table>
+          {items?.nextPage && (
+            <Button size="sm" kind="ghost" disabled={busy || query !== searched} onClick={more}>
+              Show more results
+            </Button>
+          )}
         </TableContainer>
       )}
     </section>

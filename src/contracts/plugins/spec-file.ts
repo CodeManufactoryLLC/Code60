@@ -143,6 +143,7 @@ const address = (url: string): string => (/^[^\s<>]+$/.test(url) ? `<${url}>` : 
 function contextLine(item: SpecContextItem): string {
   if (item.kind === "note") return `- Note: ${inline(item.title)}`;
   if (item.kind === "file") return `- File: ${codeSpan(item.path)}`;
+  if (item.fileOnly) return `- Link: ${inline(item.label ?? item.fileName ?? "Link")}`;
   return `- Link: ${item.label ? `${inline(item.label)} ` : ""}${address(item.url)}`;
 }
 

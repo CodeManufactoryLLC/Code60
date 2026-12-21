@@ -154,9 +154,11 @@ function contextHint(spec: Spec): string {
 
 const STALE_CONTEXT = "This spec changed since you opened it. Try again.";
 
-function contextItemOf(spec: Spec, itemId: string): SpecContextItem {
+function contextItemOf(spec: Spec, itemId: string, expectedFile?: string): SpecContextItem {
   const item = spec.context.find((each) => each.id === itemId);
   if (!item) throw new Error("This context item is no longer on the spec");
+  if (expectedFile !== undefined && item.fileDigest !== expectedFile)
+    throw new Error("This file changed on disk. Reopen it before saving.");
   return item;
 }
 
@@ -288,6 +290,7 @@ export class HostSpecs {
     await revealCapability(
       folderFor(this.ports.storage(), this.ports.project(request), request.id),
       request.path,
+      request.file,
     );
     return true;
   }
@@ -410,8 +413,8 @@ export class HostSpecs {
 
   /** A person adds a note, a project file (its text copied now) or a link. */
   addContext(request: AddSpecContext): Promise<Spec> {
-    return this.changeContext(request, async (spec, project, at) => {
-      const added = await buildContextItem(this.ports, project, request.item, at);
+    return this.changeContext(request, async (spec, project, at, cleanup) => {
+      const added = await buildContextItem(this.ports, project, request.item, at, cleanup);
       return [...spec.context, added];
     });
   }
@@ -419,7 +422,8 @@ export class HostSpecs {
   /** A person edits a note's title or text, or a link's address or label. */
   updateContext(request: UpdateSpecContext): Promise<Spec> {
     return this.changeContext(request, async (spec, _project, at) => {
-      const item = contextItemOf(spec, request.itemId);
+      const item = contextItemOf(spec, request.itemId, request.expectedFile);
+      if (item.fileOnly) throw new Error("Open the attachment in Files to edit its full contents.");
       const { changes } = request;
       let updated: SpecContextItem;
       if (item.kind === "note" && changes.kind === "note")
@@ -449,14 +453,15 @@ export class HostSpecs {
 
   /** A person copies a file item's text from the project again. */
   refreshContext(request: RefreshSpecContext): Promise<Spec> {
-    return this.changeContext(request, async (spec, project, at) => {
-      const item = contextItemOf(spec, request.itemId);
+    return this.changeContext(request, async (spec, project, at, cleanup) => {
+      const item = contextItemOf(spec, request.itemId, request.expectedFile);
       if (item.kind !== "file") throw new Error("Only a file can be refreshed");
-      const updated: SpecContextItem = {
-        ...item,
-        text: await readContextFile(this.ports, project, item.path),
-        copiedAt: at,
-      };
+      const updated = await readContextFile(
+        this.ports,
+        project,
+        { ...item, copiedAt: at },
+        cleanup,
+      );
       return spec.context.map((each) => (each.id === item.id ? updated : each));
     });
   }
@@ -617,7 +622,12 @@ export class HostSpecs {
    */
   private changeContext(
     request: SpecRequest & { revision: number },
-    change: (spec: Spec, project: string, at: string) => Promise<SpecContextItem[]>,
+    change: (
+      spec: Spec,
+      project: string,
+      at: string,
+      cleanup: DisposableStack,
+    ) => Promise<SpecContextItem[]>,
   ): Promise<Spec> {
     return this.ports.write(request.databaseEpoch, async () => {
       const specs = this.specs();
@@ -625,11 +635,23 @@ export class HostSpecs {
       const spec = specs.get(project, request.id);
       if (spec.revision !== request.revision) throw new Error(STALE_CONTEXT);
       const at = this.ports.now();
-      const context = await change(spec, project, at);
-      const problem = specContextProblems(context);
+      using cleanup = new DisposableStack();
+      const context = await change(spec, project, at, cleanup);
+      this.ports.assertDatabase(request.databaseEpoch);
+      if (this.ports.project(request) !== project) throw new Error(STALE_CONTEXT);
+      const storage = this.ports.storage();
+      const problem = specContextProblems(context, storage.capabilityRoot ? "files" : "inline");
       if (problem) throw new Error(problem);
+      if (storage.capabilityRoot) {
+        const fresh = specs.get(project, request.id);
+        if (
+          fresh.revision !== request.revision ||
+          JSON.stringify(fresh.context) !== JSON.stringify(spec.context)
+        )
+          throw new Error(STALE_CONTEXT);
+      }
       const next: Spec = { ...spec, context, revision: spec.revision + 1, updatedAt: at };
-      this.ports.storage().transaction(() => specs.save(project, next));
+      this.ports.storage().transaction(() => specs.save(project, next, spec.context));
       this.pairs.specSaved(project, next, at);
       this.ports.changed();
       return next;

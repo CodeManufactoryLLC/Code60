@@ -53,7 +53,7 @@ export const SPEC_LIMITS = {
   contextItems: 20,
   /** Characters in one note's or one file's text. */
   contextItem: 20_000,
-  /** Characters across the text of all of a spec's context items. */
+  /** Characters carried inline across the context items of a spec. */
   contextTotal: 100_000,
   contextTitle: 160,
   contextPath: 1_024,
@@ -73,7 +73,7 @@ export const SPEC_REQUIREMENT_STATE_LABELS = {
 } as const satisfies Record<SpecRequirementState, string>;
 
 const singleLine = (text: string): boolean =>
-  text.trim().length > 0 &&
+  text.length > 0 &&
   [...text].every((character) => {
     const code = character.charCodeAt(0);
     return code >= 32 && code !== 127 && code !== 0x2028 && code !== 0x2029;
@@ -82,7 +82,7 @@ const line = (max: number) =>
   z
     .string()
     .max(max, `Use at most ${max} characters`)
-    .refine(singleLine, "Enter a single line of text")
+    .refine((value) => singleLine(value) && value.trim().length > 0, "Enter a single line of text")
     .refine((text) => text === text.trim(), "Remove spaces at the start and end");
 const text = (max: number) => z.string().max(max, `Use at most ${max} characters`);
 
@@ -371,8 +371,10 @@ export const specContextUrlSchema = z
   }, "Enter an http or https address");
 
 const absolutePath = /^(?:[\\/]|[A-Za-z]:)/;
-/** A path inside the spec's project folder, relative to it: never absolute, never through `..`. */
-export const specContextPathSchema = line(SPEC_LIMITS.contextPath)
+/** Unlike titles, path components may begin or end with spaces. Preserve
+ * their spelling from the dialog through storage and later refreshes. */
+export const specContextPathSchema = text(SPEC_LIMITS.contextPath)
+  .refine(singleLine, "Enter a single line of text")
   .refine((value) => !absolutePath.test(value), "Use a path relative to the project folder")
   .refine(
     (value) => !value.split(/[\\/]/).includes(".."),
@@ -381,38 +383,56 @@ export const specContextPathSchema = line(SPEC_LIMITS.contextPath)
 
 const contextTitle = line(SPEC_LIMITS.contextTitle);
 const contextText = text(SPEC_LIMITS.contextItem);
+const attachmentFields = {
+  id: contextId,
+  fileName: z.string().max(220).optional(),
+  // The body is available through Files, not the bounded inline projection.
+  fileOnly: z.literal(true).optional(),
+  // Hash the complete disk contents, including any whitespace around a link.
+  fileDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+};
 
 /**
  * Background a person gives a spec: a note, the text of a project file copied when attached, or
  * a link. Only the person changes context; chats can read it. It sits beside the four steps, so
  * changing it never returns a step to draft.
  */
-export const specContextItemSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    id: contextId,
-    kind: z.literal("note"),
-    title: contextTitle,
-    text: contextText,
-    addedAt: timestamp,
-    updatedAt: timestamp,
-  }),
-  z.strictObject({
-    id: contextId,
-    kind: z.literal("file"),
-    path: specContextPathSchema,
-    /** The file's text when it was attached or last refreshed. */
-    text: contextText,
-    copiedAt: timestamp,
-    addedAt: timestamp,
-  }),
-  z.strictObject({
-    id: contextId,
-    kind: z.literal("link"),
-    url: specContextUrlSchema,
-    label: contextTitle.optional(),
-    addedAt: timestamp,
-  }),
-]);
+export const specContextItemSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...attachmentFields,
+      kind: z.literal("note"),
+      title: contextTitle,
+      text: contextText,
+      addedAt: timestamp,
+      updatedAt: timestamp,
+    }),
+    z.strictObject({
+      ...attachmentFields,
+      kind: z.literal("file"),
+      path: specContextPathSchema,
+      /** The file's text when it was attached or last refreshed. */
+      text: contextText,
+      copiedAt: timestamp,
+      addedAt: timestamp,
+    }),
+    z.strictObject({
+      ...attachmentFields,
+      kind: z.literal("link"),
+      url: specContextUrlSchema.or(z.literal("")),
+      label: contextTitle.optional(),
+      addedAt: timestamp,
+    }),
+  ])
+  .refine((item) => {
+    if (!item.fileOnly) return item.kind !== "link" || item.url !== "";
+    return (
+      !!item.fileName && !!item.fileDigest && (item.kind === "link" ? item.url : item.text) === ""
+    );
+  }, "A file reference needs a path and digest and no inline body");
 export type SpecContextItem = z.infer<typeof specContextItemSchema>;
 export type SpecContextKind = SpecContextItem["kind"];
 
@@ -459,6 +479,7 @@ const characters = (count: number) => count.toLocaleString("en-US");
  */
 export function specContextProblems(
   context: readonly { kind: SpecContextKind; text?: string }[],
+  storage: "inline" | "files" = "inline",
 ): string | undefined {
   if (context.length > SPEC_LIMITS.contextItems)
     return `A spec can have at most ${SPEC_LIMITS.contextItems} context items`;
@@ -467,6 +488,8 @@ export function specContextProblems(
     if (size > SPEC_LIMITS.contextItem)
       return `This ${item.kind} is ${characters(size)} characters; one item can be at most ${characters(SPEC_LIMITS.contextItem)}`;
   }
+  // Folder-backed saves write each full body before bounding the inline view.
+  if (storage === "files") return undefined;
   const total = context.reduce((sum, item) => sum + specContextItemSize(item), 0);
   if (total > SPEC_LIMITS.contextTotal)
     return `The spec's context would be ${characters(total)} characters; the total can be at most ${characters(SPEC_LIMITS.contextTotal)}`;
@@ -612,11 +635,11 @@ export const SPECS_PLUGIN = {
     purpose:
       "Describe a lasting capability in intent.md and requirements.md. Its Work Owner can refine them with you. Approve these two documents for delivery. Design and plan are optional guidance. Editing shared files never changes a queued or active target. Before merge submission, ask the Work Owner to amend the active build. Review both documents in chat and choose Approve and resume or Decline and resume.",
     access:
-      "Open Specs and choose a capability. Specification shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Activity records the work and Context holds supporting material. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.",
+      "Open Specs and choose a capability. Specification shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Add notes, project text files and links under Intent. Open the same files in Context or Files. Removing an attachment leaves the ordinary file in Files. Activity records the work. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Files live beside the database in .code60_workspace/Capabilities outside Git. Agents can find, read and edit files in any capability in this project. Code60 opens ordinary UTF-8 text up to 512 KiB. Larger or binary files need an external editor. The database retains the exact approved outcome, actor and time. An optional copy in a pull request is for review only.",
+      "Files live beside the database in .code60_workspace/Capabilities outside Git. Agents can find, read and edit files in any capability in this project. Code60 copies project text files in full and reads UTF-8 text in 512 KiB pages. Search shows 100 results at a time, with filename and text matches first. When capability names repeat, the ID beside the name matches the start of the ID in its folder name. When attachments exceed the inline text limits, Intent and workers retain file references. Open those files in Files to read them. Use an external editor to edit files over 512 KiB or open binary files. The database retains the exact approved outcome, actor and time. An optional copy in a pull request is for review only.",
     confirmation:
       "Deleting a spec from its Actions on the Projects list requires browser confirmation; Remove on a context item asks for confirmation first.",
     status: "experimental",

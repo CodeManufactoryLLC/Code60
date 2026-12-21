@@ -1,3 +1,4 @@
+import { Link } from "@carbon/react";
 import { type ComponentProps, useState } from "react";
 import {
   SPEC_LIMITS,
@@ -34,8 +35,8 @@ import {
 /** The person's changes to the open spec's context, each sent with the spec's revision. */
 export interface SpecContextControls {
   add(item: SpecContextItemInput): Promise<unknown>;
-  update(itemId: string, changes: SpecContextChanges): Promise<unknown>;
-  refresh(itemId: string): Promise<unknown>;
+  update(itemId: string, changes: SpecContextChanges, expectedFile?: string): Promise<unknown>;
+  refresh(itemId: string, expectedFile?: string): Promise<unknown>;
   remove(itemId: string): Promise<unknown>;
 }
 
@@ -55,11 +56,13 @@ type Dialog =
  */
 export function SpecContextPanel({
   context,
+  openFile,
   controls,
   openLink,
   active,
 }: {
   context: readonly SpecContextItem[];
+  openFile?: (path: string) => void;
   controls: SpecContextControls;
   openLink: SpecsApi["openWebLink"];
   active: boolean;
@@ -93,7 +96,8 @@ export function SpecContextPanel({
     const item = row.item;
     const draft = action === "edit" ? editContextDraft(item) : undefined;
     if (draft) open({ type: "draft", draft, saved: item });
-    else if (action === "refresh") void save(() => controls.refresh(item.id), false);
+    else if (action === "refresh")
+      void save(() => controls.refresh(item.id, item.fileDigest), false);
     else if (action === "open" && item.kind === "link") void openLink({ url: item.url });
     else if (action === "remove") open({ type: "remove", row });
   };
@@ -104,7 +108,7 @@ export function SpecContextPanel({
       () =>
         change.action === "add"
           ? controls.add(change.item)
-          : controls.update(change.itemId, change.changes),
+          : controls.update(change.itemId, change.changes, saved?.fileDigest),
       true,
     );
   };
@@ -134,7 +138,20 @@ export function SpecContextPanel({
               <Icon name={KIND_ICONS[row.item.kind]} className="carbon-icon" />
               <span className="specs-context-name" title={row.name}>
                 <span className="sr-only">{CONTEXT_KIND_LABELS[row.item.kind]}: </span>
-                {row.name}
+                {row.item.fileName && openFile ? (
+                  <Link
+                    href="#"
+                    title={row.item.fileName}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      if (row.item.fileName) openFile(row.item.fileName);
+                    }}
+                  >
+                    {row.name}
+                  </Link>
+                ) : (
+                  row.name
+                )}
               </span>
               <span className="specs-context-meta">
                 {[row.size, row.copiedAt && `Copied ${formatDateTime(row.copiedAt)}`]

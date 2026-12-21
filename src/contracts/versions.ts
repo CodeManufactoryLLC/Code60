@@ -646,7 +646,8 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/application/plugins/specs/documents.ts", "CAPABILITY_FOLDER_FORMAT"),
       source("src/application/projects.ts", '"Capabilities"'),
     ],
-    mismatch: "Missing folders cannot be read. Saved approvals remain in the project database.",
+    mismatch:
+      "Layout 2 materializes SQLite-only specs and layout 1 attachments as ordinary files on first access. Missing folders cannot be read. Saved approvals remain in the project database.",
   },
   {
     id: "repository-footprint",

@@ -8,10 +8,24 @@ import {
   specContextProblems,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
+import { captureProjectFile } from "./documents.js";
 
-// A UTF-16 code unit takes at most three bytes in UTF-8.
-export function readContextFile(ports: PluginHostPorts, project: string, path: string) {
-  return ports.readProjectText(project, path, SPEC_LIMITS.contextItem * 3);
+export async function readContextFile(
+  ports: PluginHostPorts,
+  project: string,
+  item: Extract<SpecContextItem, { kind: "file" }>,
+  cleanup: DisposableStack,
+) {
+  const root = ports.storage().capabilityRoot;
+  delete item.fileOnly;
+  // A UTF-16 code unit takes at most three bytes in UTF-8. SQLite-only
+  // stores still need the whole body to fit the inline contract.
+  item.text = root
+    ? await ports.readProjectText(project, item.path, SPEC_LIMITS.contextItem, (source, size) =>
+        captureProjectFile(root, item, source, size, cleanup),
+      )
+    : await ports.readProjectText(project, item.path, SPEC_LIMITS.contextItem * 3);
+  return item;
 }
 
 export async function buildContextItem(
@@ -19,18 +33,14 @@ export async function buildContextItem(
   project: string,
   item: SpecContextItemInput,
   at: string,
+  cleanup: DisposableStack,
 ): Promise<SpecContextItem> {
   const base = { id: randomUUID(), addedAt: at };
   switch (item.kind) {
     case "note":
       return { ...item, ...base, updatedAt: at };
     case "file":
-      return {
-        ...item,
-        ...base,
-        copiedAt: at,
-        text: await readContextFile(ports, project, item.path),
-      };
+      return readContextFile(ports, project, { ...item, ...base, copiedAt: at, text: "" }, cleanup);
     case "link":
       return { ...item, ...base };
   }
@@ -42,13 +52,17 @@ export async function prepareContext(
   project: string,
   inputs: SpecContextItemInput[],
   at: string,
+  cleanup: DisposableStack,
 ): Promise<SpecContextItem[]> {
   const context: SpecContextItem[] = [];
   for (const [index, input] of inputs.entries()) {
     try {
-      const item = await buildContextItem(ports, project, input, at);
+      const item = await buildContextItem(ports, project, input, at, cleanup);
       context.push(item);
-      const problem = specContextProblems(context);
+      const problem = specContextProblems(
+        context,
+        ports.storage().capabilityRoot ? "files" : "inline",
+      );
       if (problem) throw new Error(problem);
       parseValue(specContextItemSchema, item);
     } catch (error) {

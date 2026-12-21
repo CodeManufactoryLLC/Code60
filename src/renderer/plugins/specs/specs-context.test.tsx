@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Spec, SpecContextItem, SpecStep } from "../../../bridge/index.js";
 import { DropdownMenu, Modal } from "../../kit.js";
 import type { TrajectoryPlace } from "../spec-trajectory.js";
+import { CapabilityFiles } from "./capability-files.js";
 import { ContextDialog, type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import { reviseStepRequest, SpecView, writeRequest } from "./specs-page.js";
 
@@ -40,7 +41,15 @@ vi.mock("react", async (original) => ({
     slot.value ??= { current: value };
     return slot.value;
   },
-  useEffect: () => {},
+  useEffectEvent: (fn: unknown) => fn,
+  useCallback: (fn: unknown) => fn,
+  useEffect: (run: () => void, deps?: unknown[]) => {
+    const { slot } = next();
+    if (deps?.length === 0 && !slot.value) {
+      slot.value = true;
+      run();
+    }
+  },
 }));
 
 afterEach(() => {
@@ -141,6 +150,92 @@ function panel(context: SpecContextItem[] = [note, file, link]) {
 }
 
 describe("Context panel", () => {
+  it("opens a file-only note from Intent without offering an empty inline edit", () => {
+    const { controls, openLink } = panel();
+    const openFile = vi.fn();
+    const shown = mount(SpecContextPanel, {
+      context: [
+        { ...note, fileName: "Full.md", fileOnly: true, text: "", fileDigest: "a".repeat(64) },
+      ],
+      controls,
+      openLink,
+      openFile,
+      active: true,
+    });
+    expect(text(shown.tree())).toContain("Open in Files");
+    const menuItems = menu(shown.tree(), "Actions for Call notes").props.items as {
+      label: string;
+    }[];
+    expect(menuItems.map((item) => item.label)).toEqual(["Remove"]);
+    (button(shown.tree(), note.title).props.onClick as (event: unknown) => void)({
+      preventDefault: () => {},
+    });
+    expect(openFile).toHaveBeenCalledExactlyOnceWith("Full.md");
+  });
+
+  it("opens the attachment path, saves silently and sends only an explicit notification", async () => {
+    const openFile = vi.fn();
+    const path = "Reference.md";
+    const { controls, openLink } = panel();
+    const context = mount(SpecContextPanel, {
+      context: [{ ...note, fileName: path }],
+      controls,
+      openLink,
+      openFile,
+      active: true,
+    });
+    const click = (tree: ReactNode, label: string) =>
+      (button(tree, label).props.onClick as (event: unknown) => void)({ preventDefault: () => {} });
+    click(context.tree(), note.title);
+    expect(openFile).toHaveBeenCalledWith(path);
+    const project = { databaseEpoch: 1, projectId: "Project" };
+    const notify = vi.fn(async () => {});
+    const reveal = vi.fn(async () => true);
+    const files = vi.fn(async () => ({
+      entries: [],
+      label: "Open in Finder",
+      file: { text: "Body", digest: "digest", modified: at },
+    }));
+    const viewer = mount(CapabilityFiles, {
+      project,
+      id: "owner",
+      title: "Receipts",
+      api: { files, reveal, openWebLink: openLink },
+      initialPath: path,
+      drafts: new Map(),
+      notify,
+    });
+    await settle();
+    expect(files).toHaveBeenCalledWith({
+      ...project,
+      operation: { action: "read", specId: "owner", path },
+    });
+    click(viewer.tree(), "Open in Finder");
+    await settle();
+    expect(reveal).toHaveBeenCalledWith({ ...project, id: "owner", path, file: true });
+    click(viewer.tree(), "Edit");
+    const submit = () =>
+      (
+        find(viewer.tree(), (element) => element.type === "form").props.onSubmit as (
+          event: unknown,
+        ) => void
+      )({ preventDefault: () => {} });
+    submit();
+    await settle();
+    expect(files).toHaveBeenCalledWith({
+      ...project,
+      operation: { action: "write", specId: "owner", path, text: "Body", expected: "digest" },
+    });
+    expect(notify).not.toHaveBeenCalled();
+    click(viewer.tree(), "Notify Work Owner");
+    expect(notify).not.toHaveBeenCalled();
+    submit();
+    await settle();
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      "Receipts / Reference.md\nCapability owner",
+      "owner",
+    );
+  });
   it("adds a note, a file and a link through the Add menu", async () => {
     const { view, controls } = panel([]);
     choose(view.tree(), "Add", "Note");
@@ -197,8 +292,16 @@ describe("Context panel", () => {
   });
 
   it("edits, refreshes, opens and removes rows from their menus", async () => {
-    const { view, controls, openLink } = panel();
+    const digest = "a".repeat(64);
+    const { view, controls, openLink } = panel([
+      { ...note, fileDigest: digest },
+      { ...file, fileDigest: digest },
+      link,
+    ]);
     choose(view.tree(), "Actions for Call notes", "Edit");
+    view.render({
+      context: [{ ...note, fileDigest: "b".repeat(64) }, { ...file, fileDigest: digest }, link],
+    });
     expect(dialog(view.tree()).props.editing).toBe(true);
     (dialog(view.tree()).props.onChange as (draft: unknown) => void)({
       kind: "note",
@@ -208,11 +311,15 @@ describe("Context panel", () => {
     });
     (dialog(view.tree()).props.onSave as () => void)();
     await settle();
-    expect(controls.update).toHaveBeenCalledWith(note.id, { kind: "note", text: "Changed" });
+    expect(controls.update).toHaveBeenCalledWith(
+      note.id,
+      { kind: "note", text: "Changed" },
+      digest,
+    );
 
     choose(view.tree(), "Actions for docs/alerts.md", "Refresh");
     await settle();
-    expect(controls.refresh).toHaveBeenCalledWith(file.id);
+    expect(controls.refresh).toHaveBeenCalledWith(file.id, digest);
     controls.refresh.mockRejectedValueOnce(new Error("The file is no longer in the project"));
     choose(view.tree(), "Actions for docs/alerts.md", "Refresh");
     await settle();

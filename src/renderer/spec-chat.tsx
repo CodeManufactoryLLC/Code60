@@ -107,6 +107,18 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
         await startSpecChat(context.api, snapshot ?? {}, project, specId);
       if (!specId) context.ask?.setOpen(true);
     },
+    async notifyFile(project, specId, text) {
+      // Use the returned run directly so closing the spec cannot drop a pending notification.
+      const chat = own(specId);
+      const status = specChatStatus(chat);
+      if (status === "busy") throw new Error("The Work Owner is busy. Try again when ready.");
+      const id =
+        status === "none"
+          ? await startSpecChat(context.api, snapshot ?? {}, project, specId)
+          : chat?.run?.id;
+      if (!id) throw new Error("The Work Owner is unavailable.");
+      await context.api.orchestrationChatAction({ type: "send", id, text });
+    },
     async send(project, specId, text) {
       if (specId) {
         const chat = own(specId);

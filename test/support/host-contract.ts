@@ -208,6 +208,27 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(await run(host.noopExecutable, ["http://127.0.0.1:6060/"])).toBe(0);
     });
 
+    it("checks single file names using the host's native syntax", () => {
+      const { host } = use();
+      for (const part of ["", ".", "..", "/x", "a/b", "a\0b"])
+        expect(host.isFileName(part), part).toBe(false);
+      for (const part of ["notes.md", "a".repeat(221), "CONtext.txt"])
+        expect(host.isFileName(part), part).toBe(true);
+      for (const part of [
+        "What?.md",
+        "Q4 | Notes.md",
+        "CON.txt",
+        "com¹.log",
+        "NUL .txt",
+        "trailing.",
+        "trailing ",
+        "C:stream",
+        "a\\b",
+        "a*",
+      ])
+        expect(host.isFileName(part), part).toBe(host.os !== "win32");
+    });
+
     it("compares path spellings stably", () => {
       const { host } = use();
       const path = join("/Work", "Project");

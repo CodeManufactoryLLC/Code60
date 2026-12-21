@@ -59,12 +59,13 @@ async function readUpTo(file: FileHandle, maxBytes: number): Promise<Buffer> {
  * The UTF-8 text of `relativePath` inside the `project` folder. Both are resolved to real paths,
  * so a symlink that leads out of the project is refused like a path that does. Only a regular
  * file is opened, and the opened file must be the one that was checked: a folder swapped for a
- * symlink in between is refused. A file over `maxBytes` is refused before it is read in full.
+ * symlink in between is refused. Larger inputs require a streaming capture on the same checked descriptor.
  */
 export async function readProjectText(
   project: string,
   relativePath: string,
   maxBytes: number,
+  captureLarge?: (descriptor: number, size: number) => string,
 ): Promise<string> {
   let root: string;
   try {
@@ -72,6 +73,14 @@ export async function readProjectText(
   } catch {
     throw new Error("The project folder cannot be read");
   }
+  // Reject non-native components before resolution. In particular Win32
+  // may silently strip a trailing space or dot and open a different file.
+  const parts = relativePath.replaceAll(sep, "/").split("/");
+  if (
+    parts.at(-1) === "." ||
+    parts.some((part) => part !== "." && !hostPlatform().isFileName(part))
+  )
+    throw new Error("Choose a file inside the project folder");
   const checked = await containedFile(root, relativePath);
   let file: FileHandle;
   try {
@@ -86,6 +95,13 @@ export async function readProjectText(
     const again = await containedFile(root, relativePath);
     if (!opened.isFile() || !sameFile(opened, checked.stats) || !sameFile(opened, again.stats))
       throw new Error("This file changed while it was read. Try again.");
+    if (opened.size > maxBytes && captureLarge) {
+      const text = captureLarge(file.fd, opened.size);
+      const end = await file.stat();
+      if (end.size !== opened.size || end.ctimeMs !== opened.ctimeMs)
+        throw new Error("This file changed while it was read. Try again.");
+      return text;
+    }
     if (opened.size > maxBytes)
       throw new Error(
         `This file is ${opened.size.toLocaleString("en-US")} bytes; a file can be at most ${maxBytes.toLocaleString("en-US")} bytes`,
@@ -93,7 +109,7 @@ export async function readProjectText(
     const bytes = await readUpTo(file, maxBytes);
     let text: string;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       throw new Error(NOT_TEXT);
     }

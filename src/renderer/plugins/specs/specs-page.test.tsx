@@ -224,13 +224,14 @@ describe("Single spec details", () => {
     const current = renderToStaticMarkup(renderSpecDetails(props));
     expect(current).toContain('aria-label="Spec sections"');
     expect(current).toContain('aria-labelledby="spec-stage-intent"');
+    expect(current).toContain("Support call notes");
     expect(current).not.toContain("<main");
     expect(current).not.toContain("specs-list");
     const requirements = renderToStaticMarkup(
       renderSpecDetails({ ...props, choice: "requirements" }),
     );
     expect(requirements).toContain("When a run waits for the user");
-    expect(requirements).not.toContain("Support call notes");
+    expect(requirements).toContain("Support call notes");
     const context = renderToStaticMarkup(renderSpecDetails({ ...props, choice: "context" }));
     expect(context).toContain("Support call notes");
     expect(context).not.toContain("When a run waits for the user");
@@ -721,16 +722,29 @@ describe("Spec context", () => {
     ]);
   });
 
+  it("shows which edge contains a space without changing the source path", () => {
+    const paths = ["report.md", " report.md", "report.md ", "   "];
+    const rows = contextRows(paths.map((path) => ({ ...file, path })));
+    expect(rows.map((row) => row.name)).toEqual([
+      "report.md",
+      '"␠report.md"',
+      '"report.md␠"',
+      '"␠␠␠"',
+    ]);
+    expect(rows.map((row) => row.item.kind === "file" && row.item.path)).toEqual(paths);
+  });
+
   it("saves new items, only the changed fields of an edit, and nothing while incomplete", () => {
     expect(contextSave(newContextDraft("note"))).toBeUndefined();
     expect(contextSave({ kind: "note", title: " Notes ", text: "Body" })).toEqual({
       action: "add",
       item: { kind: "note", title: "Notes", text: "Body" },
     });
-    expect(contextSave({ kind: "file", path: " docs/a.md " })).toEqual({
-      action: "add",
-      item: { kind: "file", path: "docs/a.md" },
-    });
+    for (const path of [" docs/a.md ", "report.md ", " report.md", "   "])
+      expect(contextSave({ kind: "file", path })).toEqual({
+        action: "add",
+        item: { kind: "file", path },
+      });
     expect(contextSave(newContextDraft("file"))).toBeUndefined();
     expect(contextSave({ kind: "link", url: "https://a.example", label: "" })).toEqual({
       action: "add",

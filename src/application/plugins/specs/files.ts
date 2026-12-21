@@ -1,5 +1,9 @@
 import { setImmediate as yieldToHost } from "node:timers/promises";
-import type { CapabilityFileAction, CapabilityFilesResult } from "../../../bridge/index.js";
+import {
+  type CapabilityFileAction,
+  type CapabilityFilesResult,
+  capabilityOwnerRefs,
+} from "../../../bridge/index.js";
 import {
   capabilityDirectory,
   capabilityFolderLabel,
@@ -9,7 +13,31 @@ import {
   writeCapabilityText,
 } from "../../../platform/index.js";
 import type { PluginStore } from "../store.js";
-import { folderFor, readable } from "./documents.js";
+import { folderFor, readable, supportingText } from "./documents.js";
+
+// Unicode simple case folding matches both Greek sigma forms without
+// changing the length of the string whose offsets we use for excerpts.
+function literal(value: string) {
+  return new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+}
+
+// An alias can match only a live, already validated directory entry. Never
+// resolve an original source path against the capability folder.
+function attachmentAliases(store: PluginStore, project: string, id: string) {
+  const rows = store.all(
+    `SELECT json_extract(item.value,'$.fileName') AS fileName,
+    coalesce(json_extract(item.value,'$.path'),json_extract(item.value,'$.title'),json_extract(item.value,'$.label')) AS original
+    FROM code60_specs s,json_each(s.content,'$.context') item WHERE s.project_path=? AND s.id=?`,
+    project,
+    id,
+  );
+  const aliases = new Map<string, string>();
+  for (const { fileName, original } of rows) {
+    if (typeof fileName !== "string" || typeof original !== "string") continue;
+    aliases.set(fileName.normalize("NFC"), original);
+  }
+  return aliases;
+}
 
 export async function capabilityFiles(
   store: PluginStore,
@@ -21,52 +49,96 @@ export async function capabilityFiles(
 ): Promise<CapabilityFilesResult> {
   const result: CapabilityFilesResult = { entries: [], label: capabilityFolderLabel() };
   const sources = store.all(
-    "SELECT s.id,s.title FROM code60_specs s JOIN code60_capabilities c ON s.id=c.id AND c.project_path=s.project_path WHERE s.project_path=? ORDER BY s.title,s.id",
+    "SELECT id,title FROM code60_specs WHERE project_path=? ORDER BY title,id",
     project,
   );
   if (op.action === "list" || op.action === "search") {
-    const query = op.action === "search" ? op.query.toLowerCase() : "";
+    // Resolve ambiguity across the entire project before filtering or paging.
+    const owners = sources.map((row) => ({
+      specId: String(row.id),
+      capability: String(row.title),
+    }));
+    const refs = capabilityOwnerRefs(owners);
+    const query = op.action === "search" ? op.query : "";
+    const bodyQuery = { pattern: literal(query), length: query.length };
+    const normalizedQuery = literal(query.normalize("NFC"));
+    // Composition can absorb the final character of a literal prefix.
+    // Match the original spelling as well as canonical filename equivalents.
+    const matchesName = (value: string) =>
+      bodyQuery.pattern.test(value) || normalizedQuery.test(value.normalize("NFC"));
+    const page = op.action === "search" ? (op.page ?? 0) : 0;
+    const pageSize = 100;
+    let skip = page * pageSize;
+    const relatedHits: CapabilityFilesResult["entries"] = [];
+    const include = (hit: CapabilityFilesResult["entries"][number]) => {
+      if (skip > 0) skip--;
+      else if (result.entries.length < pageSize) result.entries.push(hit);
+      else {
+        result.nextPage = page + 1;
+        result.incomplete = true;
+        return false;
+      }
+      return true;
+    };
     let visited = 0;
-    for (const row of sources) {
-      const specId = String(row.id);
+    for (const { specId, capability } of owners) {
       if (op.action === "list" && op.specId !== specId) continue;
-      const capability = String(row.title);
+      const owner = { specId, capability, ownerRef: refs.get(specId) };
       const folders = [op.action === "list" ? op.path : ""];
       try {
         const root = folderFor(store, project, specId);
+        const aliases = query ? attachmentAliases(store, project, specId) : undefined;
         while (folders.length) {
           const folder = folders.pop();
           if (folder === undefined) break;
-          for (const entry of listCapabilityFiles(root, folder)) {
+          let listing: ReturnType<typeof listCapabilityFiles>;
+          try {
+            listing = listCapabilityFiles(root, folder);
+          } catch (error) {
+            if (!query) throw error;
+            // One unavailable subtree must not hide other folders in the capability.
+            result.incomplete = true;
+            continue;
+          }
+          if (listing.incomplete) result.incomplete = true;
+          const { entries } = listing;
+          // Filesystem enumeration order is not a stable page order.
+          if (query) entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+          for (const entry of entries) {
             let excerpt: string | undefined;
+            let bodyMatch = false;
             if (query) {
               if (++visited % 16 === 0) {
                 await yieldToHost();
                 check();
               }
-              if (visited > 5000 || result.entries.length >= 100) {
-                result.incomplete = true;
-                return result;
-              }
               if (entry.directory) folders.push(entry.path);
               if (!entry.directory) {
                 try {
-                  const text = readCapabilityText(root, entry.path)?.text ?? "";
-                  readable(text);
-                  const index = text.toLowerCase().indexOf(query);
-                  if (index >= 0) excerpt = text.slice(Math.max(0, index - 60), index + 120);
+                  const body = supportingText(root, entry.path, 0, bodyQuery);
+                  bodyMatch = body?.matched ?? false;
+                  excerpt = body?.excerpt;
                 } catch {
-                  /* Binary and large files remain discoverable by name. */
+                  // A filename can still match when its body cannot be inspected.
+                  result.incomplete = true;
                 }
               }
-              if (
-                !excerpt &&
-                !entry.path.toLowerCase().includes(query) &&
-                !capability.toLowerCase().includes(query)
-              )
+              const path = entry.path;
+              const alias = aliases?.get(path.normalize("NFC")) ?? "";
+              const name = path.slice(path.lastIndexOf("/") + 1);
+              const source = alias.split(/[\\/]/).at(-1) ?? "";
+              if (!bodyMatch && (entry.directory || (!matchesName(name) && !matchesName(source)))) {
+                // Ancestor and capability names can match entire trees. Keep
+                // these behind file hits, with one lookahead for continuation.
+                if (
+                  relatedHits.length <= skip + pageSize &&
+                  (matchesName(capability) || matchesName(path) || matchesName(alias))
+                )
+                  relatedHits.push({ ...entry, ...owner });
                 continue;
-            }
-            result.entries.push({ ...entry, specId, capability, excerpt });
+              }
+              if (!include({ ...entry, ...owner, excerpt })) return result;
+            } else result.entries.push({ ...entry, ...owner });
           }
         }
       } catch (error) {
@@ -77,6 +149,7 @@ export async function capabilityFiles(
       if (op.action === "list") return result;
     }
     if (op.action === "list") throw new Error("Unknown capability.");
+    for (const hit of relatedHits) if (!include(hit)) break;
     return result;
   }
   const root = folderFor(store, project, op.specId);
@@ -98,14 +171,19 @@ export async function capabilityFiles(
     });
     return result;
   }
-  const before = readCapabilityText(root, op.path);
   if (op.action === "move") {
+    const attachments = store.all(
+      "SELECT json_extract(item.value,'$.fileName') AS fileName FROM code60_specs s,json_each(s.content,'$.context') AS item WHERE s.project_path=? AND s.id=?",
+      project,
+      op.specId,
+    );
     moveCapabilityFile(
       root,
       op.path,
       folderFor(store, project, op.destination),
       op.to,
       op.expected,
+      attachments.flatMap(({ fileName }) => (typeof fileName === "string" ? [fileName] : [])),
     );
     store.run(
       "UPDATE code60_file_history SET id=?,path=? WHERE project_path=? AND id=? AND path=?",
@@ -117,6 +195,13 @@ export async function capabilityFiles(
     );
     return result;
   }
+  if (op.action === "read") {
+    const data = supportingText(root, op.path, op.page);
+    if (!data) throw new Error("The file was moved or deleted.");
+    result.file = data.file;
+    return result;
+  }
+  const before = readCapabilityText(root, op.path);
   if (op.action === "write") {
     readable(op.text);
     if (before) readable(before.text);
@@ -140,7 +225,7 @@ export async function capabilityFiles(
     if (before && last?.body !== before.text) record("Earlier file", before.modified, before.text);
     record(author, at, op.text);
   }
-  const file = op.action === "write" ? readCapabilityText(root, op.path) : before;
+  const file = readCapabilityText(root, op.path);
   if (!file) throw new Error("The file was moved or deleted.");
   readable(file.text);
   result.file = file;

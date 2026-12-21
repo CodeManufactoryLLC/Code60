@@ -7,6 +7,17 @@ import { win32OpenNoFollow } from "./open-no-follow.js";
 import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
+/** Exclude separators, drives, alternate streams, Win32 suffix aliases
+ * and reserved devices, including those used with extensions. */
+export function isWindowsFileName(name: string) {
+  return (
+    name !== "" &&
+    !/[\\/:*?"<>|]|[. ]$/.test(name) &&
+    !Array.from(name).some((c) => c.charCodeAt(0) < 32) &&
+    !/^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(name)
+  );
+}
+
 /**
  * Windows adapter for the host platform port.
  *
@@ -241,6 +252,7 @@ export function win32Host(
     arch,
     target: `win32-${arch}`,
     describe: (osRelease) => `Windows ${osRelease}`,
+    isFileName: isWindowsFileName,
     // NTFS is case-insensitive by default and accepts both separators.
     pathKey: (path) => path.replaceAll("/", "\\").toLowerCase(),
     nullDevice: "\\\\.\\NUL",

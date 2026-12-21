@@ -86,8 +86,9 @@ export class HostProjectTasks {
       if (request.id === undefined || request.revision === undefined) {
         if (request.creationId && tasks.taskOfCreation(project, request.creationId))
           return "announced";
+        using cleanup = new DisposableStack();
         const context = request.context?.length
-          ? await prepareContext(this.ports, project, request.context, at)
+          ? await prepareContext(this.ports, project, request.context, at, cleanup)
           : [];
         if (context.length) {
           this.ports.assertDatabase(request.databaseEpoch);

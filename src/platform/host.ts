@@ -55,6 +55,9 @@ export interface HostPlatform {
 
   /** Key under which two spellings of one path compare equal on the default filesystem. */
   pathKey(path: string): string;
+  /** A single ordinary filename, excluding navigation and device names.
+   * The filesystem enforces its own component length limits. */
+  isFileName(name: string): boolean;
   /** A path that discards writes and reads as empty. */
   readonly nullDevice: string;
 

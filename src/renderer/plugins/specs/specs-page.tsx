@@ -9,7 +9,7 @@ import {
   TableRow,
   Tile,
 } from "@carbon/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
@@ -132,6 +132,7 @@ export interface SpecChat {
   /** Starts the Work Owner when the spec has none. */
   start(project: string, specId: string | undefined): Promise<void>;
   send(project: string, specId: string | undefined, text: string): Promise<void>;
+  notifyFile?(project: string, specId: string, text: string): Promise<void>;
 }
 
 export type SpecChatStatus = "none" | "busy" | "ready";
@@ -484,6 +485,7 @@ export function useSpecWorkspace({
   detailError?: string | undefined;
   factoryError?: string | undefined;
 }) {
+  const [attachment, setAttachment] = useState<string>();
   const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
   // The spec Add to Factory queue is asking a provider for.
   const [queueing, setQueueing] = useState<string>();
@@ -492,9 +494,7 @@ export function useSpecWorkspace({
   // The Work Owner names the spec's project by its folder; the project need not be loaded.
   const chatProject = chat ? project?.path : undefined;
   // What Generate asked for while the Work Owner was starting; it is sent once it is ready.
-  const [pendingWrite, setPendingWrite] = useState<
-    { specId: string; target: SpecWriteTarget } | { specId: string; project: string; text: string }
-  >();
+  const [pendingWrite, setPendingWrite] = useState<{ specId: string; target: SpecWriteTarget }>();
   // The dialog can close without unmounting the Factory line.
   useEffect(() => {
     if (!selected?.id) {
@@ -511,9 +511,8 @@ export function useSpecWorkspace({
     const { specId } = pendingWrite;
     setPendingWrite(undefined);
     const entry = selected?.id === specId ? selected : undefined;
-    if (!entry || ("project" in pendingWrite && chatProject !== pendingWrite.project)) return;
-    const message =
-      "text" in pendingWrite ? pendingWrite.text : specWriteRequest(entry, pendingWrite.target);
+    if (!entry) return;
+    const message = specWriteRequest(entry, pendingWrite.target);
     void act("Could not send the request to the Work Owner.", () =>
       chat.send(chatProject, specId, message),
     );
@@ -728,16 +727,14 @@ export function useSpecWorkspace({
                   : undefined,
               project: identity,
               drafts: drafts.current,
+              attachment,
+              openAttachment: setAttachment,
               notify:
-                chat &&
-                chatProject &&
-                !pendingWrite &&
-                (chatStatus === "ready" || chatStatus === "none")
-                  ? async (text) => {
-                      if (chatStatus === "ready") return chat.send(chatProject, spec.id, text);
-                      await chat.start(chatProject, spec.id);
-                      setPendingWrite({ project: chatProject, specId: spec.id, text });
-                    }
+                chat && chatProject && !pendingWrite
+                  ? (text, ownerId) =>
+                      chat.notifyFile
+                        ? chat.notifyFile(chatProject, ownerId, text)
+                        : chat.send(chatProject, ownerId, text)
                   : undefined,
               spec,
               api,
@@ -806,6 +803,8 @@ export function useSpecWorkspace({
 /** One loaded spec. The caller owns tab selection and binds Work Owner actions to this spec. */
 export function renderSpecDetails({
   advance,
+  attachment,
+  openAttachment,
   drafts,
   notify,
   project,
@@ -824,8 +823,10 @@ export function renderSpecDetails({
 }: {
   project: SpecIdentity;
   advance?: PrimaryPageAction | undefined;
+  attachment?: string | undefined;
+  openAttachment?: (path?: string) => void;
   drafts?: Map<string, { text: string; expected: string | null }>;
-  notify?: ((text: string) => Promise<void>) | undefined;
+  notify?: ((text: string, ownerId: string) => Promise<void>) | undefined;
   spec: Spec;
   api: Pick<
     SpecsApi,
@@ -865,6 +866,22 @@ export function renderSpecDetails({
   } else if (isSpecStep(tab)) documents.push(tab);
   const item = projectFactory?.items.find((entry) => entry.specId === spec.id);
   const buildId = item?.workflowId ?? spec.run?.workflowId;
+  const contextPanel = (
+    <SpecContextPanel
+      context={spec.context}
+      openFile={(path) => {
+        openAttachment?.(path);
+        onTab("files");
+      }}
+      controls={specContextControls(api, {
+        ...project,
+        id: spec.id,
+        revision: spec.revision,
+      })}
+      openLink={api.openWebLink}
+      active={active}
+    />
+  );
   return (
     <SpecTabs
       advance={advance}
@@ -872,7 +889,10 @@ export function renderSpecDetails({
       tab={tab}
       shown={tabs}
       place={place}
-      onTab={onTab}
+      onTab={(tab) => {
+        openAttachment?.();
+        onTab(tab);
+      }}
     >
       {tab === "files" && (
         <CapabilityFiles
@@ -881,39 +901,31 @@ export function renderSpecDetails({
           project={project}
           id={spec.id}
           title={spec.title}
+          initialPath={attachment}
           drafts={drafts ?? new Map()}
           notify={notify}
         />
       )}
       {tab === "activity" && <SpecActivity task={specTask} item={item} />}
-      {tab === "context" && (
-        <SpecContextPanel
-          context={spec.context}
-          controls={specContextControls(api, {
-            ...project,
-            id: spec.id,
-            revision: spec.revision,
-          })}
-          openLink={api.openWebLink}
-          active={active}
-        />
-      )}
+      {tab === "context" && contextPanel}
       {isSpecStep(tab) && (
         <Tile className="spec-paper">
           {documents.map((step) => (
-            <SpecView
-              key={step}
-              showGenerate={step === "intent"}
-              lastApproved={specTask?.lastApproved}
-              spec={spec}
-              step={step}
-              place={place}
-              busy={busy}
-              active={active}
-              openLink={api.openWebLink}
-              readRun={api.readWorkflow}
-              changes={changes}
-            />
+            <Fragment key={step}>
+              <SpecView
+                showGenerate={step === "intent"}
+                lastApproved={specTask?.lastApproved}
+                spec={spec}
+                step={step}
+                place={place}
+                busy={busy}
+                active={active}
+                openLink={api.openWebLink}
+                readRun={api.readWorkflow}
+                changes={changes}
+              />
+              {step === "intent" && contextPanel}
+            </Fragment>
           ))}
         </Tile>
       )}
@@ -980,8 +992,10 @@ export function specContextControls(
 ): SpecContextControls {
   return {
     add: (item) => api.addContext({ ...spec, item }),
-    update: (itemId, changes) => api.updateContext({ ...spec, itemId, changes }),
-    refresh: (itemId) => api.refreshContext({ ...spec, itemId }),
+    update: (itemId, changes, expectedFile) =>
+      api.updateContext({ ...spec, itemId, changes, ...(expectedFile ? { expectedFile } : {}) }),
+    refresh: (itemId, expectedFile) =>
+      api.refreshContext({ ...spec, itemId, ...(expectedFile ? { expectedFile } : {}) }),
     remove: (itemId) => api.removeContext({ ...spec, itemId }),
   };
 }

@@ -525,7 +525,7 @@ export class HostFactory {
       choice: a.phase === "holding" ? "pending" : a.phase,
       concurrent: settings.buildsAtOnce,
       holding: this.holdingWorkflows(project),
-      ...(outcome ? { tasks: outcomeTasks(outcome) } : {}),
+      ...(outcome ? { tasks: outcomeTasks(this.specs().forWorker(project, outcome)) } : {}),
     });
     const next = { ...item };
     if (a.phase === "holding") {
@@ -2397,19 +2397,6 @@ export class HostFactory {
         if (note !== item.note) await this.change(project, task.id, null, { note });
         continue;
       }
-      let tasks: ReturnType<typeof outcomeTasks>;
-      try {
-        tasks = outcomeTasks(spec).map((entry) => ({
-          ...entry,
-          checks:
-            settings.checkCommand && !entry.checks.includes(settings.checkCommand)
-              ? [...entry.checks.slice(0, 29), settings.checkCommand]
-              : entry.checks,
-        }));
-      } catch (error) {
-        await this.change(project, task.id, "factory-attention", { note: message(error) });
-        continue;
-      }
       // Every build starts from the base branch as GitHub has it now, never from a local branch
       // that nothing keeps current (KB-SUB-002). Until GitHub can be read the task waits in
       // Queued, and no build is counted.
@@ -2491,6 +2478,14 @@ export class HostFactory {
         passed: undefined,
       });
       try {
+        // Read supporting files after the asynchronous base lookup and claim.
+        const tasks = outcomeTasks(this.specs().forWorker(project, spec)).map((entry) => ({
+          ...entry,
+          checks:
+            settings.checkCommand && !entry.checks.includes(settings.checkCommand)
+              ? [...entry.checks.slice(0, 29), settings.checkCommand]
+              : entry.checks,
+        }));
         const outcome = await builds.start({
           workflowId,
           taskId: task.id,

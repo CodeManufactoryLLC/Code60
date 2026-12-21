@@ -269,6 +269,10 @@ export const CAPABILITY_FILE_TOOL = {
     specId: specIdInput,
     path: { type: "string" },
     query: { type: "string" },
+    page: {
+      type: "integer",
+      description: "For read or search, pass the previous result’s nextPage to continue.",
+    },
     text: { type: "string" },
     expected: { type: ["string", "null"] },
     to: { type: "string" },

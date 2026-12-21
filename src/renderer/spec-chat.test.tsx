@@ -86,6 +86,16 @@ describe("the Specs page's one assistant", () => {
     expect(specChat(context(relayChat()).context, true).status("/repo", undefined)).toBe("ready");
   });
 
+  it("sends a file notification directly to the newly opened owner", async () => {
+    const shown = context(relayChat());
+    const text = "Billing / Notes.md";
+    await specChat(shown.context, true).notifyFile?.("/repo", SPEC, text);
+    expect(shown.api.orchestrationChatAction.mock.calls).toEqual([
+      [{ type: "new", projectId: "instance-1", spec: { id: SPEC } }],
+      [{ type: "send", id: "spec-run", text }],
+    ]);
+  });
+
   it("starts the spec's Work Owner in its project, without opening Relay", async () => {
     const shown = context(relayChat());
     await specChat(shown.context, true).start("/repo", SPEC);

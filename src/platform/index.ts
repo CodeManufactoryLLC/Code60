@@ -7,6 +7,8 @@ export {
   readCapabilityText,
   revealCapability,
   safeFilePart,
+  scanCapabilityText,
+  stageCapabilityFile,
   textDigest,
   writeCapabilityText,
 } from "./capability-files.js";

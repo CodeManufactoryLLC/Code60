@@ -21,6 +21,8 @@ export {
   type CapabilityFilesResult,
   canApproveSpec,
   canWriteSpecStep,
+  capabilityOwnerLabel,
+  capabilityOwnerRefs,
   fullSpecSteps,
   isSpecTool,
   nextSpecStepToWrite,
@@ -30,6 +32,8 @@ export {
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
+  projectRequirements,
+  renderRequirements,
   renderSpecGateRequest,
   renderSpecReviseStep,
   renderSpecWriteRest,
@@ -86,7 +90,12 @@ const filesRequest = z.strictObject({
   ...pluginProjectFields,
   operation: capabilityFileActionSchema,
 });
-const revealRequest = z.strictObject({ ...pluginProjectFields, id, path: z.string().max(1024) });
+const revealRequest = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  path: z.string().max(1024),
+  file: z.boolean().optional(),
+});
 export type FilesRequest = z.infer<typeof filesRequest>;
 export type RevealRequest = z.infer<typeof revealRequest>;
 const approveSchema = z.strictObject({ ...pluginProjectFields, id, revision });
@@ -111,12 +120,17 @@ const addContextSchema = z.strictObject({
   revision,
   item: specContextItemInputSchema,
 });
+const expectedFile = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .optional();
 const updateContextSchema = z.strictObject({
   ...pluginProjectFields,
   id,
   revision,
   itemId: id,
   changes: specContextChangesSchema,
+  expectedFile,
 });
 /** Refresh copies a file item's text again; Remove deletes any item. */
 const contextItemRequestSchema = z.strictObject({
@@ -135,7 +149,8 @@ export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 export type AddSpecContext = z.infer<typeof addContextSchema>;
 export type UpdateSpecContext = z.infer<typeof updateContextSchema>;
-export type RefreshSpecContext = z.infer<typeof contextItemRequestSchema>;
+const refreshContextSchema = contextItemRequestSchema.extend({ expectedFile });
+export type RefreshSpecContext = z.infer<typeof refreshContextSchema>;
 export type RemoveSpecContext = z.infer<typeof contextItemRequestSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
@@ -150,7 +165,7 @@ export const parseAddSpecContext = (value: unknown): AddSpecContext =>
 export const parseUpdateSpecContext = (value: unknown): UpdateSpecContext =>
   parseValue(updateContextSchema, value);
 export const parseRefreshSpecContext = (value: unknown): RefreshSpecContext =>
-  parseValue(contextItemRequestSchema, value);
+  parseValue(refreshContextSchema, value);
 export const parseRemoveSpecContext = (value: unknown): RemoveSpecContext =>
   parseValue(contextItemRequestSchema, value);
 

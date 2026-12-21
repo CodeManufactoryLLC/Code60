@@ -801,6 +801,33 @@ describe("Spec page tabs", () => {
     expect(page.find(SpecTabs)?.tab).toBe("factory-building");
   });
 
+  it("takes an Intent attachment directly to its own Files editor", async () => {
+    const attachment = {
+      id: "11111111-1111-4111-8111-111111111111",
+      kind: "note" as const,
+      title: "Fees",
+      text: "Details",
+      fileName: "Fees.md",
+      fileDigest: "a".repeat(64),
+      addedAt: at,
+      updatedAt: at,
+    };
+    const page = setup({ api: { get: vi.fn(async () => ({ ...first, context: [attachment] })) } });
+    await openFromList(page);
+    expect(page.find(SpecContextPanel)).toMatchObject({ context: [attachment] });
+    invoke(page.find(SpecContextPanel)?.openFile, attachment.fileName);
+    await page.load();
+    expect(page.find(CapabilityFiles)).toMatchObject({
+      id: first.id,
+      initialPath: attachment.fileName,
+    });
+    invoke(page.find(SpecTabs)?.onTab, "intent");
+    await page.load();
+    invoke(page.find(SpecTabs)?.onTab, "files");
+    await page.load();
+    expect(page.find(CapabilityFiles)?.initialPath).toBeUndefined();
+  });
+
   it("opens every tab of a draft, reached or not, keeping the tab the person chose", async () => {
     const page = setup({ work: { factory: vi.fn(async () => ({ items: [] }) as never) } });
     await openFromList(page);
@@ -1358,7 +1385,7 @@ describe("Specs page with the spec's Work Owner", () => {
 });
 
 describe("the files of a capability", () => {
-  function folder() {
+  function folder(paged = false) {
     const notify = vi.fn(async () => {});
     const reveal = vi.fn(async () => true);
     let disk = { text: "Saved", digest: "a".repeat(64), modified: at };
@@ -1370,13 +1397,15 @@ describe("the files of a capability", () => {
         case "list":
         case "search": {
           const sibling = operation.action === "search";
+          const more = sibling && operation.page === 1;
           return {
             ...base,
+            ...(sibling && !more ? { nextPage: 1, incomplete: true } : {}),
             entries: [
               {
                 specId: sibling ? "sibling" : "home",
                 capability: sibling ? "Billing" : "Inbox",
-                path: "notes.md",
+                path: more ? "second.md" : "notes.md",
                 directory: false,
                 modified: at,
               },
@@ -1384,6 +1413,11 @@ describe("the files of a capability", () => {
           };
         }
         case "read":
+          if (paged)
+            return {
+              ...base,
+              file: operation.page ? { ...disk, text: "Last page" } : { ...disk, nextPage: 1 },
+            };
           return { ...base, file: disk };
         case "write": {
           if (operation.expected !== null && operation.expected !== disk.digest)
@@ -1443,6 +1477,71 @@ describe("the files of a capability", () => {
     };
   }
 
+  it.each([
+    ["report.md", "report.md"],
+    [" report.md", '"␠report.md"'],
+    ["report.md ", '"report.md␠"'],
+    ["one two", "one two"],
+    ["one  two", '"one␠␠two"'],
+    ["   ", '"␠␠␠"'],
+    ["␠report.md", "␠report.md"],
+  ])("pages literal whitespace and opens the displayed path %j", async (path, label) => {
+    const f = folder();
+    await settle();
+    f.type("search", "   ");
+    await f.submit();
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "search", query: "   " },
+    });
+    const more = () =>
+      f.pick((n) => !!n.props.onClick && text(n.props.children) === "Show more results");
+    expect(more().disabled).toBe(false);
+    f.type("search", "  ");
+    expect(more().disabled).toBe(true);
+    f.type("search", "   ");
+    f.files.mockResolvedValueOnce({
+      label: "Show in Finder",
+      entries: [{ specId: "sibling", capability: "Billing", path, directory: false, modified: at }],
+    });
+    await f.click("Show more results");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "search", query: "   ", page: 1 },
+    });
+    await f.click("Billing / " + label);
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: "sibling", path },
+    });
+    expect(text(f.nodes())).toContain(label);
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenCalledWith({ ...identity, id: "sibling", path, file: true });
+  });
+
+  it("reads large files in both directions without offering a partial save", async () => {
+    const f = folder(true);
+    await settle();
+    await f.click("notes.md");
+    expect(text(f.nodes())).not.toContain("Edit");
+    await f.click("Next page");
+    expect(text(f.nodes())).toContain("Last page");
+    expect(text(f.nodes())).not.toContain("Edit");
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenCalledWith({
+      ...identity,
+      id: "home",
+      path: "notes.md",
+      file: true,
+    });
+    await f.click("Previous page");
+    expect(text(f.nodes())).toContain("Saved");
+    f.external();
+    await f.click("Next page");
+    expect(f.pick((n) => n.type === ErrorNotice).message).toContain("changed");
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+
   it("keeps drafts when the file changes externally and sends only after explicit notification", async () => {
     const f = folder();
     await settle();
@@ -1476,12 +1575,157 @@ describe("the files of a capability", () => {
     await f.click("Notify Work Owner");
     f.type("name", "Check this");
     await f.submit();
-    expect(f.notify).toHaveBeenCalledWith("Inbox / notes.md\nCapability home\nCheck this");
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith(
+      "Inbox / notes.md\nCapability home\nCheck this",
+      "home",
+    );
     await f.click("Version history");
     await f.click("Restore as draft");
     expect(f.pick((n) => n.props.id === "capability-text").value).toBe("Earlier");
     await f.click("Cancel");
     expect(f.notify).toHaveBeenCalledOnce();
+  });
+  it.each(["aaaaaaaa", "bbbbbbbb"])("opens the labeled Receipts file for %s", async (ref) => {
+    const f = folder();
+    await settle();
+    const entries = ["aaaaaaaa", "bbbbbbbb"].map((ownerRef) => ({
+      specId: ownerRef + "-0000-4000-8000-000000000001",
+      capability: "Receipts",
+      path: "rules.md",
+      directory: false,
+      modified: at,
+    }));
+    f.files.mockResolvedValueOnce({ label: "Show in Finder", entries });
+    f.type("search", "rules.md");
+    await f.submit();
+    for (const id of ["aaaaaaaa", "bbbbbbbb"])
+      expect(text(f.nodes())).toContain("Receipts (" + id + ") / rules.md");
+    const specId = ref + "-0000-4000-8000-000000000001";
+    await f.click("Receipts (" + ref + ") / rules.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId, path: "rules.md" },
+    });
+    expect(text(f.nodes())).toContain("Receipts (" + ref + ")");
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenCalledWith({
+      ...identity,
+      id: specId,
+      path: "rules.md",
+      file: true,
+    });
+  });
+
+  it.each(["aaaaaaaa", "bbbbbbbb"])(
+    "keeps literal and generated labels distinct when opening %s",
+    async (ref) => {
+      const f = folder();
+      await settle();
+      const entry = (prefix: string, capability: string, ownerRef?: string) => ({
+        specId: prefix + "-0000-4000-8000-000000000001",
+        capability,
+        ownerRef,
+        path: "overview.md",
+        directory: false,
+        modified: at,
+        excerpt: "sharedword",
+      });
+      const a = entry("aaaaaaaa", "Invoices", "aaaaaaaa");
+      const b = entry("bbbbbbbb", "Invoices (aaaaaaaa)");
+      f.files
+        .mockResolvedValueOnce({ label: "Show in Finder", entries: [a], nextPage: 1 })
+        .mockResolvedValueOnce({ label: "Show in Finder", entries: [b] });
+      f.type("search", "sharedword");
+      await f.submit();
+      await f.click("Show more results");
+      const first = "Invoices (aaaaaaaa)";
+      const second = "Invoices (aaaaaaaa) (bbbbbbbb)";
+      for (const owner of [first, second])
+        expect(text(f.nodes())).toContain(owner + " / overview.md");
+      const owner = ref === "aaaaaaaa" ? first : second;
+      await f.click(owner + " / overview.md");
+      expect(f.files).toHaveBeenLastCalledWith({
+        ...identity,
+        operation: {
+          action: "read",
+          specId: ref === "aaaaaaaa" ? a.specId : b.specId,
+          path: "overview.md",
+        },
+      });
+      expect(text(f.pick((n) => n.props["aria-label"] === "File location").children)).toBe(
+        "Files" + owner + "/ overview.md",
+      );
+    },
+  );
+
+  it("keeps the project owner reference visible across search pages and when the query changes", async () => {
+    const f = folder();
+    await settle();
+    const receipt = (ownerRef: string) => ({
+      specId: ownerRef + "-0000-4000-8000-000000000001",
+      ownerRef,
+      capability: "Receipts",
+      path: "rules.md",
+      directory: false,
+      modified: at,
+    });
+    f.files
+      .mockResolvedValueOnce({
+        label: "Show in Finder",
+        entries: [receipt("11111111")],
+        nextPage: 1,
+      })
+      .mockResolvedValueOnce({ label: "Show in Finder", entries: [receipt("22222222")] });
+    f.type("search", "rules.md");
+    await f.submit();
+    expect(text(f.nodes())).toContain("Receipts (11111111) / rules.md");
+    await f.click("Show more results");
+    f.type("search", "another");
+    expect(text(f.nodes())).toContain("Receipts (11111111) / rules.md");
+    await f.click("Receipts (22222222) / rules.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: receipt("22222222").specId, path: "rules.md" },
+    });
+  });
+
+  it("shows full IDs if two owners have the same short prefix", async () => {
+    const f = folder();
+    await settle();
+    const ids = ["11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000002"];
+    f.files.mockResolvedValueOnce({
+      label: "Show in Finder",
+      entries: ids.map((specId) => ({
+        specId,
+        ownerRef: "11111111",
+        capability: "Receipts",
+        path: "intent.md",
+        directory: false,
+        modified: at,
+      })),
+    });
+    f.type("search", "intent.md");
+    await f.submit();
+    for (const id of ids) expect(text(f.nodes())).toContain("Receipts (" + id + ") / intent.md");
+  });
+
+  it("opens a later search match while keeping the original results", async () => {
+    const f = folder();
+    await settle();
+    f.type("search", "fees");
+    await f.submit();
+    await f.click("Show more results");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "search", query: "fees", page: 1 },
+    });
+    expect(text(f.nodes())).toContain("Billing / notes.md");
+    expect(text(f.nodes())).not.toContain("Show more results");
+    await f.click("Billing / second.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: "sibling", path: "second.md" },
+    });
   });
   it("searches across the project and edits files in the matching capability", async () => {
     const f = folder();
@@ -1493,6 +1737,20 @@ describe("the files of a capability", () => {
       ...identity,
       operation: { action: "read", specId: "sibling", path: "notes.md" },
     });
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenCalledExactlyOnceWith({
+      ...identity,
+      id: "sibling",
+      path: "notes.md",
+      file: true,
+    });
+    expect(f.notify).not.toHaveBeenCalled();
+    await f.click("Notify Work Owner");
+    await f.submit();
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith(
+      "Billing / notes.md\nCapability sibling",
+      "sibling",
+    );
     await f.click("Rename");
     f.type("name", "fees.md");
     await f.submit();

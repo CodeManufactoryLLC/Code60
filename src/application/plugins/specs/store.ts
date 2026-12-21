@@ -8,10 +8,20 @@ import {
   SPEC_LIMITS,
   type Spec,
   type SpecSummary,
+  specContextProblems,
   specSchema,
 } from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
-import { createDocuments, readDocuments, recordDocuments, saveDocuments } from "./documents.js";
+import {
+  createDocuments,
+  currentContext,
+  folderFor,
+  inlineContext,
+  readDocuments,
+  recordDocuments,
+  saveAttachment,
+  saveDocuments,
+} from "./documents.js";
 
 /** One row per spec. Step content and step states are one JSON document, checked on every read. */
 export const SPECS_MIGRATIONS: PluginMigrations = {
@@ -80,11 +90,12 @@ export interface SpecStore {
   listAll(known: ReadonlyMap<string, string>): ProjectSpecSummary[];
   /** Throws when the spec is missing or belongs to another project. */
   get(project: string, id: string): Spec;
+  forWorker(project: string, approved: Spec): Spec;
   lastApproved(project: string, id: string): Spec | undefined;
   approved(project: string, id: string, revision: number): Spec | undefined;
   create(project: string, spec: Spec): void;
   /** Saves `spec` when the stored revision is `spec.revision - 1`; throws when it is stale. */
-  save(project: string, spec: Spec): void;
+  save(project: string, spec: Spec, previousContext?: Spec["context"]): void;
   /**
    * Renames a spec when its task is renamed. A title is not content a person approves, so the
    * revision stays: a queued spec stays queued.
@@ -206,6 +217,10 @@ export function specStore(
       );
       return row ? parseValue(specSchema, JSON.parse(String(row.body))) : undefined;
     },
+    forWorker: (project, approved) => {
+      if (!store.capabilityRoot) return approved;
+      return { ...approved, context: currentContext(store, project, approved.id) };
+    },
     get: (project, id) => {
       const row = store.get(
         `SELECT ${columns} FROM code60_specs WHERE project_path = ? AND id = ?`,
@@ -215,8 +230,28 @@ export function specStore(
       if (!row) throw new Error("This spec no longer exists");
       const spec = readSpec(row);
       if (!store.capabilityRoot) return spec;
+      const folder = store.get(
+        "SELECT layout FROM code60_capabilities WHERE project_path=? AND id=?",
+        project,
+        id,
+      );
+      if (!folder || folder.layout === 1) {
+        folderFor(store, project, id);
+        return specStore(store, onExternalEdit).get(project, id);
+      }
       const observed = readDocuments(store, project, spec);
-      if (observed) {
+      const live = currentContext(store, project, id);
+      // A revision-only client must also detect a stale editor. Track only the
+      // file fingerprints, preserving unavailable entries and approval state.
+      let changedFile = false;
+      for (const saved of spec.context) {
+        const item = live.find((entry) => entry.id === saved.id);
+        if (item?.fileDigest && item.fileDigest !== saved.fileDigest) {
+          saved.fileDigest = item.fileDigest;
+          changedFile = true;
+        }
+      }
+      if (observed || changedFile) {
         const refreshed = parseValue(specSchema, {
           ...spec,
           revision: spec.revision + 1,
@@ -234,10 +269,14 @@ export function specStore(
           )
         )
           throw new Error("Reopen the changed spec.");
-        recordDocuments(store, project, refreshed, observed);
-        onExternalEdit?.(project, refreshed);
+        refreshed.context = live;
+        if (observed) {
+          recordDocuments(store, project, refreshed, observed);
+          onExternalEdit?.(project, refreshed);
+        }
         return refreshed;
       }
+      spec.context = live;
       return parseValue(specSchema, spec);
     },
     create: (project, spec) => {
@@ -263,7 +302,7 @@ export function specStore(
       );
       recordDocuments(store, project, spec, undefined);
     },
-    save: (project, spec) => {
+    save: (project, spec, previousContext) => {
       // A spec's owner is fixed when it is created (REQ-1.6).
       const stored = savedOwner(
         store.get(
@@ -282,14 +321,38 @@ export function specStore(
       );
       if (!prior || Number(prior.revision) !== spec.revision - 1)
         throw new Error("This spec changed since it was read. Read it again and retry.");
+      const original = readSpec(prior);
       const digests = store.capabilityRoot
-        ? saveDocuments(store, project, readSpec(prior), spec)
+        ? saveDocuments(store, project, original, spec)
         : undefined;
+      // The live view can omit a temporarily unavailable file. Only an explicit
+      // removal from that view may discard its persisted attachment identity.
+      let metadata = spec;
+      if (digests) {
+        const context = previousContext
+          ? [
+              ...spec.context,
+              ...original.context.filter(
+                (item) => !previousContext.some((visible) => visible.id === item.id),
+              ),
+            ]
+          : original.context;
+        if (previousContext) {
+          const problem = specContextProblems(context, "files");
+          if (problem) throw new Error(problem);
+          saveAttachment(folderFor(store, project, spec.id), previousContext, spec.context);
+          spec.context = inlineContext(spec.context);
+        }
+        metadata = { ...spec, context: inlineContext(context) };
+      } else if (store.capabilityRoot && previousContext) {
+        // Specs from before capability folders still have their documents in SQLite.
+        createDocuments(store, project, spec);
+      }
       const changed = store.run(
         "UPDATE code60_specs SET title = ?, content = ?, revision = ?, updated_at = ? " +
           "WHERE project_path = ? AND id = ? AND revision = ?",
         spec.title,
-        contentOf(spec, !!digests),
+        contentOf(metadata, !!digests || (!!store.capabilityRoot && !!previousContext)),
         spec.revision,
         spec.updatedAt,
         project,
@@ -299,6 +362,10 @@ export function specStore(
       if (changed === 0)
         throw new Error("This spec changed since it was read. Read it again and retry.");
       recordDocuments(store, project, spec, digests);
+      // Removing or shortening an earlier body may free space for a file
+      // that was only a reference in the submitted view.
+      if (digests && previousContext?.some((item) => item.fileOnly))
+        spec.context = currentContext(store, project, spec.id);
     },
     retitle: (project, id, title, at) => {
       store.run(
