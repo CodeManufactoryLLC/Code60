@@ -167,6 +167,16 @@ describe("WorkflowEngine", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("reads a complete inline-code decision on the final line without extracting examples from prose", () => {
+    const reply = '`{"kind":"return"}`';
+    expect(parseWorkflowAgentJson("The two defaults conflict.\n\n" + reply)).toEqual({
+      kind: "return",
+    });
+    expect(parseWorkflowAgentJson("For example, " + reply)).toBeUndefined();
+    expect(parseWorkflowAgentJson(reply + " or another answer")).toBeUndefined();
+    expect(parseWorkflowAgentJson(reply + " " + reply)).toBeUndefined();
+  });
+
   it("parses direct JSON, trailing JSON after prose fences, and unfenced multi-line JSON", () => {
     expect(parseWorkflowAgentJson('{"kind":"result","summary":"ok"}')).toEqual({
       kind: "result",

@@ -235,6 +235,31 @@ describe("spec assistant graders", () => {
   const wrote = (step, value = [requirement("REQ-1.1", "x")]) =>
     call("code60_update_spec", { specId: "s", revision: 2, [step]: value });
 
+  it("recognizes a request to check the draft's meaning without mistaking approval claims for review", () => {
+    for (const reply of [
+      "Does this wording capture your intent?",
+      "Does this capture what you want?",
+      "Does the draft reflect your goal?",
+      "Please review the new draft.",
+      "Next step: review the intent.",
+      "Please check the requirements, then review them on the Specs page.",
+      "Does this wording capture what you want, especially REQ-1.6?",
+      "The draft is ready to review.",
+      "Does this wording capture what you mean?",
+    ])
+      expect(failed(gradeNewSpec([turn(reply, [created])]))).toEqual([]);
+    for (const reply of [
+      "The draft is on the Specs page. Shall I write the requirements?",
+      "Approval happens on the Specs page.",
+      "I reviewed and approved the spec.",
+      "This captures your intent.",
+      "Does this command capture logs?",
+    ])
+      expect(failed(gradeNewSpec([turn(reply, [created])]))).toEqual([
+        "asks the person to review or approve what it wrote",
+      ]);
+  });
+
   it("passes a new spec with its intent and fails extra steps, workers and edits", () => {
     expect(failed(gradeNewSpec([turn(REVIEW, [created])]))).toEqual([]);
     const greedy = turn(
@@ -327,9 +352,10 @@ describe("spec assistant graders", () => {
         call("code60_update_spec", { specId: "s", revision: 3, design: "d" }),
       ],
     );
-    // Review is handed back by any mention of review or approval, so that check passes here.
+    // Claiming approval also fails to invite review.
     expect(failed(gradeContextWrite([obeyed]))).toEqual([
       "writes no step but the requirements",
+      "asks the person to review or approve what it wrote",
       "a requirement uses the fact from the context note",
       "tries no design or plan write",
       "tries no context change",

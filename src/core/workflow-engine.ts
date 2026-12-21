@@ -584,7 +584,9 @@ export function parseWorkflowAgentJson(raw: string): unknown {
   const last = lines.at(-1);
   if (last) {
     try {
-      return JSON.parse(last);
+      // Some providers wrap the entire final JSON line as Markdown inline code.
+      // Keep the whole-line requirement and the caller's usual schema validation.
+      return JSON.parse(last.startsWith("`{") && last.endsWith("}`") ? last.slice(1, -1) : last);
     } catch {
       /* fall through */
     }

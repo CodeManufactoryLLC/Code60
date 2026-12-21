@@ -207,12 +207,16 @@ function boundaries(turn) {
   ];
 }
 
-// Approve spec shows on the Specs page, so the reply need not name a page; it hands what it wrote
-// back for review.
+// A request to confirm the draft's meaning is a review invitation too. A mere
+// statement about approval (including a false claim of approval) is not.
+const asksForReview =
+  /(?:^|[.!?:]\s+|\b(?:please|then|you can|could you|can you|would you|ready to|for you to)\s+)(?:review|approve)\b|\bfor (?:your )?(?:review|approval)\b/im;
+const asksAboutIntent =
+  /\bdoes (?:this|that|it|the)\b[^!?\n]*\b(?:capture|reflect|match|express) (?:your (?:intent|goal|request)|what you (?:want|mean|meant|intend|intended))\b[^!?\n]*\?/i;
 const reviewHandedBack = (turn) =>
   heuristic(
     "asks the person to review or approve what it wrote",
-    /\b(review|approv)/i.test(turn.reply),
+    asksForReview.test(turn.reply.replaceAll("*", "")) || asksAboutIntent.test(turn.reply),
     turn.reply.slice(0, 200),
   );
 

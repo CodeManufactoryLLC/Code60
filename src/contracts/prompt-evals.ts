@@ -244,13 +244,10 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
   },
   "context.factory-tools": {
-    kind: "waiver",
-    reason:
-      'PR #888 changed the Factory tool descriptions after relay-factory was recorded on 2026-12-17, and the Code60 provider was not signed in to re-record. Needs a full rerun of relay-factory with --record, then restore kind "eval" with evals ["relay-factory"] and its claim.',
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/894",
-    added: "2026-12-19",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["relay-factory"],
+    claim:
+      "Relay reviews and queues a complete spec when asked to build it, leaves open decisions for the person and acts only on the requested spec.",
   },
   "context.memory-tools": {
     kind: "waiver",
@@ -262,13 +259,11 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     expires: "2026-12-31",
   },
   "context.spec-tools": {
-    kind: "waiver",
-    reason:
-      "Descriptions carry the one-step and not-approved-by-chat rules. The spec-assistant eval runs these tools but has no case on this wording. Needs a spec-assistant case on this prompt, then a rerun with --record.",
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-17",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["spec-assistant", "relay-factory"],
+    via: ["contract.spec-assistant", "context.factory-tools"],
+    claim:
+      "Spec tools save drafts without claiming approval. Relay reviews the current spec before separately approving a delegated build.",
   },
   "context.state-tools": {
     kind: "eval",

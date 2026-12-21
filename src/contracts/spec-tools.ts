@@ -283,7 +283,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_create_spec" as const,
     title: "Create a spec",
     description:
-      "Start a capability in this project and save its intent as a draft. First check for an existing spec. Tell the person the intent is ready to review on the Specs page and stop unless they asked for more. Only intent and requirements need approval. A chat message cannot approve them.",
+      "Start a capability in this project and save its intent as a draft. First check for an existing spec. Tell the person the intent is ready to review on the Specs page and stop unless they asked for more. Only intent and requirements need approval. Saving a draft or receiving a chat message does not record approval.",
     properties: { title: titleInput, intent: intentInput },
     required: ["title", "intent"],
     readOnly: false,
@@ -331,7 +331,7 @@ export const MCP_SPEC_TOOL_DEFINITIONS = [
     name: "code60_write_full_spec" as const,
     title: "Write the rest of a spec",
     description:
-      "Save the requested documents together at the latest revision. Include any missing or outdated requirements and any requested design or plan. Leave approval to the Specs page. If asked to write all remaining documents, supply them in one call.",
+      "Save the requested documents together at the latest revision. Include any missing or outdated requirements and any requested design or plan. Saving documents leaves them unapproved. Approval is a separate action by the person or by Relay through code60_approve_spec under delegated authority. If asked to write all remaining documents, supply them in one call.",
     properties: {
       specId: specIdInput,
       revision: {
