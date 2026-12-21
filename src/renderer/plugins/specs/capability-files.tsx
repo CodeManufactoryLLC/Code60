@@ -35,12 +35,32 @@ type File = NonNullable<CapabilityFilesResult["file"]>;
 type Focus = { specId: string; path: string; capability: string };
 const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 const leaf = (path: string) => path.split("/").at(-1);
+/** Duplicate titles are allowed. Match the folder's stable ID when a search is ambiguous. */
+function distinguishOwners(result: CapabilityFilesResult): CapabilityFilesResult {
+  const owners = new Map<string, string>();
+  const duplicates = new Set<string>();
+  for (const { capability, specId, duplicateTitle } of result.entries) {
+    if (duplicateTitle) duplicates.add(capability);
+    if (owners.has(capability) && owners.get(capability) !== specId) duplicates.add(capability);
+    owners.set(capability, specId);
+  }
+  if (!duplicates.size) return result;
+  return {
+    ...result,
+    entries: result.entries.map((entry) =>
+      duplicates.has(entry.capability)
+        ? { ...entry, capability: entry.capability + " (" + entry.specId + ")" }
+        : entry,
+    ),
+  };
+}
 export function CapabilityFiles({
   api,
   project,
   id,
   title,
   drafts,
+  initialFile,
   notify,
 }: {
   api: Pick<SpecsApi, "files" | "reveal" | "openWebLink">;
@@ -48,7 +68,8 @@ export function CapabilityFiles({
   id: string;
   title: string;
   drafts: Map<string, Draft>;
-  notify?: ((text: string) => Promise<void>) | undefined;
+  initialFile?: string | undefined;
+  notify?: ((text: string, ownerId: string) => Promise<void>) | undefined;
 }) {
   const home = { specId: id, path: "", capability: title };
   const { ref, menuProps } = useDialogMenuTarget();
@@ -59,6 +80,7 @@ export function CapabilityFiles({
   const [action, setAction] = useState<"file" | "folder" | "rename" | "notify" | "history">();
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
+  const [submitted, setSubmitted] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -91,6 +113,7 @@ export function CapabilityFiles({
     );
     if (ticket !== seq.current) return;
     setLocation(target);
+    setSubmitted(search);
     setItems(data);
     setFile(data.file);
     setDraft(directory ? undefined : drafts.get(key(target)));
@@ -98,8 +121,23 @@ export function CapabilityFiles({
     setAction(undefined);
     setName("");
   };
+  const more = () =>
+    void run(async () => {
+      if (!items?.nextCursor || busy || submitted !== query.trim()) return;
+      const ticket = ++seq.current;
+      const page = await call({ action: "search", query: submitted, cursor: items.nextCursor });
+      if (ticket !== seq.current) return;
+      setItems({
+        ...page,
+        incomplete: items.incomplete || page.incomplete,
+        entries: [...items.entries, ...page.entries],
+      });
+    });
+  const shown = items && submitted ? distinguishOwners(items) : items;
   const go = (target: Focus, directory = true) => void run(() => show(target, directory));
-  const showHome = useEffectEvent(() => go(home));
+  const showHome = useEffectEvent(() =>
+    initialFile ? go({ ...home, path: initialFile }, false) : go(home),
+  );
   useEffect(() => {
     showHome();
     return () => {
@@ -136,6 +174,7 @@ export function CapabilityFiles({
           throw new Error("This file changed. Review the current file before notifying.");
         await notify(
           [capability + " / " + path, "Capability " + specId, name].filter(Boolean).join("\n"),
+          specId,
         );
         setStatus("Sent to the Work Owner.");
         setAction(undefined);
@@ -186,7 +225,7 @@ export function CapabilityFiles({
               Files
             </Link>
           )}
-          {specId !== id && (
+          {(specId !== id || capability !== title) && (
             <Button kind="ghost" size="sm" onClick={() => go({ ...location, path: "" })}>
               {capability}
             </Button>
@@ -214,7 +253,7 @@ export function CapabilityFiles({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await api.reveal?.({ ...project, id: specId, path: directory });
+                await api.reveal?.({ ...project, id: specId, path });
               })
             }
           >
@@ -225,7 +264,7 @@ export function CapabilityFiles({
       {error && <ErrorNotice message={error} />}
       <div role="status">
         {status}
-        {items?.incomplete && "Some results were omitted. Narrow your search or open the folder."}
+        {items?.incomplete && "Some files are unavailable. Try again after restoring access."}
       </div>
       {!file && !action && (
         <div className="capability-toolbar capability-directory">
@@ -408,10 +447,15 @@ export function CapabilityFiles({
               <TableRow>
                 <TableHeader>Name</TableHeader>
                 <TableHeader>Modified</TableHeader>
+                {api.reveal && (
+                  <TableHeader>
+                    <span className="sr-only">File actions</span>
+                  </TableHeader>
+                )}
               </TableRow>
             </TableHead>
             <TableBody>
-              {items?.entries.map((entry) => (
+              {shown?.entries.map((entry) => (
                 <TableRow key={entry.specId + entry.path}>
                   <TableCell>
                     <Link
@@ -429,11 +473,28 @@ export function CapabilityFiles({
                     {entry.excerpt && <p>{entry.excerpt}</p>}
                   </TableCell>
                   <TableCell>{formatDateTime(entry.modified)}</TableCell>
+                  {api.reveal && (
+                    <TableCell>
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={shown.label + " · " + entry.capability + " / " + entry.path}
+                        onClick={() =>
+                          void run(async () => {
+                            await api.reveal?.({ ...project, id: entry.specId, path: entry.path });
+                          })
+                        }
+                      >
+                        {shown.label}
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
-              {items && !items.entries.length && (
+              {items && !items.entries.length && !items.nextCursor && !items.incomplete && (
                 <TableRow>
-                  <TableCell colSpan={2}>
+                  <TableCell colSpan={api.reveal ? 3 : 2}>
                     {query ? "No matching files." : "This folder is empty."}
                   </TableCell>
                 </TableRow>
@@ -441,6 +502,11 @@ export function CapabilityFiles({
             </TableBody>
           </Table>
         </TableContainer>
+      )}
+      {items?.nextCursor && submitted === query.trim() && (
+        <Button kind="ghost" size="sm" disabled={busy} onClick={more}>
+          {items.entries.length ? "Show more results" : "Continue search"}
+        </Button>
       )}
     </section>
   );

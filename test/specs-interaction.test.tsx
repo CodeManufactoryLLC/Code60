@@ -1358,7 +1358,7 @@ describe("Specs page with the spec's Work Owner", () => {
 });
 
 describe("the files of a capability", () => {
-  function folder() {
+  function folder(duplicate = false) {
     const notify = vi.fn(async () => {});
     const reveal = vi.fn(async () => true);
     let disk = { text: "Saved", digest: "a".repeat(64), modified: at };
@@ -1380,6 +1380,17 @@ describe("the files of a capability", () => {
                 directory: false,
                 modified: at,
               },
+              ...(duplicate && sibling
+                ? [
+                    {
+                      specId: "other",
+                      capability: "Billing",
+                      path: "notes.md",
+                      directory: false,
+                      modified: at,
+                    },
+                  ]
+                : []),
             ],
           };
         }
@@ -1476,12 +1487,57 @@ describe("the files of a capability", () => {
     await f.click("Notify Work Owner");
     f.type("name", "Check this");
     await f.submit();
-    expect(f.notify).toHaveBeenCalledWith("Inbox / notes.md\nCapability home\nCheck this");
+    expect(f.notify).toHaveBeenCalledWith("Inbox / notes.md\nCapability home\nCheck this", "home");
     await f.click("Version history");
     await f.click("Restore as draft");
     expect(f.pick((n) => n.props.id === "capability-text").value).toBe("Earlier");
     await f.click("Cancel");
     expect(f.notify).toHaveBeenCalledOnce();
+  });
+  it("continues an empty search page with the same query and opens the later match", async () => {
+    const f = folder();
+    await settle();
+    const cursor = { specId: "sibling", path: "next.md" };
+    f.files.mockResolvedValueOnce({ label: "Show in Finder", entries: [], nextCursor: cursor });
+    f.type("search", "fees");
+    await f.submit();
+    expect(text(f.nodes())).not.toContain("No matching files.");
+    await f.click("Continue search");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "search", query: "fees", cursor },
+    });
+    await f.click("Billing / notes.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: "sibling", path: "notes.md" },
+    });
+  });
+
+  it("distinguishes matching paths under identical titles through reveal, open and notification", async () => {
+    const f = folder(true);
+    await settle();
+    f.type("search", "notes.md");
+    await f.submit();
+    for (const id of ["sibling", "other"]) {
+      const label = "Billing (" + id + ") / notes.md";
+      expect(text(f.nodes())).toContain(label);
+      const reveal = f.pick((n) => n.props["aria-label"] === "Show in Finder · " + label);
+      invoke(reveal.onClick);
+      await settle();
+      expect(f.reveal).toHaveBeenLastCalledWith({ ...identity, id, path: "notes.md" });
+    }
+    await f.click("Billing (other) / notes.md");
+    expect(f.files).toHaveBeenLastCalledWith({
+      ...identity,
+      operation: { action: "read", specId: "other", path: "notes.md" },
+    });
+    await f.click("Notify Work Owner");
+    await f.submit();
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith(
+      "Billing (other) / notes.md\nCapability other",
+      "other",
+    );
   });
   it("searches across the project and edits files in the matching capability", async () => {
     const f = folder();
@@ -1493,6 +1549,14 @@ describe("the files of a capability", () => {
       ...identity,
       operation: { action: "read", specId: "sibling", path: "notes.md" },
     });
+    await f.click("Show in Finder");
+    expect(f.reveal).toHaveBeenLastCalledWith({ ...identity, id: "sibling", path: "notes.md" });
+    await f.click("Notify Work Owner");
+    await f.submit();
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith(
+      "Billing / notes.md\nCapability sibling",
+      "sibling",
+    );
     await f.click("Rename");
     f.type("name", "fees.md");
     await f.submit();

@@ -74,8 +74,11 @@ export function AnchoredMenu({
       window.removeEventListener("blur", dismiss);
     };
   }, [anchor]);
+  // A menu outside its native dialog would be behind the modal and inert.
+  const dialog = anchor?.closest("dialog");
   return (
     <Menu
+      {...(dialog ? { target: dialog } : {})}
       ref={menu}
       open
       label={label}

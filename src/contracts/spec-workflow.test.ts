@@ -8,6 +8,7 @@ import {
   specPlanWorkflow,
   specSchema,
   workflowDraftSchema,
+  workflowTaskSchema,
 } from "./index.js";
 
 const approved = { status: "approved", approvedAt: "2026-12-08T10:00:00.000Z" } as const;
@@ -249,6 +250,91 @@ describe("running a spec's plan", () => {
       expect(contextPart.length).toBe(30_000);
       expect(each.instructions.length).toBeLessThanOrEqual(60_000);
     });
+  });
+
+  it.each([
+    "🚀 is required.",
+    "\n    preserve indentation.",
+    "\r\n    keep CRLF.",
+    "  \n\n    code  ",
+  ])(
+    "preserves each serialized approved fragment after a late attachment shifts the split (%j)",
+    (suffix) => {
+      const intent = "Export.";
+      const requirementsMarkdown = "a".repeat(59707) + suffix;
+      const original = spec({ intent, requirementsMarkdown });
+      expect(outcomeTasks(original)).toHaveLength(1);
+      const path = original.id + " Guide.md";
+      const tasks = outcomeTasks(
+        spec({ ...original, context: [{ ...context[0], attachment: { path, label: "Reveal" } }] }),
+      );
+      expect(tasks).toHaveLength(2);
+      const fragments = tasks.map((task) => {
+        const parsed = workflowTaskSchema.parse(task);
+        const roundTrip = (text: string) =>
+          new TextDecoder("utf-8", { ignoreBOM: true }).decode(new TextEncoder().encode(text));
+        expect(roundTrip(parsed.instructions) === task.instructions).toBe(true);
+        expect(roundTrip(parsed.verify) === task.verify).toBe(true);
+        expect(parsed.instructions.startsWith(parsed.verify)).toBe(true);
+        expect(parsed.instructions).toContain(path);
+        expect(parsed.verify.startsWith(intent + "\n")).toBe(true);
+        expect(parsed.verify.endsWith("\r")).toBe(false);
+        return roundTrip(parsed.verify).slice(intent.length + 1);
+      });
+      expect(fragments.join("") === requirementsMarkdown).toBe(true);
+    },
+  );
+
+  it("preserves approved edge whitespace while rejecting blank workflow fields", () => {
+    const intent = "  Export.  ";
+    const [task] = outcomeTasks(spec({ intent, requirementsMarkdown: "    code  \n" }));
+    const parsed = workflowTaskSchema.parse(task);
+    expect(parsed.verify).toBe(intent + "\n    code  \n");
+    expect(parsed.instructions.startsWith(parsed.verify)).toBe(true);
+    for (const key of ["instructions", "verify"])
+      expect(workflowTaskSchema.safeParse({ ...parsed, [key]: "  \n" }).success).toBe(false);
+  });
+
+  it("keeps structured requirement whitespace and safely shortens supporting text", () => {
+    const base = spec();
+    const text = "    literal output  \n";
+    const first = base.requirements[0];
+    if (!first) throw new Error("Missing fixture requirement");
+    const requirement = { ...first, text };
+    for (const prefix of ["", "x"]) {
+      const notes = [
+        { ...context[0], text: "y".repeat(20000) },
+        { ...context[0], id: context[1].id, text: prefix + "🚀".repeat(9999) },
+      ];
+      const [task] = outcomeTasks(spec({ requirements: [requirement], context: notes }));
+      const parsed = workflowTaskSchema.parse(task);
+      expect(parsed.verify.endsWith(text)).toBe(true);
+      expect(parsed.instructions).toContain("[Shortened.");
+      expect(
+        new TextDecoder().decode(new TextEncoder().encode(parsed.instructions)) ===
+          parsed.instructions,
+      ).toBe(true);
+    }
+  });
+
+  it("retains complete file addresses and exact approved wording across long task splits", () => {
+    const path = "Background.md";
+    const input = spec({
+      requirementsMarkdown: "Approved line.\r\n".repeat(5000),
+      context: [{ ...context[0], text: "", attachment: { path, label: "Reveal", fileOnly: true } }],
+    });
+    const tasks = outcomeTasks(input);
+    expect(tasks.length).toBeGreaterThan(1);
+    const reference = JSON.stringify({ action: "read", specId: input.id, path });
+    for (const task of tasks) {
+      expect(task.instructions.length).toBeLessThanOrEqual(60000);
+      expect(task.instructions.startsWith(task.verify)).toBe(true);
+      expect(task.instructions).toContain(reference);
+      expect(task.verify).not.toContain(path);
+    }
+    expect(tasks.map((task) => task.verify.slice(input.intent.length + 1)).join("")).toBe(
+      input.requirementsMarkdown,
+    );
   });
 
   it("never shortens a task's own text to make room for context", () => {

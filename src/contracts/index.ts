@@ -17,6 +17,7 @@ export * from "./schedule-prompts.js";
 export * from "./schedule-tools.js";
 export * from "./spec-chat-tools.js";
 export * from "./spec-prompts.js";
+export { projectRequirements, renderRequirements } from "./spec-requirements.js";
 export * from "./spec-tools.js";
 export * from "./spec-workflow.js";
 export * from "./usage.js";

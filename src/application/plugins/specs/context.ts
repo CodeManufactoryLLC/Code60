@@ -7,11 +7,44 @@ import {
   specContextItemSchema,
   specContextProblems,
 } from "../../../bridge/index.js";
+import { CAPABILITY_FILE_BYTES } from "../../../platform/index.js";
 import type { PluginHostPorts } from "../ports.js";
 
-// A UTF-16 code unit takes at most three bytes in UTF-8.
+/** Keep the complete bodies for the disk write. Reserve preview space for new
+ * notes first, then existing notes and finally project copies. A file-backed
+ * preview can always be omitted without losing its original. */
+export function inlineContext(items: SpecContextItem[]): SpecContextItem[] {
+  let room = SPEC_LIMITS.contextTotal;
+  const preview = new Set<string>();
+  for (const item of items) if (item.kind === "note" && !item.attachment) room -= item.text.length;
+  for (const item of items)
+    if (item.kind === "note" && item.attachment && item.text.length <= room) {
+      preview.add(item.id);
+      room -= item.text.length;
+    }
+  return items.map((item) => {
+    if (item.kind === "link") return item;
+    if (item.kind === "note") {
+      if (!item.attachment || preview.has(item.id)) return item;
+    } else if (item.text.length <= Math.min(SPEC_LIMITS.contextItem, room)) {
+      room -= item.text.length;
+      return item;
+    }
+    return {
+      ...item,
+      text: "",
+      ...(item.attachment ? { attachment: { ...item.attachment, fileOnly: true as const } } : {}),
+    };
+  });
+}
+
+// Without a capability folder the only copy is inline (up to three UTF-8 bytes per code unit).
 export function readContextFile(ports: PluginHostPorts, project: string, path: string) {
-  return ports.readProjectText(project, path, SPEC_LIMITS.contextItem * 3);
+  return ports.readProjectText(
+    project,
+    path,
+    ports.storage().capabilityRoot ? CAPABILITY_FILE_BYTES : SPEC_LIMITS.contextItem * 3,
+  );
 }
 
 export async function buildContextItem(
@@ -48,9 +81,10 @@ export async function prepareContext(
     try {
       const item = await buildContextItem(ports, project, input, at);
       context.push(item);
-      const problem = specContextProblems(context);
+      const preview = ports.storage().capabilityRoot ? inlineContext(context) : context;
+      const problem = specContextProblems(preview);
       if (problem) throw new Error(problem);
-      parseValue(specContextItemSchema, item);
+      parseValue(specContextItemSchema, preview[index]);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not prepare this item";
       throw new Error(`Context item ${index + 1}: ${message}`);

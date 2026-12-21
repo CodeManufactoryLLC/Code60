@@ -1383,7 +1383,7 @@ $liquid-glass-shadow:
     container: spec-details / inline-size;
   }
 
-  // The spec's context, on its own tab: a plain list of rows, with Add at its end.
+  // Intent and the Context tab share the attachment list.
   .specs-context {
     display: flex;
     flex-direction: column;
@@ -1393,7 +1393,12 @@ $liquid-glass-shadow:
 
   .specs-context-head {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+
+    h3 {
+      @include type.type-style('heading-compact-01');
+    }
   }
 
   .specs-context-list {

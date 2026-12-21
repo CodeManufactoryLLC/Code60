@@ -5,9 +5,10 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.
-updated: 2026-12-13
+updated: 2026-12-20
 code_refs:
   - architecture/structurizr/model/containers.dsl
+  - src/application/plugins/specs/attachments.ts
   - src/gateway/main.ts
   - src/management/cli.ts
 related:
@@ -43,7 +44,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 
 | Store | Primary paths | Format & retention |
 | --- | --- | --- |
-| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks) + JSON chats, plans, reviews, checkpoints. |
+| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks), plugin tables for immutable approvals and attachment paths, JSON chats, plans, reviews and checkpoints. Intent attachments live as ordinary files in project-scoped capability folders. Search and worker reads use the current files independently of Memory. |
 | **Memory Database** | `$XDG_STATE_HOME/code60/memory/memory.sqlite` | SQLite `user_version = 2` (FTS5 + 768-dim vector blobs). |
 | **Operational Stores** | `$XDG_STATE_HOME/code60/{workflows/engine/runs/,usage/usage.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns), workflow run records (parent and child `run.json` plus `events.jsonl`; an older `workflows.sqlite` is imported once) and private CAS JSON. |
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap, `SEC-3.2.1`). |

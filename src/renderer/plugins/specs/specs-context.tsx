@@ -1,3 +1,4 @@
+import { Link } from "@carbon/react";
 import { type ComponentProps, useState } from "react";
 import {
   SPEC_LIMITS,
@@ -34,8 +35,8 @@ import {
 /** The person's changes to the open spec's context, each sent with the spec's revision. */
 export interface SpecContextControls {
   add(item: SpecContextItemInput): Promise<unknown>;
-  update(itemId: string, changes: SpecContextChanges): Promise<unknown>;
-  refresh(itemId: string): Promise<unknown>;
+  update(itemId: string, changes: SpecContextChanges, expected?: string): Promise<unknown>;
+  refresh(itemId: string, expected?: string): Promise<unknown>;
   remove(itemId: string): Promise<unknown>;
 }
 
@@ -56,11 +57,15 @@ type Dialog =
 export function SpecContextPanel({
   context,
   controls,
+  reveal,
+  openFile,
   openLink,
   active,
 }: {
   context: readonly SpecContextItem[];
   controls: SpecContextControls;
+  reveal?: ((path: string) => Promise<boolean> | undefined) | undefined;
+  openFile?: ((path: string) => void) | undefined;
   openLink: SpecsApi["openWebLink"];
   active: boolean;
 }) {
@@ -93,9 +98,43 @@ export function SpecContextPanel({
     const item = row.item;
     const draft = action === "edit" ? editContextDraft(item) : undefined;
     if (draft) open({ type: "draft", draft, saved: item });
-    else if (action === "refresh") void save(() => controls.refresh(item.id), false);
+    else if (action === "refresh")
+      void save(
+        () => controls.refresh(item.id, ...(item.attachment ? [item.attachment.digest] : [])),
+        false,
+      );
     else if (action === "open" && item.kind === "link") void openLink({ url: item.url });
     else if (action === "remove") open({ type: "remove", row });
+  };
+  const revealAction = (attachment: SpecContextItem["attachment"]) =>
+    attachment && reveal && (!attachment.unavailable || attachment.unavailable === "unreadable")
+      ? [
+          {
+            id: "specs-context-reveal",
+            label: attachment.label,
+            run: () =>
+              void save(async () => {
+                await reveal(attachment.path);
+              }, false),
+          },
+        ]
+      : [];
+  const fileName = (row: ContextRow) => {
+    const file = row.item.attachment;
+    if (!file) return row.name;
+    const label = file.path === row.name ? row.name : `${row.name} · ${file.path}`;
+    if (!openFile || file.unavailable) return label;
+    return (
+      <Link
+        href="#"
+        onClick={(event) => {
+          event.preventDefault();
+          openFile(file.path);
+        }}
+      >
+        {label}
+      </Link>
+    );
   };
   const submit = (draft: ContextDraft, saved: SpecContextItem | undefined) => {
     const change = contextSave(draft, saved);
@@ -104,7 +143,11 @@ export function SpecContextPanel({
       () =>
         change.action === "add"
           ? controls.add(change.item)
-          : controls.update(change.itemId, change.changes),
+          : controls.update(
+              change.itemId,
+              change.changes,
+              ...(saved?.attachment ? [saved.attachment.digest] : []),
+            ),
       true,
     );
   };
@@ -112,6 +155,7 @@ export function SpecContextPanel({
   return (
     <section id="specs-context" className="specs-context" aria-label="Context">
       <div className="specs-context-head">
+        <h3>Attachments</h3>
         <DropdownMenu
           label="Add"
           active={active}
@@ -134,7 +178,7 @@ export function SpecContextPanel({
               <Icon name={KIND_ICONS[row.item.kind]} className="carbon-icon" />
               <span className="specs-context-name" title={row.name}>
                 <span className="sr-only">{CONTEXT_KIND_LABELS[row.item.kind]}: </span>
-                {row.name}
+                {fileName(row)}
               </span>
               <span className="specs-context-meta">
                 {[row.size, row.copiedAt && `Copied ${formatDateTime(row.copiedAt)}`]
@@ -146,12 +190,15 @@ export function SpecContextPanel({
                 label={`Actions for ${row.name}`}
                 active={active}
                 disabled={saving}
-                items={row.actions.map((action) => ({
-                  id: `specs-context-${action}`,
-                  label: CONTEXT_ACTION_LABELS[action],
-                  ...(action === "remove" ? { danger: true } : {}),
-                  run: () => run(row, action),
-                }))}
+                items={[
+                  ...revealAction(row.item.attachment),
+                  ...row.actions.map((action) => ({
+                    id: `specs-context-${action}`,
+                    label: CONTEXT_ACTION_LABELS[action],
+                    ...(action === "remove" ? { danger: true } : {}),
+                    run: () => run(row, action),
+                  })),
+                ]}
               />
             </li>
           ))}
@@ -194,6 +241,9 @@ export function SpecContextPanel({
           <p>
             This removes the {CONTEXT_KIND_LABELS[dialog.row.item.kind].toLowerCase()} from the
             spec.
+            {dialog.row.item.attachment &&
+              !dialog.row.item.attachment.unavailable &&
+              " The file stays in Files."}
           </p>
         </Modal>
       )}

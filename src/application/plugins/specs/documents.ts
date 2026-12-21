@@ -1,5 +1,7 @@
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import {
+  projectRequirements,
+  renderRequirements,
   SPEC_LIMITS,
   SPEC_STEPS,
   type Spec,
@@ -17,12 +19,73 @@ import {
 } from "../../../platform/index.js";
 import type { PluginStore } from "../store.js";
 
-const secret =
-  /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:^|\s)(?:password|api[_-]?key|access[_-]?token)\s*[:=]\s*\S+/im;
-export const readable = (text: string) => {
-  if (secret.test(text)) throw new Error("Remove credentials before sharing this file.");
-};
-const CAPABILITY_FOLDER_FORMAT = 1;
+// Scan keys independently. Consuming an entire assignment here would skip
+// subsequent credentials in compact objects or on the same line.
+const field =
+  /(?:^|(?<=[\s{,;.]))["']?(?:password|api[_-]?key|access[_-]?token)["']?\s*([:=])(?!=|>)[ \t]*/gim;
+const initializer = /^[a-zA-Z_$][\w$.[\]<>|?]*[ \t]*=(?!=|>)[ \t]*(?=\S)/;
+const identifier = /^[a-zA-Z_$][\w$]*(?:\??\.[a-zA-Z_$][\w$]*)*$/;
+
+// A colon also introduces types, labels and prose. Look for evidence in the
+// scalar itself rather than trying to enumerate safe schemas or sentences.
+function credentialValue(rest: string, equals: boolean, prefix: string) {
+  // A type annotation or destructuring alias may precede a default value.
+  const typed = !equals && initializer.exec(rest);
+  const value = (typed ? rest.slice(typed[0].length) : rest).trimStart();
+  const quote = value[0];
+  if (quote === '"' || quote === "'" || quote === "`") return value[1] !== quote;
+  const token = /^[^\s,;}\]]+/.exec(value)?.[0];
+  if (!token || token.startsWith("{") || token.startsWith("[")) return false;
+
+  // In code, bare names, member references and calls are expressions. Don't
+  // interpret opaque dotted tokens in configuration as source references.
+  const declaration = /\b(?:const|let|var|val|final|return)[ \t]+$/.test(prefix);
+  const property = /\{(?:[^{}]*,)?\s*$/.test(prefix);
+  const member = /[\w$]\.[ \t]*$/.test(prefix);
+  const source = declaration || (property && /^\s*[,;}]/.test(value.slice(token.length)));
+  if (
+    identifier.test(token) &&
+    (source ||
+      token.startsWith("process.env.") ||
+      ((property || member) && token.includes(".")) ||
+      (member && /^[a-zA-Z]+$/.test(token) && value[token.length] === ";"))
+  )
+    return false;
+  const call = token.indexOf("(");
+  if (
+    call > 0 &&
+    identifier.test(token.slice(0, call)) &&
+    (property || declaration || token.slice(0, call).includes(".") || token.endsWith("()"))
+  )
+    return false;
+
+  // As in the original settings-file policy, an unquoted '=' assignment
+  // supplies a value even when it contains only letters.
+  if (equals || typed) return true;
+  if (/^\d+(?:[-–]\d+)?[ \t]+\p{L}/u.test(value)) return false;
+  if (/\d|[@#$%^&*+=/\\|~]|\w[_.-]\w|\w![\w!]|^[a-zA-Z]{20,}$/.test(token)) return true;
+  // A single unquoted settings value can be a credential even without
+  // digits or punctuation. Keep form field status labels readable.
+  if (
+    /^[a-z]+[ \t]*(?:$|[\r\n,;])/i.test(value) &&
+    !/^(?:required|optional|true|false|null)$/i.test(token)
+  )
+    return true;
+  // A sequence of long, space-separated words may itself be a passphrase.
+  return /^(?:[a-z]{5,}[ \t]+){3,}[a-z]{5,}\b/.test(value);
+}
+
+export function readable(text: string) {
+  const message = "Remove credentials before sharing this file.";
+  if (/-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/i.test(text)) throw new Error(message);
+  for (const match of text.matchAll(field)) {
+    const prefix = text.slice(Math.max(0, match.index - 80), match.index);
+    const rest = text.slice(match.index + match[0].length);
+    if (credentialValue(rest, match[1] === "=", prefix)) throw new Error(message);
+  }
+}
+
+const CAPABILITY_FOLDER_FORMAT = 2;
 /** The folder is stable across retitles. Only the host creates directory names. */
 function label(name: string) {
   return (
@@ -44,6 +107,7 @@ function projectDirectory(store: PluginStore, project: string, create = false) {
     root,
     label(basename(project)) + " " + textDigest(project).slice(0, 16),
     create,
+    store.onRollback,
   );
 }
 export function folderFor(store: PluginStore, project: string, id: string) {
@@ -67,19 +131,7 @@ function render(spec: Spec, step: SpecStep): string | null {
     case "intent":
       return spec.intent;
     case "requirements":
-      return spec.requirements
-        .map((r) =>
-          [
-            "## " + r.id + " — " + r.title,
-            "Section: " + r.section,
-            r.state && r.state !== "active" ? "State: " + r.state : "",
-            r.dependsOn?.length ? "Depends on: " + r.dependsOn.join(", ") : "",
-            r.text,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        )
-        .join("\n\n");
+      return renderRequirements(spec.requirements);
     case "design":
       return spec.design
         ? [
@@ -95,86 +147,75 @@ function render(spec: Spec, step: SpecStep): string | null {
       );
   }
 }
-type Hashes = Record<SpecStep, string | null>;
+// Keep structured boundaries with the digest they describe. The body itself
+// lives only in requirements.md until an approval captures the outcome.
+type Hashes = Record<SpecStep, string | null> & {
+  structure?: (Omit<SpecRequirement, "text"> & { start: number; end: number })[];
+};
+
+function rememberStructure(hashes: Hashes, spec: Spec) {
+  const markdown = renderRequirements(spec.requirements);
+  if (hashes.requirements === textDigest(markdown)) {
+    let offset = 0;
+    hashes.structure = spec.requirements.map((item) => {
+      const { text, ...fields } = item;
+      const end = offset + renderRequirements([item]).length;
+      offset = end + "\n\n".length;
+      return { ...fields, start: end - text.length, end };
+    });
+  } else delete hashes.structure;
+}
+
+function loadRequirements(text: string, structure: Hashes["structure"]) {
+  if (!structure) return projectRequirements(text);
+  const items = structure.map(({ start, end, ...fields }) => ({
+    ...fields,
+    text: text.slice(start, end),
+  }));
+  if (renderRequirements(items) !== text)
+    throw new Error("The saved requirement boundaries do not match requirements.md.");
+  return items;
+}
+
 function hashes(root: string): Hashes {
   return Object.fromEntries(
     SPEC_STEPS.map((step) => [step, readCapabilityText(root, documentName(step))?.digest ?? null]),
-  ) as Hashes;
+  ) as Record<SpecStep, string | null>;
 }
 
-export function createDocuments(store: PluginStore, project: string, spec: Spec) {
+export function createDocuments(
+  store: PluginStore,
+  project: string,
+  spec: Spec,
+  attachmentsOnly = false,
+) {
   if (!store.capabilityRoot) return;
   const folder = label(spec.title) + " " + spec.id;
-  const root = capabilityDirectory(projectDirectory(store, project, true), folder, true);
-  for (const step of SPEC_STEPS) {
-    const text = render(spec, step);
-    if (text !== null) {
-      readable(text);
-      writeCapabilityText(root, documentName(step), text, null);
+  const root = capabilityDirectory(
+    projectDirectory(store, project, true),
+    folder,
+    true,
+    store.onRollback,
+  );
+  // Pre-folder specs retain their structured documents in SQLite. Only create their attachment directory.
+  if (!attachmentsOnly)
+    for (const step of SPEC_STEPS) {
+      const text = render(spec, step);
+      if (text !== null) {
+        readable(text);
+        writeCapabilityText(root, documentName(step), text, null, store.onRollback);
+      }
     }
-  }
+  const digests = attachmentsOnly ? undefined : hashes(root);
+  if (digests) rememberStructure(digests, spec);
   store.run(
     "INSERT INTO code60_capabilities(project_path,id,folder,layout,hashes) VALUES(?,?,?,?,?)",
     project,
     spec.id,
     folder,
     CAPABILITY_FOLDER_FORMAT,
-    JSON.stringify(hashes(root)),
+    JSON.stringify(digests ?? {}),
   );
-}
-
-function requirementText(text: string): SpecRequirement[] {
-  // External editors can use arbitrary Markdown. Generated headings are optional.
-  const parts = text.split(/(?=^## [a-zA-Z][a-zA-Z0-9.-]* — .+$)/m);
-  const items: SpecRequirement[] = [];
-  for (const part of parts) {
-    const match = /^## ([a-zA-Z][a-zA-Z0-9.-]*) — ([^\r\n]+)\r?\n/.exec(part);
-    let body = match ? part.slice(match[0].length).trim() : part.trim();
-    const section = match ? /^Section: ([^\r\n]+)\r?\n\r?\n/.exec(body) : null;
-    if (section) body = body.slice(section[0].length);
-    const state = match ? /^State: (draft|retired)\r?\n\r?\n/.exec(body) : null;
-    if (state) body = body.slice(state[0].length);
-    const deps = match ? /^Depends on: ([a-zA-Z0-9., -]+)\r?\n\r?\n/.exec(body) : null;
-    if (deps) body = body.slice(deps[0].length);
-    if (!body) body = part.trim();
-    while (body) {
-      const index = items.length + 1;
-      if (index > SPEC_LIMITS.requirements)
-        throw new Error("Requirements exceed the supported size. Edit requirements.md.");
-      const count = SPEC_LIMITS.requirementText;
-      const id = match?.[1];
-      const chunk = body.slice(0, count);
-      items.push({
-        id:
-          id &&
-          /^[A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*$/.test(id) &&
-          id.length <= 32 &&
-          !items.some((i) => i.id === id)
-            ? id
-            : "Requirement-" + index,
-        title: (match?.[2]?.trim() || "Requirement " + index)
-          .slice(0, SPEC_LIMITS.requirementTitle)
-          .trim(),
-        section: section?.[1]?.trim().slice(0, SPEC_LIMITS.section) || "Requirements",
-        text: chunk,
-        ...(state ? { state: state[1] as "draft" | "retired" } : {}),
-        ...(deps?.[1]
-          ? {
-              dependsOn: deps[1]
-                .split(", ")
-                .filter(
-                  (id) =>
-                    /^[A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*$/.test(id) &&
-                    id.length <= SPEC_LIMITS.id,
-                )
-                .slice(0, SPEC_LIMITS.dependsOn),
-            }
-          : {}),
-      });
-      body = body.slice(count).trimStart();
-    }
-  }
-  return items;
 }
 
 /** Read actual files on every detail read. Only changed digests can reopen a draft. */
@@ -205,7 +246,8 @@ export function readDocuments(store: PluginStore, project: string, spec: Spec) {
         break;
       case "requirements":
         spec.requirementsMarkdown = file?.text;
-        spec.requirements = requirementText(text);
+        if (edited) delete previous.structure;
+        spec.requirements = loadRequirements(text, previous.structure);
         break;
       case "design":
         spec.designMarkdown = file?.text;
@@ -241,8 +283,9 @@ export function saveDocuments(store: PluginStore, project: string, before: Spec,
     readable(text);
     if (step === "requirements") spec.requirementsMarkdown = text;
     if (step === "design") spec.designMarkdown = text;
-    writeCapabilityText(root, documentName(step), text, previous[step]);
+    writeCapabilityText(root, documentName(step), text, previous[step], store.onRollback);
     current[step] = textDigest(text);
+    if (step === "requirements") rememberStructure(current, spec);
   }
   return current;
 }

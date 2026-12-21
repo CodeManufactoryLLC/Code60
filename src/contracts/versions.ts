@@ -228,7 +228,10 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: true,
-    sources: [source("src/application/plugins/store.ts", ":schema`")],
+    sources: [
+      source("src/application/plugins/store.ts", ":schema`"),
+      source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
+    ],
     mismatch:
       "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
   },
@@ -639,7 +642,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   },
   {
     id: "capability-folders",
-    label: "Project capability folders (.code60_workspace/Capabilities)",
+    label: "Project capability folders and Intent attachments (.code60_workspace/Capabilities)",
     kind: "footprint",
     scheme: "format",
     public: true,

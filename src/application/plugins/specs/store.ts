@@ -9,8 +9,10 @@ import {
   type Spec,
   type SpecSummary,
   specSchema,
+  specStepsApproved,
 } from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
+import { readAttachments, saveAttachments } from "./attachments.js";
 import { createDocuments, readDocuments, recordDocuments, saveDocuments } from "./documents.js";
 
 /** One row per spec. Step content and step states are one JSON document, checked on every read. */
@@ -24,6 +26,11 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
     `CREATE TABLE IF NOT EXISTS code60_capabilities(project_path TEXT NOT NULL,id TEXT PRIMARY KEY,folder TEXT NOT NULL,layout INTEGER NOT NULL,hashes TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS code60_approved_outcomes(project_path TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(project_path,id,revision));
       CREATE TABLE IF NOT EXISTS code60_file_history(project_path TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,author TEXT NOT NULL,at TEXT NOT NULL,body TEXT NOT NULL);`,
+    `CREATE TABLE IF NOT EXISTS code60_spec_attachments(
+      project_path TEXT NOT NULL, spec_id TEXT NOT NULL, item_id TEXT NOT NULL,
+      path TEXT NOT NULL, metadata TEXT NOT NULL,
+      PRIMARY KEY(project_path,spec_id,item_id), UNIQUE(project_path,spec_id,path));
+      UPDATE code60_capabilities SET layout=2 WHERE layout=1;`,
   ],
 };
 
@@ -84,7 +91,8 @@ export interface SpecStore {
   approved(project: string, id: string, revision: number): Spec | undefined;
   create(project: string, spec: Spec): void;
   /** Saves `spec` when the stored revision is `spec.revision - 1`; throws when it is stale. */
-  save(project: string, spec: Spec): void;
+  save(project: string, spec: Spec, previousContext?: Spec["context"]): void;
+  withCurrentContext(project: string, approved: Spec): Spec;
   /**
    * Renames a spec when its task is renamed. A title is not content a person approves, so the
    * revision stays: a queued spec stays queued.
@@ -95,7 +103,9 @@ export interface SpecStore {
   ofRun(workflowId: string): { project: string; specId: string } | undefined;
 }
 
-const columns = "id, title, content, revision, created_at AS createdAt, updated_at AS updatedAt";
+const columns = `id, title, content, revision, created_at AS createdAt, updated_at AS updatedAt,
+  CASE WHEN json_valid(content) THEN json_type(content, '$.intent') END AS structured,
+  (SELECT COUNT(*) FROM code60_spec_attachments a WHERE a.spec_id=code60_specs.id AND a.project_path=code60_specs.project_path) AS attachments`;
 
 function readSpec(row: Record<string, unknown>): Spec {
   let content: unknown;
@@ -128,7 +138,7 @@ function savedOwner(row: Record<string, unknown> | undefined): string | undefine
   return typeof owner === "string" ? owner : undefined;
 }
 
-const contentOf = (spec: Spec, folder: boolean): string =>
+const contentOf = (spec: Spec, folder: boolean, bound = folder): string =>
   JSON.stringify({
     ...(folder
       ? {}
@@ -142,7 +152,7 @@ const contentOf = (spec: Spec, folder: boolean): string =>
           planMarkdown: spec.planMarkdown,
         }),
     steps: spec.steps,
-    context: spec.context,
+    context: bound ? [] : spec.context,
     ...(spec.run ? { run: spec.run } : {}),
     owner: spec.owner ?? specOwner(spec.id),
   } satisfies Partial<SpecContent>);
@@ -157,11 +167,86 @@ function summaryOf(row: Record<string, unknown>): SpecSummary | null {
       steps: spec.steps,
       revision: spec.revision,
       updatedAt: spec.updatedAt,
-      contextItems: spec.context.length,
+      contextItems: spec.context.length + Number(row.attachments),
     };
   } catch {
     return null;
   }
+}
+
+/** Before folder-backed specs, the approved row itself was the source of truth.
+ * Pin it before changing context, or when resuming an already queued legacy build.
+ * Never infer an outcome from Markdown, a draft, or a different revision. */
+function legacyApproval(store: PluginStore, project: string, id: string, target?: number) {
+  const row = store.get(
+    `SELECT ${columns} FROM code60_specs WHERE project_path=? AND id=?`,
+    project,
+    id,
+  );
+  if (!row?.structured || (target !== undefined && target !== row.revision)) return;
+  const spec = readSpec(row);
+  if (
+    !specStepsApproved(spec.steps) ||
+    spec.steps.intent.approvedRevision !== undefined ||
+    spec.steps.requirements.approvedRevision !== undefined ||
+    store.get("SELECT 1 FROM code60_approved_outcomes WHERE project_path=? AND id=?", project, id)
+  )
+    return;
+  spec.steps.intent.approvedRevision = spec.revision;
+  spec.steps.requirements.approvedRevision = spec.revision;
+  store.transaction(() => {
+    if (
+      !store.run(
+        `UPDATE code60_specs SET content=json_set(content,
+      '$.steps.intent.approvedRevision',revision,'$.steps.requirements.approvedRevision',revision)
+      WHERE project_path=? AND id=? AND revision=? AND content=?`,
+        project,
+        id,
+        spec.revision,
+        String(row.content),
+      )
+    )
+      throw new Error("Reopen the changed spec.");
+    recordDocuments(store, project, spec, undefined);
+  });
+  return spec;
+}
+
+/** Only move inline context. Never render or parse any structured spec step here. */
+function materializeContext(store: PluginStore, project: string, spec: Spec) {
+  store.transaction(() => {
+    if (
+      !store.get(
+        "SELECT 1 FROM code60_capabilities WHERE project_path=? AND id=?",
+        project,
+        spec.id,
+      )
+    )
+      createDocuments(store, project, spec, true);
+    if (!spec.context.length) return;
+    saveAttachments(store, project, spec, [], true);
+    if (
+      !store.run(
+        "UPDATE code60_specs SET content=json_set(content,'$.context',json('[]')) WHERE project_path=? AND id=? AND revision=?",
+        project,
+        spec.id,
+        spec.revision,
+      )
+    )
+      throw new Error("Reopen the changed spec.");
+  });
+}
+
+/** A search may be the first access to a pre-attachment spec. Avoid reading its draft documents. */
+export function materializeInlineAttachments(store: PluginStore, project: string, id: string) {
+  const row = store.get(
+    `SELECT ${columns} FROM code60_specs WHERE project_path=? AND id=?`,
+    project,
+    id,
+  );
+  if (!store.capabilityRoot || !row) return;
+  const spec = readSpec(row);
+  if (spec.context.length || row.structured) materializeContext(store, project, spec);
 }
 
 export function specStore(
@@ -195,7 +280,9 @@ export function specStore(
         project,
         id,
       );
-      return row ? parseValue(specSchema, JSON.parse(String(row.body))) : undefined;
+      return row
+        ? parseValue(specSchema, JSON.parse(String(row.body)))
+        : legacyApproval(store, project, id);
     },
     approved: (project, id, revision) => {
       const row = store.get(
@@ -204,7 +291,25 @@ export function specStore(
         id,
         revision,
       );
-      return row ? parseValue(specSchema, JSON.parse(String(row.body))) : undefined;
+      return row
+        ? parseValue(specSchema, JSON.parse(String(row.body)))
+        : legacyApproval(store, project, id, revision);
+    },
+    withCurrentContext: (project, approved) => {
+      // Never read a draft document into a queued build, even if the draft is unreadable.
+      const row = store.get(
+        `SELECT ${columns} FROM code60_specs WHERE project_path=? AND id=?`,
+        project,
+        approved.id,
+      );
+      if (!row) throw new Error("This spec no longer exists");
+      const current = readSpec(row);
+      if (store.capabilityRoot && current.context.length)
+        materializeContext(store, project, current);
+      const context = store.capabilityRoot
+        ? readAttachments(store, project, approved.id)
+        : current.context;
+      return { ...approved, context: context.filter((item) => !item.attachment?.unavailable) };
     },
     get: (project, id) => {
       const row = store.get(
@@ -215,6 +320,17 @@ export function specStore(
       if (!row) throw new Error("This spec no longer exists");
       const spec = readSpec(row);
       if (!store.capabilityRoot) return spec;
+      if (
+        row.structured &&
+        specStepsApproved(spec.steps) &&
+        !spec.steps.requirements.approvedRevision
+      ) {
+        const original = legacyApproval(store, project, id);
+        if (original) spec.steps = original.steps;
+      }
+      if (spec.context.length) materializeContext(store, project, spec);
+      spec.context = readAttachments(store, project, id);
+      if (row.structured) return spec;
       const observed = readDocuments(store, project, spec);
       if (observed) {
         const refreshed = parseValue(specSchema, {
@@ -261,9 +377,10 @@ export function specStore(
         spec.createdAt,
         spec.updatedAt,
       );
+      if (store.capabilityRoot && spec.context.length) saveAttachments(store, project, spec, []);
       recordDocuments(store, project, spec, undefined);
     },
-    save: (project, spec) => {
+    save: (project, spec, previousContext) => {
       // A spec's owner is fixed when it is created (REQ-1.6).
       const stored = savedOwner(
         store.get(
@@ -282,14 +399,27 @@ export function specStore(
       );
       if (!prior || Number(prior.revision) !== spec.revision - 1)
         throw new Error("This spec changed since it was read. Read it again and retry.");
-      const digests = store.capabilityRoot
-        ? saveDocuments(store, project, readSpec(prior), spec)
-        : undefined;
+      if (
+        store.capabilityRoot &&
+        previousContext &&
+        !store.get(
+          "SELECT 1 FROM code60_capabilities WHERE project_path=? AND id=?",
+          project,
+          spec.id,
+        )
+      )
+        materializeContext(store, project, readSpec(prior));
+      const digests =
+        store.capabilityRoot && !prior.structured
+          ? saveDocuments(store, project, readSpec(prior), spec)
+          : undefined;
+      if (store.capabilityRoot && previousContext)
+        saveAttachments(store, project, spec, previousContext);
       const changed = store.run(
         "UPDATE code60_specs SET title = ?, content = ?, revision = ?, updated_at = ? " +
           "WHERE project_path = ? AND id = ? AND revision = ?",
         spec.title,
-        contentOf(spec, !!digests),
+        contentOf(spec, !!digests, !!store.capabilityRoot),
         spec.revision,
         spec.updatedAt,
         project,
@@ -319,6 +449,11 @@ export function specStore(
       return row ? { project: String(row.projectPath), specId: String(row.id) } : undefined;
     },
     delete: (project, id) => {
+      store.run(
+        "DELETE FROM code60_spec_attachments WHERE project_path=? AND spec_id=?",
+        project,
+        id,
+      );
       store.run("DELETE FROM code60_capabilities WHERE project_path=? AND id=?", project, id);
       return (
         store.run("DELETE FROM code60_specs WHERE project_path = ? AND id = ?", project, id) > 0

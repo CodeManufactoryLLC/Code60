@@ -359,6 +359,19 @@ export const specRunSchema = z.strictObject({
 export type SpecRun = z.infer<typeof specRunSchema>;
 
 const contextId = z.string().uuid();
+const attachment = z
+  .strictObject({
+    path: z.string().min(1).max(1024),
+    digest: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    unavailable: z.enum(["missing", "unreadable", "notSaved", "pending"]).optional(),
+    /** The file is readable in Files but no longer fits the inline item format. */
+    fileOnly: z.literal(true).optional(),
+    label: z.string(),
+  })
+  .optional();
 
 /** An http: or https: address; links are saved as given and never fetched. */
 export const specContextUrlSchema = z
@@ -384,12 +397,13 @@ const contextText = text(SPEC_LIMITS.contextItem);
 
 /**
  * Background a person gives a spec: a note, the text of a project file copied when attached, or
- * a link. Only the person changes context; chats can read it. It sits beside the four steps, so
+ * a link. Only a person changes membership. Files can also be edited independently, so
  * changing it never returns a step to draft.
  */
 export const specContextItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     id: contextId,
+    attachment,
     kind: z.literal("note"),
     title: contextTitle,
     text: contextText,
@@ -398,15 +412,17 @@ export const specContextItemSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     id: contextId,
+    attachment,
     kind: z.literal("file"),
     path: specContextPathSchema,
-    /** The file's text when it was attached or last refreshed. */
+    /** Current text of the capability copy, empty for file-only references. */
     text: contextText,
     copiedAt: timestamp,
     addedAt: timestamp,
   }),
   z.strictObject({
     id: contextId,
+    attachment,
     kind: z.literal("link"),
     url: specContextUrlSchema,
     label: contextTitle.optional(),
@@ -612,11 +628,11 @@ export const SPECS_PLUGIN = {
     purpose:
       "Describe a lasting capability in intent.md and requirements.md. Its Work Owner can refine them with you. Approve these two documents for delivery. Design and plan are optional guidance. Editing shared files never changes a queued or active target. Before merge submission, ask the Work Owner to amend the active build. Review both documents in chat and choose Approve and resume or Decline and resume.",
     access:
-      "Open Specs and choose a capability. Specification shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Activity records the work and Context holds supporting material. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Save stores the draft. Notify Work Owner sends a separate message.",
+      "Open Specs and choose a capability. Specification shows intent and requirements together. Type in the Work Owner panel and send your first message to start the conversation. Delivery shows the seven Factory stages. Under Intent, add notes, project text files and links. Open the same files in Files or reveal them in your file manager. Search by name or text across this project even with Memory off. Choose Continue search or Show more results to reach later matches. When you control queueing, choose Approve and queue to queue the build or select Approve now, queue later under Approval options to leave it in Ready. Files opens the shared folder for browsing, project search, editing and file manager access. Saving is silent. Notify Work Owner sends the file’s capability and relative path to its Work Owner.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Files live beside the database in .code60_workspace/Capabilities outside Git. Agents can find, read and edit files in any capability in this project. Code60 opens ordinary UTF-8 text up to 512 KiB. Larger or binary files need an external editor. The database retains the exact approved outcome, actor and time. An optional copy in a pull request is for review only.",
+      "Files live beside the database in .code60_workspace/Capabilities outside Git. Agents can find, read and edit files in any capability in this project. Code60 opens and attaches UTF-8 text up to 512 KiB. Files that exceed the inline context limits stay available in Files. Larger or binary files need an external editor. Workers can read current supporting files, including changes after approval. These files grant no authority. The database retains the exact approved outcome, actor and time. An optional copy in a pull request is for review only.",
     confirmation:
       "Deleting a spec from its Actions on the Projects list requires browser confirmation; Remove on a context item asks for confirmation first.",
     status: "experimental",

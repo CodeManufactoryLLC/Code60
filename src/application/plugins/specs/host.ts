@@ -47,7 +47,7 @@ import { factoryStore } from "../factory/store.js";
 import type { TaskSpecPairs } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
 import { projectTaskStore } from "../tasks/store.js";
-import { buildContextItem, readContextFile } from "./context.js";
+import { buildContextItem, inlineContext, readContextFile } from "./context.js";
 import { folderFor } from "./documents.js";
 import { capabilityFiles } from "./files.js";
 import { type SpecStore, specStore } from "./store.js";
@@ -157,6 +157,18 @@ const STALE_CONTEXT = "This spec changed since you opened it. Try again.";
 function contextItemOf(spec: Spec, itemId: string): SpecContextItem {
   const item = spec.context.find((each) => each.id === itemId);
   if (!item) throw new Error("This context item is no longer on the spec");
+  return item;
+}
+
+function contextForEdit(spec: Spec, itemId: string, expected?: string) {
+  const item = contextItemOf(spec, itemId);
+  // A spec revision cannot detect edits saved directly by another editor.
+  if (
+    item.attachment &&
+    !item.attachment.fileOnly &&
+    (!expected || item.attachment.digest !== expected)
+  )
+    throw new Error("This file changed on disk. Reopen it before saving.");
   return item;
 }
 
@@ -419,7 +431,7 @@ export class HostSpecs {
   /** A person edits a note's title or text, or a link's address or label. */
   updateContext(request: UpdateSpecContext): Promise<Spec> {
     return this.changeContext(request, async (spec, _project, at) => {
-      const item = contextItemOf(spec, request.itemId);
+      const item = contextForEdit(spec, request.itemId, request.expected);
       const { changes } = request;
       let updated: SpecContextItem;
       if (item.kind === "note" && changes.kind === "note")
@@ -450,8 +462,9 @@ export class HostSpecs {
   /** A person copies a file item's text from the project again. */
   refreshContext(request: RefreshSpecContext): Promise<Spec> {
     return this.changeContext(request, async (spec, project, at) => {
-      const item = contextItemOf(spec, request.itemId);
-      if (item.kind !== "file") throw new Error("Only a file can be refreshed");
+      const item = contextForEdit(spec, request.itemId, request.expected);
+      if (item.kind !== "file" || item.attachment?.fileOnly)
+        throw new Error("Only a file can be refreshed");
       const updated: SpecContextItem = {
         ...item,
         text: await readContextFile(this.ports, project, item.path),
@@ -626,10 +639,14 @@ export class HostSpecs {
       if (spec.revision !== request.revision) throw new Error(STALE_CONTEXT);
       const at = this.ports.now();
       const context = await change(spec, project, at);
-      const problem = specContextProblems(context);
+      this.ports.assertDatabase(request.databaseEpoch);
+      if (this.ports.project(request) !== project) throw new Error(STALE_CONTEXT);
+      const problem = specContextProblems(
+        this.ports.storage().capabilityRoot ? inlineContext(context) : context,
+      );
       if (problem) throw new Error(problem);
       const next: Spec = { ...spec, context, revision: spec.revision + 1, updatedAt: at };
-      this.ports.storage().transaction(() => specs.save(project, next));
+      this.ports.storage().transaction(() => specs.save(project, next, spec.context));
       this.pairs.specSaved(project, next, at);
       this.ports.changed();
       return next;

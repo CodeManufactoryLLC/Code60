@@ -230,7 +230,10 @@ describe("Single spec details", () => {
       renderSpecDetails({ ...props, choice: "requirements" }),
     );
     expect(requirements).toContain("When a run waits for the user");
-    expect(requirements).not.toContain("Support call notes");
+    expect(requirements).toContain("Support call notes");
+    expect(requirements.indexOf("Support call notes")).toBeLessThan(
+      requirements.indexOf("When a run waits for the user"),
+    );
     const context = renderToStaticMarkup(renderSpecDetails({ ...props, choice: "context" }));
     expect(context).toContain("Support call notes");
     expect(context).not.toContain("When a run waits for the user");
@@ -779,7 +782,7 @@ describe("Spec context", () => {
     expect(editContextDraft(file)).toBeUndefined();
   });
 
-  it("keeps context off the steps' tabs, and shows the empty state on its own", () => {
+  it("renders the attachment panel separately from document text", () => {
     // Context has its own tab on the page: a step shows no control for it.
     expect(render(spec)).not.toContain("Context");
     expect(render({ ...spec, context: [note, file, link] })).not.toContain("Context");

@@ -13,12 +13,14 @@ import { workflowTemplateUseSchema } from "./workflow-templates.js";
 z.config({ jitless: true });
 
 const text = z.string().trim().min(1).max(65_536);
+// Approved Markdown may start with indentation or end at a line break.
+const taskText = z.string().max(65_536).regex(/\S/, "Required");
 const id = z.uuid();
 const providerIdSchema = z.string().trim().min(1).max(128);
 export const workflowTaskSchema = z.strictObject({
   name: z.string().trim().min(1).max(160),
-  instructions: text,
-  verify: text,
+  instructions: taskText,
+  verify: taskText,
   checks: z.array(z.string().trim().min(1).max(2_000)).max(30),
   ...workflowTaskPlacementShape,
 });

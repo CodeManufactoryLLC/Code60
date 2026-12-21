@@ -1,6 +1,8 @@
 export {
+  CAPABILITY_FILE_BYTES,
   capabilityDirectory,
   capabilityFolderLabel,
+  checkedCapabilityFile,
   ensureCapabilityRoot,
   listCapabilityFiles,
   moveCapabilityFile,
@@ -123,6 +125,7 @@ export {
   hasSpecialBits,
   isExecutableMode,
   newFilePermissions,
+  OWNER_WRITE_BIT,
   ownerWritable,
   PERMISSION_BITS,
   PRIVATE_DIRECTORY_MODE,

@@ -13,6 +13,8 @@ export interface PluginStore {
   exec(sql: string): void;
   /** Runs `write` in an immediate transaction and rolls back when it throws. */
   transaction<T>(write: () => T): T;
+  /** Compensate sidecar writes if this transaction or its parent rolls back. */
+  onRollback(undo: () => void): void;
 }
 
 /**
@@ -41,21 +43,39 @@ export interface PluginMigrations {
 }
 
 export function sqliteStore(database: DatabaseSync, capabilityRoot?: string): PluginStore {
+  let pending: Array<() => void> | undefined;
   return {
     capabilityRoot,
+    onRollback: (undo) => pending?.push(undo),
     all: (sql, ...params) => database.prepare(sql).all(...params),
     get: (sql, ...params) => database.prepare(sql).get(...params),
     run: (sql, ...params) => Number(database.prepare(sql).run(...params).changes),
     exec: (sql) => database.exec(sql),
     transaction: (write) => {
-      database.exec("BEGIN IMMEDIATE");
+      const parent = pending;
+      const undo: Array<() => void> = [];
+      database.exec(parent ? "SAVEPOINT plugin_write" : "BEGIN IMMEDIATE");
+      pending = undo;
       try {
         const result = write();
-        database.exec("COMMIT");
+        database.exec(parent ? "RELEASE plugin_write" : "COMMIT");
+        parent?.push(...undo);
         return result;
       } catch (error) {
-        database.exec("ROLLBACK");
+        // SQLite can roll back automatically (for example, a full disk). The
+        // sidecar still needs compensation even when no SQL transaction remains.
+        if (database.isTransaction)
+          database.exec(parent ? "ROLLBACK TO plugin_write; RELEASE plugin_write" : "ROLLBACK");
+        for (const revert of undo.reverse()) {
+          try {
+            revert();
+          } catch {
+            // A moved or edited file is no longer ours to restore. Continue with other files.
+          }
+        }
         throw error;
+      } finally {
+        pending = parent;
       }
     },
   };
