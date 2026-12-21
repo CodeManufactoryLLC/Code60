@@ -7,6 +7,8 @@ export type SashFactory = (
   handlers: SashHandlers,
 ) => SashHandle;
 
+export type ResizeSplit = (splitId: string, sizes: number[], phase: "preview" | "commit") => void;
+
 /**
  * Keeps one sash per split boundary in step with the workbench geometry: it updates sashes that
  * stay, replaces any whose orientation flips, and disposes those that go. A pointer drag resizes
@@ -16,15 +18,17 @@ export type SashFactory = (
 export class WorkbenchSashes {
   private readonly live = new Map<string, { handle: SashHandle; orientation: string }>();
   private specs = new Map<string, SashGeometry>();
-  private dragStart: SashGeometry | null = null;
+  private drag: { start: SashGeometry; sizes: number[] } | null = null;
+  private frame: number | null = null;
 
-  constructor(private readonly resize: (splitId: string, sizes: number[]) => void) {}
+  constructor(private readonly resize: ResizeSplit) {}
 
   sync(container: HTMLElement, factory: SashFactory, sashes: readonly SashGeometry[]): void {
     this.specs = new Map(sashes.map((sash) => [sash.id, sash]));
     for (const [id, entry] of this.live) {
       const next = this.specs.get(id);
       if (!next || next.orientation !== entry.orientation) {
+        if (this.drag?.start.id === id) this.cancelDrag();
         entry.handle.dispose();
         this.live.delete(id);
       }
@@ -40,7 +44,14 @@ export class WorkbenchSashes {
     }
   }
 
+  private cancelDrag(): void {
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    this.frame = null;
+    this.drag = null;
+  }
+
   dispose(): void {
+    this.cancelDrag();
     for (const entry of this.live.values()) entry.handle.dispose();
     this.live.clear();
   }
@@ -48,16 +59,28 @@ export class WorkbenchSashes {
   private handlers(initial: SashGeometry): SashHandlers {
     const current = () => this.specs.get(initial.id) ?? initial;
     const apply = (sizes: number[] | null) => {
-      if (sizes) this.resize(current().splitId, sizes);
+      if (!sizes) return;
+      this.cancelDrag();
+      this.resize(current().splitId, sizes, "commit");
     };
     return {
       drag: (delta) => {
-        this.dragStart ??= current();
-        const start = this.dragStart;
-        apply(resizeSizes(start.sizes, start.mins, start.index, delta));
+        if (this.drag && this.drag.start.id !== initial.id) return;
+        const start = this.drag?.start ?? current();
+        const sizes = resizeSizes(start.sizes, start.mins, start.index, delta);
+        // Past a minimum the pointer can keep moving while the divider stays put.
+        if (this.drag?.sizes[start.index] === sizes[start.index]) return;
+        this.drag = { start, sizes };
+        // Pointer events can outpace paint. Preview only the last move in each frame.
+        if (this.frame !== null) return;
+        this.frame = requestAnimationFrame(() => {
+          this.frame = null;
+          if (this.drag) this.resize(start.splitId, this.drag.sizes, "preview");
+        });
       },
       end: () => {
-        this.dragStart = null;
+        // Release can arrive before the scheduled preview.
+        if (this.drag?.start.id === initial.id) apply(this.drag.sizes);
       },
       reset: () => apply(sashKeyResize(current(), "Enter", false)),
       key: (event) => {

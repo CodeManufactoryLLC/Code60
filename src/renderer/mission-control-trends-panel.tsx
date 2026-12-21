@@ -4,7 +4,9 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +31,7 @@ import {
   seriesColor,
 } from "./mission-control-chart.js";
 import type { PanelConfig } from "./mission-control-layout.js";
+import { WorkbenchResizing } from "./mission-control-workbench.js";
 
 export const WINDOW_LABELS: Record<MissionControlWindow, string> = {
   "30s": "Last 30s",
@@ -155,8 +158,11 @@ export function MissionControlTrendsPanel({
     };
   }, [settingsOpen]);
 
-  // Measure the stage responsively without distorting SVG text labels.
-  useEffect(() => {
+  // Let the SVG viewBox scale through a drag. Replot at the final dimensions before
+  // paint so the axis labels return to their normal size on release.
+  const resizing = useContext(WorkbenchResizing);
+  useLayoutEffect(() => {
+    if (resizing) return;
     const element = stageRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const update = () => {
@@ -171,7 +177,7 @@ export function MissionControlTrendsPanel({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [resizing]);
 
   const geometry = useMemo(
     () =>
