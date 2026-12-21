@@ -230,3 +230,53 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     await fixture.close();
   }
 });
+
+test("Mission Control outlines each group across its tab strip and panel", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    // Database setup navigates to Factory. Wait for it to finish before opening Settings.
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await openSettingsPage(page, "Mission Control");
+    const workbench = page.locator(".mission-control-workbench");
+    const header = workbench.locator(".mission-control-group-header").first();
+    const panel = workbench.locator(".mission-control-panel:visible").first();
+    await expect(header).toBeVisible();
+    await expect(panel).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await expect(header).toHaveCSS("border-width", "1px 1px 0px");
+      await expect(panel).toHaveCSS("border-width", "0px 1px 1px");
+      for (const part of [header, panel]) {
+        const contrast = await part.evaluate((element) => {
+          const style = getComputedStyle(element);
+          // Resolve both rgb() and color-mix() results to sRGB pixels.
+          const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+          if (!ctx) throw new Error("Cannot measure border contrast without a canvas");
+          const luminance = (color: string) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0] = Array.from(
+              ctx.getImageData(0, 0, 1, 1).data,
+              (channel) => {
+                const v = channel / 255;
+                return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+              },
+            );
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const surface = luminance(style.backgroundColor);
+          const edge = luminance(style.borderLeftColor);
+          return (Math.max(surface, edge) + 0.05) / (Math.min(surface, edge) + 0.05);
+        });
+        expect(contrast, `${colorScheme} border contrast for ${part}`).toBeGreaterThanOrEqual(3);
+      }
+      await workbench.screenshot({ path: test.info().outputPath(`mission-${colorScheme}.png`) });
+    }
+  } finally {
+    await fixture.close();
+  }
+});

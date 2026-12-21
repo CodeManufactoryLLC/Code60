@@ -515,27 +515,26 @@
       }
     }
 
-    // Tabs follow the folder-tab model: the selected tab shares its panel's surface and outline,
-    // so the two read as one sheet; unselected tabs sit unfilled on a contrasting strip. Panels,
-    // the terminal and Monaco all paint --cds-layer-01. Groups are separated by a 1px gutter of
-    // page background rather than drawn rules.
+    // Adjacent 1px edges form a 2px divider. Keep at least 3:1 contrast against both
+    // the tab strip and panel, with no rule between a selected tab and its content.
+    .mission-control-group-header,
+    .mission-control-panel {
+      border: 1px solid color-mix(in srgb, var(--cds-border-strong-01) 80%, var(--cds-border-inverse));
+    }
+
     .mission-control-group-header {
       position: absolute;
       box-sizing: border-box;
       display: flex;
       align-items: stretch;
       background: var(--cds-layer-accent-01);
-      box-shadow:
-        inset 1px 0 0 var(--cds-background),
-        inset 0 1px 0 var(--cds-background);
+      border-block-end: 0;
     }
 
     .mission-control-tabs {
       display: flex;
       flex: 1 1 auto;
       min-inline-size: 0;
-      padding-block-start: 1px;
-      padding-inline-start: 1px;
       overflow-x: auto;
       scrollbar-width: none;
     }
@@ -633,7 +632,7 @@
       flex-direction: column;
       overflow: hidden;
       background: var(--cds-layer-01);
-      border-inline-start: 1px solid var(--cds-background);
+      border-block-start: 0;
 
       &[hidden] {
         display: none;
@@ -711,10 +710,6 @@
       .mission-control-group-header[data-active='true'] .mission-control-tab[data-selected='true'] {
         border-color: Highlight;
         border-block-end-color: Canvas;
-      }
-
-      .mission-control-panel {
-        border-inline: 1px solid CanvasText;
       }
 
       .mission-control-drop-preview {
