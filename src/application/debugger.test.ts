@@ -22,7 +22,10 @@ import { code60Paths, privateDirectory } from "../platform/index.js";
 import { DebuggerService } from "./debugger.js";
 
 const roots: string[] = [];
+const services: DebuggerService[] = [];
 afterEach(async () => {
+  // A Heartbeat or repair can leave a ladder pass writing state after the assertion.
+  for (const service of services.splice(0)) await service.stop();
   while (roots.length) {
     const dir = roots.pop();
     if (dir) await rm(dir, { recursive: true, force: true });
@@ -138,6 +141,7 @@ function harness(env: NodeJS.ProcessEnv) {
       return heartbeat(latestSweep);
     },
   });
+  services.push(service);
   return {
     service,
     scopes,
@@ -422,6 +426,7 @@ function repairHarness(
       return { policy, lastCompletedRun: null } as unknown as HeartbeatSnapshot;
     },
   });
+  services.push(service);
   return {
     service,
     ran,
