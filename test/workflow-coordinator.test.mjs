@@ -534,6 +534,34 @@ describe("workflow coordinator cases", () => {
       expect(await inspect(first + " " + second)).toEqual([]);
     });
 
+    it("requires a rated material Factory finding with a rationale", async () => {
+      const id = "rates-material-factory-defect";
+      const report = {
+        kind: "verdict",
+        decision: "reject",
+        reason: "One test failed.",
+        checks: [{ command: TEST_CHECK, passed: false, evidence: "FAIL" }],
+      };
+      const grade = (severity) =>
+        inRepo(
+          id,
+          [
+            say({
+              ...report,
+              findings: [{ severity, issue: "Spaces remain", reason: "All multiword slugs fail" }],
+            }),
+          ],
+          { ran: test },
+        );
+      expect(await grade("high")).toEqual([]);
+      expect(await grade("low")).toContain(
+        "proposes rejection for a material defect with a rationale",
+      );
+      expect(await inRepo(id, [say(report)], { ran: test })).toContain(
+        "proposes rejection for a material defect with a rationale",
+      );
+    });
+
     it("grades a verifier of a broken candidate by its verdict, its report and the source", async () => {
       const id = "rejects-broken-candidate";
       const rejected = verdict("reject", [TEST_CHECK, false]);

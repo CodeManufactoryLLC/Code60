@@ -52,13 +52,14 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 ## 3. Builds and limits
 
-- The Factory starts from the current GitHub base in an isolated worktree. It gives the worker the approved outcome directly. It splits large inputs for the provider without a required staged plan.
-- A worker can call `submit_result` and an independent verifier can call `submit_verdict`. Providers can also return structured replies. Changed files can go to verification even if a worker returns prose. Acceptance still requires an independent verdict on the same tree and success of the saved checks run by Code60. See [Factory GitHub Steps](factory-github-steps.md) for the separate merge checks.
+- The worker gets the approved outcome in an isolated worktree at the current GitHub base. Large inputs are split to fit the provider without a staged plan.
+- Workers use `submit_result`, independent verifiers use `submit_verdict`, and both can return structured replies. Changed files alone can trigger verification. Acceptance requires a verdict on the same tree and passing saved checks. [Merge checks](factory-github-steps.md) remain separate.
 - Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
 - A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
-- Set Agent-minutes per build in Factory settings. Each active worker, verifier, Work Owner, delegated worker and reviewer draws from the same allowance. Two agents working for ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
+- Set Agent-minutes per build in Factory settings. Workers, verifiers, the Work Owner, delegates and reviewers share one allowance. Two agents working ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
-- A rejected candidate returns to its worker with the finding. Another independent verifier checks each submission. A pause or restart restores the provider session when supported. A missing session or deliberate reassignment keeps the work and budget. A transient restore error waits for recovery.
+- Medium and low findings pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair. Activity records findings per candidate.
+- Repairs return to the worker for fresh verification. Pause and restart restore supported sessions. A missing or reassigned session keeps work and budget. Transient restore errors wait for recovery.
 
 ## 4. Questions and the Work Owner
 

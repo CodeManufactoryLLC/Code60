@@ -272,6 +272,33 @@ describe.skipIf(!sqliteAvailable())("Work Owners", () => {
     await expect(answer).resolves.toEqual(reply);
   });
 
+  it("drops optional context before review but never truncates the findings for an override", async () => {
+    const h = harness();
+    const data = (issue: string) =>
+      JSON.stringify({
+        candidate: { revision: "abc", summary: "x".repeat(50000) },
+        findings: [{ severity: "critical", issue, reason: "Data loss" }],
+      });
+    const request = (issue: string) =>
+      h.specChats.decide(
+        SPEC,
+        decision("verification", { data: data(issue), timeoutMs: 0, check: () => undefined }),
+        "workflow-1",
+      );
+    const answer = request("Missing orders");
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    const text = h.sent[0]?.delivered ?? "";
+    expect(text).toContain('"revision":"abc"');
+    expect(text).toContain("Missing orders");
+    expect(text).toContain('"contextTruncated":true');
+    const reply = { kind: "verification", decision: "repair", reason: "Export all orders" };
+    h.specChats.answer(h.chat, { decision: idOf(text), reply });
+    await expect(answer).resolves.toEqual(reply);
+    await expect(request("x".repeat(50000))).resolves.toBeUndefined();
+    expect(h.sent).toHaveLength(1);
+    expect(h.chat.specDecisions.size).toBe(0);
+  });
+
   it("keeps a shared-budget question open until the build stops it", async () => {
     const h = harness();
     const controller = new AbortController();

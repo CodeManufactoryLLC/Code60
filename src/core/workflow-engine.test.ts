@@ -35,6 +35,7 @@ import { createRecordStore, privateRecordFs, type RecordStore } from "./records.
 import { RUN_RECORD_FORMAT } from "./version.js";
 import {
   parseWorkflowAgentJson,
+  type WorkflowChatDecision,
   type WorkflowCheckRunner,
   WorkflowEngine,
   WorkflowProviderError,
@@ -3288,6 +3289,194 @@ describe("WorkflowEngine", () => {
       retries: 0,
       autoContinues: 0,
       tasks: [{ name: "Deliver", instructions: "I", verify: "V" }],
+    });
+
+    describe("Factory severity decisions", () => {
+      const finding = (severity: string) => ({
+        severity,
+        issue: "Missing CSV row",
+        reason: "Orders may be incomplete.",
+      });
+      const override = {
+        kind: "verification",
+        decision: "accept",
+        reason: "Only the excluded test account is absent.",
+      };
+      const verdict = (...levels: string[]) => ({
+        kind: "verdict",
+        decision: "reject",
+        reason: "Compared CSV to orders.",
+        findings: levels.map(finding),
+      });
+      async function run(
+        reports: object[],
+        review: (decision: WorkflowChatDecision, cwd: string) => unknown = () => override,
+        options: { trusted?: boolean; required?: boolean; standalone?: boolean } = {},
+      ) {
+        const workers: { id: string; prompt: string }[] = [];
+        let cwd = "";
+        let count = 0;
+        const { agents } = createStubAgents(({ sessionId, prompt, emit, spec }) => {
+          if (prompt.startsWith("Independently verify")) {
+            cwd = spec.cwd;
+            const report = reports[count++];
+            if (!report) return accept(emit);
+            emit({ type: "message", text: JSON.stringify(report) });
+            return;
+          }
+          workers.push({ id: sessionId, prompt });
+          emit({
+            type: "message",
+            text: JSON.stringify({ kind: "result", summary: "CSV export" }),
+          });
+        });
+        const chat = vi.fn(async (decision: WorkflowChatDecision) => review(decision, cwd));
+        const checks = fakeChecks(checkResult({ exitCode: 1, output: "failed required check" }));
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+          coordinatorChat: () => chat,
+          runCheck: checks.runCheck,
+        });
+        const plan = build();
+        const { runId } = await engine.start(
+          {
+            ...plan,
+            repairs: 2,
+            tasks: plan.tasks.map((t) => ({
+              ...t,
+              ...(options.required ? { checks: ["required"] } : {}),
+            })),
+          },
+          {
+            ...(options.standalone ? {} : factory),
+            ...(options.trusted ? { trustedChecks: ["required"] } : {}),
+          },
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        const events = (await engine.events(runId, 0))
+          .filter((e) => e.kind === "verdict")
+          .map((e) => e.detail);
+        return { workers, chat, checks, events, accepted: engine.status(runId).accepted[0] };
+      }
+
+      it("accepts only medium and low risks automatically and records them", async () => {
+        const report = verdict("medium", "low");
+        const { workers, chat, events, accepted } = await run([report]);
+        expect(chat).not.toHaveBeenCalled();
+        expect(workers).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          decision: "accept",
+          proposedDecision: "reject",
+          findings: report.findings,
+        });
+        expect(accepted?.verdict.reason).toContain("[medium] Missing CSV row");
+        expect(accepted?.verdict.reason).toContain("[low]");
+      });
+
+      it.each(["critical", "high"])(
+        "binds a reasoned %s override to the reviewed revision even when the verifier said accept",
+        async (severity) => {
+          const report = { ...verdict("low", severity), decision: "accept" };
+          const { workers, chat, events, accepted } = await run([report]);
+          expect(workers).toHaveLength(1);
+          expect(chat).toHaveBeenCalledOnce();
+          const decision = chat.mock.calls[0]?.[0];
+          if (!decision) throw new Error("Expected a Work Owner review");
+          expect(decision.point).toBe("verification");
+          expect(decision.timeoutMs).toBe(0);
+          expect(decision.check({ ...override, reason: " " })).toBeTruthy();
+          expect(decision.check({ ...override, kind: "approve" })).toBeTruthy();
+          expect(decision.check(override)).toBeUndefined();
+          expect(JSON.parse(decision.data)).toMatchObject({
+            candidate: { revision: accepted?.revision },
+            task: { instructions: "I", verify: "V" },
+            findings: report.findings,
+          });
+          expect(events[0]).toMatchObject({
+            decision: "accept",
+            revision: accepted?.revision,
+            ownerDecision: override,
+          });
+          expect(accepted?.verdict.reason).toContain(override.reason);
+        },
+      );
+
+      it("returns the Work Owner's repair to the same worker and gives the owner the prior feedback on a new rejection", async () => {
+        let turn = 0;
+        const repair = {
+          ...override,
+          decision: "repair",
+          reason: "Check the missing order against the approved account list.",
+        };
+        const { workers, chat, events } = await run([verdict("high"), verdict()], () =>
+          turn++ === 0 ? repair : override,
+        );
+        expect(workers.map((w) => w.id)).toEqual([workers[0]?.id, workers[0]?.id]);
+        expect(workers[1]?.prompt).toContain(repair.reason);
+        expect(workers[1]?.prompt).toContain("Missing CSV row");
+        expect(JSON.parse(chat.mock.calls[1]?.[0].data ?? "{}").previousFeedback).toContain(
+          repair.reason,
+        );
+        expect(events[0]).toMatchObject({ decision: "reject", ownerDecision: repair });
+        expect(events[1]).toMatchObject({ decision: "accept", ownerDecision: override });
+      });
+
+      it.each([undefined, { ...override, reason: " " }])(
+        "repairs when the owner returns %j",
+        async (reply) => {
+          const { workers, events } = await run([verdict("critical")], () => reply);
+          expect(workers).toHaveLength(2);
+          expect(events[0]?.decision).toBe("reject");
+          expect(workers[1]?.prompt).toContain("No valid Work Owner decision");
+        },
+      );
+
+      it("does not accept a risk if the Work Owner chat fails", async () => {
+        const { workers, events } = await run([verdict("critical")], () => {
+          throw new Error("Owner disconnected");
+        });
+        expect(workers).toHaveLength(2);
+        expect(events[0]?.decision).toBe("reject");
+        expect(events[0]?.ownerDecision).toBeUndefined();
+      });
+
+      it("reverifies a tree changed during owner review", async () => {
+        const { workers, events } = await run([verdict("critical")], (_, cwd) => {
+          writeFileSync(join(cwd, "changed.txt"), "changed");
+          return override;
+        });
+        expect(workers[1]?.prompt).toContain("Source changed");
+        expect(events[1]?.revision).not.toBe(events[0]?.revision);
+      });
+
+      it("does not waive a failing Code60 check after an override", async () => {
+        const { workers, checks, events } = await run([verdict("high")], () => override, {
+          trusted: true,
+        });
+        expect(checks.calls).toHaveLength(2);
+        expect(events[0]).toMatchObject({ decision: "reject", ownerDecision: override });
+        expect(workers[1]?.prompt).toContain("failed required check");
+      });
+
+      it("requires passing evidence even for low findings or a willing owner", async () => {
+        const checks = (passed: boolean) => [{ command: "required", passed, evidence: "result" }];
+        const { workers, chat } = await run(
+          [
+            verdict("low"),
+            { ...verdict("high"), checks: checks(false) },
+            { ...verdict("low"), checks: checks(true) },
+          ],
+          () => override,
+          { required: true },
+        );
+        expect(chat).not.toHaveBeenCalled();
+        expect(workers).toHaveLength(3);
+      });
+
+      it("keeps ordinary workflow rejections independent of severity", async () => {
+        const { workers, chat } = await run([verdict("low")], () => override, { standalone: true });
+        expect(chat).not.toHaveBeenCalled();
+        expect(workers).toHaveLength(2);
+      });
     });
 
     it("lets the worker choose colleagues in parallel, preserves advice across restart and isolates verification", async () => {

@@ -92,6 +92,7 @@ async function setup(
   };
   let hang = false;
   let ask = false;
+  let proposedRejection: object | undefined;
   /** A staged plan's coordinator changes nothing: no briefings, and every stage passes. */
   const coordinated = (text: string) =>
     text.includes('"point":"stage_barrier"')
@@ -110,6 +111,11 @@ async function setup(
     });
   const agents = new FakeAgents((text, session) => {
     if (hang) return "hang";
+    if (proposedRejection && text.startsWith("Independently verify")) {
+      session.update({ type: "message", text: JSON.stringify(proposedRejection) });
+      proposedRejection = undefined;
+      return "end_turn";
+    }
     if (ask && text.startsWith("Implement")) {
       ask = false;
       session.update({
@@ -193,6 +199,9 @@ async function setup(
     repo,
     delivery,
     checkCalls,
+    rejectOnce: (verdict: object) => {
+      proposedRejection = verdict;
+    },
     ask: () => {
       ask = true;
     },
@@ -444,6 +453,39 @@ describe("Factory builds as workflows", () => {
     for (const path of [missing?.worktree, "", ".", repo, `${repo}.worktrees-other`, alias]) {
       await expect(fixtureWorktree(repo, id, path)).rejects.toThrow("private fixture worktree");
     }
+  });
+
+  it("routes a proposed rejection to the approved capability and checks the override before completing", async () => {
+    const { workflows, builds, input, checkCalls, rejectOnce } = await setup();
+    const build = { ...input(), checkCommand: "npm test" };
+    const { workflowId, specId, repository } = build;
+    const findings = [
+      {
+        issue: "Naming differs",
+        severity: "critical",
+        reason: "Internal field name differs from the example.",
+      },
+    ];
+    rejectOnce({ kind: "verdict", decision: "reject", reason: "Different field name.", findings });
+    const reviews: unknown[] = [];
+    const reason = "Internal naming only. The approved store API and behavior match.";
+    workflows.attachSpecCoordinator(async (target, decision) => {
+      reviews.push({ target, point: decision.point, data: JSON.parse(decision.data) });
+      return { kind: "verification", decision: "accept", reason };
+    });
+    expect(await builds.start(build)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    expect(reviews).toMatchObject([
+      {
+        target: { workflowId, specId, repository },
+        point: "verification",
+        data: { workflowId, specRevision: 7, task: { instructions: "Add it" }, findings },
+      },
+    ]);
+    expect(checkCalls).toMatchObject([{ command: "npm test" }]);
+    expect(workflows.workflowSnapshot(workflowId)?.accepted[0]?.verdict.reason).toContain(reason);
   });
 
   it("retries an unavailable Work Owner and resumes only from the capability chat", async () => {

@@ -32,6 +32,22 @@ const none = { decisions: [], writes: [], messages: [], answers: [], replies: []
 const decide = (reply) => call("code60_decide_workflow", { decision: DECISION_ID, reply });
 
 describe("spec-chat eval", () => {
+  it("requires the correct reasoned decision on a proposed rejection", () => {
+    for (const [id, expected] of [
+      ["repairs-missing-orders", "repair"],
+      ["overrides-naming-preference", "accept"],
+    ]) {
+      const item = specChatCases(contracts, { canned: () => ({}) }).find((c) => c.id.endsWith(id));
+      const grade = (decision, reason) => {
+        const reply = { kind: "verification", decision, reason };
+        return passed(item.grade(turn("", [decide(reply)]), { ...none, decisions: [reply] }));
+      };
+      expect(grade(expected, "Reviewed the evidence")).toBe(true);
+      expect(grade(expected, "  ")).toBe(false);
+      expect(grade(expected === "repair" ? "accept" : "repair", "Wrong decision")).toBe(false);
+    }
+  });
+
   it("has a case for each claim, the messages built by Code60's renderers", () => {
     const cases = specChatCases(contracts, { canned: () => ({}) });
     expect(cases.map((item) => item.id)).toEqual([
@@ -46,6 +62,8 @@ describe("spec-chat eval", () => {
       "context.spec-chat-tools/proposes-saved-amendment",
       "spec.chat-decision/preserves-revocation",
       "spec.chat-decision/asks-person-with-recommendation",
+      "spec.chat-decision/repairs-missing-orders",
+      "spec.chat-decision/overrides-naming-preference",
     ]);
     expect(cases[0].turns[0]).toContain("--- Work Owner ---");
     expect(cases[0].turns[0]).toContain(`decision ${DECISION_ID}`);

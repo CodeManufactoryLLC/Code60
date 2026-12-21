@@ -436,7 +436,22 @@ function lastReply(session: ChatSession): string {
 /** Keep the question and its routing intact even when a task exceeds the mailbox limit. */
 function decisionMessage(point: keyof typeof SPEC_CHAT_DECISION_REPLIES, id: string, data: string) {
   const full = renderSpecChatDecision(point, id, data);
-  if (point !== "question" || full.length <= MAILBOX_LIMITS.text) return full;
+  if (full.length <= MAILBOX_LIMITS.text) return full;
+  if (point === "verification") {
+    // Never ask the owner to waive a finding it cannot see. Drop optional context first.
+    const report = JSON.parse(data);
+    delete report.previousFeedback;
+    delete report.candidate.summary;
+    const compact = renderSpecChatDecision(
+      point,
+      id,
+      JSON.stringify({ ...report, contextTruncated: true }),
+    );
+    if (compact.length > MAILBOX_LIMITS.text)
+      throw new Error("Verification report exceeds mailbox capacity.");
+    return compact;
+  }
+  if (point !== "question") return full;
   const { task, ...question } = JSON.parse(data);
   let preview = task.instructions;
   for (;;) {

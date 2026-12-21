@@ -105,6 +105,10 @@ describe("workflow turns", () => {
         .split(/\n\n(?:Repair feedback|Guidance after)/)[0]
         ?.replace("{{dataJson}}", data);
       expect(renderWorkflowTurn(role, data)).toBe(shown);
+      if (role === "verifier")
+        expect(renderWorkflowTurn(role, data, true)).toBe(
+          entry.builtInText.split("\n\nFactory verifier turn:\n")[1]?.replace("{{dataJson}}", data),
+        );
       // The guidance an agent gets after a question in a run nobody attends.
       expect(entry.builtInText.replace("{{question}}", "Which?")).toContain(
         renderWorkflowUnattendedDecision("Which?"),
