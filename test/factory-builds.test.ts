@@ -28,6 +28,7 @@ import type {
   WorkflowRecord,
 } from "../src/bridge/index.js";
 import {
+  FACTORY_DEFAULT_SETTINGS,
   factoryStageTokens,
   projectTaskStatusName,
   type UsageTurnObservation,
@@ -149,7 +150,10 @@ async function setup(
     deps,
     {
       list: () => ({
-        providers: [{ id: "claude", name: "Claude", ready: true }],
+        providers: [
+          { id: "claude", name: "Claude", ready: true },
+          { id: "codex", name: "Codex", ready: true },
+        ],
         defaultProvider: "claude",
       }),
       resolve: (providerId, cwd) => ({ name: providerId, command: ["fake-claude"], cwd }),
@@ -450,43 +454,50 @@ const STAGED_SPEC = {
   },
 };
 
+function trackModelChoices(agents: FakeAgents) {
+  const providers: string[] = [];
+  const start = agents.start.bind(agents);
+  const applied: string[][] = [];
+  agents.start = async (spec: AgentSpec, signal?: AbortSignal) => {
+    const session = await start(spec, signal);
+    providers.push(spec.name);
+    const changes: string[] = [];
+    applied.push(changes);
+    const control = (id: string, category: string, values: string[]) => ({
+      id,
+      name: id,
+      category,
+      currentValue: values[0] ?? "",
+      options: values.map((value) => ({ value, name: value })),
+    });
+    const model = control("model", "model", ["one", "two", "three"]);
+    const effort = control("effort", "thought_level", ["low"]);
+    const settings = {
+      confirmed: true,
+      reportedAt: new Date().toISOString(),
+      controls: [model, effort, control("permissions", "mode", ["ask", "allow"])],
+    };
+    return Object.assign(session, {
+      sessionState: { settings, model: null, usage: null, modes: null },
+      setMode: async ({ configId, value }) => {
+        changes.push(value);
+        if (configId === "model") {
+          model.currentValue = value;
+          Object.assign(effort, control("effort", "thought_level", ["auto", "high"]));
+        } else effort.currentValue = value;
+      },
+    } satisfies Pick<AgentSession, "sessionState" | "setMode">);
+  };
+  return { applied, providers };
+}
+
 describe("Factory builds as workflows", () => {
   it(
     "pins a model and its dependent reasoning setting from the queue through both build roles",
     async () => {
       const line = await factoryLine();
       const { agents, plugins, identity } = line;
-      const start = agents.start.bind(agents);
-      const applied: string[][] = [];
-      agents.start = async (spec: AgentSpec, signal?: AbortSignal) => {
-        const session = await start(spec, signal);
-        const changes: string[] = [];
-        applied.push(changes);
-        const control = (id: string, category: string, values: string[]) => ({
-          id,
-          name: id,
-          category,
-          currentValue: values[0] ?? "",
-          options: values.map((value) => ({ value, name: value })),
-        });
-        const model = control("model", "model", ["one", "two"]);
-        const effort = control("effort", "thought_level", ["low"]);
-        const settings = {
-          confirmed: true,
-          reportedAt: new Date().toISOString(),
-          controls: [model, effort, control("permissions", "mode", ["ask", "allow"])],
-        };
-        return Object.assign(session, {
-          sessionState: { settings, model: null, usage: null, modes: null },
-          setMode: async ({ configId, value }) => {
-            changes.push(value);
-            if (configId === "model") {
-              model.currentValue = value;
-              Object.assign(effort, control("effort", "thought_level", ["auto", "high"]));
-            } else effort.currentValue = value;
-          },
-        } satisfies Pick<AgentSession, "sessionState" | "setMode">);
-      };
+      const { applied } = trackModelChoices(agents);
       const request = { ...identity, provider: "claude" };
       const controls = await plugins.invoke("factory", "modelOptions", request);
       expect(controls.map((c) => c.id)).toEqual(["model", "effort"]);
@@ -530,6 +541,52 @@ describe("Factory builds as workflows", () => {
     STAGED_LINE_TEST_MS,
   );
 
+  it.each([
+    { provider: "claude", override: true },
+    { provider: "codex", override: true },
+    { provider: "claude", override: false },
+  ])(
+    "keeps verifier model choices across repairs on $provider (pinned $override)",
+    async ({ provider, override }) => {
+      const { agents, builds, input, workflows, rejectOnce } = await setup();
+      const { providers, applied } = trackModelChoices(agents);
+      const modelSettings: ModelSettings = [
+        { configId: "model", category: "model", value: "two" },
+        { configId: "effort", category: "thought_level", value: "high" },
+      ];
+      const verifier = {
+        provider,
+        ...(override
+          ? { modelSettings: [{ configId: "model", category: "model" as const, value: "three" }] }
+          : {}),
+      };
+      const verification = {
+        ...FACTORY_DEFAULT_SETTINGS.verification,
+        newVerifierPerRound: false,
+        untilResolved: true,
+        verifier,
+      };
+      const build = { ...input(), modelSettings, verification };
+      rejectOnce({
+        kind: "verdict",
+        decision: "reject",
+        reason: "Missing validation.",
+        findings: [{ issue: "Validation", severity: "high", reason: "Invalid values pass." }],
+      });
+      expect(await builds.start(build)).toBe("started");
+      await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      expect((await workflows.readScheduledState(build.workflowId))?.verification).toEqual(
+        verification,
+      );
+      expect(providers).toEqual(["claude", provider]);
+      expect(applied).toEqual([["two", "high"], override ? ["three"] : []]);
+      expect(agents.sessions.map((session) => session.prompts.length)).toEqual([2, 2]);
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
   it(
     "holds a build before its first prompt when the selected model disappears",
     async () => {
@@ -563,6 +620,117 @@ describe("Factory builds as workflows", () => {
       await expect(fixtureWorktree(repo, id, path)).rejects.toThrow("private fixture worktree");
     }
   });
+
+  it(
+    "skips the task verifier while retaining project checks and the separate pull request review",
+    async () => {
+      const line = await factoryLine();
+      const { plugins, identity, agents, workflows, delivery, checkCalls } = line;
+      const { settings, revision } = await plugins.invoke("factory", "get", identity);
+      expect(settings.verification.skipIndependentVerification).toBe(false);
+      const verification = { ...settings.verification, skipIndependentVerification: true };
+      await plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        revision,
+        settings: { ...settings, verification, checkCommand: "npm test" },
+      });
+      const task = await line.queue("Export orders");
+      const id = await line.open(task.id);
+      expect(agents.sessions.map((s) => s.prompts.length)).toEqual([1]);
+      expect(checkCalls).toMatchObject([{ command: "npm test" }]);
+      const saved = (await line.savedRegistry()).find((entry) => entry.id === id);
+      expect(saved?.verification).toEqual(verification);
+      const accepted = workflows.workflowSnapshot(id)?.accepted[0];
+      expect(accepted).not.toHaveProperty("verifier");
+      expect(accepted?.verdict).toMatchObject({
+        reason: expect.stringContaining("Independent verification skipped"),
+        ran: [{ command: "npm test", exitCode: 0 }],
+      });
+      await line.tick();
+      expect(delivery.review).toHaveBeenCalledTimes(1);
+      expect(await line.item(task.id)).toMatchObject({ reviews: 1 });
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
+  it(
+    "pins the project verification policy and waits for a person before another round",
+    async () => {
+      const line = await factoryLine();
+      const { plugins, identity, workflows, agents, builds } = line;
+      const { settings, revision } = await plugins.invoke("factory", "get", identity);
+      const verification = {
+        skipIndependentVerification: false,
+        newVerifierPerRound: false,
+        monotonicScope: false,
+        enforceMaxRounds: true,
+        maxRounds: 1,
+        untilResolved: true,
+        level: "low" as const,
+      };
+      const save = (rounds: number) =>
+        plugins.invoke("factory", "saveSettings", {
+          ...identity,
+          revision,
+          settings: { ...settings, verification: { ...verification, maxRounds: rounds } },
+        });
+      await expect(save(0)).rejects.toThrow();
+      expect((await save(1)).settings.verification).toEqual(verification);
+      const task = await line.queue("Export orders");
+      line.rejectOnce({
+        kind: "verdict",
+        decision: "accept",
+        reason: "Check export",
+        findings: [{ severity: "low", issue: "Truncated heading", reason: "Hard to read" }],
+      });
+      await line.tick();
+      const id = (await line.item(task.id)).workflowId!;
+      await vi.waitFor(() => expect(builds.discussion?.(id)).toBe("owner_question"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      const question = workflows.workflowSnapshot(id)?.decision;
+      if (!question) throw new Error("Missing review question");
+      expect(question.findings).toBe("[low] Truncated heading");
+      const tools = new WorkflowChatTools(workflows);
+      const owner = {
+        projectDir: line.repo,
+        projectId: identity.projectId,
+        chatId: randomUUID(),
+        specId: task.specId,
+        owner: `spec:${task.specId}` as const,
+        factoryBuilds: "read" as const,
+      };
+      expect(await tools.call("code60_read_workflow", { workflowId: id }, owner)).toMatchObject({
+        workflow: { decisions: [] },
+        actions: expect.not.arrayContaining(["answer"]),
+      });
+      await expect(
+        tools.call(
+          "code60_answer_workflow",
+          {
+            workflowId: id,
+            questionId: question.id,
+            choice: "extend_reviews",
+          },
+          owner,
+        ),
+      ).rejects.toThrow(/Only a person/);
+      expect(agents.sessions).toHaveLength(2);
+      await workflows.request({
+        action: "answer",
+        id,
+        questionId: question.id,
+        choice: "extend_reviews",
+        answer: "Continue reviews",
+      });
+      await line.completed(id);
+      expect(agents.sessions.map((session) => session.prompts.length)).toEqual([2, 2]);
+      expect((await line.savedRegistry()).find((entry) => entry.id === id)).toMatchObject({
+        verification,
+      });
+    },
+    STAGED_LINE_TEST_MS,
+  );
 
   it("routes a proposed rejection to the approved capability and checks the override before completing", async () => {
     const { workflows, builds, input, checkCalls, rejectOnce, delivery } = await setup();

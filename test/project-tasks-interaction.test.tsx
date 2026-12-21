@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectTask, Snapshot } from "../src/bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type ProjectTask, type Snapshot } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -1260,7 +1260,7 @@ describe("Add to Factory queue dialog", () => {
     expect(queueAsks(providers.slice(0, 1))).toBe(true);
     expect(queueAsks(providers)).toBe(true);
     expect(queueChoices(providers)).toEqual([
-      { value: "", label: "The Factory's provider" },
+      { value: "", label: "Factory default" },
       { value: "claude", label: "Claude Code" },
       { value: "codex", label: "Codex" },
     ]);
@@ -1305,15 +1305,26 @@ describe("Add to Factory queue dialog", () => {
       );
     const primary = () =>
       elements(render().props.footer).find((node) => text(node) === "Add to queue")?.props as Props;
-    select("Build with", "codex");
+    select("Provider", "codex");
     render();
     await settle();
     modelOptions.mockRejectedValueOnce(new Error("offline"));
     select("Model", "two");
-    render();
+    const switchTo = (name: "build" | "verify") =>
+      call(
+        elements(render()).find((n) => n.props["aria-label"] === "Agent settings")?.props as Props,
+        "onChange",
+        { name },
+      );
+    switchTo("verify");
+    expect(text(render())).toContain("Loading Build settings");
     expect(primary().disabled).toBe(true);
     await settle();
     expect(primary().disabled).toBe(true);
+    expect(elements(render()).find((n) => n.type === ErrorNotice)?.props.message).toContain(
+      "Build tab",
+    );
+    switchTo("build");
     const retry = elements(render()).find((node) => node.props.children === "Retry");
     call(retry?.props as Props, "onClick");
     render();
@@ -1331,11 +1342,161 @@ describe("Add to Factory queue dialog", () => {
       provider: "codex",
       modelSettings: [model, { configId: "effort", category: "thought_level", value: "high" }],
     });
-    select("Build with", "claude");
+    select("Provider", "claude");
     render();
     await settle();
     call(primary(), "onClick");
     expect(onQueue).toHaveBeenLastCalledWith({ provider: "claude" });
+  });
+
+  it("loads task queue defaults before submission and retries a failed read", async () => {
+    const readFactory = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValue({
+        settings: {
+          ...FACTORY_DEFAULT_SETTINGS,
+          verification: {
+            ...FACTORY_DEFAULT_SETTINGS.verification,
+            skipIndependentVerification: true,
+          },
+        },
+      });
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Inbox alerts",
+          identity,
+          providers,
+          readFactory,
+          busy: false,
+          error: "",
+          onClose: vi.fn(),
+          onQueue: vi.fn(),
+        }),
+      ) as unknown as Node;
+    const submit = () =>
+      elements(render().props.footer).find((n) => text(n) === "Add to queue")?.props;
+    expect(submit()?.disabled).toBe(true);
+    await settle();
+    expect(submit()?.disabled).toBe(true);
+    call(
+      elements(render()).find((n) => n.props.onClick && text(n) === "Retry")?.props as Props,
+      "onClick",
+    );
+    render();
+    await settle();
+    expect(readFactory).toHaveBeenCalledTimes(2);
+    expect(submit()?.disabled).toBe(false);
+    expect(elements(render()).some((n) => n.props["aria-label"] === "Agent settings")).toBe(false);
+    expect(elements(render()).some((n) => n.props.labelText === "Provider")).toBe(true);
+  });
+
+  it("offers the saved verifier or an independent model and reasoning level, including on the same provider", async () => {
+    const onQueue = vi.fn();
+    const modelOptions = vi.fn(async () => [
+      {
+        id: "m",
+        category: "model" as const,
+        name: "Model",
+        currentValue: "one",
+        options: ["one", "two"].map((value) => ({ value, name: value })),
+      },
+      {
+        id: "effort",
+        category: "thought_level" as const,
+        name: "Reasoning",
+        currentValue: "low",
+        options: [{ value: "high", name: "High" }],
+      },
+    ]);
+    const model = (value: string) => ({ configId: "m", category: "model" as const, value });
+    const verifier = { provider: "claude", modelSettings: [model("two")] };
+    const settings = {
+      ...FACTORY_DEFAULT_SETTINGS,
+      verification: { ...FACTORY_DEFAULT_SETTINGS.verification, verifier },
+    };
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Inbox alerts",
+          identity,
+          providers,
+          approve: true,
+          busy: false,
+          error: "",
+          onClose: vi.fn(),
+          onQueue,
+          modelOptions,
+          settings,
+        }),
+      ) as unknown as Node;
+    const field = (label: string) =>
+      elements(render()).find((n) => n.props.labelText === label)?.props;
+    const choose = async (label: string, value: string) => {
+      call(field(label) as Props, "onChange", { target: { value } });
+      render();
+      await settle();
+    };
+    const submit = () =>
+      call(
+        elements(render().props.footer).find((n) => text(n) === "Approve and queue")
+          ?.props as Props,
+        "onClick",
+      );
+    const switcher = () =>
+      elements(render()).find((n) => n.props["aria-label"] === "Agent settings")?.props;
+    const switchTo = (name: "build" | "verify") => call(switcher() as Props, "onChange", { name });
+    const labels = () =>
+      elements(render())
+        .map((n) => n.props.labelText)
+        .filter(Boolean);
+    expect(switcher()?.selectedIndex).toBe(0);
+    expect(labels()).toEqual(["Provider"]);
+    expect(field("Provider")).not.toHaveProperty("helperText");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith({});
+    await choose("Provider", "codex");
+    await choose("Model", "one");
+    expect(labels()).toEqual(["Provider", "Model", "Reasoning"]);
+    switchTo("verify");
+    expect(switcher()?.selectedIndex).toBe(1);
+    expect(field("Provider")?.value).toBe("");
+    expect(field("Provider")).not.toHaveProperty("helperText");
+    await choose("Provider", "codex");
+    await choose("Model", "two");
+    await choose("Reasoning", "high");
+    expect(labels()).toEqual(["Provider", "Model", "Reasoning"]);
+    switchTo("build");
+    expect(field("Model")?.value).toBe("one");
+    expect(field("Reasoning")?.value).toBe("");
+    switchTo("verify");
+    expect(field("Model")?.value).toBe("two");
+    expect(field("Reasoning")?.value).toBe("high");
+    submit();
+    const worker = { provider: "codex", modelSettings: [model("one")] };
+    expect(onQueue).toHaveBeenLastCalledWith({
+      ...worker,
+      verifier: {
+        provider: "codex",
+        modelSettings: [
+          model("two"),
+          { configId: "effort", category: "thought_level", value: "high" },
+        ],
+      },
+    });
+    await choose("Provider", "claude");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith({ ...worker, verifier: { provider: "claude" } });
+    await choose("Provider", "");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith(worker);
+    await choose("Provider", "claude");
+    settings.verification.skipIndependentVerification = true;
+    expect(switcher()).toBeUndefined();
+    expect(field("Model")?.value).toBe("one");
+    submit();
+    expect(onQueue).toHaveBeenLastCalledWith(worker);
   });
 
   it("queues with the provider chosen, or with none for the Factory's", () => {
@@ -1357,7 +1518,7 @@ describe("Add to Factory queue dialog", () => {
     const primary = () => buttons().find((node) => text(node) === "Add to queue")?.props as Props;
     call(primary(), "onClick");
     expect(onQueue).toHaveBeenLastCalledWith({});
-    const select = elements(render()).find((node) => node.props.labelText === "Build with");
+    const select = elements(render()).find((node) => node.props.labelText === "Provider");
     call(select?.props as Props, "onChange", { target: { value: "codex" } });
     call(primary(), "onClick");
     expect(onQueue).toHaveBeenLastCalledWith({ provider: "codex" });

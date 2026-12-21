@@ -545,7 +545,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["workflow-coordinator"],
     claim:
-      "A verifier reports related defects together even when tests pass, reports each check with its exact command, answers a repair request with a valid verdict and rates observed Factory defects by severity.",
+      "A verifier reports related defects together even when tests pass, reports each check with its exact command, answers a repair request with a valid verdict and rates Factory defects by severity and distinguishes pre-existing defects from regressions in the latest patch.",
   },
   "workflow.coordinator": {
     kind: "eval",

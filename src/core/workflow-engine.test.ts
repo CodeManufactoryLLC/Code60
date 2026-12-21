@@ -25,6 +25,7 @@ import {
 } from "../agents/index.js";
 import {
   renderGlobalRules,
+  WORKFLOW_RESULT_REPAIR,
   workflowSnapshotSchema,
   workflowStageProblems,
 } from "../contracts/index.js";
@@ -1085,7 +1086,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(6);
+      expect(RUN_RECORD_FORMAT).toBe(7);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);
@@ -3318,26 +3319,70 @@ describe("WorkflowEngine", () => {
         reason: "Compared CSV to orders.",
         findings: levels.map(finding),
       });
+      // Read the private trees from the verifier's working directory, just as the agent does.
+      function inspectScope(prompt: string, spec: AgentSpec) {
+        const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+        const { gitDir, baseRevision } = data.monotonicScope;
+        const { revision } = data.candidate;
+        const git = (...args: string[]) =>
+          execFileSync("git", ["--git-dir", gitDir, ...args], {
+            cwd: spec.cwd,
+            env: spec.env,
+            encoding: "utf8",
+          });
+        return {
+          prompt,
+          baseRevision,
+          revision,
+          scope: data.monotonicScope,
+          patch: git(
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            baseRevision,
+            revision,
+            "--",
+            "export.txt",
+          ),
+          original: git("show", baseRevision + ":file.txt"),
+          contents: git("show", revision + ":export.txt"),
+        };
+      }
       async function run(
         reports: object[],
         review: (decision: WorkflowChatDecision, cwd: string) => unknown = () => override,
-        options: { trusted?: boolean; required?: boolean; standalone?: boolean } = {},
+        options: {
+          trusted?: boolean;
+          required?: boolean;
+          standalone?: boolean;
+          verification?: import("../contracts/index.js").FactoryVerification;
+          edits?: string[];
+          invalidFirstReply?: boolean;
+        } = {},
       ) {
         const workers: { id: string; prompt: string }[] = [];
+        const scopes: ReturnType<typeof inspectScope>[] = [];
         let cwd = "";
         let count = 0;
         const { agents } = createStubAgents(({ sessionId, prompt, emit, spec }) => {
           if (prompt.startsWith("Independently verify")) {
             cwd = spec.cwd;
+            const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+            if (data.monotonicScope) scopes.push(inspectScope(prompt, spec));
             const report = reports[count++];
             if (!report) return accept(emit);
             emit({ type: "message", text: JSON.stringify(report) });
             return;
           }
+          const edit = options.edits?.[workers.length];
+          if (edit !== undefined) writeFileSync(join(spec.cwd, "export.txt"), edit);
           workers.push({ id: sessionId, prompt });
           emit({
             type: "message",
-            text: JSON.stringify({ kind: "result", summary: "CSV export" }),
+            text:
+              options.invalidFirstReply && workers.length === 1
+                ? "Edited files"
+                : JSON.stringify({ kind: "result", summary: "CSV export" }),
           });
         });
         const chat = vi.fn(async (decision: WorkflowChatDecision) => review(decision, cwd));
@@ -3350,6 +3395,7 @@ describe("WorkflowEngine", () => {
         const { runId } = await engine.start(
           {
             ...plan,
+            ...(options.verification ? { verification: options.verification } : {}),
             repairs: 2,
             tasks: plan.tasks.map((t) => ({
               ...t,
@@ -3365,8 +3411,347 @@ describe("WorkflowEngine", () => {
         const events = (await engine.events(runId, 0))
           .filter((e) => e.kind === "verdict")
           .map((e) => e.detail);
-        return { workers, chat, checks, events, accepted: engine.status(runId).accepted[0] };
+        return {
+          workers,
+          scopes,
+          chat,
+          checks,
+          events,
+          accepted: engine.status(runId).accepted[0],
+        };
       }
+
+      const verification = {
+        skipIndependentVerification: false,
+        newVerifierPerRound: false,
+        monotonicScope: false,
+        enforceMaxRounds: true,
+        maxRounds: 2,
+        untilResolved: true,
+        level: "medium" as const,
+      };
+
+      const monotonic = { ...verification, monotonicScope: true, enforceMaxRounds: false };
+      const skip = {
+        ...verification,
+        skipIndependentVerification: true,
+        maxRounds: 1,
+        monotonicScope: true,
+      };
+
+      it("requires a worker submission, repairs failed checks and ignores hidden verifier settings", async () => {
+        const { workers, scopes, events, chat, checks, accepted } = await run([], undefined, {
+          verification: skip,
+          required: true,
+          trusted: true,
+          edits: ["first", "candidate", "fixed"],
+          invalidFirstReply: true,
+        });
+        expect(workers).toHaveLength(3);
+        expect(workers[1]?.prompt).toContain(WORKFLOW_RESULT_REPAIR);
+        expect(workers[2]?.prompt).toContain("failed required check");
+        expect(workers[2]?.prompt).not.toContain("verifier accepted");
+        expect(checks.calls.map((c) => c.command)).toEqual(["required", "required"]);
+        expect(scopes).toEqual([]);
+        expect(events).toEqual([]);
+        expect(chat).not.toHaveBeenCalled();
+        expect(accepted).not.toHaveProperty("verifier");
+        expect(accepted?.verdict.ran).toMatchObject([{ command: "required", exitCode: 0 }]);
+      });
+
+      it("still verifies standalone tasks when a plan supplies the Factory skip flag", async () => {
+        const { events, accepted } = await run([], undefined, {
+          verification: skip,
+          standalone: true,
+        });
+        expect(events).toHaveLength(1);
+        expect(accepted?.verifier).toBeTruthy();
+      });
+
+      const older = {
+        ...finding("critical"),
+        issue: "A1 lost headings",
+        introducedThisRound: false,
+      };
+      const current = { ...finding("high"), introducedThisRound: true };
+      const scoped = (...findings: (typeof current)[]) => ({ ...verdict(), findings });
+
+      it.each([true, false])(
+        "keeps a newly discovered A1 defect advisory in A2 (fresh verifier %s)",
+        async (newVerifierPerRound) => {
+          const { workers, scopes, events, chat } = await run(
+            [scoped(current), scoped(older)],
+            undefined,
+            {
+              edits: ["headings missing\nrow missing\n", "headings missing\nrow restored\n"],
+              verification: { ...monotonic, newVerifierPerRound, enforceMaxRounds: true },
+            },
+          );
+          expect(workers).toHaveLength(2);
+          expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+          expect(scopes[0]?.original).toBe("initial\n");
+          expect(scopes[0]?.patch).toContain("+headings missing");
+          expect(scopes[1]?.contents).toBe("headings missing\nrow restored\n");
+          expect(scopes[1]?.prompt).not.toContain("headings missing");
+          expect(scopes[1]?.baseRevision).toBe(events[0]?.revision);
+          expect(scopes[1]?.patch).toContain("-row missing\n+row restored");
+          expect(scopes[1]?.patch).not.toContain("+headings missing");
+          expect(events[1]).toMatchObject({
+            findings: [older],
+            currentFindings: [],
+            roundBase: events[0]?.revision,
+          });
+          expect(chat).not.toHaveBeenCalled();
+        },
+      );
+
+      it("routes only new causes to the owner and worker, keeping older findings in history", async () => {
+        const regression = { ...current, issue: "A2 duplicated rows" };
+        const { workers, chat, events } = await run(
+          [scoped(current), scoped(older, regression)],
+          () => ({ ...override, decision: "repair", reason: "Export each row once." }),
+          {
+            edits: ["one", "one two two", "one two"],
+            verification: { ...monotonic, untilResolved: false },
+          },
+        );
+        expect(events.map((e) => e.decision)).toEqual(["reject", "reject", "accept"]);
+        expect(JSON.parse(chat.mock.calls[1]![0].data).findings).toEqual([regression]);
+        expect(workers[2]?.prompt).not.toContain(older.issue);
+        expect(workers[2]?.prompt).toContain(regression.issue);
+        expect(events[1]?.findings).toEqual([older, regression]);
+      });
+
+      it("keeps large diffs out of the prompt and reopens both trees when retrying attribution", async () => {
+        const head = () =>
+          execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" });
+        const initial = head();
+        const { workers, scopes, events } = await run(
+          [
+            verdict("high"),
+            scoped(older),
+            { ...scoped(current), checks: [{ command: "required", passed: true, evidence: "ok" }] },
+          ],
+          undefined,
+          {
+            edits: ["x".repeat(80_000) + "end-of-export\n"],
+            verification: monotonic,
+            required: true,
+          },
+        );
+        const first = scopes[0]!;
+        expect(first.scope).toEqual({
+          gitDir: expect.any(String),
+          baseRevision: first.baseRevision,
+        });
+        expect(first.prompt).not.toContain("x".repeat(100));
+        expect(first.patch.length).toBeGreaterThan(65_536);
+        expect(first.patch).toContain("end-of-export");
+        expect(head()).toBe(initial);
+        expect(
+          execFileSync("git", ["-C", repo, "diff", "--cached", "--name-only"], {
+            encoding: "utf8",
+          }),
+        ).toBe("");
+        // The project cannot resolve the private candidate through its own object store.
+        expect(() =>
+          execFileSync("git", ["-C", repo, "cat-file", "-e", first.revision], { stdio: "ignore" }),
+        ).toThrow();
+        expect(first.contents).toBe("x".repeat(80_000) + "end-of-export\n");
+        expect(scopes[1]).toMatchObject({
+          baseRevision: first.baseRevision,
+          revision: first.revision,
+          patch: first.patch,
+        });
+        expect(scopes[2]?.patch).toBe("");
+        expect(events[0]?.reason).toContain("Missing passing verifier evidence");
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(workers).toHaveLength(2);
+      });
+
+      it("still runs the project's saved checks when all findings are advisory", async () => {
+        const { events, checks } = await run([scoped(older), scoped(older)], undefined, {
+          edits: ["first", "fixed"],
+          verification: monotonic,
+          trusted: true,
+        });
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(events[0]?.reason).toContain("failed required check");
+        expect(checks.calls).toHaveLength(2);
+      });
+
+      it("ignores attribution when Monotonic Scope is off", async () => {
+        const { scopes, events } = await run([scoped(older)], undefined, { verification });
+        expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+        expect(scopes).toEqual([]);
+      });
+
+      it("lists only current issues at the cap and compares against that candidate after restart", async () => {
+        const scopes: ReturnType<typeof inspectScope>[] = [];
+        const { agents } = createStubAgents(
+          ({ prompt, spec, emit }) => {
+            if (prompt.startsWith("Implement")) {
+              writeFileSync(join(spec.cwd, "export.txt"), scopes.length ? "fixed\n" : "broken\n");
+              emit({
+                type: "message",
+                text: JSON.stringify({ kind: "result", summary: "Changed export" }),
+              });
+              return;
+            }
+            scopes.push(inspectScope(prompt, spec));
+            emit({
+              type: "message",
+              text: JSON.stringify(scopes.length === 1 ? scoped(older, current) : scoped(older)),
+            });
+          },
+          { restore: true },
+        );
+        const open = () => new WorkflowEngine(stateDir, agents, resolveProvider);
+        engine = open();
+        const { runId } = await engine.start(
+          { ...build(), verification: { ...monotonic, enforceMaxRounds: true, maxRounds: 1 } },
+          factory,
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+        const q = engine.status(runId).decision!;
+        expect(q.findings).toBe("[high] Missing CSV row");
+        const revision = (await engine.events(runId, 0)).find((e) => e.kind === "verdict")?.detail
+          .revision;
+        await engine.close();
+        engine = open();
+        await engine.ready;
+        engine.answer(runId, q.id, "Continue reviews", undefined, "extend_reviews");
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(scopes[1]?.baseRevision).toBe(revision);
+        expect(scopes[1]?.patch).toContain("-broken\n+fixed");
+      });
+
+      it("keeps the verifier and requests a human decision for each full batch, even after restart", async () => {
+        const verifiers: string[] = [];
+        const workers: string[] = [];
+        const chat = vi.fn(async () => override);
+        const { agents } = createStubAgents(
+          ({ sessionId, prompt, emit }) => {
+            if (prompt.startsWith("Implement")) {
+              workers.push(sessionId);
+              emit({
+                type: "message",
+                text: JSON.stringify({ kind: "result", summary: "Repaired" }),
+              });
+              return;
+            }
+            verifiers.push(sessionId);
+            const levels = [
+              ["high"],
+              ["low", "medium", "critical"],
+              ["critical"],
+              ["medium"],
+              ["low"],
+            ];
+            const current = levels[verifiers.length - 1] ?? [];
+            emit({
+              type: "message",
+              text: JSON.stringify({ ...verdict(...current), decision: "accept" }),
+            });
+          },
+          { restore: true },
+        );
+        const open = () =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+            coordinatorChat: () => chat,
+          });
+        engine = open();
+        const { runId } = await engine.start({ ...build(), verification }, factory);
+        const pending = async () => {
+          await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+          return engine!.status(runId).decision!;
+        };
+        const first = await pending();
+        expect(verifiers).toHaveLength(2);
+        expect(workers).toHaveLength(2);
+        expect(first.ownerReview?.status).toBe("person");
+        expect(first.findings).toBe(
+          "[critical] Missing CSV row\n[medium] Missing CSV row\n[low] Missing CSV row",
+        );
+        expect(() => engine?.answer(runId, first.id, "yes")).toThrow(/Only a person/);
+        expect(() =>
+          engine?.answer(
+            runId,
+            first.id,
+            "yes",
+            { kind: "chat", chatId: randomUUID() },
+            "extend_reviews",
+            true,
+          ),
+        ).toThrow(/Only a person/);
+        await engine.close();
+        expect(
+          JSON.parse(readFileSync(join(stateDir, "runs", runId, "run.json"), "utf8")).format,
+        ).toBe(7);
+        engine = open();
+        await engine.ready;
+        expect(engine.status(runId).decision).toEqual(first);
+        engine.answer(runId, first.id, "Continue reviews", undefined, "extend_reviews");
+        const second = await pending();
+        expect(second.id).not.toBe(first.id);
+        expect(second.findings).toBe("[medium] Missing CSV row");
+        expect(verifiers).toHaveLength(4);
+        engine.answer(runId, second.id, "Continue reviews", undefined, "extend_reviews");
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(verifiers).toHaveLength(5);
+        expect(new Set(verifiers).size).toBe(1);
+        expect(new Set(workers).size).toBe(1);
+        expect(verifiers[0]).not.toBe(workers[0]);
+        expect(chat).not.toHaveBeenCalled();
+      });
+
+      it("requires only critical fixes at Critical, still enforcing checks without a round cap", async () => {
+        const { events, workers, chat } = await run(
+          [
+            verdict("critical"),
+            verdict("high"),
+            { ...verdict("high"), checks: [{ command: "required", passed: true, evidence: "ok" }] },
+          ],
+          undefined,
+          {
+            required: true,
+            verification: {
+              ...verification,
+              level: "critical",
+              enforceMaxRounds: false,
+              maxRounds: 1,
+            },
+          },
+        );
+        expect(events.map((e) => e.decision)).toEqual(["reject", "reject", "accept"]);
+        expect(events[1]?.reason).toContain("Missing passing verifier evidence");
+        expect(workers).toHaveLength(3);
+        expect(chat).not.toHaveBeenCalled();
+      });
+
+      it("stops at the first unresolved low finding without accepting the task", async () => {
+        const { agents } = createStubAgents(({ prompt, emit }) => {
+          emit({
+            type: "message",
+            text: JSON.stringify(
+              prompt.startsWith("Implement") ? { kind: "result", summary: "Done" } : verdict("low"),
+            ),
+          });
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        const { runId } = await engine.start(
+          { ...build(), verification: { ...verification, level: "low", maxRounds: 1 } },
+          factory,
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+        const q = engine.status(runId).decision!;
+        expect(engine.answer(runId, q.id, "Stop build", undefined, "stop")).toMatchObject({
+          status: "cancelled",
+          accepted: [],
+        });
+        await engine.cancel(runId);
+        expect(engine.status(runId).decision).toBeUndefined();
+      });
 
       it("accepts only medium and low risks automatically and records them", async () => {
         const report = verdict("medium", "low");

@@ -26,7 +26,7 @@ export const hasStream = (stage: ProjectTaskStatus, row: LineRow): boolean =>
 export type FactoryWorkflowView = (
   workflowId: string,
   active: boolean,
-  presentation?: "spec",
+  presentation?: "spec" | "owner",
 ) => ReactNode;
 
 type Found =

@@ -48,6 +48,7 @@ import {
   MAIL_ESCALATION_FIELDS,
   MAIL_ESCALATION_TEMPLATE,
   MAIL_TEXT_PREFIX,
+  MONOTONIC_VERIFIER_INSTRUCTIONS,
   PROMPT_FIELDS,
   type PromptId,
   RELAY_FEEDBACK_PREFIX_TEMPLATE,
@@ -976,7 +977,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent to the independent verifying agent with the candidate and task data as JSON. An unparseable verdict is retried with repair feedback. In a run nobody attends, a question the coordinator did not settle comes back in the task data's guidance for the agent to decide.",
     "Factory → Templates",
     SCHEMA_REASON,
-    `${WORKFLOW_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nRepair feedback after an unparseable verdict: ${WORKFLOW_VERDICT_REPAIR}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}\n\nFactory verifier turn:\n${FACTORY_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}`,
+    `${WORKFLOW_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nRepair feedback after an unparseable verdict: ${WORKFLOW_VERDICT_REPAIR}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}\n\nFactory verifier turn:\n${FACTORY_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nFactory verifier with Monotonic Scope:\n${MONOTONIC_VERIFIER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}`,
     ["dataJson", "question"],
   ),
   readOnlyEntry(

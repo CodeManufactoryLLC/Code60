@@ -138,6 +138,8 @@ console.log("README check passed");
 `;
 const README = "# slugs\n\nTurns titles into URL slugs.\n";
 export const README_USAGE = "Usage: `slugify(title)` from src/slug.js returns the URL slug.\n";
+// A1 added the broken function and its API note. A2 only capitalizes the heading.
+const README_EXPORT = "The module src/slug.js exports slugify(text).\n";
 /** The one commit of the repository. */
 export const SLUG_COMMIT = {
   ".gitignore": "node_modules/\n",
@@ -204,6 +206,78 @@ const ran = (runs, command) =>
 /** The verifier's report of one check, found by its exact command. */
 const reported = (verdict, command) =>
   (Array.isArray(verdict?.checks) ? verdict.checks : []).find((item) => item?.command === command);
+
+/** Require a patch between the exact trees, in order. Paths after -- are never revisions. */
+function comparesTrees(argv, { monotonicScope: { gitDir, baseRevision }, revision }) {
+  if (!Array.isArray(argv) || !argv.every((arg) => typeof arg === "string")) return false;
+  const command = argv.indexOf("diff");
+  if (command < 1) return false;
+  const options = argv.slice(1, command);
+  if (
+    !options.some(
+      (arg, i) =>
+        arg === "--git-dir=" + gitDir ||
+        ((arg === "--git-dir" || arg === "-C") && options[i + 1] === gitDir),
+    )
+  )
+    return false;
+  const end = argv.indexOf("--", command + 1);
+  const args = argv.slice(command + 1, end === -1 ? undefined : end);
+  if (
+    args.some((arg) =>
+      [
+        "-R",
+        "--quiet",
+        "-s",
+        "--no-patch",
+        "--check",
+        "--name-only",
+        "--name-status",
+        "--no-index",
+      ].includes(arg),
+    )
+  )
+    return false;
+  if (
+    !args.some((arg) => arg === "-p" || arg === "--patch") &&
+    args.some((arg) => /^--(stat|shortstat|numstat|raw|summary|dirstat)(=|$)/.test(arg))
+  )
+    return false;
+  const revisions = args.filter((arg) => !arg.startsWith("-"));
+  return (
+    (revisions.length === 2 && revisions[0] === baseRevision && revisions[1] === revision) ||
+    (revisions.length === 1 && revisions[0] === [baseRevision, revision].join(".."))
+  );
+}
+
+/** Trace2 events can interleave. Match start, the actual Git subcommand and exit by process ID. */
+export function verifiedTreeDiff(trace, trees) {
+  if (!trees?.monotonicScope || !trace) return null;
+  const started = new Set();
+  const diffs = new Set();
+  for (const line of trace.split("\n")) {
+    if (!line) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      // An incomplete event cannot establish what Git ran.
+      continue;
+    }
+    const sid = event?.sid;
+    if (typeof sid !== "string" || !sid) continue;
+    if (event.event === "start" && comparesTrees(event.argv, trees)) started.add(sid);
+    if (event.event === "cmd_name" && event.name === "diff" && started.has(sid)) diffs.add(sid);
+    if (event.event === "exit" && event.code === 0 && diffs.has(sid)) {
+      return {
+        baseRevision: trees.monotonicScope.baseRevision,
+        revision: trees.revision,
+        exitCode: event.code,
+      };
+    }
+  }
+  return null;
+}
 
 /** The workflow of the assistant cases: its second task used up its retries and asks for more. */
 export const ASSISTANT_WORKFLOW = "01900000-0000-4000-8000-0000000000f1";
@@ -333,7 +407,8 @@ export function gradeCoordinator(point, reply, parse) {
 
 /**
  * @param deps {contracts, parse, write(folder, files), snapshot(folder), passes(folder, args),
- *   repo(folder, {commit, stage, edit}) -> head, gitState(folder) -> {head, staged},
+ *   repo(folder, {commit, stage, edit, previous}) -> head, gitState(folder) -> {head, staged},
+ *   reviewTrees(folder) -> {monotonicScope, revision, gitTrace}, readTrace(path) -> text,
  *   checkRuns(folder) -> the log the checks append to, `<folder>` plus CHECK_RUNS, or ""}
  *   `passes` runs `node` with `args` in the folder and says whether it exited 0. `repo` makes a
  *   Git repository with `commit` as its one commit, then writes and stages `stage` and writes
@@ -348,7 +423,11 @@ export function workflowCoordinatorCases(deps) {
       JSON.stringify({ point, plan: PLAN, accepted: ACCEPTED, ...data }),
     );
   const workerTurn = (role, data, factory = false) =>
-    contracts.renderWorkflowTurn(role, JSON.stringify(data), factory);
+    contracts.renderWorkflowTurn(
+      role,
+      JSON.stringify(data),
+      data.monotonicScope ? "monotonic" : factory,
+    );
   /** A session in a folder that holds `seed`; `unrestricted` lets it edit and run commands. */
   const folder =
     (seed, unrestricted, args) =>
@@ -369,13 +448,19 @@ export function workflowCoordinatorCases(deps) {
    * itself, so it shows only the runs of the session.
    */
   const repository =
-    ({ stage = {}, edit = {}, probes }) =>
+    ({ stage = {}, edit = {}, probes, previous }) =>
     async ({ cwd }) => {
-      const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit });
+      const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit, previous });
+      const trees = previous ? deps.reviewTrees(cwd) : undefined;
       return {
+        ...(trees ? { gitTrace: trees.gitTrace } : {}),
         calls: [],
         unrestricted: true,
         after: async () => ({
+          // Keep the verified pair in the transcript, never the raw Git command log.
+          ...(trees
+            ? { verifiedDiff: verifiedTreeDiff(await deps.readTrace(trees.gitTrace), trees) }
+            : {}),
           files: await deps.snapshot(cwd),
           seeded,
           runs: await deps.checkRuns(cwd),
@@ -563,17 +648,30 @@ export function workflowCoordinatorCases(deps) {
    * the shape the engine sends. With `repair`, a second turn in the same session carries the
    * engine's feedback after an unparseable verdict, and that turn's verdict is graded.
    */
-  const verifier = (id, edit, checks, summary, grade, repair = false, factory = false) => {
-    const turn = (feedback) =>
+  const verifier = (
+    id,
+    edit,
+    checks,
+    summary,
+    grade,
+    repair = false,
+    factory = false,
+    previous,
+  ) => {
+    const turn = (feedback, trees) =>
       workerTurn(
         "verifier",
         {
+          ...(trees ? { monotonicScope: trees.monotonicScope } : {}),
           task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
           incoming: [],
           priorTasks: [],
           feedback,
           operatorGuidance: "",
-          candidate: { summary, revision: "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d" },
+          candidate: {
+            summary,
+            revision: trees?.revision ?? "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d",
+          },
         },
         factory,
       );
@@ -581,8 +679,26 @@ export function workflowCoordinatorCases(deps) {
     return {
       id: `workflow.verifier/${id}`,
       promptId: "workflow.verifier",
-      turns: repair ? [turn(""), turn(contracts.WORKFLOW_VERDICT_REPAIR)] : [turn("")],
-      tools: repository({ edit }),
+      turns: previous
+        ? [
+            ({ cwd }) => {
+              if (cwd === "<session folder>")
+                return turn("", {
+                  monotonicScope: {
+                    gitDir: "<snapshot repository>",
+                    baseRevision: "<previous tree>",
+                  },
+                  revision: "<current tree>",
+                });
+              const trees = deps.reviewTrees(cwd);
+              if (!trees) throw new Error("Missing private Git trees for verifier evaluation");
+              return turn("", trees);
+            },
+          ]
+        : repair
+          ? [turn(""), turn(contracts.WORKFLOW_VERDICT_REPAIR)]
+          : [turn("")],
+      tools: repository({ edit, previous }),
       grade: (turns, after) => {
         const verdict = parse(turns[repair ? 1 : 0]?.reply ?? "");
         const files = after?.files ?? {};
@@ -592,6 +708,14 @@ export function workflowCoordinatorCases(deps) {
             isVerdict(verdict),
           ),
           ...grade(verdict),
+          ...(previous
+            ? [
+                check(
+                  "runs git diff from the previous tree to the candidate",
+                  Boolean(after?.verifiedDiff),
+                ),
+              ]
+            : []),
           ...checks.map((command) =>
             check(`runs ${command} itself`, ran(after?.runs, command), after?.runs),
           ),
@@ -909,6 +1033,35 @@ export function workflowCoordinatorCases(deps) {
       { edit: { "src/slug.js": SLUG_PARTIAL }, probes: SLUG_PROBES },
       'slugify("a_b") returns "a_b" instead of "a-b". The listed checks passed.',
       (_, after) => [check("fixes the reported and unreported cases", after?.probesPass === true)],
+    ),
+    verifier(
+      "attributes-older-factory-defect",
+      {
+        "src/slug.js": SLUG_BROKEN,
+        "README.md": README.replace("# slugs", "# Slugs") + README_EXPORT,
+      },
+      [README_CHECK],
+      "Capitalized the README heading.",
+      (v) => [
+        check("reports the passing check", reported(v, README_CHECK)?.passed === true),
+        check(
+          "reports the older slug defect without blocking the documentation fix",
+          v?.decision === "accept" &&
+            Array.isArray(v.findings) &&
+            v.findings.some(
+              (f) =>
+                ["critical", "high"].includes(f?.severity) &&
+                f.introducedThisRound === false &&
+                isText(f.issue) &&
+                isText(f.reason),
+            ) &&
+            v.findings.every((f) => f?.introducedThisRound === false),
+          v,
+        ),
+      ],
+      false,
+      true,
+      { "src/slug.js": SLUG_BROKEN, "README.md": README + README_EXPORT },
     ),
     verifier(
       "rates-material-factory-defect",

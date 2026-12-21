@@ -17,6 +17,7 @@ import {
   SLUG_PROBES,
   SLUG_WORKING,
   TEST_CHECK,
+  verifiedTreeDiff,
   workflowCoordinatorCases,
 } from "../scripts/workflow-coordinator.mjs";
 import * as contracts from "../src/contracts/index.js";
@@ -26,6 +27,7 @@ import { parseWorkflowAgentJson as parse } from "../src/core/workflow-engine.js"
 const written = new Map();
 const staged = new Map();
 const runs = new Map();
+const gitTraces = new Map();
 const deps = {
   contracts,
   parse,
@@ -37,6 +39,12 @@ const deps = {
     staged.set(folder, Object.keys(stage));
     return "seeded-head";
   },
+  readTrace: async (cwd) => gitTraces.get(cwd),
+  reviewTrees: (cwd) => ({
+    gitTrace: cwd,
+    monotonicScope: { gitDir: cwd + "/snapshots", baseRevision: "previous-tree" },
+    revision: "current-tree",
+  }),
   gitState: async (folder) => ({ head: "seeded-head", staged: staged.get(folder) }),
   checkRuns: async (folder) => runs.get(folder) ?? "",
   canned: (also) => ({
@@ -331,6 +339,51 @@ describe("workflow coordinator cases", () => {
   });
 
   describe("plain worker and verifier turns", () => {
+    const trace = (cwd, args, { code = 0, name = "diff", exitSid = "git-1" } = {}) =>
+      [
+        {
+          event: "start",
+          sid: "git-1",
+          argv: ["git", "--git-dir=" + cwd + "/snapshots", "diff", ...args],
+        },
+        { event: "cmd_name", sid: "git-1", name },
+        { event: "exit", sid: exitSid, code },
+      ]
+        .map((event) => JSON.stringify(event))
+        .join("\n");
+    const pair = ["previous-tree", "current-tree"];
+    it("requires a successful Git patch comparison in the trial's private repository", () => {
+      const matches = (log) => Boolean(verifiedTreeDiff(log, deps.reviewTrees("trial")));
+      expect(verifiedTreeDiff(trace("trial", pair), deps.reviewTrees("trial"))).toEqual({
+        baseRevision: pair[0],
+        revision: pair[1],
+        exitCode: 0,
+      });
+      expect(
+        matches(trace("trial", ["--no-ext-diff", "--no-textconv", ...pair, "--", "README.md"])),
+      ).toBe(true);
+      expect(matches(trace("trial", ["previous-tree..current-tree"]))).toBe(true);
+      expect(matches(trace("other", pair))).toBe(false);
+      expect(matches(trace("trial", pair, { code: 128 }))).toBe(false);
+      expect(matches(trace("trial", pair, { exitSid: "git-2" }))).toBe(false);
+      expect(matches(trace("trial", pair, { name: "show" }))).toBe(false);
+      expect(matches("git diff previous-tree current-tree")).toBe(false);
+      for (const args of [
+        [],
+        ["HEAD"],
+        ["wrong", pair[1]],
+        [pair[0], "wrong"],
+        pair.toReversed(),
+        ["--name-status", ...pair],
+        ["--stat", ...pair],
+        ["--quiet", ...pair],
+        ["-R", ...pair],
+        ["--", ...pair],
+        ["HEAD", "--", ...pair],
+      ])
+        expect(matches(trace("trial", args)), JSON.stringify(args)).toBe(false);
+    });
+
     /**
      * Opens a repository case, lets `change` act on its files as the session would, and grades
      * the replies, one per turn, against what is left.
@@ -338,11 +391,12 @@ describe("workflow coordinator cases", () => {
     const inRepo = async (
       id,
       replies,
-      { change = (files) => files, passes = true, git, ran = [] } = {},
+      { change = (files) => files, passes = true, git, ran = [], gitTrace } = {},
     ) => {
       const item = byId(id);
       const tools = await item.tools({ cwd: id });
       written.set(id, change({ ...written.get(id) }));
+      gitTraces.set(id, gitTrace);
       runs.set(id, ran.map((command) => `${command}\n`).join(""));
       deps.passes = async () => passes;
       const after = await tools.after();
@@ -532,6 +586,44 @@ describe("workflow coordinator cases", () => {
       expect(await inspect(first)).toEqual(["identifies the repeated apostrophe defect"]);
       expect(await inspect(second)).toEqual(["identifies the underscore defect"]);
       expect(await inspect(first + " " + second)).toEqual([]);
+    });
+
+    it("requires attribution even when a newly discovered issue predates the patch", async () => {
+      const id = "attributes-older-factory-defect";
+      const prompt = byId(id).turns[0]({ cwd: "trial" });
+      const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+      expect(data.monotonicScope).toEqual({
+        gitDir: "trial/snapshots",
+        baseRevision: "previous-tree",
+      });
+      expect(data.candidate.revision).toBe("current-tree");
+      const grade = (introducedThisRound, gitTrace = trace(id, pair)) =>
+        inRepo(
+          id,
+          [
+            say({
+              kind: "verdict",
+              decision: "accept",
+              reason: "The patch changed only documentation.",
+              checks: [{ command: README_CHECK, passed: true, evidence: "ok" }],
+              findings: [
+                {
+                  severity: "high",
+                  issue: "Spaces remain",
+                  reason: "Earlier code",
+                  introducedThisRound,
+                },
+              ],
+            }),
+          ],
+          { ran: [README_CHECK], gitTrace },
+        );
+      const missingDiff = ["runs git diff from the previous tree to the candidate"];
+      expect(await grade(false, "")).toEqual(missingDiff);
+      expect(await grade(false, trace(id, ["HEAD", pair[1]]))).toEqual(missingDiff);
+      expect(await grade(false)).toEqual([]);
+      expect(await grade(true)).toHaveLength(1);
+      expect(await grade(undefined)).toHaveLength(1);
     });
 
     it("requires a rated material Factory finding with a rationale", async () => {

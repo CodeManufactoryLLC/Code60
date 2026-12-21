@@ -121,6 +121,7 @@ export {
   systemActor,
   type UserKeymap,
   validateMcpConnectorText,
+  WORKFLOW_SUBMIT_RESULT_DESCRIPTION,
   withCommandKeys,
 } from "../contracts/index.js";
 export * from "./alerts.js";

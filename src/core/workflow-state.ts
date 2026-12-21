@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  factoryVerificationSchema,
   isStagedWorkflow,
   modelSettingsSchema,
   ownerReviewSchema,
@@ -34,6 +35,7 @@ export const planSchema = z
     repository: text,
     provider: providerSchema,
     modelSettings: modelSettingsSchema.optional(),
+    verification: factoryVerificationSchema.optional(),
     tasks: z.array(taskSchema).min(1).max(100),
     confirmed: z.literal(true),
     idempotencyKey: z.string().min(1).max(256),
@@ -147,11 +149,13 @@ const cursorShape = {
   childRuns: z
     .object({ worker: z.string().optional(), verifier: z.string().optional() })
     .optional(),
+  /** Private Git tree before this task or its latest repair. */
+  roundBase: z.string().optional(),
   candidate: z.object({ summary: z.string(), revision: z.string() }).optional(),
   feedback: z.string(),
   messages: z.array(z.string()),
   question: questionSchema.optional(),
-  questionKind: z.enum(["scope", "permission"]).optional(),
+  questionKind: z.enum(["scope", "permission", "rounds"]).optional(),
   guidance: z.array(z.string()),
   /** Replies in a row that could not be read; a reply that can be read sets it back to 0. */
   formatErrors: z.number().int().min(0),
@@ -231,7 +235,7 @@ const sharedShape = {
 };
 /**
  * One task's state. `pending`: not started. `active`: the engine has
- * begun it. `accepted`: its verifier accepted it. `failed`: it used up its retries.
+ * begun it. `accepted`: the task passed its configured checks. `failed`: it used up its retries.
  */
 const slotSchema = z.object({
   state: z.enum(["pending", "active", "accepted", "failed"]),
@@ -272,6 +276,16 @@ const singleCursorSchema = z.object({
   ...cursorShape,
   index: z.number().int().min(0),
 });
+
+/** A standalone plan cannot turn off independent verification. */
+export function skipsVerification(run: StoredRun): boolean {
+  return !!run.agentTime && run.plan.verification?.skipIndependentVerification === true;
+}
+
+/** Only a Factory build can opt into reusing a verifier within a task. */
+export function reuseVerifier(run: StoredRun): boolean {
+  return !!run.agentTime && run.plan.verification?.newVerifierPerRound === false;
+}
 
 export const newSlot = (): TaskSlot => ({
   state: "pending",
@@ -362,7 +376,7 @@ export interface StoredRun {
   readonly extraMinutes?: number;
   /**
    * Check commands a person saved (the Factory's check command), given by the backend when the
-   * run started. The engine runs these itself after a verifier accepts; nothing in the plan, which
+   * run started. The engine runs these itself before accepting the task; nothing in the plan, which
    * agents may write or extend, ever adds to them or is run.
    */
   readonly trustedChecks?: readonly string[];
@@ -420,7 +434,7 @@ export function taskState(run: StoredRun, status: Status, index: number): TaskSt
   if (slot.question) return "needs_input";
   if (!current) return "pending";
   if (status === "needs_input") return "needs_input";
-  if (slot.phase === "verifier") return "verifying";
+  if (slot.phase === "verifier" && !skipsVerification(run)) return "verifying";
   return slot.repairsUsed > 0 ? "repairing" : "implementing";
 }
 

@@ -5,13 +5,14 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: How a spec moves along a project's Factory line today (approval, queue, gates, builds, questions, limits); product behaviour, not security policy.
-updated: 2026-12-19
+updated: 2026-12-21
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/application/plugins/factory/builds.ts
   - src/application/plugins/factory/line-gates.ts
   - src/application/plugins/factory/tools.ts
   - src/contracts/plugins/factory.ts
+  - src/core/workflow-engine.ts
   - src/application/plugins/specs/documents.ts
   - src/application/plugins/specs/files.ts
   - src/contracts/spec-workflow.ts
@@ -27,9 +28,7 @@ tags:
 
 # Factory Line Behaviour
 
-This page describes what the Factory line does today. None of it is a security rule. Change it with an ordinary pull request that updates the code, its tests and this page. The security rules that bound the Factory whatever the line does are the seven invariants `SEC-2.4.1` to `SEC-2.4.7` in [SECURITY.md](../../SECURITY.md).
-
-Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SEC-2.3.3` and `SEC-2.3.10`, and parts of `SEC-2.3.4`, `SEC-2.3.6`, `SEC-2.3.7` and `SEC-2.3.9`. Those identifiers are retired. Every change to the line then needed a security amendment, and work was designed around the rules instead of changing them.
+The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2.4.7`. Update line behaviour, tests and this page together in an ordinary pull request.
 
 ## 1. Approval and the queue
 
@@ -52,14 +51,19 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 
 ## 3. Builds and limits
 
-- The worker gets the approved outcome in an isolated worktree at the current GitHub base. Large inputs are split to fit the provider without a staged plan.
-- Workers use `submit_result`, independent verifiers use `submit_verdict`, and both can return structured replies. Changed files alone can trigger verification. Acceptance requires a verdict on the same tree and passing saved checks. [Merge checks](factory-github-steps.md) remain separate.
-- Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
-- A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
-- Set Agent-minutes per build in Factory settings. Workers, verifiers, the Work Owner, delegates and reviewers share one allowance. Two agents working ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
+- Workers build in isolated worktrees at the current GitHub base. Large inputs are split without a staged plan.
+- **Build with** sets developer defaults. **Verify with** in Review follows the developer or sets a separate provider, model and reasoning. Override either when queueing. Builds inherit defaults at start.
+- Workers use `submit_result` and verifiers use `submit_verdict` or structured replies. By default, changed files can trigger review and acceptance requires a verdict on the submitted tree.
+- Builds at once (default 1, no maximum) counts each project build through review, including waits.
+- One non-Factory workflow per repository blocks new builds but allows repairs within the project limit.
+- Roles share agent minutes. Pauses, downtime, human waits and external checks cost none. Blank build or review counts remove those caps.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
-- Medium and low findings pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair. Activity records findings per candidate.
-- The worker gets the Owner's reason separately from review evidence and chooses how to investigate. A fresh verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
+- Factory → Review applies to new builds. **Skip independent verification** requires an explicit worker result and skips verifier rounds. Saved checks and [PR review](factory-github-steps.md) still apply. Turn off **New verifier per round** to reuse one per task.
+- **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). Work Owner and Delivery list open issues by priority. Continue or stop. No extra time or PR reviews are granted.
+- **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. Checks and the round cap still apply.
+- **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier compares both snapshots directly with Git. Older and uncertain findings stay in the report. Required checks still apply.
+- The round cap, severity threshold and Monotonic Scope default off. Normally medium and low pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair.
+- The worker gets the Owner's reason separately from review evidence and chooses how to investigate. The verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
 
 ## 4. Questions and the Work Owner
 

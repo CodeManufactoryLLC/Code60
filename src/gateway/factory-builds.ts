@@ -286,6 +286,10 @@ export function factoryBuilds(
           baseCommit: input.baseCommit,
           branch: input.branch,
           provider,
+          ...(input.verification ? { verification: input.verification } : {}),
+          ...(input.verification?.verifier && !input.verification.skipIndependentVerification
+            ? { roles: { agents: { verifier: input.verification.verifier.provider } } }
+            : {}),
           ...(input.modelSettings ? { modelSettings: input.modelSettings } : {}),
           tasks: input.tasks,
           repairs: ATTEMPTS,

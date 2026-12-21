@@ -2605,6 +2605,102 @@ describe("Factory fields", () => {
       expect(draftSettings({ ...draft, buildsAtOnce })).toMatchObject({ field: "buildsAtOnce" });
   });
 
+  it("saves a verifier provider separately, keeps it while skipped and can return to the developer model", async () => {
+    const { settingsDraft, draftSettings } = await import(
+      "../src/renderer/plugins/factory/factory-model.js"
+    );
+    const verifier = {
+      provider: "codex",
+      modelSettings: [{ configId: "m", category: "model" as const, value: "two" }],
+    };
+    const draft = settingsDraft({
+      ...settings,
+      provider: "claude",
+      verification: { ...settings.verification, verifier },
+    });
+    const fields = () =>
+      elements(
+        FactoryFields({
+          group: "review",
+          draft,
+          problem: undefined,
+          providers: [{ id: "codex", name: "Codex", ready: true }],
+          onChange: (patch) => Object.assign(draft, patch),
+        }),
+      );
+    const select = () => fields().find((node) => node.props.labelText === "Verify with");
+    expect(select()?.props.value).toBe("codex");
+    draft.skipIndependentVerification = true;
+    expect(select()).toBeUndefined();
+    expect(draftSettings(draft)).toMatchObject({ provider: "claude", verification: { verifier } });
+    draft.skipIndependentVerification = false;
+    call(select()?.props.onChange, { target: { value: "" } });
+    expect(draftSettings(draft)).not.toHaveProperty("verification.verifier");
+    call(select()?.props.onChange, { target: { value: "codex" } });
+    expect(draft.verifier).toEqual({ provider: "codex" });
+  });
+
+  it("shows the task round limit and severity slider only when enabled", async () => {
+    const { settingsDraft, draftSettings } = await import(
+      "../src/renderer/plugins/factory/factory-model.js"
+    );
+    const draft = settingsDraft(settings);
+    const fields = () =>
+      elements(
+        FactoryFields({
+          group: "review",
+          draft,
+          problem: undefined,
+          onChange: (patch) => Object.assign(draft, patch),
+        }),
+      );
+    const byId = (id: string) => fields().find((node) => node.props.id === "factory-" + id);
+    expect(byId("maxRounds")).toBeUndefined();
+    expect(byId("verification-level")).toBeUndefined();
+    expect(byId("skip-independent-verification")?.props.checked).toBe(false);
+    expect(byId("new-verifier")?.props.checked).toBe(true);
+    expect(byId("monotonic-scope")?.props.checked).toBe(false);
+    call(byId("monotonic-scope")?.props.onChange, {}, { checked: true });
+    call(byId("new-verifier")?.props.onChange, {}, { checked: false });
+    call(byId("enforce-rounds")?.props.onChange, {}, { checked: true });
+    call(byId("until-resolved")?.props.onChange, {}, { checked: true });
+    call(byId("maxRounds")?.props.onChange, {}, { value: "0" });
+    expect(draftSettings(draft)).toMatchObject({ field: "maxRounds" });
+    const skip = (checked: boolean) =>
+      call(byId("skip-independent-verification")?.props.onChange, {}, { checked });
+    skip(true);
+    for (const id of [
+      "new-verifier",
+      "monotonic-scope",
+      "enforce-rounds",
+      "maxRounds",
+      "until-resolved",
+      "verification-level",
+    ])
+      expect(byId(id)).toBeUndefined();
+    expect(byId("maxReviews")).toBeDefined();
+    expect(draftSettings(draft)).toMatchObject({
+      verification: { skipIndependentVerification: true },
+    });
+    skip(false);
+    expect(byId("monotonic-scope")?.props.checked).toBe(true);
+    expect(draftSettings(draft)).toMatchObject({ field: "maxRounds" });
+    call(byId("maxRounds")?.props.onChange, {}, { value: "4" });
+    for (const [value, level] of ["critical", "high", "medium", "low"].entries()) {
+      call(byId("verification-level")?.props.onChange, { value });
+      expect(draftSettings(draft)).toMatchObject({
+        verification: {
+          newVerifierPerRound: false,
+          monotonicScope: true,
+          enforceMaxRounds: true,
+          maxRounds: 4,
+          untilResolved: true,
+          level,
+        },
+      });
+    }
+  });
+
   it("names each field, and leaves pull timing and merging to the line's gates", async () => {
     const { FactoryFields } = await import("../src/renderer/plugins/factory/factory-fields.js");
     const { settingsDraft } = await import("../src/renderer/plugins/factory/factory-model.js");

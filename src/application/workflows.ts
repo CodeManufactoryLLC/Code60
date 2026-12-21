@@ -6,6 +6,8 @@ import {
   branchNameSchema,
   buildOwnerReview,
   completeStagedTasks,
+  type FactoryVerification,
+  factoryVerificationSchema,
   formatOwner,
   isStagedWorkflow,
   type ModelSettings,
@@ -90,6 +92,7 @@ const recordSchema = z.strictObject({
   worktreeIdentity: z.string().max(40_000),
   definition: workflowDraftSchema,
   modelSettings: modelSettingsSchema.optional(),
+  verification: factoryVerificationSchema.optional(),
   origin: workflowOriginSchema.optional(),
   owner: ownerAddressSchema.optional(),
   escalations: z.array(escalationSchema).max(WORKFLOW_ESCALATION_LIMIT).optional(),
@@ -107,7 +110,7 @@ const persistedRecordSchema = recordSchema.extend({
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
-  format: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  format: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
   entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
 /** Read by `deriveOwner` when no directory is needed. */
@@ -237,6 +240,7 @@ export interface ScheduledWorkflowStartInput {
   workflowTimeoutMinutes?: number;
   provider: string;
   modelSettings?: ModelSettings;
+  verification?: FactoryVerification;
   tasks: WorkflowDraft["tasks"];
   repairs: number;
   retries: number;
@@ -271,7 +275,7 @@ export interface ScheduledWorkflowStartInput {
   holding?: readonly string[];
   /**
    * Check commands a person saved (the Factory's check command), which the engine runs itself
-   * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
+   * before accepting a task. Only backend callers set this, never from a plan or an agent; the
    * engine keeps it in its run record.
    */
   trustedChecks?: readonly string[];
@@ -871,6 +875,7 @@ export class DesktopWorkflows {
         definition,
         baseBranch: input.baseBranch,
         origin: structuredClone(input.origin),
+        ...(input.verification ? { verification: structuredClone(input.verification) } : {}),
         ...(input.modelSettings ? { modelSettings: structuredClone(input.modelSettings) } : {}),
         ...ownerAtStart(input),
         worktree: join(`${path}.worktrees`, `workflow-${input.workflowId}`),
@@ -1527,13 +1532,15 @@ export class DesktopWorkflows {
       if (persisted.length > WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       const normalized = {
-        format: this.entries.some((entry) => entry.modelSettings)
-          ? 5
-          : this.entries.some((entry) => entry.snapshot?.decisions?.some((d) => d.ownerReview))
-            ? 4
-            : this.entries.some((entry) => entry.snapshot?.budget)
-              ? 3
-              : 2,
+        format: this.entries.some((entry) => entry.verification)
+          ? 6
+          : this.entries.some((entry) => entry.modelSettings)
+            ? 5
+            : this.entries.some((entry) => entry.snapshot?.decisions?.some((d) => d.ownerReview))
+              ? 4
+              : this.entries.some((entry) => entry.snapshot?.budget)
+                ? 3
+                : 2,
         entries: persisted,
       };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
@@ -1648,6 +1655,7 @@ export class DesktopWorkflows {
         {
           repository: record.worktree,
           provider: providerId,
+          ...(record.verification ? { verification: record.verification } : {}),
           ...(record.modelSettings ? { modelSettings: record.modelSettings } : {}),
           tasks: record.definition.tasks,
           confirmed: true,

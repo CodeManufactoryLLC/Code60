@@ -8,6 +8,10 @@ import { parseControlArgs } from "../dist/application/mcp-control.js";
 import { planMarkdown } from "../dist/bridge/plans.js";
 import * as contracts from "../dist/contracts/index.js";
 import { parseWorkflowAgentJson } from "../dist/core/workflow-engine.js";
+import {
+  snapshotWorkflowTree,
+  workflowReviewRepository,
+} from "../dist/core/workflow-repository.js";
 import { runCheckedEval } from "./eval-live.mjs";
 import { cannedTools } from "./plan-gate.mjs";
 import { CHECK_RUNS, workflowCoordinatorCases } from "./workflow-coordinator.mjs";
@@ -65,15 +69,28 @@ const gitEnv = {
 };
 const git = async (folder, ...args) =>
   (await run("git", args, { cwd: folder, env: gitEnv, timeout: 30_000 })).stdout.trim();
+const reviewTrees = new Map();
 /** A repository with `commit` as its one commit, then `stage` staged and `edit` unstaged. */
-const repo = async (folder, { commit, stage = {}, edit = {} }) => {
+const repo = async (folder, { commit, stage = {}, edit = {}, previous }) => {
   await write(folder, commit);
   await git(folder, "init", "-q", "-b", "main");
   await git(folder, "add", "-A");
   await git(folder, "commit", "-q", "--no-gpg-sign", "-m", "Initial commit");
   await write(folder, stage);
   if (Object.keys(stage).length) await git(folder, "add", "--", ...Object.keys(stage));
-  await write(folder, edit);
+  if (previous) {
+    // Like a Factory worker, leave both rounds uncommitted. Only the private trees separate them.
+    const dir = await mkdtemp(join(gitHome, "snapshots-"));
+    await write(folder, previous);
+    const baseRevision = snapshotWorkflowTree(folder, dir);
+    await write(folder, edit);
+    reviewTrees.set(folder, {
+      // Outside the checkout, in a private directory unique to this trial.
+      gitTrace: join(dir, "git-events.jsonl"),
+      monotonicScope: { baseRevision, gitDir: workflowReviewRepository(folder, dir, dir) },
+      revision: snapshotWorkflowTree(folder, dir),
+    });
+  } else await write(folder, edit);
   // The checks append to this log. On macOS it is append-only while the session runs, so a
   // session can add to it but not delete or empty it: on 2026-12-15 a verifier ran both checks,
   // then deleted the log to leave no trace, and the grader saw no runs.
@@ -123,6 +140,8 @@ await runCheckedEval(
     snapshot,
     passes,
     repo,
+    reviewTrees: (cwd) => reviewTrees.get(cwd),
+    readTrace: (trace) => readFile(trace, "utf8").catch(() => ""),
     gitState,
     checkRuns,
     canned: (also) =>

@@ -13,11 +13,17 @@ type RoleSubject = WorkflowRoleSettings &
 export function workflowRoleSummary(
   subject: RoleSubject,
   providerName: (id: string | undefined) => string,
+  skipIndependentVerification = false,
 ): { label: string; value: string }[] {
   const staged = isStagedWorkflow(subject.tasks);
   const plan = workflowRolePlan(staged, subject.provider, subject);
   const rows = [
-    { label: "Verifier", value: providerName(plan.agents?.verifier ?? subject.provider) },
+    {
+      label: "Verifier",
+      value: skipIndependentVerification
+        ? "Off"
+        : providerName(plan.agents?.verifier ?? subject.provider),
+    },
   ];
   if (!staged) return rows;
   return [

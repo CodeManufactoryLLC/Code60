@@ -1,5 +1,5 @@
-import { Checkbox, InlineNotification, NumberInput, SelectItem } from "@carbon/react";
-import { FACTORY_LIMITS, type Factory } from "../../../bridge/index.js";
+import { Checkbox, InlineNotification, NumberInput, SelectItem, Slider } from "@carbon/react";
+import { FACTORY_LIMITS, type Factory, VERIFICATION_LEVELS } from "../../../bridge/index.js";
 import { Select, Textarea, TextInput } from "../../kit.js";
 import { type ModelSource, useBuildModels } from "../build-models.js";
 import {
@@ -11,7 +11,12 @@ import {
   wholeNumberMessage,
 } from "./factory-model.js";
 
-type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews";
+type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews" | "maxRounds";
+
+const levelLabel = (index: number) => {
+  const level = VERIFICATION_LEVELS[index] ?? "";
+  return level.charAt(0).toUpperCase() + level.slice(1);
+};
 
 export const GROUP_TITLES: Record<SettingsGroup, string> = {
   build: "Build",
@@ -72,6 +77,8 @@ export function FactoryFields({
       invalidText={wholeNumberMessage(max)}
     />
   );
+  const verifier = draft.verifier;
+  const levelIndex = VERIFICATION_LEVELS.indexOf(draft.level);
   const title = heading && <h3 id={`factory-${group}`}>{GROUP_TITLES[group]}</h3>;
   const label = heading ? { "aria-labelledby": `factory-${group}` } : {};
   if (group === "build")
@@ -89,11 +96,6 @@ export function FactoryFields({
           <Select
             className="field-name"
             labelText="Build with"
-            helperText={
-              draft.provider
-                ? "These defaults apply when a build starts unless the spec names its own provider."
-                : "Choose a connected provider to set a default model and reasoning level."
-            }
             value={draft.provider}
             onChange={(event) => onChange({ provider: event.target.value, modelSettings: [] })}
             {...invalid("provider")}
@@ -156,6 +158,107 @@ export function FactoryFields({
     return (
       <section className="factory-group" {...label}>
         {title}
+        <h4>Task verification</h4>
+        <Checkbox
+          id="factory-skip-independent-verification"
+          labelText="Skip independent verification"
+          checked={draft.skipIndependentVerification}
+          onChange={(_event, { checked }) => onChange({ skipIndependentVerification: checked })}
+        />
+        {draft.skipIndependentVerification ? (
+          <p className="factory-gate-note">
+            New builds accept the worker’s result without a separate verifier. The saved check
+            command and pull request review still apply.
+          </p>
+        ) : (
+          <>
+            {providers && (
+              <Select
+                className="field-name"
+                labelText="Verify with"
+                value={verifier?.provider ?? ""}
+                onChange={(event) => {
+                  const provider = event.target.value;
+                  onChange({ verifier: provider ? { provider } : undefined });
+                }}
+              >
+                {buildWithChoices(providers, verifier?.provider ?? "", "Same as developer").map(
+                  (choice) => (
+                    <SelectItem key={choice.value} value={choice.value} text={choice.label} />
+                  ),
+                )}
+              </Select>
+            )}
+            {models && verifier && (
+              <DefaultModelFields
+                key={verifier.provider}
+                {...models}
+                verifier
+                provider={verifier.provider}
+                connected={
+                  !!providers?.some((entry) => entry.id === verifier.provider && entry.ready)
+                }
+                chosen={verifier.modelSettings ?? []}
+                onChange={(modelSettings) =>
+                  onChange({
+                    verifier: {
+                      provider: verifier.provider,
+                      ...(modelSettings.length ? { modelSettings } : {}),
+                    },
+                  })
+                }
+              />
+            )}
+            <Checkbox
+              id="factory-new-verifier"
+              labelText="New verifier per round"
+              checked={draft.newVerifierPerRound}
+              onChange={(_event, { checked }) => onChange({ newVerifierPerRound: checked })}
+            />
+            <Checkbox
+              id="factory-enforce-rounds"
+              labelText="Enforce max rounds"
+              checked={draft.enforceMaxRounds}
+              onChange={(_event, { checked }) => onChange({ enforceMaxRounds: checked })}
+            />
+            {draft.enforceMaxRounds && (
+              <div className="factory-numbers">{number("maxRounds", "Max rounds per task")}</div>
+            )}
+            <Checkbox
+              id="factory-until-resolved"
+              labelText="Until resolved"
+              checked={draft.untilResolved}
+              onChange={(_event, { checked }) => onChange({ untilResolved: checked })}
+            />
+            {draft.untilResolved && (
+              <Slider
+                id="factory-verification-level"
+                labelText={`Resolve ${levelLabel(levelIndex)} and above`}
+                min={0}
+                max={VERIFICATION_LEVELS.length - 1}
+                step={1}
+                hideTextInput
+                formatLabel={levelLabel}
+                value={levelIndex}
+                onChange={({ value }) => {
+                  const level = VERIFICATION_LEVELS[value];
+                  if (level) onChange({ level });
+                }}
+              />
+            )}
+            <Checkbox
+              id="factory-monotonic-scope"
+              labelText="Monotonic Scope"
+              checked={draft.monotonicScope}
+              onChange={(_event, { checked }) => onChange({ monotonicScope: checked })}
+            />
+            <p className="factory-gate-note">
+              Only defects introduced in the latest round can block verification. Earlier defects
+              stay in the report. Required checks still apply.
+            </p>
+          </>
+        )}
+        <h4>Pull request review</h4>
         <div className="factory-numbers">
           {number("maxReviews", "Reviews per spec (optional)", FACTORY_LIMITS.maxReviews)}
         </div>

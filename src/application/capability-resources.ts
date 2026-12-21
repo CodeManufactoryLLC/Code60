@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CAPABILITY_FILE_TOOL } from "../bridge/index.js";
+import { CAPABILITY_FILE_TOOL, WORKFLOW_SUBMIT_RESULT_DESCRIPTION } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { composeSessionResources } from "./codebase-service.js";
 import type { Projects } from "./host-project-state.js";
@@ -34,7 +34,7 @@ export function capabilityResources(
     const resultTool = {
       name: submission,
       description: worker
-        ? "Submit the implementation for independent verification."
+        ? WORKFLOW_SUBMIT_RESULT_DESCRIPTION
         : "Submit the independent verdict for the current candidate.",
       inputSchema: {
         type: "object",
@@ -53,6 +53,7 @@ export function capabilityResources(
                       issue: text,
                       severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
                       reason: text,
+                      introducedThisRound: { type: "boolean" },
                     },
                     required: ["issue", "severity", "reason"],
                     additionalProperties: false,

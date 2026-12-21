@@ -24,6 +24,7 @@ vi.mock("../src/renderer/service-status-polling.js", () => ({
 }));
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { ReviewRoundDecision } from "../src/renderer/workflow-choices.js";
 import { WorkflowPlayer } from "../src/renderer/workflow-player.js";
 import { WorkflowView } from "../src/renderer/workflow-view.js";
 import { elements } from "./support/hook-harness.js";
@@ -53,7 +54,7 @@ const event = (sequence: number, kind = "started"): WorkflowEvent =>
 
 function setup(workflow: (request: { action: string; id?: string; after?: number }) => unknown) {
   const api = { workflow: vi.fn(async (request) => workflow(request)) };
-  let props = { workflowId: "wf-1", active: true, paused: false };
+  let props = { workflowId: "wf-1", active: true, paused: false, ownerOnly: false };
   const render = () =>
     harness().render(() => WorkflowView({ api: api as unknown as ApplicationClient, ...props }));
   const tree = () => elements(render());
@@ -99,6 +100,52 @@ afterEach(() => {
 });
 
 describe("WorkflowView", () => {
+  it("shows only the waiting review choice in the Work Owner panel and refreshes after continuing", async () => {
+    const decision = {
+      id: "q",
+      text: "Another round?",
+      ownerReview: { status: "person" },
+      findings: "[medium] Wrong order",
+      choices: [{ id: "extend_reviews", label: "Continue reviews" }],
+    };
+    let waiting = true;
+    const page = setup((request) => {
+      if (request.action === "answer") waiting = false;
+      return {
+        record: {
+          id: "wf-1",
+          snapshot: {
+            status: waiting ? "needs_input" : "running",
+            decisions: waiting ? [decision] : [],
+          },
+        },
+      };
+    });
+    page.set({ ownerOnly: true });
+    page.render();
+    await settle();
+    const props = page.find(ReviewRoundDecision) as Parameters<typeof ReviewRoundDecision>[0];
+    expect(props).toMatchObject({ workflowId: "wf-1", decision, disabled: false });
+    const button = elements(ReviewRoundDecision(props)).find(
+      (node) => node.props.children === "Continue reviews",
+    );
+    if (!button) throw new Error("Missing continue button");
+    (button.props.onClick as () => void)();
+    await settle();
+    expect(page.api.workflow.mock.calls.map(([request]) => request)).toEqual([
+      { action: "read", id: "wf-1" },
+      {
+        action: "answer",
+        id: "wf-1",
+        questionId: "q",
+        choice: "extend_reviews",
+        answer: "Continue reviews",
+      },
+      { action: "read", id: "wf-1" },
+    ]);
+    expect(page.find(ReviewRoundDecision)).toBeUndefined();
+  });
+
   it("reads the workflow and its activity, then shows the player with provider names", async () => {
     const page = setup(reads());
     const first = page.tree();

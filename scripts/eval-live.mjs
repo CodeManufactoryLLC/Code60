@@ -95,7 +95,7 @@ export async function openLive(name, options) {
     await mkdir(cwd, { recursive: true, mode: 0o700 });
     return cwd;
   };
-  const start = async (label, signal, mcpServers, files) => {
+  const start = async (label, signal, { mcpServers, files, gitTrace } = {}) => {
     const cwd = await folder(label);
     for (const [path, text] of Object.entries(files ?? {})) {
       const target = join(cwd, ...path.split("/"));
@@ -103,7 +103,14 @@ export async function openLive(name, options) {
       await writeFile(target, text, { mode: 0o600 });
     }
     return deps.agents.start(
-      { name: provider, command: agent.command, cwd, ...(mcpServers && { mcpServers }) },
+      {
+        name: provider,
+        command: agent.command,
+        cwd,
+        ...(mcpServers && { mcpServers }),
+        // Scope Git evidence to this provider process. Other trials and the grader run separately.
+        ...(gitTrace ? { env: { ...process.env, GIT_TRACE2_EVENT: gitTrace } } : {}),
+      },
       signal,
     );
   };
@@ -154,7 +161,7 @@ export async function openLive(name, options) {
      */
     async ask(text, label, files) {
       const timeout = AbortSignal.timeout(files ? TURN_TIMEOUT_MS : CALL_TIMEOUT_MS);
-      const session = await start(label, timeout, undefined, files);
+      const session = await start(label, timeout, { files });
       let reply = "";
       let toolCalls = 0;
       const dispose = session.onUpdate((update) => {
@@ -187,6 +194,7 @@ export async function openLive(name, options) {
      *   included: they run on this machine with nothing confining them to the folder, so use it
      *   only for a case that cannot be measured otherwise. `after()`, when given, runs once the
      *   turns end and before the folder is removed; what it returns is the result's `after`.
+     *   `gitTrace` requests a private Trace2 event file for Git commands in this session.
      *   `servers` are further MCP servers the session receives, as ACP stdio descriptors;
      *   `beginTurn(deadline)` and `endTurn()` run around each turn, as Code60's kernel calls a
      *   session's resources; `close()` runs when the session has stopped. `allows(request)`
@@ -221,7 +229,10 @@ export async function openLive(name, options) {
             : []),
           ...(tools.servers ?? []),
         ];
-        session = await start(label, timeout, servers.length ? servers : null);
+        session = await start(label, timeout, {
+          mcpServers: servers.length ? servers : null,
+          gitTrace: tools.gitTrace,
+        });
         let current;
         const seen = new Set();
         dispose = session.onUpdate((update) => {

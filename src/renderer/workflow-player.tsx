@@ -4,6 +4,7 @@ import {
   type ApplicationClient,
   asSentence,
   buildOwnerReview,
+  isReviewRoundDecision,
   isSignInRequired,
   type WorkflowEvent,
   type WorkflowRecord,
@@ -25,7 +26,7 @@ import {
   workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
-import { WorkflowChoiceQuestion } from "./workflow-choices.js";
+import { ReviewRoundDecision, WorkflowChoiceQuestion } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -452,6 +453,8 @@ export function WorkflowPlayer({
       ? activity.clock.verdict
       : null);
   const evidence = verdictFor(index);
+  const acceptedTask = snapshot?.accepted[index];
+  const skippedVerification = acceptedTask && !acceptedTask.verifier;
   const close = () => setModal(null);
   const ownerQuestion = snapshot?.decisions?.some((d) => buildOwnerReview(snapshot, d));
   const notices = (
@@ -484,6 +487,16 @@ export function WorkflowPlayer({
           const review = buildOwnerReview(snapshot, decision);
           if (review) {
             if (snapshot?.budget?.extensionId || review.status === "reviewing") return null;
+            if (isReviewRoundDecision(decision))
+              return (
+                <ReviewRoundDecision
+                  key={decision.id}
+                  workflowId={record.id}
+                  decision={decision}
+                  disabled={!allowed.includes("answer") || status === "paused"}
+                  act={act}
+                />
+              );
             if (review.status === "unavailable")
               return (
                 <AppButton
@@ -769,11 +782,22 @@ export function WorkflowPlayer({
       )}
       {active && modal?.kind === "results" && task && evidence && (
         <WorkflowDialog title={`Task ${index + 1} results`} task={task.name} close={close}>
-          <h3>Verifier verdict</h3>
+          <h3>{skippedVerification ? "Task result" : "Verifier verdict"}</h3>
           <strong>{evidence.decision === "accept" ? "Accepted" : "Rejected"}</strong>
           <p>{evidence.reason}</p>
-          <h3>Reported checks</h3>
-          {evidence.checks?.length ? (
+          <h3>{skippedVerification ? "Project checks" : "Reported checks"}</h3>
+          {skippedVerification ? (
+            evidence.ran?.length ? (
+              evidence.ran.map((c) => (
+                <section key={c.command}>
+                  <code>{c.command}</code>
+                  <p>{c.exitCode === 0 && !c.timedOut ? "Passed" : "Failed"}</p>
+                </section>
+              ))
+            ) : (
+              <p>No project check configured</p>
+            )
+          ) : evidence.checks?.length ? (
             evidence.checks.map((c, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: Immutable, ordered evidence may repeat.
               <section key={i}>

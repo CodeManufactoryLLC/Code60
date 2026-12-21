@@ -1,5 +1,6 @@
 import {
   buildOwnerReview,
+  isReviewRoundDecision,
   parseOwner,
   type SavedEscalation,
   type WorkflowRecord,
@@ -89,6 +90,8 @@ export function workflowWaitingText(
   names: WaitingNames = {},
 ): string {
   if (record.snapshot?.budget?.extensionId) return "Waiting for you to extend the budget or stop";
+  if (record.snapshot?.decisions?.some(isReviewRoundDecision))
+    return "Waiting for you to continue reviews or stop the build";
   const reviews =
     record.snapshot?.decisions?.map((d) => buildOwnerReview(record.snapshot, d)) ?? [];
   if (reviews.some((r) => r?.status === "person"))

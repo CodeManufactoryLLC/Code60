@@ -43,13 +43,15 @@ export function taskSpecs(
   openSpec: OpenSpec,
   providers: readonly QueueProvider[] = [],
 ): Required<TaskSpecs> {
+  const factory = factoryApi(client);
   return {
-    modelOptions: factoryApi(client).modelOptions,
+    factory: factory.get,
+    modelOptions: factory.modelOptions,
     open: (spec) => openSpec(spec.project, spec.specId, spec.play),
     summaries: (request) => specsApi(client).listAll(request),
     approve: (request) => specsApi(client).approve(request),
-    resume: (request) => factoryApi(client).resume(request),
-    queue: (request) => factoryApi(client).queue(request),
+    resume: (request) => factory.resume(request),
+    queue: (request) => factory.queue(request),
     providers,
   };
 }

@@ -26,6 +26,9 @@ const nameOf = (id: string | undefined) =>
 
 describe("workflow roles", () => {
   it("summarizes who verifies and, with stages, who coordinates and how much runs at once", () => {
+    expect(workflowRoleSummary(draft(), nameOf, true)).toEqual([
+      { label: "Verifier", value: "Off" },
+    ]);
     expect(workflowRoleSummary(draft(), nameOf)).toEqual([{ label: "Verifier", value: "Claude" }]);
     expect(
       workflowRoleSummary(draft({ agents: { verifier: "codex" }, maxParallel: 2 }), nameOf),

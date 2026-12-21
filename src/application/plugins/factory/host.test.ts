@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
   FACTORY_LINE_DEFAULTS,
   type FactoryLineSettings,
@@ -203,6 +204,7 @@ async function approveAll(
 }
 
 const settings: FactorySettings = {
+  ...FACTORY_DEFAULT_SETTINGS,
   baseBranch: "main",
   checkCommand: "",
   everyMinutes: 15,
@@ -581,6 +583,14 @@ async function building(saved?: Partial<FactorySettings>) {
 }
 
 describe("Factory tick", () => {
+  it("sends Monotonic Scope to a new build even with every other review setting at default", async () => {
+    const verification = { ...settings.verification, monotonicScope: true };
+    const { started, queue, tick } = await building({ verification });
+    await queue("Export orders");
+    await tick();
+    expect(started[0]?.verification).toEqual(verification);
+  });
+
   it("records each check, so the page can count down to the next pull", async () => {
     const { tick, factory } = await building({});
     expect((await factory()).checkedAt).toBeUndefined();
@@ -4259,6 +4269,71 @@ describe("Factory provider", () => {
       { configId: "effort", category: "thought_level", value: "high" },
     ],
   };
+
+  it("pins the verifier default independently of the developer override and waits for its connection", async () => {
+    const context = await building(defaults);
+    const task = await readyTask(context, "Inbox alerts");
+    await context.enqueue(task.id, "claude");
+    const verifier = { provider: "codex", modelSettings: defaults.modelSettings };
+    await context.plugins.invoke("factory", "saveSettings", {
+      ...identity,
+      revision: (await context.factory()).revision,
+      settings: { ...defaults, verification: { ...defaults.verification, verifier } },
+    });
+    expect(context.builds.modelOptions).toHaveBeenCalledWith(
+      "/repo",
+      "codex",
+      defaults.modelSettings,
+    );
+    const connection = context.providers.find((p) => p.id === "codex")!;
+    connection.ready = false;
+    await context.tick();
+    expect(context.started).toEqual([]);
+    expect((await context.item(task.id))?.note).toContain("Verify with");
+    connection.ready = true;
+    await context.tick();
+    expect(context.started[0]).toMatchObject({ provider: "claude", verification: { verifier } });
+    expect(context.started[0]).not.toHaveProperty("modelSettings");
+  });
+
+  it("validates a verifier override and keeps a provider-only choice separate from both defaults", async () => {
+    const context = await building({
+      ...defaults,
+      verification: {
+        ...defaults.verification,
+        verifier: { provider: "codex", modelSettings: defaults.modelSettings },
+      },
+    });
+    const task = await readyTask(context, "Inbox alerts");
+    const request = { ...identity, taskId: task.id, revision: task.revision };
+    context.builds.modelOptions.mockRejectedValueOnce(new Error("Unavailable verifier"));
+    await expect(
+      context.plugins.invoke("factory", "queue", {
+        ...request,
+        verifier: { provider: "claude", modelSettings: defaults.modelSettings },
+      }),
+    ).rejects.toThrow("Unavailable verifier");
+    expect(await context.statusOf(task.id)).toBe("ready");
+    const verifier = { provider: "claude" };
+    await context.plugins.invoke("factory", "queue", { ...request, verifier });
+    expect((await context.item(task.id))?.verifier).toEqual(verifier);
+    await context.tick();
+    expect(context.started[0]?.verification?.verifier).toEqual(verifier);
+    expect(context.started[0]?.modelSettings).toEqual(defaults.modelSettings);
+  });
+
+  it("keeps the disabled verifier default without requiring its provider at build time", async () => {
+    const verifier = { provider: "gemini", modelSettings: defaults.modelSettings };
+    const context = await building({
+      verification: { ...defaults.verification, skipIndependentVerification: true, verifier },
+    });
+    await context.queue("Inbox alerts");
+    await context.tick();
+    expect(context.builds.modelOptions).not.toHaveBeenCalled();
+    expect(context.started[0]?.verification?.skipIndependentVerification).toBe(true);
+    expect(context.started[0]?.verification?.verifier).toBeUndefined();
+    expect((await context.factory()).settings.verification.verifier).toEqual(verifier);
+  });
 
   it("takes defaults at build start and preserves the chosen model if the defaults later change", async () => {
     const context = await building();

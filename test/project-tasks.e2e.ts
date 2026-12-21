@@ -512,6 +512,9 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await wizard.getByLabel("Model", { exact: true }).selectOption("fixture-two");
     await wizard.getByLabel("Reasoning").selectOption("high");
     await next.click();
+    await wizard.getByLabel("Verify with").selectOption("claude");
+    await wizard.getByLabel("Verifier Model").selectOption("fixture-model");
+    await wizard.getByLabel("Verifier Reasoning").selectOption("low");
     await next.click();
     await wizard.getByRole("button", { name: "Create", exact: true }).click();
     await expect(wizard).toBeHidden();
@@ -524,7 +527,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     if (await timer.count()) await expect(timer).toHaveText(/^Next pull in 0:([0-2]\d|30)\.$/);
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(detail.getByLabel("Model", { exact: true })).toHaveValue("fixture-two");
-    await expect(detail.getByLabel("Reasoning")).toHaveValue("high");
+    await expect(detail.getByLabel("Reasoning", { exact: true })).toHaveValue("high");
     await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeVisible();
     await expect(detail.getByRole("tab")).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Needs attention", exact: true })).toHaveCount(
@@ -546,9 +549,9 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await chooser.selectOption({ label: "factory-one" });
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
 
-    await expect(detail.getByLabel("Reasoning")).toHaveValue("high");
+    await expect(detail.getByLabel("Reasoning", { exact: true })).toHaveValue("high");
     await detail.getByLabel("Model", { exact: true }).selectOption("fixture-model");
-    await expect(detail.getByLabel("Reasoning")).toHaveValue("");
+    await expect(detail.getByLabel("Reasoning", { exact: true })).toHaveValue("");
     await detail.getByRole("button", { name: "Save", exact: true }).click();
     await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     // Leaving the page and coming back keeps the tab, which reads the Factory again.
@@ -557,7 +560,11 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
     await expect(detail.getByLabel("Model", { exact: true })).toHaveValue("fixture-model");
-    await expect(detail.getByLabel("Reasoning")).toHaveValue("");
+    await expect(detail.getByLabel("Reasoning", { exact: true })).toHaveValue("");
+
+    await expect(detail.getByLabel("Verify with")).toHaveValue("claude");
+    await expect(detail.getByLabel("Verifier Model")).toHaveValue("fixture-model");
+    await expect(detail.getByLabel("Verifier Reasoning")).toHaveValue("low");
 
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
@@ -1074,10 +1081,42 @@ test("browser: the Factory spec dialog has the workspace's file, approval and qu
     await expect(dialog.locator(".specs-main > .table-controls")).toHaveCSS("margin-bottom", "8px");
     await button("Next: Add to Factory queue").click();
     const queue = page.getByRole("dialog", { name: "Add to Factory queue", exact: true });
-    await queue.getByLabel("Build with").selectOption("claude");
-    await queue.getByLabel("Model", { exact: true }).selectOption("fixture-two");
-    await queue.getByLabel("Reasoning").selectOption("high");
+    const buildTab = queue.getByRole("tab", { name: "Build", exact: true });
+    const verifyTab = queue.getByRole("tab", { name: "Verify", exact: true });
+    const provider = queue.getByLabel("Provider", { exact: true });
+    const model = queue.getByLabel("Model", { exact: true });
+    const reasoning = queue.getByLabel("Reasoning", { exact: true });
+    const expectMatchingWidths = async () => {
+      const [providerWidth, modelWidth, reasoningWidth] = await Promise.all(
+        [provider, model, reasoning].map((field) =>
+          field.evaluate((element) => element.getBoundingClientRect().width),
+        ),
+      );
+      expect(providerWidth).toBeGreaterThan(0);
+      expect(providerWidth).toBe(modelWidth);
+      expect(providerWidth).toBe(reasoningWidth);
+    };
+    await expect(buildTab).toHaveAttribute("aria-selected", "true");
+    await provider.selectOption("claude");
+    await model.selectOption("fixture-two");
+    await reasoning.selectOption("high");
+    await verifyTab.click();
+    await expect(queue.getByRole("tabpanel", { name: "Verify" })).toBeVisible();
+    await expect(provider).toHaveValue("");
+    await provider.selectOption("claude");
+    await model.selectOption("fixture-model");
+    await reasoning.selectOption("low");
+    await verifyTab.press("ArrowLeft");
+    await expect(queue.getByRole("tabpanel", { name: "Build" })).toBeVisible();
+    await expect(model).toHaveValue("fixture-two");
+    await expect(reasoning).toHaveValue("high");
+    await expectMatchingWidths();
+    await page.screenshot({ path: test.info().outputPath("factory-build.png") });
+    await verifyTab.click();
+    await expect(model).toHaveValue("fixture-model");
+    await expect(reasoning).toHaveValue("low");
     await expect(queue.getByLabel("Permissions")).toHaveCount(0);
+    await expectMatchingWidths();
     await page.screenshot({ path: test.info().outputPath("factory-build-model.png") });
     await queue.getByRole("button", { name: "Add to queue" }).click();
     await expect(queue).toHaveCount(0);
@@ -1344,10 +1383,14 @@ test("browser: capability files round trip between an external editor, Files and
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("capability-draft.png") });
     await approve.click();
-    await page
-      .getByRole("dialog", { name: "Approve and queue", exact: true })
-      .getByRole("button", { name: "Approve and queue", exact: true })
-      .click();
+    const queue = page.getByRole("dialog", { name: "Approve and queue", exact: true });
+    await expect(queue.getByRole("tab", { name: "Build", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await queue.getByRole("tab", { name: "Verify", exact: true }).click();
+    await expect(queue.getByLabel("Provider", { exact: true })).toHaveValue("");
+    await queue.getByRole("button", { name: "Approve and queue", exact: true }).click();
     const queued = specs.locator('[data-stage="factory-queued"]');
     await expect(approve).toHaveCount(0);
     await writeFile(path, "- Include the invoice number and tax.");

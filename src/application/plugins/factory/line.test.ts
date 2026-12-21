@@ -32,8 +32,38 @@ const ask = (fields: Partial<LineAsk> = {}): LineAsk => ({
 const factoryFormat = (store: PluginStore) =>
   store.get("SELECT value FROM code60_meta WHERE key = 'plugin:factory:schema'")?.value;
 
-describe("Factory model settings migration", () => {
-  it.each([1, 2, 3, 4, 5])(
+describe("Factory settings migration", () => {
+  it("keeps the old review settings and adds the original verification behavior", () => {
+    const store = database([
+      { ...FACTORY_MIGRATIONS, scripts: FACTORY_MIGRATIONS.scripts.slice(0, 6) },
+    ]);
+    store.run(
+      "INSERT INTO code60_factory(project_path,enabled,revision,updated_at,settings) VALUES(?,1,2,?,?)",
+      "/repo",
+      AT,
+      JSON.stringify({ maxReviews: 4, reviewNotes: "Check types" }),
+    );
+    migratePlugins(store, [FACTORY_MIGRATIONS]);
+    expect(factoryStore(store).state("/repo")).toMatchObject({
+      enabled: true,
+      revision: 2,
+      settings: {
+        maxReviews: 4,
+        reviewNotes: "Check types",
+        verification: {
+          skipIndependentVerification: false,
+          newVerifierPerRound: true,
+          monotonicScope: false,
+          enforceMaxRounds: false,
+          untilResolved: false,
+          maxRounds: 3,
+          level: "high",
+        },
+      },
+    });
+    expect(factoryFormat(store)).toBe("7");
+  });
+  it.each([1, 2, 3, 4, 5, 6])(
     "keeps existing items from format %i and protects new model settings",
     (version) => {
       const legacy = [

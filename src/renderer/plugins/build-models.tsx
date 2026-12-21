@@ -23,12 +23,14 @@ export function useBuildModels({
   chosen,
   onChange,
   busy = false,
+  verifier = false,
 }: ModelSource & {
   provider: string;
   connected: boolean;
   chosen: ModelSettings;
   onChange(settings: ModelSettings): void;
   busy?: boolean;
+  verifier?: boolean;
 }) {
   const model = chosen.find((item) => item.category === "model");
   const [retry, setRetry] = useState(0);
@@ -109,7 +111,7 @@ export function useBuildModels({
           return (
             <CarbonSelect
               key={control.id}
-              labelText={control.name}
+              labelText={verifier ? `Verifier ${control.name}` : control.name}
               disabled={busy || loading}
               value={chosen.find((item) => item.configId === control.id)?.value ?? ""}
               onChange={(event) => {
@@ -150,5 +152,5 @@ export function useBuildModels({
       )}
     </>
   );
-  return { fields, pending: loading || missing };
+  return { fields, loading, pending: loading || missing };
 }

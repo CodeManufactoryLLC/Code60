@@ -4,6 +4,7 @@ import type {
   FactoryReviewInput,
   FactoryStageLabel,
   FactoryTokenTurn,
+  FactoryVerification,
   ModelControls,
   ModelSettings,
   outcomeTasks,
@@ -47,6 +48,7 @@ export interface FactoryStopAnswer {
 /** Everything a build is started with. The Factory takes each value from its own saved state. */
 export interface FactoryBuildStart {
   modelSettings?: ModelSettings;
+  verification?: FactoryVerification;
   workflowId: string;
   taskId: string;
   specId: string;
@@ -75,7 +77,7 @@ export interface FactoryBuildStart {
   holding: readonly string[];
   /**
    * The check command a person saved in the Factory's settings, which the workflow engine runs
-   * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
+   * itself before accepting each task. Taken from the settings, never from the spec or a plan.
    */
   checkCommand?: string;
   /**
