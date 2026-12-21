@@ -269,6 +269,14 @@ export const CAPABILITY_FILE_TOOL = {
     specId: specIdInput,
     path: { type: "string" },
     query: { type: "string" },
+    cursor: {
+      type: "object",
+      description:
+        "For search, repeat the same query with nextCursor from the last page, even if that page had no matches. Stop when nextCursor is absent.",
+      properties: { specId: specIdInput, path: { type: "string" } },
+      required: ["specId", "path"],
+      additionalProperties: false,
+    },
     text: { type: "string" },
     expected: { type: ["string", "null"] },
     to: { type: "string" },

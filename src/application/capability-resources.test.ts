@@ -125,7 +125,22 @@ describe("Factory session tools", () => {
       expect(collaborate).toHaveBeenCalledOnce();
       expect(await call(other)).toMatchObject({ isError: true });
       expect(await call(own, AbortSignal.abort())).toMatchObject({ isError: true });
-      expect(await call(files)).toMatchObject({ isError: false });
+      expect(server.tools.find((tool) => tool.name === files)?.inputSchema).toMatchObject({
+        properties: { cursor: { type: "object", required: ["specId", "path"] } },
+      });
+      const continuation = {
+        action: "search",
+        query: "guide",
+        cursor: { specId: "cap", path: "Guide.md" },
+      };
+      expect(await server.call(files, continuation, new AbortController().signal)).toMatchObject({
+        isError: false,
+      });
+      expect(specTool).toHaveBeenCalledWith(
+        files,
+        continuation,
+        expect.objectContaining({ project: build.project }),
+      );
       const scope = specTool.mock.calls[0]?.[2] as { signal: AbortSignal };
       expect(scope).toMatchObject({ project: "project", epoch: 1, build });
       expect(await call(own)).toMatchObject({ isError: false });

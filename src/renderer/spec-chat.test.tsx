@@ -86,6 +86,23 @@ describe("the Specs page's one assistant", () => {
     expect(specChat(context(relayChat()).context, true).status("/repo", undefined)).toBe("ready");
   });
 
+  it("sends an explicit file notification to the owning spec even when another chat is open", async () => {
+    const sibling = "00000000-0000-4000-8000-000000000003";
+    const shown = context(relayChat(), ownChat({ run: { id: "another-chat" } }));
+    const chat = specChat(shown.context, true);
+    await chat.notifyFile?.("/repo", sibling, "Payments / tax.md");
+    expect(shown.api.orchestrationChatAction.mock.calls).toEqual([
+      [{ type: "new", projectId: "instance-1", spec: { id: sibling } }],
+      [{ type: "send", id: "spec-run", text: "Payments / tax.md" }],
+    ]);
+    await chat.notifyFile?.("/repo", SPEC, "Orders / order.md");
+    expect(shown.api.orchestrationChatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "another-chat",
+      text: "Orders / order.md",
+    });
+  });
+
   it("starts the spec's Work Owner in its project, without opening Relay", async () => {
     const shown = context(relayChat());
     await specChat(shown.context, true).start("/repo", SPEC);

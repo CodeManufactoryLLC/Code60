@@ -30,7 +30,7 @@ const EXECUTE_BITS = 0o111;
 const SPECIAL_BITS = 0o7000;
 
 /** The bit that lets the owner write. */
-const OWNER_WRITE_BIT = 0o200;
+export const OWNER_WRITE_BIT = 0o200;
 /** The bits that let anyone read. */
 const READ_BITS = 0o444;
 /** Permissions a new file gets before the process creation mask is applied. */

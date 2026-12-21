@@ -300,9 +300,18 @@ export function contextRows(context: readonly SpecContextItem[]): ContextRow[] {
         : item.kind === "file"
           ? item.path
           : (item.label ?? item.url),
-    size: contextSize(item),
-    copiedAt: item.kind === "file" ? item.copiedAt : undefined,
-    actions: CONTEXT_ACTIONS[item.kind],
+    size: item.attachment?.unavailable
+      ? {
+          missing: "File missing or unsafe",
+          unreadable: "Preview unavailable",
+          notSaved: "Could not save this attachment",
+          pending: "Waiting to save. Reopen to retry.",
+        }[item.attachment.unavailable]
+      : item.attachment?.fileOnly
+        ? "View in Files"
+        : contextSize(item),
+    copiedAt: item.kind === "file" && !item.attachment?.fileOnly ? item.copiedAt : undefined,
+    actions: item.attachment?.fileOnly ? ["remove"] : CONTEXT_ACTIONS[item.kind],
   }));
 }
 

@@ -62,7 +62,9 @@ it("places destructive items at the bottom below a MenuItemDivider with kind='da
 it("dismisses only on actual anchor movement and removes every owned listener/observer", () => {
   let y = 30,
     resized = () => {};
+  const dialog = {};
   class Element {
+    closest = (selector: string) => (selector === "dialog" ? dialog : null);
     contains = () => false;
     getBoundingClientRect = () => ({ x: 20, y, width: 40, height: 30 });
   }
@@ -87,7 +89,7 @@ it("dismisses only on actual anchor movement and removes every owned listener/ob
       disconnect = disconnect;
     },
   );
-  AnchoredMenu({
+  const menu = AnchoredMenu({
     x: 20,
     y: 60,
     anchor: anchor as unknown as HTMLElement,
@@ -95,6 +97,7 @@ it("dismisses only on actual anchor movement and removes every owned listener/ob
     items: [],
     onClose: close,
   });
+  expect(menu.props.target).toBe(dialog);
   const cleanup = hooks.effect?.();
   listeners.get("scroll")?.({ type: "scroll", target: null } as unknown as Event);
   expect(close).not.toHaveBeenCalled();

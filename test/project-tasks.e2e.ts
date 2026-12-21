@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   createDatabase,
@@ -744,6 +744,192 @@ async function openReceiptDraft(fixture: Awaited<ReturnType<typeof browserApp>>)
   await specs.locator('[data-spec-tab="files"]').click();
   return { page, specs, repo, path };
 }
+
+test("browser: Files continues past page limits and opens the current result", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { specs, path } = await openReceiptDraft(fixture);
+    const folder = dirname(path);
+    for (let i = 0; i < 101; i++)
+      await writeFile(
+        join(folder, "Shared-" + String(i).padStart(3, "0") + ".txt"),
+        "Common receipt",
+      );
+    const search = specs.getByRole("searchbox", { name: "Search all project capabilities" });
+    await search.fill("Common receipt");
+    await search.press("Enter");
+    const next = specs.getByRole("button", { name: "Show more results", exact: true });
+    await expect(next).toBeVisible();
+    const last = specs.getByRole("link", { name: "Receipt emails / Shared-100.txt", exact: true });
+    await expect(last).toHaveCount(0);
+    await next.click();
+    await expect(last).toBeVisible();
+    await expect(next).toHaveCount(0);
+    await writeFile(join(folder, "Shared-100.txt"), "Edited after search");
+    await last.click();
+    await expect(specs.getByRole("region", { name: "Capability files" })).toContainText(
+      "Edited after search",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: identical capability titles and filenames have distinct links and reveal actions", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs, path } = await openReceiptDraft(fixture);
+    const first = dirname(path);
+    await writeFile(join(first, "Tax.md"), "Original receipt");
+    const projects = await projectsTab(page);
+    await projects.getByRole("button", { name: "New spec", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New spec", exact: true });
+    const action = (name: string) => editor.getByRole("button", { name, exact: true });
+    await editor.getByLabel("Name", { exact: true }).fill("Receipt emails");
+    await action("Add note").click();
+    await editor.getByLabel("Title", { exact: true }).fill("Tax");
+    await editor.getByLabel("Text", { exact: true }).fill("New receipt");
+    await action("Add").click();
+    await action("Create").click();
+    await specs.locator('[data-spec-tab="files"]').click();
+    const search = specs.getByRole("searchbox", { name: "Search all project capabilities" });
+    await search.fill("Tax.md");
+    await search.press("Enter");
+    const folders = await readdir(dirname(first));
+    expect(folders).toHaveLength(2);
+    for (const folder of folders) {
+      const label = "Receipt emails (" + folder.split(" ").at(-1) + ") / Tax.md";
+      await expect(specs.getByRole("link", { name: label, exact: true })).toBeVisible();
+      await expect(specs.getByRole("button", { name: label })).toBeVisible();
+    }
+    await specs
+      .getByRole("link", {
+        name: "Receipt emails (" + first.split(" ").at(-1) + ") / Tax.md",
+        exact: true,
+      })
+      .click();
+    await expect(specs.getByRole("region", { name: "Capability files" })).toContainText(
+      "Original receipt",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Intent and Files share attachments on the Specs page and Factory dialog", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, specs, path } = await openReceiptDraft(fixture);
+    await specs.locator('[data-spec-tab="intent"]').click();
+    const attachments = specs.getByRole("region", { name: "Context", exact: true });
+    await attachments.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Note", exact: true }).click();
+    const add = page.getByRole("dialog", { name: "Add note", exact: true });
+    await add.getByLabel("Title", { exact: true }).fill("Tax guide");
+    await add.getByLabel("Text", { exact: true }).fill("Include tax.");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(attachments).toContainText("Tax guide.md");
+    const note = join(dirname(path), "Tax guide.md");
+    expect(await readFile(note, "utf8")).toBe("Include tax.");
+    // Stop at the OS boundary so this test never opens the user's file manager.
+    const reveals: { id: string; path: string }[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { operation, value } = route.request().postDataJSON();
+      if (operation === "plugin-call" && value.plugin === "specs" && value.method === "reveal") {
+        reveals.push(value.input);
+        return route.fulfill({ json: true });
+      }
+      await route.continue();
+    });
+    const expected = { id: dirname(note).split(" ").at(-1), path: "Tax guide.md" };
+    await attachments.getByRole("link", { name: "Tax guide · Tax guide.md" }).click();
+    await expect(specs.getByRole("region", { name: "Capability files" })).toContainText(
+      "Include tax.",
+    );
+    await specs.getByRole("link", { name: "Files", exact: true }).click();
+    await specs
+      .getByRole("button", { name: /Open in .* · Receipt emails \/ Tax guide\.md/ })
+      .click();
+    await expect.poll(() => reveals).toMatchObject([expected]);
+    await specs.getByRole("link", { name: "Tax guide.md", exact: true }).click();
+    await expect(specs.getByRole("region", { name: "Capability files" })).toContainText(
+      "Include tax.",
+    );
+    await writeFile(note, "Edited in Finder.");
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Factory", exact: true }).click();
+    await page
+      .getByRole("main", { name: "Factory", exact: true })
+      .getByRole("button", { name: "Receipt emails", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Receipt emails", exact: true });
+    await expect(dialog.getByRole("region", { name: "Context", exact: true })).toContainText(
+      "Tax guide.md",
+    );
+    const actions = dialog.getByRole("button", { name: "Actions for Tax guide" });
+    await dialog
+      .getByRole("region", { name: "Context", exact: true })
+      .getByRole("button", { name: "Add", exact: true })
+      .click();
+    await dialog.getByRole("menuitem", { name: "Link", exact: true }).click();
+    const link = page.getByRole("dialog", { name: "Add link", exact: true });
+    await link.getByLabel("Address").fill("https://example.org/tax");
+    await link.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(dialog.getByRole("region", { name: "Context", exact: true })).toContainText(
+      "example.org.txt",
+    );
+    await actions.click();
+    await dialog
+      .getByRole("menuitem", { name: /Open in (Finder|File Explorer|file manager)/ })
+      .click();
+    await expect.poll(() => reveals).toMatchObject([expected, expected]);
+    await writeFile(note, "Edited in Finder again.");
+    await dialog.getByRole("link", { name: "Tax guide · Tax guide.md" }).click();
+    await expect(dialog.getByRole("region", { name: "Capability files" })).toContainText(
+      "Edited in Finder again.",
+    );
+    await dialog.getByRole("link", { name: "Files", exact: true }).click();
+    const search = dialog.getByRole("searchbox", { name: "Search all project capabilities" });
+    await search.fill("edited in finder");
+    await search.press("Enter");
+    await dialog.getByRole("link", { name: "Receipt emails / Tax guide.md" }).click();
+    await expect(dialog.getByRole("region", { name: "Capability files" })).toContainText(
+      "Edited in Finder again.",
+    );
+    await writeFile(note, "x".repeat(524289));
+    await dialog.locator('[data-spec-tab="intent"]').click();
+    await expect(dialog.getByText("Preview unavailable")).toBeVisible();
+    await actions.click();
+    const reveal = dialog.getByRole("menuitem", {
+      name: /Open in (Finder|File Explorer|file manager)/,
+    });
+    await reveal.click();
+    await expect.poll(() => reveals).toMatchObject([expected, expected, expected]);
+    await dialog.locator('[data-spec-tab="files"]').click();
+    await unlink(note);
+    await dialog.locator('[data-spec-tab="intent"]').click();
+    await expect(dialog.getByText("File missing or unsafe")).toBeVisible();
+    await actions.click();
+    await expect(reveal).toHaveCount(0);
+    await dialog.getByRole("menuitem", { name: "Remove", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Remove Tax guide.md?" })
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await expect(actions).toHaveCount(0);
+    await expect(dialog.getByRole("region", { name: "Context", exact: true })).toContainText(
+      "example.org.txt",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("browser: the Factory spec dialog has the workspace's file, approval and queue actions", async ({
   browser,

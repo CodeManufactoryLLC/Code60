@@ -107,6 +107,16 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
         await startSpecChat(context.api, snapshot ?? {}, project, specId);
       if (!specId) context.ask?.setOpen(true);
     },
+    async notifyFile(project, specId, text) {
+      const chat = own(specId);
+      const status = specChatStatus(chat);
+      const id =
+        status === "none"
+          ? await startSpecChat(context.api, snapshot ?? {}, project, specId)
+          : chat?.run?.id;
+      if (!id || status === "busy") throw new Error("The file’s Work Owner is not ready.");
+      await context.api.orchestrationChatAction({ type: "send", id, text });
+    },
     async send(project, specId, text) {
       if (specId) {
         const chat = own(specId);

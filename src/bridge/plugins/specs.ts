@@ -31,6 +31,8 @@ export {
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
+  projectRequirements,
+  renderRequirements,
   renderSpecGateRequest,
   renderSpecReviseStep,
   renderSpecWriteRest,
@@ -60,6 +62,7 @@ export {
   specContextItemInputSchema,
   specContextItemSchema,
   specContextItemSize,
+  specContextPathSchema,
   specContextProblems,
   specFileMarkdown,
   specFilePath,
@@ -117,6 +120,10 @@ const updateContextSchema = z.strictObject({
   id,
   revision,
   itemId: id,
+  expected: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   changes: specContextChangesSchema,
 });
 /** Refresh copies a file item's text again; Remove deletes any item. */
@@ -136,7 +143,13 @@ export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 export type AddSpecContext = z.infer<typeof addContextSchema>;
 export type UpdateSpecContext = z.infer<typeof updateContextSchema>;
-export type RefreshSpecContext = z.infer<typeof contextItemRequestSchema>;
+const refreshContextSchema = contextItemRequestSchema.extend({
+  expected: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
+export type RefreshSpecContext = z.infer<typeof refreshContextSchema>;
 export type RemoveSpecContext = z.infer<typeof contextItemRequestSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
@@ -151,7 +164,7 @@ export const parseAddSpecContext = (value: unknown): AddSpecContext =>
 export const parseUpdateSpecContext = (value: unknown): UpdateSpecContext =>
   parseValue(updateContextSchema, value);
 export const parseRefreshSpecContext = (value: unknown): RefreshSpecContext =>
-  parseValue(contextItemRequestSchema, value);
+  parseValue(refreshContextSchema, value);
 export const parseRemoveSpecContext = (value: unknown): RemoveSpecContext =>
   parseValue(contextItemRequestSchema, value);
 

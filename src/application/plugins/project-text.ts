@@ -35,6 +35,7 @@ async function containedFile(
     throw new Error(UNREADABLE);
   }
   if (stats.isDirectory()) throw new Error("Choose a file, not a folder");
+  if (stats.nlink !== 1) throw new Error("Choose a file without hard links");
   if (!stats.isFile()) throw new Error(NOT_TEXT);
   return { path, stats };
 }
@@ -84,7 +85,12 @@ export async function readProjectText(
     const opened = await file.stat();
     // The path is checked again after opening, so the open file is the contained one.
     const again = await containedFile(root, relativePath);
-    if (!opened.isFile() || !sameFile(opened, checked.stats) || !sameFile(opened, again.stats))
+    if (
+      !opened.isFile() ||
+      opened.nlink !== 1 ||
+      !sameFile(opened, checked.stats) ||
+      !sameFile(opened, again.stats)
+    )
       throw new Error("This file changed while it was read. Try again.");
     if (opened.size > maxBytes)
       throw new Error(
@@ -93,7 +99,7 @@ export async function readProjectText(
     const bytes = await readUpTo(file, maxBytes);
     let text: string;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       throw new Error(NOT_TEXT);
     }
