@@ -2622,6 +2622,7 @@ describe("Factory fields", () => {
     const byId = (id: string) => fields().find((node) => node.props.id === "factory-" + id);
     expect(byId("maxRounds")).toBeUndefined();
     expect(byId("verification-level")).toBeUndefined();
+    expect(byId("skip-independent-verification")?.props.checked).toBe(false);
     expect(byId("new-verifier")?.props.checked).toBe(true);
     expect(byId("monotonic-scope")?.props.checked).toBe(false);
     call(byId("monotonic-scope")?.props.onChange, {}, { checked: true });
@@ -2629,6 +2630,25 @@ describe("Factory fields", () => {
     call(byId("enforce-rounds")?.props.onChange, {}, { checked: true });
     call(byId("until-resolved")?.props.onChange, {}, { checked: true });
     call(byId("maxRounds")?.props.onChange, {}, { value: "0" });
+    expect(draftSettings(draft)).toMatchObject({ field: "maxRounds" });
+    const skip = (checked: boolean) =>
+      call(byId("skip-independent-verification")?.props.onChange, {}, { checked });
+    skip(true);
+    for (const id of [
+      "new-verifier",
+      "monotonic-scope",
+      "enforce-rounds",
+      "maxRounds",
+      "until-resolved",
+      "verification-level",
+    ])
+      expect(byId(id)).toBeUndefined();
+    expect(byId("maxReviews")).toBeDefined();
+    expect(draftSettings(draft)).toMatchObject({
+      verification: { skipIndependentVerification: true },
+    });
+    skip(false);
+    expect(byId("monotonic-scope")?.props.checked).toBe(true);
     expect(draftSettings(draft)).toMatchObject({ field: "maxRounds" });
     call(byId("maxRounds")?.props.onChange, {}, { value: "4" });
     for (const [value, level] of ["critical", "high", "medium", "low"].entries()) {

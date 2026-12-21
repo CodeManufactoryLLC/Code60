@@ -25,6 +25,7 @@ import {
 } from "../agents/index.js";
 import {
   renderGlobalRules,
+  WORKFLOW_RESULT_REPAIR,
   workflowSnapshotSchema,
   workflowStageProblems,
 } from "../contracts/index.js";
@@ -3356,6 +3357,7 @@ describe("WorkflowEngine", () => {
           standalone?: boolean;
           verification?: import("../contracts/index.js").FactoryVerification;
           edits?: string[];
+          invalidFirstReply?: boolean;
         } = {},
       ) {
         const workers: { id: string; prompt: string }[] = [];
@@ -3377,7 +3379,10 @@ describe("WorkflowEngine", () => {
           workers.push({ id: sessionId, prompt });
           emit({
             type: "message",
-            text: JSON.stringify({ kind: "result", summary: "CSV export" }),
+            text:
+              options.invalidFirstReply && workers.length === 1
+                ? "Edited files"
+                : JSON.stringify({ kind: "result", summary: "CSV export" }),
           });
         });
         const chat = vi.fn(async (decision: WorkflowChatDecision) => review(decision, cwd));
@@ -3417,6 +3422,7 @@ describe("WorkflowEngine", () => {
       }
 
       const verification = {
+        skipIndependentVerification: false,
         newVerifierPerRound: false,
         monotonicScope: false,
         enforceMaxRounds: true,
@@ -3426,6 +3432,42 @@ describe("WorkflowEngine", () => {
       };
 
       const monotonic = { ...verification, monotonicScope: true, enforceMaxRounds: false };
+      const skip = {
+        ...verification,
+        skipIndependentVerification: true,
+        maxRounds: 1,
+        monotonicScope: true,
+      };
+
+      it("requires a worker submission, repairs failed checks and ignores hidden verifier settings", async () => {
+        const { workers, scopes, events, chat, checks, accepted } = await run([], undefined, {
+          verification: skip,
+          required: true,
+          trusted: true,
+          edits: ["first", "candidate", "fixed"],
+          invalidFirstReply: true,
+        });
+        expect(workers).toHaveLength(3);
+        expect(workers[1]?.prompt).toContain(WORKFLOW_RESULT_REPAIR);
+        expect(workers[2]?.prompt).toContain("failed required check");
+        expect(workers[2]?.prompt).not.toContain("verifier accepted");
+        expect(checks.calls.map((c) => c.command)).toEqual(["required", "required"]);
+        expect(scopes).toEqual([]);
+        expect(events).toEqual([]);
+        expect(chat).not.toHaveBeenCalled();
+        expect(accepted).not.toHaveProperty("verifier");
+        expect(accepted?.verdict.ran).toMatchObject([{ command: "required", exitCode: 0 }]);
+      });
+
+      it("still verifies standalone tasks when a plan supplies the Factory skip flag", async () => {
+        const { events, accepted } = await run([], undefined, {
+          verification: skip,
+          standalone: true,
+        });
+        expect(events).toHaveLength(1);
+        expect(accepted?.verifier).toBeTruthy();
+      });
+
       const older = {
         ...finding("critical"),
         issue: "A1 lost headings",

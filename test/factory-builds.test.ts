@@ -565,12 +565,45 @@ describe("Factory builds as workflows", () => {
   });
 
   it(
+    "skips the task verifier while retaining project checks and the separate pull request review",
+    async () => {
+      const line = await factoryLine();
+      const { plugins, identity, agents, workflows, delivery, checkCalls } = line;
+      const { settings, revision } = await plugins.invoke("factory", "get", identity);
+      expect(settings.verification.skipIndependentVerification).toBe(false);
+      const verification = { ...settings.verification, skipIndependentVerification: true };
+      await plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        revision,
+        settings: { ...settings, verification, checkCommand: "npm test" },
+      });
+      const task = await line.queue("Export orders");
+      const id = await line.open(task.id);
+      expect(agents.sessions.map((s) => s.prompts.length)).toEqual([1]);
+      expect(checkCalls).toMatchObject([{ command: "npm test" }]);
+      const saved = (await line.savedRegistry()).find((entry) => entry.id === id);
+      expect(saved?.verification).toEqual(verification);
+      const accepted = workflows.workflowSnapshot(id)?.accepted[0];
+      expect(accepted).not.toHaveProperty("verifier");
+      expect(accepted?.verdict).toMatchObject({
+        reason: expect.stringContaining("Independent verification skipped"),
+        ran: [{ command: "npm test", exitCode: 0 }],
+      });
+      await line.tick();
+      expect(delivery.review).toHaveBeenCalledTimes(1);
+      expect(await line.item(task.id)).toMatchObject({ reviews: 1 });
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
+  it(
     "pins the project verification policy and waits for a person before another round",
     async () => {
       const line = await factoryLine();
       const { plugins, identity, workflows, agents, builds } = line;
       const { settings, revision } = await plugins.invoke("factory", "get", identity);
       const verification = {
+        skipIndependentVerification: false,
         newVerifierPerRound: false,
         monotonicScope: false,
         enforceMaxRounds: true,

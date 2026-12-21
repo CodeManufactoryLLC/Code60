@@ -164,52 +164,67 @@ export function FactoryFields({
         {title}
         <h4>Task verification</h4>
         <Checkbox
-          id="factory-new-verifier"
-          labelText="New verifier per round"
-          checked={draft.newVerifierPerRound}
-          onChange={(_event, { checked }) => onChange({ newVerifierPerRound: checked })}
+          id="factory-skip-independent-verification"
+          labelText="Skip independent verification"
+          checked={draft.skipIndependentVerification}
+          onChange={(_event, { checked }) => onChange({ skipIndependentVerification: checked })}
         />
-        <Checkbox
-          id="factory-enforce-rounds"
-          labelText="Enforce max rounds"
-          checked={draft.enforceMaxRounds}
-          onChange={(_event, { checked }) => onChange({ enforceMaxRounds: checked })}
-        />
-        {draft.enforceMaxRounds && (
-          <div className="factory-numbers">{number("maxRounds", "Max rounds per task")}</div>
+        {draft.skipIndependentVerification ? (
+          <p className="factory-gate-note">
+            New builds accept the worker’s result without a separate verifier. The saved check
+            command and pull request review still apply.
+          </p>
+        ) : (
+          <>
+            <Checkbox
+              id="factory-new-verifier"
+              labelText="New verifier per round"
+              checked={draft.newVerifierPerRound}
+              onChange={(_event, { checked }) => onChange({ newVerifierPerRound: checked })}
+            />
+            <Checkbox
+              id="factory-enforce-rounds"
+              labelText="Enforce max rounds"
+              checked={draft.enforceMaxRounds}
+              onChange={(_event, { checked }) => onChange({ enforceMaxRounds: checked })}
+            />
+            {draft.enforceMaxRounds && (
+              <div className="factory-numbers">{number("maxRounds", "Max rounds per task")}</div>
+            )}
+            <Checkbox
+              id="factory-until-resolved"
+              labelText="Until resolved"
+              checked={draft.untilResolved}
+              onChange={(_event, { checked }) => onChange({ untilResolved: checked })}
+            />
+            {draft.untilResolved && (
+              <Slider
+                id="factory-verification-level"
+                labelText={`Resolve ${levelLabel(levelIndex)} and above`}
+                min={0}
+                max={VERIFICATION_LEVELS.length - 1}
+                step={1}
+                hideTextInput
+                formatLabel={levelLabel}
+                value={levelIndex}
+                onChange={({ value }) => {
+                  const level = VERIFICATION_LEVELS[value];
+                  if (level) onChange({ level });
+                }}
+              />
+            )}
+            <Checkbox
+              id="factory-monotonic-scope"
+              labelText="Monotonic Scope"
+              checked={draft.monotonicScope}
+              onChange={(_event, { checked }) => onChange({ monotonicScope: checked })}
+            />
+            <p className="factory-gate-note">
+              Only defects introduced in the latest round can block verification. Earlier defects
+              stay in the report. Required checks still apply.
+            </p>
+          </>
         )}
-        <Checkbox
-          id="factory-until-resolved"
-          labelText="Until resolved"
-          checked={draft.untilResolved}
-          onChange={(_event, { checked }) => onChange({ untilResolved: checked })}
-        />
-        {draft.untilResolved && (
-          <Slider
-            id="factory-verification-level"
-            labelText={`Resolve ${levelLabel(levelIndex)} and above`}
-            min={0}
-            max={VERIFICATION_LEVELS.length - 1}
-            step={1}
-            hideTextInput
-            formatLabel={levelLabel}
-            value={levelIndex}
-            onChange={({ value }) => {
-              const level = VERIFICATION_LEVELS[value];
-              if (level) onChange({ level });
-            }}
-          />
-        )}
-        <Checkbox
-          id="factory-monotonic-scope"
-          labelText="Monotonic Scope"
-          checked={draft.monotonicScope}
-          onChange={(_event, { checked }) => onChange({ monotonicScope: checked })}
-        />
-        <p className="factory-gate-note">
-          Only defects introduced in the latest round can block verification. Earlier defects stay
-          in the report. Required checks still apply.
-        </p>
         <h4>Pull request review</h4>
         <div className="factory-numbers">
           {number("maxReviews", "Reviews per spec (optional)", FACTORY_LIMITS.maxReviews)}

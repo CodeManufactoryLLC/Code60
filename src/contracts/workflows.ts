@@ -95,7 +95,7 @@ export const workflowVerdictSchema = z.object({
     .max(30)
     .optional(),
   /**
-   * The check commands the engine ran itself after the verifier accepted, in order, each with its
+   * The check commands the engine ran itself before accepting the task, in order, each with its
    * exit code (null when it was stopped or did not start) and how long it took. Absent in older
    * records and for a task without check commands.
    */
@@ -264,7 +264,8 @@ export const workflowSnapshotSchema = z.object({
         result: text,
         revision: text,
         worker: text,
-        verifier: text,
+        /** Absent when a Factory project skips independent verification. */
+        verifier: text.optional(),
         verdict: workflowVerdictSchema,
       }),
     )

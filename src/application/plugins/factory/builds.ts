@@ -77,7 +77,7 @@ export interface FactoryBuildStart {
   holding: readonly string[];
   /**
    * The check command a person saved in the Factory's settings, which the workflow engine runs
-   * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
+   * itself before accepting each task. Taken from the settings, never from the spec or a plan.
    */
   checkCommand?: string;
   /**

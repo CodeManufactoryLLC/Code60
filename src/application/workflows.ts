@@ -275,7 +275,7 @@ export interface ScheduledWorkflowStartInput {
   holding?: readonly string[];
   /**
    * Check commands a person saved (the Factory's check command), which the engine runs itself
-   * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
+   * before accepting a task. Only backend callers set this, never from a plan or an agent; the
    * engine keeps it in its run record.
    */
   trustedChecks?: readonly string[];

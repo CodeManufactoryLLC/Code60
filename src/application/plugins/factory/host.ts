@@ -2531,7 +2531,8 @@ export class HostFactory {
           holding: this.holdingWorkflows(project).filter((id) => id !== workflowId),
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
-          ...(settings.verification.enforceMaxRounds ||
+          ...(settings.verification.skipIndependentVerification ||
+          settings.verification.enforceMaxRounds ||
           settings.verification.untilResolved ||
           settings.verification.monotonicScope ||
           !settings.verification.newVerifierPerRound

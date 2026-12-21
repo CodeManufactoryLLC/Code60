@@ -143,7 +143,8 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   const buildsAtOnce = whole(draft, "buildsAtOnce");
   if (typeof buildsAtOnce !== "number") return buildsAtOnce;
   const maxRounds = whole(draft, "maxRounds");
-  if (draft.enforceMaxRounds && typeof maxRounds !== "number") return maxRounds;
+  if (!draft.skipIndependentVerification && draft.enforceMaxRounds && typeof maxRounds !== "number")
+    return maxRounds;
   const maxReviews = !draft.maxReviews.trim()
     ? null
     : whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
@@ -174,6 +175,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     maxAttempts,
     buildsAtOnce,
     verification: {
+      skipIndependentVerification: draft.skipIndependentVerification,
       newVerifierPerRound: draft.newVerifierPerRound,
       monotonicScope: draft.monotonicScope,
       enforceMaxRounds: draft.enforceMaxRounds,
@@ -346,6 +348,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
     "specInRepository",
   ],
   review: [
+    "skipIndependentVerification",
     "newVerifierPerRound",
     "monotonicScope",
     "enforceMaxRounds",

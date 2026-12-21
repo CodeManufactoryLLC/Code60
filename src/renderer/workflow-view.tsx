@@ -234,6 +234,7 @@ export function WorkflowView({
               provider: record.snapshot?.provider ?? record.definition.provider,
             },
             providerName,
+            record.verification?.skipIndependentVerification,
           )}
           active={active}
           polling={!paused}

@@ -52,12 +52,12 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 ## 3. Builds and limits
 
 - The worker gets the approved outcome in an isolated worktree at the current GitHub base. Large inputs are split to fit the provider without a staged plan.
-- Workers use `submit_result`, independent verifiers use `submit_verdict`, and both can return structured replies. Changed files alone can trigger verification. Acceptance requires a verdict on the same tree and passing saved checks. [Merge checks](factory-github-steps.md) remain separate.
+- Workers use `submit_result` and verifiers use `submit_verdict` or structured replies. By default, changed files can trigger review and acceptance requires a verdict on the submitted tree.
 - Builds at once is saved per project (1 by default, no fixed maximum). A build counts from its start until its review ends, including while it waits for an answer.
 - One non-Factory workflow may run per repository. It prevents new Factory builds but allows repairs in separate worktrees within the project limit.
-- All roles share the Factory agent-minute allowance. Two agents working ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
+- All roles share one agent-minute allowance. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
-- Projects → Settings → Factory → Review applies to new builds. Turn off **New verifier per round** to reuse a verifier within each task.
+- Projects → Settings → Factory → Review applies to new builds. **Skip independent verification** requires an explicit worker result and skips verifier rounds. Saved checks and [PR review](factory-github-steps.md) still apply. Turn off **New verifier per round** to reuse one per task.
 - **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). The Work Owner panel and Delivery list unresolved issues by priority. Choose another batch or stop. This grants no agent time or pull request reviews.
 - **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. Checks and the round cap still apply.
 - **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier compares both snapshots directly with Git. Older and uncertain findings stay in the report. Required checks still apply.
