@@ -456,8 +456,13 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await detail.getByRole("button", { name: "New Factory", exact: true }).click();
     const wizard = page.getByRole("dialog", { name: "New Factory" });
     await expect(wizard.getByLabel("Project", { exact: true })).toHaveValue("factory-one");
-    for (let step = 0; step < 3; step++)
-      await wizard.getByRole("button", { name: "Next", exact: true }).click();
+    const next = wizard.getByRole("button", { name: "Next", exact: true });
+    await next.click();
+    await wizard.getByLabel("Build with").selectOption("claude");
+    await wizard.getByLabel("Model", { exact: true }).selectOption("fixture-two");
+    await wizard.getByLabel("Reasoning").selectOption("high");
+    await next.click();
+    await next.click();
     await wizard.getByRole("button", { name: "Create", exact: true }).click();
     await expect(wizard).toBeHidden();
 
@@ -468,6 +473,8 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     const timer = detail.getByRole("timer");
     if (await timer.count()) await expect(timer).toHaveText(/^Next pull in 0:([0-2]\d|30)\.$/);
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+    await expect(detail.getByLabel("Model", { exact: true })).toHaveValue("fixture-two");
+    await expect(detail.getByLabel("Reasoning")).toHaveValue("high");
     await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeVisible();
     await expect(detail.getByRole("tab")).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Needs attention", exact: true })).toHaveCount(
@@ -489,11 +496,18 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await chooser.selectOption({ label: "factory-one" });
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
 
+    await expect(detail.getByLabel("Reasoning")).toHaveValue("high");
+    await detail.getByLabel("Model", { exact: true }).selectOption("fixture-model");
+    await expect(detail.getByLabel("Reasoning")).toHaveValue("");
+    await detail.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     // Leaving the page and coming back keeps the tab, which reads the Factory again.
     await openFactoryPage();
     await projectsTab(page);
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
+    await expect(detail.getByLabel("Model", { exact: true })).toHaveValue("fixture-model");
+    await expect(detail.getByLabel("Reasoning")).toHaveValue("");
 
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();

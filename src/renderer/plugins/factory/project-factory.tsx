@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import type { FactoryLine, FactorySettings, PluginProjectRequest } from "../../../bridge/index.js";
+import type {
+  Factory,
+  FactoryLine,
+  FactorySettings,
+  PluginProjectRequest,
+} from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
@@ -104,6 +109,7 @@ export function ProjectFactory({
   };
   return (
     <FactoryDetail
+      models={{ identity, modelOptions: api.modelOptions }}
       open={open}
       factory={factory}
       busy={busy}
@@ -134,6 +140,22 @@ export function ProjectFactoryWizard({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [providers, setProviders] = useState<Factory["providers"]>();
+  const { databaseEpoch, projectId } = identity;
+  useEffect(() => {
+    let active = true;
+    api.get({ databaseEpoch, projectId }).then(
+      (factory) => {
+        if (active) setProviders(factory.providers);
+      },
+      (cause: unknown) => {
+        if (active) setError(fail("Could not read providers.", cause));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, databaseEpoch, projectId]);
   const create = (settings: FactorySettings) => {
     setBusy(true);
     setError(undefined);
@@ -146,6 +168,8 @@ export function ProjectFactoryWizard({
   };
   return (
     <FactoryWizard
+      providers={providers}
+      models={{ identity, modelOptions: api.modelOptions }}
       project={project}
       busy={busy}
       error={error}

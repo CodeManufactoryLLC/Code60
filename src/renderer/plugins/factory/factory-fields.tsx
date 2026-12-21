@@ -1,6 +1,7 @@
 import { Checkbox, InlineNotification, NumberInput, SelectItem } from "@carbon/react";
 import { FACTORY_LIMITS, type Factory } from "../../../bridge/index.js";
 import { Select, Textarea, TextInput } from "../../kit.js";
+import { type ModelSource, useBuildModels } from "../build-models.js";
 import {
   buildWithChoices,
   MERGE_METHODS,
@@ -36,6 +37,7 @@ export function PermissionWarning() {
  * and the New Factory wizard shows one per step.
  */
 export function FactoryFields({
+  models,
   group,
   draft,
   problem,
@@ -43,6 +45,7 @@ export function FactoryFields({
   providers,
   onChange,
 }: {
+  models?: ModelSource | undefined;
   group: SettingsGroup;
   draft: SettingsDraft;
   problem: SettingsProblem | undefined;
@@ -84,15 +87,29 @@ export function FactoryFields({
         {providers && (
           <Select
             labelText="Build with"
-            helperText="A spec queued with a provider of its own uses that one."
+            helperText={
+              draft.provider
+                ? "These defaults apply when a build starts unless the spec names its own provider."
+                : "Choose a connected provider to set a default model and reasoning level."
+            }
             value={draft.provider}
-            onChange={(event) => onChange({ provider: event.target.value })}
+            onChange={(event) => onChange({ provider: event.target.value, modelSettings: [] })}
             {...invalid("provider")}
           >
             {buildWithChoices(providers, draft.provider).map((choice) => (
               <SelectItem key={choice.value} value={choice.value} text={choice.label} />
             ))}
           </Select>
+        )}
+        {models && draft.provider && (
+          <DefaultModelFields
+            key={draft.provider}
+            {...models}
+            provider={draft.provider}
+            connected={!!providers?.some((entry) => entry.id === draft.provider && entry.ready)}
+            chosen={draft.modelSettings}
+            onChange={(modelSettings) => onChange({ modelSettings })}
+          />
         )}
         <TextInput
           labelText="Check command"
@@ -189,5 +206,15 @@ export function FactoryFields({
         onChange={(_event, { checked }) => onChange({ requireChecks: checked })}
       />
     </section>
+  );
+}
+
+function DefaultModelFields(props: Parameters<typeof useBuildModels>[0]) {
+  const { fields } = useBuildModels(props);
+  return (
+    <>
+      {!props.connected && <p role="status">Connect this provider to choose a default model.</p>}
+      {fields}
+    </>
   );
 }

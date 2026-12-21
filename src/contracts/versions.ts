@@ -233,7 +233,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
     ],
     mismatch:
-      "Factory format 6 retains per-spec model settings. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
+      "Factory format 6 retains project model defaults and per-spec overrides. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
   },
   {
     id: "run-records",

@@ -298,6 +298,11 @@ describe("Factory line providers", () => {
       ],
     } satisfies Factory["items"][number];
     expect(named("factory-queued", pinned)).toBe("Claude Code, two, reasoning high");
+    expect(
+      named("factory-queued", item, {
+        settings: { ...settings, provider: "claude", modelSettings: pinned.modelSettings },
+      }),
+    ).toBe("Claude Code, two, reasoning high");
     expect(named("factory-building", { ...pinned, builtWith: "claude" })).toBe(
       "Claude Code, two, reasoning high",
     );

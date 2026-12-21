@@ -2222,13 +2222,13 @@ describe("Factory settings dialog", () => {
       "Codex (not connected)",
     ]);
     call(select?.props.onChange, { target: { value: "claude" } });
-    expect(onChange).toHaveBeenCalledWith({ provider: "claude" });
+    expect(onChange).toHaveBeenCalledWith({ provider: "claude", modelSettings: [] });
     // A saved provider Code60 no longer lists stays a choice, so it is never dropped unseen.
     const kept = fields({ ...settingsDraft(settings), provider: "droid" }, providers).find(
       (node) => node.props.labelText === "Build with",
     );
     expect(elements(kept?.props.children).at(-1)?.props.text).toBe("droid (not available)");
-    // The New Factory wizard has no providers to offer: it leaves Build with out.
+    // Without a list of providers, Build with stays hidden.
     expect(fields().some((node) => node.props.labelText === "Build with")).toBe(false);
   });
 

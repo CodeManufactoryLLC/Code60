@@ -772,11 +772,21 @@ export class HostFactory {
     });
   }
 
-  saveSettings(request: SaveFactorySettings): Promise<Factory> {
+  async saveSettings(request: SaveFactorySettings): Promise<Factory> {
+    const { provider, modelSettings } = request.settings;
+    if (modelSettings) {
+      if (!provider) throw new Error("Choose a provider for model settings.");
+      const saved = this.factory().state(this.ports.project(request)).settings;
+      // Validate new choices outside the write lock. Unrelated edits still work offline.
+      if (
+        provider !== saved.provider ||
+        JSON.stringify(modelSettings) !== JSON.stringify(saved.modelSettings)
+      )
+        await this.modelOptions({ ...request, provider, modelSettings });
+    }
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const factory = this.factory();
-      const provider = request.settings.provider;
       const providers = this.builds()?.providers();
       if (provider !== undefined && providers && !providers.some((entry) => entry.id === provider))
         throw new Error(`Code60 has no provider named ${provider.slice(0, 100)}.`);
@@ -2395,6 +2405,8 @@ export class HostFactory {
       // A spec's provider, else the Factory's; none means Code60's default. A provider that is not
       // connected keeps the spec waiting in Queued, uncounted, and the next spec may go first.
       const provider = item.provider ?? settings.provider;
+      // Choosing a provider at queue time replaces the whole default, even for the same provider.
+      const modelSettings = item.provider ? item.modelSettings : settings.modelSettings;
       const problem =
         provider === undefined ? undefined : providerProblem(builds.providers(), provider);
       if (problem) {
@@ -2428,14 +2440,16 @@ export class HostFactory {
       }
       // A person may have stopped the Factory or taken the task back while GitHub was read.
       const current = this.factory().itemOfTask(project, task.id);
+      const latest = this.factory().state(project);
       if (
-        !this.factory().state(project).enabled ||
+        !latest.enabled ||
         this.task(project, task.id)?.status !== "factory-queued" ||
         current?.approvedRevision !== outcomeRevision(spec) ||
         current.provider !== item.provider ||
         JSON.stringify(current.modelSettings) !== JSON.stringify(item.modelSettings) ||
-        this.factory().state(project).settings.baseBranch !== settings.baseBranch ||
-        this.factory().state(project).settings.provider !== settings.provider
+        latest.settings.baseBranch !== settings.baseBranch ||
+        latest.settings.provider !== settings.provider ||
+        JSON.stringify(latest.settings.modelSettings) !== JSON.stringify(settings.modelSettings)
       )
         return;
       const workflowId = randomUUID();
@@ -2453,6 +2467,7 @@ export class HostFactory {
         amendedReview: undefined,
         submissionStarted: undefined,
         builtWith: runWith,
+        modelSettings,
         builtRevision: outcomeRevision(spec),
         attempts: attempts + 1,
         startedAt: now,
@@ -2517,13 +2532,14 @@ export class HostFactory {
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
-          ...(item.modelSettings ? { modelSettings: item.modelSettings } : {}),
+          ...(modelSettings ? { modelSettings } : {}),
         });
         if (outcome !== "started") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
             // A build that never started built nothing.
             workflowIds: item.workflowIds,
+            modelSettings: item.modelSettings,
             headBranch: undefined,
             attempts,
             startedAt: undefined,
@@ -2919,7 +2935,14 @@ export class HostFactory {
       if (limit !== null && attempts >= limit)
         return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
       // Queued again as it was: with the provider it was queued with.
-      this.enqueue(project, task, spec, undefined, item.provider, item.modelSettings);
+      this.enqueue(
+        project,
+        task,
+        spec,
+        undefined,
+        item.provider,
+        item.provider ? item.modelSettings : undefined,
+      );
       return undefined;
     });
   }

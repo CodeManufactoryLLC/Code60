@@ -260,12 +260,12 @@ export function withProviders(
         build?.name ??
         factory?.providers?.find((entry) => entry.id === id)?.name ??
         id;
+      const modelSettings =
+        build?.from === "factory" ? factory?.settings.modelSettings : item?.modelSettings;
       return {
         ...row,
         providerLogo: { logo: provider?.logo ?? id, name },
-        ...(builds && build && (build.id !== usual || item?.modelSettings)
-          ? { provider: build }
-          : {}),
+        ...(builds && build && (build.id !== usual || modelSettings) ? { provider: build } : {}),
       };
     }),
   }));

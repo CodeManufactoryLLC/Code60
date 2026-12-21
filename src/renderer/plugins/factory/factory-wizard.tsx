@@ -1,7 +1,12 @@
 import { ProgressIndicator, ProgressStep } from "@carbon/react";
 import { useState } from "react";
-import { FACTORY_DEFAULT_SETTINGS, type FactorySettings } from "../../../bridge/index.js";
+import {
+  FACTORY_DEFAULT_SETTINGS,
+  type Factory,
+  type FactorySettings,
+} from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, Modal, TextInput } from "../../kit.js";
+import type { ModelSource } from "../build-models.js";
 import { type PluginProject, projectLabel } from "../projects.js";
 import { FactoryFields, GROUP_TITLES, PermissionWarning } from "./factory-fields.js";
 import {
@@ -24,12 +29,16 @@ export const WIZARD_STEPS: readonly string[] = [
  * settings. Create saves the settings and turns the Factory on.
  */
 export function FactoryWizard({
+  models,
+  providers,
   project,
   busy,
   error,
   onCreate,
   onClose,
 }: {
+  models?: ModelSource | undefined;
+  providers?: Factory["providers"];
   project: PluginProject;
   busy: boolean;
   /** Why the last attempt to create the Factory failed, if it did. */
@@ -94,6 +103,8 @@ export function FactoryWizard({
       {step === 0 && <TextInput labelText="Project" value={projectLabel(project.path)} readOnly />}
       {group && (
         <FactoryFields
+          models={models}
+          providers={providers}
           group={group}
           draft={draft}
           problem={problem}

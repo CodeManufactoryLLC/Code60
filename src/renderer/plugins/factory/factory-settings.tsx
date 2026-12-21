@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Factory, FactorySettings } from "../../../bridge/index.js";
 import { Switch } from "../../kit.js";
+import type { ModelSource } from "../build-models.js";
 import { FactoryFields, PermissionWarning } from "./factory-fields.js";
 import {
   draftSettings,
@@ -23,9 +24,11 @@ export type FactoryRead =
  * own draft, so a Factory step leaves the person's typing alone until Save.
  */
 export function FactorySettingsForm({
+  models,
   factory,
   onSave,
 }: {
+  models?: ModelSource | undefined;
   factory: Factory;
   onSave(settings: FactorySettings, enabled: boolean): void;
 }) {
@@ -55,6 +58,7 @@ export function FactorySettingsForm({
       </div>
       {SETTINGS_GROUPS.map((group) => (
         <FactoryFields
+          models={models}
           key={group}
           group={group}
           draft={draft}

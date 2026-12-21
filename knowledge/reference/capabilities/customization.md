@@ -68,12 +68,12 @@ Schema version: 1
 
 - ID: `model-settings`
 - Status: shipped
-- Purpose: Choose a model and reasoning settings for a Factory build when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.
-- Access: Factory → Add to Factory queue or Approve and queue → Build with. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
+- Purpose: Set model and reasoning defaults for a project’s Factory or choose them for one build when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.
+- Access: Projects → Settings → Factory → Build. Factory → Add to Factory queue or Approve and queue → Build with. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Human selection only; no model-switching MCP tool. Main derives saved values from the owned session.
-- Limits: Only settings advertised by the provider are available. Factory choices apply to that build, including its repairs. If a choice is unavailable, the build waits. Chat changes require an idle connected session. Busy: Available after this turn; ended: Last reported; timeout: Model unconfirmed. Defaults apply only to new sessions, model first; unavailable values produce notes, never substitutes. Orchestrator covers Relay, project chats and Custom Assistants. Workers do not follow parent changes. No changes to helpers, automation or resumed sessions.
+- Limits: Only settings advertised by the provider are available. Each build keeps its settings through repairs. If a choice is unavailable, the build waits. Chat changes require an idle connected session. Busy: Available after this turn; ended: Last reported; timeout: Model unconfirmed. Defaults apply only to new sessions, model first; unavailable values produce notes, never substitutes. Orchestrator covers Relay, project chats and Custom Assistants. Workers do not follow parent changes. No changes to helpers, automation or resumed sessions.
 - Pages: none
 - Settings sections: none
 - Tools: none
