@@ -550,7 +550,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["workflow-coordinator"],
     claim:
-      "A verifier reports related defects together even when tests pass, reports each check with its exact command, and answers a repair request with a valid verdict.",
+      "A verifier reports related defects together even when tests pass, reports each check with its exact command, answers a repair request with a valid verdict and rates observed Factory defects by severity.",
   },
   "workflow.coordinator": {
     kind: "eval",
@@ -581,7 +581,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-chat"],
     claim:
-      "A decision message gets one code60_decide_workflow call with a reply of its point's shape: an answer the spec settles, and an escalation for intent the spec leaves open.",
+      "A decision message gets one code60_decide_workflow call with a reply of its point's shape: an answer the spec settles, an escalation for intent the spec leaves open or a reasoned repair or acceptance for a proposed rejection.",
   },
   "spec.chat-factory-note": {
     kind: "eval",

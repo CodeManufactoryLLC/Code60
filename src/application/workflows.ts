@@ -565,7 +565,7 @@ export class DesktopWorkflows {
     return (decision) =>
       coordinator(
         target,
-        decision.point === "question"
+        decision.point === "question" || decision.point === "verification"
           ? {
               ...decision,
               data: JSON.stringify({

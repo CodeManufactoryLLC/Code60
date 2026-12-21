@@ -45,6 +45,19 @@ export function capabilityResources(
               properties: {
                 decision: { type: "string", enum: ["accept", "reject"] },
                 reason: text,
+                findings: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      issue: text,
+                      severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
+                      reason: text,
+                    },
+                    required: ["issue", "severity", "reason"],
+                    additionalProperties: false,
+                  },
+                },
                 checks: {
                   type: "array",
                   items: {

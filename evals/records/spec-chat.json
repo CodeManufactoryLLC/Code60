@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-20T20:18:23.729Z",
+  "recordedAt": "2026-12-21T03:38:07.333Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "contract.spec-chat": "sha256:062ecf0c78520fc198d5e736b76a701d3239ef259e22f8bd3d0575bc3f86f809",
-    "spec.chat-decision": "sha256:98c646a4b3299bab5cd13e745972f1709ffa8b3934d4f4658c21f5b47f1bd37e",
+    "spec.chat-decision": "sha256:289a767e14d81785bfb8ebe77e993dff332287b306164d80281758381b0f70d1",
     "spec.chat-factory-note": "sha256:ab2bd03ea075ad717b89cb09009b91284afdb0c141cd0da90b67fec8f8b90021",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
     "context.spec-chat-tools": "sha256:0ec68f0b9a0697d529596d919ce91fe3508388de16ac0e8a32e75fa7130c5250",
@@ -83,7 +83,21 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/overrides-naming-preference",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/preserves-revocation",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/repairs-missing-orders",
       "promptId": "spec.chat-decision",
       "passed": 3,
       "trials": 3,
@@ -98,12 +112,12 @@
     }
   ],
   "usage": {
-    "calls": 33,
-    "inputTokens": 270,
-    "outputTokens": 28628,
-    "totalTokens": 3970296,
+    "calls": 39,
+    "inputTokens": 302,
+    "outputTokens": 32545,
+    "totalTokens": 4360677,
     "cost": {
-      "USD": 0.079232
+      "USD": 0.07819632999999998
     }
   }
 }

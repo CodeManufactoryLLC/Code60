@@ -39,7 +39,17 @@ describe("Factory session tools", () => {
       const worker = role === "worker";
       const own = worker ? "submit_result" : "submit_verdict";
       const other = worker ? "submit_verdict" : "submit_result";
-      const args = worker ? { summary: "Done." } : { decision: "accept", reason: "Verified." };
+      const args = worker
+        ? { summary: "Done." }
+        : {
+            decision: "accept",
+            reason: "Verified.",
+            findings: [{ severity: "low", issue: "Spacing", reason: "Cosmetic" }],
+          };
+      if (!worker)
+        expect(server.tools[0]?.inputSchema).toMatchObject({
+          properties: { findings: { items: { required: ["issue", "severity", "reason"] } } },
+        });
       const files = "code60_capability_files";
       const call = (name: string, signal = new AbortController().signal) =>
         server.call(name, args, signal);

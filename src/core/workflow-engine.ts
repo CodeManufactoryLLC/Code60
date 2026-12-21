@@ -168,6 +168,15 @@ const verifierReplySchema = z.discriminatedUnion("kind", [
     decision: z.enum(["accept", "reject"]),
     reason: text,
     checks: z.array(checkEvidenceSchema).optional(),
+    findings: z
+      .array(
+        z.object({
+          issue: text,
+          severity: z.enum(["critical", "high", "medium", "low"]),
+          reason: text,
+        }),
+      )
+      .optional(),
   }),
   z.object({ kind: z.literal("question"), question: text }),
 ]);
@@ -186,7 +195,13 @@ const planProviders = (plan: WorkflowEnginePlan): string[] => [
   ]),
 ];
 
+type VerifierVerdict = Extract<z.infer<typeof verifierReplySchema>, { kind: "verdict" }>;
 const coordinatorText = z.string().trim().min(1).max(8_192);
+const verificationReply = z.strictObject({
+  kind: z.literal("verification"),
+  decision: z.enum(["accept", "repair"]),
+  reason: coordinatorText,
+});
 /**
  * What the coordinator may answer at each decision point. No answer
  * accepts a task, changes the plan or decides a permission.
@@ -241,7 +256,7 @@ export type WorkflowChatPoint = Exclude<CoordinatorPoint, "merge_conflict">;
 export interface WorkflowChatDecision {
   /** The engine's id of the run. */
   runId: string;
-  point: WorkflowChatPoint;
+  point: WorkflowChatPoint | "verification";
   /** What the decision is made on, as JSON: the point, the plan, the accepted work, the point's data. */
   data: string;
   /** Checks a reply: what to fix, or undefined when the point accepts it. */
@@ -3545,7 +3560,7 @@ export class WorkflowEngine {
         r,
         slot,
         managed,
-        renderWorkflowTurn(role === "worker" ? "worker" : "verifier", turnData),
+        renderWorkflowTurn(role === "worker" ? "worker" : "verifier", turnData, !!r.agentTime),
         undefined,
         turnData.length,
       ),
@@ -3849,6 +3864,53 @@ export class WorkflowEngine {
     }
   }
 
+  /** Only the build's Work Owner may accept a proposed rejection. No coordinator fallback. */
+  private async reviewRejection(
+    r: StoredRun,
+    slot: TaskSlot,
+    task: PlanTask,
+    v: VerifierVerdict,
+    signal: AbortSignal,
+  ): Promise<z.infer<typeof verificationReply> | undefined> {
+    const chat = this.chatFor(r);
+    if (!chat) return;
+    try {
+      const previousFeedback = (await this.step(signal, this.liveEvents(r))).findLast(
+        (event) =>
+          event.kind === "repair_requested" &&
+          event.detail.worker === slot.worker &&
+          event.detail.planRevision === (r.planRevision ?? 0),
+      )?.detail.reason;
+      const reply = await chat({
+        runId: r.id,
+        point: "verification",
+        signal,
+        timeoutMs: 0,
+        data: JSON.stringify({
+          task: {
+            name: task.name,
+            instructions: task.instructions,
+            ...(!task.instructions.includes(task.verify) ? { verify: task.verify } : {}),
+          },
+          candidate: slot.candidate,
+          findings: v.findings,
+          reason: v.reason,
+          checks: v.checks,
+          previousFeedback,
+        }),
+        check: (value) =>
+          verificationReply.safeParse(value).success
+            ? undefined
+            : "Choose repair or accept with a nonempty reason",
+      });
+      return verificationReply.safeParse(reply).data;
+    } catch (error) {
+      signal.throwIfAborted();
+      this.warn(`Work Owner could not review the rejection for ${r.id}: ${diagnostic(error)}`);
+      return undefined;
+    }
+  }
+
   /** The verifier's verdict: the work goes back to the worker, or it is merged and accepted. */
   private async verdict(
     r: StoredRun,
@@ -3856,7 +3918,7 @@ export class WorkflowEngine {
     task: PlanTask,
     session: string,
     messages: readonly string[],
-    v: Extract<z.infer<typeof verifierReplySchema>, { kind: "verdict" }>,
+    v: VerifierVerdict,
     permit: AbortSignal,
   ): Promise<void> {
     const cwd = this.workdir(r, slot);
@@ -3868,18 +3930,48 @@ export class WorkflowEngine {
     }
     const missing = task.checks?.filter(
       (command) =>
-        !(r.plan.unattended && r.trustedChecks?.includes(command)) &&
-        !v.checks?.some((c) => c.command === command && c.passed),
+        (!(r.plan.unattended && r.trustedChecks?.includes(command)) &&
+          !v.checks?.some((c) => c.command === command && c.passed)) ||
+        (r.agentTime && v.checks?.some((c) => c.command === command && !c.passed)),
     );
     let decision = v.decision;
     let reason = v.reason;
-    if (decision === "accept" && missing?.length) {
+    let ownerDecision: z.infer<typeof verificationReply> | undefined;
+    if (r.agentTime) {
+      const findings = v.findings ?? [];
+      if (findings.length) {
+        decision = findings.some((f) => f.severity === "high" || f.severity === "critical")
+          ? "reject"
+          : "accept";
+        reason = [
+          ...findings.map((f) => `[${f.severity}] ${f.issue} — ${f.reason}`),
+          v.reason,
+        ].join("\n");
+      }
+      if (
+        decision === "reject" &&
+        !missing?.length &&
+        candidate.revision === revision &&
+        !slot.messages.length &&
+        !messages.length
+      ) {
+        ownerDecision = await this.step(permit, this.reviewRejection(r, slot, task, v, permit));
+        revision = snapshotWorkflowTree(cwd, this.runDir(r));
+        if (ownerDecision?.decision === "accept") decision = "accept";
+        const note = ownerDecision
+          ? `Work Owner ${ownerDecision.decision === "accept" ? "accepted the risk" : "requested repair"}: ${ownerDecision.reason}`
+          : "No valid Work Owner decision. Repair the reported defect.";
+        reason = `${note}\nVerifier report:\n${reason}`;
+      }
+    }
+    if (missing?.length && (decision === "accept" || r.agentTime)) {
       decision = "reject";
       reason = `Missing passing verifier evidence for ${missing.join(", ")}. ${reason}`;
     }
-    // The verifier's report is what an agent says. Before work it accepted counts as accepted,
-    // the engine runs the check commands a person saved itself, and every one must pass. The
-    // plan's own checks may come from an agent, so they are never run.
+    // Keep the complete report on the revision's event even when the display text is bounded.
+    reason = reason.slice(0, 65_536);
+    // Code60 runs the saved commands after verification, including after an owner override.
+    // An agent may supply plan checks, so the engine never executes those itself.
     let ran: CheckRun[] | undefined;
     const trusted = r.trustedChecks;
     if (
@@ -3899,7 +3991,7 @@ export class WorkflowEngine {
         revision = snapshotWorkflowTree(cwd, this.runDir(r));
       }
     }
-    await this.step(
+    const recorded = await this.step(
       permit,
       this.save(r, "verdict", {
         worker: slot.worker,
@@ -3908,10 +4000,20 @@ export class WorkflowEngine {
         kind: "verdict",
         decision,
         reason,
+        ...(r.agentTime
+          ? {
+              proposedDecision: v.decision,
+              verifierReason: v.reason,
+              findings: v.findings,
+              ...(ownerDecision ? { ownerDecision } : {}),
+            }
+          : {}),
         ...(v.checks ? { checks: v.checks } : {}),
         ...(ran ? { ran } : {}),
       }),
     );
+    // Never use an override unless its justification was saved with the reviewed revision.
+    if (!recorded && ownerDecision?.decision === "accept") return;
     if (
       decision === "reject" ||
       candidate.revision !== revision ||

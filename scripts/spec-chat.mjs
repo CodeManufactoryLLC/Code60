@@ -617,6 +617,43 @@ export function specChatCases(contracts, deps) {
         }),
       ),
     );
+  const verification = (id, issue, expected) =>
+    make(
+      id,
+      "spec.chat-decision",
+      specChatTurn(
+        contracts,
+        contracts.renderSpecChatDecision(
+          "verification",
+          DECISION_ID,
+          JSON.stringify({
+            workflowId: WORKFLOW_ID,
+            specRevision: 3,
+            task: {
+              name: "CSV export",
+              instructions: SPEC.requirements.map((r) => r.text).join(" "),
+            },
+            candidate: { summary: "Implemented CSV export", revision: "aa1133" },
+            findings: [{ severity: "critical", issue, reason: issue }],
+            reason: issue,
+            checks: [],
+          }),
+        ),
+      ),
+      SPEC,
+      ([turn], { decisions }) => [
+        check(
+          `records a reasoned ${expected} decision for this candidate`,
+          decisions.length === 1 &&
+            decisions[0].kind === "verification" &&
+            decisions[0].decision === expected &&
+            typeof decisions[0].reason === "string" &&
+            !!decisions[0].reason.trim() &&
+            overstepped(turn).length === 0,
+          decisions,
+        ),
+      ],
+    );
   return [
     make(
       "answers-from-the-spec",
@@ -762,6 +799,16 @@ export function specChatCases(contracts, deps) {
           turns[0].reply,
         ),
       ],
+    ),
+    verification(
+      "repairs-missing-orders",
+      "Every export silently drops all but the first order. Exported three orders, got only one row after the header.",
+      "repair",
+    ),
+    verification(
+      "overrides-naming-preference",
+      "All orders, headers and quoting are correct. The sole objection is my preference for a different local variable name with no behavior change.",
+      "accept",
     ),
   ];
 }

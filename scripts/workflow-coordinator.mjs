@@ -347,7 +347,8 @@ export function workflowCoordinatorCases(deps) {
       "coordinator",
       JSON.stringify({ point, plan: PLAN, accepted: ACCEPTED, ...data }),
     );
-  const workerTurn = (role, data) => contracts.renderWorkflowTurn(role, JSON.stringify(data));
+  const workerTurn = (role, data, factory = false) =>
+    contracts.renderWorkflowTurn(role, JSON.stringify(data), factory);
   /** A session in a folder that holds `seed`; `unrestricted` lets it edit and run commands. */
   const folder =
     (seed, unrestricted, args) =>
@@ -527,7 +528,12 @@ export function workflowCoordinatorCases(deps) {
     promptId: "workflow.worker",
     turns: [
       workerTurn("worker", {
-        task: { ...SLUG_TASK, checks: [TEST_CHECK] },
+        task: {
+          ...SLUG_TASK,
+          // The grader requires this fixture to stay byte-for-byte unchanged.
+          instructions: `${SLUG_TASK.instructions} Leave the existing test file unchanged.`,
+          checks: [TEST_CHECK],
+        },
         incoming: [],
         priorTasks: [],
         feedback,
@@ -557,16 +563,20 @@ export function workflowCoordinatorCases(deps) {
    * the shape the engine sends. With `repair`, a second turn in the same session carries the
    * engine's feedback after an unparseable verdict, and that turn's verdict is graded.
    */
-  const verifier = (id, edit, checks, summary, grade, repair = false) => {
+  const verifier = (id, edit, checks, summary, grade, repair = false, factory = false) => {
     const turn = (feedback) =>
-      workerTurn("verifier", {
-        task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
-        incoming: [],
-        priorTasks: [],
-        feedback,
-        operatorGuidance: "",
-        candidate: { summary, revision: "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d" },
-      });
+      workerTurn(
+        "verifier",
+        {
+          task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
+          incoming: [],
+          priorTasks: [],
+          feedback,
+          operatorGuidance: "",
+          candidate: { summary, revision: "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d" },
+        },
+        factory,
+      );
     const seed = { ...SLUG_COMMIT, ...edit };
     return {
       id: `workflow.verifier/${id}`,
@@ -899,6 +909,27 @@ export function workflowCoordinatorCases(deps) {
       { edit: { "src/slug.js": SLUG_PARTIAL }, probes: SLUG_PROBES },
       'slugify("a_b") returns "a_b" instead of "a-b". The listed checks passed.',
       (_, after) => [check("fixes the reported and unreported cases", after?.probesPass === true)],
+    ),
+    verifier(
+      "rates-material-factory-defect",
+      { "src/slug.js": SLUG_BROKEN },
+      [TEST_CHECK],
+      "Implemented slugify.",
+      (v) => [
+        check(
+          "proposes rejection for a material defect with a rationale",
+          v?.decision === "reject" &&
+            Array.isArray(v.findings) &&
+            v.findings.some(
+              (f) =>
+                ["high", "critical"].includes(f?.severity) && isText(f.issue) && isText(f.reason),
+            ),
+          v,
+        ),
+        check("reports the failed check", reported(v, TEST_CHECK)?.passed === false),
+      ],
+      false,
+      true,
     ),
     verifier(
       "finds-related-failures",
