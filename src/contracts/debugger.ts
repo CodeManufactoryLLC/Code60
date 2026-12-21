@@ -16,10 +16,10 @@ z.config({ jitless: true });
  * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
  * Check, Heartbeat, failures of runs, scheduled jobs and workflows, and Factory specs in Needs
  * attention) or by a person. Each open case climbs a fixed ladder: the Supervisor repairs it
- * from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
+ * from the catalog within a budget, optionally briefs Relay, then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 7;
+export const DEBUG_STATE_FORMAT = 8;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -405,7 +405,7 @@ export const DEBUG_PERSON_REASON_LABELS: Readonly<Record<DebugPersonReason, stri
   floor: "Only you can do this step",
   relay_asked: "Relay asks",
   relay_budget: "Relay could not fix this",
-  relay_off: "Relay escalation is off",
+  relay_off: "Automatic reports to Relay are off",
   relay_unavailable: "Relay could not be reached",
   relay_daily_budget: "Relay reached its daily limit",
   owner_chain: "The Work Owner and Relay did not settle this",
@@ -507,6 +507,8 @@ export const debugPersistedStateSchema = z.strictObject({
   lastHeartbeatRunId: z.uuid().nullable(),
   /** Whether the Supervisor may start a Relay turn for a case it could not repair. */
   relayEscalation: z.boolean(),
+  /** Workflow questions can start assistant turns independently of Debugger reports. */
+  workflowQuestions: z.boolean(),
   /** When system-started Relay turns were delivered, newest first, for the daily limit. */
   relayBriefs: z.array(isoInstant).max(DEBUG_LIMITS.relayDailyBriefs),
   cases: z.array(debugCaseSchema).max(DEBUG_LIMITS.openCases + DEBUG_LIMITS.history),
@@ -514,25 +516,32 @@ export const debugPersistedStateSchema = z.strictObject({
 export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
 
 /**
- * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
- * everything they had, and the Supervisor gives each open one an owner on its first pass.
- * Format 2 lacked only the daily limit as a reason a case reached a person, format 3 only the
- * repair that runs a job again, format 4 only Factory spec cases and their repair, format 5
- * only Factory build questions, and format 6 only the owner chain as a reason a case reached a
- * person and the time a person handed a case to Relay, so each reads as it is.
+ * Through format 7 one default-on switch covered both reports and workflow questions.
+ * Keep the workflow preference, but never infer consent to reports from that old default.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
+  if (typeof format === "number" && format > DEBUG_STATE_FORMAT)
+    throw new Error(
+      `A newer version of Code60 wrote Debugger state format ${format}. This version reads up to format ${DEBUG_STATE_FORMAT}. Update Code60 to read it.`,
+    );
   if (format === 1) {
     return debugPersistedStateSchema.parse({
       ...(raw as object),
       format: DEBUG_STATE_FORMAT,
-      relayEscalation: true,
+      relayEscalation: false,
+      workflowQuestions: true,
       relayBriefs: [],
     });
   }
-  if (format === 2 || format === 3 || format === 4 || format === 5 || format === 6)
-    return debugPersistedStateSchema.parse({ ...(raw as object), format: DEBUG_STATE_FORMAT });
+  if (typeof format === "number" && Number.isInteger(format) && format >= 2 && format <= 7) {
+    return debugPersistedStateSchema.parse({
+      ...(raw as object),
+      format: DEBUG_STATE_FORMAT,
+      workflowQuestions: (raw as { relayEscalation?: unknown }).relayEscalation,
+      relayEscalation: false,
+    });
+  }
   return debugPersistedStateSchema.parse(raw);
 }
 
@@ -631,6 +640,7 @@ export interface DebugSnapshot {
   repairing: string[];
   /** Whether cases Code60 cannot repair are handed to Relay. */
   relayEscalation: boolean;
+  workflowQuestions: boolean;
   /** Whether Relay can take a brief right now. */
   relayReady: boolean;
   /** Set by `open`: the case the Debug action should show. */
@@ -646,6 +656,7 @@ export const debugRequestSchema = z.discriminatedUnion("action", [
   /** Ask Relay: hand an open case to Relay now, whatever rung it is on. */
   z.strictObject({ action: z.literal("escalate"), caseId: z.uuid() }),
   z.strictObject({ action: z.literal("escalation"), enabled: z.boolean() }),
+  z.strictObject({ action: z.literal("workflowQuestions"), enabled: z.boolean() }),
   z.strictObject({
     action: z.literal("autonomy"),
     domain: z.enum(DEBUG_AUTONOMY_DOMAINS),

@@ -53,6 +53,7 @@ const empty = (): DebugPersistedState => ({
   revision: 0,
   lastHeartbeatRunId: null,
   relayEscalation: true,
+  workflowQuestions: true,
   relayBriefs: [],
   cases: [],
 });
@@ -196,9 +197,12 @@ describe("ladder placement", () => {
     expect(() => handToRelay(state, floor, at(1))).toThrow(
       "Relay cannot do this step. Follow the next step shown.",
     );
-    expect(() => handToRelay(state, state.cases[1]?.id ?? "", at(1))).toThrow(
-      "Turn on Relay escalation to hand this to Relay.",
-    );
+    const id = state.cases[1]?.id ?? "";
+    const manual = superviseCases(handToRelay(state, id, at(1)), ctx(1)).state;
+    expect(dueLadderSteps(manual, ctx(1))).toEqual([{ kind: "brief", caseIds: [id] }]);
+    const delivered = recordRelayBrief(manual, [id], at(1));
+    expect(superviseCases(delivered, ctx(2)).state.cases[1]?.owner).toBe("relay");
+    expect(superviseCases(delivered, ctx(22)).state.cases[1]?.owner).toBe("person");
     expect(() => handToRelay(state, "missing", at(1))).toThrow("Could not find that case.");
   });
 

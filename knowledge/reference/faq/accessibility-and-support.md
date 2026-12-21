@@ -56,10 +56,11 @@ Code60 uses **TypeScript** for both Code60 Gateway (its local Node.js 24 backend
 
 Open **System → Debugger** first. Its **Problems** table lists every case, including cases that ended. Each row shows the problem, the check that found it, and the current owner of the case.
 
-- **Escalation order:** Code60 repairs the problems its catalog covers. It hands other problems to **Relay**, and only problems that neither can fix reach a person.
+- Code60 tries local repairs first. Choose **Ask Relay** to send one report for an eligible case.
 - **Repairs by Code60:** Each repair runs one Maintenance action. Code60 tries at most three times per case per hour and waits 2 minutes, then 10 minutes, between tries.
-- **Briefs to Relay:** **Relay** gets at most two short briefs per case and 12 a day, and only while it is idle. A case waits 2 hours for a busy **Relay**. Sign-ins always go to a person.
-- **Automatic repairs:** **Hand unrepaired problems to Relay** turns Relay briefs on or off. With **Retry failed work** on, **Relay** may rerun a job that failed, queue a spec again, or install a missing provider. Other Debugger and **Maintenance** switches turn each kind of repair on or off.
+- **Automatically send Debugger reports to Relay** starts off, even after upgrades. When enabled, Relay gets up to two briefs per case and has 2 hours to become idle. Sign-ins always go to you.
+- **Send workflow questions to Relay and Custom Assistants** keeps its previous setting. Questions and reports share a daily limit of 12 turns.
+- **Retry failed work** lets Relay rerun failed jobs, requeue specs or install missing providers. Other switches control individual repairs.
 - **Sources of cases:** Health Check and Maintenance findings open cases. Scheduled Jobs, Workflows, and agent runs that fail also open cases.
 - **Case details and actions:** Filters show **Waiting on you**, **In progress**, or **Resolved**. A case shows its fix, runbook, and timeline, and its menu offers **Check again**, **Ask Relay**, **Repair now**, and **Close case**.
 - **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.

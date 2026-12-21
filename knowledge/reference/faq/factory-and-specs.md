@@ -64,7 +64,7 @@ Yes. **Relay** answers for each spec from its approval to its merge, and needs n
 
 - **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**. When you ask for a provider, it queues the spec with that provider.
 - **Work Owners:** **Relay** works through each spec's Work Owner. It uses its Factory tools itself only when a Work Owner cannot go on.
-- **Questions:** A build's question goes to the spec's Work Owner first. The **Debugger** wakes **Relay** to answer it only after the Work Owner's turn ends. See [Who gets a build's question?](#who-gets-a-builds-question)
+- A build's question goes to the spec's Work Owner first. See [Who gets a build's question?](#who-gets-a-builds-question)
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off and changes its settings, limits and gates. Custom Assistants and project chats get none of these tools.
 
@@ -90,10 +90,10 @@ A spec's Work Owner is the one project chat that follows the spec from its first
 
 ### Who gets a build's question?
 
-One holder at a time gets it: the spec's Work Owner first, then **Relay**, then you. A stop in **Needs attention** follows the same order.
+The spec's Work Owner gets a build question or a stop in **Needs attention** first. If it cannot settle the issue, it goes to you by default.
 
 - **Work Owner:** It has 10 minutes to answer the question or to ask you in its chat.
-- **Relay:** The question moves to **Relay** after those 10 minutes. It moves at once when the Work Owner cannot be reached. That is so when its chat is gone, its project is not open, you stopped it, or its message is refused.
+- With **Automatically send Debugger reports to Relay** on, Relay gets the case after 10 minutes or when the Work Owner is unreachable.
 - **You:** **Relay** has 20 minutes. After that, or when **Relay** cannot be reached, the question's alert appears in your **Inbox**.
 - **Never two at once:** The **Debugger** opens no case for **Relay** while the Work Owner holds the question. The spec's card on the Factory line names who holds it now.
 

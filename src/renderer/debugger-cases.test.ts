@@ -350,7 +350,7 @@ describe("Debugger case rows", () => {
     );
     expect(
       debugCaseRow(relayHealth, { ...settings, relayEscalation: false }, NOW).retries.relay,
-    ).toBe("Relay escalation is off");
+    ).toBe("Automatic reports are off");
     expect(debugCaseRow(fixedByMaintenance, settings, NOW).retries).toEqual({
       repairs: "No repair was needed",
       relay: "Relay was not needed",
@@ -422,7 +422,8 @@ describe("Debugger case rows", () => {
       actions.map((action) => `${action.label}${action.disabled ? " (off)" : ""}`);
     const options = { now: NOW, busy: false, canNavigate: true };
     const row = (item: DebugCase, with_ = settings) => debugCaseRow(item, with_, NOW);
-    expect(ids(debugCaseActions(row(relayHealth), settings, options))).toEqual([
+    const manual = { ...settings, relayEscalation: false };
+    expect(ids(debugCaseActions(row(relayHealth, manual), manual, options))).toEqual([
       "Repair now",
       "Check again",
       "Ask Relay",
@@ -457,17 +458,12 @@ describe("Debugger case rows", () => {
   });
 
   it("explains when a person can hand a case to Relay", () => {
-    const on = { relayEscalation: true };
-    expect(debugEscalateAvailability(relayHealth, on)).toEqual({ available: true });
-    expect(debugEscalateAvailability(signIn, on)).toEqual({
+    expect(debugEscalateAvailability(relayHealth)).toEqual({ available: true });
+    expect(debugEscalateAvailability(signIn)).toEqual({
       available: false,
       reason: "Relay cannot do this step for you.",
     });
-    expect(debugEscalateAvailability(relayHealth, { relayEscalation: false })).toEqual({
-      available: false,
-      reason: "Turn on Relay escalation to hand this to Relay.",
-    });
-    expect(debugEscalateAvailability(workflowFailed, on)).toEqual({
+    expect(debugEscalateAvailability(workflowFailed)).toEqual({
       available: false,
       reason: "Relay already has this.",
     });

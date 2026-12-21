@@ -662,6 +662,9 @@ describe("Relay queues a stopped Factory spec again (#704)", () => {
     await h.tick();
     const { open } = await h.observe();
     const id = open[0]?.id ?? "";
+    expect(open[0]).toMatchObject({ id, owner: "person" });
+    expect(h.briefs).toEqual([]);
+    await h.service.handle({ action: "escalate", caseId: id });
     expect(h.service.snapshot().open[0]).toMatchObject({ id, owner: "relay" });
     return { h, task, id };
   };
@@ -806,6 +809,7 @@ describe("a Factory build waiting on a question in the Debugger", () => {
 
   it("opens one case for the spec, with no alert and no repair, and hands it to Relay", async () => {
     const { h, task } = await waiting();
+    await h.service.handle({ action: "escalation", enabled: true });
     expect(h.plugins.factoryWaiting()).toEqual([
       {
         projectId: h.identity.projectId,
@@ -849,6 +853,7 @@ describe("a Factory build waiting on a question in the Debugger", () => {
 
   it("from wait to answer: one case, a brief that names only this build, settled by the answer", async () => {
     const { h, task } = await waiting();
+    await h.service.handle({ action: "escalation", enabled: true });
     const [open] = (await h.observe()).open;
     expect(open).toMatchObject({ owner: "relay", symptoms: [{ code: "factory_waiting" }] });
 

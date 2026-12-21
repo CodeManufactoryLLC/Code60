@@ -43,6 +43,7 @@ const empty = (): DebugPersistedState => ({
   revision: 0,
   lastHeartbeatRunId: null,
   relayEscalation: true,
+  workflowQuestions: true,
   relayBriefs: [],
   cases: [],
 });

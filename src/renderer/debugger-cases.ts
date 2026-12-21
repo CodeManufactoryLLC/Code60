@@ -270,7 +270,8 @@ function relayRetries(item: DebugCase, relayEscalation: boolean): string {
   if (item.floor) return "Relay skipped, only you can do this";
   if (item.state !== "open")
     return briefs ? `${plural(briefs, "Relay brief")} used` : "Relay was not needed";
-  if (!relayEscalation && briefs === 0) return "Relay escalation is off";
+  if (!relayEscalation)
+    return briefs ? `${plural(briefs, "Relay brief")} used` : "Automatic reports are off";
   const max = DEBUG_LIMITS.relayBriefs;
   return `${briefs} of ${max} Relay briefs used, ${Math.max(0, max - briefs)} left`;
 }
@@ -393,13 +394,11 @@ export interface DebugCaseAction {
 const RELAY_LINK: DebugDeepLink = { kind: "relay", id: "relay", label: "Relay" };
 
 /** Whether a person may hand this case to Relay now, and if not, why not. */
-export function debugEscalateAvailability(
-  item: Pick<DebugCase, "owner" | "floor" | "next">,
-  snapshot: Pick<DebugSnapshot, "relayEscalation">,
-): { available: boolean; reason?: string } {
+export function debugEscalateAvailability(item: Pick<DebugCase, "owner" | "floor">): {
+  available: boolean;
+  reason?: string;
+} {
   if (item.floor) return { available: false, reason: "Relay cannot do this step for you." };
-  if (!snapshot.relayEscalation)
-    return { available: false, reason: "Turn on Relay escalation to hand this to Relay." };
   if (item.owner === "relay") return { available: false, reason: "Relay already has this." };
   return { available: true };
 }
@@ -407,7 +406,7 @@ export function debugEscalateAvailability(
 /** The actions an open case offers. Resolved cases offer none. */
 export function debugCaseActions(
   row: DebugCaseRow,
-  snapshot: Pick<DebugSnapshot, "autonomy" | "repairing" | "relayEscalation">,
+  snapshot: Pick<DebugSnapshot, "autonomy" | "repairing">,
   options: { now: Date; busy: boolean; canNavigate: boolean },
 ): DebugCaseAction[] {
   const { item } = row;
@@ -426,7 +425,7 @@ export function debugCaseActions(
   actions.push({
     id: "escalate",
     label: "Ask Relay",
-    disabled: busy || !debugEscalateAvailability(item, snapshot).available,
+    disabled: busy || !debugEscalateAvailability(item).available,
   });
   if (canNavigate && (item.relay?.briefs ?? 0) > 0)
     actions.push({ id: "relay", label: "Open Relay", disabled: false, link: RELAY_LINK });

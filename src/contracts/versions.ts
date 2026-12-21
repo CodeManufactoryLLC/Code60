@@ -306,7 +306,8 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [source("src/contracts/debugger.ts", "DEBUG_STATE_FORMAT")],
-    mismatch: "Formats 1 to 6 are read as the current format; other formats fail validation.",
+    mismatch:
+      "Formats 1 to 7 retain workflow preferences and start with automatic Debugger reports off.",
   },
   {
     id: "automation-state",

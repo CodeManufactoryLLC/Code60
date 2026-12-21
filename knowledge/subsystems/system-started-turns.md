@@ -24,7 +24,7 @@ tags:
 
 # Turns Code60 Starts Itself
 
-Code60 starts a turn without a person's message in two cases: a schedule comes due, or the Debugger has an incident for Relay. This page describes how those turns behave today. None of it is a security rule; change it with an ordinary pull request.
+This page covers schedule runs and Debugger incidents. These behaviours can change by an ordinary pull request.
 
 The security rules that bound these turns are in [SECURITY.md](../../SECURITY.md): which tools reach which conversations and what a scheduled run is allowed to do (`SEC-1.3.11`), incident tools (`SEC-1.3.8`), and the authority of an incident turn (`SEC-1.3.9`). Until 2026-12-18 the behaviour below was part of those three rules.
 
@@ -40,7 +40,9 @@ The security rules that bound these turns are in [SECURITY.md](../../SECURITY.md
 
 ## 2. Incident turns
 
-- Only the built-in Relay is sent an incident turn. Incident tools run under the same Maintenance switches and hourly budget as the Supervisor's own repairs.
+- Automatic Debugger reports start off on new and upgraded installations. Unrepaired cases go to the person. **Ask Relay** sends one brief for that case without enabling follow-ups. **Automatically send Debugger reports to Relay** opts into automatic briefs for new problems.
+- Workflow questions to Relay and Custom Assistants keep their own switch and share the daily turn budget with briefs. Older installations keep the previous shared setting for workflow questions.
+- Only the built-in Relay receives incident briefs. Code60 drops a waiting batch if any case no longer qualifies. Incident tools run under the same Maintenance switches and hourly budget as the Supervisor's own repairs.
 - Incident turns are limited per incident and per day, yield to human requests, and are never delivered twice. A brief is posted to Relay's mailbox only while Relay can take it, waits there only for Relay's current turn to end, then goes before any other automatic mail; one brief waits per set of cases (amended 2026-12-19: delivered through the conversation's mailbox, `KB-ARCH-009`; it was described as never queued and as yielding to worker updates).
 - Code60 refuses an incident turn's tool calls that dispatch or control a worker, change a plan, set a timer, or act on a project or workflow.
 - The exception is a `factory_waiting` case: the turn can read that spec's project Factory, the spec and its build's workflow, and answer the question that build waits on with `code60_answer_workflow`, only while the Factory records that the build waits. A brief about a spec carries the spec's stored id and its project's stored id for this.

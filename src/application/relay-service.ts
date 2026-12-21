@@ -167,10 +167,10 @@ const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
 /**
  * The gate on turns Code60 starts in Relay or a Custom Assistant for a workflow's question: the
- * Supervisor's Relay escalation switch and its count of system-started turns in the last day.
+ * Supervisor's workflow question switch and its count of system-started turns in the last day.
  */
 export interface SystemTurns {
-  /** False when Relay escalation is off or no system turns are left today for `owner`. */
+  /** False when workflow questions are off or no system turns are left today for `owner`. */
   open(owner: OwnerAddress): boolean;
   /** Counts one delivered turn against today's allowance. */
   spend(owner: OwnerAddress): void | Promise<void>;
@@ -617,7 +617,7 @@ export class RelayService {
       : "ready";
   }
 
-  /** The gate on system-started turns for workflow questions: Relay escalation and its budget. */
+  /** The gate on system-started turns for workflow questions and their shared daily budget. */
   attachSystemTurns(turns: SystemTurns): void {
     this.systemTurns = turns;
   }
@@ -628,7 +628,7 @@ export class RelayService {
    * (REQ-7.1). It is posted to this conversation's mailbox (`spec.build-question`) only while the
    * conversation is free, and resolves `reachable` once delivered. `busy` means it was not posted
    * because the conversation is in a turn or has other work first, or it ended undelivered; the
-   * caller offers it again. `unreachable` when Relay escalation is off, no system turns are left
+   * caller offers it again. `unreachable` when workflow questions are off, no system turns are left
    * today, a person's Stop or Cancel holds the conversation, or it is gone. `current` is asked
    * again just before delivery: false drops the question, uncounted.
    */

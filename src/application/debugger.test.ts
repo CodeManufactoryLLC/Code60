@@ -631,6 +631,7 @@ function expectSound(service: DebuggerService) {
       revision: snapshot.revision,
       lastHeartbeatRunId: null,
       relayEscalation: snapshot.relayEscalation,
+      workflowQuestions: snapshot.workflowQuestions,
       relayBriefs: [],
       cases: [...snapshot.open, ...snapshot.history],
     }),
@@ -638,10 +639,68 @@ function expectSound(service: DebuggerService) {
 }
 
 describe("Supervisor ladder", () => {
+  it("keeps incidents local by default and sends only a requested case once", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    expect(h.service.snapshot().relayEscalation).toBe(false);
+    const other = { ...JOB_FAILED, key: "job:other", title: "Other job" };
+    h.setReported([JOB_FAILED, other]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED, other], NONE);
+    const ids = h.service.snapshot().open.map((item) => item.id);
+    expect(ids).toHaveLength(2);
+    expect(h.service.snapshot().metrics.owners.person).toBe(2);
+    expect(h.briefs).toEqual([]);
+    h.setRelay(false, true, true);
+    await h.service.handle({ action: "escalate", caseId: ids[0] ?? "" });
+    expect(h.service.briefCaseOpen(ids)).toBe(false);
+    h.setRelay(true);
+    await h.advance(1);
+    expect(h.briefs).toHaveLength(1);
+    expect(h.briefs[0]).toContain(ids[0]);
+    expect(h.briefs[0]).not.toContain(ids[1]);
+    await h.advance(DEBUG_LIMITS.relayMinutes);
+    expect(h.service.snapshot().metrics.owners.person).toBe(2);
+    expect(h.briefs).toHaveLength(1);
+    expectSound(h.service);
+    await h.service.stop();
+  });
+
+  it("drops pending automatic reports on upgrade and remembers a later opt-in", async () => {
+    const env = await privateEnv();
+    const old = repairHarness(env, {}, { relay: false });
+    await old.service.start();
+    await old.service.handle({ action: "escalation", enabled: true });
+    await old.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const id = old.service.snapshot().open[0]?.id ?? "";
+    expect(old.service.briefCaseOpen([id])).toBe(true);
+    await old.service.stop();
+    const { workflowQuestions: _questions, ...saved } = JSON.parse(
+      await readFile(statePath(env), "utf8"),
+    );
+    await writeFile(statePath(env), JSON.stringify({ ...saved, format: 7 }));
+
+    const upgraded = repairHarness(env, {}, { relay: true });
+    await upgraded.service.start();
+    expect(upgraded.service.snapshot().open[0]).toMatchObject({ id, owner: "person" });
+    expect(upgraded.service.briefCaseOpen([id])).toBe(false);
+    expect(upgraded.briefs).toEqual([]);
+    expect(upgraded.service.systemTurnsOpen()).toBe(true);
+    await upgraded.service.handle({ action: "escalation", enabled: true });
+    await upgraded.service.stop();
+
+    const again = repairHarness(env, {}, { relay: true });
+    await again.service.start();
+    expect(again.service.snapshot().relayEscalation).toBe(true);
+    expect(again.briefs).toEqual([]);
+    await again.service.stop();
+  });
+
   it("retries a repair within its budget and backoff, briefs Relay twice, then asks a person", async () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeHealth(RELAY_DOWN());
     await vi.waitFor(() => expect(h.service.snapshot().open[0]?.attempts).toHaveLength(1));
     await settled(h.service);
@@ -701,6 +760,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, { autoHealSidecars: false }, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeHealth(RELAY_DOWN());
     await h.service.climb();
     // With the repair switched off there is nothing for Code60 to try, so Relay is briefed.
@@ -777,6 +837,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, { autoHealSidecars: false }, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeHealth(RELAY_DOWN());
     await h.service.climb();
     const id = h.service.snapshot().open[0]?.id ?? "";
@@ -796,6 +857,7 @@ describe("Supervisor ladder", () => {
     const h = repairHarness(env, {}, { relay: true });
     h.setHealth(SIGNED_OUT());
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeHealth(SIGNED_OUT());
     const item = h.service.snapshot().open[0];
     expect(item).toMatchObject({
@@ -824,6 +886,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     const item = h.service.snapshot().open[0];
     expect(item).toMatchObject({
@@ -863,6 +926,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     h.setReported([JOB_FAILED]);
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     const id = h.service.snapshot().open[0]?.id;
@@ -922,6 +986,7 @@ describe("Supervisor ladder", () => {
     ]);
     h.setHealth(missing);
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeHealth(missing);
     await settled(h.service);
     const id = h.service.snapshot().open[0]?.id;
@@ -958,6 +1023,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, { autoRetryFailedWork: true }, { relay: true });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     h.setReported([JOB_FAILED]);
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     const id = h.service.snapshot().open[0]?.id;
@@ -980,6 +1046,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: false });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     await h.service.observeEvents("scheduler", [], { resolved: [], subjects: new Set(["other"]) });
     expect(h.service.snapshot().open).toHaveLength(0);
@@ -990,6 +1057,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: false });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     h.setRelay(false, true, true);
     h.service.relayChanged();
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
@@ -1019,6 +1087,7 @@ describe("Supervisor ladder", () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: false });
     await h.service.start();
+    await h.service.handle({ action: "escalation", enabled: true });
     await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     expect(h.service.snapshot()).toMatchObject({ relayEscalation: true, relayReady: false });
     expect(h.service.snapshot().open[0]).toMatchObject({
@@ -1064,9 +1133,6 @@ describe("Supervisor ladder", () => {
     );
     const workflow = h.service.snapshot().open.find((entry) => entry.subject.kind === "workflow");
     expect(workflow).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
-    await expect(
-      h.service.handle({ action: "escalate", caseId: workflow?.id ?? "" }),
-    ).rejects.toThrow("Turn on Relay escalation to hand this to Relay.");
     expect(h.briefs).toHaveLength(0);
     await h.service.stop();
 
@@ -1076,7 +1142,7 @@ describe("Supervisor ladder", () => {
     expectSound(again.service);
   });
 
-  it("shares Relay's switch and daily turn budget with workflow questions", async () => {
+  it("shares the daily turn budget but keeps workflow questions independent of reports", async () => {
     const env = await privateEnv();
     const h = harness(env);
     // Closed until the saved state is read, so a budget already spent is never overrun.
@@ -1092,7 +1158,8 @@ describe("Supervisor ladder", () => {
     expect(again.service.systemTurnsOpen()).toBe(false);
     again.advance(24 * 60 + 1);
     expect(again.service.systemTurnsOpen()).toBe(true);
-    await again.service.handle({ action: "escalation", enabled: false });
+    await again.service.handle({ action: "workflowQuestions", enabled: false });
+    await again.service.handle({ action: "escalation", enabled: true });
     expect(again.service.systemTurnsOpen()).toBe(false);
     await again.service.stop();
   });
@@ -1104,7 +1171,12 @@ describe("Supervisor ladder", () => {
     await first.service.observeHealth(RELAY_DOWN());
     await first.service.stop();
     const saved = JSON.parse(await readFile(statePath(env), "utf8"));
-    const { relayEscalation: _on, relayBriefs: _briefs, ...legacy } = saved;
+    const {
+      relayEscalation: _on,
+      workflowQuestions: _questions,
+      relayBriefs: _briefs,
+      ...legacy
+    } = saved;
     legacy.format = 1;
     legacy.cases = legacy.cases.map(
       ({ owner: _owner, next: _next, ...item }: Record<string, unknown>) => item,
@@ -1116,7 +1188,8 @@ describe("Supervisor ladder", () => {
     const restored = second.service.snapshot();
     expect(restored.storageWarning).toBeNull();
     expect(restored.open).toHaveLength(1);
-    expect(restored.open[0]?.owner).toBe("relay");
+    expect(restored.open[0]?.owner).toBe("person");
+    expect(second.briefs).toEqual([]);
     expectSound(second.service);
     expect(JSON.parse(await readFile(statePath(env), "utf8")).format).toBe(DEBUG_STATE_FORMAT);
   });

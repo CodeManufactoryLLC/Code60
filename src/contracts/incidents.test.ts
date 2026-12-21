@@ -64,7 +64,7 @@ describe("incident tools", () => {
 });
 
 describe("Debugger state format", () => {
-  it("migrates format 1 with Relay escalation on and no briefs spent", () => {
+  it("migrates format 1 with automatic reports off and no briefs spent", () => {
     const state = parseDebugState({
       format: 1,
       revision: 4,
@@ -74,12 +74,13 @@ describe("Debugger state format", () => {
     expect(state).toMatchObject({
       format: DEBUG_STATE_FORMAT,
       revision: 4,
-      relayEscalation: true,
+      relayEscalation: false,
+      workflowQuestions: true,
       relayBriefs: [],
     });
   });
 
-  it("reads format 2 as it is, keeping its cases and its Relay settings", () => {
+  it("keeps the format 2 turn history and disabled setting", () => {
     const state = parseDebugState({
       format: 2,
       revision: 7,
@@ -96,7 +97,7 @@ describe("Debugger state format", () => {
     });
   });
 
-  it("reads format 3 as it is: it lacked only the repair that runs a job again", () => {
+  it("keeps the format 3 revision", () => {
     const state = parseDebugState({
       format: 3,
       revision: 2,
@@ -108,7 +109,7 @@ describe("Debugger state format", () => {
     expect(state).toMatchObject({ format: DEBUG_STATE_FORMAT, revision: 2 });
   });
 
-  it("reads format 4 as it is, and keeps a Factory spec case with its link", () => {
+  it("reads format 4 and validates the project in a Factory spec link", () => {
     const projectId = "01900000-0000-4000-8000-000000000001";
     const specId = "01900000-0000-4000-8000-000000000002";
     const at = "2026-12-14T10:00:00.000Z";
@@ -139,13 +140,19 @@ describe("Debugger state format", () => {
       revision: 3,
     });
     expect(
-      parseDebugState({ ...base, format: DEBUG_STATE_FORMAT, cases: [spec] }).cases[0],
+      parseDebugState({
+        ...base,
+        workflowQuestions: true,
+        format: DEBUG_STATE_FORMAT,
+        cases: [spec],
+      }).cases[0],
     ).toEqual(spec);
     // A spec link names its project; a page link cannot carry one.
     const { projectId: _project, ...unnamed } = spec.link;
     expect(() =>
       parseDebugState({
         ...base,
+        workflowQuestions: true,
         format: DEBUG_STATE_FORMAT,
         cases: [{ ...spec, link: unnamed }],
       }),
@@ -153,13 +160,14 @@ describe("Debugger state format", () => {
     expect(() =>
       parseDebugState({
         ...base,
+        workflowQuestions: true,
         format: DEBUG_STATE_FORMAT,
         cases: [{ ...spec, link: { ...spec.link, kind: "page" } }],
       }),
     ).toThrow();
   });
 
-  it("reads format 5 as it is: it lacked only Factory build questions", () => {
+  it("keeps the format 5 turn history", () => {
     const state = parseDebugState({
       format: 5,
       revision: 6,
@@ -206,7 +214,7 @@ describe("Debugger state format", () => {
       updatedAt: at,
     };
     const base = { revision: 1, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
-    expect(DEBUG_STATE_FORMAT).toBe(7);
+    expect(DEBUG_STATE_FORMAT).toBe(8);
     expect(parseDebugState({ ...base, format: 6, cases: [waiting] }).cases[0]).toEqual(waiting);
     // Format 7 adds the owner chain as a reason and the time a person handed a case to Relay.
     const chained = {
@@ -231,8 +239,32 @@ describe("Debugger state format", () => {
           cases: [{ ...earlier, question: { ...chained.question, reason } }],
         }).cases[0]?.question?.reason,
       ).toBe(reason);
-    expect(() => parseDebugState({ ...base, format: 8, cases: [] })).toThrow();
+    expect(() => parseDebugState({ ...base, format: 9, cases: [] })).toThrow(
+      "A newer version of Code60 wrote Debugger state format 9.",
+    );
   });
+
+  it.each([2, 3, 4, 5, 6, 7])(
+    "splits the shared switch in format %i without opting into reports",
+    (format) => {
+      for (const relayEscalation of [true, false]) {
+        const old = {
+          format,
+          revision: 3,
+          lastHeartbeatRunId: null,
+          relayEscalation,
+          relayBriefs: [],
+          cases: [],
+        };
+        expect(parseDebugState(old)).toEqual({
+          ...old,
+          format: DEBUG_STATE_FORMAT,
+          relayEscalation: false,
+          workflowQuestions: relayEscalation,
+        });
+      }
+    },
+  );
 
   it("rejects an unknown format", () => {
     expect(() => parseDebugState({ format: 99, revision: 0, cases: [] })).toThrow();
