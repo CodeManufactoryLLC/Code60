@@ -169,8 +169,6 @@ function Workspace() {
     setError: vi.fn(),
     navigation: { projectPending: false, conversationPending: false },
     navigationRuns: [],
-    chatHistoryOpen: false,
-    onChatHistoryOpenChange: vi.fn(),
   } as unknown as Parameters<typeof ChatWorkspace>[0]);
 }
 

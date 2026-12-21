@@ -125,7 +125,7 @@
 .settings-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 16px;
   min-height: 56px;
   margin: 0;
@@ -280,6 +280,7 @@
 }
 
 .version-list .settings-row {
+  justify-content: space-between;
   min-height: 44px;
 }
 

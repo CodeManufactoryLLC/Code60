@@ -50,8 +50,6 @@ type ChatWorkspaceProps = Pick<
   | "setError"
   | "navigation"
   | "navigationRuns"
-  | "chatHistoryOpen"
-  | "onChatHistoryOpenChange"
 >;
 export function ChatWorkspace({
   api,
@@ -71,8 +69,6 @@ export function ChatWorkspace({
   setError,
   navigation,
   navigationRuns,
-  chatHistoryOpen,
-  onChatHistoryOpenChange,
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
@@ -231,24 +227,20 @@ export function ChatWorkspace({
     !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
   useEffect(() => {
     if (!assistantsAsked) return;
-    onChatHistoryOpenChange(true);
     return focusNewAssistant(document, {
       request: (callback) => requestAnimationFrame(callback),
       cancel: (frame) => cancelAnimationFrame(frame),
     });
-  }, [assistantsAsked, onChatHistoryOpenChange]);
+  }, [assistantsAsked]);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
-      data-history-open={chatHistoryOpen || undefined}
       data-file-panel-open={
         projectFiles ? explorerOpen : relayActive || relayWorkerActive ? relayPanelOpen : undefined
       }
     >
       <ChatHistoryPanel
-        open={chatHistoryOpen}
-        onOpenChange={onChatHistoryOpenChange}
         chatOpen={tabs.active === "chat"}
         conversationVisible={tabs.active === "chat" && !navigation.projectPending}
         chats={snapshot?.chats ?? []}

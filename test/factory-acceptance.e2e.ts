@@ -174,9 +174,12 @@ async function seededLine(browser: Parameters<typeof browserApp>[0], extraDone: 
     await editor.getByRole("button", { name: "Create", exact: true }).click();
     await expect(
       page
-        .getByRole("main", { name: "Specs", exact: true })
-        .getByRole("region", { name: title, exact: true }),
+        .getByRole("dialog", { name: title, exact: true })
+        .getByRole("main", { name: "Specs", exact: true }),
     ).toBeVisible();
+    await expect(page.locator("#panel-factory")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog.factory-spec-modal")).toHaveCount(0);
   }
 
   const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
@@ -301,7 +304,9 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
-  test("Factory dialogs stay inside the panel when the sidebar changes", async ({ browser }) => {
+  test("Factory dialogs stay inside the panel and dim the whole window as the sidebar changes", async ({
+    browser,
+  }) => {
     const { fixture, page } = await seededLine(browser);
     try {
       await page.setViewportSize({ width: 1600, height: 860 });
@@ -327,12 +332,14 @@ test.describe("Factory acceptance: four questions", () => {
             );
           })
           .toBe(true);
-        const backdrop = await dialog.evaluate((el) => {
-          const style = getComputedStyle(el, "::backdrop");
-          return [parseFloat(style.left), parseFloat(style.top)];
-        });
-        const area = await panel.boundingBox();
-        expect(backdrop).toEqual([area?.x, area?.y]);
+        await expect
+          .poll(() =>
+            dialog.evaluate((el) => {
+              const { inset, backgroundColor, opacity } = getComputedStyle(el, "::backdrop");
+              return { inset, backgroundColor, opacity };
+            }),
+          )
+          .toEqual({ inset: "0px", backgroundColor: "rgba(0, 0, 0, 0.6)", opacity: "1" });
       };
       await draft.getByRole("button", { name: "Add spec" }).click();
       await check(page.getByRole("dialog", { name: "New spec", exact: true }));
@@ -430,6 +437,12 @@ test.describe("Factory acceptance: four questions", () => {
       };
       await expect(list).toBeVisible();
       await expectMatchingEdges(draft);
+      const topGap = await draft.locator(".cds--cc--card-node__title").evaluate((title) => {
+        const board = title.closest(".factory-page");
+        if (!board) throw new Error("Missing Factory board");
+        return title.getBoundingClientRect().top - board.getBoundingClientRect().top;
+      });
+      expect(topGap).toBe(48);
       const first = await draft.boundingBox();
       const second = await done.boundingBox();
       const heading = await header.boundingBox();
@@ -438,15 +451,18 @@ test.describe("Factory acceptance: four questions", () => {
       expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
       await done.locator(".factory-line-toggle").click();
       await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-      const hidden = "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
+      // Stage scrollbars use the same visible Carbon thumb before and after hover.
+      const thumb = () =>
+        list.evaluate(
+          (element) => getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor,
+        );
       await draft.hover();
-      await expect(list).toHaveCSS("scrollbar-color", hidden);
+      const color = await thumb();
+      expect(color).not.toBe("rgba(0, 0, 0, 0)");
       const width = await list.evaluate((el) => el.clientWidth);
       await header.hover();
-      await expect(list).not.toHaveCSS("scrollbar-color", hidden);
-      await expect(draft.locator(".factory-line-specs")).toHaveCSS("scrollbar-color", hidden);
+      expect(await thumb()).toBe(color);
       await list.hover();
-      await expect(list).not.toHaveCSS("scrollbar-color", hidden);
       await expectMatchingEdges(done);
       expect(await list.evaluate((el) => el.clientWidth)).toBe(width);
       await page.mouse.wheel(0, 500);
@@ -514,7 +530,7 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
-  test("opening another project's card preserves the current chat and leaves Play on Specs", async ({
+  test("opening another project's card preserves the current chat and opens Play in the spec dialog", async ({
     browser,
   }) => {
     const { fixture, page } = await seededLine(browser);
@@ -562,8 +578,8 @@ test.describe("Factory acceptance: four questions", () => {
 
       await specRow(stage(page, DRAFT_STAGE), DRAFT).locator("button.factory-line-play").click();
       await expect(
-        page.getByRole("main", { name: "Specs", exact: true }).getByRole("region", {
-          name: DRAFT,
+        page.getByRole("dialog", { name: DRAFT, exact: true }).getByRole("main", {
+          name: "Specs",
           exact: true,
         }),
       ).toBeVisible();
@@ -969,10 +985,12 @@ test.describe("Factory acceptance: four questions", () => {
               .locator(".alert-item-link")
               .filter({ hasText: `Spec needs attention: ${STOPPED}` }),
           );
-          const spec = page.getByRole("main", { name: "Specs", exact: true });
-          await expect(spec.getByRole("region", { name: STOPPED, exact: true })).toBeVisible();
+          const spec = page.getByRole("dialog", { name: STOPPED, exact: true });
+          await expect(spec.getByRole("main", { name: "Specs", exact: true })).toBeVisible();
           await activity(spec);
           expect(bell.count).toBe(2);
+          await page.keyboard.press("Escape");
+          await expect(spec).toBeHidden();
         });
       }
     } finally {

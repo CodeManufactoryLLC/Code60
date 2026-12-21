@@ -441,6 +441,7 @@ export function PromptEditorPage({
                     <div className="prompt-editor-merge-field">
                       <Select
                         id={`${id}-fields`}
+                        className="field-name"
                         labelText="Insert merge field"
                         helperText={`Available merge fields: ${editableSelected.fields.map((field) => `{{${field}}}`).join(", ")}`}
                         value=""

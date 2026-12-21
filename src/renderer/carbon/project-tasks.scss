@@ -244,6 +244,15 @@
     max-inline-size: 24rem;
   }
 
+  // Carbon's overflow fade hides the last 48px of the form above Create.
+  .new-spec-dialog .cds--modal-content.cds--modal-scroll-content {
+    mask-image: none;
+    margin-block-end: 0;
+    padding-block-end: space.$spacing-05;
+
+    > :last-child { margin-block-end: 0; }
+  }
+
   // Description follows the Tags field's wrapper, not a form item, so it is named here too.
   .project-task-dialog .cds--form-item + .cds--form-item,
   .project-task-dialog .cds--select + .cds--form-item,
@@ -274,9 +283,5 @@
       flex: 1 1 12rem;
       overflow-wrap: anywhere;
     }
-  }
-
-  .project-task-name {
-    max-inline-size: 32rem;
   }
 }

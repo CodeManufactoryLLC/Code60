@@ -1,14 +1,15 @@
 import {
   Button,
+  ContentSwitcher,
   MenuButton,
+  Switch,
   Tab,
-  TabList,
   TabListVertical,
   TabPanel,
   TabPanels,
   Tabs,
 } from "@carbon/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
 import type { PrimaryPageAction } from "../../kit.js";
 import {
@@ -41,30 +42,12 @@ import {
 } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
 
-/**
- * Building's tab: the Factory's facts about the build, over the full view of the workflow
- * building the spec, where it is followed and controlled.
- */
-export function SpecWorkflow({
-  factory,
-  item,
-  view,
-}: {
-  factory: Factory | undefined;
-  item: FactoryItem | undefined;
-  /** The workflow's full view; absent while no workflow builds the spec. */
-  view: ReactNode;
-}) {
-  if (!view) return null;
-  const facts = [
-    item?.startedAt && `Started ${formatDateTime(item.startedAt)}`,
-    factory && item?.attempts
-      ? `Build ${item.attempts}${factory.settings.maxAttempts ? ` of ${factory.settings.maxAttempts}` : ""}`
-      : "",
-  ].filter(Boolean);
+/** The selected Active tab already labels the workflow. Keep its heading for an empty stage. */
+export function SpecWorkflow({ view, children }: { view: ReactNode; children?: ReactNode }) {
+  if (!view) return <SpecStage stage="factory-building">{children}</SpecStage>;
   return (
-    <div className="spec-workflow">
-      {facts.length > 0 && <p className="spec-workflow-facts">{facts.join(", ")}</p>}
+    <div className="spec-section spec-workflow">
+      {children}
       {view}
     </div>
   );
@@ -284,6 +267,7 @@ export function SpecTabs({
   onTab(tab: SpecTab): void;
   children: ReactNode;
 }) {
+  const sectionId = useId();
   const { ref, menuProps } = useDialogMenuTarget();
   const stages = shown.filter(isTrajectoryStage);
   const sections = shown.filter(
@@ -297,21 +281,31 @@ export function SpecTabs({
         : tab;
   const stage = tab === "delivery" ? "intent" : tab;
   return (
-    <Tabs
-      selectedIndex={sections.indexOf(selected)}
-      onChange={({ selectedIndex }) => {
-        const next = sections[selectedIndex];
-        if (next) onTab(next === "delivery" && place.stage !== "intent" ? place.stage : next);
-      }}
-    >
+    <>
       <div className="spec-navigation">
-        <TabList aria-label="Spec sections">
-          {sections.map((id) => (
-            <Tab key={id} data-spec-tab={id}>
-              {id === "intent" ? "Spec" : specTabLabel(id)}
-            </Tab>
-          ))}
-        </TabList>
+        <div className="spec-section-switcher">
+          <ContentSwitcher
+            aria-label="Spec sections"
+            size="md"
+            selectedIndex={sections.indexOf(selected)}
+            onChange={({ name }) => {
+              const next = sections.find((id) => id === name);
+              if (next) onTab(next === "delivery" && place.stage !== "intent" ? place.stage : next);
+            }}
+          >
+            {sections.map((id) => (
+              <Switch
+                key={id}
+                name={id}
+                id={`${sectionId}-switch-${id}`}
+                aria-controls={`${sectionId}-panel-${id}`}
+                data-spec-tab={id}
+              >
+                {id === "intent" ? "Spec" : specTabLabel(id)}
+              </Switch>
+            ))}
+          </ContentSwitcher>
+        </div>
         {advance && (
           <div ref={ref} className="spec-advance">
             <Button
@@ -338,55 +332,57 @@ export function SpecTabs({
           </div>
         )}
       </div>
-      <TabPanels>
-        {sections.map((id) => (
-          <TabPanel key={id} className="spec-tab-panel">
-            {selected !== id ? null : id !== "delivery" ? (
-              children
-            ) : (
-              <div className="spec-delivery">
-                <Tabs
-                  selectedIndex={stages.findIndex((id) => id === stage)}
-                  onChange={({ selectedIndex }) => {
-                    const next = stages[selectedIndex];
-                    if (next) onTab(next === "intent" ? "delivery" : next);
-                  }}
-                >
-                  <TabListVertical
-                    aria-label="Delivery stages"
-                    aria-orientation="vertical"
-                    size="lg"
-                  >
-                    {stages.map((id) => {
-                      const standing = stageStanding(id, place);
-                      const renderIcon = stageIcons[standing];
-                      return (
-                        <Tab
-                          key={id}
-                          data-stage={id}
-                          data-standing={standing}
-                          {...(renderIcon ? { renderIcon } : {})}
-                          aria-current={place.stage === id ? "step" : undefined}
-                        >
-                          {specTabLabel(id)}
-                          <span className="sr-only">, {standingWords(id, place)}</span>
-                        </Tab>
-                      );
-                    })}
-                  </TabListVertical>
-                  <TabPanels>
-                    {stages.map((id) => (
-                      <TabPanel key={id} className="spec-delivery-panel">
-                        {stage === id && children}
-                      </TabPanel>
-                    ))}
-                  </TabPanels>
-                </Tabs>
-              </div>
-            )}
-          </TabPanel>
-        ))}
-      </TabPanels>
-    </Tabs>
+      {sections.map((id) => (
+        <div
+          key={id}
+          className="spec-tab-panel"
+          role="tabpanel"
+          id={`${sectionId}-panel-${id}`}
+          aria-labelledby={`${sectionId}-switch-${id}`}
+          hidden={selected !== id}
+        >
+          {selected !== id ? null : id !== "delivery" ? (
+            children
+          ) : (
+            // Give Carbon an explicit height so it skips measuring all seven panels side by side.
+            <div className="spec-delivery" style={{ height: "auto" }}>
+              <Tabs
+                selectedIndex={stages.findIndex((id) => id === stage)}
+                onChange={({ selectedIndex }) => {
+                  const next = stages[selectedIndex];
+                  if (next) onTab(next === "intent" ? "delivery" : next);
+                }}
+              >
+                <TabListVertical aria-label="Delivery stages" aria-orientation="vertical" size="lg">
+                  {stages.map((id) => {
+                    const standing = stageStanding(id, place);
+                    const renderIcon = stageIcons[standing];
+                    return (
+                      <Tab
+                        key={id}
+                        data-stage={id}
+                        data-standing={standing}
+                        {...(renderIcon ? { renderIcon } : {})}
+                        aria-current={place.stage === id ? "step" : undefined}
+                      >
+                        {specTabLabel(id)}
+                        <span className="sr-only">, {standingWords(id, place)}</span>
+                      </Tab>
+                    );
+                  })}
+                </TabListVertical>
+                <TabPanels>
+                  {stages.map((id) => (
+                    <TabPanel key={id} className="spec-delivery-panel">
+                      {stage === id && children}
+                    </TabPanel>
+                  ))}
+                </TabPanels>
+              </Tabs>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
   );
 }

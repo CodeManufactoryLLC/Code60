@@ -31,8 +31,8 @@ import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread
 const CarbonChatHistory = lazy(() => import("./carbon-chat-history.js"));
 
 export interface ChatHistoryPanelProps {
-  open: boolean;
-  onOpenChange(open: boolean): void;
+  /** History stays visible on Chats. Mission Control can collapse its copy. */
+  collapsible?: { open: boolean; onClose(): void };
   chatOpen: boolean;
   conversationVisible: boolean;
   chats: readonly OrchestrationChat[];
@@ -55,8 +55,7 @@ export interface ChatHistoryPanelProps {
 }
 
 export function ChatHistoryPanel({
-  open,
-  onOpenChange,
+  collapsible,
   chatOpen,
   conversationVisible,
   chats,
@@ -76,6 +75,7 @@ export function ChatHistoryPanel({
   onNewChatStarted,
   assistants,
 }: ChatHistoryPanelProps) {
+  const open = collapsible?.open ?? true;
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
@@ -223,7 +223,7 @@ export function ChatHistoryPanel({
           database={database}
           busy={busy}
           navigation={navigation}
-          onClose={() => onOpenChange(false)}
+          onClose={collapsible?.onClose}
           onOpenProject={onOpenProject}
           onConnectDatabase={onConnectDatabase}
           stayOnPage={stayOnPage}

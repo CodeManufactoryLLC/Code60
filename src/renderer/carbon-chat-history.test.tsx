@@ -334,7 +334,7 @@ function historyItems(tree: ReactNode, component: "HistoryPanelItem" | "HistoryS
   );
 }
 
-describe("Carbon chat history provider marks", () => {
+describe("Carbon chat history", () => {
   // Give Relay a run so its orchestrator row has a provider to show.
   const relayRun = { id: "relay-1", agent: "claude", status: "idle", turns: 1, pending: [] };
   const sections = buildChatHistorySections({
@@ -355,7 +355,6 @@ describe("Carbon chat history provider marks", () => {
     loadedProjects: [projectA],
     database: "default",
     navigation: { pending: false, error: "" } as unknown as NavigationActions,
-    onClose: () => {},
     onOpenProject: () => {},
     onConnectDatabase: () => {},
   };
@@ -363,6 +362,20 @@ describe("Carbon chat history provider marks", () => {
     hookState.index = 0;
     return CarbonChatHistory(props) as ReactNode;
   };
+
+  it("starts with the toolbar on Chats and only offers a close action for collapsible history", () => {
+    hookState.slots = [];
+    const fixed = elements(render());
+    expect(fixed.some((element) => element.type === historyStub.HistoryHeader)).toBe(false);
+    expect(fixed.some((element) => element.type === historyStub.HistoryToolbar)).toBe(true);
+
+    const onClose = vi.fn();
+    hookState.index = 0;
+    const collapsible = elements(CarbonChatHistory({ ...props, onClose }));
+    expect(
+      collapsible.find((element) => element.type === historyStub.HistoryHeader)?.props,
+    ).toMatchObject({ showCloseAction: true, onClose });
+  });
 
   it("paints the provider mark on orchestrator rows only in the history list", () => {
     hookState.slots = [];
@@ -423,7 +436,6 @@ describe("Carbon chat history assistants", () => {
       loadedProjects: [],
       database: "default",
       navigation: { pending: false, error: "", open: vi.fn() } as unknown as NavigationActions,
-      onClose: () => {},
       onOpenProject: () => {},
       onConnectDatabase: () => {},
       ...(manage ? { assistants } : {}),

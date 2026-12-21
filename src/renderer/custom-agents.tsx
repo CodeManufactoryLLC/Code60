@@ -125,6 +125,7 @@ export function AgentEditor({
       >
         <label htmlFor={`${id}-name`}>Name</label>
         <CarbonTextInput
+          className="field-name"
           id={`${id}-name`}
           required
           maxLength={120}

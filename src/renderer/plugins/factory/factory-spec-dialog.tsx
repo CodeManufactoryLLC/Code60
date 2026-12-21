@@ -1,7 +1,7 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AllProjectTasks, Factory, Spec } from "../../../bridge/index.js";
-import { ErrorNotice, Modal, PageTitleNavigationContext } from "../../kit.js";
 import { type PluginProject, pluginProjectIdentity } from "../projects.js";
+import { specModal } from "../specs/spec-modal.js";
 import type { SpecTab } from "../specs/spec-overview-model.js";
 import type { SpecsApi } from "../specs/specs-api.js";
 import {
@@ -45,71 +45,16 @@ function factoryFocusTarget() {
   );
 }
 
-// Native dialogs make the page inert, but Chromium can still tab into browser controls.
-function wrapSpecFocus(event: KeyboardEvent<HTMLDivElement>) {
-  if (
-    event.key !== "Tab" ||
-    event.defaultPrevented ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey
-  )
-    return;
-  const dialog = event.currentTarget.querySelector("dialog:modal");
-  // A nested dialog can bubble events through its React portal.
-  if (!dialog || !(event.target instanceof Element) || event.target.closest("dialog") !== dialog)
-    return;
-  const stops = Array.from(dialog.querySelectorAll<HTMLElement>("*")).filter(
-    (control) =>
-      control.tabIndex >= 0 &&
-      !control.matches(":disabled") &&
-      !control.closest("[inert]") &&
-      control.checkVisibility({ visibilityProperty: true }),
-  );
-  const first = stops[0];
-  const last = stops.at(-1);
-  if (event.target === (event.shiftKey ? first : last) || event.target === dialog) {
-    event.preventDefault();
-    (event.shiftKey ? last : first)?.focus();
-  }
-}
-
-function specModal(opening: Opening, close: () => void, title: string, body: ReactNode) {
-  return (
-    <Modal
-      title={title}
-      busy={false}
-      wide
-      className="factory-spec-modal"
-      closeLabel="Close"
-      initialFocus=".cds--modal-close"
-      returnFocus={opening.trigger}
-      returnFocusFallback={factoryFocusTarget}
-      onKeyDown={wrapSpecFocus}
-      onClose={close}
-    >
-      {body}
-    </Modal>
-  );
-}
-
-// Removing a focused detail can leave focus on the body while the dialog stays open.
-function focusCloseOnError(content: HTMLDivElement | null) {
-  const dialog = content?.closest("dialog:modal");
-  if (dialog && (document.activeElement === document.body || document.activeElement === dialog))
-    dialog.querySelector<HTMLElement>(".cds--modal-close")?.focus({ preventScroll: true });
-}
-
 export function unavailableSpec({ opening, setOpening }: FactorySpecSelection) {
   return (
     opening &&
     specModal(
-      opening,
       () => setOpening(undefined),
       "Spec",
-      <div ref={focusCloseOnError}>
-        <ErrorNotice message="Could not read the spec. The project or database is no longer available." />
-      </div>,
+      null,
+      "Could not read the spec. The project or database is no longer available.",
+      opening.trigger,
+      factoryFocusTarget,
     )
   );
 }
@@ -228,20 +173,12 @@ export function useFactorySpecDialog({
   if (!opening) return { open, dialog: null };
   if (!identity || !api) return { open, dialog: unavailableSpec(selection) };
   const dialog = specModal(
-    opening,
     close,
     spec?.title ?? "Spec",
-    error ? (
-      <div ref={focusCloseOnError}>
-        <ErrorNotice message={error} />
-      </div>
-    ) : workspace ? (
-      <PageTitleNavigationContext.Provider value={null}>
-        {workspace}
-      </PageTitleNavigationContext.Provider>
-    ) : (
-      <p role="status">Reading the spec…</p>
-    ),
+    workspace,
+    error,
+    opening.trigger,
+    factoryFocusTarget,
   );
   return { open, dialog };
 }

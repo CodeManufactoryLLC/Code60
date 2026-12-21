@@ -197,6 +197,7 @@ export function NewRun({
           </AppButton>
           <div className="space-top">
             <CarbonTextInput
+              className="field-count"
               labelText={<>{agents.length === 1 ? "Parallel copies" : "Maximum active runs"}</>}
               type="number"
               min="1"
@@ -219,6 +220,7 @@ export function NewRun({
               </div>
               <div>
                 <CarbonTextInput
+                  className="field-count"
                   labelText={<>Turn timeout</>}
                   value={timeout}
                   placeholder={snapshot.turnTimeout}

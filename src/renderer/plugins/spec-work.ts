@@ -7,7 +7,7 @@ import type { QueueProvider } from "./tasks/queue-dialog.js";
 import type { TaskSpecs } from "./tasks/spec-actions.js";
 
 /**
- * Opens a spec on the Specs page, in its project named by stored ID; with `play`, the page takes
+ * Opens a spec dialog for its stored project ID. With `play`, the dialog takes
  * the spec's next step as it opens.
  */
 export type OpenSpec = (project: string, specId: string, play?: boolean) => void;

@@ -52,7 +52,7 @@ describe("workflow failure", () => {
   it("keeps failures visible above the spec panels without workflow details", () => {
     const html = render("failed", "Build failed", undefined, undefined, true);
     expect(html).toContain("Build failed");
-    expect(html).toContain("Execution status");
+    expect(html).not.toContain("Execution status");
     expect(html).toContain("Activity");
     for (const detail of [
       "workflow-task-list",

@@ -555,8 +555,8 @@ export function WorkflowPlayer({
       )}
       {specView && notices}
       <section className="workflow-player">
-        <h2>Execution status</h2>
-        {snapshot?.budget && (
+        {!specView && <h2>Execution status</h2>}
+        {snapshot?.budget && (!specView || snapshot.budget.extensionId) && (
           <>
             <EntityMetadataCard
               compact

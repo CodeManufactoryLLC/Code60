@@ -137,9 +137,8 @@ export function App({
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
   const askState = useAskState(ask);
-  // Stream the visible Work Owner in both the workspace and the Factory spec dialog.
-  const specId =
-    tabs.active === "specs" || tabs.active === "factory" ? askPageSpec(askState.page) : undefined;
+  // A Work Owner can be visible over any page.
+  const specId = askPageSpec(askState.page);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -170,8 +169,14 @@ export function App({
   );
   const providerManagement = useProviderManagement(api, snapshot);
 
-  const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
-  const [requestedSpec, setRequestedSpec] = useState<SpecRequest>();
+  const [specDialog, setSpecDialog] = useState<{ request: SpecRequest; database: string }>();
+  const specDatabase = JSON.stringify([
+    state?.snapshot.database,
+    state?.databaseGeneration,
+    state?.snapshot.databaseEpoch,
+  ]);
+  const requestSpec = (request: SpecRequest | undefined) =>
+    setSpecDialog(request && { request, database: specDatabase });
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -509,13 +514,12 @@ export function App({
 
   /** Shows Relay on the Chats page. */
   const openRelay = async () => {
-    setChatHistoryOpen(true);
     const id = builtinRelayId(snapshot?.chats ?? []);
     if (!id) throw new Error("Relay is unavailable. Try again shortly.");
     if (!(await navigation.open({ kind: "conversation", id })))
       throw new Error("Could not open Relay. Try again shortly.");
   };
-  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
+  const specAlerts = specAlertActions(notify, requestSpec);
   // A workflow is shown on the Building tab of the spec it builds.
   const openWorkflow = (workflowId: string) =>
     void openWorkflowSpec(
@@ -527,7 +531,6 @@ export function App({
     );
   const openWorkflowTarget = (target: WorkflowTarget) => openWorkflow(target.workflowId);
   const openConversation = (id: string) => {
-    setChatHistoryOpen(true);
     const matchedChat = snapshot?.chats.find(
       (chat) => chat.run?.id === id || chat.conversationId === id,
     );
@@ -723,7 +726,6 @@ export function App({
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
             onOpenChat={() => {
-              setChatHistoryOpen(true);
               const id = builtinRelayId(snapshot?.chats ?? []);
               if (id) void navigation.open({ kind: "conversation", id });
               else selectPage("chat");
@@ -763,9 +765,8 @@ export function App({
           showProject={showProject}
           openReview={openReview}
           openRelay={() => openRelay()}
-          requestedSpec={requestedSpec}
-          chatHistoryOpen={chatHistoryOpen}
-          onChatHistoryOpenChange={setChatHistoryOpen}
+          requestedSpec={specDialog?.database === specDatabase ? specDialog.request : undefined}
+          requestSpec={requestSpec}
           act={act}
           fileAction={fileAction}
           accept={accept}

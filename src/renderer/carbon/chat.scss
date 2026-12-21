@@ -78,10 +78,11 @@
     justify-content: flex-end;
   }
 
-  .chat-row[data-kind='prompt'] .event.prompt {
+  // Restored prompts sit inside a saved-message wrapper, outside the live row's flex layout.
+  .chat-row .event.prompt {
     inline-size: fit-content;
     max-inline-size: 85%;
-    margin: 0;
+    margin-inline-start: auto;
   }
 
   // Time and Copy appear in the space between rows instead of adding to it.

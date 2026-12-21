@@ -56,10 +56,9 @@ export interface AppPagesProps {
   showProject(projectId: string, runId?: string, current?: () => boolean): Promise<void>;
   openReview(id: string): void;
   openRelay(): Promise<void>;
-  /** The spec an alert or a workflow link asked the Specs page to show; new for each request. */
+  /** The spec dialog stays over the page that launched it. */
   requestedSpec?: import("./spec-alert.js").SpecRequest | undefined;
-  chatHistoryOpen: boolean;
-  onChatHistoryOpenChange(open: boolean): void;
+  requestSpec(request: import("./spec-alert.js").SpecRequest | undefined): void;
   act(action: Action): Promise<boolean>;
   fileAction(action: FileTabAction): void;
   accept: (snapshot: import("../bridge/index.js").Snapshot) => void;

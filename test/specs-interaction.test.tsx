@@ -23,9 +23,10 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks, useEffectEvent: (callback: unknown) => callback };
 });
 
-import { MenuItem, Tabs } from "@carbon/react";
+import { ContentSwitcher, MenuItem, Tabs } from "@carbon/react";
 import type { PrimaryPageAction } from "../src/renderer/content-page-header.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { Modal } from "../src/renderer/modal.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { TrajectoryPlace } from "../src/renderer/plugins/spec-trajectory.js";
 import { taskSpecs } from "../src/renderer/plugins/spec-work.js";
@@ -48,6 +49,7 @@ import {
   BuildAmendment,
   renderSpecDetails,
   type SpecChatStatus,
+  SpecDialog,
   SpecList,
   SpecsPage,
   SpecView,
@@ -228,7 +230,7 @@ interface Setup {
   open?: boolean;
   snapshot?: Partial<ShownSnapshot>;
   chat?: ReturnType<typeof chatPort>;
-  focus?: { project: string; specId: string; tab?: string; play?: boolean };
+  focus?: React.ComponentProps<typeof SpecDialog>["focus"];
   workflow?: SpecWorkflowView;
   work?: SpecWork;
 }
@@ -251,21 +253,29 @@ function setup({ api: result = {}, open = true, snapshot: fields = {}, ...props 
     ...fields,
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
-  const view = { active: true, focus: props.focus };
+  const view = { focus: props.focus };
   let tree: Node[] = [];
+  const select = (focus: Setup["focus"]) => {
+    harness().unmount();
+    view.focus = focus;
+  };
   const render = () => {
+    const shared = { api: api as SpecsApi, snapshot, work: props.work };
     tree = elements(
       harness().render(() =>
-        SpecsPage({
-          api: api as SpecsApi,
-          snapshot,
-          active: view.active,
-          focus: view.focus as never,
-          onOpenProject,
-          chat: props.chat,
-          workflow: props.workflow,
-          work: props.work,
-        }),
+        view.focus
+          ? SpecDialog({
+              ...shared,
+              focus: view.focus,
+              onClose: () => select(undefined),
+              chat: props.chat,
+              workflow: props.workflow,
+            })
+          : SpecsPage({
+              ...shared,
+              onOpenProject,
+              onOpenSpec: (project, specId) => select({ project, specId }),
+            }),
       ),
     );
     return tree;
@@ -339,15 +349,15 @@ describe("Single spec details", () => {
     });
   });
 
-  it("opens a Projects request on the full Specs page in the requested project", async () => {
+  it("opens a Projects request in the spec dialog in the requested project", async () => {
     const transport = client();
-    let focus: React.ComponentProps<typeof SpecsPage>["focus"];
+    let focus: Setup["focus"];
     taskSpecs(transport, (project, specId, play) => {
       focus = { project, specId, play };
     }).open({ project: project.projectId, specId: spec.id });
-    transport.pluginCall
-      .mockResolvedValueOnce({ specs: [{ ...spec, projectId: project.projectId }] })
-      .mockResolvedValueOnce(spec);
+    if (!focus) throw new Error("Missing spec request");
+    const request = focus;
+    transport.pluginCall.mockResolvedValueOnce(spec);
     const snapshot = {
       databaseEpoch: project.databaseEpoch,
       knownProjects: [
@@ -357,22 +367,22 @@ describe("Single spec details", () => {
     } as unknown as React.ComponentProps<typeof SpecsPage>["snapshot"];
     const page = () =>
       harness().render(() =>
-        SpecsPage({
+        SpecDialog({
           api: specsApi(transport),
-          active: true,
-          focus,
+          focus: request,
           snapshot,
-          onOpenProject: vi.fn(),
+          onClose: vi.fn(),
         }),
       );
     await expect
       .poll(() => elements(page()).find((node) => node.type === SpecView)?.props.spec)
       .toEqual(spec);
-    expect(transport.pluginCall).toHaveBeenCalledWith("specs", "get", {
+    expect(transport.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "get", {
       ...project,
       id: spec.id,
     });
     const tree = elements(page());
+    expect(tree.find((node) => node.type === Modal)?.props.title).toBe(spec.title);
     expect(tree.find((node) => node.type === "main")?.props["aria-label"]).toBe("Specs");
     expect(tree.some((node) => node.type === SpecList)).toBe(false);
   });
@@ -470,20 +480,26 @@ describe("Specs page", () => {
     expect(page.find(SpecView)).toMatchObject({ spec: second });
   });
 
-  it("shows the list when the spec asked for does not exist", async () => {
+  it("never shows a different spec when the response does not match the request", async () => {
     const page = setup({ focus: { project: projectId, specId: "missing" } });
     await page.load();
-    expect(page.list().rows).toHaveLength(2);
+    expect(page.find(SpecView)).toBeUndefined();
+    expect(page.find(ErrorNotice)?.message).toContain("did not match");
+    expect(page.api.listAll).not.toHaveBeenCalled();
+  });
+
+  it("never falls back to the active project for a missing project", async () => {
+    const page = setup({ focus: { project: "missing", specId: first.id } });
+    await page.load();
+    expect(page.find(ErrorNotice)?.message).toContain("no longer available");
     expect(page.api.get).not.toHaveBeenCalled();
   });
 
-  it("forgets the open spec once the page is left", async () => {
+  it("returns to the directory when the dialog closes", async () => {
     const page = setup();
     await openFromList(page);
     expect(page.find(SpecView)).toBeDefined();
-    page.view.active = false;
-    await page.load();
-    page.view.active = true;
+    invoke(page.find(Modal)?.onClose);
     await page.load();
     expect(page.find(SpecView)).toBeUndefined();
     expect(page.list().rows).toHaveLength(2);
@@ -699,7 +715,7 @@ describe("Specs page", () => {
   });
 });
 
-describe("Spec page tabs", () => {
+describe("Spec dialog navigation", () => {
   it("keeps Draft inside Delivery and selects later stages by their own id", () => {
     const selected: string[] = [];
     const tree = harness().render(() =>
@@ -711,12 +727,15 @@ describe("Spec page tabs", () => {
         children: null,
       }),
     );
-    const [sections, stages] = elements(tree).filter((node) => node.type === Tabs);
+    const sections = elements(tree).find((node) => node.type === ContentSwitcher);
+    const stages = elements(tree).find((node) => node.type === Tabs);
     expect(sections?.props.selectedIndex).toBe(1);
     expect(stages?.props.selectedIndex).toBe(1);
+    invoke(sections?.props.onChange, { name: "intent" });
+    invoke(sections?.props.onChange, { name: "delivery" });
     invoke(stages?.props.onChange, { selectedIndex: 0 });
     invoke(stages?.props.onChange, { selectedIndex: 2 });
-    expect(selected).toEqual(["delivery", "factory-queued"]);
+    expect(selected).toEqual(["intent", "ready", "delivery", "factory-queued"]);
   });
 
   const workflowId = "01900000-0000-4000-8000-000000000077";
@@ -805,7 +824,6 @@ describe("Spec page tabs", () => {
     expect(page.find(SpecTabs)?.tab).toBe("factory-building");
     expect(workflow).toHaveBeenLastCalledWith(workflowId, true, "spec");
     expect(page.find(SpecWorkflow)).toMatchObject({
-      item: { workflowId, attempts: 1 },
       view: `workflow ${workflowId} true`,
     });
     expect(page.find(SpecPullRequest)).toBeUndefined();
@@ -1244,7 +1262,7 @@ describe("Specs api", () => {
   });
 });
 
-describe("Specs page with the spec's Work Owner", () => {
+describe("Spec dialog with the spec's Work Owner", () => {
   it("opens only on first send and retries in the original project without opening Relay", async () => {
     const action = vi
       .fn()

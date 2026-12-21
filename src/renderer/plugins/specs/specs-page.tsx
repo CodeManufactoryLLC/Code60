@@ -51,7 +51,6 @@ import {
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
-  selectedPluginProject,
 } from "../projects.js";
 import {
   type AdvanceOffer,
@@ -71,6 +70,7 @@ import {
   type ReadModels,
 } from "../tasks/queue-dialog.js";
 import { CapabilityFiles } from "./capability-files.js";
+import { specModal } from "./spec-modal.js";
 import {
   SpecActivity,
   SpecAttention,
@@ -127,7 +127,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 }
 
 /**
- * What the Specs page asks of the spec's Work Owner (Relay for a spec not created yet), for a
+ * What the dialog asks of the spec's Work Owner (Relay for a spec not created yet), for a
  * project named by its folder. The bar embeds the Work Owner alongside the selected step.
  */
 export interface SpecChat {
@@ -143,7 +143,7 @@ export interface SpecChat {
 
 export type SpecChatStatus = "none" | "busy" | "ready";
 
-/** Both the workspace and the Factory dialog follow the saved spec's conversation. */
+/** The dialog follows the saved spec's conversation. */
 function specOwnerPanel(
   chat: SpecChat,
   project: string,
@@ -168,7 +168,7 @@ export type SpecWorkflowView = (
   presentation?: "spec",
 ) => ReactNode;
 
-/** What the Specs page reads about a spec's status. */
+/** What the dialog reads about a spec's status. */
 export interface SpecWork {
   /** Continue: the Factory goes on with a spec in Needs attention from where it stopped. */
   resume?(request: ResumeFactoryTask): Promise<unknown>;
@@ -219,65 +219,22 @@ export function pagePlay(
   return offer;
 }
 
-/**
- * Show the project list or the selected spec and its Work Owner.
- */
+/** System → Specs is a directory. Selecting a row leaves the list in place. */
 export function SpecsPage({
   api,
   snapshot,
-  active,
-  focus,
   onOpenProject,
-  workflow,
+  onOpenSpec,
   work,
-  chat,
 }: {
   api: SpecsApi;
-  /** The app snapshot, with the project this window shows. */
-  snapshot: Snapshot & { projectId: string | null };
-  /** The page is shown. Leaving it forgets the open spec, so System → Specs opens on the list. */
-  active: boolean;
-  /**
-   * A spec another page asks for, on `tab` when named: each new request opens it. With `play`, the
-   * page starts writing the spec's next step as it opens, as play on the Factory line asks.
-   */
-  focus?:
-    | {
-        project: string;
-        specId: string;
-        tab?: SpecTab | "workflow" | undefined;
-        play?: boolean | undefined;
-      }
-    | undefined;
+  snapshot: Snapshot;
   onOpenProject(): void;
-  /** The full view of the workflow building the spec, shown on its Building tab. */
-  workflow?: SpecWorkflowView | undefined;
-  /** What the page does with the spec's status. */
+  onOpenSpec(project: string, specId: string): void;
   work?: SpecWork | undefined;
-  chat?: SpecChat | undefined;
 }) {
-  const [selectedId, setSelectedId] = useState<string>();
-  // The person's tab holds for the spec they chose it on; another spec opens where its work is.
-  const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
-  const [refresh, reload] = useSpecRefresh(active);
-  const [autoPlay, setAutoPlay] = useState<string>();
-  useEffect(() => {
-    if (!focus) return;
-    setSelectedId(focus.specId);
-    const tab = focus.tab;
-    // A request with no tab lands on the spec's own stage, whatever tab was open before.
-    setTabChoice(tab ? { specId: focus.specId, tab: requestedSpecTab(tab) } : undefined);
-    if (focus.play) setAutoPlay(focus.specId);
-  }, [focus]);
-  // Leaving the page forgets the open spec; a link or an alert that opens one names it again.
-  const wasActive = useRef(active);
-  useEffect(() => {
-    if (wasActive.current && !active) setSelectedId(undefined);
-    wasActive.current = active;
-  }, [active]);
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const databaseEpoch = snapshot.databaseEpoch;
-  // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.
   const revision = snapshot.pluginRevisions?.specs ?? 0;
   const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
   const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
@@ -292,11 +249,64 @@ export function SpecsPage({
     "Could not read specs.",
   );
   const all = list.state === "ready" ? list.value.specs : [];
-  const selected = selectedId ? all.find((entry) => entry.id === selectedId) : undefined;
-  // The list of every spec shows each one's state, which its task holds once it leaves Draft. An
-  // open spec reads it for its project's queue: only the first queued spec can be pulled.
-  const statuses = useLoaded<AllProjectTasks>(
-    work?.statuses && databaseEpoch !== undefined && projects.length > 0
+  const statuses = useSpecStatuses(
+    work,
+    projects.length > 0 ? databaseEpoch : undefined,
+    taskRevision,
+    factoryRevision,
+  );
+  if (projects.length === 0)
+    return (
+      <main className="specs-page specs-page--scroll" aria-label="Specs">
+        <header className="table-controls">
+          <PageTitle page="specs" className="table-title" />
+        </header>
+        <section className="welcome">
+          <AppButton variant="primary" onClick={onOpenProject}>
+            Open Project
+          </AppButton>
+        </section>
+      </main>
+    );
+
+  return (
+    <main className="specs-page specs-page--scroll" aria-label="Specs">
+      <div className="specs-main">
+        <header className="table-controls">
+          <PageTitle page="specs" className="table-title" />
+        </header>
+        {list.state === "failed" && <ErrorNotice message={list.error} />}
+        {statuses.state === "failed" && <ErrorNotice message={statuses.error} />}
+        {list.state === "loading" && <p className="empty">Reading specs…</p>}
+        {list.state === "ready" && (
+          <SpecList
+            rows={specListRows(
+              all,
+              specStatuses(statuses.state === "ready" ? statuses.value : undefined),
+              (id) => {
+                const known = projects.find((entry) => entry.id === id);
+                return known ? projectLabel(known.path) : "";
+              },
+            )}
+            onOpen={(id) => {
+              const entry = all.find((spec) => spec.id === id);
+              if (entry) onOpenSpec(entry.projectId, id);
+            }}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function useSpecStatuses(
+  work: SpecWork | undefined,
+  databaseEpoch: number | undefined,
+  taskRevision: number,
+  factoryRevision: number,
+) {
+  return useLoaded<AllProjectTasks>(
+    work?.statuses && databaseEpoch !== undefined
       ? `${databaseEpoch}:${taskRevision}:${factoryRevision}`
       : undefined,
     () =>
@@ -305,26 +315,58 @@ export function SpecsPage({
         : Promise.reject(new Error("Connect a database")),
     "Could not read the specs' status.",
   );
-  const project = selected ? selectedPluginProject(projects, selected.projectId) : undefined;
+}
+
+/** Read the requested spec directly, including a new draft that is not yet in the directory. */
+export function SpecDialog({
+  api,
+  snapshot,
+  focus,
+  onClose,
+  workflow,
+  work,
+  chat,
+}: {
+  api: SpecsApi;
+  snapshot: Snapshot;
+  focus: {
+    project: string;
+    specId: string;
+    tab?: SpecTab | "workflow" | undefined;
+    play?: boolean | undefined;
+  };
+  onClose(): void;
+  workflow?: SpecWorkflowView | undefined;
+  work?: SpecWork | undefined;
+  chat?: SpecChat | undefined;
+}) {
+  const [choice, onTab] = useState<SpecTab | undefined>(
+    focus.tab ? requestedSpecTab(focus.tab) : undefined,
+  );
+  const [autoPlay, setAutoPlay] = useState(focus.play ? focus.specId : undefined);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const databaseEpoch = snapshot.databaseEpoch;
+  const revision = snapshot.pluginRevisions?.specs ?? 0;
+  const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
+  const project = projects.find((entry) => entry.id === focus.project);
   const identity = pluginProjectIdentity(project, databaseEpoch);
-  const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
+  const [refresh, reload] = useSpecRefresh(!!identity);
+  const identityKey = identity && JSON.stringify([identity, focus.specId, revision]);
+  const statuses = useSpecStatuses(work, identity?.databaseEpoch, taskRevision, factoryRevision);
   const detail = useLoaded<Spec>(
-    identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}:${refresh}`,
+    identityKey && `${identityKey}:${refresh}`,
     () =>
-      identity && selected
-        ? api.get({ ...identity, id: selected.id })
+      identity
+        ? api.get({ ...identity, id: focus.specId })
         : Promise.reject(new Error("Choose a spec")),
     "Could not read the spec.",
   );
-  // The spec's task, read again after any task write, such as the Factory's. Only a page that can
-  // act on the task reads it.
   const specTask = useSpecTask(
     api,
     identity,
-    selected?.id,
-    work && identityKey && selected
-      ? `${identityKey}:${selected.id}:${selected.revision}:${taskRevision}:${factoryRevision}`
-      : undefined,
+    focus.specId,
+    work && identityKey ? `${identityKey}:${taskRevision}:${factoryRevision}` : undefined,
   );
   // The project's Factory, for the open spec's pull request, build and activity.
   const factory = useLoaded<Factory>(
@@ -346,76 +388,39 @@ export function SpecsPage({
     "Could not read the Factory line.",
   );
   // The open spec's work: its status, its Factory item, the tabs it shows and the build it follows.
-  const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
+  const spec = detail.state === "ready" && detail.value?.id === focus.specId ? detail.value : null;
   const projectFactory = factory.state === "ready" ? factory.value : undefined;
   const gates = line.state === "ready" ? line.value : undefined;
   const workspace = useSpecWorkspace({
     api,
-    active,
+    active: !!identity,
     project,
     identity,
-    selected,
+    selected: spec ? { ...spec, contextItems: spec.context.length } : undefined,
     spec,
     specTask,
     projectFactory,
     gates,
     statuses: statuses.state === "ready" ? statuses.value : undefined,
-    choice: tabChoice?.specId === selected?.id ? tabChoice?.tab : undefined,
-    onTab: (tab) => {
-      if (selected) setTabChoice({ specId: selected.id, tab });
-    },
+    choice,
+    onTab,
     autoPlay,
     clearPlay: () => setAutoPlay(undefined),
     reload,
     chat,
     work,
     workflow,
-    detailError: detail.state === "failed" ? detail.error : undefined,
     factoryError: factory.state === "failed" ? factory.error : undefined,
   });
 
-  if (projects.length === 0)
-    return (
-      <main className="specs-page specs-page--scroll" aria-label="Specs">
-        <header className="table-controls">
-          <PageTitle page="specs" className="table-title" />
-        </header>
-        <section className="welcome">
-          <AppButton variant="primary" onClick={onOpenProject}>
-            Open Project
-          </AppButton>
-        </section>
-      </main>
-    );
-
-  if (!selected || !project)
-    return (
-      <main className="specs-page specs-page--scroll" aria-label="Specs">
-        <div className="specs-main">
-          <header className="table-controls">
-            <PageTitle page="specs" className="table-title" />
-          </header>
-          {list.state === "failed" && <ErrorNotice message={list.error} />}
-          {statuses.state === "failed" && <ErrorNotice message={statuses.error} />}
-          {list.state === "loading" && <p className="empty">Reading specs…</p>}
-          {list.state === "ready" && (
-            <SpecList
-              rows={specListRows(
-                all,
-                specStatuses(statuses.state === "ready" ? statuses.value : undefined),
-                (id) => {
-                  const known = projects.find((entry) => entry.id === id);
-                  return known ? projectLabel(known.path) : "";
-                },
-              )}
-              onOpen={setSelectedId}
-            />
-          )}
-        </div>
-      </main>
-    );
-
-  return workspace;
+  const error = !identity
+    ? "Could not read the spec. The project or database is no longer available."
+    : detail.state === "failed"
+      ? detail.error
+      : detail.state === "ready" && !spec
+        ? "Could not read the spec. The response did not match the selection."
+        : undefined;
+  return specModal(onClose, spec?.title ?? "Spec", workspace, error);
 }
 
 export function useSpecTask(
@@ -447,7 +452,7 @@ export function useSpecRefresh(active: boolean) {
   return [refresh, () => setRefresh((n) => n + 1)] as const;
 }
 
-/** One workspace for the full page and the Factory dialog. The caller owns selection and reads. */
+/** Shared dialog contents. The caller owns selection and reads. */
 export function useSpecWorkspace({
   api,
   project,
@@ -467,7 +472,6 @@ export function useSpecWorkspace({
   chat,
   work,
   workflow,
-  detailError,
   factoryError,
 }: {
   api: SpecsApi | undefined;
@@ -488,7 +492,6 @@ export function useSpecWorkspace({
   chat?: SpecChat | undefined;
   work?: SpecWork | undefined;
   workflow?: SpecWorkflowView | undefined;
-  detailError?: string | undefined;
   factoryError?: string | undefined;
 }) {
   const drafts = useRef(new Map<string, { text: string; expected: string | null }>());
@@ -718,9 +721,7 @@ export function useSpecWorkspace({
           />
         )}
         <section className="specs-details" aria-label={selected.title}>
-          {detailError && <ErrorNotice message={detailError} />}
           {factoryError && <ErrorNotice message={factoryError} />}
-          {!spec && !detailError && <p className="empty">Reading the spec…</p>}
           {spec &&
             identity &&
             renderSpecDetails({
@@ -903,6 +904,13 @@ export function renderSpecDetails({
       active={active}
     />
   );
+  const buildView =
+    buildId &&
+    (tab === "factory-building" || tab === "factory-review") &&
+    workflow?.(buildId, active, "spec");
+  const attention = tab === place.stage && place.stalled && (
+    <SpecAttention task={specTask} factory={projectFactory} item={item} />
+  );
   return (
     <SpecTabs
       advance={advance}
@@ -961,24 +969,17 @@ export function renderSpecDetails({
           </div>
         </SpecStage>
       )}
-      {isTrajectoryStage(tab) && !isSpecStep(tab) && (
+      {tab === "factory-building" && <SpecWorkflow view={buildView}>{attention}</SpecWorkflow>}
+      {isTrajectoryStage(tab) && !isSpecStep(tab) && tab !== "factory-building" && (
         <SpecStage stage={tab}>
-          {tab === place.stage && place.stalled && (
-            <SpecAttention task={specTask} factory={projectFactory} item={item} />
-          )}
+          {attention}
           {factoryStagePanel(tab, {
             approval: specApproval(spec.steps),
             factory: projectFactory,
             deploying,
             item,
             openLink: api.openWebLink,
-            workflow:
-              buildId &&
-              workflow?.(
-                buildId,
-                active && (tab === "factory-building" || tab === "factory-review"),
-                "spec",
-              ),
+            workflow: buildView,
           })}
         </SpecStage>
       )}
@@ -1091,7 +1092,7 @@ function specApproval(steps: Spec["steps"]): string | undefined {
 
 /** What a stage the Factory owns has to show on its tab, from the spec's Factory item. */
 function factoryStagePanel(
-  stage: Exclude<TrajectoryStage, SpecStep>,
+  stage: Exclude<TrajectoryStage, SpecStep | "factory-building">,
   {
     approval,
     factory,
@@ -1118,8 +1119,6 @@ function factoryStagePanel(
       const provider = factory && specProvider(factory, item, true);
       return provider ? <p>{buildsWith(provider)}</p> : null;
     }
-    case "factory-building":
-      return <SpecWorkflow factory={factory} item={item} view={workflow} />;
     case "factory-review":
       return (
         <>

@@ -235,6 +235,7 @@ export function CommandsPage({
                 <CarbonTextInput
                   key={field}
                   {...control}
+                  className={field === "description" ? "" : "field-name"}
                   autoCapitalize={field === "name" ? "none" : undefined}
                   maxLength={field === "title" ? 120 : field === "name" ? 64 : 500}
                 />

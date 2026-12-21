@@ -95,7 +95,7 @@ export function ProjectTaskDialog({
       title={title}
       busy={busy}
       size="md"
-      className="project-task-dialog"
+      className={editing ? "project-task-dialog" : "project-task-dialog new-spec-dialog"}
       closeLabel={`Close ${title}`}
       onClose={onClose}
       onKeyDown={(event) => {
@@ -139,7 +139,7 @@ export function ProjectTaskDialog({
       )}
       <CarbonTextInput
         labelText="Name"
-        className="project-task-name"
+        className="field-name"
         disabled={busy}
         value={draft.name}
         maxLength={PROJECT_TASK_NAME_MAX}

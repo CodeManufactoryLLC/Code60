@@ -139,6 +139,21 @@ describe("a Factory build's stop question in the workflow player", () => {
     expect(page({ status: "unavailable" })).toContain("Retry Work Owner");
   });
 
+  it("keeps routine build metadata out of the spec and in the full workflow", () => {
+    const build = record({
+      status: "running",
+      budget: { spent: { worker: 41000 }, remainingMs: 60000 },
+    });
+    const spec = render(build, { specView: true });
+    expect(spec).toContain('aria-label="Pause workflow"');
+    expect(spec).toContain('aria-label="Workflow activity"');
+    const full = render(build);
+    for (const text of ["Execution status", "Agent-minutes left", "41 sec"]) {
+      expect(spec).not.toContain(text);
+      expect(full).toContain(text);
+    }
+  });
+
   it.each([true, false])(
     "routes earlier pending questions through the Work Owner (spec view %s)",
     (specView) => {

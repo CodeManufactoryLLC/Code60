@@ -1612,7 +1612,7 @@ describe("Actions and New spec on the line", () => {
     const disabled = new Control();
     disabled.disabled = true;
     controls.push(hidden, first, last, disabled);
-    const tab = (target: Control, shiftKey = false) => {
+    const tab = (target: Control, shiftKey = false, ctrlKey = false) => {
       target.focus();
       const preventDefault = vi.fn();
       call(line.find(Modal)?.onKeyDown, {
@@ -1620,6 +1620,7 @@ describe("Actions and New spec on the line", () => {
         currentTarget: { querySelector: () => dialog },
         target,
         shiftKey,
+        ctrlKey,
         preventDefault,
       });
       return preventDefault;
@@ -1627,6 +1628,8 @@ describe("Actions and New spec on the line", () => {
     vi.stubGlobal("Element", Control);
     try {
       expect(tab(first, true)).toHaveBeenCalledOnce();
+      expect(focused).toBe(last);
+      expect(tab(last, false, true)).not.toHaveBeenCalled();
       expect(focused).toBe(last);
       expect(tab(last)).toHaveBeenCalledOnce();
       expect(focused).toBe(first);
@@ -1716,6 +1719,29 @@ describe("Actions and New spec on the line", () => {
     expect(line.find(ErrorNotice)?.message).toBe(
       "Could not read the spec. Close it and try again.",
     );
+    // Losing the focused detail should recover focus without stealing it from another control.
+    const error = line.find(Modal)?.children as Node;
+    const focus = vi.fn();
+    const dialog = {
+      querySelector: (selector: string) => (selector === ".cds--modal-close" ? { focus } : null),
+    };
+    const content = {
+      closest: (selector: string) => (selector === "dialog:modal" ? dialog : null),
+    };
+    const body = {};
+    const document = { body, activeElement: {} };
+    vi.stubGlobal("document", document);
+    try {
+      call(error.props.ref, content);
+      expect(focus).not.toHaveBeenCalled();
+      document.activeElement = body;
+      call(error.props.ref, content);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      call(error.props.ref, null);
+      expect(focus).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(line.find(SpecTabs)).toBeUndefined();
     expect(line.find(SpecView)).toBeUndefined();
     expect(line.specs.open).not.toHaveBeenCalled();
