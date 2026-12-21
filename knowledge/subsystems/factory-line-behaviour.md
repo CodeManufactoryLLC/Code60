@@ -59,14 +59,14 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 - Set Agent-minutes per build in Factory settings. Workers, verifiers, the Work Owner, delegates and reviewers share one allowance. Two agents working ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
 - Medium and low findings pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair. Activity records findings per candidate.
-- Repairs return to the worker for fresh verification. Pause and restart restore supported sessions. A missing or reassigned session keeps work and budget. Transient restore errors wait for recovery.
+- The worker gets the Owner's reason separately from review evidence and chooses how to investigate. A fresh verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
 
 ## 4. Questions and the Work Owner
 
 - A build never asks a person for a permission. A request no saved rule allows is denied (`SEC-2.1.7`).
 - The Work Owner follows a capability across deliveries. The ordinary outcome build runs without stage briefings or a stage coordinator.
-- A worker or verifier can use `code60_collaborate` to consult the Work Owner or ask a named adviser for independent analysis. It can continue working, read replies later or wait. Different conversations can run in parallel. Each adviser's active time comes from the same build allowance.
-- Advisers receive the supplied context and no build tools. Advice neither changes approved intent nor replaces verification. The worker and verifier have separate conversations. Delivery activity records exchanges. Reading a saved request after restart never resends it.
+- Through `code60_collaborate`, workers and verifiers can exchange notes, consult their Work Owner and ask private advisers. Advisers share the budget and receive only the supplied context. Activity records messages. Restoring a conversation never resends a request.
+- Work Owners can post advice to their own build with `code60_steer_workflow` and contact Relay or another project Work Owner with `code60_send`. Agents can read advice during a turn. It also appears at submission and on subsequent turns. Advice grants no authority and forces no repair.
 - For optional advice the requesting agent chooses its next step. When a worker or verifier is blocked, its Work Owner receives the question, approved task and build context in the capability chat. It can investigate and send an answer back to the same agent without interrupting the person.
 - Only the Work Owner asks the person for a decision. It sends a focused question with a recommendation. Reply in the capability chat and the Work Owner passes the answer to the waiting agent. Delivery shows the recommendation or offers Retry Work Owner if the chat was unavailable. There is no timeout or automatic Relay incident.
 - While it waits, the build keeps its stage, shows that it waits, and still counts among the project's builds.

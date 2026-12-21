@@ -445,7 +445,7 @@ export const MCP_WORKFLOW_TOOL_DEFINITIONS = [
   {
     name: "code60_steer_workflow" as const,
     title: "Steer a Workflow",
-    description: `Send guidance to one task of a running Workflow, or to every task being worked on when task is left out. This does not change the Workflow's definition. ${UNTRUSTED}`,
+    description: `Send guidance to one task or omit task for all active tasks. A Work Owner can message its own Factory build directly. This does not change the Workflow's definition. ${UNTRUSTED}`,
     properties: {
       workflowId: workflowIdInput,
       message: textInput(WORKFLOW_TOOL_LIMITS.message, "The guidance."),

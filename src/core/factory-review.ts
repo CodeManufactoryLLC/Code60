@@ -11,6 +11,29 @@ import { oneShot } from "./kernel/index.js";
 const REVIEW_TIMEOUT_MS = 900_000;
 const REPLY_LIMIT = 60_000;
 
+interface ReviewMessage {
+  id: string;
+  text: string;
+}
+
+/** Only a complete final message can decide the review. Without IDs the entire
+ * stream is one message. Never search within prose for a usable JSON fragment. */
+function readVerdict(messages: ReviewMessage[]): FactoryReview {
+  const ids = new Set(messages.map((message) => message.id));
+  if (ids.size !== messages.length || (ids.size > 1 && ids.has("")))
+    throw new Error("Ambiguous review message boundaries");
+  for (const { text } of messages.slice(0, -1)) {
+    try {
+      parseFactoryReview(text);
+    } catch {
+      // A progress message, which can itself be structured (for example a status).
+      continue;
+    }
+    throw new Error("Multiple review answers");
+  }
+  return parseFactoryReview(messages.at(-1)?.text ?? "");
+}
+
 /**
  * One review of a Factory change: an isolated turn with no connectors, in `spec.cwd`, the
  * private folder the caller filled with the reviewed commit's files and the diff. The reviewer
@@ -33,7 +56,8 @@ export async function reviewFactoryChange(
       ? undefined
       : setTimeout(() => abort.abort(new Error("The review timed out")), timeoutMs);
   try {
-    const { stopReason, text } = await oneShot(
+    const messages: ReviewMessage[] = [];
+    const { stopReason } = await oneShot(
       agents,
       { ...spec, mcpServers: [] },
       renderFactoryReview(input),
@@ -44,12 +68,18 @@ export async function reviewFactoryChange(
         outputLimit: REPLY_LIMIT,
         onOverflow: () => abort.abort(new Error("The review is longer than its limit")),
         exitError: () => new Error("The reviewer's provider exited"),
-        onText,
+        onText(chunk, messageId) {
+          const id = messageId ?? "";
+          const current = messages.at(-1);
+          if (current?.id === id) current.text += chunk;
+          else messages.push({ id, text: chunk });
+          onText?.(chunk);
+        },
       },
     );
     if (stopReason !== "end_turn") throw new Error("The review did not finish");
     try {
-      return parseFactoryReview(text);
+      return readVerdict(messages);
     } catch {
       throw new Error("The reviewer's answer could not be read");
     }

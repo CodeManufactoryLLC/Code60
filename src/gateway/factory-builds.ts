@@ -190,10 +190,16 @@ export function factoryBuilds(
       return { base: commit, conflicts: merged.conflicts };
     },
     base: (repository, base) => delivery.fetchFactoryBase(repository, base),
-    review: (input, onText, workflowId, commit) =>
-      delivery.review(input, onText, workflowId, (dest, signal) =>
-        workflows.exportScheduledTree(workflowId, commit, dest, signal),
-      ),
+    review: (input, onText, workflowId, commit) => {
+      const last = workflows.workflowSnapshot?.(workflowId)?.accepted.at(-1);
+      const evidence = last && { revision: last.revision, reason: last.verdict.reason };
+      return delivery.review(
+        evidence ? { ...input, evidence } : input,
+        onText,
+        workflowId,
+        (dest, signal) => workflows.exportScheduledTree(workflowId, commit, dest, signal),
+      );
+    },
     paths: (workflowId, from, commit, base) =>
       workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {

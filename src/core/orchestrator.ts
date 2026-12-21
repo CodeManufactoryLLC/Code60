@@ -107,7 +107,7 @@ export interface OrchestratorOptions {
   mcpServers?: readonly AgentMcpServer[];
   sessionResources?: SessionResourceFactory;
   /** Dynamic context prepended to each user turn without changing recorded user text. */
-  promptContext?: () => string | DescribedText;
+  promptContext?: (promptId?: string) => string | DescribedText;
   /** What this orchestrator's agent is, as the receiver of its prompts. */
   identity?: Actor;
   /** The work its runs belong to: the chat or conversation they serve. */

@@ -240,7 +240,7 @@ export function factoryProtectedPath(path: string, extra = ""): string | undefin
 
 /** What the reviewer answers (utility.factory-review). Keys it adds are dropped. */
 export const factoryReviewSchema = z.object({
-  decision: z.enum(["approve", "changes"]),
+  decision: z.enum(["approve", "changes", "blocked"]),
   summary: z.string().max(FACTORY_LIMITS.reviewSummary),
   findings: z
     .array(
@@ -262,6 +262,7 @@ export function parseFactoryReview(reply: string): FactoryReview {
   const review = factoryReviewSchema.parse(
     JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")),
   );
+  if (review.decision === "blocked") return review;
   if (review.decision === "changes" && review.findings.length === 0)
     throw new Error("The reviewer asked for changes without naming one");
   return review.findings.length ? { ...review, decision: "changes" } : review;

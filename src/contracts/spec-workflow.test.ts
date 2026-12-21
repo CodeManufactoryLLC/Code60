@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  outcomeRequirements,
+  outcomeTasks,
   parseValue,
   type Spec,
   specPlanRunProblems,
@@ -56,6 +58,27 @@ const spec = (change: Partial<Spec> = {}): Spec =>
     ...change,
   });
 
+it("keeps whole active requirements together at the provider boundary", () => {
+  const requirements = Array.from({ length: 72 }, (_, i) => ({
+    id: `REQ-${i + 1}`,
+    title: "Capability",
+    section: "Sharing",
+    text: `Start ${i} ${"x".repeat(890)} end ${i}`,
+  }));
+  const requirementsMarkdown = requirements
+    .map((r) => `## ${r.id} — ${r.title}\n\nSection: Sharing\n\n${r.text}`)
+    .join("\n\n");
+  const approvedSpec = spec({ requirements, requirementsMarkdown });
+  const tasks = outcomeTasks(approvedSpec);
+  expect(outcomeRequirements(approvedSpec)).toBe(requirementsMarkdown);
+  expect(tasks.map((t) => t.verify.slice(approvedSpec.intent.length + 1)).join("")).toBe(
+    requirementsMarkdown,
+  );
+  expect(tasks.length).toBeGreaterThan(1);
+  for (const r of requirements)
+    expect(tasks.filter((t) => t.verify.includes(r.text))).toHaveLength(1);
+  for (const task of tasks) expect(task.instructions).toContain(task.verify);
+});
 describe("running a spec's plan", () => {
   it("turns an approved plan into workflow tasks in stages and lanes", () => {
     const workflow = specPlanWorkflow(spec());

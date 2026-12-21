@@ -367,14 +367,12 @@ describe.skipIf(!sqliteAvailable())("AgentMessages.send", () => {
   it("refuses a send the route table does not allow before anything else", async () => {
     const h = harness();
     const closed: [AgentCaller, CommsToolArgs<"code60_send">][] = [
-      // A Work Owner has an address, but no route from it is open.
-      [OWNER, { address: { type: "relay" }, kind: "notice", text: "Done." }],
-      [OWNER, send(OTHER, "request", "Help me.")],
+      [OWNER, send(SPEC, "request", "Self message.")],
       // A project chat that owns no spec and a Custom Assistant have no address at all.
       [{ type: "chat" }, send(SPEC, "request", "I am Relay.")],
       [{ type: "assistant" }, send(SPEC, "notice", "From relay.")],
       // The route is checked before the receiver: an unknown spec reads the same.
-      [OWNER, send(MISSING, "request", "Anyone?")],
+      [{ type: "chat" }, send(MISSING, "request", "Anyone?")],
     ];
     for (const [caller, args] of closed)
       await expect(h.messages.send(caller, PROJECT, args)).rejects.toThrow("The route is not open");
@@ -384,6 +382,36 @@ describe.skipIf(!sqliteAvailable())("AgentMessages.send", () => {
     expect(rows(h, "relay")).toEqual([]);
     expect(rows(h, `spec:${SPEC}`)).toEqual([]);
     expect(h.created).toEqual([]);
+  });
+
+  it("supports direct owner conversations and replies through the real mailbox", async () => {
+    const h = harness();
+    const question = await h.messages.send(
+      OWNER,
+      PROJECT,
+      send(OTHER, "question", "Which assumption failed?"),
+    );
+    await vi.waitFor(() => expect(h.sent.at(-1)?.text).toContain("Which assumption failed?"));
+    expect(h.sent.at(-1)?.text).toContain(`spec:${SPEC}`);
+    await h.messages.reply(
+      { type: "chat", specId: OTHER },
+      { messageId: question.messageId, text: "An old approval became unreadable." },
+    );
+    await vi.waitFor(() =>
+      expect(h.sent.at(-1)?.text).toContain("An old approval became unreadable."),
+    );
+    expect(h.sent.at(-1)?.route).toBe("agent.reply");
+    expect(h.sent.at(-1)?.session).toBe(h.chat);
+    await h.messages.send(OWNER, PROJECT, {
+      address: { type: "relay" },
+      kind: "notice",
+      text: "Found the regression.",
+    });
+    await vi.waitFor(() => expect(h.relay.inbox).toHaveLength(1));
+    expect(rows(h, "relay")[0]?.text).toContain("Found the regression.");
+    await expect(
+      h.messages.send(OWNER, PROJECT, send(MISSING, "request", "Unknown project")),
+    ).rejects.toThrow("No spec");
   });
 
   it("refuses a spec the project does not have and delivers nothing", async () => {

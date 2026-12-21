@@ -56,10 +56,8 @@ export interface AgentRoute {
 }
 
 /**
- * The one table of open send routes. It starts with the routes that exist today: Relay to a
- * spec's Work Owner. Opening another route (a Work Owner to Relay, a Work Owner to another Work
- * Owner, a project chat to anyone) is the person's choice, made by adding a row here in a
- * reviewed change, and never a side effect of other work.
+ * Relay and project Work Owners can contact one another directly. The host checks
+ * the project, stamps the sender and resolves the recipient.
  *
  * A conversation with no address type here (a project chat that is not a Work Owner, a Custom
  * Assistant) has no outgoing route, so its sends are refused.
@@ -68,7 +66,9 @@ export interface AgentRoute {
  * message's sender (`replyAllowed`).
  */
 export const AGENT_ROUTES: readonly AgentRoute[] = [
-  { from: "relay", to: "spec", kinds: ["request", "question", "notice"] },
+  { from: "relay", to: "spec", kinds: MESSAGE_KINDS },
+  { from: "spec", to: "relay", kinds: MESSAGE_KINDS },
+  { from: "spec", to: "spec", kinds: MESSAGE_KINDS },
 ];
 
 /** Whether the route table lets `from` send a message of `kind` to `to`. */

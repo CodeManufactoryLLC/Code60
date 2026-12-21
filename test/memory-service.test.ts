@@ -199,6 +199,12 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     exchange(memory, "Discarded cache setting.");
     const prepared = await memory.prepare(turn(), new AbortController().signal);
     expect(prepared.context).toContain("Discarded cache setting");
+    const decision = await memory.prepare(
+      { ...turn(), recall: false },
+      new AbortController().signal,
+    );
+    expect(decision.used).toEqual([]);
+    expect(decision.context).toContain("Historical continuity checkpoint");
     const other = runtime("project");
     const unrelated = await other.prepare(turn(), new AbortController().signal);
     await service.rewind(`relay:${key}`, 1);
@@ -696,6 +702,12 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     const result = await m.prepare(turn("Redis"), new AbortController().signal);
     expect(result.used).toHaveLength(1);
     expect(result.context).toContain("user-stated");
+    const scoped = await m.prepare(
+      { ...turn("Redis"), recall: false },
+      new AbortController().signal,
+    );
+    expect(scoped.used).toEqual([]);
+    expect(scoped.context).not.toContain("Redis cache runs locally.");
     expect(result.warning).toContain("lexical");
     expect((await other.prepare(turn("Redis"), new AbortController().signal)).used).toEqual([]);
     const r = must(store.browse({}).records[0]);

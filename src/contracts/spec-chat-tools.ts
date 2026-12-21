@@ -115,7 +115,7 @@ export const MCP_SPEC_CHAT_TOOL_DEFINITIONS = [
     kind: "spec-chat" as const,
     title: "Decide for the spec's build",
     description:
-      "Answer one decision of your spec's build, which Code60 sent you with its decision id, its point and the reply it accepts. Give the reply object for that point exactly as the decision message describes it. A reply that does not fit is refused with what to fix; call again. Decide each decision once, in the turn it arrived; a decision you leave unanswered falls back to Code60's default after its time limit.",
+      "Answer one decision of your spec's build, which Code60 sent you with its decision id, its point and the reply it accepts. Give the reply object for that point exactly as the decision message describes it. A reply that does not fit is refused with what to fix; call again. Decide each decision once, in the turn it arrived; an unanswered decision defaults when your turn ends or its deadline expires.",
     properties: {
       decision: {
         type: "string",

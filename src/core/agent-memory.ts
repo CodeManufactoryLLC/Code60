@@ -9,6 +9,8 @@ import { oneShot } from "./kernel/index.js";
 import type { RunEvent, RunRecord } from "./types.js";
 
 export interface MemoryTurn {
+  /** Automatic decisions already include their evidence. Continuity still applies. */
+  recall?: boolean;
   text: string;
   delivered: string;
   turn: number;

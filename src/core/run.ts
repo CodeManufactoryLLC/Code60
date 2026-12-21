@@ -130,7 +130,7 @@ export interface RunSettings {
    * Additional context sent with each user turn, but not recorded as user-authored text. A host
    * that returns the parts it was built from has them recorded on the turn's envelope.
    */
-  promptContext?: () => string | DescribedText;
+  promptContext?: (promptId?: string) => string | DescribedText;
   /** What this run's agent is, as the receiver of its prompts. Defaults to a worker. */
   identity?: Actor;
   /** The work this run belongs to, beyond its own id: its chat, workflow or spec. */
@@ -1427,7 +1427,7 @@ export class Run {
     sender: PromptSender,
     deliveredText: string,
   ): { request: string; draft: MessageDraft } {
-    const supplied = this.settings.promptContext?.();
+    const supplied = this.settings.promptContext?.(sender.part?.promptId);
     const context = typeof supplied === "string" ? supplied : supplied?.text;
     const heading = sender.automatic
       ? "--- Automatic Code60 update (not written by the user) ---"
@@ -1587,6 +1587,7 @@ export class Run {
               {
                 text,
                 delivered: sent,
+                ...(sender.part?.promptId === "spec.chat-decision" ? { recall: false } : {}),
                 turn,
                 usage: this.record.sessionState?.usage ?? null,
               },

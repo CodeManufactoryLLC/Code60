@@ -1862,6 +1862,21 @@ describe("Factory review and repair", () => {
     ).rejects.toThrow("This spec no longer exists");
   });
 
+  it("keeps missing reviewer access out of code repair and never approves it", async () => {
+    const { builds, repairs, tick, item, task } = await opened();
+    builds.review.mockResolvedValueOnce({
+      decision: "blocked",
+      summary: "Cannot read change.diff",
+      findings: [],
+    });
+    await tick();
+    const stopped = await item(task.id);
+    expect(stopped?.note).toContain("Cannot read change.diff");
+    expect(stopped?.approvedCommit).toBeUndefined();
+    expect(repairs).toHaveLength(0);
+    expect(builds.merge).not.toHaveBeenCalled();
+  });
+
   it("posts the findings once, repairs in the build's own run, pushes and reviews again", async () => {
     const { builds, started, repairs, tick, item, statusOf, finish, task, branch } = await opened({
       checkCommand: "npm test",
@@ -1889,7 +1904,7 @@ describe("Factory review and repair", () => {
           {
             name: "Fix what the review found 1",
             instructions: expect.stringContaining(findings),
-            verify: expect.stringContaining("Every problem listed in the task is fixed"),
+            verify: expect.stringContaining("material defects are resolved"),
             checks: ["npm test"],
           },
         ],

@@ -15,6 +15,7 @@ const request = z.union([
 
 interface Ports {
   history(): Promise<WorkflowEvent[]>;
+  inScope(event: WorkflowEvent): boolean;
   record(kind: string, data: object): Promise<boolean>;
   owner(message: string, signal: AbortSignal): Promise<string | undefined>;
   open(signal: AbortSignal, restoreId?: string): Promise<AgentSession>;
@@ -44,9 +45,29 @@ export class BuildConversations {
     private readonly ports: Ports,
   ) {}
 
+  /** Only addressed notes are shared. Private advisers and other agents' transcripts stay private. */
+  async inbox() {
+    return this.incoming(await this.ports.history());
+  }
+
+  incoming(events: readonly WorkflowEvent[], after = 0) {
+    const role = this.sender.split(":")[0];
+    return events
+      .filter(
+        (e) =>
+          e.sequence > after &&
+          this.ports.inScope(e) &&
+          e.kind === "collaboration_sent" &&
+          (e.detail.to === role || e.detail.to === "build"),
+      )
+      .slice(-50)
+      .map(({ detail: { id, role: from, message } }) => ({ id, from, message, untrusted: true }));
+  }
+
   private async history() {
     return (await this.ports.history()).filter(
       (e) =>
+        this.ports.inScope(e) &&
         e.detail.sender === this.sender &&
         (e.kind === "collaboration_sent" || e.kind === "collaboration_reply"),
     );
@@ -58,15 +79,28 @@ export class BuildConversations {
     signal.throwIfAborted();
     this.closed.signal.throwIfAborted();
     if ("list" in input)
-      return history
-        .filter((e) => e.kind === "collaboration_sent")
-        .slice(-50)
-        .map(({ detail: { id, to } }) => ({ id, to, pending: this.pending.has(String(id)) }));
+      return [
+        ...history
+          .filter((e) => e.kind === "collaboration_sent")
+          .slice(-50)
+          .map(({ detail: { id, to } }) => ({ id, to, pending: this.pending.has(String(id)) })),
+        ...(await this.inbox()),
+      ];
     if ("read" in input) {
       const sent = history.find(
         (e) => e.kind === "collaboration_sent" && e.detail.id === input.read,
       );
-      if (!sent) throw new Error("No such message in this conversation.");
+      if (!sent) {
+        const received = (await this.inbox()).find((note) => note.id === input.read);
+        if (received) return { ...received, status: "received" };
+        throw new Error("No such message in this conversation.");
+      }
+      if (
+        sent.detail.to === "worker" ||
+        sent.detail.to === "verifier" ||
+        sent.detail.to === "build"
+      )
+        return { ...sent.detail, status: "posted", untrusted: true };
       const pending = this.pending.get(input.read);
       if (pending && !input.wait) return { id: input.read, status: "pending" };
       if (pending) await waitForReply(pending, signal);
@@ -94,6 +128,9 @@ export class BuildConversations {
     if (!saved) throw new Error("Could not save the message.");
     signal.throwIfAborted();
     this.closed.signal.throwIfAborted();
+    // Worker and verifier turns alternate. Leave a note for the actual role without
+    // launching a namesake adviser, waiting for an inactive role or forcing a turn.
+    if (to === "worker" || to === "verifier" || to === "build") return { id, to, status: "posted" };
     // Preserve turn ordering within one native conversation, never across colleagues.
     const thread = (this.threads.get(to) ?? Promise.resolve())
       .then(async () => {

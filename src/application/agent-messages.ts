@@ -102,9 +102,13 @@ export class AgentMessages {
   ): Promise<CommsSendResult> {
     const from = addressOf(caller);
     const to = args.address;
-    if (!from || !routeAllows(from.type, to.type, args.kind))
+    if (
+      !from ||
+      formatAddress(from) === formatAddress(to) ||
+      !routeAllows(from.type, to.type, args.kind)
+    )
       throw new Error(
-        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Code60's route table decides who may message whom, and only the person opens a route.`,
+        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another within this project.`,
       );
     const store = this.ports.store();
     const sender = formatAddress(from);

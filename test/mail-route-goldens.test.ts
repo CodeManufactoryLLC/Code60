@@ -247,6 +247,29 @@ function todaysRoutes(): Golden[] {
       sender: agentMessageSender({ type: "spec", specId: SPEC }, "reply"),
     },
     {
+      route: "agent.message",
+      to: "relay",
+      text: renderAgentMessage({
+        id: MESSAGE,
+        from: AGENT_FROM["agent.reply"],
+        kind: "question",
+        text: "What changed upstream?",
+      }),
+      sender: agentMessageSender(AGENT_FROM["agent.reply"], "message"),
+    },
+    {
+      route: "agent.reply",
+      to: `spec:${SPEC}`,
+      text: renderAgentReply({
+        id: REPLY,
+        from: AGENT_FROM["agent.message"],
+        kind: "question",
+        text: "The filename rules changed.",
+        answers: MESSAGE,
+      }),
+      sender: agentMessageSender(AGENT_FROM["agent.message"], "reply"),
+    },
+    {
       // ConversationSchedules.take (no notices) -> ConversationCoordinator.deliverSchedules.
       route: "schedule.run",
       to: "chat:run-1",
@@ -309,7 +332,11 @@ describe("automatic route goldens", () => {
       const to = golden.to as OwnerAddress;
       const taskId = route.startsWith("worker.") ? TASK : undefined;
       const from =
-        route === "agent.message" || route === "agent.reply" ? AGENT_FROM[route] : undefined;
+        route === "agent.message" || route === "agent.reply"
+          ? to === "relay"
+            ? AGENT_FROM["agent.reply"]
+            : AGENT_FROM["agent.message"]
+          : undefined;
       // An undefined sender is passed on as `origin: undefined`, which `promptSender` reads.
       expect(
         promptSender(mailSender(route, to, { template, taskId, from })),

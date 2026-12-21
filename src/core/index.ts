@@ -182,7 +182,7 @@ export async function prepareOrchestrationChat(
     mcpServers?: readonly AgentMcpServer[];
     sessionResources?: import("./session-resources.js").SessionResourceFactory;
     orchestrationAutoApproval?: () => boolean;
-    promptContext?: () => string | DescribedText;
+    promptContext?: (promptId?: string) => string | DescribedText;
     identity?: Actor;
     trace?: () => Partial<MessageTrace>;
     recovery?: RunRecord;

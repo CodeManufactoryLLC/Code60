@@ -143,42 +143,30 @@ export function specPlanWorkflow(spec: Spec): Pick<WorkflowDraft, "name" | "task
   return { name: spec.title, tasks: placedTasks(spec) };
 }
 
-/** Dispatch the approved outcome directly. Optional notes never prescribe execution order.
- * Split only at requirement boundaries for the provider input size limit. */
+/** The same approved wording goes to the worker, verifier and PR reviewer. */
+export function outcomeRequirements(spec: Spec): string {
+  const active = spec.requirements.filter((item) => specRequirementState(item) !== "retired");
+  if (spec.requirementsMarkdown && active.length === spec.requirements.length)
+    return spec.requirementsMarkdown;
+  return active.map((item) => `- ${item.id} (${item.title}): ${item.text.trim()}`).join("\n");
+}
+
+/** Keep headings and bodies together when a long capability needs more than one task. */
 export function outcomeTasks(spec: Spec): WorkflowTask[] {
   if (!specStepsApproved(spec.steps) || !spec.intent.trim() || !spec.requirements.length)
     throw new Error("Approve intent and requirements first.");
-  let group: string[] = [];
-  const groups: string[][] = [group];
-  let length = 0;
+  let remaining = outcomeRequirements(spec);
+  if (!remaining.trim()) throw new Error("Include an active requirement before building.");
+  const groups: string[] = [];
   const room = INSTRUCTIONS_LIMIT - spec.intent.length - 2;
-  if (
-    spec.requirementsMarkdown &&
-    !spec.requirements.some((item) => specRequirementState(item) === "retired")
-  ) {
-    let remaining = spec.requirementsMarkdown;
-    while (remaining.length > room) {
-      const line = remaining.lastIndexOf("\n", room - 1);
-      const split = line > 0 ? line + 1 : room;
-      group.push(remaining.slice(0, split));
-      group = [];
-      groups.push(group);
-      remaining = remaining.slice(split);
-    }
-    group.push(remaining);
-  } else
-    for (const item of spec.requirements) {
-      if (specRequirementState(item) === "retired") continue;
-      const line = `- ${item.id} (${item.title}): ${item.text.trim()}`;
-      if (length + line.length + 1 > room) {
-        group = [];
-        groups.push(group);
-        length = 0;
-      }
-      group.push(line);
-      length += line.length + 1;
-    }
-  if (!groups[0]?.length) throw new Error("Include an active requirement before building.");
+  while (remaining.length > room) {
+    const heading = remaining.lastIndexOf("\n## ", room - 1);
+    const line = heading > 0 ? heading : remaining.lastIndexOf("\n", room - 1);
+    const split = line > 0 ? line + 1 : room;
+    groups.push(remaining.slice(0, split));
+    remaining = remaining.slice(split);
+  }
+  groups.push(remaining);
   const guidance = authoredDesign([
     ...(!spec.steps.design.outdated && spec.design
       ? [spec.design.summary, ...spec.design.sections.map((s) => s.title + "\n" + s.body)]
@@ -189,11 +177,13 @@ export function outcomeTasks(spec: Spec): WorkflowTask[] {
       : []),
   ]);
   return groups.map((items, i) => {
-    const verify = [spec.intent, ...items].join("\n");
+    const verify = [spec.intent, items].join("\n");
+    const guidanceRoom = Math.min(DESIGN_PART_LIMIT, INSTRUCTIONS_LIMIT - verify.length - 2);
+    const design = guidanceRoom > SHORTENED.length ? shorten(guidance, guidanceRoom) : "";
     return {
       name: groups.length === 1 ? spec.title : `${spec.title} (${i + 1})`,
       instructions: withContext(
-        [verify, shorten(guidance, DESIGN_PART_LIMIT)].filter(Boolean).join("\n\n"),
+        [verify, design].filter(Boolean).join("\n\n"),
         contextBlock(spec.context),
       ),
       verify,

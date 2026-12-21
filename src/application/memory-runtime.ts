@@ -347,7 +347,7 @@ export class MemoryRuntime implements RunMemory {
           "Memory was forgotten. This conversation continued in a fresh agent session without the deleted checkpoint.";
     }
     const used: string[] = [];
-    if (this.service.learning && limits.recallTokens && turn.text.trim()) {
+    if (turn.recall !== false && this.service.learning && limits.recallTokens && turn.text.trim()) {
       try {
         const registered = await this.register();
         const hits = await this.service.call<{ records: MemoryRecord[]; warning?: string }>(

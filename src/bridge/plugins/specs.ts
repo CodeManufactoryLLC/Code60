@@ -25,6 +25,7 @@ export {
   isSpecTool,
   nextSpecStepToWrite,
   OUTCOME_STEPS,
+  outcomeRequirements,
   outcomeRevision,
   outcomeTasks,
   outdatedSpecSteps,

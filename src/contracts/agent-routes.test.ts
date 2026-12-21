@@ -74,7 +74,7 @@ describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
     expect([...ADDRESS_TYPES].sort()).toEqual(["relay", "spec"]);
   });
 
-  it("allows relay to send every kind to a Work Owner, and no other send", () => {
+  it("opens direct communication among Work Owners and Relay", () => {
     const allowed: string[] = [];
     for (const from of ADDRESS_TYPES)
       for (const to of ADDRESS_TYPES)
@@ -84,19 +84,27 @@ describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
       "relay to spec request",
       "relay to spec question",
       "relay to spec notice",
+      "spec to relay request",
+      "spec to relay question",
+      "spec to relay notice",
+      "spec to spec request",
+      "spec to spec question",
+      "spec to spec notice",
     ]);
   });
 
-  it("holds exactly today's one route", () => {
+  it("has only the project and Relay routes", () => {
     expect(AGENT_ROUTES).toEqual([
-      { from: "relay", to: "spec", kinds: ["request", "question", "notice"] },
+      { from: "relay", to: "spec", kinds: MESSAGE_KINDS },
+      { from: "spec", to: "relay", kinds: MESSAGE_KINDS },
+      { from: "spec", to: "spec", kinds: MESSAGE_KINDS },
     ]);
   });
 
-  it("opens no route between Work Owners, from a Work Owner to Relay, or from Relay to itself", () => {
+  it("allows project peers and rejects Relay sending to itself", () => {
     for (const kind of MESSAGE_KINDS) {
-      expect(routeAllows("spec", "spec", kind)).toBe(false);
-      expect(routeAllows("spec", "relay", kind)).toBe(false);
+      expect(routeAllows("spec", "spec", kind)).toBe(true);
+      expect(routeAllows("spec", "relay", kind)).toBe(true);
       expect(routeAllows("relay", "relay", kind)).toBe(false);
     }
   });
@@ -115,8 +123,7 @@ describe("replies (REQ-3.4)", () => {
 
   it("lets the receiver of a message reply to it, whatever the send routes are", () => {
     expect(replyAllowed(owner, { from: relay, to: owner })).toBe(true);
-    // No send route runs from a Work Owner to Relay, yet Relay may answer one that reached it.
-    expect(routeAllows("spec", "relay", "question")).toBe(false);
+    expect(routeAllows("spec", "relay", "question")).toBe(true);
     expect(replyAllowed(relay, { from: owner, to: relay })).toBe(true);
     expect(replyAllowed(otherOwner, { from: owner, to: otherOwner })).toBe(true);
   });

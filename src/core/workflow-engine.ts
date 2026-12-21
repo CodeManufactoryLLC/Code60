@@ -422,7 +422,28 @@ export interface WorkflowEngineOptions {
   coordinatorChat?: (runId: string) => WorkflowChatCoordinator | undefined;
 }
 
+function relatedTasks(r: StoredRun, task: PlanTask) {
+  if (!r.agentTime || r.plan.tasks.length < 2) return {};
+  return {
+    relatedTasks: r.plan.tasks
+      .filter((other) => other !== task)
+      .map(({ name, verify }) => ({ name, verify })),
+  };
+}
+
+function ownerContext(r: StoredRun, task: PlanTask) {
+  return {
+    task: {
+      name: task.name,
+      instructions: task.instructions,
+      ...(!task.instructions.includes(task.verify) ? { verify: task.verify } : {}),
+    },
+    ...relatedTasks(r, task),
+  };
+}
+
 interface TurnSubmission {
+  startedAtSequence?: number;
   take?: () => unknown;
 }
 interface ManagedSession {
@@ -2271,6 +2292,36 @@ export class WorkflowEngine {
     return this.status(id);
   }
 
+  /** An Owner message is available immediately and survives restore. Reading it
+   * does not invalidate a candidate, reopen a task, or require a reply. */
+  async advise(id: string, message: string, task?: number, actor?: WorkflowActor) {
+    const r = this.getRun(id);
+    const slots = task === undefined ? pausedSlots(r) : [r.slots[task]];
+    if (
+      !r.agentTime ||
+      isTerminal(r.status) ||
+      !slots.length ||
+      slots.some((s) => !s || s.state === "accepted")
+    )
+      throw new Error("There is no active build task to advise.");
+    for (const slot of slots) {
+      if (!slot) continue;
+      if (
+        !(await this.save(r, "collaboration_sent", {
+          id: randomUUID(),
+          sender: "owner",
+          role: "owner",
+          taskIndex: r.slots.indexOf(slot),
+          to: "build",
+          message,
+          ...by(actor),
+        }))
+      )
+        throw new Error("Could not save the advice.");
+    }
+    return this.status(id);
+  }
+
   /**
    * Sends guidance to one task (`task` is its index), or to every task being worked on, or
    * else to the task that runs next.
@@ -2841,6 +2892,12 @@ export class WorkflowEngine {
         if (revision !== snapshotWorkflowTree(cwd, this.runDir(r))) return undefined;
         return parsed.data;
       };
+      // Advice arriving during the turn rides on the existing submission receipt.
+      // It is never a reason to reject the submission or force another round.
+      return managed.conversations?.incoming(
+        this.ledger(r).events ?? [],
+        submission.startedAtSequence,
+      );
     };
     const collaborate = async (args: unknown, signal: AbortSignal) => {
       if (
@@ -3060,7 +3117,13 @@ export class WorkflowEngine {
     if (r.agentTime && !coordinator) {
       managed.conversations = new BuildConversations(role + ":" + session.sessionId, {
         history: () => this.liveEvents(r),
-        record: (kind, data) => this.save(r, kind, { ...data, role, task: task?.name }),
+        inScope: ({ detail }) =>
+          detail.planRevision === (r.planRevision ?? 0) &&
+          (detail.taskIndex === undefined
+            ? detail.task === task?.name
+            : detail.taskIndex === r.slots.indexOf(slot)),
+        record: (kind, data) =>
+          this.save(r, kind, { ...data, role, task: task?.name, taskIndex: r.slots.indexOf(slot) }),
         charge: () => {
           const charge = this.beginAgentTurn(r.id, "delegate");
           if (!charge) throw new Error("No active build.");
@@ -3101,7 +3164,12 @@ export class WorkflowEngine {
               point: "question",
               timeoutMs: 0,
               signal,
-              data: JSON.stringify({ task: task?.name, role, question, checkout: r.checkout }),
+              data: JSON.stringify({
+                ...(task && ownerContext(r, task)),
+                role,
+                question,
+                checkout: r.checkout,
+              }),
               check: (value) =>
                 coordinatorReplies.question.safeParse(value).success
                   ? undefined
@@ -3525,7 +3593,34 @@ export class WorkflowEngine {
 
     const sessionId = managed.session.sessionId;
     const messages = [...slot.messages];
+    managed.submission.startedAtSequence = r.cursor;
+    const notes = await managed.conversations?.inbox();
+    const review =
+      r.agentTime && slot.worker
+        ? (await this.liveEvents(r)).findLast(
+            (e) =>
+              e.kind === "verdict" &&
+              e.detail.worker === slot.worker &&
+              e.detail.planRevision === (r.planRevision ?? 0),
+          )?.detail
+        : undefined;
+    const decision = review?.ownerDecision as { decision: string; reason: string } | undefined;
+    const ownerRepair =
+      role === "worker" && decision?.decision === "repair" && review?.reason === slot.feedback;
     const data = {
+      ...(notes?.length ? { messages: notes } : {}),
+      ...relatedTasks(r, task),
+      ...(review && (ownerRepair || role === "verifier")
+        ? {
+            reviewEvidence: {
+              revision: review.revision,
+              findings: review.findings,
+              reason: review.verifierReason,
+              checks: review.checks,
+              ...(role === "verifier" ? { previousDecision: decision } : {}),
+            },
+          }
+        : {}),
       task:
         role === "verifier"
           ? task
@@ -3539,7 +3634,7 @@ export class WorkflowEngine {
         name: a.name,
         result: a.result.slice(0, 4096),
       })),
-      feedback: slot.feedback,
+      feedback: ownerRepair ? decision.reason : slot.feedback,
       operatorGuidance: slot.guidance.join("\n").slice(-65_536),
       ...(role === "verifier" ? { candidate: slot.candidate } : {}),
       ...(role === "worker" && slot.briefing ? { briefing: slot.briefing } : {}),
@@ -3684,11 +3779,7 @@ export class WorkflowEngine {
               questionId: q.id,
               role: slot.phase,
               question: q.text,
-              task: {
-                name: task.name,
-                instructions: task.instructions,
-                ...(!task.instructions.includes(task.verify) ? { verify: task.verify } : {}),
-              },
+              ...ownerContext(r, task),
               checkout: r.checkout,
             }),
             check: (value) =>
@@ -3887,12 +3978,12 @@ export class WorkflowEngine {
         signal,
         timeoutMs: 0,
         data: JSON.stringify({
-          task: {
-            name: task.name,
-            instructions: task.instructions,
-            ...(!task.instructions.includes(task.verify) ? { verify: task.verify } : {}),
-          },
+          ...ownerContext(r, task),
           candidate: slot.candidate,
+          remainingAgentMinutes: Math.max(
+            0,
+            timeLimitMinutes(r) - (this.meter(r)?.used ?? 0) / this.minuteMs,
+          ),
           findings: v.findings,
           reason: v.reason,
           checks: v.checks,
