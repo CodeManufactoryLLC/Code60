@@ -1432,7 +1432,14 @@ describe("Add to Factory queue dialog", () => {
           ?.props as Props,
         "onClick",
       );
-    expect(field("Verify with")?.helperText).toContain("Claude Code, two");
+    const expectCleanSelectors = () => {
+      for (const label of ["Build with", "Verify with"]) {
+        expect(field(label)).toBeDefined();
+        expect(field(label)).not.toHaveProperty("helperText");
+      }
+    };
+    expectCleanSelectors();
+    expect(field("Verify with")?.value).toBe("");
     submit();
     expect(onQueue).toHaveBeenLastCalledWith({});
     await choose("Build with", "codex");
@@ -1440,6 +1447,7 @@ describe("Add to Factory queue dialog", () => {
     await choose("Verify with", "codex");
     await choose("Verifier Model", "two");
     await choose("Verifier Reasoning", "high");
+    expectCleanSelectors();
     submit();
     const worker = { provider: "codex", modelSettings: [model("one")] };
     expect(onQueue).toHaveBeenLastCalledWith({

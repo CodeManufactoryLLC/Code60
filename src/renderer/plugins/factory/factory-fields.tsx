@@ -96,11 +96,6 @@ export function FactoryFields({
           <Select
             className="field-name"
             labelText="Build with"
-            helperText={
-              draft.provider
-                ? "These defaults apply when a build starts unless the spec names its own provider."
-                : "Choose a connected provider to set a default model and reasoning level."
-            }
             value={draft.provider}
             onChange={(event) => onChange({ provider: event.target.value, modelSettings: [] })}
             {...invalid("provider")}
@@ -182,7 +177,6 @@ export function FactoryFields({
                 className="field-name"
                 labelText="Verify with"
                 value={verifier?.provider ?? ""}
-                helperText="Choose a separate provider and model for task verification, or follow the developer’s settings."
                 onChange={(event) => {
                   const provider = event.target.value;
                   onChange({ verifier: provider ? { provider } : undefined });

@@ -115,12 +115,6 @@ export function FactoryQueueDialog({
     busy,
     verifier: true,
   });
-  const describe = (choice: Pick<QueueBuild, "provider" | "modelSettings">) =>
-    [
-      providers.find(({ id }) => id === choice.provider)?.name ?? choice.provider,
-      ...(choice.modelSettings?.map(({ value }) => value) ?? []),
-    ].join(", ");
-  const defaultVerifier = defaults?.verification.verifier;
   const title = approve ? "Approve and queue" : "Add to Factory queue";
   return (
     <Modal
@@ -165,13 +159,6 @@ export function FactoryQueueDialog({
           className="field-name"
           labelText="Build with"
           disabled={busy}
-          helperText={
-            provider
-              ? "This developer choice applies to this build only."
-              : defaults?.provider
-                ? `Factory default — ${describe(defaults)}`
-                : "Choose a provider to select a model, or keep the Factory default."
-          }
           value={provider}
           onChange={(event) => {
             setProvider(event.target.value);
@@ -204,13 +191,6 @@ export function FactoryQueueDialog({
               className="field-name"
               labelText="Verify with"
               disabled={busy}
-              helperText={
-                verifyWith
-                  ? "This verifier choice applies to this build only."
-                  : defaultVerifier
-                    ? `Factory default — ${describe(defaultVerifier)}`
-                    : "The verifier uses this build’s developer model and settings."
-              }
               value={verifyWith?.provider ?? ""}
               onChange={(event) => {
                 const provider = event.target.value;
