@@ -1,14 +1,13 @@
-import { SelectItem } from "@carbon/react";
-import { useEffect, useState } from "react";
+import { ContentSwitcher, SelectItem, Switch } from "@carbon/react";
+import { useEffect, useId, useState } from "react";
 import type {
   Factory,
   FactorySettings,
-  ModelSettings,
   PluginProjectRequest,
   QueueFactoryTask,
 } from "../../../bridge/index.js";
 import { Button as AppButton, Select as CarbonSelect, ErrorNotice, Modal } from "../../kit.js";
-import { type ReadModels, useBuildModels } from "../build-models.js";
+import { type ModelSource, type ReadModels, useBuildModels } from "../build-models.js";
 
 export type QueueBuild = Pick<QueueFactoryTask, "provider" | "modelSettings" | "verifier">;
 export type { ReadModels } from "../build-models.js";
@@ -29,13 +28,48 @@ export interface QueueChoice {
 export const queueAsks = (providers: readonly QueueProvider[] | undefined): boolean =>
   (providers?.length ?? 0) > 0;
 
-/** The choices of Build with: the Factory's own first, then each connected provider. */
+/** Each role starts on its Factory default, followed by the connected providers. */
 export const queueChoices = (providers: readonly QueueProvider[]): QueueChoice[] => [
-  { value: "", label: "The Factory's provider" },
+  { value: "", label: "Factory default" },
   ...providers.map(({ id, name }) => ({ value: id, label: name })),
 ];
 
-/** A choice belongs to one provider and one model. Changing either clears dependent settings. */
+/** Keep the two selections and their live model queries independent across tab changes. */
+function useQueueModel(
+  {
+    identity,
+    modelOptions,
+    providers,
+    busy,
+  }: ModelSource & {
+    providers: readonly QueueProvider[];
+    busy: boolean;
+  },
+  enabled = true,
+) {
+  const [selection, setSelection] = useState<QueueBuild["verifier"]>();
+  const choice = enabled ? selection : undefined;
+  const provider = choice?.provider ?? "";
+  const connected = !provider || providers.some((entry) => entry.id === provider);
+  const models = useBuildModels({
+    identity,
+    modelOptions,
+    provider,
+    connected,
+    chosen: choice?.modelSettings ?? [],
+    onChange: (modelSettings) => {
+      setSelection({ provider, ...(modelSettings.length ? { modelSettings } : {}) });
+    },
+    busy,
+  });
+  return {
+    choice,
+    connected,
+    ...models,
+    select: (provider: string) => setSelection(provider ? { provider } : undefined),
+  };
+}
+
 export function FactoryQueueDialog({
   name,
   identity,
@@ -63,18 +97,8 @@ export function FactoryQueueDialog({
   onClose(): void;
   onQueue(build: QueueBuild): void;
 }) {
-  const [provider, setProvider] = useState("");
-  const [chosen, setChosen] = useState<ModelSettings>([]);
-  const connected = !provider || providers.some((entry) => entry.id === provider);
-  const { fields, pending } = useBuildModels({
-    identity,
-    modelOptions,
-    provider,
-    connected,
-    chosen,
-    onChange: setChosen,
-    busy,
-  });
+  const id = useId();
+  const [tab, setTab] = useState<"build" | "verify">("build");
   const { projectId, databaseEpoch } = identity;
   const [loaded, setLoaded] = useState<FactorySettings | null>();
 
@@ -96,25 +120,31 @@ export function FactoryQueueDialog({
   const defaults = settings ?? loaded;
   const showVerifier =
     (!readFactory || !!defaults) && !defaults?.verification.skipIndependentVerification;
-  const [verifier, setVerifier] = useState<QueueBuild["verifier"]>();
-  const verifyWith = showVerifier ? verifier : undefined;
-  const verifierConnected = !verifyWith || providers.some(({ id }) => id === verifyWith.provider);
-  const verify = useBuildModels({
-    identity,
-    modelOptions,
-    provider: verifyWith?.provider ?? "",
-    connected: verifierConnected,
-    chosen: verifyWith?.modelSettings ?? [],
-    onChange: (modelSettings) => {
-      if (verifyWith)
-        setVerifier({
-          provider: verifyWith.provider,
-          ...(modelSettings.length ? { modelSettings } : {}),
-        });
-    },
-    busy,
-    verifier: true,
-  });
+  const source = { identity, modelOptions, providers, busy };
+  const build = useQueueModel(source);
+  const verify = useQueueModel(source, showVerifier);
+  const verifying = showVerifier && tab === "verify";
+  const active = verifying ? verify : build;
+  const other = verifying ? build : verify;
+  const fields = (
+    <>
+      <CarbonSelect
+        className="field-name"
+        labelText="Provider"
+        disabled={busy}
+        value={active.choice?.provider ?? ""}
+        onChange={(event) => active.select(event.target.value)}
+      >
+        {queueChoices(providers).map((choice) => (
+          <SelectItem key={choice.value} value={choice.value} text={choice.label} />
+        ))}
+      </CarbonSelect>
+      {!active.connected && (
+        <ErrorNotice message="This provider disconnected. Choose another provider." />
+      )}
+      {active.fields}
+    </>
+  );
   const title = approve ? "Approve and queue" : "Add to Factory queue";
   return (
     <Modal
@@ -133,17 +163,16 @@ export function FactoryQueueDialog({
             variant="primary"
             disabled={
               busy ||
-              pending ||
-              !connected ||
               (!!readFactory && !defaults) ||
+              build.pending ||
+              !build.connected ||
               verify.pending ||
-              !verifierConnected
+              !verify.connected
             }
             onClick={() =>
               onQueue({
-                ...(provider ? { provider } : {}),
-                ...(chosen.length ? { modelSettings: chosen } : {}),
-                ...(verifyWith ? { verifier: verifyWith } : {}),
+                ...build.choice,
+                ...(verify.choice ? { verifier: verify.choice } : {}),
               })
             }
           >
@@ -155,24 +184,41 @@ export function FactoryQueueDialog({
       <div className="factory-group">
         {error && <ErrorNotice message={error} />}
         <p className="factory-queue-spec">{name}</p>
-        <CarbonSelect
-          className="field-name"
-          labelText="Build with"
-          disabled={busy}
-          value={provider}
-          onChange={(event) => {
-            setProvider(event.target.value);
-            setChosen([]);
-          }}
-        >
-          {queueChoices(providers).map((choice) => (
-            <SelectItem key={choice.value} value={choice.value} text={choice.label} />
-          ))}
-        </CarbonSelect>
-        {!connected && (
-          <ErrorNotice message="This provider disconnected. Choose another provider." />
+        {showVerifier ? (
+          <>
+            <ContentSwitcher
+              aria-label="Agent settings"
+              size="md"
+              selectedIndex={verifying ? 1 : 0}
+              onChange={({ name }) => setTab(name === "verify" ? "verify" : "build")}
+            >
+              <Switch name="build" id={`${id}-build`} aria-controls={id} disabled={busy}>
+                Build
+              </Switch>
+              <Switch name="verify" id={`${id}-verify`} aria-controls={id} disabled={busy}>
+                Verify
+              </Switch>
+            </ContentSwitcher>
+            <div className="factory-group" id={id} role="tabpanel" aria-labelledby={`${id}-${tab}`}>
+              {fields}
+            </div>
+          </>
+        ) : (
+          fields
         )}
-        {fields}
+        {other.loading ? (
+          <p role="status">Loading {verifying ? "Build" : "Verify"} settings…</p>
+        ) : (
+          (!other.connected || other.pending) && (
+            <ErrorNotice
+              message={
+                verifying
+                  ? "Check the settings on the Build tab."
+                  : "Check the settings on the Verify tab."
+              }
+            />
+          )
+        )}
         {readFactory && loaded === undefined && <p role="status">Loading Factory defaults…</p>}
         {readFactory && loaded === null && (
           <>
@@ -184,29 +230,6 @@ export function FactoryQueueDialog({
         )}
         {defaults?.verification.skipIndependentVerification && (
           <p>Independent verification is off for this project.</p>
-        )}
-        {showVerifier && (
-          <>
-            <CarbonSelect
-              className="field-name"
-              labelText="Verify with"
-              disabled={busy}
-              value={verifyWith?.provider ?? ""}
-              onChange={(event) => {
-                const provider = event.target.value;
-                setVerifier(provider ? { provider } : undefined);
-              }}
-            >
-              <SelectItem value="" text="Factory verifier default" />
-              {providers.map(({ id, name }) => (
-                <SelectItem key={id} value={id} text={name} />
-              ))}
-            </CarbonSelect>
-            {!verifierConnected && (
-              <ErrorNotice message="The verifier provider disconnected. Choose another provider." />
-            )}
-            {verify.fields}
-          </>
         )}
       </div>
     </Modal>

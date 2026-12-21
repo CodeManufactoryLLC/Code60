@@ -504,7 +504,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "model-settings",
     "Model and reasoning",
     "Set Factory model and reasoning defaults per role or override either when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.",
-    "Projects → Settings → Factory → Build or Review. Add to Factory queue or Approve and queue → Build with or Verify with. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default",
+    "Projects → Settings → Factory → Build or Review. Add to Factory queue or Approve and queue → Build or Verify → Provider. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default",
     "provider",
     "human-only",
     "Only settings advertised by the provider are available. Each build keeps its settings through repairs. If a choice is unavailable, the build waits. Chat changes require an idle connected session. Busy: Available after this turn; ended: Last reported; timeout: Model unconfirmed. Defaults apply only to new sessions, model first; unavailable values produce notes, never substitutes. Orchestrator covers Relay, project chats and Custom Assistants. Workers do not follow parent changes. No changes to helpers, automation or resumed sessions.",

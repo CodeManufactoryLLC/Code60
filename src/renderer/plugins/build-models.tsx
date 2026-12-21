@@ -152,5 +152,5 @@ export function useBuildModels({
       )}
     </>
   );
-  return { fields, pending: loading || missing };
+  return { fields, loading, pending: loading || missing };
 }
