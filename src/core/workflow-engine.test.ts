@@ -3318,6 +3318,35 @@ describe("WorkflowEngine", () => {
         reason: "Compared CSV to orders.",
         findings: levels.map(finding),
       });
+      // Read the private trees from the verifier's working directory, just as the agent does.
+      function inspectScope(prompt: string, spec: AgentSpec) {
+        const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+        const { gitDir, baseRevision } = data.monotonicScope;
+        const { revision } = data.candidate;
+        const git = (...args: string[]) =>
+          execFileSync("git", ["--git-dir", gitDir, ...args], {
+            cwd: spec.cwd,
+            env: spec.env,
+            encoding: "utf8",
+          });
+        return {
+          prompt,
+          baseRevision,
+          revision,
+          scope: data.monotonicScope,
+          patch: git(
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            baseRevision,
+            revision,
+            "--",
+            "export.txt",
+          ),
+          original: git("show", baseRevision + ":file.txt"),
+          contents: git("show", revision + ":export.txt"),
+        };
+      }
       async function run(
         reports: object[],
         review: (decision: WorkflowChatDecision, cwd: string) => unknown = () => override,
@@ -3330,14 +3359,14 @@ describe("WorkflowEngine", () => {
         } = {},
       ) {
         const workers: { id: string; prompt: string }[] = [];
-        const scopes: { baseRevision: string; patch: string; truncated: boolean }[] = [];
+        const scopes: ReturnType<typeof inspectScope>[] = [];
         let cwd = "";
         let count = 0;
         const { agents } = createStubAgents(({ sessionId, prompt, emit, spec }) => {
           if (prompt.startsWith("Independently verify")) {
             cwd = spec.cwd;
             const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
-            if (data.monotonicScope) scopes.push(data.monotonicScope);
+            if (data.monotonicScope) scopes.push(inspectScope(prompt, spec));
             const report = reports[count++];
             if (!report) return accept(emit);
             emit({ type: "message", text: JSON.stringify(report) });
@@ -3418,7 +3447,10 @@ describe("WorkflowEngine", () => {
           );
           expect(workers).toHaveLength(2);
           expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
+          expect(scopes[0]?.original).toBe("initial\n");
           expect(scopes[0]?.patch).toContain("+headings missing");
+          expect(scopes[1]?.contents).toBe("headings missing\nrow restored\n");
+          expect(scopes[1]?.prompt).not.toContain("headings missing");
           expect(scopes[1]?.baseRevision).toBe(events[0]?.revision);
           expect(scopes[1]?.patch).toContain("-row missing\n+row restored");
           expect(scopes[1]?.patch).not.toContain("+headings missing");
@@ -3448,7 +3480,10 @@ describe("WorkflowEngine", () => {
         expect(events[1]?.findings).toEqual([older, regression]);
       });
 
-      it("asks again for attribution and still requires checks for advisory findings", async () => {
+      it("keeps large diffs out of the prompt and reopens both trees when retrying attribution", async () => {
+        const head = () =>
+          execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" });
+        const initial = head();
         const { workers, scopes, events } = await run(
           [
             verdict("high"),
@@ -3456,11 +3491,36 @@ describe("WorkflowEngine", () => {
             { ...scoped(current), checks: [{ command: "required", passed: true, evidence: "ok" }] },
           ],
           undefined,
-          { edits: ["x".repeat(80_000)], verification: monotonic, required: true },
+          {
+            edits: ["x".repeat(80_000) + "end-of-export\n"],
+            verification: monotonic,
+            required: true,
+          },
         );
-        expect(scopes[0]?.truncated).toBe(true);
-        expect(scopes[0]?.patch.length).toBeLessThanOrEqual(65_536);
-        expect(scopes[1]).toEqual(scopes[0]);
+        const first = scopes[0]!;
+        expect(first.scope).toEqual({
+          gitDir: expect.any(String),
+          baseRevision: first.baseRevision,
+        });
+        expect(first.prompt).not.toContain("x".repeat(100));
+        expect(first.patch.length).toBeGreaterThan(65_536);
+        expect(first.patch).toContain("end-of-export");
+        expect(head()).toBe(initial);
+        expect(
+          execFileSync("git", ["-C", repo, "diff", "--cached", "--name-only"], {
+            encoding: "utf8",
+          }),
+        ).toBe("");
+        // The project cannot resolve the private candidate through its own object store.
+        expect(() =>
+          execFileSync("git", ["-C", repo, "cat-file", "-e", first.revision], { stdio: "ignore" }),
+        ).toThrow();
+        expect(first.contents).toBe("x".repeat(80_000) + "end-of-export\n");
+        expect(scopes[1]).toMatchObject({
+          baseRevision: first.baseRevision,
+          revision: first.revision,
+          patch: first.patch,
+        });
         expect(scopes[2]?.patch).toBe("");
         expect(events[0]?.reason).toContain("Missing passing verifier evidence");
         expect(events.map((e) => e.decision)).toEqual(["reject", "accept"]);
@@ -3485,7 +3545,7 @@ describe("WorkflowEngine", () => {
       });
 
       it("lists only current issues at the cap and compares against that candidate after restart", async () => {
-        const scopes: { baseRevision: string; patch: string }[] = [];
+        const scopes: ReturnType<typeof inspectScope>[] = [];
         const { agents } = createStubAgents(
           ({ prompt, spec, emit }) => {
             if (prompt.startsWith("Implement")) {
@@ -3496,7 +3556,7 @@ describe("WorkflowEngine", () => {
               });
               return;
             }
-            scopes.push(JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)).monotonicScope);
+            scopes.push(inspectScope(prompt, spec));
             emit({
               type: "message",
               text: JSON.stringify(scopes.length === 1 ? scoped(older, current) : scoped(older)),

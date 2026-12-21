@@ -108,7 +108,7 @@ import {
   resolveWorkflowRepository,
   snapshotWorkflowTree,
   workflowChangedFiles,
-  workflowRoundDiff,
+  workflowReviewRepository,
   writeWorkflowPatch,
 } from "./workflow-repository.js";
 import {
@@ -3719,12 +3719,14 @@ export class WorkflowEngine {
       ...(role === "verifier" ? { candidate: slot.candidate } : {}),
       ...(role === "verifier" && slot.roundBase && slot.candidate
         ? {
-            monotonicScope: workflowRoundDiff(
-              this.workdir(r, slot),
-              this.runDir(r),
-              slot.roundBase,
-              slot.candidate.revision,
-            ),
+            monotonicScope: {
+              baseRevision: slot.roundBase,
+              gitDir: workflowReviewRepository(
+                this.workdir(r, slot),
+                this.runDir(r),
+                this.ensureScratch(r),
+              ),
+            },
           }
         : {}),
       ...(role === "worker" && slot.briefing ? { briefing: slot.briefing } : {}),

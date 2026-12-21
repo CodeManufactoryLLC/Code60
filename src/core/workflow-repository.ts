@@ -1,6 +1,14 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { hostPlatform, PRIVATE_DIRECTORY_MODE } from "../platform/index.js";
 
@@ -50,15 +58,17 @@ export function resolveWorkflowRepository(path: string): string {
   return realpathSync(runGit(path, ["rev-parse", "--show-toplevel"]));
 }
 
+function projectObjects(root: string): string {
+  return runGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]);
+}
+
 function privateObjectEnv(root: string, dir: string): NodeJS.ProcessEnv {
   const objects = join(dir, "objects");
   mkdirSync(objects, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   return {
     ...gitEnvironment(),
     GIT_OBJECT_DIRECTORY: objects,
-    GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(
-      runGit(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]),
-    ),
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(projectObjects(root)),
   };
 }
 
@@ -97,39 +107,21 @@ export function writeWorkflowPatch(
   );
 }
 
-/** Bound repository data sent to a verifier, including for very large generated files. */
-export function workflowRoundDiff(
-  root: string,
-  dir: string,
-  baseRevision: string,
-  revision: string,
-) {
-  const maxBuffer = 65_536;
-  const result = spawnSync(
-    "git",
-    [
-      "-C",
-      root,
-      "diff",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--no-color",
-      "--end-of-options",
-      baseRevision,
-      revision,
-      "--",
-    ],
-    {
-      env: privateObjectEnv(root, dir),
-      maxBuffer,
-      timeout: 120_000,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  const truncated = (result.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
-  if (!truncated && (result.error || result.status !== 0))
-    throw result.error ?? new Error("Could not compare the current and previous task trees.");
-  return { baseRevision, patch: result.stdout.subarray(0, maxBuffer).toString("utf8"), truncated };
+/**
+ * A bare repository in workflow scratch lets the verifier read either tree with --git-dir.
+ * Snapshots may reuse unchanged blobs from the project. Borrow both stores without adding
+ * private objects, refs or alternates to the checkout, or changing Git for the task's checks.
+ */
+export function workflowReviewRepository(root: string, dir: string, scratch: string): string {
+  const gitDir = mkdtempSync(join(scratch, "review-"));
+  const format = runGit(root, ["rev-parse", "--show-object-format"]);
+  runGit(gitDir, ["init", "--quiet", "--bare", "--template=", "--object-format=" + format]);
+  const stores = [realpathSync(join(dir, "objects")), projectObjects(root)];
+  if (stores.some((path) => /[\r\n]/.test(path))) throw new Error("Invalid Git object store path.");
+  const info = join(gitDir, "objects", "info");
+  mkdirSync(info, { recursive: true });
+  writeFileSync(join(info, "alternates"), stores.join("\n") + "\n");
+  return gitDir;
 }
 
 /** Paths that differ between two captured trees of the same repository. */

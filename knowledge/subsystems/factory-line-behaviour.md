@@ -60,7 +60,7 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 - Projects → Settings → Factory → Review applies to new builds. Turn off **New verifier per round** to reuse a verifier within each task.
 - **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). The Work Owner panel and Delivery list unresolved issues by priority. Choose another batch or stop. This grants no agent time or pull request reviews.
 - **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. Checks and the round cap still apply.
-- **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier gets up to 64 KiB of the diff. Older and uncertain findings stay in the report. Required checks still apply.
+- **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier compares both snapshots directly with Git. Older and uncertain findings stay in the report. Required checks still apply.
 - The round cap, severity threshold and Monotonic Scope default off. Normally medium and low pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair.
 - The worker gets the Owner's reason separately from review evidence and chooses how to investigate. The verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
 

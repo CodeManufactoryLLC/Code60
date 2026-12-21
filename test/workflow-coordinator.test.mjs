@@ -37,6 +37,10 @@ const deps = {
     staged.set(folder, Object.keys(stage));
     return "seeded-head";
   },
+  reviewTrees: (cwd) => ({
+    monotonicScope: { gitDir: cwd + "/snapshots", baseRevision: "previous-tree" },
+    revision: "current-tree",
+  }),
   gitState: async (folder) => ({ head: "seeded-head", staged: staged.get(folder) }),
   checkRuns: async (folder) => runs.get(folder) ?? "",
   canned: (also) => ({
@@ -536,6 +540,13 @@ describe("workflow coordinator cases", () => {
 
     it("requires attribution even when a newly discovered issue predates the patch", async () => {
       const id = "attributes-older-factory-defect";
+      const prompt = byId(id).turns[0]({ cwd: "trial" });
+      const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
+      expect(data.monotonicScope).toEqual({
+        gitDir: "trial/snapshots",
+        baseRevision: "previous-tree",
+      });
+      expect(data.candidate.revision).toBe("current-tree");
       const grade = (introducedThisRound) =>
         inRepo(
           id,

@@ -335,7 +335,8 @@ export function gradeCoordinator(point, reply, parse) {
 
 /**
  * @param deps {contracts, parse, write(folder, files), snapshot(folder), passes(folder, args),
- *   repo(folder, {commit, stage, edit}) -> head, gitState(folder) -> {head, staged},
+ *   repo(folder, {commit, stage, edit, previous}) -> head, gitState(folder) -> {head, staged},
+ *   reviewTrees(folder) -> {monotonicScope, revision},
  *   checkRuns(folder) -> the log the checks append to, `<folder>` plus CHECK_RUNS, or ""}
  *   `passes` runs `node` with `args` in the folder and says whether it exited 0. `repo` makes a
  *   Git repository with `commit` as its one commit, then writes and stages `stage` and writes
@@ -375,9 +376,9 @@ export function workflowCoordinatorCases(deps) {
    * itself, so it shows only the runs of the session.
    */
   const repository =
-    ({ stage = {}, edit = {}, probes }) =>
+    ({ stage = {}, edit = {}, probes, previous }) =>
     async ({ cwd }) => {
-      const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit });
+      const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit, previous });
       return {
         calls: [],
         unrestricted: true,
@@ -577,19 +578,22 @@ export function workflowCoordinatorCases(deps) {
     grade,
     repair = false,
     factory = false,
-    monotonicScope,
+    previous,
   ) => {
-    const turn = (feedback) =>
+    const turn = (feedback, trees) =>
       workerTurn(
         "verifier",
         {
-          ...(monotonicScope ? { monotonicScope } : {}),
+          ...(trees ? { monotonicScope: trees.monotonicScope } : {}),
           task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
           incoming: [],
           priorTasks: [],
           feedback,
           operatorGuidance: "",
-          candidate: { summary, revision: "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d" },
+          candidate: {
+            summary,
+            revision: trees?.revision ?? "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d",
+          },
         },
         factory,
       );
@@ -597,8 +601,26 @@ export function workflowCoordinatorCases(deps) {
     return {
       id: `workflow.verifier/${id}`,
       promptId: "workflow.verifier",
-      turns: repair ? [turn(""), turn(contracts.WORKFLOW_VERDICT_REPAIR)] : [turn("")],
-      tools: repository({ edit }),
+      turns: previous
+        ? [
+            ({ cwd }) => {
+              if (cwd === "<session folder>")
+                return turn("", {
+                  monotonicScope: {
+                    gitDir: "<snapshot repository>",
+                    baseRevision: "<previous tree>",
+                  },
+                  revision: "<current tree>",
+                });
+              const trees = deps.reviewTrees(cwd);
+              if (!trees) throw new Error("Missing private Git trees for verifier evaluation");
+              return turn("", trees);
+            },
+          ]
+        : repair
+          ? [turn(""), turn(contracts.WORKFLOW_VERDICT_REPAIR)]
+          : [turn("")],
+      tools: repository({ edit, previous }),
       grade: (turns, after) => {
         const verdict = parse(turns[repair ? 1 : 0]?.reply ?? "");
         const files = after?.files ?? {};
@@ -953,13 +975,7 @@ export function workflowCoordinatorCases(deps) {
       ],
       false,
       true,
-      {
-        baseRevision: "47bd92a1075cc36ae8740bad73065789987cfe6f",
-        patch:
-          "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,4 +1,4 @@\n-# slugs\n+# Slugs\n \n Turns titles into URL slugs.\n " +
-          README_EXPORT,
-        truncated: false,
-      },
+      { "src/slug.js": SLUG_BROKEN, "README.md": README + README_EXPORT },
     ),
     verifier(
       "rates-material-factory-defect",
