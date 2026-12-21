@@ -88,6 +88,7 @@ const snapshot: DebugSnapshot = {
   autonomy: null,
   repairing: [],
   relayEscalation: true,
+  workflowQuestions: true,
   relayReady: true,
 };
 
@@ -131,6 +132,7 @@ const view = (overrides: Partial<DebuggerViewProps> = {}) =>
       onAutonomy={noop}
       onEscalate={noop}
       onEscalation={noop}
+      onWorkflowQuestions={noop}
       onNavigate={noop}
       {...overrides}
     />,
@@ -175,7 +177,7 @@ describe("Debugger formatting", () => {
   });
 
   it("keeps the Relay hand-off rule and symptom wording available to the page", () => {
-    expect(debugEscalateAvailability(relayCase, { relayEscalation: true })).toEqual({
+    expect(debugEscalateAvailability(relayCase)).toEqual({
       available: true,
     });
     expect(describeDebugSymptom(openCase.symptoms[0] as DebugCase["symptoms"][number])).toBe(
@@ -272,7 +274,8 @@ describe("DebuggerView", () => {
     expect(html).toContain('aria-label="Open Relay for Relay connection"');
     expect(html).toContain("Handed to Relay (brief 2 of 2).");
     expect(html).toContain("2 of 2 Relay briefs used, 0 left");
-    expect(html).toContain("Hand unrepaired problems to Relay");
+    expect(html).toContain("Automatically send Debugger reports to Relay");
+    expect(html).toContain("Send workflow questions to Relay and Custom Assistants");
     expect(html).not.toContain("Relay is ready.");
   });
 

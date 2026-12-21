@@ -76,7 +76,7 @@ interface Placement {
 const QUESTIONS: Readonly<Record<Exclude<DebugPersonReason, "relay_asked">, string>> = {
   floor: "Only you can do this step.",
   relay_budget: "Code60 and Relay could not fix this.",
-  relay_off: "Code60 could not repair this, and Relay escalation is off.",
+  relay_off: "Code60 could not repair this. Automatic reports to Relay are off.",
   relay_unavailable: "Code60 could not repair this, and Relay could not be reached.",
   relay_daily_budget: "Code60 could not repair this, and Relay reached its daily limit.",
   owner_chain: "The spec's Work Owner and Relay did not settle this.",
@@ -126,8 +126,10 @@ export function relayStepReach(
 /** The ladder alone. Depends only on the case, settings and the time. */
 function rung(item: DebugCase, state: DebugPersistedState, ctx: LadderContext): Placement {
   const now = ctx.now.getTime();
-  // A question already asked stays with the person until the problem clears or they hand it on.
-  if (item.question) return { owner: "person", action: "await_person" };
+  // A person may enable a local repair after the case came to them with reports off.
+  // Keep other questions with the person until the problem clears or they hand it on.
+  if (item.question && (item.question.reason !== "relay_off" || item.attempts?.length))
+    return { owner: "person", action: "await_person" };
 
   // Rung 2: a catalog repair, within its budget and after its backoff.
   // A repair that spends provider budget is never the Supervisor's to start: it waits for Relay.
@@ -144,18 +146,20 @@ function rung(item: DebugCase, state: DebugPersistedState, ctx: LadderContext): 
     };
   }
 
+  if (item.question) return { owner: "person", action: "await_person" };
+
   // Rung 4 directly: only a person can do this.
   if (item.floor) return { owner: "person", action: "await_person", reason: "floor" };
 
-  // Rung 3: Relay.
-  if (!state.relayEscalation)
+  // Ask Relay authorizes one brief even when automatic reports are off.
+  if (!state.relayEscalation && !item.relay?.handedAt)
     return { owner: "person", action: "await_person", reason: "relay_off" };
   const briefs = item.relay?.briefs ?? 0;
   const briefedAt = item.relay?.briefedAt;
   if (briefedAt && briefs > 0) {
     const deadline = after(briefedAt, DEBUG_LIMITS.relayMinutes);
     if (now < deadline) return { owner: "relay", action: "await_relay", by: deadline };
-    if (briefs >= DEBUG_LIMITS.relayBriefs)
+    if (!state.relayEscalation || briefs >= DEBUG_LIMITS.relayBriefs)
       return { owner: "person", action: "await_person", reason: "relay_budget" };
   }
   // Waiting to be briefed. If Relay stays unreachable, or has no turns left today, for a whole
@@ -215,11 +219,13 @@ export function superviseCases(
         : undefined;
     if (same && item.next?.by === by && !question) return item;
     changed = true;
+    const { question: previous, ...rest } = item;
+    const current = placed.owner === "person" ? (question ?? previous) : undefined;
     return {
-      ...item,
+      ...rest,
       owner: placed.owner,
       next: { action: placed.action, by },
-      ...(question ? { question } : {}),
+      ...(current ? { question: current } : {}),
       updatedAt: nowIso,
     };
   });
@@ -338,7 +344,6 @@ export function handToRelay(
   if (!item) throw new Error("Could not find that case. Refresh the Debugger.");
   if (item.state !== "open") throw new Error("This case is already resolved.");
   if (item.floor) throw new Error("Relay cannot do this step. Follow the next step shown.");
-  if (!state.relayEscalation) throw new Error("Turn on Relay escalation to hand this to Relay.");
   const at = now.toISOString();
   return update(state, caseId, (current) => {
     const { question: _question, ...rest } = current;

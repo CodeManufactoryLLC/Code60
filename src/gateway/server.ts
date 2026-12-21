@@ -894,7 +894,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     open: (caseIds) => debuggerService.briefCaseOpen(caseIds),
     counted: (caseIds) => debuggerService.briefCounted(caseIds),
   });
-  // Workflow questions in Relay and Custom Assistants share the Supervisor's switch and budget.
+  // Workflow questions have their own switch and share the daily budget with Debugger reports.
   application.escalation.conversations().attachSystemTurns({
     open: () => debuggerService.systemTurnsOpen(),
     spend: () => debuggerService.spendSystemTurn(),

@@ -42,7 +42,8 @@ const snapshot: DebugSnapshot = {
   storageWarning: null,
   autonomy: null,
   repairing: [],
-  relayEscalation: true,
+  relayEscalation: false,
+  workflowQuestions: true,
   relayReady: true,
 };
 
@@ -97,6 +98,11 @@ it("loads, follows pushed changes, and sends each action as one request", async 
   await vi.waitFor(() => expect(props().busy).toBe(false));
   props().onAutonomy("disk", false);
   await vi.waitFor(() => expect(debuggerApi).toHaveBeenCalledTimes(6));
+  await vi.waitFor(() => expect(props().busy).toBe(false));
+  props().onWorkflowQuestions(false);
+  await vi.waitFor(() => expect(props().busy).toBe(false));
+  props().onEscalation(true);
+  await vi.waitFor(() => expect(debuggerApi).toHaveBeenCalledTimes(8));
   expect(debuggerApi.mock.calls.map(([request]) => request)).toEqual([
     { action: "snapshot" },
     { action: "diagnose" },
@@ -104,6 +110,8 @@ it("loads, follows pushed changes, and sends each action as one request", async 
     { action: "close", caseId: CASE_ID },
     { action: "repair", caseId: CASE_ID },
     { action: "autonomy", domain: "disk", enabled: false },
+    { action: "workflowQuestions", enabled: false },
+    { action: "escalation", enabled: true },
   ]);
   await vi.waitFor(() => expect(props().busy).toBe(false));
 });

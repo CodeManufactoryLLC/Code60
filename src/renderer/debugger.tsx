@@ -95,6 +95,7 @@ export interface DebuggerViewProps {
   onAutonomy(domain: DebugAutonomyDomain, enabled: boolean): void;
   onEscalate(caseId: string): void;
   onEscalation(enabled: boolean): void;
+  onWorkflowQuestions(enabled: boolean): void;
   onNavigate?(link: DebugDeepLink): void;
 }
 
@@ -116,6 +117,7 @@ export function DebuggerView({
   onAutonomy,
   onEscalate,
   onEscalation,
+  onWorkflowQuestions,
   onNavigate,
 }: DebuggerViewProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -327,12 +329,23 @@ export function DebuggerView({
             <div className="settings-row">
               <CarbonSwitch
                 id="debugger-relay-escalation"
-                labelText="Hand unrepaired problems to Relay"
+                labelText="Automatically send Debugger reports to Relay"
                 labelA="Off"
                 labelB="On"
                 checked={snapshot?.relayEscalation ?? false}
                 disabled={busy}
                 onChange={(enabled) => onEscalation(enabled)}
+              />
+            </div>
+            <div className="settings-row">
+              <CarbonSwitch
+                id="debugger-workflow-questions"
+                labelText="Send workflow questions to Relay and Custom Assistants"
+                labelA="Off"
+                labelB="On"
+                checked={snapshot?.workflowQuestions ?? false}
+                disabled={busy}
+                onChange={onWorkflowQuestions}
               />
             </div>
             {(Object.keys(DEBUG_AUTONOMY) as DebugAutonomyDomain[]).map((domain) => (
@@ -593,6 +606,9 @@ export function DebuggerPage({
       }
       onEscalation={(enabled) =>
         void run({ action: "escalation", enabled }, "Could not change Relay escalation.")
+      }
+      onWorkflowQuestions={(enabled) =>
+        void run({ action: "workflowQuestions", enabled }, "Could not change workflow questions.")
       }
       {...(onNavigate ? { onNavigate } : {})}
     />

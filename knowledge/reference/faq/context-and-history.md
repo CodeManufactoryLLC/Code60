@@ -50,7 +50,7 @@ Code60 sends context only during explicit user actions, active orchestration upd
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Only jobs from an earlier release still have a schedule.
 - **Schedules:** A due schedule sends its brief at the chat's next free turn, unless it skips a quiet run.
 - **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier, and build decisions to the spec's Work Owner. A **System** gate on a writing stage has the spec's Work Owner write the next step.
-- **Debugger briefs:** When Code60 cannot repair a problem, it can send **Relay** a short brief about it. This happens at most 12 times a day, only while **Relay** is idle, and only while **Hand unrepaired problems to Relay** stays on.
+- **Debugger** reports stay local by default. Choose **Ask Relay** for one case or enable **Automatically send Debugger reports to Relay** in **System → Debugger**. Reports reach **Relay** only when it is idle.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.
 
 ### How does Code60 handle long conversation history?

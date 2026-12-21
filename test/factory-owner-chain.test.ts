@@ -51,7 +51,11 @@ afterEach(async () => {
  */
 async function harness(
   workOwner: Reachability = "reachable",
-  { stop = false, routed = true }: { stop?: boolean; routed?: boolean } = {},
+  {
+    stop = false,
+    routed = true,
+    reports = true,
+  }: { stop?: boolean; routed?: boolean; reports?: boolean } = {},
 ) {
   const environment = await createHermeticEnvironment({ tools: [] });
   environments.push(environment);
@@ -176,6 +180,7 @@ async function harness(
     failed: (cause) => failures.push(cause),
   });
   await service.start();
+  if (reports) await service.handle({ action: "escalation", enabled: true });
   router.start();
   stops.push(async () => {
     leave();
@@ -206,6 +211,14 @@ async function harness(
       waitForCondition(what, check, UNIT_CONDITION_WAIT_MS),
   };
 }
+
+it("leaves an unresolved build question with the person by default", async () => {
+  const h = await harness("unreachable", { reports: false });
+  await h.until("the case to reach the person", () => h.open()[0]?.owner === "person");
+  expect(h.holder()).toMatchObject({ holder: null });
+  expect(h.open()[0]?.question?.reason).toBe("relay_off");
+  expect(h.briefs).toEqual([]);
+});
 
 it("briefs Relay about a waiting build only after its Work Owner's step ended, then asks the person", async () => {
   const h = await harness();

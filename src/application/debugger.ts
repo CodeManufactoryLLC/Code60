@@ -121,7 +121,8 @@ const emptyState = (): DebugPersistedState => ({
   format: DEBUG_STATE_FORMAT,
   revision: 0,
   lastHeartbeatRunId: null,
-  relayEscalation: true,
+  relayEscalation: false,
+  workflowQuestions: true,
   relayBriefs: [],
   cases: [],
 });
@@ -130,7 +131,7 @@ const emptyState = (): DebugPersistedState => ({
  * The Supervisor. Keeps the case list in
  * `$XDG_STATE_HOME/code60/debugger`, folds in what Health Check, Heartbeat and the failure
  * sources report, and walks every open case up one ladder: a catalog repair within its budget,
- * then a brief to Relay, then one question for a person. A repair runs the one Heartbeat action
+ * then an optional brief to Relay, then one question for a person. A repair runs the one Heartbeat action
  * that owns the fix and checks the case again; the Supervisor changes nothing else itself.
  * Repairs run one at a time, and only where autonomy allows.
  */
@@ -256,6 +257,7 @@ export class DebuggerService {
       autonomy: this.autonomy(),
       repairing: [...this.repairing],
       relayEscalation: this.state.relayEscalation,
+      workflowQuestions: this.state.workflowQuestions,
       relayReady: this.relayReady(),
     });
   }
@@ -392,14 +394,14 @@ export class DebuggerService {
 
   /**
    * The gate on turns a workflow's question starts in Relay or a Custom Assistant: open while
-   * Relay escalation is on and today's budget of system-started turns has one left, the same
+   * workflow questions are enabled and today's budget of system-started turns has one left, the same
    * budget the Supervisor's briefs spend. Closed until the saved state is read.
    */
   systemTurnsOpen(): boolean {
     return (
       this.stateRead &&
       !this.stopped &&
-      this.state.relayEscalation &&
+      this.state.workflowQuestions &&
       relayTurnsLeft(this.state, this.now()) > 0
     );
   }
@@ -417,9 +419,7 @@ export class DebuggerService {
     const relay = this.ports.relay;
     if (!relay) return;
     const autonomy = this.autonomy();
-    const briefs = this.state.cases
-      .filter((item) => item.state === "open" && caseIds.includes(item.id))
-      .map((item) => incidentBrief({ ...item, owner: "relay" }, autonomy, this.now()));
+    const briefs = this.briefable(caseIds).map((item) => incidentBrief(item, autonomy, this.now()));
     if (!briefs.length) return;
     // Counted by the brief's effect once delivered (`briefCounted`); a dropped one is offered
     // again on a later pass.
@@ -432,32 +432,30 @@ export class DebuggerService {
   }
 
   /** Cases of a brief that are still open and still wait at Relay's brief step. */
-  private briefable(caseIds: readonly string[]): string[] {
-    return this.state.cases
-      .filter(
-        (item) =>
-          item.state === "open" &&
-          item.owner === "relay" &&
-          item.next?.action === "brief_relay" &&
-          caseIds.includes(item.id),
-      )
-      .map((item) => item.id);
+  private briefable(caseIds: readonly string[]): DebugCase[] {
+    return this.state.cases.filter(
+      (item) =>
+        item.state === "open" &&
+        item.owner === "relay" &&
+        item.next?.action === "brief_relay" &&
+        caseIds.includes(item.id) &&
+        (this.state.relayEscalation || (item.relay?.handedAt && item.relay.briefs === 0)),
+    );
   }
 
   /**
-   * The re-check `debug-case-open`: whether any case a brief is about is still open and still
-   * waits for Relay's brief. A brief that waited while the ladder handed its cases to a person,
-   * or closed them, is dropped.
+   * Mail contains the full original batch. Drop it if any case is stale or no longer
+   * authorized, so a manual handoff cannot release other reports from a waiting batch.
    */
   briefCaseOpen(caseIds: readonly string[]): boolean {
-    return !this.stopped && this.briefable(caseIds).length > 0;
+    return !this.stopped && caseIds.length > 0 && this.briefable(caseIds).length === caseIds.length;
   }
 
   /** The effect `debug.briefCounted`: a brief on these cases reached Relay. */
   async briefCounted(caseIds: readonly string[]): Promise<void> {
     if (this.stopped) return;
     await this.load();
-    const counted = this.briefable(caseIds);
+    const counted = this.briefable(caseIds).map((item) => item.id);
     if (!counted.length) return;
     this.state = recordRelayBrief(this.state, counted, this.now());
     await this.persist();
@@ -611,11 +609,13 @@ export class DebuggerService {
         await this.climb();
         return this.snapshot();
       }
+      case "workflowQuestions":
       case "escalation": {
         this.state = {
           ...this.state,
           revision: this.state.revision + 1,
-          relayEscalation: request.enabled,
+          [request.action === "escalation" ? "relayEscalation" : "workflowQuestions"]:
+            request.enabled,
         };
         await this.persist();
         this.emit();
