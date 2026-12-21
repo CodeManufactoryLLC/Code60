@@ -6,6 +6,7 @@ import type {
   WorkflowRead,
   WorkflowRequest,
 } from "../bridge/index.js";
+import { isReviewRoundDecision } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
@@ -17,6 +18,7 @@ import {
   retainWorkflowActivity,
   type WorkflowFactoryItem,
 } from "./workflow-activity.js";
+import { ReviewRoundDecision } from "./workflow-choices.js";
 import { WorkflowPlayer } from "./workflow-player.js";
 import { workflowRoleSummary } from "./workflow-roles.js";
 
@@ -27,6 +29,7 @@ import { workflowRoleSummary } from "./workflow-roles.js";
  */
 export function WorkflowView({
   specView = false,
+  ownerOnly = false,
   api,
   workflowId,
   active,
@@ -35,6 +38,7 @@ export function WorkflowView({
   onOpenFactorySpec,
 }: {
   specView?: boolean;
+  ownerOnly?: boolean;
   api: ApplicationClient;
   workflowId: string;
   active: boolean;
@@ -80,12 +84,19 @@ export function WorkflowView({
       if (!owns() || document.hidden) return;
       try {
         // The list names each provider, which the player shows by name.
-        const listing = (await api.workflow({ action: "list" })) as WorkflowList;
-        if (!owns()) return;
-        setList(listing);
+        if (!ownerOnly) {
+          const listing = (await api.workflow({ action: "list" })) as WorkflowList;
+          if (!owns()) return;
+          setList(listing);
+        }
         const next = (await api.workflow({ action: "read", id: workflowId })) as WorkflowRead;
         if (!owns()) return;
         setDetail(next);
+        if (ownerOnly) {
+          setError("");
+          delay.current = 2000;
+          return;
+        }
         // Without its Factory item, an answered Factory build shows Completed.
         let shown: WorkflowFactoryItem | undefined;
         if (needsFactoryItem(next.record) && readItem.current)
@@ -140,7 +151,7 @@ export function WorkflowView({
     return () => {
       owner.current++;
     };
-  }, [api, active, workflowId]);
+  }, [api, active, workflowId, ownerOnly]);
 
   useEffect(() => {
     if (active && !paused)
@@ -171,6 +182,30 @@ export function WorkflowView({
       setBusy("");
     }
   };
+
+  if (ownerOnly) {
+    const snapshot = record?.snapshot;
+    if (
+      !snapshot ||
+      snapshot.budget?.extensionId ||
+      (snapshot.status !== "needs_input" && snapshot.status !== "running")
+    )
+      return null;
+    return (
+      <>
+        {actionError && <ErrorNotice message={actionError} />}
+        {snapshot.decisions?.filter(isReviewRoundDecision).map((decision) => (
+          <ReviewRoundDecision
+            key={decision.id}
+            workflowId={workflowId}
+            decision={decision}
+            disabled={!!busy || !!error || !!record?.stopPending}
+            act={act}
+          />
+        ))}
+      </>
+    );
+  }
 
   const providerName = (id: string | undefined) => {
     if (!id) return "Default";

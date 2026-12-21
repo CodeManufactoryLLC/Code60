@@ -1,5 +1,5 @@
-import { Checkbox, InlineNotification, NumberInput, SelectItem } from "@carbon/react";
-import { FACTORY_LIMITS, type Factory } from "../../../bridge/index.js";
+import { Checkbox, InlineNotification, NumberInput, SelectItem, Slider } from "@carbon/react";
+import { FACTORY_LIMITS, type Factory, VERIFICATION_LEVELS } from "../../../bridge/index.js";
 import { Select, Textarea, TextInput } from "../../kit.js";
 import { type ModelSource, useBuildModels } from "../build-models.js";
 import {
@@ -11,7 +11,12 @@ import {
   wholeNumberMessage,
 } from "./factory-model.js";
 
-type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews";
+type NumberField = "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews" | "maxRounds";
+
+const levelLabel = (index: number) => {
+  const level = VERIFICATION_LEVELS[index] ?? "";
+  return level.charAt(0).toUpperCase() + level.slice(1);
+};
 
 export const GROUP_TITLES: Record<SettingsGroup, string> = {
   build: "Build",
@@ -72,6 +77,7 @@ export function FactoryFields({
       invalidText={wholeNumberMessage(max)}
     />
   );
+  const levelIndex = VERIFICATION_LEVELS.indexOf(draft.level);
   const title = heading && <h3 id={`factory-${group}`}>{GROUP_TITLES[group]}</h3>;
   const label = heading ? { "aria-labelledby": `factory-${group}` } : {};
   if (group === "build")
@@ -156,6 +162,45 @@ export function FactoryFields({
     return (
       <section className="factory-group" {...label}>
         {title}
+        <h4>Task verification</h4>
+        <Checkbox
+          id="factory-new-verifier"
+          labelText="New verifier per round"
+          checked={draft.newVerifierPerRound}
+          onChange={(_event, { checked }) => onChange({ newVerifierPerRound: checked })}
+        />
+        <Checkbox
+          id="factory-enforce-rounds"
+          labelText="Enforce max rounds"
+          checked={draft.enforceMaxRounds}
+          onChange={(_event, { checked }) => onChange({ enforceMaxRounds: checked })}
+        />
+        {draft.enforceMaxRounds && (
+          <div className="factory-numbers">{number("maxRounds", "Max rounds per task")}</div>
+        )}
+        <Checkbox
+          id="factory-until-resolved"
+          labelText="Until resolved"
+          checked={draft.untilResolved}
+          onChange={(_event, { checked }) => onChange({ untilResolved: checked })}
+        />
+        {draft.untilResolved && (
+          <Slider
+            id="factory-verification-level"
+            labelText={`Resolve ${levelLabel(levelIndex)} and above`}
+            min={0}
+            max={VERIFICATION_LEVELS.length - 1}
+            step={1}
+            hideTextInput
+            formatLabel={levelLabel}
+            value={levelIndex}
+            onChange={({ value }) => {
+              const level = VERIFICATION_LEVELS[value];
+              if (level) onChange({ level });
+            }}
+          />
+        )}
+        <h4>Pull request review</h4>
         <div className="factory-numbers">
           {number("maxReviews", "Reviews per spec (optional)", FACTORY_LIMITS.maxReviews)}
         </div>

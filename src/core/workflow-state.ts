@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  factoryVerificationSchema,
   isStagedWorkflow,
   modelSettingsSchema,
   ownerReviewSchema,
@@ -34,6 +35,7 @@ export const planSchema = z
     repository: text,
     provider: providerSchema,
     modelSettings: modelSettingsSchema.optional(),
+    verification: factoryVerificationSchema.optional(),
     tasks: z.array(taskSchema).min(1).max(100),
     confirmed: z.literal(true),
     idempotencyKey: z.string().min(1).max(256),
@@ -151,7 +153,7 @@ const cursorShape = {
   feedback: z.string(),
   messages: z.array(z.string()),
   question: questionSchema.optional(),
-  questionKind: z.enum(["scope", "permission"]).optional(),
+  questionKind: z.enum(["scope", "permission", "rounds"]).optional(),
   guidance: z.array(z.string()),
   /** Replies in a row that could not be read; a reply that can be read sets it back to 0. */
   formatErrors: z.number().int().min(0),
@@ -272,6 +274,11 @@ const singleCursorSchema = z.object({
   ...cursorShape,
   index: z.number().int().min(0),
 });
+
+/** Only a Factory build can opt into reusing a verifier within a task. */
+export function reuseVerifier(run: StoredRun): boolean {
+  return !!run.agentTime && run.plan.verification?.newVerifierPerRound === false;
+}
 
 export const newSlot = (): TaskSlot => ({
   state: "pending",

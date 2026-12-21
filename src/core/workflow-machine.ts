@@ -15,6 +15,7 @@ import {
   readySlots,
   retriesAllowed,
   retryStep,
+  reuseVerifier,
   type Status,
   type StoredRun,
   type TaskSlot,
@@ -72,7 +73,7 @@ type WorkEvent =
   /** The worker handed in its work; the verifier is next. */
   | { type: "submitted"; slot: TaskSlot; candidate: { summary: string; revision: string } }
   /** The work goes back to the worker. Result: `repair`, or `spent` when no repair is left. */
-  | { type: "repair"; slot: TaskSlot; reason: string }
+  | { type: "repair"; slot: TaskSlot; reason: string; question?: Question }
   /** The coordinator resolved a merge conflict; the verifier checks the merged work again. */
   | {
       type: "conflict_resolved";
@@ -351,7 +352,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
     case "submitted": {
       const slot = edit(event.slot);
       slot.candidate = event.candidate;
-      dropVerifier(event.slot);
+      if (!reuseVerifier(run)) dropVerifier(event.slot);
       slot.phase = "verifier";
       slot.feedback = "";
       return undefined;
@@ -363,7 +364,12 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       draft.attempts = [...run.attempts, event.reason];
       slot.feedback = event.reason;
       slot.phase = "worker";
-      dropVerifier(event.slot);
+      if (!reuseVerifier(run)) dropVerifier(event.slot);
+      if (event.question) {
+        slot.question = event.question;
+        slot.questionKind = "rounds";
+        settle(run, ctx);
+      }
       return "repair";
     }
     case "conflict_resolved": {
@@ -676,6 +682,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       const question = event.slot.question;
       if (isTerminal(run.status) || !question) refuse(event, "the task asks nothing");
       const slot = edit(event.slot);
+      const reviewExtension = slot.questionKind === "rounds";
       if (slot.retryQuestion === question.id) {
         // The person allows more retries: the task goes on in a fresh session.
         slot.extraRetries = (slot.extraRetries ?? 0) + retryStep(run.plan);
@@ -686,7 +693,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       delete slot.retryQuestion;
       draft.lastAnswer = { id: question.id, answer: event.answer };
       settle(run, ctx);
-      if (!event.held)
+      if (!event.held && !reviewExtension)
         slot.guidance.push(
           `Decision: ${question.text}\n${event.workOwner ? "Work Owner" : "User"} answer: ${event.answer}`,
         );

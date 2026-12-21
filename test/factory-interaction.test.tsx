@@ -2605,6 +2605,44 @@ describe("Factory fields", () => {
       expect(draftSettings({ ...draft, buildsAtOnce })).toMatchObject({ field: "buildsAtOnce" });
   });
 
+  it("shows the task round limit and severity slider only when enabled", async () => {
+    const { settingsDraft, draftSettings } = await import(
+      "../src/renderer/plugins/factory/factory-model.js"
+    );
+    const draft = settingsDraft(settings);
+    const fields = () =>
+      elements(
+        FactoryFields({
+          group: "review",
+          draft,
+          problem: undefined,
+          onChange: (patch) => Object.assign(draft, patch),
+        }),
+      );
+    const byId = (id: string) => fields().find((node) => node.props.id === "factory-" + id);
+    expect(byId("maxRounds")).toBeUndefined();
+    expect(byId("verification-level")).toBeUndefined();
+    expect(byId("new-verifier")?.props.checked).toBe(true);
+    call(byId("new-verifier")?.props.onChange, {}, { checked: false });
+    call(byId("enforce-rounds")?.props.onChange, {}, { checked: true });
+    call(byId("until-resolved")?.props.onChange, {}, { checked: true });
+    call(byId("maxRounds")?.props.onChange, {}, { value: "0" });
+    expect(draftSettings(draft)).toMatchObject({ field: "maxRounds" });
+    call(byId("maxRounds")?.props.onChange, {}, { value: "4" });
+    for (const [value, level] of ["critical", "high", "medium", "low"].entries()) {
+      call(byId("verification-level")?.props.onChange, { value });
+      expect(draftSettings(draft)).toMatchObject({
+        verification: {
+          newVerifierPerRound: false,
+          enforceMaxRounds: true,
+          maxRounds: 4,
+          untilResolved: true,
+          level,
+        },
+      });
+    }
+  });
+
   it("names each field, and leaves pull timing and merging to the line's gates", async () => {
     const { FactoryFields } = await import("../src/renderer/plugins/factory/factory-fields.js");
     const { settingsDraft } = await import("../src/renderer/plugins/factory/factory-model.js");

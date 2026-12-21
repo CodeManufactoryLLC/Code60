@@ -1,9 +1,11 @@
 import {
   FACTORY_CHECK_MS,
+  FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
   type Factory,
   type FactoryItem,
   type FactorySettings,
+  type FactoryVerification,
   lineDueAt,
   lineFull,
   type ModelSettings,
@@ -11,7 +13,8 @@ import {
 import type { LineGates } from "./factory-line-gates.js";
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
-export interface SettingsDraft {
+export interface SettingsDraft extends Omit<FactoryVerification, "maxRounds"> {
+  maxRounds: string;
   baseBranch: string;
   checkCommand: string;
   everyMinutes: string;
@@ -40,6 +43,8 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   maxMinutes: String(settings.maxMinutes),
   maxAttempts: String(settings.maxAttempts ?? ""),
   buildsAtOnce: String(settings.buildsAtOnce),
+  ...settings.verification,
+  maxRounds: String(settings.verification.maxRounds),
   maxReviews: String(settings.maxReviews ?? ""),
   reviewNotes: settings.reviewNotes,
   mergeMethod: settings.mergeMethod,
@@ -94,7 +99,13 @@ export const wholeNumberMessage = (max?: number) =>
 
 const whole = (
   draft: SettingsDraft,
-  field: "everyMinutes" | "maxMinutes" | "maxAttempts" | "buildsAtOnce" | "maxReviews",
+  field:
+    | "everyMinutes"
+    | "maxMinutes"
+    | "maxAttempts"
+    | "buildsAtOnce"
+    | "maxReviews"
+    | "maxRounds",
   max?: number,
 ): number | SettingsProblem => {
   const text = draft[field].trim();
@@ -131,6 +142,8 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   if (maxAttempts !== null && typeof maxAttempts !== "number") return maxAttempts;
   const buildsAtOnce = whole(draft, "buildsAtOnce");
   if (typeof buildsAtOnce !== "number") return buildsAtOnce;
+  const maxRounds = whole(draft, "maxRounds");
+  if (draft.enforceMaxRounds && typeof maxRounds !== "number") return maxRounds;
   const maxReviews = !draft.maxReviews.trim()
     ? null
     : whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
@@ -160,6 +173,14 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     maxMinutes,
     maxAttempts,
     buildsAtOnce,
+    verification: {
+      newVerifierPerRound: draft.newVerifierPerRound,
+      enforceMaxRounds: draft.enforceMaxRounds,
+      maxRounds:
+        typeof maxRounds === "number" ? maxRounds : FACTORY_DEFAULT_SETTINGS.verification.maxRounds,
+      untilResolved: draft.untilResolved,
+      level: draft.level,
+    },
     maxReviews,
     reviewNotes,
     autoApprove: draft.autoApprove,
@@ -323,7 +344,15 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
     "autoApprove",
     "specInRepository",
   ],
-  review: ["maxReviews", "reviewNotes"],
+  review: [
+    "newVerifierPerRound",
+    "enforceMaxRounds",
+    "maxRounds",
+    "untilResolved",
+    "level",
+    "maxReviews",
+    "reviewNotes",
+  ],
   merge: ["mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
 };
 

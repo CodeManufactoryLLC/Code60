@@ -1085,7 +1085,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(6);
+      expect(RUN_RECORD_FORMAT).toBe(7);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);
@@ -3321,7 +3321,12 @@ describe("WorkflowEngine", () => {
       async function run(
         reports: object[],
         review: (decision: WorkflowChatDecision, cwd: string) => unknown = () => override,
-        options: { trusted?: boolean; required?: boolean; standalone?: boolean } = {},
+        options: {
+          trusted?: boolean;
+          required?: boolean;
+          standalone?: boolean;
+          verification?: import("../contracts/index.js").FactoryVerification;
+        } = {},
       ) {
         const workers: { id: string; prompt: string }[] = [];
         let cwd = "";
@@ -3350,6 +3355,7 @@ describe("WorkflowEngine", () => {
         const { runId } = await engine.start(
           {
             ...plan,
+            ...(options.verification ? { verification: options.verification } : {}),
             repairs: 2,
             tasks: plan.tasks.map((t) => ({
               ...t,
@@ -3367,6 +3373,141 @@ describe("WorkflowEngine", () => {
           .map((e) => e.detail);
         return { workers, chat, checks, events, accepted: engine.status(runId).accepted[0] };
       }
+
+      const verification = {
+        newVerifierPerRound: false,
+        enforceMaxRounds: true,
+        maxRounds: 2,
+        untilResolved: true,
+        level: "medium" as const,
+      };
+
+      it("keeps the verifier and requests a human decision for each full batch, even after restart", async () => {
+        const verifiers: string[] = [];
+        const workers: string[] = [];
+        const chat = vi.fn(async () => override);
+        const { agents } = createStubAgents(
+          ({ sessionId, prompt, emit }) => {
+            if (prompt.startsWith("Implement")) {
+              workers.push(sessionId);
+              emit({
+                type: "message",
+                text: JSON.stringify({ kind: "result", summary: "Repaired" }),
+              });
+              return;
+            }
+            verifiers.push(sessionId);
+            const levels = [
+              ["high"],
+              ["low", "medium", "critical"],
+              ["critical"],
+              ["medium"],
+              ["low"],
+            ];
+            const current = levels[verifiers.length - 1] ?? [];
+            emit({
+              type: "message",
+              text: JSON.stringify({ ...verdict(...current), decision: "accept" }),
+            });
+          },
+          { restore: true },
+        );
+        const open = () =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+            coordinatorChat: () => chat,
+          });
+        engine = open();
+        const { runId } = await engine.start({ ...build(), verification }, factory);
+        const pending = async () => {
+          await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+          return engine!.status(runId).decision!;
+        };
+        const first = await pending();
+        expect(verifiers).toHaveLength(2);
+        expect(workers).toHaveLength(2);
+        expect(first.ownerReview?.status).toBe("person");
+        expect(first.findings).toBe(
+          "[critical] Missing CSV row\n[medium] Missing CSV row\n[low] Missing CSV row",
+        );
+        expect(() => engine?.answer(runId, first.id, "yes")).toThrow(/Only a person/);
+        expect(() =>
+          engine?.answer(
+            runId,
+            first.id,
+            "yes",
+            { kind: "chat", chatId: randomUUID() },
+            "extend_reviews",
+            true,
+          ),
+        ).toThrow(/Only a person/);
+        await engine.close();
+        expect(
+          JSON.parse(readFileSync(join(stateDir, "runs", runId, "run.json"), "utf8")).format,
+        ).toBe(7);
+        engine = open();
+        await engine.ready;
+        expect(engine.status(runId).decision).toEqual(first);
+        engine.answer(runId, first.id, "Continue reviews", undefined, "extend_reviews");
+        const second = await pending();
+        expect(second.id).not.toBe(first.id);
+        expect(second.findings).toBe("[medium] Missing CSV row");
+        expect(verifiers).toHaveLength(4);
+        engine.answer(runId, second.id, "Continue reviews", undefined, "extend_reviews");
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(verifiers).toHaveLength(5);
+        expect(new Set(verifiers).size).toBe(1);
+        expect(new Set(workers).size).toBe(1);
+        expect(verifiers[0]).not.toBe(workers[0]);
+        expect(chat).not.toHaveBeenCalled();
+      });
+
+      it("requires only critical fixes at Critical, still enforcing checks without a round cap", async () => {
+        const { events, workers, chat } = await run(
+          [
+            verdict("critical"),
+            verdict("high"),
+            { ...verdict("high"), checks: [{ command: "required", passed: true, evidence: "ok" }] },
+          ],
+          undefined,
+          {
+            required: true,
+            verification: {
+              ...verification,
+              level: "critical",
+              enforceMaxRounds: false,
+              maxRounds: 1,
+            },
+          },
+        );
+        expect(events.map((e) => e.decision)).toEqual(["reject", "reject", "accept"]);
+        expect(events[1]?.reason).toContain("Missing passing verifier evidence");
+        expect(workers).toHaveLength(3);
+        expect(chat).not.toHaveBeenCalled();
+      });
+
+      it("stops at the first unresolved low finding without accepting the task", async () => {
+        const { agents } = createStubAgents(({ prompt, emit }) => {
+          emit({
+            type: "message",
+            text: JSON.stringify(
+              prompt.startsWith("Implement") ? { kind: "result", summary: "Done" } : verdict("low"),
+            ),
+          });
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        const { runId } = await engine.start(
+          { ...build(), verification: { ...verification, level: "low", maxRounds: 1 } },
+          factory,
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("needs_input"));
+        const q = engine.status(runId).decision!;
+        expect(engine.answer(runId, q.id, "Stop build", undefined, "stop")).toMatchObject({
+          status: "cancelled",
+          accepted: [],
+        });
+        await engine.cancel(runId);
+        expect(engine.status(runId).decision).toBeUndefined();
+      });
 
       it("accepts only medium and low risks automatically and records them", async () => {
         const report = verdict("medium", "low");

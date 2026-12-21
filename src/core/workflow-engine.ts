@@ -41,6 +41,7 @@ import {
   renderWorkflowTurn,
   renderWorkflowUnattendedDecision,
   SYSTEM,
+  VERIFICATION_LEVELS,
   WORKFLOW_LANES,
   WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_RESULT_REPAIR,
@@ -126,6 +127,7 @@ import {
   readySlots,
   retriesAllowed,
   retryStep,
+  reuseVerifier,
   type Status,
   type StoredRun,
   stageOf,
@@ -173,7 +175,7 @@ const verifierReplySchema = z.discriminatedUnion("kind", [
       .array(
         z.object({
           issue: text,
-          severity: z.enum(["critical", "high", "medium", "low"]),
+          severity: z.enum(VERIFICATION_LEVELS),
           reason: text,
         }),
       )
@@ -284,6 +286,42 @@ const UNATTENDED_QUESTIONS = 3;
 const RETRY_REASON_LENGTH = 4_096;
 /** Characters of a stopped step's findings a stop question shows. */
 const FINDINGS_LENGTH = 16_000;
+
+/** A human decision in the Work Owner panel. Only the latest candidate's report applies. */
+function reviewRoundQuestion(
+  task: string,
+  rounds: number,
+  batch: number,
+  findings: VerifierVerdict["findings"],
+  blocker?: string,
+): Question {
+  const issues = (findings ?? [])
+    .toSorted(
+      (a, b) => VERIFICATION_LEVELS.indexOf(a.severity) - VERIFICATION_LEVELS.indexOf(b.severity),
+    )
+    .map(({ severity, issue }) => `[${severity}] ${issue.replace(/\s+/g, " ")}`);
+  if (blocker) issues.push(`[unrated] ${blocker.replace(/\s+/g, " ")}`);
+  const text = `${task} reached ${rounds} review ${rounds === 1 ? "round" : "rounds"}. Continue for up to ${batch} more ${batch === 1 ? "round" : "rounds"}?`;
+  const summary = issues.join("\n");
+  return {
+    id: randomUUID(),
+    text,
+    findings:
+      summary.length <= FINDINGS_LENGTH
+        ? summary
+        : summary.slice(0, FINDINGS_LENGTH - 40) + "\n… See Activity for the full report.",
+    ownerReview: {
+      status: "person",
+      question: text,
+      recommendation: "Continue to repair the unresolved issues, or stop the build.",
+    },
+    choices: [
+      { id: "extend_reviews", label: "Continue reviews" },
+      { id: "stop", label: "Stop build" },
+    ],
+  };
+}
+
 /** Choices one stop question offers at most. */
 const STOP_CHOICES = 32;
 /** Characters a stop question's choice id or label may have; a button's label stays short. */
@@ -2245,6 +2283,15 @@ export class WorkflowEngine {
     if (isTerminal(r.status) || !slot || !q) {
       throw new Error("This decision is no longer pending.");
     }
+    if (slot.questionKind === "rounds") {
+      if (actor || workOwner || (choice !== "extend_reviews" && choice !== "stop"))
+        throw new Error("Only a person can continue review rounds or stop the build.");
+      if (r.hold || !isWorking(r.status) || r.pauseAt) throw new Error("Resume the build first.");
+      if (choice === "stop") {
+        void this.cancel(id).catch(this.unstopped(r));
+        return this.status(id);
+      }
+    }
     if (r.agentTime && slot.questionKind === "scope") {
       if (
         !actor &&
@@ -2282,6 +2329,7 @@ export class WorkflowEngine {
     this.note(r, "answered", {
       question: q,
       answer,
+      ...(choice ? { choice } : {}),
       ...(workOwner ? { by: "work_owner" } : {}),
       ...by(actor),
     });
@@ -3900,7 +3948,7 @@ export class WorkflowEngine {
     this.ask(r, slot, { id: randomUUID(), text: question });
   }
 
-  /** The worker handed in its work: it becomes the candidate a fresh verifier checks. */
+  /** The worker handed in its work: it becomes the next candidate for verification. */
   private async submit(
     r: StoredRun,
     slot: TaskSlot,
@@ -3913,8 +3961,9 @@ export class WorkflowEngine {
     await this.save(r, "submitted", { session, revision, summary });
   }
 
-  /** Stops the task's verifier session: every candidate is checked by a verifier that saw no other. */
+  /** Keep the live session and its child record together across repair rounds. */
   private async retireVerifier(r: StoredRun, slot: TaskSlot): Promise<void> {
+    if (reuseVerifier(r)) return;
     const bucket = this.sessions.get(slot);
     const old = bucket?.verifier;
     if (!bucket || !old) return;
@@ -4053,8 +4102,12 @@ export class WorkflowEngine {
     let ownerDecision: z.infer<typeof verificationReply> | undefined;
     if (r.agentTime) {
       const findings = v.findings ?? [];
+      const policy = r.plan.verification;
+      const threshold = policy?.untilResolved ? policy.level : "high";
       if (findings.length) {
-        decision = findings.some((f) => f.severity === "high" || f.severity === "critical")
+        decision = findings.some(
+          (f) => VERIFICATION_LEVELS.indexOf(f.severity) <= VERIFICATION_LEVELS.indexOf(threshold),
+        )
           ? "reject"
           : "accept";
         reason = [
@@ -4064,6 +4117,7 @@ export class WorkflowEngine {
       }
       if (
         decision === "reject" &&
+        !policy?.untilResolved &&
         !missing?.length &&
         candidate.revision === revision &&
         !slot.messages.length &&
@@ -4086,6 +4140,7 @@ export class WorkflowEngine {
     reason = reason.slice(0, 65_536);
     // Code60 runs the saved commands after verification, including after an owner override.
     // An agent may supply plan checks, so the engine never executes those itself.
+    let checkFailure: string | undefined;
     let ran: CheckRun[] | undefined;
     const trusted = r.trustedChecks;
     if (
@@ -4100,6 +4155,7 @@ export class WorkflowEngine {
       if (checked.failure !== undefined) {
         decision = "reject";
         reason = checked.failure;
+        checkFailure = checked.failure;
       } else {
         // A check that changed files leaves something other than what was verified.
         revision = snapshotWorkflowTree(cwd, this.runDir(r));
@@ -4142,6 +4198,8 @@ export class WorkflowEngine {
           : candidate.revision !== revision
             ? "Source changed during verification. Submit the current candidate."
             : renderWorkflowGuidanceFirst([...messages, ...slot.messages]),
+        v.findings,
+        missing?.length ? "Missing passing evidence for " + missing.join(", ") : checkFailure,
       );
       return;
     }
@@ -4607,12 +4665,33 @@ export class WorkflowEngine {
   }
 
   /** Sends the task's work back to its worker, or ends the attempt when no repair is left. */
-  private async repair(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
-    if (this.apply(r, { type: "repair", slot, reason }) === "spent") {
+  private async repair(
+    r: StoredRun,
+    slot: TaskSlot,
+    reason: string,
+    findings?: VerifierVerdict["findings"],
+    checkFailure?: string,
+  ): Promise<void> {
+    const policy = r.agentTime && r.plan.verification;
+    const rounds = slot.repairsUsed + 1;
+    const question =
+      policy?.enforceMaxRounds && rounds % policy.maxRounds === 0
+        ? reviewRoundQuestion(
+            r.plan.tasks[r.slots.indexOf(slot)]!.name,
+            rounds,
+            policy.maxRounds,
+            findings,
+            checkFailure ?? (!findings?.length ? reason : undefined),
+          )
+        : undefined;
+    if (
+      this.apply(r, { type: "repair", slot, reason, ...(question ? { question } : {}) }) === "spent"
+    ) {
       await this.giveUp(r, slot, reason);
       return;
     }
     await this.retireVerifier(r, slot);
     await this.save(r, "repair_requested", { worker: slot.worker, reason });
+    if (question && slot.question === question) await this.save(r, "needs_input", question);
   }
 }

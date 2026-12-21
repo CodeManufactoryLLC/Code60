@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_HEARTBEAT_POLICY,
+  FACTORY_DEFAULT_SETTINGS,
   type FactorySettings,
   type HealthSnapshot,
   type HeartbeatPolicy,
@@ -89,6 +90,7 @@ const plan = {
 };
 
 const settings: FactorySettings = {
+  ...FACTORY_DEFAULT_SETTINGS,
   baseBranch: "main",
   checkCommand: "",
   everyMinutes: 1,

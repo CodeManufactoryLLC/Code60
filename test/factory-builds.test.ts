@@ -564,6 +564,83 @@ describe("Factory builds as workflows", () => {
     }
   });
 
+  it(
+    "pins the project verification policy and waits for a person before another round",
+    async () => {
+      const line = await factoryLine();
+      const { plugins, identity, workflows, agents, builds } = line;
+      const { settings, revision } = await plugins.invoke("factory", "get", identity);
+      const verification = {
+        newVerifierPerRound: false,
+        enforceMaxRounds: true,
+        maxRounds: 1,
+        untilResolved: true,
+        level: "low" as const,
+      };
+      const save = (rounds: number) =>
+        plugins.invoke("factory", "saveSettings", {
+          ...identity,
+          revision,
+          settings: { ...settings, verification: { ...verification, maxRounds: rounds } },
+        });
+      await expect(save(0)).rejects.toThrow();
+      expect((await save(1)).settings.verification).toEqual(verification);
+      const task = await line.queue("Export orders");
+      line.rejectOnce({
+        kind: "verdict",
+        decision: "accept",
+        reason: "Check export",
+        findings: [{ severity: "low", issue: "Truncated heading", reason: "Hard to read" }],
+      });
+      await line.tick();
+      const id = (await line.item(task.id)).workflowId!;
+      await vi.waitFor(() => expect(builds.discussion?.(id)).toBe("owner_question"), {
+        timeout: BUILD_WAIT_MS,
+      });
+      const question = workflows.workflowSnapshot(id)?.decision;
+      if (!question) throw new Error("Missing review question");
+      expect(question.findings).toBe("[low] Truncated heading");
+      const tools = new WorkflowChatTools(workflows);
+      const owner = {
+        projectDir: line.repo,
+        projectId: identity.projectId,
+        chatId: randomUUID(),
+        specId: task.specId,
+        owner: `spec:${task.specId}` as const,
+        factoryBuilds: "read" as const,
+      };
+      expect(await tools.call("code60_read_workflow", { workflowId: id }, owner)).toMatchObject({
+        workflow: { decisions: [] },
+        actions: expect.not.arrayContaining(["answer"]),
+      });
+      await expect(
+        tools.call(
+          "code60_answer_workflow",
+          {
+            workflowId: id,
+            questionId: question.id,
+            choice: "extend_reviews",
+          },
+          owner,
+        ),
+      ).rejects.toThrow(/Only a person/);
+      expect(agents.sessions).toHaveLength(2);
+      await workflows.request({
+        action: "answer",
+        id,
+        questionId: question.id,
+        choice: "extend_reviews",
+        answer: "Continue reviews",
+      });
+      await line.completed(id);
+      expect(agents.sessions.map((session) => session.prompts.length)).toEqual([2, 2]);
+      expect((await line.savedRegistry()).find((entry) => entry.id === id)).toMatchObject({
+        verification,
+      });
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
   it("routes a proposed rejection to the approved capability and checks the override before completing", async () => {
     const { workflows, builds, input, checkCalls, rejectOnce, delivery } = await setup();
     const build = { ...input(), checkCommand: "npm test" };

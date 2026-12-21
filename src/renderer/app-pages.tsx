@@ -554,6 +554,7 @@ export function AppPages(props: AppPagesProps) {
         workflow={(workflowId, shown, presentation) => (
           <WorkflowView
             specView={presentation === "spec"}
+            ownerOnly={presentation === "owner"}
             api={api}
             workflowId={workflowId}
             active={shown && !splash && tabs.active === "factory"}
@@ -894,6 +895,7 @@ export function AppPages(props: AppPagesProps) {
             workflow={(workflowId, shown, presentation) => (
               <WorkflowView
                 specView={presentation === "spec"}
+                ownerOnly={presentation === "owner"}
                 api={api}
                 workflowId={workflowId}
                 active={shown}

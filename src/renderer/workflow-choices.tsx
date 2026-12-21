@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { WorkflowRequest } from "../bridge/index.js";
+import type { WorkflowRequest, WorkflowSnapshot } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 
@@ -119,5 +119,43 @@ export function WorkflowChoiceQuestion({
         );
       }}
     />
+  );
+}
+
+/** The Work Owner asks in the spec chat and Delivery. Neither an agent nor a note can extend the limit. */
+export function ReviewRoundDecision({
+  workflowId,
+  decision,
+  disabled,
+  act,
+}: {
+  workflowId: string;
+  decision: NonNullable<WorkflowSnapshot["decision"]>;
+  disabled: boolean;
+  act(request: WorkflowRequest): Promise<boolean>;
+}) {
+  return (
+    <section className="spec-amendment" aria-label="Work Owner review decision">
+      <h3>{decision.text}</h3>
+      <p>Unresolved issues</p>
+      <ul>
+        {decision.findings?.split("\n").map((issue, index) => (
+          <li key={String(index)}>{issue}</li>
+        ))}
+      </ul>
+      <div>
+        {decision.choices?.map((choice) => (
+          <AppButton
+            key={choice.id}
+            type="button"
+            variant={choice.id === "stop" ? "secondary" : "primary"}
+            disabled={disabled}
+            onClick={() => void act(choiceAnswer(workflowId, decision.id, choice, ""))}
+          >
+            {choice.label}
+          </AppButton>
+        ))}
+      </div>
+    </section>
   );
 }

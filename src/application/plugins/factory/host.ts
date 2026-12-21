@@ -2447,6 +2447,7 @@ export class HostFactory {
         current?.approvedRevision !== outcomeRevision(spec) ||
         current.provider !== item.provider ||
         JSON.stringify(current.modelSettings) !== JSON.stringify(item.modelSettings) ||
+        JSON.stringify(latest.settings.verification) !== JSON.stringify(settings.verification) ||
         latest.settings.baseBranch !== settings.baseBranch ||
         latest.settings.provider !== settings.provider ||
         JSON.stringify(latest.settings.modelSettings) !== JSON.stringify(settings.modelSettings)
@@ -2530,6 +2531,11 @@ export class HostFactory {
           holding: this.holdingWorkflows(project).filter((id) => id !== workflowId),
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
+          ...(settings.verification.enforceMaxRounds ||
+          settings.verification.untilResolved ||
+          !settings.verification.newVerifierPerRound
+            ? { verification: settings.verification }
+            : {}),
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
           ...(modelSettings ? { modelSettings } : {}),

@@ -1,6 +1,7 @@
 import {
   buildOwnerReview,
   type DraftSummary,
+  isReviewRoundDecision,
   type OwnerAddress,
   parseWorkflowToolArgs,
   WORKFLOW_TOOL_LIMITS,
@@ -161,7 +162,12 @@ function agentActions(record: WorkflowRecord, scope?: WorkflowToolScope) {
     scope.owner === `spec:${record.origin.specId}`;
   const restricted = snapshot?.decisions?.some((decision) => buildOwnerReview(snapshot, decision));
   return actions.filter((action) => {
-    if (action === "answer" && restricted && !owner) return false;
+    if (
+      action === "answer" &&
+      restricted &&
+      (!owner || snapshot?.decisions?.every(isReviewRoundDecision))
+    )
+      return false;
     if (record.origin?.kind !== "factory" || scope?.factoryBuilds === "control") return true;
     return owner && (action === "steer" || action === "answer");
   });
@@ -190,7 +196,7 @@ function readWorkflow(record: WorkflowRecord, scope: WorkflowToolScope): Workflo
         ...(snapshot?.budget ? { budget: snapshot.budget } : {}),
         // An older record does not say which kind a question is; treat it as a permission.
         decisions: (snapshot?.decisions ?? [])
-          .filter((d) => d.id !== snapshot?.budget?.extensionId)
+          .filter((d) => d.id !== snapshot?.budget?.extensionId && !isReviewRoundDecision(d))
           .map((decision) => ({
             id: decision.id,
             text: cut(decision.text, limit, flag),

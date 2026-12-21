@@ -29,6 +29,7 @@ export {
   branchNameSchema,
   buildOwnerReview,
   completeStagedTasks,
+  isReviewRoundDecision,
   isStagedWorkflow,
   isWorkflowTool,
   parseWorkflowToolArgs,

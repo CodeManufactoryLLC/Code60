@@ -286,6 +286,7 @@ export function factoryBuilds(
           baseCommit: input.baseCommit,
           branch: input.branch,
           provider,
+          ...(input.verification ? { verification: input.verification } : {}),
           ...(input.modelSettings ? { modelSettings: input.modelSettings } : {}),
           tasks: input.tasks,
           repairs: ATTEMPTS,

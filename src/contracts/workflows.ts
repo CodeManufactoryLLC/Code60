@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SavedEscalation } from "./escalation.js";
 import type { OwnerAddress } from "./owner.js";
+import type { FactoryVerification } from "./plugins/factory.js";
 import type { ModelSettings } from "./session-state.js";
 import { runIdSchema } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
@@ -336,6 +337,7 @@ export interface WorkflowProviderOption {
 }
 export interface WorkflowRecord {
   modelSettings?: ModelSettings;
+  verification?: FactoryVerification;
   stopPending?: boolean;
   id: string;
   name: string;
@@ -400,6 +402,16 @@ export interface WorkflowRead {
   error?: string;
   /** Said on the workflow while its record is held at its last saved copy. */
   note?: string;
+}
+
+/** A task reached the person's verification limit. No chat may answer this choice. */
+export function isReviewRoundDecision(
+  decision: NonNullable<WorkflowSnapshot["decision"]>,
+): boolean {
+  return (
+    decision.ownerReview?.status === "person" &&
+    !!decision.choices?.some((c) => c.id === "extend_reviews")
+  );
 }
 
 /** A 1A/1A.1 build may still have a worker or verifier decision saved with the old buttons. */

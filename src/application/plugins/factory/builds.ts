@@ -4,6 +4,7 @@ import type {
   FactoryReviewInput,
   FactoryStageLabel,
   FactoryTokenTurn,
+  FactoryVerification,
   ModelControls,
   ModelSettings,
   outcomeTasks,
@@ -47,6 +48,7 @@ export interface FactoryStopAnswer {
 /** Everything a build is started with. The Factory takes each value from its own saved state. */
 export interface FactoryBuildStart {
   modelSettings?: ModelSettings;
+  verification?: FactoryVerification;
   workflowId: string;
   taskId: string;
   specId: string;

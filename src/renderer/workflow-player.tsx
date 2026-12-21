@@ -4,6 +4,7 @@ import {
   type ApplicationClient,
   asSentence,
   buildOwnerReview,
+  isReviewRoundDecision,
   isSignInRequired,
   type WorkflowEvent,
   type WorkflowRecord,
@@ -25,7 +26,7 @@ import {
   workflowHandedBack,
   workflowTime,
 } from "./workflow-activity.js";
-import { WorkflowChoiceQuestion } from "./workflow-choices.js";
+import { ReviewRoundDecision, WorkflowChoiceQuestion } from "./workflow-choices.js";
 import {
   workflowDeliveryRows,
   workflowLimitRows,
@@ -484,6 +485,16 @@ export function WorkflowPlayer({
           const review = buildOwnerReview(snapshot, decision);
           if (review) {
             if (snapshot?.budget?.extensionId || review.status === "reviewing") return null;
+            if (isReviewRoundDecision(decision))
+              return (
+                <ReviewRoundDecision
+                  key={decision.id}
+                  workflowId={record.id}
+                  decision={decision}
+                  disabled={!allowed.includes("answer") || status === "paused"}
+                  act={act}
+                />
+              );
             if (review.status === "unavailable")
               return (
                 <AppButton

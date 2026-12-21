@@ -152,6 +152,34 @@ describe("workflow with stages", () => {
     );
   };
 
+  it("shows unresolved issues with explicit choices at the verifier limit", () => {
+    const html = staged(
+      [
+        {
+          id: "rounds",
+          kind: "choice",
+          taskIndex: 0,
+          text: "Continue reviews?",
+          ownerReview: {
+            status: "person",
+            question: "Continue reviews?",
+            recommendation: "Repair",
+          },
+          findings: "[critical] Lost data\n[low] Cut off label",
+          choices: [
+            { id: "extend_reviews", label: "Continue reviews" },
+            { id: "stop", label: "Stop build" },
+          ],
+        },
+      ],
+      { status: "needs_input", budget: { remainingMs: 1000, spent: {} } },
+    );
+    expect(html).toContain("[critical] Lost data");
+    expect(html).toContain("[low] Cut off label");
+    expect(html).toContain(">Continue reviews<");
+    expect(html).toContain(">Stop build<");
+  });
+
   it("shows each task's stage and lane and marks every task being worked on", () => {
     const html = staged([]);
     expect(html).toContain("<span>Stage 1, Lane A</span>");

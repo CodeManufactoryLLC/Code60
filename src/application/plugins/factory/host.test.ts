@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
   FACTORY_LINE_DEFAULTS,
   type FactoryLineSettings,
@@ -203,6 +204,7 @@ async function approveAll(
 }
 
 const settings: FactorySettings = {
+  ...FACTORY_DEFAULT_SETTINGS,
   baseBranch: "main",
   checkCommand: "",
   everyMinutes: 15,

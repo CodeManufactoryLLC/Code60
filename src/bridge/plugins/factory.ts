@@ -62,12 +62,14 @@ export {
   type FactoryTokenTurn,
   type FactoryTool,
   type FactoryToolSpec,
+  type FactoryVerification,
   factoryGateAskSchema,
   factoryLinePlace,
   factoryLineSettingsSchema,
   factoryProtectedPath,
   factoryStageLabel,
   factoryStageTokens,
+  factoryVerificationSchema,
   isFactoryStatus,
   isFactoryTool,
   lineDownstream,
@@ -81,6 +83,7 @@ export {
   parseFactoryToolArgs,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
+  VERIFICATION_LEVELS,
 } from "../../contracts/index.js";
 
 const id = z.string().uuid();

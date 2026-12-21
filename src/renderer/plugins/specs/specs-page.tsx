@@ -165,7 +165,7 @@ function specOwnerPanel(
 export type SpecWorkflowView = (
   workflowId: string,
   active: boolean,
-  presentation?: "spec",
+  presentation?: "spec" | "owner",
 ) => ReactNode;
 
 /** What the dialog reads about a spec's status. */
@@ -797,7 +797,7 @@ export function useSpecWorkspace({
           chat,
           chatProject,
           selected,
-          item?.amendment && spec && identity && api?.decideAmendment && (
+          item?.amendment && spec && identity && api?.decideAmendment ? (
             <BuildAmendment
               proposal={item.amendment}
               spec={spec}
@@ -820,7 +820,11 @@ export function useSpecWorkspace({
                 })
               }
             />
-          ),
+          ) : item?.workflowId &&
+            (item.building || item.repairing) &&
+            (item.note || projectFactory?.settings.verification.enforceMaxRounds) ? (
+            workflow?.(item.workflowId, active, "owner")
+          ) : null,
         )}
     </main>
   );

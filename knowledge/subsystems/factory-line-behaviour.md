@@ -5,13 +5,14 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: How a spec moves along a project's Factory line today (approval, queue, gates, builds, questions, limits); product behaviour, not security policy.
-updated: 2026-12-19
+updated: 2026-12-21
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/application/plugins/factory/builds.ts
   - src/application/plugins/factory/line-gates.ts
   - src/application/plugins/factory/tools.ts
   - src/contracts/plugins/factory.ts
+  - src/core/workflow-engine.ts
   - src/application/plugins/specs/documents.ts
   - src/application/plugins/specs/files.ts
   - src/contracts/spec-workflow.ts
@@ -27,9 +28,7 @@ tags:
 
 # Factory Line Behaviour
 
-This page describes what the Factory line does today. None of it is a security rule. Change it with an ordinary pull request that updates the code, its tests and this page. The security rules that bound the Factory whatever the line does are the seven invariants `SEC-2.4.1` to `SEC-2.4.7` in [SECURITY.md](../../SECURITY.md).
-
-Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SEC-2.3.3` and `SEC-2.3.10`, and parts of `SEC-2.3.4`, `SEC-2.3.6`, `SEC-2.3.7` and `SEC-2.3.9`. Those identifiers are retired. Every change to the line then needed a security amendment, and work was designed around the rules instead of changing them.
+The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2.4.7`. Update line behaviour, tests and this page together in an ordinary pull request.
 
 ## 1. Approval and the queue
 
@@ -58,8 +57,11 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.2`, `SE
 - A Factory build does not start in a repository where another kind of workflow is live. An existing build can resume for repairs alongside another workflow in a separate worktree, within the project’s build limit. Other kinds of workflow are kept to one live workflow per repository.
 - Set Agent-minutes per build in Factory settings. Workers, verifiers, the Work Owner, delegates and reviewers share one allowance. Two agents working ten minutes use twenty agent-minutes. Pauses, downtime, human waits and checks outside agent turns cost no agent time. Existing project build and review caps still apply. Leave either count blank to remove that cap.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
-- Medium and low findings pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair. Activity records findings per candidate.
-- The worker gets the Owner's reason separately from review evidence and chooses how to investigate. A fresh verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
+- Projects → Settings → Factory → Review applies to new builds. Turn off **New verifier per round** to reuse a verifier within each task.
+- **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). The Work Owner panel and Delivery list unresolved issues by priority. Choose another batch or stop. This grants no agent time or pull request reviews.
+- **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. Checks and the round cap still apply.
+- Both limits default off. Normally medium and low pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair.
+- The worker gets the Owner's reason separately from review evidence and chooses how to investigate. The verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
 
 ## 4. Questions and the Work Owner
 
