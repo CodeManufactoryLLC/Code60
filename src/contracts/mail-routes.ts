@@ -209,25 +209,28 @@ export const MAIL_ROUTES = {
   },
   /**
    * A message one agent sent another with `code60_send` (Agent Comms Part 4). The text is the
-   * catalogued `agent.message` wrapper around the sender's words, which are data. The receivers
-   * are those Part 4's route table (`AGENT_ROUTES`) opens: Relay to a Work Owner, which takes it
-   * with its Factory notes.
+   * catalogued `agent.message` wrapper around the sender's words, which are data. Relay and Work Owners can receive both messages and replies.
    */
   "agent.message": {
     kind: "request",
     trust: "data",
     group: { mode: "alone" },
-    receivers: { spec: agentItem("agent.message", "message", RANK.note) },
+    receivers: {
+      spec: agentItem("agent.message", "message", RANK.note),
+      relay: agentItem("agent.message", "message", RANK.system),
+    },
   },
   /**
-   * The reply to a message (`code60_reply`), for the message's sender: Relay, after its other
-   * lanes and held by a person's Stop.
+   * A reply goes back to the original sender.
    */
   "agent.reply": {
     kind: "result",
     trust: "data",
     group: { mode: "alone" },
-    receivers: { relay: agentItem("agent.reply", "reply", RANK.system) },
+    receivers: {
+      relay: agentItem("agent.reply", "reply", RANK.system),
+      spec: agentItem("agent.reply", "reply", RANK.note),
+    },
   },
   /**
    * Runs of schedules the conversation owns that came due. One post carries every due run with

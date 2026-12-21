@@ -167,6 +167,16 @@ describe("WorkflowEngine", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("reads a complete inline-code decision on the final line without extracting examples from prose", () => {
+    const reply = '`{"kind":"return"}`';
+    expect(parseWorkflowAgentJson("The two defaults conflict.\n\n" + reply)).toEqual({
+      kind: "return",
+    });
+    expect(parseWorkflowAgentJson("For example, " + reply)).toBeUndefined();
+    expect(parseWorkflowAgentJson(reply + " or another answer")).toBeUndefined();
+    expect(parseWorkflowAgentJson(reply + " " + reply)).toBeUndefined();
+  });
+
   it("parses direct JSON, trailing JSON after prose fences, and unfenced multi-line JSON", () => {
     expect(parseWorkflowAgentJson('{"kind":"result","summary":"ok"}')).toEqual({
       kind: "result",
@@ -3413,6 +3423,9 @@ describe("WorkflowEngine", () => {
         expect(workers.map((w) => w.id)).toEqual([workers[0]?.id, workers[0]?.id]);
         expect(workers[1]?.prompt).toContain(repair.reason);
         expect(workers[1]?.prompt).toContain("Missing CSV row");
+        const data = JSON.parse(workers[1]?.prompt.split("\n").at(-1) ?? "{}");
+        expect(data.feedback).toBe(repair.reason);
+        expect(data.reviewEvidence.findings).toEqual(verdict("high").findings);
         expect(JSON.parse(chat.mock.calls[1]?.[0].data ?? "{}").previousFeedback).toContain(
           repair.reason,
         );
@@ -3542,6 +3555,24 @@ describe("WorkflowEngine", () => {
         untrusted: true,
       });
       expect(owner).toHaveBeenCalledOnce();
+      expect(owner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.stringContaining(
+            JSON.stringify({ name: "Deliver", instructions: "I", verify: "V" }),
+          ),
+        }),
+      );
+      await engine.advise(runId, "Compare the old and new behavior.");
+      expect(await call({ list: true })).toContainEqual(
+        expect.objectContaining({
+          from: "owner",
+          message: "Compare the old and new behavior.",
+          untrusted: true,
+        }),
+      );
+      expect(await call({ to: "verifier", message: "Check compatibility." })).toMatchObject({
+        status: "posted",
+      });
       expect(engine.status(runId).status).toBe("running");
       expect(engine.status(runId).decisions).toBeUndefined();
       release();
@@ -3553,7 +3584,7 @@ describe("WorkflowEngine", () => {
         delegate: minuteMs,
         worker: minuteMs,
       });
-      expect(await call({ list: true })).toHaveLength(2);
+      expect(await call({ list: true })).toHaveLength(4);
       await expect(call({ read: randomUUID() })).rejects.toThrow(/No such message/);
       await expect(call({ to: "owner", message: "x", workflowId: "foreign" })).rejects.toThrow();
       await engine.pause(runId);
@@ -3579,7 +3610,10 @@ describe("WorkflowEngine", () => {
       expect(
         (await engine.events(runId, 0)).filter((e) => e.kind === "collaboration_reply"),
       ).toHaveLength(3);
-      expect(verifierView).toEqual([]);
+      expect(verifierView).toEqual([
+        expect.objectContaining({ from: "owner", message: "Compare the old and new behavior." }),
+        expect.objectContaining({ from: "worker", message: "Check compatibility." }),
+      ]);
     });
 
     it.each(["approved", "declined"] as const)(

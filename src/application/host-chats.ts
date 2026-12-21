@@ -199,9 +199,10 @@ export class HostChats {
     });
   }
 
-  /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
-  private chatPromptContext(session: ChatSession): DescribedText {
+  private chatPromptContext(session: ChatSession, promptId?: string): DescribedText {
     const contract = this.ports.activePrompts()["contract.operating"];
+    if (promptId === "spec.chat-decision")
+      return chatContextOf({ spec: session.spec, deciding: true }, contract, "");
     return chatContextOf(session, contract, this.ports.knowledgeModel.knowledgeContext(session));
   }
 
@@ -677,7 +678,7 @@ export class HostChats {
           ),
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
-          promptContext: () => this.chatPromptContext(session),
+          promptContext: (id) => this.chatPromptContext(session, id),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
@@ -873,7 +874,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: () => this.chatPromptContext(session),
+          promptContext: (id) => this.chatPromptContext(session, id),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
@@ -1090,7 +1091,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: () => this.chatPromptContext(session),
+          promptContext: (id) => this.chatPromptContext(session, id),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {

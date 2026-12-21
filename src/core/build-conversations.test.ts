@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkflowEvent } from "../contracts/index.js";
 import { BuildConversations } from "./build-conversations.js";
@@ -20,6 +21,7 @@ function setup() {
       open,
       record,
       history: async () => events,
+      inScope: (e) => e.detail.taskIndex !== 2,
       charge: () => {
         throw new Error("no session");
       },
@@ -35,6 +37,43 @@ function setup() {
 }
 
 describe("Build conversations", () => {
+  it("keeps role notes readable across sessions without exposing private or unrelated messages", async () => {
+    const { chat, signal, record, send, start, open } = setup();
+    const id = randomUUID();
+    await record("collaboration_sent", {
+      to: "worker",
+      role: "verifier",
+      message: "Try an old approval.",
+      id,
+      taskIndex: 0,
+    });
+    await record("collaboration_sent", {
+      to: "worker",
+      role: "verifier",
+      message: "Another task.",
+      id: randomUUID(),
+      taskIndex: 2,
+    });
+    await record("collaboration_sent", {
+      to: "analysis",
+      role: "verifier",
+      message: "Private.",
+      id: randomUUID(),
+      taskIndex: 0,
+    });
+    expect(await chat.call({ list: true }, signal)).toEqual([
+      expect.objectContaining({ id, from: "verifier" }),
+    ]);
+    expect(await start().call({ read: id }, signal)).toMatchObject({
+      message: "Try an old approval.",
+      untrusted: true,
+    });
+    const note = await send("verifier", "Reproduced.");
+    expect(await chat.call({ read: note }, signal)).toMatchObject({ status: "posted" });
+    expect(open).not.toHaveBeenCalled();
+    await chat.close();
+  });
+
   it("leaves an unavailable colleague to the requester without creating a human question", async () => {
     const { chat, signal, send, owner, open, record } = setup();
     for (const to of ["owner", "specialist"]) {

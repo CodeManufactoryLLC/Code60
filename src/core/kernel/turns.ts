@@ -14,7 +14,7 @@ export function collectOutput(
   session: AgentSession,
   limit: number,
   onOverflow: () => void,
-  onText?: (chunk: string) => void,
+  onText?: (chunk: string, messageId?: string | null) => void,
 ): OutputCollector {
   let text = "";
   const dispose = session.onUpdate((update) => {
@@ -22,7 +22,7 @@ export function collectOutput(
     if (text.length + update.text.length > limit) onOverflow();
     else {
       text += update.text;
-      onText?.(update.text);
+      onText?.(update.text, update.messageId);
     }
   });
   return { text: () => text, dispose };

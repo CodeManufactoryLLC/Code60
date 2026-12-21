@@ -548,7 +548,7 @@ describe("incident brief spec ids", () => {
     const prompt = formatRelayBrief([brief]);
     expect(prompt).toContain(`"projectId": "${PROJECT}"`);
     expect(prompt).toContain(
-      "For a factory_waiting case, read that spec's build with code60_factory_status and code60_read_workflow, and answer its waiting question with code60_answer_workflow when the answer is clear; otherwise call code60_incident_ask.",
+      "For a factory_waiting case, read the build with code60_factory_status and code60_read_workflow. Use code60_answer_workflow only when the workflow offers you that action, you have authority and the answer is clear. Otherwise send evidence or questions to its Work Owner with code60_send. Use code60_incident_ask when the person is needed.",
     );
   });
 

@@ -1,8 +1,62 @@
 import { describe, expect, it, vi } from "vitest";
-import { capabilityResources } from "./capability-resources.js";
+import { buildResources, capabilityResources } from "./capability-resources.js";
+import type { ProjectState } from "./host-project-state.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
+import { ProjectHost } from "./project-host.js";
 
 describe("Factory session tools", () => {
+  it("discovers tools before project restoration, binds on use and revokes on close", async () => {
+    const projects = new ProjectHost<ProjectState>(() => ({}) as ProjectState);
+    const project = "/project";
+    const submit = vi.fn(() => [{ from: "owner", message: "Check old approvals." }]);
+    const expose = vi.fn(async (input: Parameters<McpRuntimePorts["expose"]>[0]) => ({
+      descriptor: { name: input.id, command: "adapter", args: [], env: [] },
+      revoke: async () => {},
+    }));
+    const factory = buildResources(
+      undefined,
+      expose,
+      { specTool: vi.fn(), assertBuildScope: vi.fn() },
+      projects,
+      {
+        project,
+        specId: "spec",
+        workflowId: "run",
+        role: "worker",
+        submit,
+        collaborate: async () => [],
+      },
+    );
+    if (!factory) throw new Error("Expected Factory resources.");
+    const resources = await factory({
+      runId: "run",
+      provider: "test",
+      cwd: "checkout",
+      controls: { idle: () => true, canRestore: () => true, reconnect: async () => {} },
+    });
+    const server = expose.mock.calls[0]?.[0];
+    if (!server) throw new Error("Expected a Factory server.");
+    expect(server.tools.map((t) => t.name)).toEqual([
+      "submit_result",
+      "code60_collaborate",
+      "code60_capability_files",
+    ]);
+    resources.beginTurn(Date.now() + 60_000);
+    const send = () =>
+      server.call("submit_result", { summary: "Ready" }, new AbortController().signal);
+    expect(await send()).toMatchObject({ isError: true });
+    const owner = projects.open(project);
+    owner.state.workspace = { dir: project } as ProjectState["workspace"];
+    const receipt = await send();
+    expect(receipt).toMatchObject({ isError: false });
+    expect(JSON.stringify(receipt)).toContain("Check old approvals.");
+    projects.remove(owner);
+    projects.open(project).state.workspace = owner.state.workspace;
+    expect(await send()).toMatchObject({ isError: true });
+    expect(submit).toHaveBeenCalledOnce();
+    await resources.close();
+  });
+
   it.each(["worker", "verifier"])(
     "scopes %s submissions to active turns in the assigned build",
     async (role) => {

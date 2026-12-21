@@ -49,7 +49,7 @@ export interface WorkflowToolScope {
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
    * Relay may (SEC-2.4.7); a project chat only reads one, except that a spec's Work Owner may
-   * answer its own build's question.
+   * guide its own build and answer its questions.
    */
   factoryBuilds?: "control" | "read";
   /**
@@ -67,7 +67,7 @@ export interface WorkflowToolScope {
 
 /** Why a project chat may not change a Factory build. */
 export const FACTORY_BUILD_REFUSAL =
-  "This workflow is a Factory build. Only its spec's Work Owner may answer the question it waits on, with code60_answer_workflow; pausing, stopping or steering it is for the person or Relay. Tell the person what you recommend.";
+  "This workflow is a Factory build. Its Work Owner can send advice and answer its questions. Only the person or Relay can pause, resume or stop it.";
 
 /** Whether `name` may act on a Factory build for this caller. */
 function mayActOnFactoryBuild(
@@ -77,7 +77,8 @@ function mayActOnFactoryBuild(
 ): boolean {
   if (origin?.kind !== "factory" || scope.factoryBuilds === "control") return true;
   return (
-    name === "code60_answer_workflow" &&
+    (name === "code60_answer_workflow" ||
+      (name === "code60_steer_workflow" && scope.owner === `spec:${scope.specId}`)) &&
     scope.specId !== undefined &&
     scope.specId === origin.specId
   );
@@ -159,7 +160,11 @@ function agentActions(record: WorkflowRecord, scope?: WorkflowToolScope) {
     scope?.specId === record.origin.specId &&
     scope.owner === `spec:${record.origin.specId}`;
   const restricted = snapshot?.decisions?.some((decision) => buildOwnerReview(snapshot, decision));
-  return restricted && !owner ? actions.filter((action) => action !== "answer") : actions;
+  return actions.filter((action) => {
+    if (action === "answer" && restricted && !owner) return false;
+    if (record.origin?.kind !== "factory" || scope?.factoryBuilds === "control") return true;
+    return owner && (action === "steer" || action === "answer");
+  });
 }
 
 function readWorkflow(record: WorkflowRecord, scope: WorkflowToolScope): WorkflowReadResult {
@@ -298,6 +303,7 @@ export class WorkflowChatTools {
   async call(name: WorkflowTool, args: unknown, scope: WorkflowToolScope): Promise<unknown> {
     const actor: WorkflowActor = { kind: "chat", chatId: scope.chatId };
     const { identity } = await this.service.projectIdentity(scope.projectDir);
+    let adviceOwner: string | undefined;
     if (
       scope.factoryBuilds !== "control" &&
       (name === "code60_control_workflow" ||
@@ -306,6 +312,8 @@ export class WorkflowChatTools {
     ) {
       const input = parseWorkflowToolArgs(name, args);
       const record = await this.service.projectWorkflow(identity, input.workflowId);
+      if (name === "code60_steer_workflow" && record.origin?.kind === "factory")
+        adviceOwner = scope.specId;
       // A workflow with a recorded owner is answered by that owner or by the step its open
       // question has passed to (REQ-6.1, REQ-6.2), as the escalation saved on the record says;
       // a permission request by neither. Older records, and a question no longer open (the
@@ -393,7 +401,7 @@ export class WorkflowChatTools {
           ...untrusted,
           link: workflowLink(record),
           status: record.snapshot?.status ?? record.state,
-          actions: agentActions(record),
+          actions: agentActions(record, scope),
           next: `Started on its own branch ${record.branch} from ${record.baseBranch ?? "the base branch"}. Agents work from committed files: uncommitted edits in the project folder are not included. Nothing is applied to the project folder; the person reviews the result in the Workflow, which this chat links to.`,
         } satisfies WorkflowChangeResult;
       }
@@ -404,6 +412,7 @@ export class WorkflowChatTools {
             ? { action: "pause" as const, at: input.at }
             : { action: input.action };
         return this.changed(
+          scope,
           await this.service.control(identity, input.workflowId, request, actor),
           input.action === "stop"
             ? "Stopped. A stopped Workflow cannot be resumed; its worktree, branch and history are kept."
@@ -416,25 +425,31 @@ export class WorkflowChatTools {
       }
       case "code60_steer_workflow": {
         const input = parseWorkflowToolArgs(name, args);
+
         return this.changed(
+          scope,
           await this.service.control(
             identity,
             input.workflowId,
             {
               action: "steer",
+              ...(adviceOwner ? { workOwnerSpecId: adviceOwner } : {}),
               message: input.message,
               ...(input.task === undefined ? {} : { task: input.task }),
             },
             actor,
           ),
-          input.task === undefined
-            ? "Guidance queued for every task being worked on."
-            : `Guidance queued for task ${input.task}.`,
+          adviceOwner
+            ? "Advice posted to the build. Available through code60_collaborate now and in subsequent task turns. This does not interrupt a running turn or confirm it has read the message."
+            : input.task === undefined
+              ? "Guidance queued for every task being worked on."
+              : `Guidance queued for task ${input.task}.`,
         );
       }
       case "code60_answer_workflow": {
         const input = parseWorkflowToolArgs(name, args);
         return this.changed(
+          scope,
           await this.service.control(
             identity,
             input.workflowId,
@@ -456,12 +471,16 @@ export class WorkflowChatTools {
     }
   }
 
-  private changed(record: WorkflowRecord, next: string): WorkflowChangeResult {
+  private changed(
+    scope: WorkflowToolScope,
+    record: WorkflowRecord,
+    next: string,
+  ): WorkflowChangeResult {
     return {
       ...untrusted,
       link: workflowLink(record),
       status: record.snapshot?.status ?? record.state,
-      actions: agentActions(record),
+      actions: agentActions(record, scope),
       next,
     };
   }

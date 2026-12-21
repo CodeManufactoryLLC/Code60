@@ -341,6 +341,34 @@ describe("Factory builds through the Workflow tools", () => {
     ["code60_answer_workflow", { workflowId, questionId: randomUUID(), answer: "Go on." }],
   ] as const;
 
+  it("advertises advice only to this build's Work Owner and controls only to Relay", async () => {
+    const specId = randomUUID();
+    const factory = service(
+      { kind: "factory", taskId: randomUUID(), specId, specRevision: 1 },
+      {
+        name: "5A",
+        definition: { tasks: [] },
+        snapshot: {
+          status: "running",
+          tasks: [],
+          accepted: [],
+          budget: { remainingMs: 60000, spent: {} },
+        },
+      },
+    );
+    const read = async (who: Parameters<typeof factory.tools.call>[2]) =>
+      (
+        (await factory.tools.call(
+          "code60_read_workflow",
+          { workflowId },
+          who,
+        )) as WorkflowReadResult
+      ).actions;
+    expect(await read({ ...scope, specId, owner: `spec:${specId}` })).toEqual(["steer"]);
+    expect(await read(scope)).toEqual([]);
+    expect(await read({ ...scope, factoryBuilds: "control" })).toEqual(["pause", "stop", "steer"]);
+  });
+
   it("shows a direct worker decision without advertising an answer action to Relay", async () => {
     const question = {
       id: randomUUID(),
@@ -453,6 +481,23 @@ describe("Factory builds through the Workflow tools", () => {
       { action: "answer", questionId: answer[1].questionId, answer: "Go on." },
       { kind: "chat", chatId: "chat-1" },
     );
+    const owner = { ...scope, specId, owner: `spec:${specId}` as const };
+    await own.tools.call(steer[0], steer[1], owner);
+    expect(own.control).toHaveBeenLastCalledWith(
+      "repo",
+      workflowId,
+      { action: "steer", message: steer[1].message, workOwnerSpecId: specId },
+      { kind: "chat", chatId: scope.chatId },
+    );
+    await expect(own.tools.call(control[0], control[1], owner)).rejects.toThrow("Factory build");
+    const anotherId = randomUUID();
+    await expect(
+      own.tools.call(steer[0], steer[1], {
+        ...scope,
+        specId: anotherId,
+        owner: `spec:${anotherId}`,
+      }),
+    ).rejects.toThrow("Factory build");
     for (const [name, args] of [control, steer]) {
       const refused = build();
       await expect(refused.tools.call(name, args, { ...scope, specId })).rejects.toThrow(

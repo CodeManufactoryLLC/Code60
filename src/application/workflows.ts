@@ -194,7 +194,7 @@ export type WorkflowControlRequest =
   | { action: "pause"; at?: "now" | "turnEnd" }
   | { action: "resume" }
   | { action: "stop" }
-  | { action: "steer"; message: string; task?: number }
+  | { action: "steer"; message: string; task?: number; workOwnerSpecId?: string }
   | {
       action: "answer";
       questionId: string;
@@ -1977,7 +1977,15 @@ export class DesktopWorkflows {
           next = await engine.cancel(runId, actor);
           break;
         case "steer":
-          next = engine.message(runId, request.message, request.task, actor);
+          if (request.workOwnerSpecId) {
+            if (
+              record.origin?.kind !== "factory" ||
+              request.workOwnerSpecId !== record.origin.specId ||
+              (record.owner && record.owner !== `spec:${record.origin.specId}`)
+            )
+              throw new Error("Only this build's Work Owner can send advice.");
+            next = await engine.advise(runId, request.message, request.task, actor);
+          } else next = engine.message(runId, request.message, request.task, actor);
           break;
         case "answer":
           next = engine.answer(

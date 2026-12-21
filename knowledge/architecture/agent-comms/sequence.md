@@ -29,7 +29,7 @@ tags:
 
 # Agent Comms Sequence
 
-One request from Relay to a spec's Work Owner, and the reply. Every automatic route (`MAIL_ROUTES`) uses the same lower half: `postAutomatic`, then the `Mailbox` delivers at the next free turn. KB-ARCH-008 covers the envelope and KB-ARCH-009 the mailbox rules; this page shows the order. Steps 10 to 16 and 26 to 28 are explained in plain words in [How a Mail Turn Is Chosen](mail-turns.md) (KB-ARCH-011).
+This example shows Relay contacting a Work Owner. Work Owners can also initiate messages to Relay and other Work Owners in their own project. Every automatic route (`MAIL_ROUTES`) uses the same lower half: `postAutomatic`, then the `Mailbox` delivers at the next free turn. KB-ARCH-008 covers the envelope and KB-ARCH-009 the mailbox rules; this page shows the order. Steps 10 to 16 and 26 to 28 are explained in plain words in [How a Mail Turn Is Chosen](mail-turns.md) (KB-ARCH-011).
 
 ```mermaid
 sequenceDiagram

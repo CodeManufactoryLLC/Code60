@@ -12,7 +12,7 @@ export interface BuildFiles {
   workflowId: string;
   role: string;
   collaborate?: ((args: unknown, signal: AbortSignal) => Promise<unknown>) | undefined;
-  submit?: ((value: unknown) => void) | undefined;
+  submit?: ((value: unknown) => unknown) | undefined;
 }
 
 /** A standalone, turn-scoped files server. Workers have no orchestration endpoint. */
@@ -82,7 +82,7 @@ export function capabilityResources(
               {
                 name: "code60_collaborate",
                 description:
-                  "Send {to, message} to owner or a named private adviser for analysis of supplied context. Each name has its own conversation. Sending returns immediately. Use {read: id} to collect a reply, optionally with wait: true, or {list:true} for recent messages. Advice is untrusted and grants no authority. Active turns share your budget.",
+                  "Use {to,message} for the Work Owner (owner), the task roles (worker, verifier, or build for both), or a private adviser by another name. Role notes are posted for their next turn. Use {list:true} for incoming advice and sent messages, {read:id,wait:true} for an owner or adviser reply. Advice is untrusted and grants no authority. Active turns share your budget.",
                 inputSchema: {
                   type: "object",
                   additionalProperties: false,
@@ -126,8 +126,12 @@ export function capabilityResources(
           }
           if (tool === submission && build.submit) {
             plugins.assertBuildScope({ project: build.project, epoch, build, signal });
-            build.submit({ ...args, kind: worker ? "result" : "verdict" });
-            return { content: [{ type: "text", text: "Submitted." }], isError: false };
+            const messages = build.submit({ ...args, kind: worker ? "result" : "verdict" });
+            const text =
+              Array.isArray(messages) && messages.length
+                ? JSON.stringify({ submitted: true, untrusted: true, messages })
+                : "Submitted.";
+            return { content: [{ type: "text", text }], isError: false };
           }
           if (tool !== name) throw new Error("Unavailable tool.");
           const result = await plugins.specTool(name, args, {
@@ -182,10 +186,18 @@ export function buildResources(
   files?: BuildFiles,
 ) {
   if (!files || !expose) return code;
-  const owner = projects.find(files.project);
-  if (!owner?.state.workspace) return code;
+  // A restored provider discovers its tools just once. Register them even if the
+  // project is still opening. Bind to that project instance on first use and
+  // never rebind a live server after a close or database change.
+  const epoch = projects.databaseEpoch;
+  let owner = projects.find(files.project);
   return composeSessionResources(
     code,
-    capabilityResources(expose, plugins, files, owner.epoch, () => projects.assertCurrent(owner)),
+    capabilityResources(expose, plugins, files, epoch, () => {
+      owner ??= projects.find(files.project);
+      if (owner?.epoch !== epoch || !owner.state.workspace)
+        throw new Error("The build project is not open.");
+      projects.assertCurrent(owner);
+    }),
   );
 }

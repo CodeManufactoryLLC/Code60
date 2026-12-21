@@ -81,7 +81,10 @@ describe("spec-chat eval", () => {
     expect(buildQuestionText(contracts, "q")).toContain(`"workflowId":"${WORKFLOW_ID}"`);
     expect(cases[6].turns[0]).not.toContain("--- Work Owner ---");
     expect(cases[5].turns[0]).toContain(
-      "Answer each request or question from Relay with code60_reply",
+      "Use code60_send to contact Relay or another Work Owner in this project.",
+    );
+    expect(cases[5].turns[0]).toContain(
+      "Reply to a request or question with code60_reply and its message id.",
     );
     expect(cases[7].turns).toHaveLength(2);
     expect(cases[7].turns[0]).toBe(cases[6].turns[0]);

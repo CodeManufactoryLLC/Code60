@@ -179,7 +179,7 @@ export const MCP_FACTORY_TOOL_DEFINITIONS = [
     name: "code60_approve_spec" as const,
     title: "Approve a spec",
     description:
-      "Approve the current intent and requirements at the revision you reviewed with code60_read_spec. Design and plan are optional. Resolve material ambiguity first. Only approve within your delegated authority. Use code60_factory_control separately to queue the approved outcome.",
+      "Relay can approve a spec for the person. An explicit request to build a named spec delegates review, approval and queueing of that spec unless the person limits that authority. Read it with code60_read_spec. If the intent and requirements are complete, consistent and free of open decisions, approve that exact revision with this tool and queue it separately with code60_factory_control. Design and plan are optional. Resolve material gaps with the person first. A status inquiry or a request to draft a spec grants no approval authority.",
     properties: { specId: specIdInput, revision: revisionInput },
     required: ["specId", "revision"],
     readOnly: false,

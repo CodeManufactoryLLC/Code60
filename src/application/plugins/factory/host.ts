@@ -33,6 +33,7 @@ import {
   lineDueAt,
   lineFull,
   NEW_PROJECT_TASK_STATUS,
+  outcomeRequirements,
   outcomeRevision,
   outcomeTasks,
   PERSON,
@@ -1736,9 +1737,7 @@ export class HostFactory {
         {
           title: spec.title,
           intent: spec.intent,
-          requirements: spec.requirements.map(
-            (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
-          ),
+          requirements: [outcomeRequirements(spec)],
           notes: settings.reviewNotes,
           diff: diff.text,
         },
@@ -1771,6 +1770,14 @@ export class HostFactory {
       return;
     const reviews = done + 1;
     const short = commit.slice(0, 7);
+    if (review.decision === "blocked") {
+      await this.attention(
+        project,
+        taskId,
+        `The review did not finish. ${review.summary}`.slice(0, FACTORY_LIMITS.note),
+      );
+      return;
+    }
     if (review.decision === "approve") {
       await this.change(project, taskId, "factory-review", {
         stage: "merge",

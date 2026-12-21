@@ -456,7 +456,7 @@ describe("Factory builds as workflows", () => {
   });
 
   it("routes a proposed rejection to the approved capability and checks the override before completing", async () => {
-    const { workflows, builds, input, checkCalls, rejectOnce } = await setup();
+    const { workflows, builds, input, checkCalls, rejectOnce, delivery } = await setup();
     const build = { ...input(), checkCommand: "npm test" };
     const { workflowId, specId, repository } = build;
     const findings = [
@@ -486,6 +486,19 @@ describe("Factory builds as workflows", () => {
     ]);
     expect(checkCalls).toMatchObject([{ command: "npm test" }]);
     expect(workflows.workflowSnapshot(workflowId)?.accepted[0]?.verdict.reason).toContain(reason);
+    delivery.review.mockResolvedValueOnce({
+      decision: "changes",
+      summary: "New failure",
+      findings: [{ file: "x", problem: "Missing order" }],
+    });
+    const independent = await builds.review(
+      { title: "Orders", intent: "Export", requirements: [], diff: "change", notes: "" },
+      undefined,
+      workflowId,
+      "a".repeat(40),
+    );
+    expect(delivery.review.mock.calls[0]?.[0].evidence.reason).toContain(reason);
+    expect(independent.decision).toBe("changes");
   });
 
   it("retries an unavailable Work Owner and resumes only from the capability chat", async () => {
