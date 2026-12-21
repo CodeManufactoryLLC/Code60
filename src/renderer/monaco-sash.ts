@@ -23,7 +23,7 @@ export interface SashHandle {
 
 function decorate(element: HTMLElement, sash: SashGeometry): void {
   for (const [name, value] of Object.entries(sashAttributes(sash))) {
-    element.setAttribute(name, value);
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value);
   }
 }
 
@@ -58,9 +58,13 @@ export function createSash(
   decorate(sash.el, current);
   return {
     update(next) {
+      const moved =
+        next.position !== current.position ||
+        next.start !== current.start ||
+        next.length !== current.length;
       current = next;
       decorate(sash.el, next);
-      sash.layout();
+      if (moved) sash.layout();
     },
     dispose() {
       sash.el.removeEventListener("keydown", onKey);

@@ -2,14 +2,19 @@ import { Close, Maximize, Minimize, SplitScreen } from "@carbon/icons-react";
 import { Button, OverflowMenu, OverflowMenuItem } from "@carbon/react";
 import {
   type CSSProperties,
+  createContext,
   type DragEvent,
   Fragment,
+  memo,
   type ReactNode,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   computeGeometry,
   DEFAULT_GEOMETRY_OPTIONS,
@@ -38,7 +43,7 @@ import {
   toggleMaximize,
   type WorkbenchLayout,
 } from "./mission-control-layout.js";
-import { type SashFactory, WorkbenchSashes } from "./mission-control-sashes.js";
+import { type ResizeSplit, type SashFactory, WorkbenchSashes } from "./mission-control-sashes.js";
 import {
   type ApplyLayout,
   applyTabKey,
@@ -70,6 +75,22 @@ interface DropTarget {
   edge: DockEdge;
 }
 
+export const WorkbenchResizing = createContext(false);
+
+type RenderPanel = (panel: PanelInstance, visible: boolean) => ReactNode;
+
+const PanelContent = memo(function PanelContent({
+  panel,
+  visible,
+  renderPanel,
+}: {
+  panel: PanelInstance;
+  visible: boolean;
+  renderPanel: RenderPanel;
+}) {
+  return renderPanel(panel, visible);
+});
+
 export function MissionControlWorkbench({
   layout,
   onLayoutChange,
@@ -77,7 +98,7 @@ export function MissionControlWorkbench({
 }: {
   layout: WorkbenchLayout;
   onLayoutChange: ApplyLayout;
-  renderPanel: (panel: PanelInstance, visible: boolean) => ReactNode;
+  renderPanel: RenderPanel;
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -85,12 +106,22 @@ export function MissionControlWorkbench({
   const [dragging, setDragging] = useState<string | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
   const stacked = size.width < STACKED_BREAKPOINT_PX;
+  // Only the rectangles change during a drag. Keep the page, panel contents and menus
+  // on the committed layout until release.
+  const [preview, setPreview] = useState<{
+    base: WorkbenchLayout;
+    start: ReadonlyMap<string, GroupGeometry>;
+    next: WorkbenchLayout;
+    stacked: boolean;
+  } | null>(null);
+  // An orientation change can dispose the active sash without a pointer release.
+  // Discard its preview permanently, even if the viewport switches back.
+  if (preview && (preview.base !== layout || preview.stacked !== stacked)) setPreview(null);
+  const placement = preview?.next ?? layout;
   const geometry = useMemo(
-    () => computeGeometry(layout, size, { ...DEFAULT_GEOMETRY_OPTIONS, stacked }),
-    [layout, size, stacked],
+    () => computeGeometry(placement, size, { ...DEFAULT_GEOMETRY_OPTIONS, stacked }),
+    [placement, size, stacked],
   );
-  const latest = useRef({ layout, onLayoutChange });
-  latest.current = { layout, onLayoutChange };
 
   useEffect(() => {
     const element = viewportRef.current;
@@ -107,26 +138,36 @@ export function MissionControlWorkbench({
     return () => observer.disconnect();
   }, []);
 
-  useWorkbenchSashes(rootRef, geometry.sashes, (splitId, sizes) =>
-    latest.current.onLayoutChange(
-      setProportions(latest.current.layout, splitId, sizesToShares(sizes)),
-    ),
-  );
-
   const groupRects = new Map(geometry.groups.map((group) => [group.id, group]));
+  useWorkbenchSashes(rootRef, geometry.sashes, (splitId, sizes, phase) => {
+    const next = setProportions(layout, splitId, sizesToShares(sizes));
+    if (phase === "preview") {
+      // The sash already coalesces pointer moves into one animation frame. Commit the
+      // preview before that frame's layout, or React can leave it a frame behind.
+      flushSync(() =>
+        setPreview({ base: layout, next, stacked, start: preview?.start ?? groupRects }),
+      );
+    } else {
+      setPreview(null);
+      onLayoutChange(next);
+    }
+  });
+
   const groups = listGroups(layout.root);
   const dropGroup = drop ? groupRects.get(drop.groupId) : undefined;
 
-  const dragPanel = (event: DragEvent) =>
-    dragging ?? (event.dataTransfer.getData(PANEL_MIME) || null);
+  const dragPanel = useCallback(
+    (event: DragEvent) => dragging ?? (event.dataTransfer.getData(PANEL_MIME) || null),
+    [dragging],
+  );
   const pointIn = (event: DragEvent) => {
     const box = rootRef.current?.getBoundingClientRect();
     return { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
   };
-  const endDrag = () => {
+  const endDrag = useCallback(() => {
     setDragging(null);
     setDrop(null);
-  };
+  }, []);
 
   return (
     <div className="mission-control-workbench-viewport" ref={viewportRef}>
@@ -139,22 +180,27 @@ export function MissionControlWorkbench({
       >
         {groups.map((group) => {
           const box = groupRects.get(group.id);
+          const start = preview?.start.get(group.id)?.body;
+          const resizingWidth = Boolean(start && start.width !== box?.body.width);
+          const resizing = resizingWidth || Boolean(start && start.height !== box?.body.height);
           return (
             <Fragment key={group.id}>
               {box && (
-                <GroupHeader
-                  layout={layout}
-                  group={group}
-                  box={box}
-                  apply={onLayoutChange}
-                  onDragStart={setDragging}
-                  onDragEnd={endDrag}
-                  onTabDrop={(panelId, index) => {
-                    endDrag();
-                    onLayoutChange(movePanel(layout, panelId, group.id, index));
-                  }}
-                  dragPanel={dragPanel}
-                />
+                <div
+                  className="mission-control-group-header"
+                  data-group={group.id}
+                  data-active={layout.activeGroup === group.id ? "true" : "false"}
+                  style={rectStyle(box.header)}
+                >
+                  <GroupHeader
+                    layout={layout}
+                    group={group}
+                    apply={onLayoutChange}
+                    onDragStart={setDragging}
+                    onDragEnd={endDrag}
+                    dragPanel={dragPanel}
+                  />
+                </div>
               )}
               {group.panels.map((panelId) => {
                 const panel = layout.panels[panelId];
@@ -168,6 +214,7 @@ export function MissionControlWorkbench({
                     role="tabpanel"
                     aria-labelledby={tabId(panelId)}
                     data-kind={panel.kind}
+                    data-resizing-width={resizingWidth || undefined}
                     data-active-group={layout.activeGroup === group.id ? "true" : "false"}
                     hidden={!visible}
                     style={box ? rectStyle(box.body) : undefined}
@@ -176,7 +223,9 @@ export function MissionControlWorkbench({
                       onLayoutChange(activateGroup(layout, group.id))
                     }
                   >
-                    {renderPanel(panel, visible)}
+                    <WorkbenchResizing.Provider value={resizing}>
+                      <PanelContent panel={panel} visible={visible} renderPanel={renderPanel} />
+                    </WorkbenchResizing.Provider>
                   </div>
                 );
               })}
@@ -223,25 +272,25 @@ export function MissionControlWorkbench({
   );
 }
 
-function GroupHeader({
+const GroupHeader = memo(function GroupHeader({
   layout,
   group,
-  box,
   apply,
   onDragStart,
   onDragEnd,
-  onTabDrop,
   dragPanel,
 }: {
   layout: WorkbenchLayout;
   group: GroupNode;
-  box: GroupGeometry;
   apply: ApplyLayout;
   onDragStart: (panelId: string) => void;
   onDragEnd: () => void;
-  onTabDrop: (panelId: string, index: number) => void;
   dragPanel: (event: DragEvent) => string | null;
 }) {
+  const onTabDrop = (panelId: string, index: number) => {
+    onDragEnd();
+    apply(movePanel(layout, panelId, group.id, index));
+  };
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const maximized = layout.maximizedGroup === group.id;
   const label = groupLabel(layout, group.id);
@@ -251,12 +300,7 @@ function GroupHeader({
   const canSplit = menu[0]?.[0]?.disabled !== true;
 
   return (
-    <div
-      className="mission-control-group-header"
-      data-group={group.id}
-      data-active={layout.activeGroup === group.id ? "true" : "false"}
-      style={rectStyle(box.header)}
-    >
+    <>
       <div
         ref={tabsRef}
         className="mission-control-tabs"
@@ -384,9 +428,9 @@ function GroupHeader({
           )}
         </OverflowMenu>
       </div>
-    </div>
+    </>
   );
-}
+});
 
 /**
  * Keep one Monaco Sash per split boundary inside the workbench. Monaco is loaded on demand, so the
@@ -395,14 +439,12 @@ function GroupHeader({
 function useWorkbenchSashes(
   rootRef: { current: HTMLDivElement | null },
   sashes: readonly SashGeometry[],
-  resize: (splitId: string, sizes: number[]) => void,
+  resize: ResizeSplit,
 ): void {
   const [factory, setFactory] = useState<SashFactory | null>(null);
   const resizeRef = useRef(resize);
   resizeRef.current = resize;
-  const [controller] = useState(
-    () => new WorkbenchSashes((splitId, sizes) => resizeRef.current(splitId, sizes)),
-  );
+  const [controller] = useState(() => new WorkbenchSashes((...args) => resizeRef.current(...args)));
 
   useEffect(() => {
     let cancelled = false;
@@ -414,9 +456,9 @@ function useWorkbenchSashes(
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (rootRef.current && factory) controller.sync(rootRef.current, factory, sashes);
   }, [rootRef, sashes, factory, controller]);
 
-  useEffect(() => () => controller.dispose(), [controller]);
+  useLayoutEffect(() => () => controller.dispose(), [controller]);
 }

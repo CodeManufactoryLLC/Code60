@@ -1,4 +1,4 @@
-import { type CSSProperties, useMemo, useState } from "react";
+import { type CSSProperties, memo, useMemo, useState } from "react";
 import type { MissionControlEventKind, MissionControlEventRecord } from "../bridge/index.js";
 
 type EventStreamFilter = "all" | "tool_call" | "thought" | "acp_payload" | "turns";
@@ -37,7 +37,7 @@ function formatEventSource(event: MissionControlEventRecord): string {
   return parts.length > 0 ? parts.join(", ") : "—";
 }
 
-export function MissionControlEventStream({
+export const MissionControlEventStream = memo(function MissionControlEventStream({
   events,
   paused,
 }: {
@@ -97,41 +97,42 @@ export function MissionControlEventStream({
               </tr>
             </thead>
             <tbody>
-              {filteredEvents.map((event) => {
-                const display = EVENT_DISPLAY[event.kind];
-                const source = formatEventSource(event);
-                return (
-                  <tr
-                    key={event.id}
-                    className="mission-control-event-row"
-                    data-event-kind={event.kind}
-                  >
-                    <td className="mission-control-events-col-time">
-                      {EVENT_TIME_FORMAT.format(new Date(event.atMs))}
-                    </td>
-                    <td className="mission-control-events-col-type">
-                      <span className="mission-control-event-type">
-                        <span
-                          className="mission-control-swatch"
-                          style={{ "--mc-swatch-color": display.color } as CSSProperties}
-                          aria-hidden="true"
-                        />
-                        <span>{display.label}</span>
-                      </span>
-                    </td>
-                    <td className="mission-control-events-col-source" title={source}>
-                      {source}
-                    </td>
-                    <td className="mission-control-events-col-details" title={event.summary}>
-                      {event.summary}
-                    </td>
-                  </tr>
-                );
-              })}
+              {filteredEvents.map((event) => (
+                <EventRow key={event.id} {...event} />
+              ))}
             </tbody>
           </table>
         )}
       </div>
     </section>
   );
-}
+});
+
+// Snapshots carry fresh objects. The individual fields let React reuse unchanged rows.
+const EventRow = memo(function EventRow(event: MissionControlEventRecord) {
+  const display = EVENT_DISPLAY[event.kind];
+  const source = formatEventSource(event);
+  return (
+    <tr className="mission-control-event-row" data-event-kind={event.kind}>
+      <td className="mission-control-events-col-time">
+        {EVENT_TIME_FORMAT.format(new Date(event.atMs))}
+      </td>
+      <td className="mission-control-events-col-type">
+        <span className="mission-control-event-type">
+          <span
+            className="mission-control-swatch"
+            style={{ "--mc-swatch-color": display.color } as CSSProperties}
+            aria-hidden="true"
+          />
+          <span>{display.label}</span>
+        </span>
+      </td>
+      <td className="mission-control-events-col-source" title={source}>
+        {source}
+      </td>
+      <td className="mission-control-events-col-details" title={event.summary}>
+        {event.summary}
+      </td>
+    </tr>
+  );
+});

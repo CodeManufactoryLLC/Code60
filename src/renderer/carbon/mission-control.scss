@@ -402,6 +402,16 @@
       scrollbar-gutter: stable;
     }
 
+    // Only Details has a flexible width. Clip it at the moving edge during a drag
+    // so the browser needn't lay out every event row for each pixel of movement.
+    .mission-control-panel[data-resizing-width] .mission-control-events-body {
+      overflow-x: hidden;
+
+      .mission-control-events-table {
+        width: 100vw;
+      }
+    }
+
     .mission-control-events-empty {
       display: flex;
       align-items: center;

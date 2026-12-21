@@ -14,7 +14,12 @@ class FakeElement {
   attributes = new Map<string, string>();
   listeners = new Map<string, (event: unknown) => void>();
   removed = false;
+  writes: string[] = [];
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
   setAttribute(name: string, value: string) {
+    this.writes.push(name);
     this.attributes.set(name, value);
   }
   addEventListener(type: string, listener: (event: unknown) => void) {
@@ -101,9 +106,23 @@ describe("createSash", () => {
     expect(handlers.reset).toHaveBeenCalledOnce();
     expect(handlers.key).toHaveBeenCalledWith({ key: "Home" });
 
+    sash.el.writes = [];
+    handle.update(geometry());
+    expect(sash.el.writes).toEqual([]);
+    expect(sash.layouts).toBe(0);
+
     handle.update(geometry({ position: 320, sizes: [320, 280] }));
+    expect(sash.el.writes).toEqual(["aria-valuenow"]);
     expect(sash.provider.getVerticalSashLeft?.()).toBe(320);
     expect(sash.el.attributes.get("aria-valuenow")).toBe("53");
+    expect(sash.layouts).toBe(1);
+
+    // The tab next to a stationary divider can change without a resize.
+    handle.update(
+      geometry({ position: 320, sizes: [320, 280], label: "Resize Events and Heartbeat" }),
+    );
+    expect(sash.el.attributes.get("aria-label")).toBe("Resize Events and Heartbeat");
+    expect(sash.el.attributes.get("title")).toContain("Resize Events and Heartbeat");
     expect(sash.layouts).toBe(1);
 
     handle.dispose();
