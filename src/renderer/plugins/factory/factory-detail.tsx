@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FactorySettings } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice } from "../../kit.js";
+import type { ModelSource } from "../build-models.js";
 import type { LineGates } from "./factory-line-gates.js";
 import { type FactoryNextPull, factoryNextPull, nextPullText } from "./factory-model.js";
 import {
@@ -38,6 +39,7 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
  * switch and settings with Save. Its specs are on the Factory line, not repeated here.
  */
 export function FactoryDetail({
+  models,
   open,
   factory,
   busy,
@@ -46,6 +48,7 @@ export function FactoryDetail({
   gates,
   building = 0,
 }: {
+  models?: ModelSource | undefined;
   /** The line's gates: Building's decides when the next pull comes. */
   gates?: LineGates | undefined;
   /** How many specs Building holds on the line, for its backpressure limit. */
@@ -67,6 +70,7 @@ export function FactoryDetail({
           <FactoryNextPullTimer next={factoryNextPull(factory.factory, open, gates, building)} />
           {error && <ErrorNotice message={error} />}
           <FactorySettingsForm
+            models={models}
             key={factory.factory.revision}
             factory={factory.factory}
             onSave={onSave}

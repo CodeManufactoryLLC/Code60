@@ -4,6 +4,8 @@ import type {
   FactoryReviewInput,
   FactoryStageLabel,
   FactoryTokenTurn,
+  ModelControls,
+  ModelSettings,
   outcomeTasks,
   WorkflowProviderOption,
 } from "../../../bridge/index.js";
@@ -44,6 +46,7 @@ export interface FactoryStopAnswer {
 
 /** Everything a build is started with. The Factory takes each value from its own saved state. */
 export interface FactoryBuildStart {
+  modelSettings?: ModelSettings;
   workflowId: string;
   taskId: string;
   specId: string;
@@ -97,6 +100,11 @@ export interface FactoryRepairStart {
  * service exists; until then the Factory starts nothing.
  */
 export interface FactoryBuilds {
+  modelOptions?(
+    project: string,
+    provider: string,
+    settings?: ModelSettings,
+  ): Promise<ModelControls>;
   /**
    * Reads the tip of the base branch `base` from GitHub into the project's objects and returns
    * its commit, immediately before a build starts (KB-SUB-002). Throws with words for the person.

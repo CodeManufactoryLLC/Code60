@@ -1,6 +1,15 @@
 import { SelectItem } from "@carbon/react";
 import { useState } from "react";
+import type {
+  ModelSettings,
+  PluginProjectRequest,
+  QueueFactoryTask,
+} from "../../../bridge/index.js";
 import { Button as AppButton, Select as CarbonSelect, ErrorNotice, Modal } from "../../kit.js";
+import { type ReadModels, useBuildModels } from "../build-models.js";
+
+export type QueueBuild = Pick<QueueFactoryTask, "provider" | "modelSettings">;
+export type { ReadModels } from "../build-models.js";
 
 /** A connected provider a spec can be queued with. */
 export interface QueueProvider {
@@ -14,9 +23,9 @@ export interface QueueChoice {
   label: string;
 }
 
-/** Add to Factory queue asks which provider builds the spec only when there is a choice to make. */
+/** Add to Factory queue asks which provider builds the spec even with one provider, which may offer many models. */
 export const queueAsks = (providers: readonly QueueProvider[] | undefined): boolean =>
-  (providers?.length ?? 0) > 1;
+  (providers?.length ?? 0) > 0;
 
 /** The choices of Build with: the Factory's own first, then each connected provider. */
 export const queueChoices = (providers: readonly QueueProvider[]): QueueChoice[] => [
@@ -24,12 +33,12 @@ export const queueChoices = (providers: readonly QueueProvider[]): QueueChoice[]
   ...providers.map(({ id, name }) => ({ value: id, label: name })),
 ];
 
-/**
- * Add to Factory queue, when more than one provider is connected: which one builds the spec. The
- * Factory's own provider is its Build with setting, or Code60's default.
- */
+/** A choice belongs to one provider and one model. Changing either clears dependent settings. */
 export function FactoryQueueDialog({
   name,
+  identity,
+  modelOptions,
+  approve = false,
   providers,
   busy,
   error,
@@ -38,21 +47,35 @@ export function FactoryQueueDialog({
 }: {
   /** The spec's name. */
   name: string;
+  identity: PluginProjectRequest;
+  modelOptions?: ReadModels | undefined;
+  approve?: boolean;
   providers: readonly QueueProvider[];
   busy: boolean;
   /** Why the last try failed, if it did. */
   error: string;
   onClose(): void;
-  /** Queues the spec with `provider`, or with the Factory's own when it is undefined. */
-  onQueue(provider: string | undefined): void;
+  onQueue(build: QueueBuild): void;
 }) {
   const [provider, setProvider] = useState("");
+  const [chosen, setChosen] = useState<ModelSettings>([]);
+  const connected = !provider || providers.some((entry) => entry.id === provider);
+  const { fields, pending } = useBuildModels({
+    identity,
+    modelOptions,
+    provider,
+    connected,
+    chosen,
+    onChange: setChosen,
+    busy,
+  });
+  const title = approve ? "Approve and queue" : "Add to Factory queue";
   return (
     <Modal
-      title="Add to Factory queue"
+      title={title}
       busy={busy}
       size="sm"
-      closeLabel="Close Add to Factory queue"
+      closeLabel={`Close ${title}`}
       onClose={onClose}
       footer={
         <>
@@ -62,26 +85,45 @@ export function FactoryQueueDialog({
           <AppButton
             type="button"
             variant="primary"
-            disabled={busy}
-            onClick={() => onQueue(provider || undefined)}
+            disabled={busy || pending || !connected}
+            onClick={() =>
+              onQueue({
+                ...(provider ? { provider } : {}),
+                ...(chosen.length ? { modelSettings: chosen } : {}),
+              })
+            }
           >
-            Add to queue
+            {approve ? "Approve and queue" : "Add to queue"}
           </AppButton>
         </>
       }
     >
-      {error && <ErrorNotice message={error} />}
-      <p className="factory-queue-spec">{name}</p>
-      <CarbonSelect
-        labelText="Build with"
-        helperText="The Factory's provider is its Build with setting, or Code60's default."
-        value={provider}
-        onChange={(event) => setProvider(event.target.value)}
-      >
-        {queueChoices(providers).map((choice) => (
-          <SelectItem key={choice.value} value={choice.value} text={choice.label} />
-        ))}
-      </CarbonSelect>
+      <div className="factory-group">
+        {error && <ErrorNotice message={error} />}
+        <p className="factory-queue-spec">{name}</p>
+        <CarbonSelect
+          labelText="Build with"
+          disabled={busy}
+          helperText={
+            provider
+              ? "This replaces the Factory defaults for this build only."
+              : "Choose a provider to select a model, or keep the Factory default."
+          }
+          value={provider}
+          onChange={(event) => {
+            setProvider(event.target.value);
+            setChosen([]);
+          }}
+        >
+          {queueChoices(providers).map((choice) => (
+            <SelectItem key={choice.value} value={choice.value} text={choice.label} />
+          ))}
+        </CarbonSelect>
+        {!connected && (
+          <ErrorNotice message="This provider disconnected. Choose another provider." />
+        )}
+        {fields}
+      </div>
     </Modal>
   );
 }

@@ -560,3 +560,4 @@ export {
   WorkflowProviderError,
   type WorkflowProviderResolver,
 } from "./workflow-engine.js";
+export { inspectModelOptions } from "./workflow-model.js";

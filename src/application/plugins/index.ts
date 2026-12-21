@@ -102,6 +102,7 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
     listAll: (input) => host.listAll(input),
     setEnabled: (input) => host.setEnabled(input),
     saveSettings: (input) => host.saveSettings(input),
+    modelOptions: (input) => host.modelOptions(input),
     queue: (input) => host.queue(input),
     resume: (input) => host.resume(input),
     pullNow: (input) => host.pullNow(input),

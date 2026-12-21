@@ -102,6 +102,7 @@ import {
   retireLegacyWorkflowDatabase,
 } from "./workflow-import.js";
 import { transition, WorkflowHalted, type WorkflowTransition } from "./workflow-machine.js";
+import { applyModelSettings, modelSettingsConfirmed } from "./workflow-model.js";
 import {
   resolveWorkflowRepository,
   snapshotWorkflowTree,
@@ -2954,6 +2955,19 @@ export class WorkflowEngine {
           : {}),
       }));
 
+    const settings = provider === r.plan.provider ? r.plan.modelSettings : undefined;
+    const configure = async (target: AgentSession) => {
+      if (!settings) return;
+      try {
+        await applyModelSettings(target, settings, open.signal);
+      } catch {
+        await closeSession(target, 1_500).catch(this.unstopped(r));
+        throw new WorkflowProviderError(
+          "The provider could not confirm the selected model settings.",
+        );
+      }
+    };
+    if (settings) await configure(session);
     let child = restored && savedChild !== undefined ? await this.child(savedChild) : undefined;
     if (child?.over) child = undefined;
     if (!child) {
@@ -3154,6 +3168,7 @@ export class WorkflowEngine {
             },
           );
           bindPermissions(peer, denyAll);
+          if (settings) await configure(peer);
           return peer;
         },
         owner: async (question, stop) => {
@@ -3330,6 +3345,12 @@ export class WorkflowEngine {
     managed.messageId = undefined;
     managed.sawToolCall = false;
     const { child, session } = managed;
+    if (
+      r.plan.modelSettings &&
+      child.record.agent === r.plan.provider &&
+      !modelSettingsConfirmed(session, r.plan.modelSettings)
+    )
+      throw new WorkflowProviderError("The provider changed the selected model settings.");
     const active = this.clock(r);
     const controller = new AbortController();
     const turnMinutes = r.agentTime ? 0 : (limitMinutes ?? r.plan.turnTimeoutMinutes);

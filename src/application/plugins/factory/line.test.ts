@@ -5,7 +5,7 @@ import { PLUGIN_MIGRATIONS } from "../index.js";
 import { newSpec, specStore } from "../specs/store.js";
 import { migratePlugins, type PluginStore, sqliteStore } from "../store.js";
 import { factoryLineStore, heldAsks, type LineAsk } from "./line.js";
-import { FACTORY_MIGRATIONS } from "./store.js";
+import { FACTORY_MIGRATIONS, factoryStore } from "./store.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const AT = "2026-12-17T00:00:00.000Z";
@@ -31,6 +31,49 @@ const ask = (fields: Partial<LineAsk> = {}): LineAsk => ({
 
 const factoryFormat = (store: PluginStore) =>
   store.get("SELECT value FROM code60_meta WHERE key = 'plugin:factory:schema'")?.value;
+
+describe("Factory model settings migration", () => {
+  it.each([1, 2, 3, 4, 5])(
+    "keeps existing items from format %i and protects new model settings",
+    (version) => {
+      const legacy = [
+        {
+          ...FACTORY_MIGRATIONS,
+          scripts: FACTORY_MIGRATIONS.scripts.slice(0, version),
+          columns: [],
+        },
+      ];
+      const store = database(legacy);
+      const taskId = randomUUID();
+      const specId = randomUUID();
+      store.run(
+        "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, updated_at) VALUES (?, ?, ?, ?, ?)",
+        "/repo",
+        taskId,
+        specId,
+        2,
+        AT,
+      );
+      migratePlugins(store, [FACTORY_MIGRATIONS]);
+      const factory = factoryStore(store);
+      const old = { taskId, specId, approvedRevision: 2 };
+      expect(factory.itemOfTask("/repo", taskId)).toEqual(old);
+      factory.saveItem(
+        "/repo",
+        {
+          ...old,
+          provider: "codex",
+          modelSettings: [{ configId: "model", category: "model", value: "two" }],
+        },
+        AT,
+      );
+      expect(factory.itemOfSpec("/repo", specId)?.modelSettings).toEqual([
+        { configId: "model", category: "model", value: "two" },
+      ]);
+      expect(() => migratePlugins(store, legacy)).toThrow(/newer version/);
+    },
+  );
+});
 
 describe("the line's record of gate requests", () => {
   it("adds its column to a database an older Code60 wrote, keeping its gates and format", () => {

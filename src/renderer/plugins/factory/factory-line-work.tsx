@@ -12,6 +12,7 @@ import type { SpecsApi } from "../specs/specs-api.js";
 import type { SpecWorkflowView } from "../specs/specs-page.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
+import type { QueueBuild } from "../tasks/queue-dialog.js";
 import { type TaskSpecs, useSpecActions } from "../tasks/spec-actions.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
 import type { LineRow } from "./factory-line.js";
@@ -165,23 +166,26 @@ export function FactoryLineWork({
         if (!spec || !specs.approve) return;
         const combine =
           gates?.settings["factory-queued"].control === "human" && specApi && specs.queue;
-        return act("Could not complete approval.", async () => {
-          const request = { ...identity, id: spec.id };
-          await specs.approve?.({ ...request, revision: spec.revision });
-          if (!combine || !specApi) return;
-          try {
-            const fresh = await specApi.task(request);
-            if (fresh.status === "ready")
-              await combine({
-                ...identity,
-                taskId: fresh.id,
-                revision: fresh.revision,
-                approvedRevision: spec.revision + 1,
-              });
-          } catch {
-            throw new Error("Approved. Check the queue before retrying from Ready.");
-          }
-        });
+        const approve = (build: QueueBuild) =>
+          act("Could not complete approval.", async () => {
+            const request = { ...identity, id: spec.id };
+            await specs.approve?.({ ...request, revision: spec.revision });
+            if (!combine || !specApi) return;
+            try {
+              const fresh = await specApi.task(request);
+              if (fresh.status === "ready")
+                await combine({
+                  ...identity,
+                  taskId: fresh.id,
+                  revision: fresh.revision,
+                  approvedRevision: spec.revision + 1,
+                  ...build,
+                });
+            } catch {
+              throw new Error("Approved. Check the queue before retrying from Ready.");
+            }
+          });
+        return combine ? work.queue?.(identity, row.task, approve) : approve({});
       }
       case "queue":
         return work.queue?.(identity, row.task);

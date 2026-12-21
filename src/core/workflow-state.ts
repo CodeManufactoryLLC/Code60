@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   isStagedWorkflow,
+  modelSettingsSchema,
   ownerReviewSchema,
   WORKFLOW_PARALLEL_LIMIT,
   type WorkflowSnapshot,
@@ -32,6 +33,7 @@ export const planSchema = z
   .strictObject({
     repository: text,
     provider: providerSchema,
+    modelSettings: modelSettingsSchema.optional(),
     tasks: z.array(taskSchema).min(1).max(100),
     confirmed: z.literal(true),
     idempotencyKey: z.string().min(1).max(256),

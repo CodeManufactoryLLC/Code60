@@ -1085,7 +1085,7 @@ describe("WorkflowEngine", () => {
         branch: null,
         turns: 2,
       });
-      expect(RUN_RECORD_FORMAT).toBe(5);
+      expect(RUN_RECORD_FORMAT).toBe(6);
       expect(parent.parent).toBeUndefined();
       expect(parent.workflow.plan.workspace).toBe("direct");
       expect(parent.children).toHaveLength(2);

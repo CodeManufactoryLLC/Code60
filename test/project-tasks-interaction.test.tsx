@@ -1075,7 +1075,7 @@ describe("specs and the Factory from the list", () => {
             name: string;
             providers: unknown;
             error: string;
-            onQueue(provider?: string): void;
+            onQueue(build: { provider?: string }): void;
             onClose(): void;
           }
         | undefined;
@@ -1088,7 +1088,7 @@ describe("specs and the Factory from the list", () => {
       page.render();
       expect(plugins.queue).not.toHaveBeenCalled();
       expect(dialog(page)).toMatchObject({ name: ready.name, providers, error: "" });
-      dialog(page)?.onQueue("codex");
+      dialog(page)?.onQueue({ provider: "codex" });
       expect(plugins.queue).toHaveBeenCalledWith({
         ...identity,
         taskId: ready.id,
@@ -1113,7 +1113,7 @@ describe("specs and the Factory from the list", () => {
 
       page.action(ready, "Add to Factory queue").run();
       page.render();
-      dialog(page)?.onQueue(undefined);
+      dialog(page)?.onQueue({});
       expect(plugins.queue).toHaveBeenCalledWith({
         ...identity,
         taskId: ready.id,
@@ -1128,7 +1128,7 @@ describe("specs and the Factory from the list", () => {
       await page.load();
       page.action(ready, "Add to Factory queue").run();
       page.render();
-      dialog(page)?.onQueue("codex");
+      dialog(page)?.onQueue({ provider: "codex" });
       await settle();
       page.render();
       expect(dialog(page)?.error).toBe(
@@ -1255,9 +1255,9 @@ describe("Add to Factory queue dialog", () => {
     { id: "codex", name: "Codex" },
   ];
 
-  it("asks only when there is a choice, and lists the Factory's provider first", () => {
+  it("asks even for one connected provider and lists the Factory's provider first", () => {
     expect(queueAsks(undefined)).toBe(false);
-    expect(queueAsks(providers.slice(0, 1))).toBe(false);
+    expect(queueAsks(providers.slice(0, 1))).toBe(true);
     expect(queueAsks(providers)).toBe(true);
     expect(queueChoices(providers)).toEqual([
       { value: "", label: "The Factory's provider" },
@@ -1266,12 +1266,85 @@ describe("Add to Factory queue dialog", () => {
     ]);
   });
 
+  it("refreshes reasoning for a model and clears both choices on provider change", async () => {
+    const onQueue = vi.fn();
+    const modelOptions = vi.fn(async () => [
+      {
+        id: "m",
+        name: "Model",
+        category: "model" as const,
+        currentValue: "one",
+        options: [{ name: "Two", value: "two", group: "Models" }],
+      },
+      {
+        id: "effort",
+        name: "Reasoning",
+        category: "thought_level" as const,
+        currentValue: "low",
+        options: [{ name: "High", value: "high" }],
+      },
+    ]);
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Inbox alerts",
+          identity,
+          providers,
+          busy: false,
+          error: "",
+          onClose: vi.fn(),
+          onQueue,
+          modelOptions,
+        }),
+      ) as unknown as Node;
+    const select = (label: string, value: string) =>
+      call(
+        elements(render()).find((node) => node.props.labelText === label)?.props as Props,
+        "onChange",
+        { target: { value } },
+      );
+    const primary = () =>
+      elements(render().props.footer).find((node) => text(node) === "Add to queue")?.props as Props;
+    select("Build with", "codex");
+    render();
+    await settle();
+    modelOptions.mockRejectedValueOnce(new Error("offline"));
+    select("Model", "two");
+    render();
+    expect(primary().disabled).toBe(true);
+    await settle();
+    expect(primary().disabled).toBe(true);
+    const retry = elements(render()).find((node) => node.props.children === "Retry");
+    call(retry?.props as Props, "onClick");
+    render();
+    await settle();
+    expect(primary().disabled).toBe(false);
+    const model = { configId: "m", category: "model", value: "two" };
+    expect(modelOptions).toHaveBeenLastCalledWith({
+      ...identity,
+      provider: "codex",
+      modelSettings: [model],
+    });
+    select("Reasoning", "high");
+    call(primary(), "onClick");
+    expect(onQueue).toHaveBeenLastCalledWith({
+      provider: "codex",
+      modelSettings: [model, { configId: "effort", category: "thought_level", value: "high" }],
+    });
+    select("Build with", "claude");
+    render();
+    await settle();
+    call(primary(), "onClick");
+    expect(onQueue).toHaveBeenLastCalledWith({ provider: "claude" });
+  });
+
   it("queues with the provider chosen, or with none for the Factory's", () => {
     const onQueue = vi.fn();
     const onClose = vi.fn();
     const render = () =>
       harness().render(() =>
         FactoryQueueDialog({
+          identity,
           name: "Write docs",
           providers,
           busy: false,
@@ -1283,11 +1356,11 @@ describe("Add to Factory queue dialog", () => {
     const buttons = () => elements((render().props as Props).footer);
     const primary = () => buttons().find((node) => text(node) === "Add to queue")?.props as Props;
     call(primary(), "onClick");
-    expect(onQueue).toHaveBeenLastCalledWith(undefined);
+    expect(onQueue).toHaveBeenLastCalledWith({});
     const select = elements(render()).find((node) => node.props.labelText === "Build with");
     call(select?.props as Props, "onChange", { target: { value: "codex" } });
     call(primary(), "onClick");
-    expect(onQueue).toHaveBeenLastCalledWith("codex");
+    expect(onQueue).toHaveBeenLastCalledWith({ provider: "codex" });
     call(buttons().find((node) => text(node) === "Cancel")?.props as Props, "onClick");
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -1295,6 +1368,7 @@ describe("Add to Factory queue dialog", () => {
   it("shows why the last try failed", () => {
     const tree = harness().render(() =>
       FactoryQueueDialog({
+        identity,
         name: "Write docs",
         providers,
         busy: false,

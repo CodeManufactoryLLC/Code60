@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SavedEscalation } from "./escalation.js";
 import type { OwnerAddress } from "./owner.js";
+import type { ModelSettings } from "./session-state.js";
 import { runIdSchema } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import {
@@ -334,6 +335,7 @@ export interface WorkflowProviderOption {
   ready: boolean;
 }
 export interface WorkflowRecord {
+  modelSettings?: ModelSettings;
   stopPending?: boolean;
   id: string;
   name: string;

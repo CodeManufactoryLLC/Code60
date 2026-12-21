@@ -11,7 +11,7 @@ describe("version", () => {
     expect(CODE60_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("reads and writes run record formats up to 5 (active amendments)", () => {
-    expect(RUN_RECORD_FORMAT).toBe(5);
+  it("reads and writes run record formats up to 6 (workflow model settings)", () => {
+    expect(RUN_RECORD_FORMAT).toBe(6);
   });
 });

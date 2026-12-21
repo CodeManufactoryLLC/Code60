@@ -22,7 +22,13 @@ import {
   taskDraft,
 } from "./project-tasks-model.js";
 import type { ProjectTasksSession } from "./project-tasks-session.js";
-import { FactoryQueueDialog, type QueueProvider, queueAsks } from "./queue-dialog.js";
+import {
+  FactoryQueueDialog,
+  type QueueBuild,
+  type QueueProvider,
+  queueAsks,
+  type ReadModels,
+} from "./queue-dialog.js";
 
 /** What a list of specs asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
@@ -39,7 +45,7 @@ export interface TaskSpecs {
   resume?(request: ResumeFactoryTask): Promise<unknown>;
   /** Adds a Ready task to the end of the project's Factory queue. */
   queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
-  /** The connected providers; with more than one, Add to Factory queue asks which builds it. */
+  modelOptions?: ReadModels;
   providers?: readonly QueueProvider[];
 }
 
@@ -72,7 +78,11 @@ export function useSpecActions({
 }) {
   const [editor, setEditor] = useState<Editor>();
   /** The spec Add to Factory queue is asking a provider for. */
-  const [queueing, setQueueing] = useState<{ identity: PluginProjectRequest; task: ProjectTask }>();
+  const [queueing, setQueueing] = useState<{
+    identity: PluginProjectRequest;
+    task: ProjectTask;
+    approve?: (build: QueueBuild) => void;
+  }>();
   const at = (identity: PluginProjectRequest) => {
     show?.(identity);
     return identity;
@@ -88,7 +98,7 @@ export function useSpecActions({
     specs.open &&
     ((identity: PluginProjectRequest, task: ProjectTask) =>
       specs.open?.({ project: identity.projectId, specId: task.specId }));
-  const queueTask = (identity: PluginProjectRequest, task: ProjectTask, provider?: string) =>
+  const queueTask = (identity: PluginProjectRequest, task: ProjectTask, build: QueueBuild = {}) =>
     session.act(
       at(identity),
       "Could not add the spec to the Factory queue.",
@@ -97,14 +107,18 @@ export function useSpecActions({
           ...identity,
           taskId: task.id,
           revision: task.revision,
-          ...(provider ? { provider } : {}),
+          ...build,
         }) ?? Promise.resolve(),
     );
   /** Add to Factory queue: at once, or after asking which provider builds it. */
-  const queue = (identity: PluginProjectRequest, task: ProjectTask) => {
-    if (!queueAsks(specs.providers)) return void queueTask(identity, task);
+  const queue = (
+    identity: PluginProjectRequest,
+    task: ProjectTask,
+    approve?: (build: QueueBuild) => void,
+  ) => {
+    if (!queueAsks(specs.providers)) return approve ? approve({}) : void queueTask(identity, task);
     session.error = "";
-    setQueueing({ identity: at(identity), task });
+    setQueueing({ identity: at(identity), task, ...(approve ? { approve } : {}) });
   };
   const handlers = (identity: PluginProjectRequest, close: () => void): TaskActionHandlers => ({
     close,
@@ -176,17 +190,24 @@ export function useSpecActions({
     queueDialog: queueing && (
       <FactoryQueueDialog
         name={queueing.task.name}
+        approve={!!queueing.approve}
+        identity={queueing.identity}
+        modelOptions={specs.modelOptions}
         providers={specs.providers ?? []}
         busy={session.busy}
         error={session.error}
         onClose={() => {
           if (!session.busy) setQueueing(undefined);
         }}
-        onQueue={(provider) =>
-          void queueTask(queueing.identity, queueing.task, provider).then((queued) => {
+        onQueue={(build) => {
+          if (queueing.approve) {
+            setQueueing(undefined);
+            return queueing.approve(build);
+          }
+          void queueTask(queueing.identity, queueing.task, build).then((queued) => {
             if (queued) setQueueing(undefined);
-          })
-        }
+          });
+        }}
       />
     ),
     dialog: editor && (

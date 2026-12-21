@@ -453,6 +453,7 @@ async function building(saved?: Partial<FactorySettings>) {
   ];
   const builds = {
     providers: vi.fn(() => providers),
+    modelOptions: vi.fn<NonNullable<FactoryBuilds["modelOptions"]>>(async () => []),
     /** None unless a test names one. */
     defaultProvider: vi.fn((): string | null => null),
     base: vi.fn(async (_repository: string, _base: string) => FETCHED),
@@ -4250,6 +4251,73 @@ describe("Relay's Factory tools and providers", () => {
 });
 
 describe("Factory provider", () => {
+  const defaults: FactorySettings = {
+    ...settings,
+    provider: "claude",
+    modelSettings: [
+      { configId: "model", category: "model", value: "two" },
+      { configId: "effort", category: "thought_level", value: "high" },
+    ],
+  };
+
+  it("takes defaults at build start and preserves the chosen model if the defaults later change", async () => {
+    const context = await building();
+    const task = await context.queue("Inbox alerts");
+    const save = async (settings: FactorySettings) =>
+      context.plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        settings,
+        revision: (await context.factory()).revision,
+      });
+    await save(defaults);
+    expect(context.builds.modelOptions).toHaveBeenCalledWith(
+      "/repo",
+      "claude",
+      defaults.modelSettings,
+    );
+    expect((await context.factory()).settings).toEqual(defaults);
+    await context.tick();
+    expect(context.started[0]).toMatchObject({
+      provider: "claude",
+      modelSettings: defaults.modelSettings,
+    });
+    await save(settings);
+    expect((await context.factory()).settings.modelSettings).toBeUndefined();
+    expect(await context.item(task.id)).toMatchObject({
+      builtWith: "claude",
+      modelSettings: defaults.modelSettings,
+    });
+  });
+
+  it.each(["codex", "claude"])(
+    "keeps Factory settings out of a spec queued explicitly with %s",
+    async (provider) => {
+      const context = await building(defaults);
+      const task = await readyTask(context, "Inbox alerts");
+      await context.enqueue(task.id, provider);
+      await context.tick();
+      expect(context.started[0]?.provider).toBe(provider);
+      expect(context.started[0]).not.toHaveProperty("modelSettings");
+    },
+  );
+
+  it("rejects unconfirmed new defaults and preserves the previous settings", async () => {
+    const context = await building();
+    const saved = await context.factory();
+    context.builds.modelOptions.mockRejectedValueOnce(new Error("Unavailable model"));
+    await expect(
+      context.plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        settings: defaults,
+        revision: saved.revision,
+      }),
+    ).rejects.toThrow("Unavailable model");
+    expect(await context.factory()).toMatchObject({
+      settings: saved.settings,
+      revision: saved.revision,
+    });
+  });
+
   it("builds a spec with the provider it was queued with, over the Factory's", async () => {
     const context = await building({ provider: "claude" });
     const task = await readyTask(context, "Inbox alerts");
@@ -4556,6 +4624,16 @@ describe("The line's gates", () => {
     expect(
       (await on.plugins.invoke("factory", "line", all)).settings["factory-deploying"].control,
     ).toBe("system");
+  });
+
+  it("uses the project model for a spec queued automatically by the line", async () => {
+    const modelSettings = [{ configId: "model", category: "model" as const, value: "two" }];
+    const context = await building({ provider: "claude", modelSettings });
+    const task = await readyTask(context, "Automatic build");
+    await gates(context, { "factory-queued": { control: "system" } });
+    await context.tick();
+    if (!context.started.length) await context.tick();
+    expect(context.started).toMatchObject([{ taskId: task.id, provider: "claude", modelSettings }]);
   });
 
   it("queues a Ready spec once Queued's gate is the system's, unless Queued is full", async () => {

@@ -6,6 +6,7 @@ import {
   type FactorySettings,
   lineDueAt,
   lineFull,
+  type ModelSettings,
 } from "../../../bridge/index.js";
 import type { LineGates } from "./factory-line-gates.js";
 
@@ -29,6 +30,7 @@ export interface SettingsDraft {
   specInRepository: boolean;
   /** The provider of Build with; empty for Code60's default. */
   provider: string;
+  modelSettings: ModelSettings;
 }
 
 export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
@@ -48,6 +50,7 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   holdProtectedPaths: settings.holdProtectedPaths,
   specInRepository: settings.specStorage === "repository",
   provider: settings.provider ?? "",
+  modelSettings: settings.modelSettings ?? [],
 });
 
 /** One choice of Build with, or of the provider a spec is queued with. */
@@ -144,6 +147,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   const provider = draft.provider.trim();
   return {
     ...(provider ? { provider } : {}),
+    ...(provider && draft.modelSettings.length ? { modelSettings: draft.modelSettings } : {}),
     mergeMethod: mergeMethod as FactorySettings["mergeMethod"],
     protectedPaths,
     autoMerge: draft.autoMerge,
@@ -196,7 +200,15 @@ export function specProvider(
   if (!item) return undefined;
   const named = (id: string, from: ProviderSource) => ({
     id,
-    name: factory.providers?.find((provider) => provider.id === id)?.name ?? id,
+    name: [
+      factory.providers?.find((provider) => provider.id === id)?.name ?? id,
+      ...((from === "factory" ? factory.settings.modelSettings : item.modelSettings) ?? []).map(
+        ({ category, configId, value }) =>
+          category === "model"
+            ? value
+            : `${category === "thought_level" ? "reasoning" : configId} ${value}`,
+      ),
+    ].join(", "),
     from,
   });
   if (!queued && item.builtWith) return named(item.builtWith, "build");
@@ -303,6 +315,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
   build: [
     "baseBranch",
     "provider",
+    "modelSettings",
     "checkCommand",
     "buildsAtOnce",
     "maxMinutes",

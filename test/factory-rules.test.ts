@@ -64,7 +64,7 @@ describe("Project Factory rules", () => {
       expect(Object.keys(tool.inputSchema.properties)).not.toEqual(
         expect.arrayContaining([expect.stringMatching(/enable|setting|limit|branch|commit/i)]),
       );
-    // The page reaches fourteen methods; none of them approves a spec step or starts a build,
+    // The page reaches fifteen methods; none of them approves a spec step or starts a build,
     // and the review stream, the token counts and the line only read. Only a person saves the
     // line's gates or lets a held spec through (KB-SUB-001); no agent tool reaches either.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
@@ -72,6 +72,7 @@ describe("Project Factory rules", () => {
       "listAll",
       "setEnabled",
       "saveSettings",
+      "modelOptions",
       "queue",
       "resume",
       "pullNow",
@@ -83,6 +84,27 @@ describe("Project Factory rules", () => {
       "tokens",
       "specTokens",
     ]);
+  });
+
+  it("accepts per-build model settings only for a named provider and never from an agent", () => {
+    const id = "01900000-0000-4000-8000-000000000001";
+    const task = { projectId: id, databaseEpoch: 1, taskId: id, revision: 1 };
+    const model = { configId: "model", category: "model", value: "two" };
+    const request = { ...task, provider: "codex", modelSettings: [model] };
+    expect(FACTORY_METHODS.queue.parse(request)).toEqual(request);
+    expect(() => FACTORY_METHODS.queue.parse({ ...task, modelSettings: [model] })).toThrow();
+    for (const modelSettings of [[], [model, model], [{ ...model, category: "mode" }]]) {
+      expect(() => FACTORY_METHODS.queue.parse({ ...request, modelSettings })).toThrow();
+    }
+    expect(() =>
+      parseFactoryToolArgs("code60_factory_control", {
+        action: "queue",
+        specId: id,
+        revision: 1,
+        provider: "codex",
+        modelSettings: [model],
+      }),
+    ).toThrow();
   });
 
   it("keeps specs in Code60 until a person puts them in pull requests (KB-SUB-002)", () => {
