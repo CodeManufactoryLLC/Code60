@@ -58,6 +58,7 @@ export {
   environmentValue,
   mergeSearchPath,
   setEnvironmentPath,
+  shortTemporaryRoot,
   userHome,
   withTemporaryFolder,
 } from "./environment.js";
@@ -173,6 +174,7 @@ export {
 export {
   appendPrivateFile,
   atomicReplace,
+  claimPrivateDirectorySync,
   createPrivateDirectory,
   createPrivateFileSync,
   privateDirectory,

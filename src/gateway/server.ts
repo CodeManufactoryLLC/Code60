@@ -118,6 +118,7 @@ import {
   registerPrivateListener,
   requestBackendManagement,
   setEnvironmentPath,
+  shortTemporaryRoot,
   startDevTelemetry,
   userHome,
   verifyPrivatePath,
@@ -536,6 +537,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   const workflows = new DesktopWorkflows(
     env,
     {
+      // Sockets an agent's tools open in its temporary folder need a short path.
+      workflowScratchRoot: shortTemporaryRoot(env),
       ...workflowBaseDeps,
       agents: workflowAgents,
       globalRules,

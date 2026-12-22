@@ -1,4 +1,5 @@
-import { homedir } from "node:os";
+import { statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import paths from "node:path";
 
 import { hostPlatform } from "./host.js";
@@ -29,6 +30,29 @@ export function withTemporaryFolder(
     ),
     ...Object.fromEntries(TEMPORARY_FOLDER_VARIABLES.map((name) => [name, folder])),
   };
+}
+
+/**
+ * Longest temporary folder that still leaves a program room for a Unix socket of its own below
+ * it. A socket path holds about 100 bytes, and tools add names such as `tsx-501/12345.pipe`.
+ */
+const SHORT_TEMPORARY_ROOT_BYTES = 24;
+
+/**
+ * Where a private temporary folder for agents goes so that sockets made inside it fit: the
+ * machine's own temporary folder when that is short, else `/tmp` on POSIX. The folder a user gets
+ * on macOS (`/var/folders/...`) and a folder deep in the home directory are both too long. Other
+ * users may write to `/tmp`, so a folder put there is made with `claimPrivateDirectorySync`.
+ */
+export function shortTemporaryRoot(
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+  os: string = hostPlatform().os,
+  isDirectory: (path: string) => boolean = (path) =>
+    statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+): string {
+  const machine = (os === "win32" ? (env.TEMP ?? env.TMP) : env.TMPDIR) || tmpdir();
+  if (os === "win32" || Buffer.byteLength(machine) <= SHORT_TEMPORARY_ROOT_BYTES) return machine;
+  return isDirectory("/tmp") ? "/tmp" : machine;
 }
 
 export function environmentValue(env: NodeJS.ProcessEnv, name: string): string | undefined {

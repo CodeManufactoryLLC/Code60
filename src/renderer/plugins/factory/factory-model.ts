@@ -17,6 +17,7 @@ export interface SettingsDraft extends Omit<FactoryVerification, "maxRounds"> {
   maxRounds: string;
   baseBranch: string;
   checkCommand: string;
+  prepareCommand: string;
   everyMinutes: string;
   maxMinutes: string;
   maxAttempts: string;
@@ -39,6 +40,7 @@ export interface SettingsDraft extends Omit<FactoryVerification, "maxRounds"> {
 export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   baseBranch: settings.baseBranch,
   checkCommand: settings.checkCommand,
+  prepareCommand: settings.prepareCommand,
   everyMinutes: String(settings.everyMinutes),
   maxMinutes: String(settings.maxMinutes),
   maxAttempts: String(settings.maxAttempts ?? ""),
@@ -133,6 +135,9 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   const checkCommand = draft.checkCommand.trim();
   if (checkCommand.length > FACTORY_LIMITS.check)
     return longest("checkCommand", FACTORY_LIMITS.check);
+  const prepareCommand = draft.prepareCommand.trim();
+  if (prepareCommand.length > FACTORY_LIMITS.check)
+    return longest("prepareCommand", FACTORY_LIMITS.check);
   const everyMinutes = whole(draft, "everyMinutes", FACTORY_LIMITS.everyMinutes);
   if (typeof everyMinutes !== "number") return everyMinutes;
   const maxMinutes = whole(draft, "maxMinutes", FACTORY_LIMITS.maxMinutes);
@@ -171,6 +176,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     specStorage: draft.specInRepository ? "repository" : "database",
     baseBranch,
     checkCommand,
+    prepareCommand,
     everyMinutes,
     maxMinutes,
     maxAttempts,
@@ -343,6 +349,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
     "provider",
     "modelSettings",
     "checkCommand",
+    "prepareCommand",
     "buildsAtOnce",
     "maxMinutes",
     "maxAttempts",

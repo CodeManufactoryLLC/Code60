@@ -443,7 +443,7 @@ describe("Factory line: going on once a person answers", () => {
   );
 
   it(
-    "runs the check itself after the verifier accepts, and goes on once the work passes it",
+    "runs the check itself before the verifier reads the work, and goes on once the work passes it",
     async () => {
       const feedback = [];
       const { result, questions } = await line({
@@ -458,9 +458,7 @@ describe("Factory line: going on once a person answers", () => {
       expect(questions).toHaveLength(0);
       expect(feedback).toHaveLength(15);
       for (const prompt of feedback) {
-        expect(prompt).toContain(
-          "exited with code 1 when Code60 ran it after the verifier accepted",
-        );
+        expect(prompt).toContain("exited with code 1 when Code60 ran it. Make it pass.");
         expect(prompt).toContain("The file named broken is in the way.");
       }
       expect(result).toMatchObject(DONE);
