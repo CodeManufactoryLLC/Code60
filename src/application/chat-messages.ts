@@ -7,6 +7,7 @@ import {
 import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
+import { validateImages } from "./chat-images.js";
 import { attachedChatFiles, displayedChatText } from "./chat-reference.js";
 import {
   type ChatSession,
@@ -16,15 +17,20 @@ import {
 import {
   beginInterrupt,
   busy,
+  claimQueued,
   clearQueue,
   contentOf,
   enqueue,
   failQueued,
   holdQueue,
+  type ImageDelivery,
   type QueuedContent,
+  requireDelivery,
   requireQueued,
+  resumeAfterSend,
   resumeQueue,
   takeQueued,
+  trackImage,
   turnSettled,
 } from "./message-queue.js";
 import { captureTask } from "./task-context.js";
@@ -64,7 +70,9 @@ export interface ChatMessagesPorts {
     origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
-  ): Promise<void>;
+    images?: ChatMessage["images"],
+  ): Promise<undefined | { dispatched: Promise<boolean>; rollback(): Promise<void> }>;
+  imageReplied(id: string, text: string, at: string): void;
   closing(): boolean;
   changed(): void;
   /** Overrides INTERRUPT_IDLE_TIMEOUT_MS. */
@@ -76,6 +84,11 @@ function turnInProgress(session: ChatSession, run: RunView | undefined): boolean
   return !session.restored && !!session.chat && busy(run);
 }
 
+/** A historical run cannot tell us whether the next provider accepts images. */
+function needsRecovery(session: ChatSession, run: RunView | undefined): boolean {
+  return session.restored || !session.chat || !run || !ACTIVE_STATUSES.has(run.status);
+}
+
 /**
  * Human messages for project chats: sending, the per-chat queue that waits for the running turn,
  * and Send now, which cancels the turn first. Each message creates its Undo checkpoint only when
@@ -85,17 +98,32 @@ export class ChatMessages {
   constructor(private readonly ports: ChatMessagesPorts) {}
 
   /** Sends a message, or queues it while a turn runs. Call inside the action queue. */
-  async send(session: ChatSession, request: SendAction): Promise<void> {
+  async send(session: ChatSession, request: SendAction): Promise<ImageDelivery | undefined> {
     const message = contentOf(request);
-    if (turnInProgress(session, session.run)) {
+    if (turnInProgress(session, session.run) || session.imageDelivery || session.interrupting) {
       if (message.command !== undefined) this.command(message.command);
+      if (message.images?.length) {
+        await validateImages(message.images, session.run);
+        const item = enqueue(session, message);
+        try {
+          await this.ports.saveChat(session);
+        } catch (cause) {
+          takeQueued(session, item.id);
+          throw cause;
+        }
+        this.ports.changed();
+        this.ports.conversations().scheduleUpdates();
+        return;
+      }
       enqueue(session, message);
       this.ports.persistChatSoon(session);
       this.ports.changed();
       return;
     }
-    await this.dispatch(session, message);
-    resumeQueue(session);
+    const delivery = await this.dispatch(session, message);
+    if (!delivery) resumeAfterSend(session);
+    this.ports.changed();
+    return delivery;
   }
 
   /** Queue management and Send now for a queued item. */
@@ -109,7 +137,15 @@ export class ChatMessages {
       let result: ChatQueueEditResult | undefined;
       if (!("itemId" in request)) {
         if (request.type === "clear-queue") clearQueue(session);
-        else resumeQueue(session);
+        else {
+          // Only an explicit Resume may start a provider for a saved queue. Once the head
+          // succeeds the live chat's usual idle notifications drain the remaining messages.
+          const recover = session.queue.length > 0 && needsRecovery(session, session.run);
+          if (recover && (session.archived || !this.canDispatch(session)))
+            throw new Error("Could not resume the queue. Wait for the chat to be ready and retry.");
+          resumeQueue(session);
+          if (recover) await this.dispatchHead(session);
+        }
       } else {
         const item = takeQueued(session, request.itemId);
         if (request.type === "edit-queued") result = { type: "queue-edited", item };
@@ -133,6 +169,9 @@ export class ChatMessages {
       const session = this.ports.session(id);
       if (itemId !== undefined) requireQueued(session, itemId);
       if (request?.command !== undefined) this.command(request.command);
+      const images = request?.images ?? session.queue.find((item) => item.id === itemId)?.images;
+      if (images?.length && turnInProgress(session, session.run))
+        await validateImages(images, session.run);
       // Nothing else may take the next turn until this message is sent.
       beginInterrupt(session);
       const run = session.run;
@@ -153,15 +192,18 @@ export class ChatMessages {
       return { session, runId: run.id, updatesPaused };
     });
     const { session } = started;
+    let delivery: ImageDelivery | undefined;
     try {
       if (started.runId !== undefined) await this.settled(session, started.runId);
-      await this.ports.exclusive(async () => {
+      await session.imageDelivery?.settled;
+      delivery = await this.ports.exclusive(async () => {
         session.interrupting = false;
-        const item = itemId === undefined ? undefined : takeQueued(session, itemId);
+        const item = itemId === undefined ? undefined : claimQueued(session, itemId);
         const message = item ?? (request && contentOf(request));
         if (!message) throw new Error("The message is empty");
+        let pending: ImageDelivery | undefined;
         try {
-          await this.dispatch(session, message);
+          pending = await this.dispatch(session, message, item?.queuedAt);
         } catch (cause) {
           if (item) {
             failQueued(session, item, cause);
@@ -171,7 +213,8 @@ export class ChatMessages {
         }
         session.updatesPaused = false;
         if (item) this.ports.persistChatSoon(session);
-        else resumeQueue(session);
+        else if (!pending) resumeAfterSend(session);
+        return pending;
       });
     } catch (cause) {
       // Unlike Stop, a failed Send now leaves worker updates as they were before it.
@@ -182,6 +225,7 @@ export class ChatMessages {
       this.ports.conversations().scheduleUpdates();
       this.ports.changed();
     }
+    await requireDelivery(delivery);
   }
 
   /** Holds the queue for Stop; schedule runs wait too, across restarts, until the person writes. */
@@ -191,14 +235,9 @@ export class ChatMessages {
     this.ports.persistChatSoon(session);
   }
 
-  /** Whether the queue's head can be sent now. */
-  drainable(session: ChatSession): boolean {
-    const run = session.chat?.runs()[0];
+  private canDispatch(session: ChatSession): boolean {
     return (
-      session.queue.length > 0 &&
-      !session.queueHeld &&
       !session.interrupting &&
-      !session.restored &&
       !session.revoked &&
       !session.rewinding &&
       !session.deliveryPending &&
@@ -206,11 +245,35 @@ export class ChatMessages {
       session.checkpoints?.latest?.phase !== "undoing" &&
       !session.checkpoints?.pendingRewind &&
       !this.ports.closing() &&
+      this.ports.conversations().sessions.includes(session)
+    );
+  }
+
+  /** Automatic draining never starts a new provider session. */
+  drainable(session: ChatSession): boolean {
+    const run = session.chat?.runs()[0];
+    return (
+      session.queue.length > 0 &&
+      !session.queueHeld &&
+      !session.restored &&
       run?.status === "idle" &&
       !run.stopping &&
       !run.modeChanging &&
-      this.ports.conversations().sessions.includes(session)
+      this.canDispatch(session)
     );
+  }
+
+  /** Called inside the action queue. Image acceptance settles separately so Stop stays available. */
+  private async dispatchHead(session: ChatSession): Promise<void> {
+    const head = session.queue[0];
+    if (!head) return;
+    const item = claimQueued(session, head.id);
+    try {
+      await this.dispatch(session, item, item.queuedAt);
+    } catch (cause) {
+      failQueued(session, item, cause);
+      this.ports.persistChatSoon(session);
+    }
   }
 
   /** Sends the queue's head between turns, one message per turn. */
@@ -220,14 +283,7 @@ export class ChatMessages {
     void this.ports
       .exclusive(async () => {
         if (!this.drainable(session)) return;
-        const item = session.queue.shift();
-        if (!item) return;
-        try {
-          await this.dispatch(session, item);
-        } catch (cause) {
-          failQueued(session, item, cause);
-          this.ports.persistChatSoon(session);
-        }
+        await this.dispatchHead(session);
       })
       .catch(() => {})
       .finally(() => {
@@ -255,7 +311,11 @@ export class ChatMessages {
   }
 
   /** Records the Undo checkpoint and task, then delivers the message. Call inside the action queue. */
-  private async dispatch(session: ChatSession, message: ChatMessage): Promise<void> {
+  private async dispatch(
+    session: ChatSession,
+    message: ChatMessage,
+    submittedAt = Date.now(),
+  ): Promise<ImageDelivery | undefined> {
     const conversations = this.ports.conversations();
     let deliveredText: string | undefined;
     if (message.command !== undefined)
@@ -264,6 +324,11 @@ export class ChatMessages {
     if (!run) throw new Error("No orchestration session is available");
     if (turnInProgress(session, run))
       throw new Error("Wait for the current turn to end before sending");
+    const recovering = needsRecovery(session, run);
+    if (message.images?.length) {
+      await validateImages(message.images, recovering ? undefined : run);
+      deliveredText ??= message.text;
+    }
     // The checkpoint records the history this request starts from. A restored chat
     // that was never opened has not loaded it yet, and recording that empty state would let
     // Undo of this one message wipe every earlier turn.
@@ -274,7 +339,12 @@ export class ChatMessages {
         (deliveredText ?? message.text) + (await this.ports.references(message.references, run.id));
     if (message.files?.length)
       deliveredText = (deliveredText ?? message.text) + attachedChatFiles(message.files);
-    const shownText = displayedChatText(message.text, message.files, message.references?.length);
+    const shownText = displayedChatText(
+      message.text,
+      message.files,
+      message.references?.length,
+      message.images,
+    );
     const before = session.chatEvents.length;
     const checkpointId = await checkpoints.begin({
       runId: run.id,
@@ -282,6 +352,7 @@ export class ChatMessages {
       text: message.text,
       references: message.references ?? [],
       files: message.files ?? [],
+      ...(message.images?.length ? { images: message.images } : {}),
       before,
       taskCount: session.tasks.length,
       title: session.title ?? null,
@@ -291,25 +362,73 @@ export class ChatMessages {
     });
     const task = captureTask(shownText, run.turns + 1, this.ports.workspaceDir());
     const previous = session.taskId;
+    const previousReview = session.reviewTask;
     session.tasks.push(task);
     session.taskId = task.id;
     session.deliveryPending = true;
-    try {
-      await this.ports.saveChat(session);
-      if (session.restored || !ACTIVE_STATUSES.has(run.status))
-        await this.ports.continueChat(session, shownText, undefined, deliveredText, task.id);
-      else conversations.send(session, shownText, undefined, deliveredText, task.id);
-    } catch (cause) {
+    const rollback = async () => {
       session.tasks = session.tasks.filter((entry) => entry !== task);
       session.taskId = previous;
+      session.reviewTask = previousReview;
+      // Building the prompt marked these notes as heard. A refused turn never carried them.
+      if (message.images?.length && session.workstream)
+        for (const note of session.directNotes) if (note.turn === task.turn) delete note.turn;
       // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
-      if (session.chatEvents.length === before)
+      if (message.images?.length || session.chatEvents.length === before)
         await checkpoints.abandon(checkpointId).catch(() => {});
       this.ports.persistChatSoon(session);
-      throw cause;
-    } finally {
+    };
+    const finish = () => {
       session.deliveryPending = false;
       conversations.scheduleUpdates();
+    };
+    try {
+      await this.ports.saveChat(session);
+      const args = [session, shownText, undefined, deliveredText, task.id] as const;
+      const recovery = recovering
+        ? await this.ports.continueChat(...args, message.images)
+        : undefined;
+      const receipt = recovering
+        ? recovery?.dispatched
+        : conversations.send(...args, message.images);
+      if (message.images?.length) {
+        if (!receipt) throw new Error("Could not start image delivery.");
+        const chat = session.chat;
+        return trackImage(
+          session,
+          receipt,
+          (operation) => this.ports.exclusive(operation),
+          async (accepted) => {
+            if (session.chat !== chat) return;
+            if (!accepted) {
+              await recovery?.rollback();
+              await rollback();
+              return;
+            }
+            if (session.workstream)
+              this.ports.imageReplied(
+                session.workstream.id,
+                message.text,
+                new Date(submittedAt).toISOString(),
+              );
+            if (checkpoints.rewound) {
+              await checkpoints.continued().catch(() => {
+                session.chatError = "Images sent. The continuation could not be saved.";
+              });
+            }
+          },
+          () => {
+            finish();
+            this.ports.persistChatSoon(session);
+            this.ports.changed();
+          },
+        );
+      }
+    } catch (cause) {
+      await rollback();
+      throw cause;
+    } finally {
+      if (!session.imageDelivery) finish();
     }
   }
 }

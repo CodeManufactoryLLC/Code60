@@ -118,7 +118,11 @@ export class FolderCheckpoints {
    * no blob is deleted, because its references are unknown. Blobs are only checked when `full` is
    * set or a baseline was deleted, since that means reading every kept manifest.
    */
-  async collect(keep: ReadonlySet<string>, full = false): Promise<number> {
+  async collect(
+    keep: ReadonlySet<string>,
+    full = false,
+    images: ReadonlySet<string> = new Set(),
+  ): Promise<number> {
     let names: string[];
     try {
       names = await readdir(this.root);
@@ -154,7 +158,7 @@ export class FolderCheckpoints {
       dropped = true;
     }
     if (!dropped) return freed;
-    const kept = new Set<string>();
+    const kept = new Set(images);
     for (const id of baselines) {
       if (!keep.has(id)) continue;
       const saved = await charged(`${id}.json`, manifest, 4_194_304);
@@ -168,6 +172,26 @@ export class FolderCheckpoints {
       if (saved) freed += await remove(name, saved.bytes);
     }
     return freed;
+  }
+  /** Image Undo uses the same private, quota-accounted blobs as direct file preimages. */
+  async saveImage(data: string, reserve: (bytes: number) => Promise<void>) {
+    const hash = digest(data);
+    try {
+      await this.readImage(hash);
+    } catch (cause) {
+      if (storageCode(cause) !== "ENOENT") throw cause;
+      await reserve(Buffer.byteLength(JSON.stringify({ data })));
+      await privateDirectory(this.root);
+      await writeRelayState(join(this.root, `${hash}.json`), { data }, undefined, blobLimit);
+    }
+    return hash;
+  }
+  async readImage(hash: string) {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid checkpoint image");
+    const saved = blob.parse(await readRelayState(join(this.root, `${hash}.json`), 1_048_576));
+    if (digest(saved.data) !== hash)
+      throw new Error("Could not restore image. The saved copy has changed.");
+    return saved.data;
   }
   async changes(
     project: string,

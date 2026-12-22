@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type ChatImage,
   type ChatIntegration,
   type ChatOpenedResult,
   isOwnerAddress,
@@ -26,6 +27,7 @@ import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
+import { type ImageDelivery, restoreQueue, savedQueue } from "./message-queue.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -200,6 +202,8 @@ export class ChatSession {
   mailAsked: number | undefined;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
   queue: QueuedMessage[] = [];
+  sendingImage: QueuedMessage | undefined;
+  imageDelivery: ImageDelivery | undefined;
   /** Set by Stop, a failed send or a restart: the queue waits for the user. */
   queueHeld = false;
   queueDraining = false;
@@ -236,6 +240,7 @@ interface CoordinationDeps {
     text: string,
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
+    images?: ChatImage[],
   ): Promise<boolean>;
   /**
    * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
@@ -329,11 +334,7 @@ export class ConversationCoordinator {
       // The replaced chat is gone for good: mail still waiting for it is passed on.
       this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
-      session.queue = previous.queue.map((item) => ({
-        ...item,
-        state: item.state === "failed" ? item.state : "held",
-      }));
-      session.queueHeld = session.queue.length > 0;
+      restoreQueue(session, savedQueue(previous));
     } else this.sessions = [session];
     this.current = session;
     return session;
@@ -728,6 +729,7 @@ export class ConversationCoordinator {
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
     taskId: string | null | undefined = session.taskId,
+    images?: ChatImage[],
   ): Promise<boolean> {
     this.assertCurrent(session);
     const run = session.chat?.runs()[0];
@@ -755,6 +757,7 @@ export class ConversationCoordinator {
         notices
           ? `${notices.text}\n\n--- New human request ---\n${deliveredText ?? text}`
           : deliveredText,
+        ...(images?.length ? ([images] as const) : []),
       );
     } catch (cause) {
       session.taskId = previous;

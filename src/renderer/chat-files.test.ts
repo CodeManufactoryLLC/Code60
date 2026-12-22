@@ -19,7 +19,11 @@ describe("reading chosen chat files", () => {
     const result = await readChatFiles([text, binary, nul, long, huge, empty], 8);
     expect(result.added).toEqual([{ name: "main.ts", text: "export const ok = true;\n" }]);
     expect(result.refused).toEqual([
-      { name: "image.png", message: "image.png is not a text file and was not attached." },
+      {
+        name: "image.png",
+        message:
+          "Could not attach image.png. Choose a valid PNG or JPEG up to 24 MiB and 32 megapixels.",
+      },
       { name: "data.bin", message: "data.bin is not a text file and was not attached." },
       {
         name: "long.txt",
@@ -35,9 +39,24 @@ describe("reading chosen chat files", () => {
     expect(huge.arrayBuffer).not.toHaveBeenCalled();
     expect(empty.arrayBuffer).not.toHaveBeenCalled();
   });
+  it("keeps UTF-8 SVG as quoted file text and rejects binary SVG", async () => {
+    const text = "<svg><text>Résumé</text></svg>";
+    const type = "image/svg+xml";
+    const result = await readChatFiles(
+      [
+        { ...picked("diagram.svg", text), type },
+        { ...picked("bad.svg", new Uint8Array([255])), type },
+      ],
+      2,
+    );
+    expect(result.added).toEqual([{ name: "diagram.svg", text }]);
+    expect(result.refused).toEqual([
+      { name: "bad.svg", message: "bad.svg is not a text file and was not attached." },
+    ]);
+  });
   it("counts characters after decoding and keeps exactly 8,000", async () => {
     const result = await readChatFiles([picked("wide.txt", "é".repeat(8000))], 1);
-    expect(result.added[0]?.text).toHaveLength(8000);
+    expect(result.added[0]).toMatchObject({ text: "é".repeat(8000) });
   });
   it("adds only the files that fit in the remaining room and states the limit", async () => {
     const files = ["a", "b", "c"].map((name) => picked(`${name}.md`, name));

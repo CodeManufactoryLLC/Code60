@@ -44,19 +44,31 @@ export class OrchestratorActions extends ScopeLifetime {
   action = async (
     request: OrchestrationChatAction,
     receive?: (result: NonNullable<OrchestrationChatResult>) => void,
+    queuedImage = false,
   ): Promise<boolean> => {
+    const { accepted, current, result } = await this.dispatch(request, queuedImage);
+    if (current() && result) receive?.(result);
+    return accepted && current();
+  };
+  /** A shared draft can outlive this view. Only view effects depend on current(). */
+  dispatch = async (request: OrchestrationChatAction, queuedImage = false) => {
     const current = this.capture();
-    if (!this.enabled || !current() || this.state.pending !== null) return false;
-    this.publish({ pending: request.type, error: "" });
+    const refused = { accepted: false, current, result: undefined };
+    if (!this.enabled || !current() || this.state.pending !== null) return refused;
+    // Image receipts can take a whole turn. Leave Stop and subsequent messages
+    // available, including when the image came from the queue.
+    const detached =
+      (request.type === "send" && !!request.images?.length) ||
+      (request.type === "send-queued-now" && queuedImage);
+    this.publish({ pending: detached ? null : request.type, error: "" });
     try {
       const result = await this.api.orchestrationChatAction(request);
-      if (current() && result) receive?.(result);
-      return current();
+      return { accepted: true, current, result };
     } catch (cause) {
       if (current()) this.setError(errorMessage(cause));
-      return false;
+      return refused;
     } finally {
-      if (current()) this.publish({ ...this.state, pending: null });
+      if (!detached && current()) this.publish({ ...this.state, pending: null });
     }
   };
 }
@@ -78,5 +90,5 @@ export function useOrchestratorActions(
     return () => owner.dispose();
   }, [owner]);
   const state = useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
-  return { ...state, action: owner.action, setError: owner.setError };
+  return { ...state, action: owner.action, dispatch: owner.dispatch, setError: owner.setError };
 }

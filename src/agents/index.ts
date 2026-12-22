@@ -12,9 +12,10 @@ import { AcpError, AcpRestoreUnavailableError, openSession, restoreSession } fro
 import { describeExit, spawnAgent } from "./process.js";
 import { type AgentSession, type AgentSpec, AgentStartError, type Agents } from "./types.js";
 
+export { ImageRedactor } from "./image-redaction.js";
 export { connectMcpUpstream } from "./mcp-transport.js";
 export type * from "./types.js";
-export { AgentStartError, TOOL_KINDS } from "./types.js";
+export { AgentStartError, TOOL_KINDS, toolExecuted } from "./types.js";
 
 /**
  * The provider's own words for a failed start or turn, redacted and bounded, for the person
@@ -99,6 +100,8 @@ export function createAgents(options: {
       throw new AgentStartError("agent start cancelled", proc.stderrTail());
     }
 
+    // Unstructured provider diagnostics may echo the request, even after the turn ends.
+    let sentImages = false;
     return {
       sessionId: session.sessionId,
       restoreSupported: session.restoreSupported,
@@ -108,7 +111,13 @@ export function createAgents(options: {
       setMode: (change) => session.setMode(change),
       pid: proc.pid,
       exited: proc.exited.then(() => {}),
-      prompt: (text) => session.prompt(text),
+      get imageSupported() {
+        return session.imageSupported;
+      },
+      prompt: (text, images, accepted) => {
+        if (images?.length) sentImages = true;
+        return session.prompt(text, images, accepted);
+      },
       cancel: () => session.cancel(),
       async stop(graceMs) {
         // Best effort and never rejects; a forced stop (grace 0) skips it.
@@ -116,7 +125,7 @@ export function createAgents(options: {
         session.close();
         await proc.stop(graceMs);
       },
-      stderrTail: () => proc.stderrTail(),
+      stderrTail: () => (sentImages ? "" : proc.stderrTail()),
       onUpdate: (listener) => session.onUpdate(listener),
       onPermission: (handler) => session.onPermission(handler),
     };

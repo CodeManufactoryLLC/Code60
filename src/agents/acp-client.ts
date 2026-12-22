@@ -7,6 +7,7 @@ import {
   methods,
   type NewSessionRequest,
   PROTOCOL_VERSION,
+  type PromptResponse,
   RequestError,
   type SessionUpdate,
   type Stream,
@@ -32,16 +33,19 @@ import {
   type UsageSink,
 } from "../contracts/index.js";
 import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/index.js";
+import { ImageRedactor } from "./image-redaction.js";
 import { SessionStateTracker } from "./session-state.js";
 import type { AgentMcpServer } from "./types.js";
 import {
   type AgentUpdate,
   type PermissionAnswer,
   type PermissionHandler,
+  type PromptImage,
   type RawAcpUpdate,
   type StopReason,
   TOOL_KINDS,
   type ToolKind,
+  toolExecuted,
 } from "./types.js";
 import { SessionUsageCollector } from "./usage-collector.js";
 
@@ -64,7 +68,8 @@ export interface AcpSession {
   readonly sessionState: SessionState;
   setMode(change: ModeChange): Promise<void>;
   readonly closed: Promise<void>;
-  prompt(text: string): Promise<StopReason>;
+  readonly imageSupported: boolean;
+  prompt(text: string, images?: readonly PromptImage[], accepted?: () => void): Promise<StopReason>;
   cancel(): Promise<void>;
   close(): void;
   /**
@@ -341,7 +346,9 @@ export const RAW_UPDATE_LIMIT = 256 * 1024;
 
 /** Keeps an ACP update verbatim, clipping its JSON text so one update cannot grow the log unbounded. */
 export function rawUpdate(update: SessionUpdate): RawAcpUpdate {
-  const payload = JSON.stringify(update);
+  const payload = JSON.stringify(update, (_key, value) =>
+    value?.type === "image" ? { ...value, data: "[image omitted]" } : value,
+  );
   const bytes = new TextEncoder().encode(payload);
   const name = (update as { sessionUpdate?: unknown }).sessionUpdate;
   const raw = {
@@ -524,6 +531,19 @@ async function connectSession(
   });
   startupAuth.catch(() => {});
   let busy = false;
+  let imageCapable = false;
+  let modelAllowsImages = true;
+  let imageTurn: ImageRedactor | undefined;
+  let acknowledge: (() => void) | undefined;
+  function acceptPrompt() {
+    const accepted = acknowledge;
+    acknowledge = undefined;
+    accepted?.();
+  }
+  function trackModel(options: readonly { id: string; _meta?: unknown }[] | null | undefined) {
+    const model = options?.find((option) => option.id === "model");
+    if (model) modelAllowsImages = object(object(model._meta).code60).image !== false;
+  }
   let turnCancelled = false;
   let suppressUpdates = false;
   const state = new SessionStateTracker();
@@ -555,6 +575,7 @@ async function connectSession(
   const trackState = (update: SessionUpdate) => {
     const previous = state.state;
     state.update(update);
+    if (update.sessionUpdate === "config_option_update") trackModel(update.configOptions);
     if (
       update.sessionUpdate === "config_option_update" ||
       update.sessionUpdate === "current_mode_update"
@@ -562,6 +583,67 @@ async function connectSession(
       modeRevision++;
     if (!suppressUpdates) publishState(previous);
   };
+
+  function publishUpdate(safe: SessionUpdate, original: SessionUpdate = safe) {
+    trackState(safe);
+    // Tool-call state must track replayed history even when the replay itself is suppressed.
+    // Permission matching and script attribution require the exact original input.
+    const source =
+      imageTurn && "rawInput" in original ? { ...safe, rawInput: original.rawInput } : safe;
+    const update = mapUpdate(source, toolCalls, compactions);
+    if (
+      imageTurn &&
+      safe.sessionUpdate === "tool_call_update" &&
+      safe.status == null &&
+      update?.type === "toolCall" &&
+      toolExecuted(update.status)
+    ) {
+      // A status-less patch may refer to a completed tool from an earlier turn.
+      update.statusInherited = true;
+    }
+    if (suppressUpdates) {
+      if (safe.sessionUpdate === "usage_update") {
+        usageCollector?.observeUpdate(safe, 0);
+      }
+      return;
+    }
+    const raw = rawUpdate(safe);
+    usageCollector?.observeUpdate(safe, raw.size);
+    const isToolCall = safe.sessionUpdate === "tool_call";
+    const isThought = !isToolCall && update?.type === "thought";
+    const baseMeta = baseTelemetryMeta();
+    emitMissionControlEvent(options.telemetry, "acp_payload", {
+      ...baseMeta,
+      updateType: raw.update,
+      sizeBytes: raw.size,
+      summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
+      recordInStream: !isToolCall && !isThought,
+    });
+    if (safe.sessionUpdate === "tool_call") {
+      const toolTitle = update?.type === "toolCall" ? update.title : safe.title;
+      const toolStatus = update?.type === "toolCall" ? update.status : (safe.status ?? "pending");
+      const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(safe.kind);
+      emitMissionControlEvent(options.telemetry, "tool_call", {
+        ...baseMeta,
+        updateType: raw.update,
+        toolName: toolTitle,
+        toolKind,
+        status: toolStatus,
+        summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
+      });
+    } else if (isThought) {
+      emitMissionControlEvent(options.telemetry, "thought", {
+        ...baseMeta,
+        updateType: raw.update,
+        summary: update.text,
+      });
+    }
+    if (listeners.size === 0) retainRaw(raw);
+    for (const listener of listeners) {
+      listener(raw);
+      if (update !== undefined) listener(update);
+    }
+  }
 
   const app = client({ name: "code60" })
     .onNotification(methods.client.session.update, ({ params }) => {
@@ -585,52 +667,16 @@ async function connectSession(
         return;
       }
       if (params.sessionId !== sessionId) return;
-      trackState(params.update);
-      // Tool-call state must track replayed history even when the replay itself is suppressed.
-      const update = mapUpdate(params.update, toolCalls, compactions);
-      if (suppressUpdates) {
-        if (params.update.sessionUpdate === "usage_update") {
-          usageCollector?.observeUpdate(params.update, 0);
-        }
-        return;
-      }
-      const raw = rawUpdate(params.update);
-      usageCollector?.observeUpdate(params.update, raw.size);
-      const isToolCall = params.update.sessionUpdate === "tool_call";
-      const isThought = !isToolCall && update?.type === "thought";
-      const baseMeta = baseTelemetryMeta();
-      emitMissionControlEvent(options.telemetry, "acp_payload", {
-        ...baseMeta,
-        updateType: raw.update,
-        sizeBytes: raw.size,
-        summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
-        recordInStream: !isToolCall && !isThought,
-      });
-      if (params.update.sessionUpdate === "tool_call") {
-        const toolTitle = update?.type === "toolCall" ? update.title : params.update.title;
-        const toolStatus =
-          update?.type === "toolCall" ? update.status : (params.update.status ?? "pending");
-        const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(params.update.kind);
-        emitMissionControlEvent(options.telemetry, "tool_call", {
-          ...baseMeta,
-          updateType: raw.update,
-          toolName: toolTitle,
-          toolKind,
-          status: toolStatus,
-          summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
-        });
-      } else if (isThought) {
-        emitMissionControlEvent(options.telemetry, "thought", {
-          ...baseMeta,
-          updateType: raw.update,
-          summary: update.text,
-        });
-      }
-      if (listeners.size === 0) retainRaw(raw);
-      for (const listener of listeners) {
-        listener(raw);
-        if (update !== undefined) listener(update);
-      }
+      // A message, thought or plan may just explain a subsequent refusal.
+      // Some adapters report a native tool only through its update.
+      if (
+        (params.update.sessionUpdate === "tool_call" ||
+          params.update.sessionUpdate === "tool_call_update") &&
+        toolExecuted(params.update.status)
+      )
+        acceptPrompt();
+      const safe = imageTurn?.update(params.update) ?? params.update;
+      publishUpdate(safe, params.update);
     })
     .onRequest(methods.client.elicitation.create, async () => {
       // Login belongs to explicit provider setup, never a connection probe or agent run.
@@ -646,6 +692,7 @@ async function connectSession(
       pendingPermissions.add(controller);
       try {
         const { toolCall } = params;
+        const display = (value: string) => imageTurn?.text(value) ?? value;
         const known = toolCalls.get(toolCall.toolCallId);
         const attr = mcpAttribution(toolCall as { name?: unknown; _meta?: unknown });
         const mcpServer = attr !== undefined ? attr.mcp?.server : known?.mcp?.server;
@@ -667,15 +714,15 @@ async function connectSession(
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
           (permissionHandler as PermissionHandler)(
             {
-              toolCallId: toolCall.toolCallId,
-              title: toolCall.title ?? known?.title ?? toolCall.toolCallId,
+              toolCallId: display(toolCall.toolCallId),
+              title: display(toolCall.title ?? known?.title ?? toolCall.toolCallId),
               kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
               ...(script === undefined ? {} : { script }),
               ...(inputDigest === undefined ? {} : { inputDigest }),
               options: params.options.map((option) => ({
-                optionId: option.optionId,
-                name: option.name,
+                optionId: display(option.optionId),
+                name: display(option.name),
                 kind: option.kind,
               })),
             },
@@ -705,7 +752,8 @@ async function connectSession(
       ctx.request as (method: string, params: unknown, ...rest: unknown[]) => Promise<unknown>
     ).call(ctx, method, params, ...rest);
     const telemetry = devTelemetry();
-    if (!telemetry.enabled) return pending;
+    if (!telemetry.enabled || (imageTurn && method === methods.agent.session.prompt))
+      return pending;
     const span = telemetry.span(
       "acp.request",
       { agent: options.agentName, method, params: telemetryPreview(params, 64 * 1024) },
@@ -735,7 +783,8 @@ async function connectSession(
       return await Promise.race([promise, terminated, startupAuth]);
     } catch (error) {
       // The user sees a fixed message below; the contributor's agent sees the original error.
-      devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
+      if (!imageTurn)
+        devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
       if (isAuthError(error)) throw new AcpError(authMessage(options.agentName), true);
       if (error instanceof AcpError) throw error;
       // Keep the SDK's fixed closure diagnostic and our own numeric process-exit context.
@@ -753,7 +802,7 @@ async function connectSession(
       throw new AcpError(
         "ACP request failed; check the agent's connection and configuration",
         false,
-        providerDetail(error),
+        imageTurn ? undefined : providerDetail(error),
       );
     }
   };
@@ -791,6 +840,7 @@ async function connectSession(
         `agent '${options.agentName}' answered ACP protocol version ${Number(init.protocolVersion)}; Code60 supports ${ACP_PROTOCOL_VERSIONS.join(", ")}. Update Code60 or use a provider release that supports ACP v${PROTOCOL_VERSION}.`,
       );
     }
+    imageCapable = init.agentCapabilities?.promptCapabilities?.image === true;
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
     // `{}` advertises support; null or omitted does not.
     closeSupported = init.agentCapabilities?.sessionCapabilities?.close != null;
@@ -828,6 +878,7 @@ async function connectSession(
         }
       early.length = 0;
       state.setup(session);
+      trackModel(session.configOptions);
     } else {
       const method = restoreMethod(init.agentCapabilities ?? {});
       if (method === undefined) {
@@ -845,6 +896,7 @@ async function connectSession(
           }).catch(restoreGone),
         );
         state.setup(response);
+        trackModel(response.configOptions);
       } else {
         // session/load replays the full prior transcript before responding. Those notifications
         // are already present in the append-only run log, so do not append them again.
@@ -858,6 +910,7 @@ async function connectSession(
             }).catch(restoreGone),
           );
           state.setup(response);
+          trackModel(response.configOptions);
         } finally {
           suppressUpdates = false;
         }
@@ -903,6 +956,7 @@ async function connectSession(
             ),
           );
           const previous = state.state;
+          trackModel(response.configOptions);
           state.config(response.configOptions);
           publishState(previous);
         } else {
@@ -936,10 +990,17 @@ async function connectSession(
       }
     },
     closed: connection.closed,
-    async prompt(text) {
+    get imageSupported() {
+      return imageCapable && modelAllowsImages && !transportEnded;
+    },
+    async prompt(text, images, accepted) {
+      if (images?.length && (!imageCapable || !modelAllowsImages || transportEnded))
+        throw new Error("This session cannot receive images.");
       if (busy) throw new Error("a turn is already in progress");
       if (modeRequest) throw new Error("the session is busy");
       busy = true;
+      imageTurn = images?.length ? new ImageRedactor(images) : undefined;
+      acknowledge = accepted;
       turnCancelled = false;
       emitMissionControlEvent(options.telemetry, "turn_started", {
         ...baseTelemetryMeta(id),
@@ -951,11 +1012,20 @@ async function connectSession(
       let rawResponse: unknown;
       try {
         const response = await call(
-          request(methods.agent.session.prompt, {
+          request<PromptResponse>(methods.agent.session.prompt, {
             sessionId: id,
-            prompt: [{ type: "text", text }],
+            prompt: [
+              ...(text || !images?.length ? [{ type: "text" as const, text }] : []),
+              ...(images ?? []).map(({ mimeType, data }) => ({
+                type: "image" as const,
+                mimeType,
+                data,
+              })),
+            ],
           }),
         );
+        if (response.stopReason !== "refusal" && response.stopReason !== "cancelled")
+          acceptPrompt();
         rawResponse = response;
         stopReason = response.stopReason;
         return response.stopReason;
@@ -963,7 +1033,11 @@ async function connectSession(
         if (turnCancelled) stopReason = "cancelled";
         throw error;
       } finally {
+        const tails = imageTurn?.finish();
         busy = false;
+        imageTurn = undefined;
+        acknowledge = undefined;
+        if (tails) for (const tail of tails) publishUpdate(tail);
         emitMissionControlEvent(options.telemetry, "turn_ended", {
           ...baseTelemetryMeta(id),
           status: stopReason,

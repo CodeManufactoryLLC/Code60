@@ -83,6 +83,8 @@ export interface ChatComposerProps {
   disabled: boolean;
   canSend: boolean;
   onEdit(text: string): void;
+  onImages?(files: File[]): void;
+  hasImages?: boolean;
   /**
    * Resolves true once the message was accepted; the owner then clears the draft. While `busy`,
    * `delivery` says whether to queue the message or interrupt the running turn.
@@ -122,6 +124,8 @@ export function ChatComposer({
   disabled,
   canSend,
   onEdit,
+  onImages,
+  hasImages = false,
   onSend,
   stop,
   busy = false,
@@ -204,7 +208,13 @@ export function ChatComposer({
   });
   const submit = async (delivery?: ChatDelivery) => {
     const text = value.trim();
-    if (!canSend || !text || sending !== null) return;
+    if (!canSend || (!text && !hasImages) || sending !== null) return;
+    // The chat owner moves images and their caption out of the draft synchronously.
+    // Its receipt must not lock Queue or Send now for the next message.
+    if (hasImages) {
+      await onSend(text, delivery);
+      return;
+    }
     setSending(draft);
     try {
       await (delivery ? onSend(text, delivery) : onSend(text));
@@ -261,6 +271,22 @@ export function ChatComposer({
           // Windows native spellchecking of long pasted code or JSON can keep the app
           // from exiting. Prompts are often code, like the other code editors.
           spellCheck={false}
+          onPaste={(event) => {
+            if (!onImages) return;
+            const { files, items } = event.clipboardData;
+            const images = files.length
+              ? [...files].filter((file) => file.type.startsWith("image/"))
+              : Array.from(items ?? []).flatMap((item) => {
+                  const file =
+                    item.kind === "file" && item.type.startsWith("image/")
+                      ? item.getAsFile()
+                      : null;
+                  return file ? [file] : [];
+                });
+            if (!images.length) return;
+            event.preventDefault();
+            onImages(images);
+          }}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
@@ -319,7 +345,7 @@ export function ChatComposer({
               className="icon-button chat-composer-queue"
               aria-label="Queue"
               data-tooltip="Queue"
-              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              disabled={disabled || !canSend || (!value.trim() && !hasImages) || sending !== null}
               onClick={() => void submit("queue")}
             >
               <Icon name="time" aria-hidden="true" />
@@ -330,7 +356,7 @@ export function ChatComposer({
               className="icon-button chat-composer-send-now"
               aria-label="Send now"
               data-tooltip={`Send now (${sendNowShortcut()})`}
-              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              disabled={disabled || !canSend || (!value.trim() && !hasImages) || sending !== null}
               onClick={() => void submit("interrupt")}
             >
               <Icon name="arrow--up" aria-hidden="true" />
@@ -356,7 +382,7 @@ export function ChatComposer({
               className="icon-button chat-composer-send"
               aria-label="Send"
               data-tooltip="Send"
-              disabled={disabled || !canSend || !value.trim() || sending !== null}
+              disabled={disabled || !canSend || (!value.trim() && !hasImages) || sending !== null}
               onClick={() => void submit()}
             >
               <Icon name="arrow--up" aria-hidden="true" />

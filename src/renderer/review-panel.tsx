@@ -39,6 +39,8 @@ export function attachDiffSelection(
       text: result.duplicate ? "Already attached to chat." : "Added to chat.",
       tone: "status",
     };
+  if (result.reason === "too-large")
+    return { text: "Remove an attachment to make room for this selection.", tone: "error" };
   if (result.reason === "limit-reached")
     return {
       text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max)`,

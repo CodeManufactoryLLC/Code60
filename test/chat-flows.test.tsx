@@ -159,6 +159,35 @@ describe("orchestrator chat flows", () => {
     };
   }
 
+  it("keeps a pasted screenshot on refusal, then sends it once without a caption", async () => {
+    const page = setup();
+    const data =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const image = { name: "paste.png", mimeType: "image/png", data };
+    const file = new File([Buffer.from(data, "base64")], image.name, { type: image.mimeType });
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", async () => ({ close }));
+    await page.render().composer.onImages?.([file, file]);
+    const composer = page.render().composer;
+    expect(composer.hasImages).toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
+    const first = composer.onSend("");
+    expect(page.action).toHaveBeenCalledWith({
+      type: "send",
+      id: "chat",
+      text: "",
+      images: [image],
+    });
+    expect(JSON.stringify(page.render().transcript.items)).not.toContain(data);
+    page.fail(new Error("Could not send images."));
+    expect(await first).toBe(false);
+    expect(page.render().composer.hasImages).toBe(true);
+    const retry = page.render().composer.onSend("");
+    page.finish();
+    expect(await retry).toBe(true);
+    expect(page.render().composer.hasImages).toBe(false);
+  });
+
   it("echoes a sent prompt, names the send in the status, and swaps in the record", async () => {
     const page = setup();
     expect(kinds(page.render().transcript.items)).toEqual(["prompt"]);

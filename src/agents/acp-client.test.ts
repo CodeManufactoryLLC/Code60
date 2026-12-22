@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   ACP_PROTOCOL_VERSIONS,
   AGENT_NOTICE_LIMITS,
   CODE_MODE_LIMITS,
   codeModeScriptKey,
+  type MissionControlEventMetadata,
 } from "../contracts/index.js";
 import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import {
@@ -165,6 +167,11 @@ function fakeAgent(
     stream,
     seen,
     received,
+    async finishPrompt(stopReason: "refusal" | "end_turn" | "cancelled") {
+      const id = received.findLast((request) => request.method === "session/prompt")?.id;
+      if (id === undefined) throw new Error("Missing prompt");
+      await writer.write({ jsonrpc: "2.0", id, result: { stopReason } });
+    },
     async toolUpdate(update: SessionUpdate) {
       await writer.write({
         jsonrpc: "2.0",
@@ -1151,4 +1158,410 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     session.close();
     agent.close();
   }
+});
+
+it("delivers native image-only and mixed prompts exactly once and suppresses echoed image payloads", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    expect(session.imageSupported).toBe(true);
+    await session.prompt("", [image]);
+    await session.prompt("caption", [image]);
+    const block = { type: "image" as const, ...image };
+    expect(
+      agent.received
+        .filter((item) => item.method === "session/prompt")
+        .map((item) => item.params?.prompt),
+    ).toEqual([[block], [{ type: "text", text: "caption" }, block]]);
+    expect(
+      rawUpdate({ sessionUpdate: "user_message_chunk", content: block }).payload,
+    ).not.toContain(image.data);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("does not acknowledge a refused image on the agent's explanation, thoughts or plan", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } }, undefined, false, 1, "unknown", {
+    "session/prompt": "hang",
+  });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    const accepted = vi.fn();
+    const send = session.prompt("Read this", [image], accepted);
+    await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+    await agent.toolUpdate({
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "Checking input" },
+    });
+    await agent.toolUpdate({ sessionUpdate: "plan", entries: [] });
+    await agent.toolUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "I cannot process this image." },
+    });
+    await agent.finishPrompt("refusal");
+    expect(await send).toBe("refusal");
+    expect(accepted).not.toHaveBeenCalled();
+    const retry = session.prompt("Retry", [image], accepted);
+    await vi.waitFor(() =>
+      expect(agent.seen.filter((method) => method === "session/prompt")).toHaveLength(2),
+    );
+    await agent.finishPrompt("end_turn");
+    expect(await retry).toBe("end_turn");
+    expect(accepted).toHaveBeenCalledOnce();
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("refuses image input before a text-only session sees any prompt", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  try {
+    await expect(
+      session.prompt("caption", [{ mimeType: "image/jpeg", data: "aW1hZ2U=" }]),
+    ).rejects.toThrow("cannot receive images");
+    expect(agent.seen).not.toContain("session/prompt");
+    expect(await session.prompt("ordinary text")).toBe("end_turn");
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+async function imageTurn(
+  data = Buffer.from("submitted image bytes in the rejected request").toString("base64"),
+  additional: string[] = [],
+) {
+  const agent = fakeAgent({ promptCapabilities: { image: true } }, undefined, false, 1, "unknown", {
+    "session/prompt": "hang",
+  });
+  const telemetry: { kind: string; meta: MissionControlEventMetadata | undefined }[] = [];
+  const updates: AgentUpdate[] = [];
+  const session = await openSession(agent.stream, {
+    cwd: "/work",
+    agentName: "fake",
+    telemetry: (kind, meta) => telemetry.push({ kind, meta }),
+  });
+  onTestFinished(() => {
+    session.close();
+    agent.close();
+  });
+  session.onUpdate((update) => updates.push(update));
+  const accepted = vi.fn();
+  const send = session.prompt(
+    "Inspect",
+    [data, ...additional].map((data) => ({ mimeType: "image/png", data })),
+    accepted,
+  );
+  send.catch(() => {});
+  await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+  return { agent, session, accepted, send, updates, telemetry, data };
+}
+
+it("keeps a denied pending tool provisional through failure and refusal", async () => {
+  const { agent, session, send, accepted, updates } = await imageTurn();
+  const denied = vi.fn(async () => "deny" as const);
+  session.onPermission(denied);
+  const toolCall = { toolCallId: "edit", title: "Edit", status: "pending" as const };
+  await agent.toolUpdate({ sessionUpdate: "tool_call", ...toolCall });
+  await agent.requestPermission(401, {
+    toolCall,
+    options: [{ optionId: "reject", name: "Deny", kind: "reject_once" }],
+  });
+  await vi.waitFor(() => expect(denied).toHaveBeenCalledOnce());
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "edit",
+    status: "failed",
+  });
+  await agent.finishPrompt("refusal");
+  expect(await send).toBe("refusal");
+  expect(
+    updates.filter((update) => update.type === "toolCall").map((update) => update.status),
+  ).toEqual(["pending", "failed"]);
+  expect(accepted).not.toHaveBeenCalled();
+});
+
+it("acknowledges tool execution exactly once even when cancellation follows", async () => {
+  const { agent, send, accepted } = await imageTurn();
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call",
+    toolCallId: "edit",
+    title: "Edit",
+    status: "in_progress",
+  });
+  await vi.waitFor(() => expect(accepted).toHaveBeenCalledOnce());
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "edit",
+    status: "completed",
+  });
+  await agent.finishPrompt("cancelled");
+  expect(await send).toBe("cancelled");
+  expect(accepted).toHaveBeenCalledOnce();
+});
+
+it("redacts image echoes before raw capture, notice clipping, tool and thought telemetry on refusal", async () => {
+  const { agent, session, send, updates, telemetry, data } = await imageTurn();
+  const permission = vi.fn(async () => "deny" as const);
+  session.onPermission(permission);
+  await agent.toolUpdate({
+    sessionUpdate: "notice",
+    severity: "warning",
+    title: "Retry",
+    description: `Request failed: data:image/png;base64,${data} (bad input)`,
+  });
+  const rawInput = { nested: [{ [data]: data }] };
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call",
+    toolCallId: "pending",
+    title: `Inspect ${data}`,
+    rawInput,
+  });
+  await agent.requestPermission(402, {
+    toolCall: { toolCallId: "pending", title: `Inspect ${data}` },
+    options: [{ optionId: "deny", name: `Deny ${data}`, kind: "reject_once" }],
+  });
+  await vi.waitFor(() =>
+    expect(permission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Inspect [image omitted]",
+        inputDigest: createHash("sha256").update(JSON.stringify(rawInput)).digest("hex"),
+        options: [expect.objectContaining({ name: "Deny [image omitted]" })],
+      }),
+      expect.any(AbortSignal),
+    ),
+  );
+  await agent.toolUpdate({
+    sessionUpdate: "agent_thought_chunk",
+    content: { type: "text", text: `Rejected ${data}` },
+  });
+  await agent.finishPrompt("refusal");
+  expect(await send).toBe("refusal");
+  expect(JSON.stringify(updates)).not.toContain(data);
+  expect(JSON.stringify(telemetry)).not.toContain(data);
+  expect(updates).toContainEqual(
+    expect.objectContaining({
+      type: "notice",
+      description: "Request failed: [image omitted] (bad input)",
+    }),
+  );
+  expect(updates).toContainEqual({ type: "thought", text: "Rejected [image omitted]" });
+  expect(updates.filter((update) => update.type === "acp")).toHaveLength(3);
+});
+
+it("removes bare base64 split across message events, keeping the surrounding reply", async () => {
+  const { agent, send, updates, data } = await imageTurn();
+  const fragments = [data.slice(0, 16), data.slice(16, 23), data.slice(23)] as const;
+  for (const text of [`Before ${fragments[0]}`, fragments[1], `${fragments[2]} after`])
+    await agent.toolUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text },
+    });
+  await agent.finishPrompt("end_turn");
+  expect(await send).toBe("end_turn");
+  for (const fragment of fragments) expect(JSON.stringify(updates)).not.toContain(fragment);
+  expect(
+    updates
+      .filter((update) => update.type === "message")
+      .map((update) => update.text)
+      .join(""),
+  ).toBe("Before [image omitted] after");
+});
+
+function rawText(updates: AgentUpdate[], channel: SessionUpdate["sessionUpdate"]) {
+  return updates
+    .filter((update) => update.type === "acp")
+    .filter((update) => update.update === channel)
+    .map((update) => JSON.parse(update.payload).content.text)
+    .join("");
+}
+
+function replyText(updates: AgentUpdate[], channel: "message" | "thought") {
+  return updates.map((update) => (update.type === channel ? update.text : "")).join("");
+}
+
+const sample = Buffer.from(
+  "Synthetic sample payload for split notification testing, with no personal content.",
+).toString("base64");
+
+it.each([[1], [2], [3], [1, 9, 2, 17, 3, 1, 4]].map((sizes) => ({ sizes })))(
+  "scrubs interleaved ACP messages and thoughts split at widths $sizes before capture",
+  async ({ sizes }) => {
+    const { agent, send, updates, telemetry } = await imageTurn(sample);
+    const message = `Before ${sample} and data:image/png;base64,${sample} after`;
+    const thought = `Check DATA:image/PNG;base64,${sample} then ${sample}.`;
+    for (let offset = 0, step = 0; offset < Math.max(message.length, thought.length); step++) {
+      const end = offset + (sizes[step % sizes.length] as number);
+      for (const [sessionUpdate, value] of [
+        ["agent_message_chunk", message],
+        ["agent_thought_chunk", thought],
+      ] as const) {
+        if (offset < value.length)
+          await agent.toolUpdate({
+            sessionUpdate,
+            content: { type: "text", text: value.slice(offset, end) },
+          });
+      }
+      offset = end;
+    }
+    await agent.finishPrompt("refusal");
+    expect(await send).toBe("refusal");
+    const reply = "Before [image omitted] and [image omitted] after";
+    const reasoning = "Check [image omitted] then [image omitted].";
+    expect(replyText(updates, "message")).toBe(reply);
+    expect(rawText(updates, "agent_message_chunk")).toBe(reply);
+    expect(replyText(updates, "thought")).toBe(reasoning);
+    expect(rawText(updates, "agent_thought_chunk")).toBe(reasoning);
+    expect(
+      telemetry
+        .filter(({ kind }) => kind === "thought")
+        .map(({ meta }) => meta?.summary)
+        .join(""),
+    ).toBe(reasoning);
+  },
+);
+
+it("handles every first split and overlapping image prefixes in raw ACP channels", async () => {
+  const first = "ABABABAC";
+  const second = "ABABABAD";
+  const { agent, send, updates } = await imageTurn(first, [second, sample]);
+  const url = `data:image/png;base64,${sample}`;
+  for (let split = 1; split < url.length; split++) {
+    for (const text of [
+      url.slice(0, split),
+      url.slice(split, split + 1),
+      `${url.slice(split + 1)} `,
+    ])
+      await agent.toolUpdate({
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text },
+      });
+  }
+  for (const text of `AB${first} ${second} end`) {
+    const content = { type: "text" as const, text };
+    await agent.toolUpdate({ sessionUpdate: "session_message_chunk", messageId: "m", content });
+    await agent.toolUpdate({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c",
+      content,
+    });
+  }
+  await agent.finishPrompt("end_turn");
+  expect(await send).toBe("end_turn");
+  expect(rawText(updates, "user_message_chunk")).toBe("[image omitted] ".repeat(url.length - 1));
+  for (const channel of ["session_message_chunk", "compaction_summary_chunk"] as const)
+    expect(rawText(updates, channel)).toBe("AB[image omitted] [image omitted] end");
+});
+
+it("streams prose, restores false starts and flushes ambiguous tails before the next turn", async () => {
+  const { agent, session, send, updates, telemetry } = await imageTurn(sample);
+  const message = async (text: string) =>
+    agent.toolUpdate({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "reply",
+      content: { type: "text", text },
+    });
+  await message("Ready. U3");
+  await vi.waitFor(() => expect(replyText(updates, "message")).toBe("Ready. "));
+  for (const text of ["lu", "dG", " is prose. da", "ta:image/png;ba", "sic. U3l"])
+    await message(text);
+  await agent.toolUpdate({
+    sessionUpdate: "agent_thought_chunk",
+    content: { type: "text", text: "Consider dat" },
+  });
+  await session.cancel();
+  await vi.waitFor(() => expect(agent.seen).toContain("session/cancel"));
+  await agent.finishPrompt("cancelled");
+  expect(await send).toBe("cancelled");
+  const prose = "Ready. U3ludG is prose. data:image/png;basic. U3l";
+  expect(replyText(updates, "message")).toBe(prose);
+  expect(rawText(updates, "agent_message_chunk")).toBe(prose);
+  expect(
+    new Set(updates.filter((update) => update.type === "message").map((u) => u.messageId)),
+  ).toEqual(new Set(["reply"]));
+  expect(replyText(updates, "thought")).toBe("Consider dat");
+  expect(rawText(updates, "agent_thought_chunk")).toBe("Consider dat");
+  expect(telemetry.at(-1)?.kind).toBe("turn_ended");
+
+  updates.length = 0;
+  const next = session.prompt("Again", [{ mimeType: "image/png", data: sample }]);
+  await vi.waitFor(() =>
+    expect(agent.seen.filter((name) => name === "session/prompt")).toHaveLength(2),
+  );
+  await message(sample.slice(3, 9));
+  await message(`! ${sample}`);
+  await agent.finishPrompt("end_turn");
+  expect(await next).toBe("end_turn");
+  expect(replyText(updates, "message")).toBe(`${sample.slice(3, 9)}! [image omitted]`);
+});
+
+it("does not count the inherited status of a previous turn as fresh execution", async () => {
+  const { agent, session, send, updates, data } = await imageTurn();
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "old",
+    status: "completed",
+  });
+  await agent.finishPrompt("end_turn");
+  await send;
+  const accepted = vi.fn();
+  const next = session.prompt("Again", [{ mimeType: "image/png", data }], accepted);
+  await vi.waitFor(() =>
+    expect(agent.seen.filter((name) => name === "session/prompt")).toHaveLength(2),
+  );
+  await agent.toolUpdate({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "old",
+    title: "New title",
+  });
+  await agent.finishPrompt("refusal");
+  expect(await next).toBe("refusal");
+  expect(accepted).not.toHaveBeenCalled();
+  expect(updates).toContainEqual(
+    expect.objectContaining({
+      type: "toolCall",
+      status: "completed",
+      statusInherited: true,
+      title: "New title",
+    }),
+  );
+});
+
+it("scrubs echoes before the raw and notice size limits and across diagnostic fields", async () => {
+  const data = Buffer.from("test image input".repeat(16000)).toString("base64");
+  const { agent, send, updates } = await imageTurn(data);
+  const fragment = data.slice(210, 284);
+  await agent.toolUpdate({
+    sessionUpdate: "notice",
+    severity: "error",
+    title: "Upload failed",
+    description: `Rejected ${data}. Try again.`,
+  });
+  await agent.toolUpdate({
+    sessionUpdate: "compaction_update",
+    compactionId: "c",
+    status: "failed",
+    error: `Bad request: ${fragment}`,
+  });
+  await agent.finishPrompt("refusal");
+  expect(await send).toBe("refusal");
+  expect(JSON.stringify(updates)).not.toContain(fragment);
+  expect(updates).toContainEqual(
+    expect.objectContaining({
+      type: "notice",
+      description: "Rejected [image omitted]. Try again.",
+    }),
+  );
+  expect(updates).toContainEqual(
+    expect.objectContaining({
+      type: "compaction",
+      error: "Bad request: [image omitted]",
+    }),
+  );
 });

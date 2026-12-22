@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ChatDraft, imageOf } from "./chat-draft.js";
 import { OrchestratorActions } from "./orchestrator-actions.js";
 import { WorkerActions } from "./worker-actions.js";
 
@@ -13,6 +14,49 @@ function deferred() {
 }
 
 describe("separate chat action owners", () => {
+  it.each([true, false])(
+    "settles a shared image draft after Ask closes (accepted: %s)",
+    async (accepted) => {
+      const pending = deferred();
+      const owner = new OrchestratorActions(
+        { orchestrationChatAction: () => pending.promise },
+        "relay",
+        true,
+      );
+      const draft = new ChatDraft("relay");
+      const image = {
+        kind: "image",
+        name: "screen.png",
+        mimeType: "image/png",
+        data: "cG5n",
+      } as const;
+      draft.edit("caption");
+      draft.attach(image);
+      const sent = draft.sent();
+      const finish = draft.submitImages(sent);
+      const receipt = owner.dispatch({
+        type: "send",
+        id: "relay",
+        text: sent.text,
+        images: [imageOf(image)],
+      });
+      owner.dispose();
+      draft.edit("follow-up");
+      if (accepted) pending.resolve();
+      else pending.reject(new Error("Refused"));
+      const outcome = await receipt;
+      expect(outcome.current()).toBe(false);
+      expect(outcome.accepted).toBe(accepted);
+      finish(outcome.accepted);
+      expect(owner.snapshot()).toEqual({ pending: null, error: "" });
+      expect(draft.snapshot()).toMatchObject({
+        text: "follow-up",
+        attachments: [],
+        storageError: "",
+      });
+      expect(draft.snapshot().unsent ?? []).toEqual(accepted ? [] : [sent]);
+    },
+  );
   it("serializes orchestrator actions, forwards captured identity and exposes failures", async () => {
     const pending = deferred();
     const api = { orchestrationChatAction: vi.fn(() => pending.promise) };

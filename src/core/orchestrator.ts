@@ -5,6 +5,7 @@ import type {
   Agents,
   PermissionAnswer,
   PermissionRequest,
+  PromptImage,
 } from "../agents/index.js";
 import {
   type Actor,
@@ -146,6 +147,7 @@ export interface Orchestrator {
     text: string,
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
+    images?: readonly PromptImage[],
   ): Promise<boolean>;
   /** Attempts ACP restoration; a handoff offer does not mutate the ended run. */
   restore(runId: string): Promise<RecoveryResult>;
@@ -157,7 +159,8 @@ export interface Orchestrator {
     reason: string,
     deliveredText?: string,
     origin?: "automatic" | PromptSender,
-  ): Promise<void>;
+    images?: readonly PromptImage[],
+  ): Promise<undefined | { dispatched: Promise<boolean> }>;
   setMode(runId: string, change: ModeChange): Promise<void>;
   /** Starts and verifies a new provider session before retiring the previous one. */
   switchProvider(runId: string, options: SwitchProviderOptions): Promise<void>;
@@ -367,18 +370,20 @@ export async function createOrchestrator(
     onEvent: (listener) => events.add(listener),
     onChange: (listener) => changes.add(listener),
     onWarning: (listener) => warnings.add(listener),
-    reply(runId, text, origin, deliveredText) {
+    reply(runId, text, origin, deliveredText, images) {
       const run = find(runId);
       // State errors still throw synchronously.
-      return delivered(run, run.reply(text, origin, deliveredText));
+      return delivered(run, run.reply(text, origin, deliveredText, images));
     },
     restore(runId) {
       const run = find(runId);
       return delivered(run, run.restore());
     },
-    handoff(runId, summary, text, reason, deliveredText, origin) {
+    handoff(runId, summary, text, reason, deliveredText, origin, images) {
       const run = find(runId);
-      return delivered(run, run.handoff(summary, text, reason, deliveredText, origin));
+      return delivered(run, run.handoff(summary, text, reason, deliveredText, origin, images)).then(
+        (receipt) => receipt && { dispatched: delivered(run, receipt.dispatched) },
+      );
     },
     setMode(runId, change) {
       const run = find(runId);

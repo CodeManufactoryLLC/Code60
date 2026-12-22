@@ -2724,3 +2724,378 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await fixture.close();
   }
 });
+
+async function screenshotFile() {
+  const { default: sharp } = await import("sharp");
+  const buffer = await sharp({ create: { width: 8, height: 8, channels: 3, background: "blue" } })
+    .png()
+    .toBuffer();
+  return { name: "screen.png", mimeType: "image/png", buffer };
+}
+
+test("browser: closing Ask during delivery clears the accepted Relay screenshot in Chats", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    await openSearch(page);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const drawer = page.getByRole("complementary", { name: "Ask", exact: true });
+    const message = drawer.getByRole("textbox", { name: "Message", exact: true });
+    const gate = join(fixture.directory, "release-ask");
+    await drawer.locator('input[type="file"]').setInputFiles(await screenshotFile());
+    await expect(drawer.getByRole("img", { name: "Preview of screen.png" })).toBeVisible();
+    await message.fill(`hold image until ${gate}`);
+    await message.press("Enter");
+    await expect(drawer.getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
+    const backup = () =>
+      page.evaluate(() => sessionStorage.getItem("code60.orchestrationDraft:relay:imageSends"));
+    await expect.poll(backup).toContain("screen.png");
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await writeFile(gate, "");
+    await expect.poll(backup).toBeNull();
+    await openChat(page);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    await expect(chat).toContainText("Received 1 image(s)");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toHaveValue("");
+    await expect(chat.getByRole("img", { name: "Preview of screen.png" })).toHaveCount(0);
+    await expect(chat.getByRole("button", { name: "Restore draft" })).toHaveCount(0);
+    await composer.fill(JSON.stringify([{ message: "Follow-up without screenshot" }]));
+    await composer.press("Enter");
+    await expect(chat.locator(".chat-row[data-kind=reply]").last()).toContainText(
+      "Follow-up without screenshot",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+for (const action of ["edit-queued", "undo-request"] as const) {
+  test(`browser: ${action} keeps a screenshot recoverable alongside newer edits`, async ({
+    browser,
+  }) => {
+    const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+    try {
+      const { page } = await fixture.open();
+      await start(page, fixture.directory);
+      const chat = page.locator("#panel-chat .orchestration-chat-page:visible");
+      const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+      const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+      const file = await screenshotFile();
+      const receipt = `Received 1 image(s): image/png ${file.buffer.length} bytes.`;
+      const queued = action === "edit-queued";
+      if (queued) {
+        await composer.fill(JSON.stringify([{ message: "Queue ready" }, { hang: "cancellable" }]));
+        await composer.press("Enter");
+        await expect(chat).toContainText("Queue ready");
+      }
+      await chat.locator('input[type="file"]').setInputFiles(file);
+      await expect(preview).toBeVisible();
+      const caption = queued ? "" : "Review this screenshot";
+      await composer.fill(caption);
+      await composer.press("Enter");
+      await expect(preview).toHaveCount(0);
+      // Delay only the real response. The backend has already removed the item.
+      // Undo locks its own composer, so type in Relay's other view for that case.
+      const drawer = page.getByRole("complementary", { name: "Ask", exact: true });
+      const editor = queued
+        ? composer
+        : drawer.getByRole("textbox", { name: "Message", exact: true });
+      await page.route("**/api/operation", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.operation !== "orchestration-chat" || body.value?.type !== action)
+          return route.continue();
+        const response = await route.fetch();
+        await editor.fill("A newer message");
+        await route.fulfill({ response });
+      });
+      if (queued) {
+        await expect(chat.locator(".queued-message")).toContainText(file.name);
+        await chat.getByRole("button", { name: "Edit queued message 1" }).click();
+        await expect(chat.locator(".queued-message")).toHaveCount(0);
+      } else {
+        await expect(chat).toContainText(receipt);
+        await page.getByRole("button", { name: "Ask", exact: true }).click();
+        await expect(drawer).toBeVisible();
+        await chat
+          .locator(".event.prompt")
+          .getByRole("button", { name: "Undo", exact: true })
+          .click();
+        await page
+          .getByRole("dialog", { name: "Undo this request?" })
+          .getByRole("button", { name: "Undo request" })
+          .click();
+        await expect(editor).toHaveValue("A newer message");
+        await drawer.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(chat.locator(".event.prompt")).toHaveCount(0);
+      }
+      await expect(composer).toHaveValue("A newer message");
+      await expect(preview).toHaveCount(0);
+      await expect(chat.locator(".chat-attachment-notice")).toContainText(file.name);
+      const restore = chat.getByRole("button", { name: "Restore draft" });
+      await expect(restore).toBeDisabled();
+      await composer.fill("");
+      await restore.click();
+      await expect(preview).toBeVisible();
+      await expect(composer).toHaveValue(caption);
+      await expect(restore).toHaveCount(0);
+      await chat.getByRole("button", { name: queued ? "Send now" : "Send", exact: true }).click();
+      await expect(chat).toContainText(receipt);
+      await expect(preview).toHaveCount(0);
+    } finally {
+      await fixture.close();
+    }
+  });
+}
+
+test("browser: slow image sends leave Stop and Send now available without reusing screenshots", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const file = await screenshotFile();
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    const stop = chat.getByRole("button", { name: "Stop", exact: true });
+    const sendNow = chat.getByRole("button", { name: "Send now", exact: true });
+    const sendImage = async (text: string) => {
+      await chat.locator('input[type="file"]').setInputFiles(file);
+      await expect(preview).toBeVisible();
+      await composer.fill(text);
+      await composer.press("Enter");
+      await expect(stop).toBeEnabled();
+      await expect(preview).toHaveCount(0);
+    };
+    const exercise = async (name: string) => {
+      const gate = join(fixture.directory, name);
+      await sendImage(`hold image until ${gate}`);
+      const follow = JSON.stringify([{ message: "Text only follow-up" }]);
+      await composer.fill(follow);
+      await expect(sendNow).toBeEnabled();
+      await writeFile(gate, "");
+      await expect(chat).toContainText("Received 1 image(s)");
+      await expect(composer).toHaveValue(follow);
+      await expect(preview).toHaveCount(0);
+      await composer.press("Enter");
+      await expect(chat.locator(".chat-row[data-kind=reply]")).toContainText([
+        "Text only follow-up",
+      ]);
+      await expect(stop).toHaveCount(0);
+      await sendImage("silent image");
+      await stop.click();
+      await expect(preview).toBeVisible();
+      await expect(composer).toHaveValue("silent image");
+      await composer.press("Enter");
+      await expect(stop).toBeEnabled();
+      await composer.fill(JSON.stringify([{ message: "Interrupt delivered" }]));
+      await sendNow.click();
+      await expect(chat.locator(".chat-row[data-kind=reply]")).toContainText([
+        "Interrupt delivered",
+      ]);
+      await expect(preview).toHaveCount(0);
+      await expect(chat.getByRole("button", { name: "Restore draft" })).toBeEnabled();
+      await chat.getByRole("button", { name: "Restore draft" }).click();
+      await expect(preview).toBeVisible();
+      await expect(composer).toHaveValue("silent image");
+    };
+    await exercise("relay-release");
+    const repo = join(fixture.directory, "project");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "notes.txt"), "sample");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, "project");
+    await expect(preview).toHaveCount(0);
+    await exercise("project-release");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: chat images reach Relay and project agents once, survive refusal and Undo", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const picker = chat.locator('input[type="file"]');
+    const { default: sharp } = await import("sharp");
+    const sample = sharp({ create: { width: 25, height: 16, channels: 3, background: "#237baa" } });
+    const png = await sample.png().toBuffer();
+    const jpeg = await sample.jpeg().toBuffer();
+    const file = { name: "screen.png", mimeType: "image/png", buffer: png };
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    await picker.setInputFiles({ ...file, buffer: Buffer.from("invalid") });
+    await expect(chat).toContainText("Could not attach screen.png");
+    await picker.setInputFiles(file);
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveAttribute("src", /^blob:/);
+    await chat.getByRole("button", { name: "Remove screen.png" }).click();
+    await expect(preview).toHaveCount(0);
+    await composer.fill("refuse this image");
+    const paste = async (data: string | null) =>
+      composer.evaluate((el, content) => {
+        const transfer = new DataTransfer();
+        if (content)
+          transfer.items.add(
+            new File([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], "screen.png", {
+              type: "image/png",
+            }),
+          );
+        else transfer.setData("text/plain", "ordinary text");
+        return el.dispatchEvent(
+          new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }),
+        );
+      }, data);
+    expect(await paste(null)).toBe(true);
+    expect(await paste(png.toString("base64"))).toBe(false);
+    await expect(preview).toBeVisible();
+    await composer.press("Enter");
+    await expect(chat).toContainText("Could not send images.");
+    await expect(composer).toHaveValue("refuse this image");
+    await expect(preview).toBeVisible();
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    await composer.fill("");
+    await composer.press("Enter");
+    await expect(chat).toContainText(`Received 1 image(s): image/png ${png.length} bytes.`);
+    await expect(preview).toHaveCount(0);
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    await chat.locator(".event.prompt").getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Undo this request?" })).toContainText(
+      "screen.png",
+    );
+    await page
+      .getByRole("dialog", { name: "Undo this request?" })
+      .getByRole("button", { name: "Undo request" })
+      .click();
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("");
+    const repo = join(fixture.directory, "sample");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "notes.txt"), "sample");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, "sample");
+    await expect(preview).toHaveCount(0);
+    await picker.setInputFiles([
+      { name: "layout.jpg", mimeType: "image/jpeg", buffer: jpeg },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("sample file body") },
+    ]);
+    await expect(chat.getByRole("img", { name: "Preview of layout.jpg" })).toBeVisible();
+    await composer.fill("Check layout");
+    await composer.press("Enter");
+    await expect(chat).toContainText(
+      `Received 1 image(s): image/jpeg ${jpeg.length} bytes. Mixed input.`,
+    );
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    await composer.fill(
+      JSON.stringify([{ message: "Ready for the queue" }, { hang: "cancellable" }]),
+    );
+    await composer.press("Enter");
+    await expect(chat).toContainText("Ready for the queue");
+    await picker.setInputFiles(file);
+    await expect(preview).toBeVisible();
+    await chat.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(chat.locator(".queued-message")).toContainText("screen.png");
+    await expect(preview).toHaveCount(0);
+    const snapshot = await page.evaluate(async () =>
+      JSON.stringify(await window.code60.snapshot()),
+    );
+    expect(snapshot).not.toContain(jpeg.toString("base64"));
+    expect(snapshot).not.toContain(png.toString("base64"));
+    await chat.getByRole("button", { name: "Edit queued message 1" }).click();
+    await expect(preview).toBeVisible();
+    await expect(chat.locator(".queued-message")).toHaveCount(0);
+    await chat.getByRole("button", { name: "Queue", exact: true }).click();
+    await chat.getByRole("button", { name: "Send queued message 1 now" }).click();
+    await expect(chat).toContainText(`Received 1 image(s): image/png ${png.length} bytes.`);
+    await expect(chat.locator(".queued-message")).toHaveCount(0);
+    await expect(chat.locator(".event.prompt")).toHaveCount(3);
+    // The rewound project starts a new physical session. Only a fresh Send may deliver the image.
+    await chat
+      .locator(".event.prompt")
+      .last()
+      .getByRole("button", { name: "Undo", exact: true })
+      .click();
+    await expect(page.getByRole("dialog", { name: "Undo this request?" })).toContainText(
+      "screen.png",
+    );
+    await page
+      .getByRole("dialog", { name: "Undo this request?" })
+      .getByRole("button", { name: "Undo request" })
+      .click();
+    await expect(preview).toBeVisible();
+    await expect(chat.locator(".event.prompt")).toHaveCount(2);
+    await composer.press("Enter");
+    await expect(chat).toContainText(`Received 1 image(s): image/png ${png.length} bytes.`);
+    await expect(chat.locator(".event.prompt")).toHaveCount(3);
+    await expect(preview).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: unsupported agents keep image drafts and oversized screenshots disclose resizing", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const { default: sharp } = await import("sharp");
+    const buffer = await sharp({
+      create: {
+        width: 1600,
+        height: 1000,
+        channels: 3,
+        background: "#000000",
+        noise: { type: "gaussian", mean: 100, sigma: 50 },
+      },
+    })
+      .png()
+      .toBuffer();
+    expect(buffer.length).toBeGreaterThan(480 * 1024);
+    await chat
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "large.png", mimeType: "image/png", buffer });
+    await expect(chat).toContainText("Resized: large.png");
+    await composer.fill("Keep this draft");
+    await composer.press("Enter");
+    await expect(chat).toContainText("Choose a provider and model that accept images.");
+    await expect(composer).toHaveValue("Keep this draft");
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    await page.reload();
+    await openChat(page);
+    await expect(chat).toContainText("Resized: large.png");
+    await expect(composer).toHaveValue("Keep this draft");
+    await expect(chat.getByRole("img", { name: "Preview of large.png" })).toBeVisible();
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    await chat.getByRole("button", { name: "Remove large.png" }).click();
+    await chat.locator('input[type="file"]').setInputFiles({
+      name: "diagram.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from("<svg><text>café</text></svg>"),
+    });
+    await expect(chat.getByRole("button", { name: "Remove diagram.svg" })).toBeVisible();
+    await expect(chat.getByRole("img", { name: "Preview of diagram.svg" })).toHaveCount(0);
+    await composer.press("Enter");
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    await expect(chat.locator(".event.prompt")).toContainText("Attached files: diagram.svg");
+  } finally {
+    await fixture.close();
+  }
+});

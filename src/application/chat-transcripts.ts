@@ -1,3 +1,4 @@
+import { buildHandoffPrompt, type RunEvent, type RunRecord } from "../core/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 
 /**
@@ -32,4 +33,28 @@ export function releaseTranscript(session: ChatSession): void {
   session.chatPending = [];
   session.historyLoaded = false;
   session.activity.invalidate();
+}
+
+/** After Undo only surviving prompts may contribute to a fresh session. */
+export function recoverySummary(
+  session: ChatSession,
+  record: RunRecord,
+  events: readonly RunEvent[],
+  template: string,
+) {
+  const visible = events.filter(
+    (_, index) => session.checkpoints?.visible(record.id, index) !== false,
+  );
+  return buildHandoffPrompt(
+    session.checkpoints?.rewound
+      ? {
+          ...record,
+          firstPrompt: "",
+          reason: "",
+          turns: visible.filter((event) => event.type === "prompt").length,
+        }
+      : record,
+    visible,
+    template,
+  );
 }

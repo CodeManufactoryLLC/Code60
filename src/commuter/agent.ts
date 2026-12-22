@@ -20,6 +20,7 @@ import {
   type ClientFeatures,
   Code60Session,
   ControlError,
+  createPrivateImages,
   type PermissionPolicy,
 } from "./session.js";
 import { sessionDirectoryFor } from "./session-directory.js";
@@ -167,6 +168,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
       ? options.settings(cwd)
       : SettingsManager.create(cwd, agentDir);
     let session: Code60Session | undefined;
+    const images = createPrivateImages();
     const resourceLoader = new DefaultResourceLoader({
       ...options.resourceLoader,
       cwd,
@@ -216,6 +218,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
         ...(options.resourceLoader?.extensionFactories ?? []),
         { name: "code60-tool-order", factory: stableToolOrderExtension(), hidden: true },
         { name: "code60-permissions", factory: permissionExtension(() => session), hidden: true },
+        { name: "code60-private-images", factory: images.extension, hidden: true },
       ],
     });
     await resourceLoader.reload();
@@ -228,7 +231,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
       sessionManager,
       resourceLoader,
     });
-    session = new Code60Session(pi, client, features, { ledgerPath, permissionPolicy });
+    session = new Code60Session(pi, client, features, images, { ledgerPath, permissionPolicy });
     sessions.set(session.id, session);
     try {
       await session.start();

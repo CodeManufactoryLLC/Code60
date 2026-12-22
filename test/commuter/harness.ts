@@ -14,6 +14,8 @@ import { createCode60Agent } from "../../src/commuter/agent.js";
 import type { PermissionPolicy } from "../../src/commuter/session.js";
 
 export interface HarnessOptions {
+  /** Use pi's real session files under the test's private PI_CODING_AGENT_DIR. */
+  diskSessions?: boolean;
   permissionPolicy?: PermissionPolicy;
   /** Answer for permission requests: an optionId, or "cancel". */
   permission?: string;
@@ -46,6 +48,7 @@ export async function createHarness(opts: HarnessOptions = {}) {
       {
         id: "faux-free",
         name: "Faux Free",
+        input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 100_000,
       },
@@ -102,7 +105,7 @@ export async function createHarness(opts: HarnessOptions = {}) {
     modelRuntime,
     model: modelRuntime.getModel(model.provider, model.id),
     settings: () => SettingsManager.inMemory((opts.settings ?? {}) as never),
-    inMemorySessions: true,
+    inMemorySessions: !opts.diskSessions,
     permissionPolicy: opts.permissionPolicy ?? "auto",
     ...(opts.env ? { env: opts.env } : {}),
     resourceLoader: {

@@ -351,7 +351,7 @@ export class HostSnapshots {
     ];
     return {
       rewindRevision: session.checkpoints?.revision ?? 0,
-      ...(session.checkpoints?.undoTarget
+      ...(!session.imageDelivery && session.checkpoints?.undoTarget
         ? {
             checkpoint: {
               id: session.checkpoints.undoTarget.id,

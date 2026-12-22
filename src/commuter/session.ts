@@ -10,6 +10,7 @@ import type {
 import { EventTranslator, mcpMeta, toolKind, toolTitle } from "./events.js";
 import { fitUpdate, limitConfigOptions } from "./limits.js";
 import { isCode60ScriptTool } from "./mcp.js";
+import { PrivateImages } from "./private-images.js";
 import { acpUsage, formatSnapshot, type UsageSnapshot, UsageTracker } from "./usage.js";
 
 export type PermissionPolicy = "ask" | "auto";
@@ -47,6 +48,9 @@ const FORBIDDEN = /\b403\b/;
 /** Refusals over money or allowance. Signing in again does not help with these. */
 const SPEND_REFUSAL =
   /budget|quota|\bcredits?\b|billing|payment|insufficient (funds|balance)|\blimit\b/i;
+const IMAGE_ERROR = "Could not send images. Check the model and try again.";
+// Even a string of JSON escapes fits Commuter's 240 KiB update limit.
+const REPLY_CHUNK_CHARS = 32 * 1024;
 
 /**
  * Whether a provider's error means the person must sign in again. A 403 about a budget, a
@@ -56,6 +60,12 @@ const SPEND_REFUSAL =
 export function isAuthErrorMessage(message: string | undefined): boolean {
   if (!message) return false;
   return AUTH_ERROR.test(message) || (FORBIDDEN.test(message) && !SPEND_REFUSAL.test(message));
+}
+
+export function createPrivateImages(): PrivateImages {
+  return new PrivateImages((error) =>
+    isAuthErrorMessage(error) ? "Authentication failed for the selected model." : IMAGE_ERROR,
+  );
 }
 
 /**
@@ -71,6 +81,10 @@ export class Code60Session {
   queueMode: QueueMode = "steer";
 
   private readonly alwaysAllowed = new Set<string>();
+  private readonly imageToolStarts = new Map<
+    string,
+    Extract<AgentSessionEvent, { type: "tool_execution_start" }>
+  >();
   private readonly unsubscribe: () => void;
   private sendChain: Promise<void> = Promise.resolve();
   private cancelled = false;
@@ -82,6 +96,7 @@ export class Code60Session {
     readonly pi: AgentSession,
     private readonly client: acp.AgentContext,
     readonly features: ClientFeatures,
+    private readonly images: PrivateImages,
     options: SessionOptions = {},
   ) {
     this.permissionPolicy = options.permissionPolicy ?? "ask";
@@ -160,12 +175,38 @@ export class Code60Session {
 
   // ---------------------------------------------------------------- pi events
 
+  /** Send a finalized image reply without clipping large blocks in fitUpdate. */
+  private sendImageReply(message: AssistantMessage): void {
+    for (const block of message.content) {
+      if (block.type === "toolCall") continue;
+      const sessionUpdate = block.type === "text" ? "agent_message_chunk" : "agent_thought_chunk";
+      const value = block.type === "text" ? block.text : block.thinking;
+      for (let start = 0; start < value.length; ) {
+        let end = Math.min(value.length, start + REPLY_CHUNK_CHARS);
+        if (end < value.length && (value.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+        void this.send({ sessionUpdate, content: { type: "text", text: value.slice(start, end) } });
+        start = end;
+      }
+    }
+  }
+
   private onEvent(event: AgentSessionEvent): void {
+    // A single echo can span many deltas. Forward the sanitized message once
+    // pi has assembled it, keeping ordinary text turns streaming as usual.
+    if (event.type === "message_update" && this.images.holdDeltas) return;
+    // Pi emits start before validation and permission. ACP treats in_progress
+    // as image acceptance, so forward that event only once the gate passes.
+    if (event.type === "tool_execution_start" && this.images.holdDeltas) {
+      this.imageToolStarts.set(event.toolCallId, event);
+      return;
+    }
+    if (event.type === "tool_execution_end") this.imageToolStarts.delete(event.toolCallId);
+    if (event.type === "agent_end") this.imageToolStarts.clear();
     switch (event.type) {
       case "message_end": {
-        const msg = event.message as { role?: string };
-        if (msg.role === "assistant") {
-          this.usage.record(event.message as AssistantMessage);
+        if (event.message.role === "assistant") {
+          if (this.images.holdDeltas) this.sendImageReply(event.message);
+          this.usage.record(event.message);
           this.lastCompactionEstimate = undefined;
           void this.reportUsage();
         }
@@ -246,6 +287,15 @@ export class Code60Session {
 
   /** Called by the inline pi extension before every tool runs. */
   async gate(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
+    const start = this.imageToolStarts.get(event.toolCallId);
+    this.imageToolStarts.delete(event.toolCallId);
+    const decision = await this.checkPermission(event);
+    if (start && !decision?.block && !this.cancelled)
+      await this.enqueue(() => this.translator.handle(start));
+    return decision;
+  }
+
+  private async checkPermission(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
     const script = isCode60ScriptTool(event.toolName);
     if (
       this.permissionPolicy === "auto" ||
@@ -326,6 +376,8 @@ export class Code60Session {
   // ---------------------------------------------------------------- prompting
 
   async prompt(text: string, images: ImageContent[]): Promise<PromptResult> {
+    if (images.length && !this.pi.model?.input.includes("image"))
+      throw new ControlError("Choose a model that accepts images.");
     const budget = this.usage.checkBudget();
     if (budget.blockedReason) {
       await this.notice("error", "Budget exceeded", budget.blockedReason);
@@ -358,6 +410,7 @@ export class Code60Session {
           await this.flush();
           throw new AuthError(error);
         }
+        if (images.length) throw new ControlError(IMAGE_ERROR);
         await this.say(`\n\nError: ${error}`);
       }
     }
@@ -378,6 +431,7 @@ export class Code60Session {
         await this.flush();
         throw new AuthError(error);
       }
+      if (images.length) throw new ControlError(IMAGE_ERROR);
       await this.say(`\n\nModel error: ${error}`);
     }
     await this.flush();
@@ -533,7 +587,23 @@ export class Code60Session {
     this.pi.setSessionName(name.trim());
   }
 
-  exportHtml(path?: string): Promise<string> {
+  async exportHtml(path?: string): Promise<string> {
+    // pi exports the full session tree, including branches no longer in the model context.
+    if (
+      this.pi.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "message" &&
+            entry.message.role === "user" &&
+            ("code60ImageDelivery" in entry.message ||
+              (Array.isArray(entry.message.content) &&
+                entry.message.content.some((block) => block.type === "image"))),
+        )
+    )
+      throw new ControlError(
+        "Could not export this session with private images. Use Export transcript in chat.",
+      );
     return this.pi.exportToHtml(path);
   }
 
@@ -620,6 +690,7 @@ export class Code60Session {
         category: "model",
         type: "select",
         currentValue: current,
+        _meta: { code60: { image: this.pi.model?.input.includes("image") === true } },
         options: modelOptions,
       });
     }

@@ -50,10 +50,14 @@ export function bindOperations(handlers: OperationHandlers): ReadonlyMap<string,
         "gateway.operation",
         async (span) => {
           const result = await handler(parse(value), context);
-          span.set({ result: telemetryPreview(result) });
+          if (name !== "orchestration-chat") span.set({ result: telemetryPreview(result) });
           return result;
         },
-        { operation: name, remote: context.remote, value: telemetryPreview(value) },
+        {
+          operation: name,
+          remote: context.remote,
+          value: name === "orchestration-chat" ? "[private chat action]" : telemetryPreview(value),
+        },
       );
     });
   }

@@ -13,7 +13,12 @@ import type {
 
 export type { StopReason, ToolKind };
 
-/** An ACP session update exactly as received, as JSON text clipped to `RAW_UPDATE_LIMIT` bytes. */
+/** A failure alone can be a permission denial before a tool ever ran. */
+export function toolExecuted(status: string | null | undefined): boolean {
+  return status === "in_progress" || status === "completed";
+}
+
+/** An ACP session update with image data omitted, as JSON clipped to `RAW_UPDATE_LIMIT` bytes. */
 export interface RawAcpUpdate {
   type: "acp";
   /** The update's `sessionUpdate` name, such as `plan` or `usage_update`. */
@@ -33,6 +38,8 @@ export type AgentUpdate =
       title: string;
       kind: ToolKind;
       status: string;
+      /** A patch repeated the previous status for display. It reports no new execution. */
+      statusInherited?: true;
       /** Provider-reported attribution, never a server definition or permission grant. */
       mcp?: { server?: string } | undefined;
       /**
@@ -130,7 +137,13 @@ export interface AgentSpec {
   mcpServers?: readonly AgentMcpServer[];
 }
 
+export interface PromptImage {
+  readonly mimeType: "image/png" | "image/jpeg";
+  readonly data: string;
+}
+
 export interface AgentSession {
+  readonly imageSupported?: boolean;
   readonly restoreSupported?: boolean;
   /** ACP session identifier. Persist this to allow an explicit later restore attempt. */
   readonly sessionId: string;
@@ -141,7 +154,7 @@ export interface AgentSession {
   /** Resolves when the agent process has exited. */
   readonly exited: Promise<void>;
   /** Starts one turn. Rejects if a turn is already in progress, or if the agent exits or ACP fails. */
-  prompt(text: string): Promise<StopReason>;
+  prompt(text: string, images?: readonly PromptImage[], accepted?: () => void): Promise<StopReason>;
   /** Sends `session/cancel` and withdraws pending permission requests. */
   cancel(): Promise<void>;
   /** Stops the agent's whole process group: SIGTERM, then SIGKILL after `graceMs` (default 5 s). */

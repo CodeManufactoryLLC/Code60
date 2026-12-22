@@ -3,9 +3,18 @@ import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { chatFileSchema, chatReferenceSchema } from "../bridge/index.js";
+import {
+  type ChatImage,
+  type ChatUndoResult,
+  chatFileSchema,
+  chatImageSchema,
+  chatImagesSchema,
+  chatReferenceSchema,
+  withinAttachmentLimit,
+} from "../bridge/index.js";
 import { type CoreDeps, TaskLoop, type TaskProposal } from "../core/index.js";
 import { containedPath, privateDirectory } from "../platform/index.js";
+import { displayedChatText } from "./chat-reference.js";
 import { FolderCheckpoints } from "./folder-checkpoints.js";
 import { readRelayState, storageCode, writeRelayState } from "./relay-storage.js";
 
@@ -29,40 +38,53 @@ const directTarget = z.strictObject({
   rawBytes: z.number().int().nonnegative().max(33_554_432),
   operationOffset: z.number().int().nonnegative(),
 });
-const checkpoint = z.strictObject({
-  id: z.string().uuid(),
-  runId: z.string().min(1).max(128),
-  turn: z.number().int().nonnegative(),
-  text: z.string().max(1_000_000),
-  references: z.array(chatReferenceSchema).max(8).default([]),
-  files: z.array(chatFileSchema).max(8).default([]),
-  before: z.number().int().nonnegative(),
-  taskCount: z.number().int().nonnegative(),
-  eventRunId: z.string().max(128).optional(),
-  eventStart: z.number().int().nonnegative().optional(),
-  continuityKey: z.string().max(32_768).optional(),
-  title: z.string().max(160).nullable().optional(),
-  /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
-  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-  /** Plans an earlier Code60 kept here; read past, never restored. */
-  plans: z.array(z.unknown()).max(100).default([]),
-  workers: z
-    .array(
-      z.strictObject({
-        runId: z.string().max(128),
-        turn: z.number().int().nonnegative(),
-      }),
-    )
-    .max(1024)
-    .default([]),
-  phase: z.enum(["active", "undoing", "restored"]),
-  operations: z.array(reference).max(4096),
-  restores: z.array(reference).max(256),
-  sources: z.array(z.string().uuid()).max(4096),
-  direct: z.array(directTarget).max(256).default([]),
-});
+const checkpoint = z
+  .strictObject({
+    id: z.string().uuid(),
+    runId: z.string().min(1).max(128),
+    turn: z.number().int().nonnegative(),
+    text: z.string().max(1_000_000),
+    references: z.array(chatReferenceSchema).max(8).default([]),
+    files: z.array(chatFileSchema).max(8).default([]),
+    images: z
+      .array(
+        z.strictObject({
+          name: chatImageSchema.shape.name,
+          mimeType: chatImageSchema.shape.mimeType,
+          resized: chatImageSchema.shape.resized,
+          hash: z.string().regex(/^[a-f0-9]{64}$/),
+        }),
+      )
+      .max(8)
+      .optional(),
+    before: z.number().int().nonnegative(),
+    taskCount: z.number().int().nonnegative(),
+    eventRunId: z.string().max(128).optional(),
+    eventStart: z.number().int().nonnegative().optional(),
+    continuityKey: z.string().max(32_768).optional(),
+    title: z.string().max(160).nullable().optional(),
+    /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
+    titleSource: z.enum(["person", "agent", "fallback"]).optional(),
+    /** Plans an earlier Code60 kept here; read past, never restored. */
+    plans: z.array(z.unknown()).max(100).default([]),
+    workers: z
+      .array(
+        z.strictObject({
+          runId: z.string().max(128),
+          turn: z.number().int().nonnegative(),
+        }),
+      )
+      .max(1024)
+      .default([]),
+    phase: z.enum(["active", "undoing", "restored"]),
+    operations: z.array(reference).max(4096),
+    restores: z.array(reference).max(256),
+    sources: z.array(z.string().uuid()).max(4096),
+    direct: z.array(directTarget).max(256).default([]),
+  })
+  .refine(withinAttachmentLimit);
 const schema = z.strictObject({
-  format: z.literal(1),
+  format: z.literal([1, 2]),
   latest: checkpoint.nullable(),
   previous: z.array(checkpoint).max(100).default([]),
   rewound: z.boolean().default(false),
@@ -86,6 +108,48 @@ type State = z.infer<typeof schema>;
 type TaskGit = NonNullable<CoreDeps["git"]["tasks"]>;
 type Reference = z.infer<typeof reference>;
 export type ChatCheckpoint = z.infer<typeof checkpoint>;
+/** Identify attachment-only requests in the Undo confirmation without exposing their contents. */
+export function undoDetail(
+  request: ChatCheckpoint,
+  workers: Iterable<string>,
+  replacesDraft: boolean,
+  relay = false,
+) {
+  const label = (
+    request.text.trim() ||
+    displayedChatText("", request.files, request.references.length, request.images)
+  ).slice(0, 240);
+  const targets = new Set([
+    ...request.operations.map((entry) => entry.project),
+    ...request.direct.map((entry) => entry.project),
+    ...workers,
+  ]);
+  const scope = relay ? "this request's changes in:" : "this conversation's changes.";
+  return [
+    `Rewind to before “${label}” and restore ${scope}`,
+    [...targets].join("\n") || "No recorded file changes.",
+    ...(request.direct.length
+      ? [
+          "Direct-folder snapshots also rewind manual edits made in those folders since the checkpoint.",
+        ]
+      : []),
+    ...(replacesDraft
+      ? ["Your unsent composer draft will be replaced with the original request."]
+      : []),
+  ].join("\n");
+}
+
+export function undoDraft(restored: ChatCheckpoint, images: ChatImage[]): ChatUndoResult {
+  return {
+    type: "rewound",
+    checkpointId: restored.id,
+    text: restored.text,
+    ...(restored.references.length ? { references: restored.references } : {}),
+    ...(images.length ? { images } : {}),
+    ...(restored.files.length ? { files: restored.files } : {}),
+  };
+}
+
 const covers = containedPath;
 
 /** Private rollback evidence. Opening history never authorizes execution or restoration. */
@@ -222,11 +286,19 @@ export class ChatCheckpoints {
     return result;
   }
   private async save(next: State): Promise<void> {
+    next.format = [next.latest, ...next.previous].some((item) => item?.images?.length) ? 2 : 1;
     schema.parse(next, { jitless: true });
     const path = join(this.root, "state.json");
     await writeRelayState(path, next, this.persisted, 4_194_304);
     this.state = next;
     this.persisted = next;
+  }
+  async restoreImages(checkpoint: ChatCheckpoint) {
+    if (!checkpoint.images?.length) return [];
+    const images: ChatImage[] = [];
+    for (const { hash, ...image } of checkpoint.images)
+      images.push({ ...image, data: await this.folders().readImage(hash) });
+    return chatImagesSchema.parse(images);
   }
   begin(
     input: Pick<
@@ -244,6 +316,7 @@ export class ChatCheckpoints {
     > &
       Partial<Pick<ChatCheckpoint, "workers" | "references" | "files">> & {
         directProjects?: string[];
+        images?: ChatImage[] | undefined;
       },
   ): Promise<string> {
     return this.serial(() =>
@@ -255,7 +328,12 @@ export class ChatCheckpoints {
         this.begun = undefined;
         await this.collect().catch(() => {});
         const id = randomUUID();
-        const { directProjects = [], ...savedInput } = input;
+        const { directProjects = [], images = [], ...savedInput } = input;
+        const savedImages: NonNullable<ChatCheckpoint["images"]> = [];
+        for (const { data, ...image } of images) {
+          const hash = await this.folders().saveImage(data, (bytes) => this.reserve(bytes));
+          savedImages.push({ ...image, hash });
+        }
         const direct: ChatCheckpoint["direct"] = [];
         let recordedBytes = this.state.recordedBytes;
         for (const project of [...new Set(directProjects)].sort((a, b) => a.length - b.length)) {
@@ -276,6 +354,7 @@ export class ChatCheckpoints {
           ).slice(-100),
           latest: {
             ...savedInput,
+            ...(savedImages.length ? { images: savedImages } : {}),
             references: input.references ?? [],
             files: input.files ?? [],
             plans: [],
@@ -304,6 +383,7 @@ export class ChatCheckpoints {
       if (!begun || begun.id !== id || this.state !== begun.after) return;
       this.begun = undefined;
       await this.save({ ...begun.before, recordedBytes: this.state.recordedBytes });
+      if (begun.after.latest?.images?.length) await this.collect(true).catch(() => {});
     });
   }
   /**
@@ -322,10 +402,13 @@ export class ChatCheckpoints {
     }
     if (!isDeepStrictEqual(current, this.persisted)) return;
     const keep = new Set<string>();
+    const images = new Set<string>();
     for (const state of [this.state, ...(this.begun ? [this.begun.before] : [])])
-      for (const request of [state.latest, ...state.previous])
+      for (const request of [state.latest, ...state.previous]) {
         for (const entry of request?.direct ?? []) keep.add(entry.baseline);
-    const freed = await this.folders().collect(keep, full);
+        for (const image of request?.images ?? []) images.add(image.hash);
+      }
+    const freed = await this.folders().collect(keep, full || this.state.format === 2, images);
     if (freed > 0)
       await this.save({
         ...this.state,
