@@ -37,14 +37,7 @@ export interface FactoryStopOffer {
  * whose failed checks are not its own.
  */
 type FactoryStopChoice =
-  | "repair"
-  | "again"
-  | "leave"
-  | "ready"
-  | "accept"
-  | "fix"
-  | "rerun"
-  | "finish";
+  "repair" | "again" | "leave" | "ready" | "accept" | "fix" | "rerun" | "finish";
 
 /** What a person answered to a stop question: the choice's id and their note, if any. */
 export interface FactoryStopAnswer {
