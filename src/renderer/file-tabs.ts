@@ -9,7 +9,6 @@ export const fileMainViews = {
 } as const;
 
 export type FileTab =
-  | { id: number; kind: "plan"; planId: string; title: string }
   | { id: number; kind: "blank" | "explorer" | "recall" }
   | { id: number; kind: "file"; path: string; source?: ReviewAddress }
   | { id: number; kind: "changes" }
@@ -38,7 +37,6 @@ export const emptyFileTabs = (): FileTabs => ({
 });
 
 export type FileTabAction =
-  | { type: "plan"; planId: string; title: string }
   | { type: "blank" | "explorer" | "browse" | "recall" }
   | { type: "file"; path: string; source?: ReviewAddress }
   | { type: "changes" | "ensure-changes" }
@@ -96,7 +94,6 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
   }
   if (
     action.type === "application" ||
-    action.type === "plan" ||
     action.type === "file" ||
     action.type === "browse" ||
     action.type === "recall" ||
@@ -107,37 +104,30 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
       action.type === "application"
         ? tab.kind === "application" &&
           JSON.stringify(tab.preview) === JSON.stringify(action.preview)
-        : action.type === "plan"
-          ? tab.kind === "plan" && tab.planId === action.planId
-          : action.type === "changes"
-            ? tab.kind === "changes"
-            : action.type === "recall"
-              ? tab.kind === "recall"
-              : action.type === "revision"
-                ? tab.kind === "revision" &&
-                  tab.reviewId === action.reviewId &&
-                  tab.revisionId === action.revisionId &&
-                  JSON.stringify(tab.related) === JSON.stringify(action.related) &&
-                  (!tab.scope ||
-                    !action.scope ||
-                    reviewScopeKey(tab.scope) === reviewScopeKey(action.scope))
-                : action.type === "file"
-                  ? tab.kind === "file" &&
-                    tab.path === action.path &&
-                    tab.source?.reviewId === action.source?.reviewId &&
-                    tab.source?.revisionId === action.source?.revisionId &&
-                    tab.source?.fileKey === action.source?.fileKey
-                  : tab.kind === "explorer",
+        : action.type === "changes"
+          ? tab.kind === "changes"
+          : action.type === "recall"
+            ? tab.kind === "recall"
+            : action.type === "revision"
+              ? tab.kind === "revision" &&
+                tab.reviewId === action.reviewId &&
+                tab.revisionId === action.revisionId &&
+                JSON.stringify(tab.related) === JSON.stringify(action.related) &&
+                (!tab.scope ||
+                  !action.scope ||
+                  reviewScopeKey(tab.scope) === reviewScopeKey(action.scope))
+              : action.type === "file"
+                ? tab.kind === "file" &&
+                  tab.path === action.path &&
+                  tab.source?.reviewId === action.source?.reviewId &&
+                  tab.source?.revisionId === action.source?.revisionId &&
+                  tab.source?.fileKey === action.source?.fileKey
+                : tab.kind === "explorer",
     );
     if (existing)
       return {
         ...state,
         active: existing.id,
-        entries: state.entries.map((tab) =>
-          tab.id === existing.id && tab.kind === "plan" && action.type === "plan"
-            ? { ...tab, title: action.title }
-            : tab,
-        ),
       };
   }
   const kind = action.type === "browse" ? "explorer" : action.type;
@@ -163,34 +153,32 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
       ? { id: state.nextId, kind: "terminal", target: action.target, label: action.label }
       : action.type === "application"
         ? { id: state.nextId, kind: "application", preview: action.preview }
-        : action.type === "plan"
-          ? { id: state.nextId, kind: "plan", planId: action.planId, title: action.title }
-          : action.type === "changes"
+        : action.type === "changes"
+          ? {
+              id: state.nextId,
+              kind: "changes",
+            }
+          : action.type === "revision"
             ? {
                 id: state.nextId,
-                kind: "changes",
+                kind: "revision",
+                reviewId: action.reviewId,
+                revisionId: action.revisionId,
+                title: action.title,
+                ...(action.scope ? { scope: action.scope } : {}),
+                ...(action.related ? { related: action.related } : {}),
               }
-            : action.type === "revision"
+            : action.type === "file"
               ? {
                   id: state.nextId,
-                  kind: "revision",
-                  reviewId: action.reviewId,
-                  revisionId: action.revisionId,
-                  title: action.title,
-                  ...(action.scope ? { scope: action.scope } : {}),
-                  ...(action.related ? { related: action.related } : {}),
+                  kind: "file",
+                  path: action.path,
+                  ...(action.source ? { source: action.source } : {}),
                 }
-              : action.type === "file"
-                ? {
-                    id: state.nextId,
-                    kind: "file",
-                    path: action.path,
-                    ...(action.source ? { source: action.source } : {}),
-                  }
-                : {
-                    id: state.nextId,
-                    kind: kind === "recall" ? "recall" : kind === "blank" ? "blank" : "explorer",
-                  };
+              : {
+                  id: state.nextId,
+                  kind: kind === "recall" ? "recall" : kind === "blank" ? "blank" : "explorer",
+                };
   return {
     ...state,
     entries: [...state.entries, tab],
@@ -211,7 +199,6 @@ export function fileTabLabel(tab: FileTab, entries: FileTab[]): string {
     return `${base} (${index + 1})`;
   }
   if (tab.kind === "application") return `Application: ${tab.preview.title}`;
-  if (tab.kind === "plan") return `Plan: ${tab.title}`;
   if (tab.kind === "changes" || tab.kind === "recall" || tab.kind === "explorer")
     return fileMainViews[tab.kind].label;
   if (tab.kind === "revision") return tab.title;

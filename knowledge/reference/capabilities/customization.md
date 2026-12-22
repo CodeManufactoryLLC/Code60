@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `commands`
 - Status: shipped
-- Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for Code60 acceptance. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
+- Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for your agreement. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
 - Access: Settings → Commands; project composer / or $ command picker
 - Prerequisite: database
 - Agent access: existing-tools
@@ -59,7 +59,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.
+- Limits: One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, and Scheduled Jobs. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.
 - Pages: none
 - Settings sections: `rules`
 - Tools: none
@@ -68,8 +68,8 @@ Schema version: 1
 
 - ID: `model-settings`
 - Status: shipped
-- Purpose: Set Factory model and reasoning defaults per role or override either when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.
-- Access: Projects → Settings → Factory → Build or Review. Add to Factory queue or Approve and queue → Build or Verify → Provider. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
+- Purpose: Switch model and reasoning between turns in a chat, and save confirmed role defaults for new sessions.
+- Access: Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Human selection only; no model-switching MCP tool. Main derives saved values from the owned session.
@@ -115,8 +115,8 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Appearance's Factory page card chooses, replaces or removes a wallpaper image (20 MB at most) shown behind the Factory page, sets its Background transparency (0 to 100%, fading it into the theme's background, never the grid; off without a wallpaper), and adjusts Glass blur (0 to 20 px, 3 by default) and Glass opacity (0 to 100%, 42 by default) for stage backgrounds and spec cards. These choices stay local to this browser. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.
-- Pages: `apps`, `advanced`, `decision-model`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
+- Limits: Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.
+- Pages: `apps`, `openspec`, `advanced`, `decision-model`, `experiments`, `contributor-tools`, `clone-code60`, `settings`, `system`
 - Settings sections: `appearance`, `keyboard-shortcuts`, `table-defaults`, `text`, `polling-settings`, `about`
 - Tools: none
 
@@ -124,7 +124,7 @@ Schema version: 1
 
 - ID: `token-vision`
 - Status: shipped
-- Purpose: Show AI-generated text (assistant messages, thoughts, plans, workflow text and memories) in the Oxanium font, in a color you choose for light and dark mode.
+- Purpose: Show AI-generated text (assistant messages, thoughts and memories) in the Oxanium font, in a color you choose for light and dark mode.
 - Access: Settings → TokenVision
 - Prerequisite: none
 - Agent access: human-only

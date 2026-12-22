@@ -1,38 +1,11 @@
 import type { AgentSetupSnapshot, OrchestrationChat } from "../bridge/index.js";
-import type { AskPage } from "./ask-store.js";
 
 /** The Ask drawer's element id, which the header's Ask button controls. */
 export const ASK_DRAWER_ID = "ask-drawer";
 
-/** The spec beside the current step or its build. */
-export const askPageSpec = (page: AskPage | undefined): string | undefined =>
-  page?.specId ?? (page?.page.kind === "spec" ? page.page.specId : undefined);
-
 /** The built-in Relay chat, which the Ask drawer shows; undefined until Relay is listed. */
 export const askRelayChat = (chats: readonly OrchestrationChat[]): OrchestrationChat | undefined =>
   chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
-
-/** The chat of spec `specId`: its open chat, else the one closed when the spec merged. */
-export function askSpecChat(
-  chats: readonly OrchestrationChat[],
-  specId: string,
-): OrchestrationChat | undefined {
-  const own = chats.filter((chat) => chat.kind === "project" && chat.spec?.id === specId);
-  return own.find((chat) => !chat.archived) ?? own[0];
-}
-
-/**
- * The request that loads the shown Work Owner's saved history, as opening it on the Chats page
- * does; undefined for Relay, which loads its own, and for a chat closed when its spec merged.
- */
-export function askHistoryRequest(
-  chat: OrchestrationChat | undefined,
-): { type: "open"; projectId: string; id: string } | undefined {
-  if (!chat?.spec || chat.archived) return undefined;
-  const { projectId } = chat;
-  const id = chat.run?.id;
-  return projectId && id ? { type: "open", projectId, id } : undefined;
-}
 
 /** The providers an orchestrator chat can switch to, as the composer's provider menu lists them. */
 export function connectedProviders(

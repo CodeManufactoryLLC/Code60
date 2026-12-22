@@ -128,23 +128,6 @@ export interface GithubRequiredChecks {
   optionalFailed: string[];
 }
 /**
- * The state of a commit's checks that a Factory merge decides on (KB-SUB-002). Only required
- * checks block: `all` is every check together and `required` the required ones, or null when
- * GitHub did not say which are required, and then every check counts as it did before.
- * Where checks ran and none is required, a merge that needs a check (`requireChecks`) takes one
- * that passed; without one it waits for those still running and refuses once all have failed.
- */
-export function githubMergeChecks(
-  all: GithubChecks["state"],
-  required: Pick<GithubRequiredChecks, "state" | "passed"> | null | undefined,
-  requireChecks: boolean,
-): GithubChecks["state"] {
-  if (!required || all === "none") return all;
-  if (required.state !== "none") return required.state;
-  if (!requireChecks || required.passed) return "success";
-  return all === "pending" ? "pending" : "failure";
-}
-/**
  * What a repository says about itself: its default branch, and the merge methods it allows in the
  * order squash, merge, rebase. `mergeMethods` is absent when GitHub does not report them, which it
  * does not without enough permission on the repository.
@@ -153,17 +136,12 @@ export interface GithubRepositoryDefaults {
   defaultBranch: string;
   mergeMethods?: ("squash" | "merge" | "rebase")[];
 }
-/** How many runs of one commit a checks read lists by name, and how long each name may be. */
-export const GITHUB_COMMIT_CHECK_RUNS = 50;
+/** How long the name of one check may be. */
 export const GITHUB_COMMIT_CHECK_NAME = 200;
 /** One check run or commit status of a commit, by name. */
 export interface GithubCommitCheckRun {
   name: string;
   state: "passed" | "failed" | "running";
-}
-/** The checks of one commit, with the first runs GitHub lists, at most `GITHUB_COMMIT_CHECK_RUNS`. */
-export interface GithubCommitChecks extends GithubChecks {
-  runs: GithubCommitCheckRun[];
 }
 export interface GithubPullRequest {
   number: number;
@@ -256,26 +234,6 @@ export const parseGithubProjectsRequest = (value: unknown): GithubProjectsReques
 
 const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/**
- * Names one issue of an open project's repository by number, the project by its opaque identity.
- * The browser never sends a path, URL, owner or repository name.
- */
-const issueRequest = overviewRequest.extend({ number: itemNumber });
-export type GithubIssueRequest = z.infer<typeof issueRequest>;
-export const parseGithubIssueRequest = (value: unknown): GithubIssueRequest =>
-  issueRequest.parse(value);
-
-/**
- * One issue's title and body, as Make spec seeds a spec from it. Both are written by GitHub users:
- * untrusted data. The body holds at most `GITHUB_LIMITS.body` characters.
- */
-export interface GithubIssueText {
-  number: number;
-  title: string;
-  body: string;
-  bodyTruncated: boolean;
-}
-
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /**
  * The only changes Code60 makes on GitHub. Each names its item by number in the
@@ -311,12 +269,11 @@ const githubWrite = z.discriminatedUnion("action", [
 export type GithubWrite = z.infer<typeof githubWrite>;
 
 /**
- * The pull request a project's Factory opens for a build: from the branch
- * the Factory pushed into the base branch a person saved. It is not a `GithubWrite`: neither the
- * GitHub page nor an agent tool can ask for it.
+ * The pull request a workstream opens, from any branch Code60 made for an agent into a branch of
+ * the project's repository. It is not a `GithubWrite`: the GitHub page cannot ask for it.
  */
-export const githubFactoryPullSchema = z.strictObject({
-  head: z.string().regex(/^code60\/factory-[a-f0-9-]{36}$/),
+export const githubBranchPullSchema = z.strictObject({
+  head: z.string().regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/),
   base: z
     .string()
     .min(1)
@@ -325,11 +282,7 @@ export const githubFactoryPullSchema = z.strictObject({
   title: z.string().trim().min(1).max(GITHUB_LIMITS.title),
   body: z.string().max(GITHUB_LIMITS.comment),
 });
-export type GithubFactoryPull = z.infer<typeof githubFactoryPullSchema>;
-/** The same for a workstream, from any branch Code60 made for an agent. */
-export const githubBranchPullSchema = githubFactoryPullSchema.extend({
-  head: z.string().regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/),
-});
+export type GithubPullDraft = z.infer<typeof githubBranchPullSchema>;
 /** A pull request found by the branch of the project's own repository it comes from. */
 export interface GithubBranchPull {
   number: number;
@@ -340,8 +293,8 @@ export interface GithubBranchPull {
   state: "open" | "merged" | "closed";
 }
 
-/** Where a Factory pull request stands on GitHub, read before a merge and after one. */
-export interface GithubFactoryPullState {
+/** Where a pull request stands on GitHub, read before a merge and after one. */
+export interface GithubPullState {
   /** GitHub's own identifier of the pull request; only the merge queue call uses it. */
   id: string;
   state: "open" | "closed" | "merged";
@@ -369,16 +322,16 @@ export interface GithubFactoryPullState {
   required: GithubRequiredChecks | null;
 }
 
-/** The merge the Factory asks for: one pull request it opened, at one commit. */
-export interface GithubFactoryMerge {
+/** The merge a workstream asks for: one pull request it opened, at one commit. */
+export interface GithubPullMerge {
   number: number;
-  /** The commit the reviewer approved; nothing else is merged. */
+  /** The head commit to merge; nothing newer is merged. */
   head: string;
   method: "merge" | "squash" | "rebase";
   /** Merge only when at least one check ran; without it, a commit with no checks may merge. */
   requireChecks: boolean;
 }
-export interface GithubFactoryMergeResult extends GithubWriteResult {
+export interface GithubPullMergeResult extends GithubWriteResult {
   /** The pull request was added to the merge queue instead of merged. */
   queued: boolean;
   /** Why nothing was sent, in fixed words, when the pull request was not ready. */

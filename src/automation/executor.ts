@@ -41,22 +41,20 @@ const PRELAUNCH_REFUSAL_REASONS = [
   "base_missing",
 ] as const;
 
-export { ExecutionRefused };
-
 function providerHash(config: Config, name: string): string {
   const agent = Object.hasOwn(config.agents, name) ? config.agents[name] : undefined;
   if (!agent) throw new ExecutionRefused("provider_missing");
   return createHash("sha256").update(JSON.stringify(agent.command)).digest("hex");
 }
 
-export async function repositoryIdentity(path: string): Promise<RepositoryPin> {
+async function repositoryIdentity(path: string): Promise<RepositoryPin> {
   const canonical = await realpath(path);
   const info = await stat(canonical, { bigint: true });
   if (!info.isDirectory()) throw new ExecutionRefused("repository_missing");
   return { path: canonical, dev: String(info.dev), ino: String(info.ino) };
 }
 
-export async function verifyRepository(repository: RepositoryPin): Promise<void> {
+async function verifyRepository(repository: RepositoryPin): Promise<void> {
   let current: RepositoryPin;
   try {
     current = await repositoryIdentity(repository.path);
@@ -194,7 +192,7 @@ export function createPromptActionHandler(
   env: Readonly<NodeJS.ProcessEnv>,
   laneLimit = DEFAULT_PROMPT_LANE_LIMIT,
   tools: PromptHandlerToolOptions = {},
-): ActionHandler<"prompt"> {
+): ActionHandler {
   const configuration = () => loadConfig(deps.fs, env);
 
   const inspect = async (execution: Execution): Promise<"gone" | "blocked"> => {

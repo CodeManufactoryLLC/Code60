@@ -1,8 +1,7 @@
 import { expect, it, vi } from "vitest";
-import type { DesktopRun, OrchestrationChat, Snapshot } from "../bridge/index.js";
+import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import type { ShownSnapshot, ShownState } from "./shown-view.js";
-import type { DesktopState } from "./snapshot-state.js";
 
 const project: OrchestrationChat = {
   kind: "project",

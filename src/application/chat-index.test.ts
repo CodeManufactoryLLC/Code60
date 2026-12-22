@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -91,52 +91,30 @@ it("reads only the most recently opened projects and drops reads a database swit
   expect(index.chats("/p0")?.chats.map((chat) => chat.id)).toEqual(["late"]);
 });
 
-it("keeps the spec chats, open or closed, of every indexed project's saved chats", async () => {
+it("lists a spec's or workflow's old chat as closed, and leaves its file as it was", async () => {
   const path = await database();
-  const spec = randomUUID();
-  const other = randomUUID();
-  const open = randomUUID();
-  const closed = randomUUID();
-  const elsewhere = randomUUID();
-  await saveChat(path, "/a", { directoryId: open, spec: { id: spec } });
-  await saveChat(path, "/a", { directoryId: closed, spec: { id: spec }, archived: true });
-  // A spec chat that has not created its spec yet, and a plain chat: neither counts for a spec.
-  await saveChat(path, "/a", { spec: {} });
-  await saveChat(path, "/a", {});
-  await saveChat(path, "/b", { directoryId: elsewhere, spec: { id: other } });
+  const directoryId = randomUUID();
+  const root = await saveChat(path, "/a", {
+    directoryId,
+    runId: "spec-chat",
+    selectedAt: 4,
+    spec: { id: randomUUID() },
+  });
+  await saveChat(path, "/a", { runId: "new-spec-chat", selectedAt: 3, spec: {} });
+  await saveChat(path, "/a", { runId: "workflow-chat", selectedAt: 2, workflow: {} });
+  await saveChat(path, "/a", { runId: "plain-chat", selectedAt: 1 });
+  const file = join(root, "chats", `${directoryId}.json`);
+  const before = await readFile(file, "utf8");
   const index = new ChatIndex(() => {});
-  await index.indexRecent(path, [
-    { path: "/a", openedAt: at(1) },
-    { path: "/b", openedAt: at(2) },
-  ]);
-  expect(index.specChats().sort((x, y) => x.chatId.localeCompare(y.chatId))).toEqual(
-    [
-      { specId: spec, chatId: open },
-      { specId: spec, chatId: closed },
-      { specId: other, chatId: elsewhere },
-    ].sort((x, y) => x.chatId.localeCompare(y.chatId)),
-  );
-  // The listing the page shows is unchanged.
-  expect(Object.keys(index.chats("/a") ?? {})).toEqual(["chats", "unreadable"]);
-  index.clear();
-  expect(index.specChats()).toEqual([]);
-});
-
-it("reads spec chats of projects past the recent ones once, without listing their chats", async () => {
-  const path = await database();
-  const spec = randomUUID();
-  const chat = randomUUID();
-  await saveChat(path, "/old", { directoryId: chat, spec: { id: spec } });
-  const changed = vi.fn();
-  const index = new ChatIndex(changed);
-  const read = index.indexSpecChats(path, ["/old"]);
-  // Asked again while the read is under way, the project is not read twice.
-  await index.indexSpecChats(path, ["/old"]);
-  await read;
-  expect(index.specChats()).toEqual([{ specId: spec, chatId: chat }]);
-  expect(index.chats("/old")).toBeUndefined();
-  expect(changed).not.toHaveBeenCalled();
-  await saveChat(path, "/old", { spec: { id: randomUUID() } });
-  await index.indexSpecChats(path, ["/old"]);
-  expect(index.specChats()).toHaveLength(1);
+  await index.indexRecent(path, [{ path: "/a", openedAt: at(1) }]);
+  expect(index.chats("/a")).toEqual({
+    chats: [
+      { id: "spec-chat", archived: true, selectedAt: 4 },
+      { id: "new-spec-chat", archived: true, selectedAt: 3 },
+      { id: "workflow-chat", archived: true, selectedAt: 2 },
+      { id: "plain-chat", archived: false, selectedAt: 1 },
+    ],
+    unreadable: false,
+  });
+  expect(await readFile(file, "utf8")).toBe(before);
 });

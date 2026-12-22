@@ -49,18 +49,6 @@ const unfinished = (execution: Execution) =>
   execution.status === "claimed" || execution.status === "running";
 
 function fallbackArtifact(automation: Automation): ExecutionArtifact {
-  if (automation.action.type === "workflow") {
-    return {
-      type: "workflow",
-      repository: { ...automation.action.repository },
-      evidence: null,
-      workflowId: null,
-      workflowRunId: null,
-      workflowStatus: null,
-      tasksCompleted: 0,
-      tasksTotal: automation.action.tasks.length,
-    };
-  }
   return {
     type: "prompt",
     repository: { ...automation.action.repository },
@@ -219,31 +207,21 @@ export class Scheduler {
         : this.store.state.block,
       activeExecutionId: activeExecutionIds[0] ?? null,
       activeExecutionIds,
+      ...(this.store.state.removedJobs.length
+        ? { removedJobs: [...this.store.state.removedJobs] }
+        : {}),
     };
   }
 
-  /** Number of active scheduled prompt executions (excludes workflow jobs counted by DesktopWorkflows). */
+  /** Number of active scheduled prompt executions. */
   activePromptExecutionCount(): number {
-    let count = 0;
-    for (const entry of this.active.values()) {
-      const automation = this.store.state.automations.find(
-        (item) => item.id === entry.automationId,
-      );
-      if (!automation || automation.action.type !== "workflow") count++;
-    }
-    return count;
+    return this.active.size;
   }
 
   /** Restart advances future schedules and reconciles unfinished executions per handler. */
   async initialize(): Promise<void> {
     await this.serial(async () => {
       const state = structuredClone(this.store.state);
-      const reattachments: Array<{
-        execution: Execution;
-        handler: ActionHandler;
-        concurrency: ConcurrencySpec;
-        resume: (ctx: ActionExecutionContext) => Promise<ActionExecutionOutcome>;
-      }> = [];
       for (const execution of state.executions.filter(unfinished)) {
         const handler = this.registry.get(execution.actionType);
         if (!handler) {
@@ -273,14 +251,7 @@ export class Scheduler {
           if (decision.outcome.artifact)
             execution.artifact = decision.outcome.artifact(execution.artifact);
           execution.endedAt = this.now().toISOString();
-          continue;
         }
-        reattachments.push({
-          execution: structuredClone(execution),
-          handler,
-          concurrency: decision.concurrency,
-          resume: decision.resume,
-        });
       }
       for (const automation of state.automations)
         automation.nextRunAt =
@@ -294,22 +265,6 @@ export class Scheduler {
             : null;
       for (const schedule of state.schedules) book.reconcileOnStart(schedule, this.now());
       await this.save(state);
-      for (const item of reattachments) {
-        if (this.stopped) break;
-        const abort = new AbortController();
-        const active: Active = {
-          executionId: item.execution.id,
-          automationId: item.execution.automationId,
-          concurrency: item.concurrency,
-          abort,
-          abortReason: null,
-          done: Promise.resolve(),
-        };
-        this.active.set(item.execution.id, active);
-        active.done = Promise.resolve().then(() =>
-          this.settleRun(item.handler, item.execution, active, (ctx) => item.resume(ctx)),
-        );
-      }
     });
   }
 
@@ -343,7 +298,7 @@ export class Scheduler {
         "refused",
         `Action handler "${valid.action.type}" is unavailable in this runtime.`,
       );
-    const persistedAction = await handler.validate(valid.action as never);
+    const persistedAction = await handler.validate(valid.action);
     const at = this.now().toISOString();
     return {
       id: previous?.id ?? randomUUID(),
@@ -428,8 +383,8 @@ export class Scheduler {
       }
     }
     const handler = this.registry.get(current.action.type);
-    const concurrency = handler ? handler.concurrency(current.action as never) : null;
-    let reason: ExecutionReason | null =
+    const concurrency = handler ? handler.concurrency(current.action) : null;
+    const reason: ExecutionReason | null =
       trigger.type === "schedule" && trigger.missed
         ? "missed"
         : state.block || this.failed
@@ -441,12 +396,6 @@ export class Scheduler {
               : this.isConcurrencyBusy(concurrency)
                 ? "busy"
                 : null;
-    if (!reason && handler?.canDispatch) {
-      const available = await Promise.resolve(handler.canDispatch(current.action as never)).catch(
-        () => false,
-      );
-      if (!available) reason = "busy";
-    }
     const execution = this.addExecution(state, current, handler, trigger, reason);
     await this.save(state); // Unique claim + advanced schedule are durable before launch.
     if (!reason && this.stopped) {
@@ -532,10 +481,6 @@ export class Scheduler {
             ? { neverStarted: true }
             : {}),
         };
-      }
-      if (outcome.detachedOnShutdown && active.abortReason === "shutdown") {
-        // Long-lived action (e.g., Workflow) preserves running state across backend restart.
-        return;
       }
       // A stopped execution is a cancellation, even when the interrupted runtime reports failure.
       if (
@@ -634,13 +579,8 @@ export class Scheduler {
     for (const saved of due) {
       const schedule = state.schedules.find((entry) => entry.id === saved.id);
       if (!schedule) continue;
-      const lines = await book.readLinesBounded(
-        this.signals,
-        schedule.owner,
-        schedule.watch?.projects ?? [],
-      );
       const busy = this.signals?.workersBusy?.(schedule.owner) ?? false;
-      (book.runDue(schedule, now, lines, busy) ? waiting : quiet).push(schedule.owner);
+      (book.runDue(schedule, now, busy) ? waiting : quiet).push(schedule.owner);
     }
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);
@@ -657,19 +597,13 @@ export class Scheduler {
           return state.automations.map((automation) => {
             const handler = this.registry.get(automation.action.type);
             const summary = handler
-              ? handler.summarize(automation.action as never)
+              ? handler.summarize(automation.action)
               : {
-                  agent:
-                    automation.action.type === "prompt"
-                      ? automation.action.agent
-                      : automation.action.provider,
+                  agent: automation.action.agent,
                   repository: {
                     dev: automation.action.repository.dev,
                     ino: automation.action.repository.ino,
                   },
-                  ...(automation.action.type === "workflow"
-                    ? { taskCount: automation.action.tasks.length }
-                    : {}),
                 };
             const running =
               this.hasActiveForAutomation(automation.id) &&
@@ -784,32 +718,24 @@ export class Scheduler {
           state.block = null;
           await this.save(state);
           return null;
+        case "removedJobsTold":
+          if (state.removedJobs.length) {
+            state.removedJobs = [];
+            await this.save(state);
+          }
+          return null;
         case "subscribe":
           return { revision: state.revision };
         case "schedules":
           return book.list(state, request.owner);
         case "scheduleCreate": {
           const valid = book.checkScheduleDraft(state, request.owner, request.draft, this.now());
-          const lines = await book.readLinesBounded(
-            this.signals,
-            request.owner,
-            valid.onlyIfChanged ? (valid.projects ?? []) : [],
-          );
-          const unread = Object.entries(lines)
-            .filter(([, line]) => line === null)
-            .map(([project]) => project);
-          if (unread.length)
-            throw new AutomationError(
-              "refused",
-              `Code60 could not read the Factory in ${unread.join(", ")}. Name a known project's folder, or leave projects out.`,
-            );
           const schedule = book.newSchedule(
             state,
             request.owner,
             valid,
             request.setBy,
             request.setByTask,
-            lines,
             this.now(),
           );
           state.schedules.push(schedule);

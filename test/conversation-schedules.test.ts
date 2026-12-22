@@ -54,7 +54,7 @@ describe("conversation schedules", () => {
         { now: clock() },
       ),
     ).rejects.toThrow();
-    // A project chat has no Factory to watch, so it cannot own a goal.
+    // Only Relay and Custom Assistants own goals.
     await expect(
       chat.call(
         "code60_set_schedule",
@@ -213,18 +213,6 @@ describe("conversation schedules", () => {
     await scheduler.tick();
     expect(await open.take()).toBeUndefined();
   });
-
-  it("reads a Factory line only for Relay", async () => {
-    const hub = new ScheduleHub();
-    const reader = vi.fn(async (projects: readonly string[]) =>
-      Object.fromEntries(projects.map((project) => [project, null])),
-    );
-    hub.attachLineReader(reader);
-    expect(await hub.readLines(CHAT, ["/work/shop"])).toEqual({ "/work/shop": null });
-    expect(reader).not.toHaveBeenCalled();
-    await hub.readLines(RELAY, ["/work/shop"]);
-    expect(reader).toHaveBeenCalledWith(["/work/shop"]);
-  });
 });
 
 describe("saved goals migration", () => {
@@ -237,26 +225,22 @@ describe("saved goals migration", () => {
   });
 
   const saved = {
-    statement: "See CSV export through the Factory",
+    statement: "See CSV export through review",
     doneWhen: "Its pull request is merged",
     checkEverySeconds: 21_600,
     projects: ["/work/shop"],
     nextCheckAt: START + 3_600_000,
   };
 
-  it("keeps a goal's pace, watched projects and next check as a schedule", () => {
-    const draft = goalDraft(saved, RELAY, clock());
+  it("keeps a goal's pace and next check, but no watched projects, as a schedule", () => {
+    const draft = goalDraft(saved, clock());
     expect(draft).toMatchObject({
       name: saved.statement,
       goal: { statement: saved.statement, doneWhen: saved.doneWhen },
       when: { type: "interval", everyMinutes: 360, anchor: "2026-12-17T10:00:00.000Z" },
       onlyIfChanged: true,
-      projects: ["/work/shop"],
     });
-    // Only Relay watches a Factory; an assistant's goal keeps no projects.
-    expect(goalDraft(saved, { kind: "assistant", id: "a1" }, clock())).not.toHaveProperty(
-      "projects",
-    );
+    expect(draft).not.toHaveProperty("projects");
   });
 
   it("moves saved goals into the scheduler once, and renames the file", async () => {
@@ -267,32 +251,13 @@ describe("saved goals migration", () => {
       `${JSON.stringify({ format: GOALS_FILE_FORMAT, goals: [saved] })}\n`,
       { mode: 0o600 },
     );
-    hub.attachLineReader(async (projects) =>
-      Object.fromEntries(projects.map((project) => [project, {}])),
-    );
     expect(await migrateSavedGoals(root, RELAY, hub, clock)).toBeUndefined();
     expect(await hub.list()).toMatchObject([
-      { goal: { statement: saved.statement }, projects: ["/work/shop"], onlyIfChanged: true },
+      { goal: { statement: saved.statement }, onlyIfChanged: true },
     ]);
     expect(await readdir(root)).toEqual(["goals.json.migrated"]);
     expect(await migrateSavedGoals(root, RELAY, hub, clock)).toBeUndefined();
     expect(await hub.list()).toHaveLength(1);
-  });
-
-  it("keeps a goal whose project Code60 can no longer read, without watching it", async () => {
-    const hub = new ScheduleHub();
-    attachMemoryScheduler(hub, clock);
-    await writeFile(
-      join(root, "goals.json"),
-      `${JSON.stringify({ format: GOALS_FILE_FORMAT, goals: [saved] })}\n`,
-      { mode: 0o600 },
-    );
-    expect(await migrateSavedGoals(root, RELAY, hub, clock)).toContain(
-      "It was kept without watching a project.",
-    );
-    expect(await hub.list()).toMatchObject([
-      { goal: { statement: saved.statement }, projects: [] },
-    ]);
   });
 
   it("leaves a goals file it cannot read where it is", async () => {

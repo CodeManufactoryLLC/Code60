@@ -56,20 +56,20 @@ const attempt = (
   summary: "Recover Relay and sidecars: the problem is still there.",
 });
 
-/** A failed workflow: reported by its reporter, with no catalog repair. */
-const workflowFailed: DebugCase = {
+/** A blocked scheduled job: reported by its reporter, with no catalog repair. */
+const jobBlocked: DebugCase = {
   ...relayHealth,
   id: "00000000-0000-4000-8000-000000000002",
   signature: "1123456789abcdef",
-  subject: { kind: "workflow" },
-  title: "Workflow: Nightly",
+  subject: { kind: "job" },
+  title: "Scheduled job: Nightly",
   remedy: "guided",
   symptoms: [
     {
       source: "event",
-      origin: "workflow:abc",
-      code: "workflow_failed",
-      summary: "The workflow stopped after a task used up its repairs and retries.",
+      origin: "scheduler",
+      code: "job_blocked",
+      summary: "This scheduled job is blocked.",
       observedAt: "2026-12-03T10:30:00.000Z",
     },
   ],
@@ -146,17 +146,18 @@ describe("Debugger case rows", () => {
       at: "2026-12-03T10:00:00.000Z",
       summary: "Relay is not responding.",
     });
-    expect(debugCaseRow(workflowFailed, settings, NOW).detected.by).toBe("Workflows");
+    expect(debugCaseRow(jobBlocked, settings, NOW).detected.by).toBe("Scheduled Jobs");
     expect(debugCaseRow(signIn, settings, NOW).detected.by).toBe("You, from Health Check");
     expect(debugCaseRow(fixedByMaintenance, settings, NOW).detected.by).toBe("Maintenance");
-    const job = {
-      ...workflowFailed,
-      symptoms: [{ ...workflowFailed.symptoms[0], origin: "scheduler" }],
+    const run = {
+      ...jobBlocked,
+      symptoms: [{ ...jobBlocked.symptoms[0], origin: "runs" }],
     } as DebugCase;
-    expect(debugCaseRow(job, settings, NOW).detected.by).toBe("Scheduled Jobs");
-    const run = { ...job, symptoms: [{ ...job.symptoms[0], origin: "runs" }] } as DebugCase;
     expect(debugCaseRow(run, settings, NOW).detected.by).toBe("Agent runs");
-    const other = { ...job, symptoms: [{ ...job.symptoms[0], origin: "other" }] } as DebugCase;
+    const other = {
+      ...jobBlocked,
+      symptoms: [{ ...jobBlocked.symptoms[0], origin: "other" }],
+    } as DebugCase;
     expect(debugCaseRow(other, settings, NOW).detected.by).toBe("Code60's checks");
   });
 
@@ -165,7 +166,7 @@ describe("Debugger case rows", () => {
       trail: ["code60"],
       current: "code60",
     });
-    expect(debugCaseRow(workflowFailed, settings, NOW).escalation).toEqual({
+    expect(debugCaseRow(jobBlocked, settings, NOW).escalation).toEqual({
       trail: ["relay"],
       current: "relay",
     });
@@ -196,7 +197,7 @@ describe("Debugger case rows", () => {
       current: null,
     });
     const cleared: DebugCase = {
-      ...workflowFailed,
+      ...jobBlocked,
       owner: undefined,
       relay: undefined,
       state: "resolved",
@@ -228,13 +229,13 @@ describe("Debugger case rows", () => {
       status: "working",
       text: "Code60 is running a repair now",
     });
-    expect(debugCaseRow(workflowFailed, settings, NOW).handled).toEqual({
+    expect(debugCaseRow(jobBlocked, settings, NOW).handled).toEqual({
       status: "working",
       text: "Relay is working on it",
       at: "2026-12-03T10:45:00.000Z",
     });
     const queued: DebugCase = {
-      ...workflowFailed,
+      ...jobBlocked,
       relay: undefined,
       next: { action: "brief_relay", by: "2026-12-03T10:30:00.000Z" },
     };
@@ -278,18 +279,18 @@ describe("Debugger case rows", () => {
       attempts: [attempt("2026-12-03T10:50:00.000Z", "unresolved")],
     };
     expect(debugCaseRow(second, settings, NOW).scheduled.text).toBe("Repair attempt 2 of 3");
-    expect(debugCaseRow(workflowFailed, settings, NOW).scheduled).toEqual({
+    expect(debugCaseRow(jobBlocked, settings, NOW).scheduled).toEqual({
       text: "Waiting for Relay",
       at: "2026-12-03T11:05:00.000Z",
       due: "in 5 min",
     });
     const lastBrief = {
-      ...workflowFailed,
+      ...jobBlocked,
       relay: { briefs: 2, briefedAt: "2026-12-03T10:45:00.000Z" },
     };
     expect(debugCaseRow(lastBrief, settings, NOW).scheduled.text).toBe("Waiting for Relay");
     const queued: DebugCase = {
-      ...workflowFailed,
+      ...jobBlocked,
       next: { action: "brief_relay", by: "2026-12-03T10:30:00.000Z" },
     };
     expect(debugCaseRow(queued, settings, NOW).scheduled).toMatchObject({
@@ -341,7 +342,7 @@ describe("Debugger case rows", () => {
     expect(debugCaseRow(one, off, NOW).retries.repairs).toBe(
       "Repairs switched off, 2 repairs tried",
     );
-    expect(debugCaseRow(workflowFailed, settings, NOW).retries).toEqual({
+    expect(debugCaseRow(jobBlocked, settings, NOW).retries).toEqual({
       repairs: "No automatic repair exists",
       relay: "1 of 2 Relay briefs used, 1 left",
     });
@@ -364,19 +365,19 @@ describe("Debugger case rows", () => {
 
   it("lists waiting on you first, then in progress, then resolved, and filters by each", () => {
     const rows = debugCaseRows(
-      { ...settings, open: [relayHealth, workflowFailed, signIn], history: [fixedByMaintenance] },
+      { ...settings, open: [relayHealth, jobBlocked, signIn], history: [fixedByMaintenance] },
       NOW,
     );
     expect(rows.map((row) => row.item.title)).toEqual([
       "Providers signed in: Claude",
-      "Workflow: Nightly",
+      "Scheduled job: Nightly",
       "Relay connection",
       "Stale temporary files",
     ]);
     expect(debugFilterCounts(rows)).toEqual({ all: 4, waiting: 1, active: 2, resolved: 1 });
     expect(filterDebugRows(rows, "all")).toHaveLength(4);
     expect(filterDebugRows(rows, "active").map((row) => row.item.id)).toEqual([
-      workflowFailed.id,
+      jobBlocked.id,
       relayHealth.id,
     ]);
     expect(filterDebugRows(rows, "resolved").map((row) => row.open)).toEqual([false]);
@@ -439,7 +440,7 @@ describe("Debugger case rows", () => {
       "Open Providers",
       "Close case",
     ]);
-    expect(ids(debugCaseActions(row(workflowFailed), settings, options))).toEqual([
+    expect(ids(debugCaseActions(row(jobBlocked), settings, options))).toEqual([
       "Check again",
       "Ask Relay (off)",
       "Open Relay",
@@ -447,7 +448,7 @@ describe("Debugger case rows", () => {
     ]);
     expect(
       ids(
-        debugCaseActions(row(workflowFailed), settings, {
+        debugCaseActions(row(jobBlocked), settings, {
           ...options,
           busy: true,
           canNavigate: false,
@@ -463,7 +464,7 @@ describe("Debugger case rows", () => {
       available: false,
       reason: "Relay cannot do this step for you.",
     });
-    expect(debugEscalateAvailability(workflowFailed)).toEqual({
+    expect(debugEscalateAvailability(jobBlocked)).toEqual({
       available: false,
       reason: "Relay already has this.",
     });

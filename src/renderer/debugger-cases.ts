@@ -126,7 +126,6 @@ function detectorLabel(symptom: DebugSymptom | undefined): string {
   if (symptom.source === "heartbeat") return "Maintenance";
   if (symptom.origin === "scheduler") return "Scheduled Jobs";
   if (symptom.origin === "runs") return "Agent runs";
-  if (symptom.origin.startsWith("workflow:")) return "Workflows";
   return "Code60's checks";
 }
 

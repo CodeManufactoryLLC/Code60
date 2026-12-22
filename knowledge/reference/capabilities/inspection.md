@@ -55,11 +55,11 @@ Schema version: 1
 - ID: `codebase-search`
 - Status: shipped
 - Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under System → Codebase Index, and run hybrid semantic and lexical code search.
-- Access: System → Codebase Index; Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
+- Access: System → Codebase Index; Relay, Custom Assistants, project chats, subagents, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
 - Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from System → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
-- Limits: No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
+- Limits: No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
 - Tools: `code60_search_codebase`, `code60_codebase_index_status`
@@ -96,12 +96,12 @@ Schema version: 1
 
 - ID: `mission-control`
 - Status: shipped
-- Purpose: Inspect live telemetry (estimated token spend, CPU, disk, running and working agents, open Debugger cases, ACP/turn event counts) in a VS Code-style workbench of tabbed panel groups: Trends, Workflows, Events, Terminal, Heartbeat, Snapshot JSON and Event log, which can be resized, split, re-docked by dragging tabs, added, closed and maximized, with a Chat History sidebar opening chats in a docked drawer.
+- Purpose: Inspect live telemetry (estimated token spend, CPU, disk, running and working agents, open Debugger cases, ACP/turn event counts) in a VS Code-style workbench of tabbed panel groups: Trends, Events, Terminal, Heartbeat, Snapshot JSON and Event log, which can be resized, split, re-docked by dragging tabs, added, closed and maximized, with a Chat History sidebar opening chats in a docked drawer.
 - Access: Settings → Mission Control
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.
-- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps; each Trends panel has its own window, metrics and curve/smoothing settings, and each window in use is fetched once. The layout persists in browser storage with Default, Monitoring and Terminal focus presets and Reset; every drag action has a keyboard path (group menu, Alt+Left/Right, Delete, focusable sashes). Terminal, Workflows and Heartbeat are single-instance. Includes a collapsible left Chat History sidebar opening chats in a narrow drawer. Telemetry RPC is read-only; no agent or MCP access.
+- Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps; each Trends panel has its own window, metrics and curve/smoothing settings, and each window in use is fetched once. The layout persists in browser storage with Default, Monitoring and Terminal focus presets and Reset; every drag action has a keyboard path (group menu, Alt+Left/Right, Delete, focusable sashes). Terminal and Heartbeat are single-instance. Includes a collapsible left Chat History sidebar opening chats in a narrow drawer. Telemetry RPC is read-only; no agent or MCP access.
 - Pages: `mission-control`
 - Settings sections: none
 - Tools: none
@@ -115,7 +115,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Only for prompts recorded since this was added. The text is kept with the run's records. Workflow and helper turns record the same envelope, not yet shown in the Workflow player. A spec's Ready tab says who approved it. Code60 tool calls are recorded by name, input digest and outcome.
+- Limits: Only for prompts recorded since this was added. The text is kept with the run's records. Helper turns record the same envelope. Code60 tool calls are recorded by name, input digest and outcome.
 - Pages: none
 - Settings sections: none
 - Tools: none

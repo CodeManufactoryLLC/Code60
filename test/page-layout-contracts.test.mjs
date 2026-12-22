@@ -16,7 +16,7 @@ function rule(name, selector) {
 
 it("centers one compact left-aligned blank-tab action group without stretching its rows", () => {
   expect(rule("files", ".file-panel-empty")).toContain("place-items: center");
-  const group = rule("files", ".file-panel-empty-actions, .file-panel-saved-plans");
+  const group = rule("files", ".file-panel-empty-actions");
   for (const value of [
     "display: flex",
     "flex-direction: column",

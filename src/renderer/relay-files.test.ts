@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import type { Snapshot } from "../bridge/index.js";
 import { relayFileRoots, relayFileScope } from "./relay-files.js";
 import type { ShownSnapshot } from "./shown-view.js";
 

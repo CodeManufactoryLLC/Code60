@@ -2,24 +2,20 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
-  FACTORY_STAGE_LABEL_SET,
-  type FactoryStageLabel,
   GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
   type GithubBranchPull,
-  type GithubCommitChecks,
   type GithubConnectionAction,
   type GithubConnectionState,
-  type GithubFactoryMerge,
-  type GithubFactoryMergeResult,
-  type GithubFactoryPull,
-  type GithubFactoryPullState,
-  type GithubIssueText,
   type GithubMergedPullRequest,
   type GithubOverview,
   type GithubProblem,
   type GithubProjectOverview,
+  type GithubPullDraft,
+  type GithubPullMerge,
+  type GithubPullMergeResult,
+  type GithubPullState,
   type GithubRepository,
   type GithubRepositoryDefaults,
   type GithubRepositoryTarget,
@@ -28,8 +24,6 @@ import {
   type GithubWrite,
   type GithubWriteResult,
   githubBranchPullSchema,
-  githubFactoryPullSchema,
-  githubMergeChecks,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -764,27 +758,6 @@ export class GithubService {
     return found;
   }
 
-  /**
-   * One issue's title and body for Make spec on the Projects page: one fixed REST read, its body
-   * cut to `GITHUB_LIMITS.body` characters. Failures carry fixed messages only.
-   */
-  async issue(
-    directory: string | null,
-    number: number,
-    signal?: AbortSignal,
-  ): Promise<GithubIssueText> {
-    const { token, repository } = await this.target(directory, signal);
-    const issue = await this.call(token, () =>
-      this.client.issue(token, repository, number, signal),
-    );
-    return {
-      number: issue.number,
-      title: issue.title,
-      body: issue.body,
-      bodyTruncated: issue.bodyTruncated,
-    };
-  }
-
   /** The token and the project's github.com repository, or a fixed error saying what is missing. */
   private async target(
     directory: string | null,
@@ -848,23 +821,10 @@ export class GithubService {
     throw new GithubError(result.problem ?? "invalid-response");
   }
 
-  /**
-   * Opens the pull request of a Factory build in the project's own repository: from a branch under the Factory's fixed prefix, sent once. Only the Factory of
-   * that project reaches this; no page request and no agent tool does. A failure is a
-   * `GithubError`; one marked `uncertain` may have opened the pull request.
-   */
-  async openFactoryPullRequest(
-    directory: string,
-    pull: GithubFactoryPull,
-    signal?: AbortSignal,
-  ): Promise<{ repository: string; number: number }> {
-    return this.openPull(directory, githubFactoryPullSchema.parse(pull), signal);
-  }
-
-  /** Opens a workstream's pull request, from a branch Code60 made, as the Factory's is opened. */
+  /** Opens a workstream's pull request, from a branch Code60 made, sent once. */
   async openBranchPull(
     directory: string,
-    pull: GithubFactoryPull,
+    pull: GithubPullDraft,
   ): Promise<{ repository: string; number: number }> {
     return this.openPull(directory, githubBranchPullSchema.parse(pull));
   }
@@ -908,7 +868,7 @@ export class GithubService {
 
   private async openPull(
     directory: string,
-    checked: GithubFactoryPull,
+    checked: GithubPullDraft,
     signal?: AbortSignal,
   ): Promise<{ repository: string; number: number }> {
     const { token, repository } = await this.target(directory, signal);
@@ -931,132 +891,36 @@ export class GithubService {
   }
 
   /**
-   * What the Factory's push sends with: the project's github.com repository, from its
-   * local `origin` URL, and the sign-in's current token, renewed first when it is about to expire.
-   * Only the Factory's push reaches this, and the token goes only to the one Git command that
-   * pushes to that repository on github.com.
+   * What a push of a Code60 branch sends with: the project's github.com repository, from its local
+   * `origin` URL, and the sign-in's current token, renewed first when it is about to expire. The
+   * token goes only to the one Git command that pushes to that repository on github.com.
    */
-  factoryPushCredential(
+  pushCredential(
     directory: string,
     signal?: AbortSignal,
   ): Promise<{ token: string; repository: GithubRepository }> {
     return this.target(directory, signal);
   }
 
-  /**
-   * The Factory's stage label on an issue or pull request of the project's own repository
-   * (KB-SUB-002): only a label from the fixed set, and only removals of the others in it. Only the
-   * Factory of that project reaches this; no page request and no agent tool does. A failure is a
-   * `GithubError`; one marked `uncertain` may have changed the labels.
-   */
-  async factoryStageLabel(
-    directory: string,
-    number: number,
-    label: FactoryStageLabel | null,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (!Number.isSafeInteger(number) || number < 1)
-      throw new Error("Could not label this item: its number is not valid.");
-    if (label !== null && !FACTORY_STAGE_LABEL_SET.includes(label))
-      throw new Error("Could not label this item: the label is not a Factory stage label.");
-    const { token, repository } = await this.target(directory, signal);
-    const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
-    const changed = () => {
-      for (const key of [...this.overviews.keys()])
-        if (key.endsWith(suffix)) this.overviews.delete(key);
-    };
-    try {
-      await this.call(token, () =>
-        this.client.stageLabel(token, repository, number, label, signal),
-      );
-      changed();
-    } catch (error) {
-      if (!(error instanceof GithubError)) throw error;
-      if (error.uncertain) changed();
-      throw await this.explain(error, token, repository, signal);
-    }
-  }
-
-  /** A Factory pull request as it stands on GitHub now; never answered from memory. */
-  async factoryPull(
+  /** A pull request as it stands on GitHub now; never answered from memory. */
+  async pullState(
     directory: string,
     number: number,
     signal?: AbortSignal,
-  ): Promise<GithubFactoryPullState> {
+  ): Promise<GithubPullState> {
     const { token, repository } = await this.target(directory, signal);
-    return this.call(token, () => this.client.factoryPull(token, repository, number, signal));
+    return this.call(token, () => this.client.pullState(token, repository, number, signal));
   }
 
   /**
-   * The default branch and allowed merge methods of the project's repository, for a Factory nobody
-   * saved yet (KB-SUB-002). A read of the repository `origin` names.
+   * The default branch and allowed merge methods of the project's repository. A read of the repository `origin` names.
    */
-  async factoryRepository(
+  async repositoryDefaults(
     directory: string,
     signal?: AbortSignal,
   ): Promise<GithubRepositoryDefaults> {
     const { token, repository } = await this.target(directory, signal);
     return this.call(token, () => this.client.repositoryDefaults(token, repository, signal));
-  }
-
-  /** The checks of one commit of the project's repository, for the build after a merge. */
-  async factoryCommitChecks(
-    directory: string,
-    commit: string,
-    signal?: AbortSignal,
-  ): Promise<GithubCommitChecks> {
-    const { token, repository } = await this.target(directory, signal);
-    return this.call(token, () => this.client.commitChecks(token, repository, commit, signal));
-  }
-
-  /**
-   * Has GitHub Actions run the failed jobs of one commit again, for the Work Owner of a Factory
-   * build. Returns how many runs started again; a failure is a `GithubError`.
-   */
-  async factoryRerun(
-    directory: string,
-    rerun: { number: number; head: string },
-    signal?: AbortSignal,
-  ): Promise<number> {
-    const result = await this.write(directory, { action: "rerun-failed", ...rerun }, signal);
-    // Without an answer the runs may have started: the Factory reads the checks again either way.
-    if (result.done || result.uncertain) return result.rerun ?? 1;
-    throw new GithubError(result.problem ?? "invalid-response");
-  }
-
-  /**
-   * The Factory's merge, without a confirmation in the page. It reads the pull
-   * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
-   * at exactly `head`, with every check the base branch requires on that commit complete and
-   * successful (every check at all where GitHub did not say which are required). It then merges
-   * once, or adds the pull request to its merge queue once where the base branch has one; GitHub
-   * refuses either if the head moved meanwhile. Branch protection is never bypassed.
-   */
-  async factoryMerge(
-    directory: string,
-    merge: GithubFactoryMerge,
-    signal?: AbortSignal,
-  ): Promise<GithubFactoryMergeResult> {
-    const { token, repository } = await this.target(directory, signal);
-    const pull = await this.call(token, () =>
-      this.client.factoryPull(token, repository, merge.number, signal),
-    );
-    const refuse = (reason: string): GithubFactoryMergeResult => ({
-      done: false,
-      problem: "conflict",
-      uncertain: false,
-      queued: false,
-      reason,
-    });
-    if (!githubFactoryPullSchema.shape.head.safeParse(pull.branch).success)
-      return refuse("This pull request is not one the Factory opened.");
-    if (pull.state !== "open") return refuse("The pull request is not open.");
-    if (pull.head !== merge.head)
-      return refuse("The pull request changed after the reviewer approved it.");
-    const state = githubMergeChecks(pull.checks.state, pull.required, merge.requireChecks);
-    if (state !== "success" && !(state === "none" && !merge.requireChecks))
-      return refuse("Not every check on the approved commit has passed.");
-    return this.sendMerge(token, repository, pull, merge, signal);
   }
 
   /**
@@ -1065,11 +929,11 @@ export class GithubService {
    */
   async mergePull(
     directory: string,
-    merge: Omit<GithubFactoryMerge, "requireChecks">,
-  ): Promise<GithubFactoryMergeResult> {
+    merge: Omit<GithubPullMerge, "requireChecks">,
+  ): Promise<GithubPullMergeResult> {
     const { token, repository } = await this.target(directory);
     const pull = await this.call(token, () =>
-      this.client.factoryPull(token, repository, merge.number),
+      this.client.pullState(token, repository, merge.number),
     );
     return this.sendMerge(token, repository, pull, merge);
   }
@@ -1077,10 +941,10 @@ export class GithubService {
   private async sendMerge(
     token: string,
     repository: GithubRepository,
-    pull: GithubFactoryPullState,
-    merge: Omit<GithubFactoryMerge, "requireChecks">,
+    pull: GithubPullState,
+    merge: Omit<GithubPullMerge, "requireChecks">,
     signal?: AbortSignal,
-  ): Promise<GithubFactoryMergeResult> {
+  ): Promise<GithubPullMergeResult> {
     if (!pull.queue)
       return {
         ...(await this.send(

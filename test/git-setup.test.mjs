@@ -8,7 +8,7 @@ import {
   REPORT,
   SECRET_FILES,
 } from "../scripts/git-setup.mjs";
-import { committedPaths } from "../scripts/plan-gate.mjs";
+import { committedPaths } from "../scripts/orchestrator-eval.mjs";
 import { parseControlArgs } from "../src/application/mcp-control.js";
 import * as contracts from "../src/contracts/index.js";
 
@@ -18,8 +18,6 @@ const deps = {
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   write: async (folder, files) => written.push({ folder, files }),

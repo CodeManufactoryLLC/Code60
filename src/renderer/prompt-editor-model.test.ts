@@ -25,20 +25,20 @@ describe("prompt editor model", () => {
   it("merges the prompt catalog with live editable state and filters by ID, name, and mode", () => {
     const items = buildPromptCatalogItems([
       {
-        id: "plan.accepted.project",
-        fields: ["planId"],
-        template: "Custom plan {{planId}}",
+        id: "task.continue-after-limit",
+        fields: ["limit"],
+        template: "Custom limit {{limit}}",
         source: "database",
-        fallback: DEFAULT_PROMPT_TEMPLATES["plan.accepted.project"],
+        fallback: DEFAULT_PROMPT_TEMPLATES["task.continue-after-limit"],
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(81);
-    expect(filterPromptCatalog(items, "", "editable")).toHaveLength(10);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(71);
-    const plan = items.find((entry) => entry.id === "plan.accepted.project");
-    expect(plan?.editable && plan.source).toBe("database");
-    expect(plan?.editable && plan.template).toBe("Custom plan {{planId}}");
+    expect(items).toHaveLength(55);
+    expect(filterPromptCatalog(items, "", "editable")).toHaveLength(9);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(46);
+    const limit = items.find((entry) => entry.id === "task.continue-after-limit");
+    expect(limit?.editable && limit.source).toBe("database");
+    expect(limit?.editable && limit.template).toBe("Custom limit {{limit}}");
 
     const relayHits = filterPromptCatalog(items, "relay", "all");
     expect(relayHits.some((entry) => entry.id === "contract.relay-addendum")).toBe(true);
@@ -70,8 +70,8 @@ describe("prompt editor model", () => {
     });
     expect(previewPrompt("handoff.summary", "{{nope}}")).toMatchObject({ ok: false });
 
-    const plan = previewPrompt("plan.accepted.project", "Run {{planId}}");
-    expect(plan).toEqual({ ok: true, text: "Run 11111111-2222-4333-8444-555555555555" });
+    const limit = previewPrompt("task.continue-after-limit", "Wait: {{limit}}");
+    expect(limit.ok && limit.text).toMatch(/^Wait: .+/);
     const title = previewPrompt("utility.chat-title", "Short title.");
     expect(title.ok && title.text).toContain("Short title.");
     expect(title.ok && title.text).toContain("untrusted conversation data");

@@ -5,7 +5,6 @@ import { z } from "zod";
 import type { TaskEntry, TaskGit } from "../git/index.js";
 import {
   atomicReplace,
-  containedPath,
   hostPlatform,
   isExecutableMode,
   newFilePermissions,

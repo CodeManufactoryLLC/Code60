@@ -57,7 +57,6 @@ export interface TargetDispatch {
   label?: string | undefined;
   base?: string | undefined;
   turnTimeout?: string | undefined;
-  planTaskId?: string | undefined;
   exploratory?: boolean | undefined;
 }
 /** A dispatch request ID, kept so a retry returns its accepted worker instead of a new one. */

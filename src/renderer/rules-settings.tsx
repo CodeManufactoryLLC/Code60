@@ -86,7 +86,7 @@ export function RulesSettings({
       <SettingsHeader
         page="rules"
         id={`${id}-heading`}
-        tip="Code60 sends these rules at the start of each turn to every agent, in every project: Relay, Custom Assistants, project chats and their workers, Scheduled Jobs and Workflows. A change applies from the next turn."
+        tip="Code60 sends these rules at the start of each turn to every agent, in every project: Relay, Custom Assistants, project chats and their workers, and Scheduled Jobs. A change applies from the next turn."
         primaryAction={{
           label: "Save",
           disabled: !state.canSave,

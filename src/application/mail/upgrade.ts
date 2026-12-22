@@ -13,9 +13,9 @@ import { chatMailAddresses } from "../mailbox-chat-receiver.js";
 import { type MailRecord, MailRefusedError } from "../mailbox-store.js";
 
 /**
- * The one-time upgrade of work an older Code60 saved as waiting (REQ-4.2). Before the mailbox, an
- * accepted plan and queued review feedback were sent straight into a chat, so a restart failed or
- * paused them. On the first load of each plan or review store under this version, every such item
+ * The one-time upgrade of work an older Code60 saved as waiting (REQ-4.2). Before the mailbox,
+ * queued review feedback was sent straight into a chat, so a restart failed or paused it. On the
+ * first load of each review store under this version, every such item
  * is posted to its chat's lasting mailbox once, under the deterministic sender key
  * `migrated:<route>:<recordId>`: a second post while the first is open gives that message back,
  * and the store is recorded as upgraded in `mail-upgrade.json` (format
@@ -135,8 +135,8 @@ export class MailUpgrade {
 /** The mail a route reads from a project chat's mailboxes. */
 export type RouteMail = Pick<ChatMail, "post" | "list" | "settle">;
 
-/** The address a project chat's own mail goes to: its spec for a Work Owner, else its run. */
-export function chatOwnerAddress(session: Pick<ChatSession, "spec" | "run">) {
+/** The address a project chat's own mail goes to. */
+export function chatOwnerAddress(session: Pick<ChatSession, "run">) {
   return chatMailAddresses(session).find(isOwnerAddress) as OwnerAddress | undefined;
 }
 
@@ -146,7 +146,7 @@ export function chatOwnerAddress(session: Pick<ChatSession, "spec" | "run">) {
  */
 export function routeRow(
   mail: RouteMail,
-  session: Pick<ChatSession, "spec" | "run">,
+  session: Pick<ChatSession, "run">,
   keys: readonly string[],
   prefixes: readonly string[] = [],
 ): MailRecord | undefined {
@@ -162,7 +162,7 @@ export function routeRow(
 }
 
 /**
- * Names the task a mail turn runs under, as the direct send of a plan or feedback did, so the
+ * Names the task a mail turn runs under, as the direct send of feedback did, so the
  * agent can dispatch workers for it in that turn. The mailbox takes a batch into a turn and tells
  * the host before it sends; the send itself waits for the lifecycle lock, which the route's pass
  * holds first, so the task is set while the batch is being sent and before the turn reads it.
@@ -179,7 +179,7 @@ export function turnTask(
 /** Code60's messages still waiting for the chat whose key starts with one of the prefixes. */
 export function waitingRows(
   mail: RouteMail,
-  session: Pick<ChatSession, "spec" | "run">,
+  session: Pick<ChatSession, "run">,
   prefixes: readonly string[],
 ): MailRecord[] {
   return chatMailAddresses(session)

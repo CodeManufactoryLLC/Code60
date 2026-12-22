@@ -1,7 +1,6 @@
 import { chatEventKey } from "./chats.js";
 import type { RecallSource } from "./memory-recall.js";
 import type { ShownState } from "./shown-view.js";
-import type { DesktopState } from "./snapshot-state.js";
 import type { Transcripts } from "./transcripts.js";
 
 /** Bind to the displayed chat, not whichever project or orchestrator is selected. */

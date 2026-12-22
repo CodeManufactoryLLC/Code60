@@ -11,19 +11,9 @@ import {
   type Worker,
 } from "./conversation-coordinator.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
-import {
-  agentMailKey,
-  postAutomatic,
-  type SpecGateCheck,
-  specDecisionKey,
-  specGateCheck,
-  specGateKey,
-  specItemKey,
-  workOwnerItem,
-} from "./mail/post.js";
+import { agentMailKey, withdrawnWhenSpent } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "./mailbox-store.js";
-import type { PlanStore } from "./plans.js";
 import { sqliteAvailable } from "./projects.js";
 import { captureTask } from "./task-context.js";
 
@@ -264,23 +254,16 @@ describe("conversation coordination", () => {
     expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:2:finished"]);
     h.coordinator.stop();
   });
-  it("keeps an ended worker registered while an active plan, a queued update or an open review needs it", () => {
+  it("keeps an ended worker registered while a queued update or an open review needs it", () => {
     const h = ended();
     h.finish();
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
     h.deliverAll(h.session);
     h.review = true;
     h.coordinator.releaseEnded();
     expect(h.coordinator.workers.has("worker")).toBe(true);
     h.review = false;
-    const plan = { id: "plan", tasks: [{ id: "step", workerIds: ["worker"] }] };
-    h.session.plans = { active: () => plan } as unknown as PlanStore;
-    h.coordinator.releaseEnded();
-    expect(h.coordinator.workers.has("worker")).toBe(true);
-    plan.tasks = [];
-    (h.coordinator.workers.get("worker") as Worker).planId = "plan";
-    h.coordinator.releaseEnded();
-    expect(h.coordinator.workers.has("worker")).toBe(true);
-    h.session.plans = undefined;
     // A live worker stays too.
     h.view.status = "idle";
     h.coordinator.releaseEnded();
@@ -507,12 +490,11 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
     h.coordinator.stop();
   });
 
-  it("posts a Work Owner's worker results to spec:<specId>, which reopens its chat", () => {
+  it("posts a Work Owner's worker results to its own chat", () => {
     const h = harness();
-    const specId = randomUUID();
-    h.session.spec = { id: specId };
+    h.session.workstream = { id: randomUUID() };
     h.end();
-    expect(posts(h.mail, h.session).map((post) => post.to)).toEqual([`spec:${specId}`]);
+    expect(posts(h.mail, h.session).map((post) => post.to)).toEqual(["chat:chat"]);
     h.coordinator.stop();
   });
 
@@ -780,104 +762,25 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
   });
 });
 
-describe.skipIf(!sqliteAvailable())("Work Owner gate requests in the mailbox", () => {
-  const SPEC = "01900000-0000-4000-8000-0000000000b1";
-  const TO = `spec:${SPEC}` as const;
+describe("mail withdrawn when its conversation cannot take it", () => {
+  const SPEC = "spec:01900000-0000-4000-8000-0000000000b1" as const;
 
-  /** A Work Owner whose gate requests are checked against `wanted`, by their saved data. */
-  function owner(wanted: (check: SpecGateCheck) => boolean) {
-    const m = storeMail();
-    const chat = { id: "chat", status: "idle", stopping: false } as RunView;
-    const checks: SpecGateCheck[] = [];
-    const coordinator = new ConversationCoordinator({
-      directory: () => "/project",
-      view: () => undefined,
-      closing: () => false,
-      changed: vi.fn(),
-      formatUpdates: JSON.stringify,
-      deliver: vi.fn(() => Promise.resolve(true)),
-      mail: () => m.mail,
-      gateCurrent: (check) => {
-        checks.push(check);
-        return wanted(check);
-      },
-    });
-    const session = coordinator.current;
-    session.spec = { id: SPEC };
-    session.chat = { runs: () => [chat] } as Orchestrator;
-    const gate = (stage: string, revision: number) =>
-      postAutomatic(
-        "spec.gate-request",
-        TO,
-        { text: `Write the ${stage} step`, key: specGateKey({ specId: SPEC, stage, revision }) },
-        m.mail,
-      );
-    const waiting = () => m.store.list(TO, ["waiting"]).map((row) => row.text);
-    return { ...m, coordinator, session, chat, checks, gate, waiting };
-  }
-
-  it("saves the re-check as data and reads it back only from a gate request's own mail", () => {
-    const check = { specId: SPEC, stage: "design", revision: 7 };
-    const key = specGateKey(check);
-    expect(specGateCheck({ from: "code60", to: TO, key })).toEqual(check);
-    // Another sender's key, another spec's mailbox, or a key that is not a gate's: no re-check.
-    expect(specGateCheck({ from: "relay", to: TO, key })).toBeUndefined();
-    expect(specGateCheck({ from: "code60", to: "spec:other", key })).toBeUndefined();
-    expect(specGateCheck({ from: "code60", to: TO, key: "decision:1" })).toBeUndefined();
-    expect(specGateCheck({ from: "code60", to: TO, key: `gate:${SPEC}:design:x` })).toBeUndefined();
+  it("is a message between agents, whose record is offered again, and never other chat mail", () => {
+    for (const route of ["agent.message", "agent.reply"] as const) {
+      const key = agentMailKey(route, "m-1", { type: "relay" });
+      expect(withdrawnWhenSpent({ from: "code60", to: "chat:run-1", key })).toBe(true);
+      // Relay's own is not a Work Owner's, and another sender cannot claim the key.
+      expect(withdrawnWhenSpent({ from: "code60", to: "relay", key })).toBe(false);
+      expect(withdrawnWhenSpent({ from: "relay", to: "chat:run-1", key })).toBe(false);
+    }
+    for (const key of ["worker:run-1:1:idle", "feedback:r:b", undefined])
+      expect(
+        withdrawnWhenSpent({ from: "code60", to: "chat:run-1", ...(key ? { key } : {}) }),
+      ).toBe(false);
   });
 
-  it("withdraws a gate request no longer wanted before the mail takes a turn, and keeps the rest", () => {
-    const h = owner((check) => check.stage !== "design");
-    h.gate("design", 3);
-    h.gate("plan", 4);
-    postAutomatic("spec.factory-note", TO, { text: "The spec moved to Plan." }, h.mail);
-    expect(h.waiting()).toHaveLength(3);
-    expect(h.coordinator.mailFree(h.session)).toBe(true);
-    // Each request was checked from its saved data, not from anything held in memory.
-    expect(h.checks).toEqual([
-      { specId: SPEC, stage: "design", revision: 3 },
-      { specId: SPEC, stage: "plan", revision: 4 },
-    ]);
-    expect(h.waiting()).toEqual(["Write the plan step", "The spec moved to Plan."]);
-    expect(h.store.list(TO, ["settled"]).map((row) => row.text)).toEqual(["Write the design step"]);
-  });
-
-  it("drops a request whose check throws, and checks nothing while the chat is busy", () => {
-    const h = owner(() => {
-      throw new Error("The database is gone");
-    });
-    h.gate("design", 3);
-    h.chat.status = "running";
-    expect(h.coordinator.mailFree(h.session)).toBe(false);
-    expect(h.checks).toEqual([]);
-    expect(h.waiting()).toHaveLength(1);
-    h.chat.status = "idle";
-    expect(h.coordinator.mailFree(h.session)).toBe(true);
-    expect(h.waiting()).toEqual([]);
-  });
-
-  it("knows a Work Owner's own items, which are never passed on to Relay", () => {
-    for (const key of [
-      specGateKey({ specId: SPEC, stage: "design", revision: 1 }),
-      specDecisionKey("d-1"),
-      specItemKey("note", "n-1"),
-      agentMailKey("agent.message", "m-1", { type: "relay" }),
-      agentMailKey("agent.reply", "m-2", { type: "relay" }),
-    ])
-      expect(workOwnerItem({ from: "code60", to: TO, key })).toBe(true);
-    // Worker results, another sender's mail, or a project chat's mail are not.
-    expect(workOwnerItem({ from: "code60", to: TO, key: "worker:run-1:1" })).toBe(false);
-    expect(workOwnerItem({ from: "relay", to: TO, key: "note:n-1" })).toBe(false);
-    expect(workOwnerItem({ from: "code60", to: "chat:run-1", key: "note:n-1" })).toBe(false);
-    expect(workOwnerItem({ from: "code60", to: TO })).toBe(false);
-  });
-
-  it("posts the same request once while it is open", () => {
-    const h = owner(() => true);
-    const first = h.gate("design", 3);
-    expect(h.gate("design", 3).id).toBe(first.id);
-    expect(h.gate("design", 4).id).not.toBe(first.id);
-    expect(h.waiting()).toHaveLength(2);
+  it("is anything an earlier Code60 left for a spec's chat", () => {
+    expect(withdrawnWhenSpent({ from: "code60", to: SPEC, key: "decision:1" })).toBe(true);
+    expect(withdrawnWhenSpent({ from: "relay", to: SPEC })).toBe(true);
   });
 });

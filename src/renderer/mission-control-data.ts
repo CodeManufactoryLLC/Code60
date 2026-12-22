@@ -5,8 +5,6 @@ import {
   MISSION_CONTROL_SAMPLE_INTERVAL_MS,
   type MissionControlSnapshot,
   type MissionControlWindow,
-  type WorkflowList,
-  type WorkflowRecord,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 
@@ -14,19 +12,16 @@ import { errorMessage } from "./error-message.js";
  * Live data for every Mission Control panel. One store fetches each time window that open panels
  * need once, so two Trends panels on the same window share requests, and keeps the page's rules:
  * refresh at once when activated, poll only while active, visible and unpaused, never let a stale
- * response overwrite a newer one, and keep the last good workflow list through transient errors.
+ * response overwrite a newer one.
  */
 
 export type MissionControlDataApi = Pick<ApplicationClient, "missionControlSnapshot"> &
-  Partial<Pick<ApplicationClient, "workflow" | "heartbeat" | "onHeartbeatChanged">>;
+  Partial<Pick<ApplicationClient, "heartbeat" | "onHeartbeatChanged">>;
 
 export interface MissionControlDataState {
   snapshots: Partial<Record<MissionControlWindow, MissionControlSnapshot>>;
   loading: Partial<Record<MissionControlWindow, boolean>>;
   errors: Partial<Record<MissionControlWindow, string>>;
-  workflows: WorkflowRecord[];
-  workflowsLoading: boolean;
-  workflowsError: string;
   heartbeat: HeartbeatSnapshot | null;
   heartbeatLoading: boolean;
   heartbeatTriggering: boolean;
@@ -45,15 +40,10 @@ export interface DataTimers {
   clearInterval(handle: unknown): void;
 }
 
-export const WORKFLOW_POLL_MS = 3_000;
-
 const EMPTY_STATE: MissionControlDataState = {
   snapshots: {},
   loading: {},
   errors: {},
-  workflows: [],
-  workflowsLoading: false,
-  workflowsError: "",
   heartbeat: null,
   heartbeatLoading: false,
   heartbeatTriggering: false,
@@ -77,10 +67,6 @@ export class MissionControlData {
   private readonly snapshotSeq = new Map<MissionControlWindow, number>();
   private readonly snapshotInFlight = new Set<MissionControlWindow>();
   private snapshotTimer: { handle: unknown; ms: number } | null = null;
-  private workflowSeq = 0;
-  private workflowInFlight = false;
-  private workflowsLoaded = false;
-  private workflowTimer: unknown = null;
   private heartbeatGeneration = 0;
   private heartbeatOff: (() => void) | null = null;
   private heartbeatSubscribed = false;
@@ -110,10 +96,8 @@ export class MissionControlData {
         if (!previous.active || !previous.windows.includes(window))
           void this.loadSnapshot(window, true);
       }
-      if (!previous.active) void this.loadWorkflows(true);
     }
     this.syncSnapshotTimer();
-    this.syncWorkflowTimer();
     this.syncHeartbeat();
   }
 
@@ -145,19 +129,6 @@ export class MissionControlData {
         for (const window of this.options.windows) void this.loadSnapshot(window, false);
       }, ms);
       this.snapshotTimer = { handle, ms };
-    }
-  }
-
-  private syncWorkflowTimer(): void {
-    const wanted = this.polling() && Boolean(this.api.workflow);
-    if (!wanted && this.workflowTimer !== null) {
-      this.timers.clearInterval(this.workflowTimer);
-      this.workflowTimer = null;
-    } else if (wanted && this.workflowTimer === null) {
-      this.workflowTimer = this.timers.setInterval(
-        () => void this.loadWorkflows(false),
-        WORKFLOW_POLL_MS,
-      );
     }
   }
 
@@ -196,30 +167,6 @@ export class MissionControlData {
       if (current()) {
         this.snapshotInFlight.delete(window);
         this.update({ loading: { ...this.state.loading, [window]: false } });
-      }
-    }
-  }
-
-  async loadWorkflows(allowOverlap: boolean): Promise<void> {
-    if (!this.api.workflow) return;
-    if (!allowOverlap && this.workflowInFlight) return;
-    const seq = ++this.workflowSeq;
-    this.workflowInFlight = true;
-    if (!this.workflowsLoaded) this.update({ workflowsLoading: true });
-    try {
-      const listing = (await this.api.workflow({ action: "list" })) as WorkflowList;
-      if (seq !== this.workflowSeq) return;
-      this.workflowsLoaded = true;
-      this.update({ workflows: listing.entries ?? [], workflowsError: "" });
-    } catch {
-      // Keep the last verified list on transient refresh errors; say so only when there is none.
-      if (seq === this.workflowSeq && !this.workflowsLoaded) {
-        this.update({ workflowsError: "Could not load workflows." });
-      }
-    } finally {
-      if (seq === this.workflowSeq) {
-        this.workflowInFlight = false;
-        this.update({ workflowsLoading: false });
       }
     }
   }

@@ -51,13 +51,10 @@ function initialExpandedDomains(): Record<PromptDomain, boolean> {
     handoff: true,
     mailbox: false,
     memory: true,
-    plan: true,
     review: true,
-    spec: false,
     task: true,
     utility: true,
     worker: true,
-    workflow: false,
   };
 }
 

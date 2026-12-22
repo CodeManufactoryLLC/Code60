@@ -55,11 +55,6 @@ without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
 
 
-## Native workflows
-
-Workflow and drafting contracts are strict and browser-safe. Preserve task indices and cursors, bounded evidence, per-workflow provider selection and separate draft versus execution authority.
-
-
 ## MCP connector guided management (phase 3)
 
 Apps → MCP Servers manages dedicated mcp.json files through five narrow human

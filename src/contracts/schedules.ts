@@ -4,7 +4,6 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 import { automationScheduleSchema, isoInstant } from "./schedule-times.js";
-import { isAbsoluteLocalPath } from "./values.js";
 
 const MINUTE_SECONDS = 60;
 const DAY_SECONDS = 24 * 60 * MINUTE_SECONDS;
@@ -28,8 +27,6 @@ export const SCHEDULE_LIMITS = {
   statement: 600,
   note: 400,
   reason: 600,
-  /** Project folders whose Factory one schedule watches. */
-  projects: 5,
   minDelaySeconds: 10,
   maxDelaySeconds: 7 * DAY_SECONDS,
   minEveryMinutes: 1,
@@ -57,26 +54,6 @@ export type ScheduleOwner = z.infer<typeof scheduleOwnerSchema>;
 
 export const sameOwner = (a: ScheduleOwner, b: ScheduleOwner): boolean =>
   a.kind === b.kind && (a.kind === "relay" || a.id === (b as { id: string }).id);
-
-/** What a schedule remembers of one spec on a Factory line, to tell what changed. */
-const specLineSchema = z.strictObject({
-  title: z.string().max(200),
-  stage: z.string().max(100),
-  waiting: z.literal(true).optional(),
-  pull: z.number().int().positive().optional(),
-});
-/** One project's Factory line by spec id, or null when Code60 could not read it. */
-export const watchedLineSchema = z.record(z.string().max(100), specLineSchema).nullable();
-export type WatchedLine = z.infer<typeof watchedLineSchema>;
-
-const projectFolder = z
-  .string()
-  .min(1)
-  .max(4096)
-  .refine(
-    (path) => !path.includes("\0") && isAbsoluteLocalPath(path),
-    "projects must be absolute project folders",
-  );
 
 /** When a conversation schedule runs: once, or on a recurring schedule as jobs do. */
 export const scheduleWhenSchema = z.discriminatedUnion("type", [
@@ -113,10 +90,8 @@ export const conversationScheduleSchema = z.strictObject({
   when: scheduleWhenSchema,
   /** Runs left, counting the next one; absent when it runs until it is ended. */
   runsLeft: z.number().int().min(0).max(SCHEDULE_LIMITS.maxRuns).optional(),
-  /** Present when the schedule runs only if something changed: worker turns and these Factories. */
-  watch: z
-    .strictObject({ projects: z.array(projectFolder).max(SCHEDULE_LIMITS.projects) })
-    .optional(),
+  /** Runs only when a worker turn ended in the owner conversation since the last run. */
+  onlyIfChanged: z.literal(true).optional(),
   setAt: isoInstant,
   setBy: z.enum(["agent", "person"]),
   /** The request that set it, so Undo of that request ends it. */
@@ -138,8 +113,6 @@ export const conversationScheduleSchema = z.strictObject({
   missed: z.strictObject({ at: isoInstant, count: z.number().int().positive() }).optional(),
   /** Worker turns that ended in the owner conversation since the last delivered run. */
   workerTurns: z.number().int().min(0),
-  /** The Factory lines as they were at the last delivered run, or when it was set. */
-  baseline: z.record(z.string().max(4096), watchedLineSchema),
 });
 export type ConversationSchedule = z.infer<typeof conversationScheduleSchema>;
 
@@ -163,7 +136,6 @@ export const scheduleDraftSchema = z
     when: scheduleWhenSchema,
     times: z.number().int().min(1).max(SCHEDULE_LIMITS.maxRuns).optional(),
     onlyIfChanged: z.boolean().optional(),
-    projects: z.array(projectFolder).max(SCHEDULE_LIMITS.projects).optional(),
   })
   .superRefine((draft, context) => {
     const issue = (message: string) => context.addIssue({ code: "custom", message });
@@ -179,10 +151,6 @@ export const scheduleDraftSchema = z
       draft.when.everyMinutes < SCHEDULE_LIMITS.minGoalEveryMinutes
     )
       issue("A goal is checked at most every 15 minutes");
-    if (draft.projects?.length && !draft.onlyIfChanged)
-      issue("projects are watched only when onlyIfChanged is true");
-    if (draft.projects && new Set(draft.projects).size !== draft.projects.length)
-      issue("projects must be unique");
   });
 export type ScheduleDraft = z.input<typeof scheduleDraftSchema>;
 
@@ -200,7 +168,6 @@ export interface ScheduleSummary {
   nextRunAt?: string;
   paused: boolean;
   onlyIfChanged: boolean;
-  projects: string[];
   runsLeft?: number;
   setAt: string;
   setBy: "agent" | "person";
@@ -252,8 +219,7 @@ export function summarizeSchedule(schedule: ConversationSchedule): ScheduleSumma
     when: scheduleWhenText(schedule.when, schedule.runsLeft),
     ...(schedule.nextRunAt ? { nextRunAt: schedule.nextRunAt } : {}),
     paused: !schedule.enabled,
-    onlyIfChanged: !!schedule.watch,
-    projects: [...(schedule.watch?.projects ?? [])],
+    onlyIfChanged: !!schedule.onlyIfChanged,
     ...(schedule.runsLeft === undefined ? {} : { runsLeft: schedule.runsLeft }),
     setAt: schedule.setAt,
     setBy: schedule.setBy,
@@ -295,7 +261,7 @@ export function scheduleRun(schedule: ConversationSchedule): ScheduleRun | undef
     since: pending.since,
     merged: pending.merged,
     changes: [...pending.changes],
-    onlyIfChanged: !!schedule.watch,
+    onlyIfChanged: !!schedule.onlyIfChanged,
   };
 }
 

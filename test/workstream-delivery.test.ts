@@ -36,8 +36,8 @@ function delivery(service: object = {}) {
   const made = workstreamDelivery({
     github: {
       forProject: (_directory, operation) => operation(service as never),
-      pushFactoryBranch: push,
-      fetchFactoryBase: async () => git(repo, "rev-parse", "main"),
+      pushBranch: push,
+      fetchBase: async () => git(repo, "rev-parse", "main"),
     },
     git: createGit(),
     review,
@@ -63,8 +63,6 @@ it("tells uncommitted work from committed, and commits it only when given a mess
   await made.review(repo, { ...nothing, commit }, "chat");
   expect(review).toHaveBeenCalledWith(
     expect.objectContaining({ title: "A", intent: "B", diff: expect.stringContaining("b.txt") }),
-    undefined,
-    "",
     expect.any(Function),
     "chat",
   );

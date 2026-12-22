@@ -18,24 +18,16 @@ import {
   renderAgentMessage,
   renderAgentReply,
   renderPrompt,
-  renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
   renderScheduleRun,
-  renderSpecChatBuildQuestion,
-  renderSpecChatDecision,
-  renderSpecChatFactoryNote,
-  renderSpecGateRequest,
-  renderSpecWriteStep,
   renderWorkstreamEvent,
   systemActor,
 } from "../src/contracts/index.js";
 import {
   agentMessageSender,
   briefSender,
-  personActionSender,
   reviewSender,
   scheduleRunSender,
-  specChatSender,
   workerUpdatesSender,
   workstreamEventSender,
 } from "../src/core/index.js";
@@ -52,13 +44,13 @@ import { formatRelayBrief } from "../src/debugger/index.js";
 
 const TEMPLATES = DEFAULT_PROMPT_TEMPLATES;
 const TASK = "task-1";
-const SPEC = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
+const WORKSTREAM = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
 const MESSAGE = "01900000-0000-4000-8000-00000000c0a1";
 const REPLY = "01900000-0000-4000-8000-00000000c0a2";
 /** The stamped sender of each message between agents, which its mail's sender key carries. */
 const AGENT_FROM = {
   "agent.message": { type: "relay" },
-  "agent.reply": { type: "spec", specId: SPEC },
+  "agent.reply": { type: "workstream", id: WORKSTREAM },
 } as const;
 
 const update: WorkerUpdate = {
@@ -103,14 +95,6 @@ const run = {
   onlyIfChanged: false,
 };
 
-const question = {
-  workflowId: "11111111-2222-4333-8444-555555555555",
-  workflow: "Build spec",
-  questionId: "q-1",
-  task: "T1",
-  question: "Which base branch?",
-};
-
 const brief: IncidentBrief = {
   id: "case-1",
   title: "Provider sign-in expired",
@@ -141,7 +125,6 @@ interface Golden {
 /** Each route as its call site builds it today, by receiver. */
 function todaysRoutes(): Golden[] {
   const projectUpdates = TEMPLATES["worker.updates.project"];
-  const planProject = TEMPLATES["plan.accepted.project"];
   return [
     {
       // ConversationCoordinator.deliverUpdates -> controller formatUpdates -> sendAutomatic.
@@ -182,51 +165,9 @@ function todaysRoutes(): Golden[] {
       sender: workerUpdatesSender("worker.updates.relay", undefined, TASK),
     },
     {
-      route: "spec.decision",
-      to: `spec:${SPEC}`,
-      text: renderSpecChatDecision("question", "decision-1", '{"plan":"..."}'),
-      sender: automaticSender("spec.decision", projectUpdates, undefined),
-    },
-    {
-      route: "spec.build-question",
-      to: `spec:${SPEC}`,
-      text: renderSpecChatBuildQuestion("spec", question),
-      sender: automaticSender("spec.build-question", projectUpdates, undefined),
-    },
-    {
-      route: "spec.build-question",
-      to: "chat:run-1",
-      text: renderSpecChatBuildQuestion("chat", question),
-      sender: automaticSender("spec.build-question", projectUpdates, undefined),
-    },
-    {
-      // RelayService.workflowQuestion, through the system lane.
-      route: "spec.build-question",
-      to: "relay",
-      text: renderSpecChatBuildQuestion("chat", question),
-      sender: specChatSender("build-question"),
-    },
-    {
-      route: "spec.gate-request",
-      to: `spec:${SPEC}`,
-      text: renderSpecGateRequest({
-        gate: "Design",
-        project: "/work/project",
-        specId: SPEC,
-        request: renderSpecWriteStep({ specId: SPEC, title: "Mail routes", step: "design" }),
-      }),
-      sender: automaticSender("spec.gate-request", projectUpdates, undefined),
-    },
-    {
-      route: "spec.factory-note",
-      to: `spec:${SPEC}`,
-      text: renderSpecChatFactoryNote("Building", "Two tasks merged."),
-      sender: automaticSender("spec.factory-note", projectUpdates, undefined),
-    },
-    {
       // AgentMessages.send: Relay's code60_send to a Work Owner (Agent Comms Part 4).
       route: "agent.message",
-      to: `spec:${SPEC}`,
+      to: "chat:run-1",
       text: renderAgentMessage({
         id: MESSAGE,
         from: { type: "relay" },
@@ -241,12 +182,12 @@ function todaysRoutes(): Golden[] {
       to: "relay",
       text: renderAgentReply({
         id: REPLY,
-        from: { type: "spec", specId: SPEC },
+        from: { type: "workstream", id: WORKSTREAM },
         kind: "request",
         text: "Rebased.",
         answers: MESSAGE,
       }),
-      sender: agentMessageSender({ type: "spec", specId: SPEC }, "reply"),
+      sender: agentMessageSender({ type: "workstream", id: WORKSTREAM }, "reply"),
     },
     {
       route: "agent.message",
@@ -261,7 +202,7 @@ function todaysRoutes(): Golden[] {
     },
     {
       route: "agent.reply",
-      to: `spec:${SPEC}`,
+      to: "chat:run-1",
       text: renderAgentReply({
         id: REPLY,
         from: AGENT_FROM["agent.message"],
@@ -283,19 +224,6 @@ function todaysRoutes(): Golden[] {
       to: "relay",
       text: renderScheduleRun([run]),
       sender: scheduleRunSender(),
-    },
-    {
-      // HostPlans: plan.accepted.project through sendTask.
-      route: "plan.accepted",
-      to: "chat:run-1",
-      text: renderPrompt("plan.accepted.project", planProject, { planId: "plan-1" }),
-      sender: personActionSender("plan.accepted.project", planProject),
-    },
-    {
-      route: "plan.accepted",
-      to: "relay",
-      text: renderRelayAcceptedPlanPrompt("plan-1", 3, "# Plan\n- one"),
-      sender: personActionSender("plan.accepted.relay"),
     },
     {
       // HostReviews: sendTask with no origin, so the person is recorded as the sender.
@@ -365,13 +293,11 @@ describe("automatic route goldens", () => {
 
   it("has a golden for every route and receiver in the table", () => {
     const covered = new Set(todaysRoutes().map((golden) => `${golden.route}@${golden.to}`));
-    const sample = { relay: "relay", assistant: "relay", chat: "chat:run-1", spec: `spec:${SPEC}` };
+    // A Custom Assistant runs Relay's code: same senders.
+    const sample = { relay: "relay", assistant: "relay", chat: "chat:run-1" };
     for (const route of MAIL_ROUTE_IDS)
-      for (const kind of Object.keys(MAIL_ROUTES[route].receivers) as (keyof typeof sample)[]) {
-        // A Work Owner is a project chat and a Custom Assistant runs Relay's code: same senders.
-        const stand = kind === "spec" && !covered.has(`${route}@${sample.spec}`) ? "chat" : kind;
-        expect(covered, `${route} to ${kind}`).toContain(`${route}@${sample[stand]}`);
-      }
+      for (const kind of Object.keys(MAIL_ROUTES[route].receivers) as (keyof typeof sample)[])
+        expect(covered, `${route} to ${kind}`).toContain(`${route}@${sample[kind]}`);
   });
 
   it("frames joined worker results exactly as today", () => {

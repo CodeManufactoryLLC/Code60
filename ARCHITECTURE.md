@@ -1,12 +1,12 @@
 # Code60 Architecture
 
-Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external workflow-engine daemon.
+Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external engine daemon.
 
-## Capability files
+## Workstream files
 
-The project database sidecar owns a Capabilities directory outside Git. A stable project directory contains one folder per capability. The application reads intent.md and requirements.md as the proposed outcome and stores the approved text, actor and time together in SQLite. A queued build refers to that approval even after someone edits the files. Optional design.md and plan.md provide guidance.
+The project database sidecar owns a `Workstreams` directory outside Git. Each workstream has one folder there with its tasks, one JSON file each, and any other files its Work Owner keeps. These files are the only copy: Code60 reads them each time and builds no index. SQLite holds the workstream's record, its limits, its questions with the exact text a person approved, and every delivery action.
 
-Project chats and Factory sessions use the same file operations. The host binds a build to its project from the saved worktree record. Its separate MCP endpoint checks the current turn, open project, database and active build on every call. Saving a file does not send a message or grant authority.
+The person, the Work Owner and its subagents work with ordinary files. The host takes the workstream from the session it keeps, never from a tool call. Saving a file does not send a message or grant authority. See [workstreams.md](knowledge/subsystems/workstreams.md) (`KB-SUB-005`) and [workstream-delivery.md](knowledge/subsystems/workstream-delivery.md) (`KB-SUB-004`).
 
 ## Accepted Direction: Electron Desktop Apps
 
@@ -38,7 +38,7 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents`, `usage` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
-| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory |
+| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workstreams, terminals, Memory |
 | `management` | `gateway`, `platform`, `core`, `contracts`, `usage` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform`, `search` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, xterm.js, `BrowserClient` |
@@ -46,7 +46,7 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | `search` | `core`, `agents`, `contracts` | Embedding chunking and ranking, codebase chunking, hybrid ranking and the built-in search permission match |
 | `usage` | `contracts`, `platform` | `UsageStore`, token estimates and usage reports |
 | `debugger` | `contracts` | Debug cases, observations and the escalation ladder (pure) |
-| `core` | `agents`, `git`, `contracts`, `platform` | Execution kernel, Orchestrator, run lifecycle, policy, WorkflowEngine on run records, config |
+| `core` | `agents`, `git`, `contracts`, `platform` | Execution kernel, Orchestrator, run lifecycle, policy, run records, config |
 | `agents` | `contracts`, `platform` | `@agentclientprotocol/sdk` & `@modelcontextprotocol/sdk` adapters/transports |
 | `commuter` | *(none)* | Built-in Code60 Agent (default provider): pi coding agent served over ACP on stdio, launched as a child process (`@earendil-works/pi-*`, `@agentclientprotocol/sdk`) |
 | `git` | `platform` | Worktrees (`code60/*`), diffs, disposable-index snapshots, repo setup |
@@ -56,7 +56,7 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 
 ## Automatic Messages
 
-Code60 sends a conversation text it generated itself (worker results and stall notices, schedule runs, accepted plans, review feedback, Work Owner items, workflow questions, Debugger briefs) only through that conversation's mailbox: the `Conversation Mailbox` component in `src/application/mail` and `src/application/mailbox*.ts` ([conversation-mailboxes.md](knowledge/architecture/conversation-mailboxes.md), `KB-ARCH-009`). Each route is named in `MAIL_ROUTES` (`src/contracts/mail-routes.ts`) and posted with `postAutomatic`; `npm run check:mail-seam` fails on any other automatic send.
+Code60 sends a conversation text it generated itself (worker results and stall notices, schedule runs, review feedback, workstream events, messages from other agents, Debugger briefs) only through that conversation's mailbox: the `Conversation Mailbox` component in `src/application/mail` and `src/application/mailbox*.ts` ([conversation-mailboxes.md](knowledge/architecture/conversation-mailboxes.md), `KB-ARCH-009`). Each route is named in `MAIL_ROUTES` (`src/contracts/mail-routes.ts`) and posted with `postAutomatic`; `npm run check:mail-seam` fails on any other automatic send.
 
 ## Viewing & Validating the C4 Model
 

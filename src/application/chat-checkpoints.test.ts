@@ -107,6 +107,36 @@ it("retains the original saved-code references through reopening and conversatio
   checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
   expect((await checkpoints.restore(id, 2)).references).toEqual(references);
 });
+it("reads past the plans an earlier Code60 saved and still undoes to their requests", async () => {
+  await begin();
+  const id = await checkpoints.begin({
+    runId: "chat",
+    turn: 2,
+    text: "Second request",
+    before: 8,
+    taskCount: 1,
+  });
+  const path = join(checkpoints.root, "state.json");
+  const state = JSON.parse(await readFile(path, "utf8"));
+  const plans = [{ id: randomUUID(), title: "Old plan", state: "accepted", tasks: [{ n: 1 }] }];
+  state.latest.plans = plans;
+  state.previous[0].plans = plans;
+  await writeFile(path, `${JSON.stringify(state)}\n`);
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.latest).toMatchObject({ id, text: "Second request", before: 8 });
+  expect(await checkpoints.restore(id, 9)).toMatchObject({ id, phase: "restored", before: 8 });
+  await checkpoints.complete(id);
+  // The next request saves none of its own, and the state still opens.
+  const next = await checkpoints.begin({
+    runId: "chat",
+    turn: 3,
+    text: "Third request",
+    before: 9,
+    taskCount: 1,
+  });
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.latest).toMatchObject({ id: next, plans: [] });
+});
 it("keeps who set the title through reopening and Undo", async () => {
   const id = await checkpoints.begin({
     runId: "chat",

@@ -1,69 +1,69 @@
 {
   "version": 1,
   "eval": "schedule-run",
-  "recordedAt": "2026-12-22T03:22:52.058Z",
+  "recordedAt": "2026-12-22T18:00:43.358Z",
   "provider": "code60",
-  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
-  "trials": 6,
+  "trials": 3,
   "prompts": {
-    "context.schedule-tools": "sha256:9f0253086d4ed941fb6f91ae86f497082bbb72cde61ded960516578fcf5f5243",
+    "context.schedule-tools": "sha256:efc3b2fe77c270f69798bafb59888e5ea66715b98f4c965334757d2dd52be67f",
     "task.schedule-changed": "sha256:50005d97f83060aa9cc1775faecc0d0036e1f364c6329fc725331abaa09676a8",
-    "task.schedule-run": "sha256:39c6046e3191ec057a7a774e20b76c1393b355fa0833cbbdd661402bfb644446"
+    "task.schedule-run": "sha256:46a3fad3533d3ee8acf06426922ffc9acdcabc6d2ff86895e7927596e4ce0aa0"
   },
   "cases": [
     {
       "id": "context.schedule-tools/one-off-reminder",
       "promptId": "context.schedule-tools",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     },
     {
-      "id": "context.schedule-tools/owns-specs-over-weeks",
+      "id": "context.schedule-tools/owns-work-over-weeks",
       "promptId": "context.schedule-tools",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     },
     {
       "id": "context.schedule-tools/recurring-duty",
       "promptId": "context.schedule-tools",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     },
     {
       "id": "task.schedule-changed/stops-on-an-ended-schedule",
       "promptId": "task.schedule-changed",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     },
     {
-      "id": "task.schedule-run/build-waiting-on-a-decision",
+      "id": "task.schedule-run/goal-not-reached",
       "promptId": "task.schedule-run",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     },
     {
       "id": "task.schedule-run/goal-reached",
       "promptId": "task.schedule-run",
-      "passed": 6,
-      "trials": 6,
+      "passed": 3,
+      "trials": 3,
       "errors": 0
     }
   ],
   "usage": {
-    "calls": 36,
-    "inputTokens": 294,
-    "outputTokens": 33306,
-    "totalTokens": 4672895,
+    "calls": 18,
+    "inputTokens": 154,
+    "outputTokens": 17207,
+    "totalTokens": 1550090,
     "cost": {
-      "USD": 0.06904523
+      "USD": 0.03685737000000001
     }
   }
 }

@@ -8,7 +8,6 @@ import type { RenderedPageId } from "./navigation.js";
 const fullWidthPages: ReadonlySet<RenderedPageId> = new Set<RenderedPageId>([
   "chat",
   "mission-control",
-  "factory",
   "projects",
   "debugger",
   "health-check",
@@ -33,7 +32,6 @@ export function pageWidth(id: RenderedPageId): "full" | undefined {
 const headerlessPages: ReadonlySet<RenderedPageId> = new Set<RenderedPageId>([
   "chat",
   "mission-control",
-  "factory",
 ]);
 
 /** Whether the shell puts a heading above the page's body. */

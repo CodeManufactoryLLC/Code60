@@ -64,7 +64,7 @@ export function workstreamEventSender(): PromptSender {
   };
 }
 
-/** The person pressed a button (Accept plan, Continue); Code60 says so on their behalf. */
+/** The person pressed a button (Continue); Code60 says so on their behalf. */
 export function personActionSender(promptId: InternalPromptId, template?: string): PromptSender {
   return {
     channel: "update",
@@ -94,7 +94,7 @@ export function reviewSender(promptId: InternalPromptId, template?: string): Pro
   };
 }
 
-/** A brief from one named part of Code60: the Debugger Supervisor or the Factory line. */
+/** A brief from one named part of Code60: the Debugger Supervisor. */
 export function briefSender(from: Actor = systemActor("supervisor")): PromptSender {
   return {
     channel: "brief",
@@ -121,37 +121,7 @@ export function mailSender(): PromptSender {
   };
 }
 
-/** The catalogued text each kind of Work Owner item is sent as. */
-const SPEC_CHAT_PROMPTS = {
-  decision: "spec.chat-decision",
-  "factory-note": "spec.chat-factory-note",
-  "build-question": "spec.chat-build-question",
-  "gate-request": "spec.gate-request",
-} as const satisfies Record<string, InternalPromptId>;
-
-/**
- * What a Work Owner is sent between its turns: a decision of its spec's build, a Factory note or a
- * question its build waits on, or a gate's request to write its next step, all from the Factory
- * line. A project chat that started a workflow gets that workflow's questions the same way. The
- * decision, the question and the gate's request may be acted on; the data inside each is framed
- * as data by its catalogued wrapper. A message from Relay or another agent is sent with
- * `agentMessageSender` instead.
- */
-export function specChatSender(kind: keyof typeof SPEC_CHAT_PROMPTS): PromptSender {
-  const from = systemActor("line");
-  return {
-    channel: "update",
-    from,
-    automatic: true,
-    part: catalogPart(SPEC_CHAT_PROMPTS[kind], {
-      kind: "instruction",
-      author: from,
-      authority: "may-instruct",
-    }),
-  };
-}
-
-/** The actor an address names: the built-in Relay, or the project chat that owns a spec. */
+/** The actor an address names: the built-in Relay, or the Work Owner of a workstream. */
 const addressActor = (address: AgentAddress): Actor =>
   address.type === "relay" ? agentActor("relay") : agentActor("chat", formatAddress(address));
 

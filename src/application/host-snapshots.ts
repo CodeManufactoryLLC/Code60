@@ -84,7 +84,6 @@ export interface HostSnapshotsPorts {
   config(): Config | undefined;
   savedPrompts(): Partial<PromptTemplates>;
   projectSessionWarnings(): string[];
-  planTimingFailure(): boolean;
 }
 
 /** Builds application snapshots and scoped detail sources from the owners' live state. */
@@ -169,32 +168,6 @@ export class HostSnapshots {
       worktrees += owner.state.worktrees?.worktrees.length ?? 0;
     }
     return { liveWorkers, worktrees };
-  }
-
-  /** Running Work Owners and the workers dispatched by their spec chats. */
-  workingSpecAgents(): Map<string, number> {
-    const counts = new Map<string, number>();
-    const seen = new Set<string>();
-    const add = (specId: string | undefined, runId: string) => {
-      if (!specId || seen.has(runId)) return;
-      seen.add(runId);
-      counts.set(specId, (counts.get(specId) ?? 0) + 1);
-    };
-    for (const { state } of this.ports.projects.all()) {
-      for (const session of state.conversations.sessions) {
-        if (!session.spec?.id) continue;
-        for (const run of session.chat?.runs() ?? [])
-          if (run.status === "running") add(session.spec.id, run.id);
-      }
-      for (const batch of state.batches.keys()) {
-        for (const run of batch.runs()) {
-          if (run.status !== "running") continue;
-          const owner = state.conversations.workerOwner(run.id, state.workspace?.dir);
-          add(owner?.spec?.id, run.id);
-        }
-      }
-    }
-    return counts;
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
@@ -395,8 +368,6 @@ export class HostSnapshots {
       replies: session.replies.snapshot(),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.spec ? { spec: { ...session.spec } } : {}),
-      ...(session.workflow ? { workflow: { ...session.workflow } } : {}),
       ...(session.workstream ? { workstream: { ...session.workstream } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
       ...(this.ports.projects.current.state.workspace
@@ -407,7 +378,6 @@ export class HostSnapshots {
         : {}),
       archived: session.archived,
       ...(session.selectedAt ? { selectedAt: session.selectedAt } : {}),
-      plans: session.plans?.list() ?? [],
       workers: owned.map(([id]) => id),
       ...(session.retiredWorkers.size ? { retiredWorkers: [...session.retiredWorkers] } : {}),
       workerLabels: Object.fromEntries(
@@ -431,7 +401,7 @@ export class HostSnapshots {
       },
       ...mailboxSummary(
         this.ports.mailbox.waiting(),
-        chatMailAddresses({ spec: session.spec, run: session.run ?? null }),
+        chatMailAddresses({ run: session.run ?? null }),
       ),
       ...queueView(session, summary),
       ...(session.schedules?.list.length ? { schedules: session.schedules.list } : {}),
@@ -523,10 +493,6 @@ export class HostSnapshots {
       ...mailboxSummary(waiting, workerMailAddresses(run.record.id)),
     }));
     const known = this.ports.knownProjects();
-    const knownId = (path: string) => {
-      const id = known.find((entry) => entry.path === path)?.id;
-      return id ? { knownId: id } : {};
-    };
     const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
     return {
       customAgents: this.ports.relay.summaries() ?? [],
@@ -615,11 +581,6 @@ export class HostSnapshots {
               );
         }),
         ...this.ports.projectSessionWarnings(),
-        ...(this.ports.planTimingFailure()
-          ? [
-              "Plan execution time could not be saved. Recent timing may be unavailable after restart.",
-            ]
-          : []),
       ],
       events: relayWorkers?.events ?? [],
       polling: this.ports.poller.snapshot(),

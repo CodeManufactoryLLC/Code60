@@ -4,7 +4,8 @@ import { pages, settingsSections } from "./navigation.js";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
-/** Format 2 added the spec target, which format 1 readers reject; format 1 files still load. */
+/** Format 2 added the spec target, which format 1 readers reject; format 1 files still load. Specs
+ * and workflows were removed since, and alerts about them are left out when a file is read. */
 export const ALERT_SCHEMA_VERSION = 2;
 export const ALERT_LIMITS = {
   maxItems: 200,
@@ -47,10 +48,7 @@ export const alertTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("settings"), id: z.enum(settingsSectionIds) }),
   z.strictObject({ kind: z.literal("conversation"), id: opaqueTargetIdSchema }),
   z.strictObject({ kind: z.literal("custom-agent"), id: opaqueTargetIdSchema }),
-  z.strictObject({ kind: z.literal("workflow"), id: z.uuid() }),
   z.strictObject({ kind: z.literal("relay") }),
-  /** A spec on the Specs page, in its project named by stored ID. */
-  z.strictObject({ kind: z.literal("spec"), projectId: z.uuid(), specId: z.uuid() }),
 ]);
 export type AlertTarget = z.infer<typeof alertTargetSchema>;
 
@@ -90,7 +88,7 @@ export const notificationDetailSchema = z.enum(["full", "kind", "count"]);
 export type NotificationDetail = z.infer<typeof notificationDetailSchema>;
 
 export const notificationSettingsSchema = z.strictObject({
-  /** Approvals, questions, plans to review and sign-ins: work that waits until the user acts. */
+  /** Approvals, questions and sign-ins: work that waits until the user acts. */
   needsYou: z.boolean(),
   /** An agent finished its turn and is waiting for the next message. */
   finished: z.boolean(),
@@ -116,13 +114,7 @@ export type AlertCategory = "needs-you" | "finished" | "problem" | "info";
 /** Which notification setting an alert falls under, from its dedupe key and severity. */
 export function alertCategory(alert: Pick<AlertRecord, "dedupeKey" | "severity">): AlertCategory {
   const key = alert.dedupeKey ?? "";
-  if (
-    key.startsWith("live:approval:") ||
-    key.startsWith("live:plan-draft:") ||
-    key.startsWith("live:sign-in:") ||
-    (key.startsWith("live:workflow:") && key.includes(":needs-input:"))
-  )
-    return "needs-you";
+  if (key.startsWith("live:approval:") || key.startsWith("live:sign-in:")) return "needs-you";
   if (key.startsWith(FINISHED_ALERT_PREFIX)) return "finished";
   return alert.severity === "info" ? "info" : "problem";
 }
@@ -205,11 +197,24 @@ export const alertRequestSchema = z.discriminatedUnion("action", [
 ]);
 export type AlertRequest = z.infer<typeof alertRequestSchema>;
 
+/** Where an earlier version's alerts about removed features led. */
+const REMOVED_TARGETS: ReadonlySet<unknown> = new Set(["workflow", "spec"]);
+const REMOVED_PAGES: ReadonlySet<unknown> = new Set(["workflows", "specs", "factory"]);
+
 export const alertStateFileSchema = z.strictObject({
   format: z.union([z.literal(1), z.literal(ALERT_SCHEMA_VERSION)]),
   seededSchedulerHistory: z.boolean().optional(),
   notifications: notificationSettingsSchema.optional(),
   dismissedKeys: z.array(dedupeKeySchema).max(ALERT_LIMITS.maxDismissedKeys),
-  alerts: z.array(alertRecordSchema).max(ALERT_LIMITS.maxItems),
+  alerts: z.preprocess(
+    (value) =>
+      Array.isArray(value)
+        ? value.filter(
+            (alert) =>
+              !REMOVED_TARGETS.has(alert?.target?.kind) && !REMOVED_PAGES.has(alert?.target?.id),
+          )
+        : value,
+    z.array(alertRecordSchema).max(ALERT_LIMITS.maxItems),
+  ),
 });
 export type AlertStateFile = z.infer<typeof alertStateFileSchema>;

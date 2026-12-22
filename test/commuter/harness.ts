@@ -8,11 +8,7 @@ import {
   createAssistantMessageEventStream,
   InMemoryCredentialStore,
 } from "@earendil-works/pi-ai";
-import {
-  type FauxResponseStep,
-  getApiProvider,
-  registerFauxProvider,
-} from "@earendil-works/pi-ai/compat";
+import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createCode60Agent } from "../../src/commuter/agent.js";
 import type { PermissionPolicy } from "../../src/commuter/session.js";

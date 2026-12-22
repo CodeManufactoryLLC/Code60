@@ -69,7 +69,6 @@ export type {
   GitSetupFile,
   GitSetupOps,
   GitWorktree,
-  OwnFile,
   ReviewSnapshotFile,
 } from "../git/index.js";
 export * from "./agent-memory.js";
@@ -82,14 +81,6 @@ export {
   stopRun,
 } from "./commands.js";
 export { DEFAULT_CONFIG, loadConfig, parseConfig } from "./config.js";
-export {
-  type Escalation,
-  escalationSchema,
-  markDelivered,
-  type Reachability,
-  startEscalation,
-  step,
-} from "./escalation.js";
 export {
   auditAndPruneWorktrees,
   boundHeartbeatFindings,
@@ -109,7 +100,6 @@ export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT, keepEnd } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
-export * from "./schedule-watch.js";
 export {
   agentMessageSender,
   briefSender,
@@ -118,7 +108,6 @@ export {
   personActionSender,
   reviewSender,
   scheduleRunSender,
-  specChatSender,
   workerUpdatesSender,
   workstreamEventSender,
 } from "./senders.js";
@@ -147,10 +136,6 @@ export interface CoreDeps {
   processes: Processes;
   /** PID recorded as each run's owner. */
   ownerPid: number;
-  /** Runs a workflow's saved check and setup commands; the host's shell when absent. */
-  workflowChecks?: import("./workflow-engine.js").WorkflowCheckRunner;
-  /** A short folder for the temporary folders of workflow agents; beside the run records when absent. */
-  workflowScratchRoot?: string;
 }
 
 export function defaultDeps(
@@ -535,8 +520,8 @@ export async function prepareRecovery(
   return { orchestrator, config };
 }
 
+export { reviewChange } from "./change-review.js";
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
-export { reviewFactoryChange } from "./factory-review.js";
 export { createHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export {
@@ -554,13 +539,3 @@ export {
   readDeliveredText,
 } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
-export {
-  type DeliveryOffer,
-  traced,
-  type WorkflowChatCoordinator,
-  type WorkflowChatDecision,
-  WorkflowEngine,
-  WorkflowProviderError,
-  type WorkflowProviderResolver,
-} from "./workflow-engine.js";
-export { inspectModelOptions } from "./workflow-model.js";

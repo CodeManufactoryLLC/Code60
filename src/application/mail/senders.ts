@@ -11,10 +11,8 @@ import {
   agentMessageSender,
   briefSender,
   type PromptSender,
-  personActionSender,
   reviewSender,
   scheduleRunSender,
-  specChatSender,
   workerUpdatesSender,
   workstreamEventSender,
 } from "../../core/index.js";
@@ -75,17 +73,10 @@ function buildSender(
       return scheduleRunSender();
     case "workstreamEventSender":
       return workstreamEventSender();
-    case "personActionSender":
-      return personActionSender(
-        spec.promptId,
-        spec.template ? template?.(spec.promptId) : undefined,
-      );
     case "reviewSender":
       return reviewSender(spec.promptId);
     case "briefSender":
       return briefSender(systemActor(spec.from));
-    case "specChatSender":
-      return specChatSender(spec.kind);
     case "agentMessageSender":
       // The sender is the one Code60 stamped; mail without one was never such a message.
       if (!from) throw new Error("A message between agents needs its stamped sender");

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { DesktopRun } from "../bridge/index.js";
 import { historyNavigation } from "./history-navigation.js";
 import type { NavigationIntent } from "./navigation-actions.js";
 import { type Destination, NavigationRecorder } from "./navigation-history.js";

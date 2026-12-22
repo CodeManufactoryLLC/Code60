@@ -48,7 +48,7 @@ export async function readMcpTool(
   readTable: McpTableReader,
 ): Promise<McpTablePage> {
   const tool = findMcpTableTool(name);
-  if (!tool) throw new Error("Unknown Code60 table tool");
+  if (!tool) throw new Error(`Unknown Code60 tool ${name}`);
   const parsed = parseArguments(tool.action, args);
   let rows = await readTable(tool.table);
   if (tool.action === "search") {

@@ -1,17 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type {
-  FactoryTool,
   McpTable,
   OrchestrationProvider,
   OwnerAddress,
   PollKey,
   RecoveryActionResult,
   SequencedEvent,
-  SpecTool,
-  SpecToolResult,
   StartRequest,
-  WorkflowToolLink,
 } from "../bridge/index.js";
 import {
   type CommsTool,
@@ -21,26 +17,18 @@ import {
   isChatStateTool,
   isCodebaseSearchTool,
   isCommsTool,
-  isFactoryTool,
   isGithubTool,
   isGithubWriteTool,
   isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
   isProjectTool,
-  isRelaySpecChatTool,
-  isReplacedInWorkstream,
   isScheduleTool,
-  isSpecChatDecisionTool,
-  isSpecTool,
-  isWorkflowTool,
   isWorkstreamTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseCommsToolArgs,
   parseGithubWriteTool,
-  parseSpecChatToolArgs,
-  planMarkdown,
   type Review,
 } from "../bridge/index.js";
 import {
@@ -65,12 +53,11 @@ import type { AgentCaller } from "./agent-messages.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
-import type { ChatSession, Worker } from "./conversation-coordinator.js";
+import type { ChatSession } from "./conversation-coordinator.js";
 import type { GithubService } from "./github.js";
 import type { HostGit } from "./host-git.js";
 import type { HostKnowledge } from "./host-knowledge.js";
 import type { HostLibrary } from "./host-library.js";
-import type { HostPlans } from "./host-plans.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
 import { replaceHistory } from "./host-runs.js";
@@ -82,7 +69,6 @@ import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import { captureTask } from "./task-context.js";
-import type { WorkflowChatTools } from "./workflow-chat-tools.js";
 
 function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
   const completed: number[] = [];
@@ -153,7 +139,6 @@ export interface HostChatToolsPorts {
   env: Readonly<Record<string, string | undefined>>;
   projects: Projects;
   git: HostGit;
-  planning: HostPlans;
   reviewing: HostReviews;
   library: HostLibrary;
   knowledgeModel: HostKnowledge;
@@ -199,28 +184,8 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** The project's Work Owners, in the scoped project. */
-  specChats(): import("./spec-chats.js").SpecChats;
   /** Messages between agents, `code60_send` and `code60_reply`, for the connected database. */
   agentMessages(): import("./agent-messages.js").AgentMessages;
-  /** A spec tool call in the chat's own open project and its database (Specs plugin). */
-  proposeAmendment?(
-    project: string,
-    epoch: number,
-    specId: string,
-    revision: number,
-  ): Promise<unknown>;
-  specTool(
-    name: SpecTool,
-    args: unknown,
-    scope: { project: string; epoch: number; author?: string; signal?: AbortSignal | undefined },
-  ): Promise<unknown>;
-  /** The built-in Relay's Factory tool call in a known project and its database. */
-  factoryTool(
-    name: FactoryTool,
-    args: unknown,
-    scope: { project: string; epoch: number },
-  ): Promise<unknown>;
   workstreams(): HostWorkstreams;
   /** Publishes a new snapshot. */
   changed(): void;
@@ -233,13 +198,8 @@ function dispatchSender(session: ChatSession): PromptSender {
   return { channel: "dispatch", from: agentActor("chat", chatId), onBehalfOf: PERSON };
 }
 
-/**
- * The address of a project chat as the owner of what it starts (REQ-1.3, REQ-1.4): its spec for a
- * Work Owner, its own run otherwise. Undefined for a chat that has not run yet.
- */
+/** The address of a project chat as the owner of what it starts; undefined before its first run. */
 function chatOwner(session: ChatSession): OwnerAddress | undefined {
-  const specId = session.spec?.id;
-  if (specId) return formatOwner({ kind: "spec", specId });
   const runId = session.chat?.runs()[0]?.id ?? session.saved?.runId;
   return runId ? formatOwner({ kind: "chat", runId }) : undefined;
 }
@@ -266,70 +226,13 @@ export function dispatchOrigin(session: ChatSession): DispatchOrigin {
 }
 
 export class HostChatTools {
-  /** The Workflow tools, attached by the gateway that owns `DesktopWorkflows`. */
-  #workflows: Pick<WorkflowChatTools, "call"> | undefined;
-
   constructor(private readonly ports: HostChatToolsPorts) {}
-
-  attachWorkflowTools(tools: Pick<WorkflowChatTools, "call">): void {
-    this.#workflows = tools;
-  }
 
   /** The Supervisor's incident tools, attached by the gateway that owns the Debugger. */
   #incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
 
   attachIncidents(tools: { call(name: IncidentTool, args: unknown): Promise<unknown> }): void {
     this.#incidents = tools;
-  }
-
-  /** A Workflow tool call in the scoped project, which needs a ready Git repository. */
-  private async workflowTool(
-    name: string,
-    args: unknown,
-    chat: Orchestrator | undefined,
-    chatId: string | undefined,
-    caller: {
-      factoryBuilds: "control" | "read";
-      owner?: OwnerAddress | undefined;
-      specId?: string;
-    },
-  ) {
-    if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
-    const runtime = this.ports.projects.current;
-    const project = runtime.state.workspace?.dir;
-    if (!project) throw new Error("Open a project before working on Workflows");
-    const readiness = await this.ports.git.checkProjectGit(project);
-    if (readiness.status !== "ready")
-      throw new Error(`Set up Git to use Workflows. ${readiness.message}`);
-    if (!chatId) throw new Error("This chat is not running.");
-    if (!this.#workflows) throw new Error("Workflows are unavailable.");
-    const { factoryBuilds, specId } = caller;
-    // A project chat owns what it starts as its spec's Work Owner, or as itself (REQ-1.3).
-    const owner =
-      caller.owner ??
-      formatOwner(specId ? { kind: "spec", specId } : { kind: "chat", runId: chatId });
-    const result = await this.#workflows.call(name, args, {
-      projectDir: project,
-      chatId,
-      projectId: runtime.id,
-      factoryBuilds,
-      owner,
-      ...(specId ? { specId } : {}),
-    });
-    // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
-    const link = (result as { link?: WorkflowToolLink } | null)?.link;
-    if (link && chat?.runs()[0]?.id === chatId) {
-      try {
-        chat.note(chatId, {
-          text: link.name,
-          kind: "workflow",
-          ...("workflowId" in link ? { workflowId: link.workflowId } : { draftId: link.draftId }),
-        });
-      } catch {
-        /* The call succeeded; only its note in the transcript is missing. */
-      }
-    }
-    return result;
   }
 
   /** A GitHub tool in the scoped project; a change waits for the person's answer in `chat`. */
@@ -367,71 +270,27 @@ export class HostChatTools {
     const project = this.ports.projects.current.state.workspace?.dir;
     if (!project) throw new Error("Open a project before messaging another conversation");
     const messages = this.ports.agentMessages();
-    return name === "code60_send"
-      ? messages.send(caller, project, parseCommsToolArgs(name, args))
-      : messages.reply(caller, parseCommsToolArgs(name, args));
-  }
-
-  /** A spec tool in the scoped project. */
-  private specCall(
-    name: SpecTool,
-    args: unknown,
-    author: string,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const project = this.ports.projects.current.state.workspace?.dir;
-    if (!project) throw new Error("Open a project before working on a spec");
-    // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
-    // already queue through the database write, so holding the chat queue here would deadlock.
-    return this.ports.specTool(name, args, {
-      project,
-      epoch: this.ports.projects.databaseEpoch,
-      author,
-      signal,
-    });
+    if (name === "code60_reply") return messages.reply(caller, parseCommsToolArgs(name, args));
+    if (name === "code60_send")
+      return messages.send(caller, project, parseCommsToolArgs(name, args));
+    throw new Error("Only Relay lists workstreams.");
   }
 
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; only the built-in Relay reaches the Factory tools. `owner` is
+   * chat's own call. `owner` is
    * the caller's address as the Relay service knows it (relay or assistant:<id>); `chat` is the
-   * caller's conversation, which asks the person to allow a GitHub change and is
-   * credited with Workflow actions.
+   * caller's conversation, which asks the person to allow a GitHub change.
    */
   async callProjectTool(
     name: string,
     args: unknown,
     chat: Orchestrator | undefined,
-    owner: OwnerAddress,
+    _owner: OwnerAddress,
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (!isProjectTool(name)) throw new Error(`${name} is not a project tool`);
-    if (isSpecTool(name)) return this.specCall(name, args, owner, signal);
-    if (isFactoryTool(name)) {
-      const project = this.ports.projects.current.state.workspace?.dir;
-      if (!project) throw new Error("Open a project before working on its Factory");
-      return this.ports.factoryTool(name, args, {
-        project,
-        epoch: this.ports.projects.databaseEpoch,
-      });
-    }
-    if (isRelaySpecChatTool(name)) {
-      if (!this.ports.projects.current.state.workspace)
-        throw new Error("Open a project before working on its Work Owners");
-      parseSpecChatToolArgs(name, args);
-      const messages = this.ports.agentMessages();
-      return this.ports.specChats().list((specId) => messages.openRequests(specId));
-    }
-    // The caller is the one the Relay service named from its own state, never one the call names.
-    if (isCommsTool(name))
-      return this.commsTool(name, args, { type: owner === "relay" ? "relay" : "assistant" });
-    // Relay answers for the Factory's builds.
-    if (isWorkflowTool(name))
-      return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, {
-        factoryBuilds: "control",
-        owner,
-      });
     if (isGithubTool(name) || isGithubWriteTool(name))
       return this.githubTool(name, args, chat, signal);
     return readMcpTool(name, args, (table) => this.readMcpTable(table));
@@ -444,35 +303,11 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
-    // Only the built-in Relay answers for the Factory's result.
-    if (isFactoryTool(name) || isRelaySpecChatTool(name))
-      throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
-    // A Work Owner answers the decisions its own build sent it.
-    if (isSpecChatDecisionTool(name)) {
-      if (name === "code60_decide_workflow")
-        return this.ports.specChats().answer(session, parseSpecChatToolArgs(name, args));
-      const project = this.ports.projects.current.state.workspace?.dir;
-      if (!project || !session.spec?.id || session.revoked || !this.ports.proposeAmendment)
-        throw new Error("Only the capability's Work Owner can propose an amendment.");
-      signal?.throwIfAborted();
-      const { revision } = parseSpecChatToolArgs(name, args);
-      return this.ports.proposeAmendment(
-        project,
-        this.ports.projects.databaseEpoch,
-        session.spec.id,
-        revision,
-      );
-    }
     if (isWorkstreamTool(name))
       return this.ports.workstreams().tool(name, args, this.workstreamScope(session));
-    // They would start work this workstream's tasks and files do not show.
-    if (session.workstream && isReplacedInWorkstream(name))
-      throw new Error(
-        "A workstream has no Code60 specs, plans or workflows. Write files with code60_workspace, track work with code60_tasks and ask for agreement with code60_ask_person.",
-      );
-    // The spec a chat owns comes from the session Code60 keeps, never from the call.
+    // The workstream a chat leads comes from the session Code60 keeps, never from the call.
     if (isCommsTool(name))
-      return this.commsTool(name, args, { type: "chat", specId: session.spec?.id });
+      return this.commsTool(name, args, { type: "chat", workstreamId: session.workstream?.id });
     if (name === "code60_browser") {
       const run = session.chat?.runs()[0];
       if (
@@ -529,32 +364,6 @@ export class HostChatTools {
       if (!this.#incidents) throw new Error("Incident tools are unavailable");
       return this.#incidents.call(name, args);
     }
-    if (isSpecTool(name)) {
-      const spec = session.spec;
-      const result = await this.specCall(
-        name,
-        args,
-        spec?.id ? "spec:" + spec.id : "Project chat",
-        signal,
-      );
-      // A Work Owner started from New spec belongs to the spec it creates.
-      if (spec && !spec.id && name === "code60_create_spec") {
-        spec.id = (result as SpecToolResult).spec.id;
-        this.ports.persistChatSoon(session);
-        this.ports.changed();
-      }
-      return result;
-    }
-    // A spec's Work Owner may answer its own build's question; the
-    // spec comes from the session Code60 keeps, never from the call.
-    if (isWorkflowTool(name))
-      return this.workflowTool(
-        name,
-        args,
-        session.chat,
-        session.chat?.runs()[0]?.id ?? session.saved?.runId,
-        { factoryBuilds: "read", ...(session.spec?.id ? { specId: session.spec.id } : {}) },
-      );
     if (isScheduleTool(name)) {
       if (!session.schedules) throw new Error("Schedules are unavailable in this chat");
       const result = await session.schedules.call(name, args, {
@@ -842,52 +651,6 @@ export class HostChatTools {
           this.ports.library.storeCommand(request),
         );
       }
-      case "code60_create_plan": {
-        const request = parseControlArgs(name, args);
-        return this.ports.chatExclusive(session, async () => {
-          const project = this.ports.projects.current.state.workspace?.dir ?? null;
-          const plan = await (await this.ports.planning.plans(session)).create(request, project);
-          const task = session.tasks.find((task) => task.id === session.taskId);
-          if (task && !task.planIds.includes(plan.id)) {
-            task.planIds.push(plan.id);
-            await this.ports.saveChat(session);
-          }
-          this.ports.changed();
-          // Plan tasks run in the folder as it is now, so say so when it is behind or has edits.
-          const folder = project ? await this.ports.codebase.folder(project) : null;
-          return {
-            ...plan,
-            markdown: planMarkdown(plan),
-            ...(folder?.notice ? { folder } : {}),
-          };
-        });
-      }
-      case "code60_read_plan": {
-        const request = parseControlArgs(name, args);
-        return this.ports.chatExclusive(session, async () => {
-          const plan = (await this.ports.planning.plans(session)).get(request.planId);
-          return { ...plan, markdown: planMarkdown(plan) };
-        });
-      }
-      case "code60_update_plan": {
-        const request = parseControlArgs(name, args);
-        return this.ports.chatExclusive(session, async () => {
-          const store = await this.ports.planning.plans(session);
-          if (
-            store.get(request.planId).project !==
-            (this.ports.projects.current.state.workspace?.dir ?? null)
-          )
-            throw new Error("This plan belongs to another project");
-          if (request.operation === "progress") {
-            this.ports.planning.assertPlanWork(session);
-            for (const id of request.workerIds ?? [])
-              this.ports.projects.current.state.conversations.ownedWorker(id, session);
-          }
-          const plan = await store.update(request);
-          this.ports.changed();
-          return { ...plan, markdown: planMarkdown(plan) };
-        });
-      }
       case "code60_read_review":
       case "code60_address_feedback": {
         const request = parseControlArgs(name, args);
@@ -946,7 +709,6 @@ export class HostChatTools {
             liveWorkers: this.ports.projects.current.state.conversations.liveWorkerCount(session),
             updatesPaused: session.updatesPaused,
             activeReviewId: session.reviewTask?.reviewId ?? null,
-            plans: session.plans?.list() ?? [],
             knowledge: this.ports.knowledgeModel.knowledgeHint(session),
           };
         });
@@ -1150,7 +912,6 @@ export class HostChatTools {
               session.taskId = task.id;
               await this.ports.saveChat(session);
             }
-            const assignment = this.ports.planning.planTask(session, request.planTaskId);
             await this.ports.git.requireGitRun();
             const workspace = this.ports.requireWorkspace();
             const config = await this.ports.reloadConfig();
@@ -1234,11 +995,6 @@ export class HostChatTools {
                     provider,
                     request.label,
                   );
-                  if (assignment)
-                    Object.assign(
-                      this.ports.projects.current.state.conversations.workers.get(id) as Worker,
-                      assignment,
-                    );
                 }
               },
               dispatchOrigin(session),
@@ -1246,13 +1002,6 @@ export class HostChatTools {
             const [runId] = ids;
             if (runId === undefined || workspace !== this.ports.projects.current.state.workspace)
               throw new Error("Worker launch did not complete in the current project");
-            try {
-              await this.ports.planning.associatePlanWorker(session, runId, assignment);
-            } catch {
-              this.ports.projects.current.state.warnings.push(
-                "The worker started, but its plan association failed. Do not dispatch it again.",
-              );
-            }
             try {
               await this.ports.saveChat(session);
             } catch {
@@ -1316,9 +1065,6 @@ export class HostChatTools {
     name: Exclude<
       McpControlTool,
       | "code60_create_command"
-      | "code60_create_plan"
-      | "code60_read_plan"
-      | "code60_update_plan"
       | "code60_get_context"
       | "code60_setup_git"
       | "code60_dispatch_agent"
@@ -1327,7 +1073,7 @@ export class HostChatTools {
       | "code60_read_review"
       | "code60_address_feedback"
     >,
-    request: { scope: string; runId: string; prompt?: string; planTaskId?: string | undefined },
+    request: { scope: string; runId: string; prompt?: string },
     session: ChatSession,
   ): Promise<unknown> {
     return this.ports.chatExclusive(session, async () => {
@@ -1337,10 +1083,6 @@ export class HostChatTools {
         request.runId,
         session,
       );
-      const assignment =
-        name === "code60_send_agent" || name === "code60_resume_agent"
-          ? this.ports.planning.planTask(session, request.planTaskId, request.runId)
-          : undefined;
       const id = request.runId;
       const batch = this.ports.liveBatch(id);
       const view = batch?.runs().find((run) => run.id === id);
@@ -1366,7 +1108,6 @@ export class HostChatTools {
         } finally {
           this.ports.projects.current.state.conversations.resumed(id);
         }
-        await this.ports.planning.associatePlanWorker(session, id, assignment);
         this.ports.persistChatSoon(session);
         return { ...this.workerInfo(id), recovery: result.type };
       }
@@ -1407,7 +1148,6 @@ export class HostChatTools {
         } finally {
           this.ports.projects.current.state.conversations.resumed(id);
         }
-        await this.ports.planning.associatePlanWorker(session, id, assignment);
         this.ports.persistChatSoon(session);
       } else if (name === "code60_finish_agent") batch.finish(id);
       else if (!batch.cancelTurn(id)) throw new Error(`Worker ${id} has no turn in progress`);

@@ -75,7 +75,6 @@ describe("code60Paths", () => {
       "heartbeat",
       "debugger",
       "relay",
-      "workflows",
       "usage",
       "mcpConfiguration",
       "mcpAuthentication",

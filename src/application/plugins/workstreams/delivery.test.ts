@@ -8,13 +8,7 @@ import {
   type WorkstreamAutonomy,
   type WorkstreamSummary,
 } from "../../../bridge/index.js";
-import {
-  HostPlugins,
-  migratePlugins,
-  PLUGIN_MIGRATIONS,
-  readProjectText,
-  sqliteStore,
-} from "../index.js";
+import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
 import type { FoundPull, WorkstreamDelivery } from "./delivery.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
@@ -140,7 +134,6 @@ async function started(autonomy: WorkstreamAutonomy = "pull_request") {
       confirm: async () => true,
       now: () => new Date(clock.at++).toISOString(),
       changed: vi.fn(),
-      readProjectText,
     });
     plugins.workstreams.attachDelivery(remote.delivery);
     plugins.workstreams.attachChats({
@@ -237,6 +230,8 @@ describe("delivering a workstream's branch", () => {
     expect((await work.summary()).pullRequests).toMatchObject([
       { state: "merged", mergedOutside: false, review: "none" },
     ]);
+    // Relay learns of the merge from here.
+    expect(work.host().active()).toMatchObject([{ pulls: [{ number: 412, state: "merged" }] }]);
     expect(work.remote.sent).toEqual([
       ...[`push ${BRANCH}`, "open 412", `push ${BRANCH}`, "edit 412", "merge 412"],
     ]);

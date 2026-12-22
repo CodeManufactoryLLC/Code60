@@ -15,7 +15,6 @@ export {
   type AgentMessage,
   APPLICATION_CAPABILITIES,
   actorLabel,
-  agentActor,
   ariaKeys,
   type BoundCodebaseSearchArgs,
   type BrowserMode,
@@ -91,12 +90,10 @@ export {
   type MessagePart,
   mailReceiver,
   mcpToolsForRole,
-  nextStep,
   type OwnerAddress,
   ownerAddressSchema,
   type PageDefinition,
   type ParentPageId,
-  PERSON,
   pages,
   parentPageIds,
   parseBrowserRequest,
@@ -114,14 +111,12 @@ export {
   pressedChord,
   type ResolvedBinding,
   resolveKeymap,
-  type SavedEscalation,
   SEQUENCE_TIMEOUT_MS,
   settingsSections,
   splitProjectArgument,
   systemActor,
   type UserKeymap,
   validateMcpConnectorText,
-  WORKFLOW_SUBMIT_RESULT_DESCRIPTION,
   withCommandKeys,
 } from "../contracts/index.js";
 export * from "./alerts.js";
@@ -169,7 +164,6 @@ export * from "./logs.js";
 export * from "./mailbox.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
-export * from "./plans.js";
 export * from "./plugins/index.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
 export * from "./projects.js";
@@ -228,6 +222,7 @@ import {
 export {
   type AgentAddress,
   asSentence,
+  type ChangeReview,
   COMMS_LIMITS,
   COMMS_UNTRUSTED_NOTICE,
   CONVERSATION_KINDS,
@@ -236,12 +231,11 @@ export {
   type CommsSendResult,
   type CommsTool,
   type CommsToolArgs,
+  type CommsWorkstreamsResult,
   formatAddress,
   isCommsTool,
   isMailAddress,
-  isRelaySpecChatTool,
   isSignInRequired,
-  isSpecChatDecisionTool,
   MAILBOX_LIMITS,
   MAILBOX_STORE_FORMAT,
   type MailAddress,
@@ -264,34 +258,21 @@ export {
   parseProjectSearchOpen,
   parseProjectSearchPage,
   parseProjectSearchQuery,
-  parseSpecChatToolArgs,
   renderAgentMessage,
   renderAgentReply,
   renderMailBatch,
   renderMailEscalation,
-  renderSpecChatBuildQuestion,
-  renderSpecChatDecision,
-  renderSpecChatFactoryNote,
   replyAllowed,
   routeAllows,
   SEARCH_SCOPE_KINDS,
   SEARCH_SCOPES,
   type SearchProject,
   type SearchScope,
-  SPEC_CHAT_DECISION_REPLIES,
-  SPEC_CHAT_LIMITS,
-  SPEC_CHAT_UNTRUSTED_NOTICE,
-  type SpecChatBuildQuestion,
-  type SpecChatDecisionResult,
-  type SpecChatListResult,
-  type SpecChatOpenRequest,
-  type SpecChatSummary,
-  type SpecChatToolArgs,
   signInRequiredMessage,
 } from "../contracts/index.js";
 
 import type { GitWorktree, ListedRun, RunEvent, RunView } from "../core/index.js";
-import { pairedProjectIdentity, projectRequestFields } from "./project-identity.js";
+import { projectRequestFields } from "./project-identity.js";
 import type { WebLink } from "./web-links.js";
 
 export {
@@ -303,8 +284,6 @@ export {
   type ActivityDeclaration,
   type ActivitySnapshot,
   type ActivityState,
-  ALL_PROJECT_TASKS_LIMIT,
-  type AllProjectTasks,
   assembleOperatingContract,
   availableCommands,
   BUILTIN_COMMANDS,
@@ -313,7 +292,6 @@ export {
   CODE60_COPYRIGHT,
   COMMAND_LIMIT,
   type Command,
-  canRunManually,
   commandFieldsSchema,
   commandSchema,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
@@ -326,12 +304,10 @@ export {
   GLOBAL_RULES_LIMIT,
   gitVersionSupported,
   type InternalPromptId,
-  incidentBriefWaitingSpecs,
   isActivityTool,
   isFinishedTask,
   isIncidentBriefPrompt,
   isMcpControlTool,
-  isReplacedInWorkstream,
   isWorkstreamTool,
   LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
@@ -347,31 +323,15 @@ export {
   type McpTable,
   MINIMUM_GIT_RELEASE,
   migrateLegacyAdapterCommand,
-  NEW_PROJECT_TASK_STATUS,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
-  PLUGINS,
   type PluginId,
-  PROJECT_TASK_DESCRIPTION_MAX,
-  PROJECT_TASK_LIMIT,
-  PROJECT_TASK_MOVE_LABELS,
-  PROJECT_TASK_MOVES,
-  PROJECT_TASK_NAME_MAX,
-  PROJECT_TASK_STATUS_LIST,
-  PROJECT_TASK_STATUSES,
-  PROJECT_TASK_TAG_LIMIT,
   PROMPT_CATALOG,
   PROMPT_DOMAINS,
   PROMPT_FIELDS,
   PROMPT_IDS,
   PROMPT_TEMPLATE_LIMIT,
-  type ProjectTask,
-  type ProjectTaskBoard,
-  type ProjectTaskIssue,
-  type ProjectTaskMove,
-  type ProjectTaskStatus,
-  type ProjectTaskStatusEntry,
   type PromptDomain,
   type PromptFields,
   type PromptId,
@@ -383,13 +343,6 @@ export {
   parseValue,
   parseWorkstreamToolArgs,
   pinnedAdapterCommand,
-  projectTaskFieldsSchema,
-  projectTaskMoves,
-  projectTaskSchema,
-  projectTaskStatusName,
-  projectTaskTagKey,
-  QUEUE_FROM_STATUS,
-  QUEUE_STATUS,
   RELAY_OPERATING_ADDENDUM,
   RETIRED_PROMPT_IDS,
   type ReadOnlyPromptCatalogEntry,
@@ -397,7 +350,6 @@ export {
   renderCustomAssistantInstructions,
   renderPageContext,
   renderPrompt,
-  renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
   renderWorkstreamAnswer,
   renderWorkstreamConfirmation,
@@ -746,7 +698,6 @@ export interface ApplicationClient {
   ): Promise<import("./web-server.js").LanDevices>;
   previewPorts?(): Promise<import("./preview.js").PreviewPorts>;
 
-  workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
   setCodeModeOff?(request: import("./code-mode-settings.js").CodeModeOffAction): Promise<void>;
   openRouterKey?(
@@ -765,10 +716,6 @@ export interface ApplicationClient {
   githubProjects?(
     request: import("./github.js").GithubProjectsRequest,
   ): Promise<import("./github.js").GithubProjects>;
-  /** One issue's title and body, of an open project's repository. */
-  githubIssue?(
-    request: import("./github.js").GithubIssueRequest,
-  ): Promise<import("./github.js").GithubIssueText>;
   /** One change on GitHub to an open project's repository. */
   githubWrite?(
     request: import("./github.js").GithubWriteRequest,
@@ -871,8 +818,6 @@ export interface ApplicationClient {
   logDetail(request: { id: string }): Promise<import("./logs.js").LogRecord | null>;
   clearLogs(request: { confirm: true }): Promise<boolean>;
   onLogsChanged(listener: () => void): () => void;
-  readPlan(request: import("./plans.js").PlanRead): Promise<import("./plans.js").Plan>;
-  planAction(request: import("./plans.js").PlanAction): Promise<void>;
   checkGit(
     request: import("./git-setup.js").GitProject,
   ): Promise<import("./git-setup.js").GitReadiness>;
@@ -1068,19 +1013,12 @@ export interface OrchestrationChat {
   };
   restored?: boolean;
   taskId?: string;
-  /**
-   * Set on a Work Owner, the chat beside a spec on the Specs page; `id` once it created its spec.
-   */
-  spec?: { id?: string | undefined };
-  /** Set on a workflow's assistant chat, the chat beside a workflow in the Ask drawer. */
-  workflow?: { id: string };
   /** Set on the Work Owner of a workstream. */
   workstream?: { id: string };
   title?: string;
   archived?: boolean;
   /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
   selectedAt?: number;
-  plans?: import("./plans.js").PlanSummary[];
   /** Ephemeral live presentation, never reconstructed from transcript history. */
   activity?: ActivitySnapshot;
   /** Current-project workers owned by this conversation, never inferred from process liveness. */
@@ -1161,10 +1099,6 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("new"),
     projectId: z.string().uuid().optional(),
-    /** Starts a Work Owner: for the spec `id`, or for a spec the chat will create. */
-    spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
-    /** Starts the assistant chat of the workflow `id`, which belongs to the project. */
-    workflow: z.strictObject({ id: z.string().uuid() }).optional(),
     /** Starts, or opens again, the Work Owner of the workstream `id`, which belongs to the project. */
     workstream: z.strictObject({ id: z.string().uuid() }).optional(),
   }),
@@ -1626,4 +1560,3 @@ export * from "./preview.js";
 export * from "./reviews.js";
 export { parseTaskAction, type TaskAction, type TaskView } from "./tasks.js";
 export * from "./web-server.js";
-export * from "./workflows.js";

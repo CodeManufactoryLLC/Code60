@@ -1,4 +1,4 @@
-import type { KnownProject, OpenProject, PollState, WorktreeListing } from "../bridge/index.js";
+import type { KnownProject, PollState, WorktreeListing } from "../bridge/index.js";
 import { loadedProjects, storedProjects } from "../bridge/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";

@@ -65,7 +65,7 @@ new loopback listeners.
 - Undo confirms the latest request and affected targets, warns before replacing
   a draft, stops/drains only owned work and invalidates late authority. Preflight
   all targets before guarded inverse writes, then rewind transcript, tasks,
-  plans, memory and continuity. Return the original request unsent. Retire old
+  memory and continuity. Return the original request unsent. Retire old
   provider context and hand off only surviving history on the next Send.
 - Persist interrupted restore/rewind progress. Recovery is explicit; reopening
   never replays execution. Preserve discarded evidence privately and historical
@@ -137,10 +137,10 @@ new loopback listeners.
   capacity. Journal failure disables only saving for that generation, exposes
   historySaving, and preserves live Send and worker delivery. Never replay an
   uncertain batch. Keep first-error diagnostics typed and source-free and report
-  marker failures separately. Core run records and authoritative plan/review
+  marker failures separately. Core run records and authoritative review
   persistence retain their existing failure handling.
 - Connect a fresh idle ACP session after verified setup, with zero startup prompts
-  or restored worker/plan authority. Attach the shared bounded history window only
+  or restored worker authority. Attach the shared bounded history window only
   to the first human Send. Never resume a native Relay session on restart.
 - Relay's authenticated gateway alone may name an explicit absolute target cwd and
   direct/worktree mode. Resolve an opaque canonical target, recheck identity, reserve
@@ -176,10 +176,10 @@ new loopback listeners.
   Pin each review worker's accepted worktree identity, branch and base; recheck
   before capture/application so editable run records cannot redirect evidence.
 - ChatStore owns bounded private orchestration metadata beneath `.code60_workspace/chats`,
-  not SQLite or run records. Capture one task per human request and associate worker turns,
-  plans and feedback with that task. Batch automatic updates only within one task.
+  not SQLite or run records. Capture one task per human request and associate worker turns
+  and feedback with that task. Batch automatic updates only within one task.
   Serialize delivery against pending context writes. Reload saved chats as stopped
-  history only; never reconstruct ownership, gateways, queues or plan authority.
+  history only; never reconstruct ownership, gateways or queues.
   Explicit continuation validates the saved provider command and process safety
   before creating a fresh gateway or attempting ACP recovery.
 
@@ -196,7 +196,7 @@ ApplicationHost composes focused facades rather than growing more public methods
 `mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
 (`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
 Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
-`planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`,
+`git`, `polling`, `snapshots`, `knowledgeModel`, `search`,
 `library`, `providers` and `githubPage`; first-party plugins
 sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
 keeps composition, the action queue, change publication and project, database and
@@ -219,13 +219,13 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 - Validate application arguments through `bridge`, and act only on owned runs.
 - Serialize user actions and completion history refreshes in the controller. Allow overlapping batches, each with its own selected parallel limit, orchestrator, and subscriptions. Route actions and approvals to the owning batch, and retain earlier transcripts when adding sessions.
 - Refuse folder and database switches until every batch has ended. Stop all and every shutdown path, including forced shutdown, must stop every batch.
-- The host folder chooser enables explicit directory creation; opening never initializes Git. Choosing a folder in the tree opens it; restricted (warn-level) folders need the chooser's own acknowledgement, and cancelling must leave the current project and history unchanged. Repository choosers (Workflows, Scheduled Jobs, Codebase Index) accept only Git repository roots; keep the existing post-pick repository checks as a second line of defense.
+- The host folder chooser enables explicit directory creation; opening never initializes Git. Choosing a folder in the tree opens it; restricted (warn-level) folders need the chooser's own acknowledgement, and cancelling must leave the current project and history unchanged. Repository choosers (Codebase Index) accept only Git repository roots; keep the existing post-pick repository checks as a second line of defense.
 - Return only newly created session IDs from start. Require Git readiness on every project launch and continuation, with required isolation during core preparation. Never continue legacy non-isolated workers. Keep Chat and read-only history usable before Git setup.
 - Use the supplied confirmation port before destructive actions. Reject unisolated project workers; guided Git setup uses its own explicit initial-commit confirmation.
 - On backend shutdown, shut down every run through `core` and wait before releasing ownership. Never remove worktrees automatically.
-- Keep the project database (`projects.ts`) to repository paths, open times, validated prompt template edits, explicitly saved reusable commands and user-authored per-project tasks (name, description, status, order) keyed by canonical project path. Never store per-turn user task prompts or transcripts in it, never modify a database that is not a Code60 database, and never recreate a missing one silently. Use the supported Node 24 SQLite runtime.
+- Keep the project database (`projects.ts`) to repository paths, open times, validated prompt template edits, and explicitly saved reusable commands. Never store per-turn user task prompts or transcripts in it, never modify a database that is not a Code60 database, and never recreate a missing one silently. Use the supported Node 24 SQLite runtime.
 - First-party plugins live in `plugins/<id>/` and reach the host only through `PluginHostPorts` (`plugins/ports.ts`); `HostPlugins` parses every `plugin-call` input and result with the method's bridge schemas. Plugins keep their own tables through ordered migrations in `PLUGIN_MIGRATIONS`, versioned per plugin in `code60_meta`, never by raising the core `SCHEMA`.
-- Project tasks (the `tasks` plugin, `plugins/tasks/host.ts`) are human-only. Validate saves, moves and deletes again in main through serialized, epoch-checked database writes bound to the addressed open project instance, or to a recent project path that this database's project registry or an open project already holds; refuse stale revisions; confirm deletion through the confirmation port; keep tasks when a project is closed or removed from recent history. Agents, workers and MCP gain no task capability.
+- Workstreams (the `workstreams` plugin, `plugins/workstreams/`) keep tasks as files and everything else in their own tables. Only a person creates, archives or limits one. The Work Owner's tools take the workstream from its session, never from an argument. Every delivery action is saved before it is sent, checked against the limits, and read back from GitHub after an uncertain result (`KB-SUB-004`, `KB-SUB-005`).
 - Validate command saves/deletes again in main, confirm deletion through the confirmation port, and resolve commands from the connected database at send time. Preserve exact typed transcript text separately from delivered expansion. Commands are shared across projects, not databases. The current orchestrator's authenticated MCP gateway may create commands on user request using the same validation and serialized writes, but cannot update/delete them; workers gain no command capability.
 - Route every repeated external read (run history, config, saved commands and prompt edits, worktrees) through the `Poller` in `poller.ts`. Keep reads single-flight, discard results after a workspace or database switch, keep worktree scans outside the exclusive queue, and stop the poller on shutdown. Never poll agent events or watch files. Persist only user overrides under `polling` in desktop.json.
 - The controller reads `config.json` only through `readConfig()` / `reloadConfig()`; re-read before actions that launch or change agents, and publish through `setConfig`.
@@ -252,7 +252,7 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - Expose worker dispatch and control only through the chat's authenticated MCP gateway. Validate arguments, require the current project/chat scope for mutations, and act only on workers created by that chat in the open project. Never pass the gateway to workers. Keep ownership and request-ID deduplication in memory, enforce `maxParallel` including idle workers, and preserve normal worktree and leftover-process safeguards.
 - Deliver bounded worker turn-end/failure updates only between orchestration turns, with automatic prompt origin. Stop and Stop all pause automatic updates; user send or Resume updates unpauses them. Revoke the gateway on chat replacement and clear update timers on shutdown.
-- Human messages sent while a chat, Relay or worker turn runs wait in its FIFO queue (`message-queue.ts`) and send one per turn when idle, before plans, feedback, worker updates and briefs. Checkpoints are created at dispatch. Stop, failed sends and restarts hold the queue. Send now cancels the turn like Stop but leaves updates running. `code60_send_agent` stays idle-only and never queues.
+- Human messages sent while a chat, Relay or worker turn runs wait in its FIFO queue (`message-queue.ts`) and send one per turn when idle, before feedback, worker updates and briefs. Checkpoints are created at dispatch. Stop, failed sends and restarts hold the queue. Send now cancels the turn like Stop but leaves updates running. `code60_send_agent` stays idle-only and never queues.
 - Post a Supervisor incident brief (`systemBrief`) only to the built-in Relay's mailbox (`relay.brief`), with automatic prompt origin and no prior human request. Human requests go first; a waiting brief then goes before any other automatic mail (`relay.brief` rank in `MAIL_ROUTES`), and its re-check (`RelayBriefPort.open`) settles it when its cases closed. Stop and Stop all hold it until send, Resume updates or restart. Post the same cases once while one waits, count a brief only through `RelayBriefPort.counted` once delivered, and dispatch `code60_incident_*` tools only for the built-in Relay.
 
 - Include current-project worker IDs owned by each chat generation in every chat snapshot. Renderer aggregate activity must not derive ownership from the global list or process existence. Preserve POSIX process ownership and sandbox boundaries.
@@ -297,37 +297,6 @@ main-owned blocking reasons; keep sidebar/gallery/details state and actions alig
 Reserve provider transitions across Relay/Custom Assistant sends, including
 pending request preparation. Reload saved project chats on primary changes;
 recovering an invalid primary retains all unaffected verified memberships.
-
-## Plan execution time
-
-Display Execution time above the 12px progress bar, with a once-per-second local
-clock only while the visible plan is running. Use shared duration formatting and
-role=timer with aria-live=off. Progress is Math.round(completed / total * 100),
-followed by the equally weighted task count; neither timing nor counts belong to
-Markdown. View Plan is only in the centered blank/empty Files choices; retain
-latest-plan selection, keyboard focus, tab identity and captured conversation
-ownership, including Relay/custom assistants browsing a project's files.
-
-Optional host-owned executionTiming on Plan contains elapsedMs, runningSince and
-historyIncomplete. New drafts start at zero; legacy executed plans without timing
-show Not recorded. Resuming a legacy plan records new time with a recorded-only
-label. Only running intervals count, once per plan rather than per worker. Queue,
-pause/failure/finished periods do not count. State-transition writes finalize
-intervals; five-second serialized private-record checkpoints preserve revisions,
-accepted revision and Markdown. A checkpoint failure preserves saved state and
-reports a fixed desktop warning without changing execution authority.
-
-Recovery removes running anchors, retains the last checkpoint and pauses existing
-execution as before; never count offline time or restore authority. An abrupt
-crash may lose the last five-second interval (or more if storage writes failed).
-Undo restores checkpoint timing, clears anchors and freezes discarded plans.
-Owner teardown cancels timers; failed timing writes do not authorize or dispatch
-work. This adds no preference, agent-write field, IPC endpoint or dependency.
-
-## Native workflows
-
-Workflows are owned by DesktopWorkflows, independently of databases, projects and Relay, using the in-process `WorkflowEngine` from `core` and Code60's verified ACP providers. The engine saves each workflow as a parent run record with child runs under `workflows/engine/runs/` and loads them asynchronously, so await `engine.ready` (`loadedEngine`) before reading a status. Keep the private registry locked, identity checks and durable start keys intact. Draft helpers have no gateway, denied permissions and generation-scoped cancellation. See ARCHITECTURE.md for the approved exception.
-
 
 ## MCP connector guided management (phase 3)
 
@@ -418,10 +387,10 @@ and the lazy ONNX sidecar (`codebase-worker.ts`), separate from `memory.sqlite`.
 Index the folder's checked-out commit (`HEAD`), the files workers start from, via `core`'s injected Git
 port without mutating working trees, indexes or local branches. Never index the remote: fetch
 `origin/main` only to report how far the folder is behind it (`folder` in search and status results,
-`code60_get_context` and `code60_create_plan`). Key indexes by canonical `git-common-dir` so worktrees
+`code60_get_context`). Key indexes by canonical `git-common-dir` so worktrees
 share one index, which follows the folder asked about most recently. Expose read-only `code60_search_codebase` and `code60_codebase_index_status` on Relay/Custom
 Assistants (explicit `cwd`), Project Orchestrators (bound project) and via gateway `McpRuntimePorts.expose`
-(`code60-code`) to SubAgents, Workflows and Scheduled Agents. Keep inline search wait budgets under the
+(`code60-code`) to SubAgents and Scheduled Agents. Keep inline search wait budgets under the
 MCP broker request timeout and stop the sidecar on shutdown.
 
 ## Initial database preparation

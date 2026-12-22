@@ -3,10 +3,7 @@ import type { OrchestrationChat } from "../bridge/index.js";
 import {
   animationFrames,
   askFocusLifecycle,
-  askHistoryRequest,
-  askPageSpec,
   askRelayChat,
-  askSpecChat,
   closesOnEscape,
   connectedProviders,
   focusToReturn,
@@ -14,56 +11,6 @@ import {
 } from "./ask-drawer-model.js";
 
 const chat = (fields: Partial<OrchestrationChat>) => fields as OrchestrationChat;
-
-describe("the spec's chat", () => {
-  const SPEC = "00000000-0000-4000-8000-000000000002";
-  const relay = chat({ kind: "relay", conversationId: "relay" });
-  const own = chat({ kind: "project", spec: { id: SPEC }, run: { id: "own" } } as never);
-  const closed = chat({
-    kind: "project",
-    spec: { id: SPEC },
-    archived: true,
-    run: { id: "old" },
-  } as never);
-  const plain = chat({ kind: "project", run: { id: "plain" } } as never);
-  const specPage = {
-    label: "Spec",
-    page: { kind: "spec" as const, project: "/repo", specId: SPEC },
-  };
-
-  it("finds a spec's open chat before the one closed when it merged", () => {
-    expect(askSpecChat([closed, own], SPEC)).toBe(own);
-    expect(askSpecChat([closed], SPEC)).toBe(closed);
-    expect(askSpecChat([plain], SPEC)).toBeUndefined();
-  });
-
-  it("reads the spec from a spec page or from a build's offer", () => {
-    expect(askPageSpec(specPage)).toBe(SPEC);
-    expect(
-      askPageSpec({
-        label: "W",
-        page: { kind: "workflow", project: "/repo", workflowId: SPEC },
-        specId: "build-spec",
-      }),
-    ).toBe("build-spec");
-    expect(
-      askPageSpec({ label: "P", page: { kind: "project", project: "/repo" } }),
-    ).toBeUndefined();
-  });
-
-  it("loads a shown Work Owner's saved history, but not Relay's or a closed one's", () => {
-    const saved = chat({ ...own, projectId: "instance-1" } as never);
-    expect(askHistoryRequest(saved)).toEqual({
-      type: "open",
-      projectId: "instance-1",
-      id: "own",
-    });
-    expect(askHistoryRequest(own)).toBeUndefined();
-    expect(askHistoryRequest(chat({ ...closed, projectId: "i" } as never))).toBeUndefined();
-    expect(askHistoryRequest(relay)).toBeUndefined();
-    expect(askHistoryRequest(undefined)).toBeUndefined();
-  });
-});
 
 describe("askRelayChat", () => {
   it("picks the built-in Relay chat, not a Custom Assistant or project chat", () => {

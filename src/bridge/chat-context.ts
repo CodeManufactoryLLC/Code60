@@ -61,21 +61,9 @@ const pageFolder = z
 /**
  * The page the person was looking at when they sent a message from the Ask drawer, so the one
  * assistant knows what "this" means. Code60 renders it with a catalogued template
- * (`context.page`); it names a project folder and an id, never text a person or agent wrote.
+ * (`context.page`); it names a project folder, never text a person or agent wrote.
  */
-export const chatPageSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("project"), project: pageFolder }),
-  z.strictObject({
-    kind: z.literal("spec"),
-    project: pageFolder,
-    specId: z.string().uuid().optional(),
-  }),
-  z.strictObject({
-    kind: z.literal("workflow"),
-    project: pageFolder,
-    workflowId: z.string().uuid(),
-  }),
-]);
+export const chatPageSchema = z.strictObject({ kind: z.literal("project"), project: pageFolder });
 export type ChatPage = z.infer<typeof chatPageSchema>;
 
 /**

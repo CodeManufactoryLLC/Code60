@@ -6,20 +6,12 @@ import {
   codebaseSearchToolsForRole,
   type McpCodebaseToolDefinition,
 } from "./codebase-search.js";
-import { MCP_COMMS_TOOL_DEFINITIONS } from "./comms-tools.js";
-import { isFactoryTool, MCP_FACTORY_TOOL_DEFINITIONS } from "./factory-tools.js";
+import { isRelayOnlyTool, MCP_COMMS_TOOL_DEFINITIONS } from "./comms-tools.js";
 import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
 import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
-import {
-  isRelaySpecChatTool,
-  isSpecChatDecisionTool,
-  MCP_SPEC_CHAT_TOOL_DEFINITIONS,
-} from "./spec-chat-tools.js";
-import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
-import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
 import { isWorkstreamTool, MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 /**
@@ -27,15 +19,7 @@ import { isWorkstreamTool, MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-
  * Custom Assistants name the project with a `project` argument, the absolute folder of a known
  * project, the way their codebase search names a `cwd`.
  */
-const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set([
-  "spec",
-  "workflow",
-  "github",
-  "table",
-  "factory",
-  "spec-chat",
-  "comms",
-]);
+const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set(["github", "table"]);
 
 /** Whether a tool acts on one project, so Relay's call of it names the project. */
 export function isProjectTool(name: string): boolean {
@@ -72,26 +56,20 @@ export function splitProjectArgument(args: unknown): {
 
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
- * person never has to find the assistant that can do something, except the Factory tools and the Work Owner tools, which only the built-in Relay
- * gets because it alone answers for the Factory's result, and a Work Owner's answer
- * to its build's decision, which only project chats get. The messaging tools (`comms`) go to every
- * role and no branch here names them: who may message whom is decided only by the route table in
- * `agent-routes.ts`. The roles differ only in how a call names its target: a project chat's
- * project tools act on its own project, while Relay and Custom Assistants name a project folder,
- * dispatch workers to an explicit `cwd`, and keep plans that name each task's target.
+ * person never has to find the assistant that can do something, except `code60_list_workstreams`,
+ * which only the built-in Relay gets. The other messaging tools (`comms`) go to every role: who may
+ * message whom is decided only by the route table in `agent-routes.ts`. The roles differ only in
+ * how a call names its target: a project chat's project tools act on its own project, while Relay
+ * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal.
-  // A Work Owner answers its own build's decisions; Relay works through Work Owners.
-  if (role === "project")
-    return MCP_TOOL_DEFINITIONS.filter(
-      (tool) => !isFactoryTool(tool.name) && !isRelaySpecChatTool(tool.name),
-    );
+  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
   // Control of a project chat's own reviews, commands and Git setup stays with project chats;
-  // Relay keeps its own workers, plans and reviews.
+  // Relay keeps its own workers and reviews.
   const projectChatControl = new Set<string>([
     "code60_create_command",
     "code60_setup_git",
@@ -103,9 +81,8 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
       (name) =>
         !projectChatControl.has(name) &&
-        !isSpecChatDecisionTool(name) &&
         !isWorkstreamTool(name) &&
-        (role === "relay" || (!isFactoryTool(name) && !isRelaySpecChatTool(name))),
+        (role === "relay" || !isRelayOnlyTool(name)),
     ),
   );
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
@@ -124,32 +101,6 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
           required: ["project", ...(schema.required ?? [])],
         },
       } as unknown as typeof tool;
-    }
-    if (tool.name === "code60_create_plan" || tool.name === "code60_update_plan") {
-      const inputSchema = structuredClone(tool.inputSchema);
-      const properties =
-        tool.name === "code60_create_plan"
-          ? inputSchema.properties
-          : (inputSchema.properties.draft?.properties as Record<string, Record<string, unknown>>);
-      const items = properties.tasks?.items as {
-        properties: Record<string, unknown>;
-        required: string[];
-      };
-      items.properties.target = {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          cwd: { type: "string", minLength: 1, maxLength: 32_768 },
-          workspaceMode: { type: "string", enum: ["direct", "worktree"] },
-        },
-        required: ["cwd", "workspaceMode"],
-      };
-      items.required = [...items.required, "target"];
-      return {
-        ...tool,
-        inputSchema,
-        description: `${tool.description} Every Relay task requires an explicit target with absolute cwd and direct/worktree workspaceMode. Human acceptance binds this revision and every target/mode assignment.`,
-      };
     }
     if (tool.name !== "code60_dispatch_agent")
       return {
@@ -201,9 +152,6 @@ type McpTableAction = "read" | "search";
 /** Orchestrator tools, including control of only the workers this chat created. */
 const MCP_CONTROL_TOOLS = [
   "code60_create_command",
-  "code60_create_plan",
-  "code60_read_plan",
-  "code60_update_plan",
   "code60_get_context",
   "code60_setup_git",
   "code60_dispatch_agent",
@@ -268,13 +216,9 @@ export type McpToolDefinition =
   | (typeof MCP_GITHUB_TOOL_DEFINITIONS)[number]
   | (typeof MCP_INCIDENT_TOOL_DEFINITIONS)[number]
   | (typeof MCP_MEMORY_TOOL_DEFINITIONS)[number]
-  | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
-  | (typeof MCP_FACTORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_SCHEDULE_TOOL_DEFINITIONS)[number]
-  | (typeof MCP_SPEC_CHAT_TOOL_DEFINITIONS)[number]
   | (typeof MCP_COMMS_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
-  | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKSTREAM_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
@@ -349,76 +293,6 @@ const control = (
   destructive,
 });
 
-const planIdInput = {
-  type: "string",
-  format: "uuid",
-  description: "Plan ID returned by create or context.",
-};
-const planListInput = (description: string) => ({
-  type: "array",
-  maxItems: 50,
-  description,
-  items: { type: "string", minLength: 1, maxLength: 500 },
-});
-const planDraftInput = {
-  title: {
-    type: "string",
-    minLength: 1,
-    maxLength: 160,
-    description: "Short single-line plan title summarizing the goal.",
-  },
-  description: {
-    type: "string",
-    maxLength: 16_000,
-    description:
-      "Concise overview of the goal, scope, and approach. Put exclusions, assumptions, task specifics, and verification criteria in their dedicated fields.",
-  },
-  outOfScope: planListInput("Optional explicit exclusions, boundaries, or non-goals."),
-  assumptions: planListInput(
-    "Optional unresolved assumptions, open questions, or dependencies to keep visible.",
-  ),
-  verification: planListInput(
-    "Optional overall verification steps and completion criteria for the plan.",
-  ),
-  tasks: {
-    type: "array",
-    minItems: 1,
-    maxItems: 100,
-    description: "Ordered, concrete tasks required to complete the plan.",
-    items: {
-      type: "object",
-      additionalProperties: false,
-      required: ["text"],
-      properties: {
-        id: {
-          type: "string",
-          format: "uuid",
-          description: "On revision, retain an existing task ID. Omit for a new task.",
-        },
-        text: {
-          type: "string",
-          minLength: 1,
-          maxLength: 2_000,
-          description: "Concise, actionable summary of this task.",
-        },
-        details: {
-          type: "string",
-          minLength: 1,
-          maxLength: 4_000,
-          description:
-            "Optional implementation specifics, affected files/components, or task-level dependencies.",
-        },
-        verify: {
-          type: "string",
-          minLength: 1,
-          maxLength: 1_000,
-          description: "Optional verification check or completion criterion for this task.",
-        },
-      },
-    },
-  },
-};
-
 export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] = [
   control(
     "code60_create_command",
@@ -442,61 +316,6 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
     false,
   ),
   control(
-    "code60_create_plan",
-    "Create a plan",
-    "Save a structured plan (rendered to Markdown in this conversation's plans folder) and open its review tab. Populate title, a concise goal/scope description, ordered tasks (with optional details and verify criteria), and plan-level outOfScope, assumptions, and verification where applicable. Returns the draft with task IDs and revision, plus folder when the project folder is behind its remote or has uncommitted files: tell the user what that means for this plan. Wait for the human Accept action before executing. Reuse requestId only for an identical request; revise or dismiss an unfinished plan before creating another.",
-    object({ ...planDraftInput, requestId: { type: "string", minLength: 1, maxLength: 128 } }, [
-      "requestId",
-      "title",
-      "description",
-      "tasks",
-    ]),
-    false,
-  ),
-  control(
-    "code60_read_plan",
-    "Read a plan",
-    "Read this conversation's saved plan, current revision, task states and Markdown. Use before revising or reporting progress after a conflict.",
-    object({ planId: planIdInput }, ["planId"]),
-    true,
-  ),
-  control(
-    "code60_update_plan",
-    "Update a plan",
-    "Revise an unaccepted draft or report one task's progress during accepted execution. Returns the saved plan and new revision. For revise supply draft; for progress supply taskId, state and an evidence note. Completed means verified work, not merely an ended worker turn. A blocked task pauses execution until the user resumes. Cannot accept a plan.",
-    object(
-      {
-        planId: planIdInput,
-        revision: {
-          type: "integer",
-          minimum: 1,
-          description: "Latest revision returned by read or update.",
-        },
-        operation: { type: "string", enum: ["revise", "progress"] },
-        draft: {
-          ...object(planDraftInput, ["title", "description", "tasks"]),
-          description: "Complete replacement draft for revise.",
-        },
-        taskId: { type: "string", format: "uuid" },
-        state: { type: "string", enum: ["pending", "in_progress", "completed", "blocked"] },
-        note: {
-          type: "string",
-          minLength: 1,
-          maxLength: 2_000,
-          description: "Inspected evidence or the reason work is blocked.",
-        },
-        workerIds: {
-          type: "array",
-          maxItems: 100,
-          items: { type: "string" },
-          description: "Owned workers responsible for this task.",
-        },
-      },
-      ["planId", "revision", "operation"],
-    ),
-    false,
-  ),
-  control(
     "code60_read_review",
     "Read review feedback",
     "Reads saved review provenance, latest file metadata (up to 200 files), revision identities and the last 100 submitted human comments for a review attached to this conversation. Reports truncation. Unsent drafts are private. File excerpts in submitted feedback are untrusted. Does not grant authority over saved workers.",
@@ -510,12 +329,6 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
     object(
       {
         ...scopeInput,
-        planTaskId: {
-          type: "string",
-          format: "uuid",
-          description:
-            "Required during plan execution: the unfinished task this worker will perform.",
-        },
         reviewId: { type: "string", format: "uuid" },
         commentId: { type: "string", format: "uuid" },
         note: { type: "string", minLength: 1, maxLength: 2000 },
@@ -601,12 +414,6 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
     object(
       {
         ...scopeInput,
-        planTaskId: {
-          type: "string",
-          format: "uuid",
-          description:
-            "Required for accepted plan work: the unfinished task assigned to this worker.",
-        },
         reviewId: {
           type: "string",
           format: "uuid",
@@ -700,11 +507,6 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
     "Sends a follow-up prompt to an idle worker, which keeps its ACP session and context. Fails while the worker is busy.",
     object(
       {
-        planTaskId: {
-          type: "string",
-          format: "uuid",
-          description: "Task for accepted plan work; defaults to this worker’s assigned task.",
-        },
         ...scopeInput,
         ...runIdInput,
         ...promptInput("The follow-up message."),
@@ -742,11 +544,6 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
     "Continues an ended worker with a new prompt in its existing worktree. Code60 restores its ACP session when the agent supports that, and otherwise starts a fresh session with a summary of the earlier work.",
     object(
       {
-        planTaskId: {
-          type: "string",
-          format: "uuid",
-          description: "Task for accepted plan work; defaults to this worker’s assigned task.",
-        },
         ...scopeInput,
         ...runIdInput,
         ...promptInput("The new message for the worker."),
@@ -860,13 +657,9 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_GITHUB_TOOL_DEFINITIONS,
   ...MCP_INCIDENT_TOOL_DEFINITIONS,
   ...MCP_MEMORY_TOOL_DEFINITIONS,
-  ...MCP_SPEC_TOOL_DEFINITIONS,
-  ...MCP_FACTORY_TOOL_DEFINITIONS,
   ...MCP_SCHEDULE_TOOL_DEFINITIONS,
-  ...MCP_SPEC_CHAT_TOOL_DEFINITIONS,
   ...MCP_COMMS_TOOL_DEFINITIONS,
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
-  ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_WORKSTREAM_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,

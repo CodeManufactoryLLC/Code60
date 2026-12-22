@@ -19,7 +19,6 @@ import {
 
 export const PANEL_KINDS = [
   "trends",
-  "workflows",
   "events",
   "terminal",
   "heartbeat",
@@ -43,12 +42,6 @@ export const PANEL_KIND_INFO: Record<PanelKind, PanelKindInfo> = {
     minWidth: 280,
     // Controls, the chart's 160px plot floor and its caption, so the axis never meets the caption.
     minHeight: 280,
-  },
-  workflows: {
-    title: "Workflows",
-    singleton: true,
-    minWidth: 220,
-    minHeight: 120,
   },
   events: {
     title: "Events",
@@ -598,9 +591,45 @@ export function presetLayout(preset: LayoutPreset, trends: PanelConfig = {}): Wo
     instances = panels(
       panel("trends", trends),
       panel("events"),
-      panel("workflows"),
       panel("heartbeat"),
       panel("event-log"),
+    );
+    root = split(
+      "split-1",
+      "row",
+      [
+        split(
+          "split-2",
+          "column",
+          [group("group-1", ["trends-1"]), group("group-2", ["events-1", "event-log-1"])],
+          [0.6, 0.4],
+        ),
+        group("group-3", ["heartbeat-1"]),
+      ],
+      [0.76, 0.24],
+    );
+  } else if (preset === "terminal") {
+    instances = panels(panel("terminal"), panel("trends", trends), panel("event-log"));
+    root = split(
+      "split-1",
+      "row",
+      [
+        group("group-1", ["terminal-1"]),
+        split(
+          "split-2",
+          "column",
+          [group("group-2", ["trends-1"]), group("group-3", ["event-log-1"])],
+          [0.5, 0.5],
+        ),
+      ],
+      [0.6, 0.4],
+    );
+  } else {
+    instances = panels(
+      panel("trends", trends),
+      panel("events"),
+      panel("terminal"),
+      panel("heartbeat"),
     );
     root = split(
       "split-1",
@@ -614,69 +643,13 @@ export function presetLayout(preset: LayoutPreset, trends: PanelConfig = {}): Wo
             split(
               "split-3",
               "row",
-              [group("group-2", ["events-1", "event-log-1"]), group("group-3", ["workflows-1"])],
-              [0.6, 0.4],
-            ),
-          ],
-          [0.6, 0.4],
-        ),
-        group("group-4", ["heartbeat-1"]),
-      ],
-      [0.76, 0.24],
-    );
-  } else if (preset === "terminal") {
-    instances = panels(
-      panel("terminal"),
-      panel("trends", trends),
-      panel("event-log"),
-      panel("workflows"),
-    );
-    root = split(
-      "split-1",
-      "row",
-      [
-        group("group-1", ["terminal-1"]),
-        split(
-          "split-2",
-          "column",
-          [group("group-2", ["trends-1"]), group("group-3", ["event-log-1", "workflows-1"])],
-          [0.5, 0.5],
-        ),
-      ],
-      [0.6, 0.4],
-    );
-  } else {
-    instances = panels(
-      panel("trends", trends),
-      panel("workflows"),
-      panel("events"),
-      panel("terminal"),
-      panel("heartbeat"),
-    );
-    root = split(
-      "split-1",
-      "row",
-      [
-        split(
-          "split-2",
-          "column",
-          [
-            split(
-              "split-3",
-              "row",
-              [group("group-1", ["trends-1"]), group("group-2", ["workflows-1"])],
-              [0.62, 0.38],
-            ),
-            split(
-              "split-4",
-              "row",
-              [group("group-3", ["events-1"]), group("group-4", ["terminal-1"])],
+              [group("group-2", ["events-1"]), group("group-3", ["terminal-1"])],
               [0.5, 0.5],
             ),
           ],
           [0.5, 0.5],
         ),
-        group("group-5", ["heartbeat-1"]),
+        group("group-4", ["heartbeat-1"]),
       ],
       [0.78, 0.22],
     );

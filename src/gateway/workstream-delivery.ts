@@ -7,21 +7,21 @@ import {
 import type { GithubWriteResult } from "../contracts/index.js";
 import type { CoreDeps } from "../core/index.js";
 import type { UsageStore } from "../usage/index.js";
-import type { FactoryReviewRun } from "./factory-builds.js";
+import type { ChangeReviewRun } from "./change-review.js";
 
 export interface WorkstreamDeliveryPorts {
-  github: Pick<HostGithub, "forProject" | "pushFactoryBranch" | "fetchFactoryBase">;
+  github: Pick<HostGithub, "forProject" | "pushBranch" | "fetchBase">;
   git: Pick<
     CoreDeps["git"],
     | "listWorktrees"
     | "resolveCommit"
     | "changedFiles"
     | "commitWorktree"
-    | "mergeFactoryBase"
+    | "mergeBase"
     | "commitDiff"
     | "exportTree"
   >;
-  review: FactoryReviewRun;
+  review: ChangeReviewRun;
   usage: Pick<UsageStore, "turnTime">;
 }
 
@@ -55,12 +55,12 @@ export function workstreamDelivery({
       return { commit, uncommitted };
     },
     async push(project, branch, commit, force) {
-      await github.pushFactoryBranch(project, branch, branch, commit, force);
+      await github.pushBranch(project, branch, branch, commit, force);
     },
-    repository: (project) => use(project, (service) => service.factoryRepository(project)),
+    repository: (project) => use(project, (service) => service.repositoryDefaults(project)),
     find: (project, branch) => use(project, (service) => service.branchPulls(project, branch)),
     branches: (project) => use(project, (service) => service.pullBranches(project)),
-    pull: (project, number) => use(project, (service) => service.factoryPull(project, number)),
+    pull: (project, number) => use(project, (service) => service.pullState(project, number)),
     open: (project, pull) => use(project, (service) => service.openBranchPull(project, pull)),
     edit: (project, number, change) =>
       use(project, (service) => service.editPull(project, number, change)),
@@ -79,19 +79,17 @@ export function workstreamDelivery({
       const head = await git.resolveCommit(project, `refs/heads/${branch}`);
       if ((await git.changedFiles(path, head)).length)
         throw new Error(`The worktree of ${branch} has uncommitted files. Commit them first.`);
-      const commit = await github.fetchFactoryBase(project, base);
-      return need(git.mergeFactoryBase)(path, branch, commit);
+      const commit = await github.fetchBase(project, base);
+      return need(git.mergeBase)(path, branch, commit);
     },
     async review(project, { branch, commit, base, title, brief }, conversationId) {
-      const from = await github.fetchFactoryBase(project, base);
+      const from = await github.fetchBase(project, base);
       const diff = await need(git.commitDiff)(project, from, commit);
       if (!diff.trim()) throw new Error(`${branch} has no committed changes against ${base}.`);
       return review(
         { title, intent: brief, requirements: [], notes: "", diff },
-        undefined,
-        "",
         (dest, signal) => need(git.exportTree)(project, commit, dest, signal),
-        conversationId ?? null,
+        conversationId,
       );
     },
     turnTime: (conversationIds, since) => usage.turnTime(conversationIds, since),

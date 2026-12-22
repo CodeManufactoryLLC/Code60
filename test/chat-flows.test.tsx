@@ -129,10 +129,8 @@ describe("orchestrator chat flows", () => {
           fail = reject;
         }),
     );
-    const planAction = vi.fn(async () => undefined);
     const api = {
       orchestrationChatAction: action,
-      planAction,
       openWebLink: vi.fn(),
     } as unknown as ApplicationClient;
     const state = { events: [event({ type: "prompt", turn: 1, text: "First" })] };
@@ -154,7 +152,6 @@ describe("orchestrator chat flows", () => {
     render();
     return {
       action,
-      planAction,
       state,
       render,
       finish: (value?: unknown) => finish(value),
@@ -233,31 +230,9 @@ describe("orchestrator chat flows", () => {
     expect(transcript.revision?.("missing")).toBeUndefined();
   });
 
-  it("accepts a draft plan and resumes an interrupted Undo from their notices", async () => {
+  it("resumes an interrupted Undo from its notice", async () => {
     const page = setup({
       checkpoint: { id: "c", turn: 1, phase: "undoing" },
-      plans: [
-        {
-          id: "plan",
-          chatId: "chat",
-          project: "/project",
-          revision: 3,
-          proposalRevision: 1,
-          title: "Refactor",
-          state: "draft",
-          completed: 0,
-          total: 1,
-        },
-      ],
-    });
-    const { noticeActions } = page.render().transcript;
-    click(noticeActions?.(notice("plan")));
-    await settle();
-    expect(page.planAction).toHaveBeenCalledWith({
-      type: "accept",
-      chatId: "chat",
-      planId: "plan",
-      revision: 3,
     });
     click(page.render().transcript.noticeActions?.(notice("undo")));
     expect(page.action).toHaveBeenCalledWith(expect.objectContaining({ type: "undo-request" }));

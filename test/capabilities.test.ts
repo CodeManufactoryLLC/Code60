@@ -110,7 +110,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Navigation sidebar, docked in a desktop-sized window"),
       limitations: expect.stringMatching(
-        /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
+        /Inbox, Projects, Chats, Search, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(
@@ -216,7 +216,7 @@ describe("browser capability catalog", () => {
   it("describes one schedule system for every conversation's timed work", () => {
     const schedules = APPLICATION_CAPABILITIES.find((capability) => capability.id === "schedules");
     expect(schedules?.access).toContain("code60_set_schedule");
-    expect(schedules?.limitations).toContain("only Relay watches a project's Factory");
+    expect(schedules?.limitations).toContain("Only Relay and Custom Assistants set goals");
     for (const retired of ["agent-timers", "agent-goals"])
       expect(APPLICATION_CAPABILITIES.some((capability) => capability.id === retired)).toBe(false);
   });
@@ -376,9 +376,9 @@ describe("browser capability catalog", () => {
     }
   });
 
-  it("keeps project tasks human-only behind a connected database", () => {
-    expect(PAGE_CAPABILITIES.projects).toBe("project-tasks");
-    expect(APPLICATION_CAPABILITIES.find((entry) => entry.id === "project-tasks")).toMatchObject({
+  it("keeps the Projects page human-only behind a connected database", () => {
+    expect(PAGE_CAPABILITIES.projects).toBe("project-pages");
+    expect(APPLICATION_CAPABILITIES.find((entry) => entry.id === "project-pages")).toMatchObject({
       prerequisite: "database",
       agentAccess: "human-only",
     });

@@ -13,24 +13,22 @@ import {
   scheduleOwnerSchema,
 } from "./schedules.js";
 import { durationSchema, isAbsoluteLocalPath, TOOL_KINDS } from "./values.js";
-import { workflowRoleSettingsShape } from "./workflow-roles.js";
-import { workflowTemplateUseSchema } from "./workflow-templates.js";
-import { workflowTaskSchema } from "./workflows.js";
 
 export { type AutomationSchedule, automationScheduleSchema } from "./schedule-times.js";
 
 /** Version of the local scheduler service protocol and its private state file. */
 export const AUTOMATION_PROTOCOL_VERSION = 2;
 const LEGACY_AUTOMATION_STATE_FORMAT = 1;
-/** Format 3 adds conversation schedules, held conversations and the person's change notices. */
-export const AUTOMATION_STATE_FORMAT = 3;
+/**
+ * Format 3 adds conversation schedules, held conversations and the person's change notices.
+ * Format 4 removes workflow jobs, whose names it keeps in `removedJobs` until the person is told,
+ * and the Factory lines a schedule watched.
+ */
+export const AUTOMATION_STATE_FORMAT = 4;
 /** Largest single protocol frame, in UTF-16 code units, accepted by either side. */
 export const AUTOMATION_FRAME_LIMIT = 512 * 1024;
-/** Largest serialized workflow task definition inside a scheduled job. */
-const AUTOMATION_WORKFLOW_DEFINITION_LIMIT = 256 * 1024;
 export const AUTOMATION_LIMIT = 100;
 export const DEFAULT_PROMPT_LANE_LIMIT = 1;
-export const DEFAULT_WORKFLOW_LANE_LIMIT = 2;
 const AUTOMATION_HISTORY_PAGE = 50;
 
 const bounded = (label: string, min: number, max: number) =>
@@ -87,17 +85,7 @@ const repositoryPinSchema = z.strictObject({ path: absolutePath, dev: decimal, i
 export type RepositoryPin = z.infer<typeof repositoryPinSchema>;
 const providerHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
-const automationActionTypeSchema = z.enum(["prompt", "workflow"]);
-export type AutomationActionType = z.infer<typeof automationActionTypeSchema>;
-
-const workflowTasksSchema = z
-  .array(workflowTaskSchema)
-  .min(1, "Add at least one workflow task")
-  .max(100)
-  .refine(
-    (tasks) => JSON.stringify(tasks).length <= AUTOMATION_WORKFLOW_DEFINITION_LIMIT,
-    "Workflow tasks exceed the scheduled job size limit",
-  );
+export type AutomationActionType = "prompt";
 
 /** Automatic continues after turns that stop at a limit; overrides the config. 0 is off. */
 const autoContinueSchema = z
@@ -118,61 +106,24 @@ const promptActionCommon = {
   autoContinue: autoContinueSchema,
 };
 
-const workflowActionCommon = {
-  type: z.literal("workflow"),
-  provider: agentNameSchema,
-  baseBranch: branchNameSchema,
-  tasks: workflowTasksSchema,
-  repairs: z.number().int().min(0).max(30),
-  retries: z.number().int().min(0).max(30),
-  autoApprove: z.boolean(),
-  /** Who verifies and coordinates, and how many tasks run at once. */
-  ...workflowRoleSettingsShape(agentNameSchema),
-  /** The template and values the tasks were filled in from. Evidence only. */
-  template: workflowTemplateUseSchema.optional(),
-};
-
-const automationActionDraftSchema = z.discriminatedUnion("type", [
-  z.strictObject({ ...promptActionCommon, repository: absolutePath }),
-  z.strictObject({ ...workflowActionCommon, repository: absolutePath }),
-]);
+const automationActionDraftSchema = z.strictObject({
+  ...promptActionCommon,
+  repository: absolutePath,
+});
 export type AutomationActionDraft = z.infer<typeof automationActionDraftSchema>;
 
-const automationActionSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("prompt"),
-    prompt: z.string().max(32_000),
-    agent: agentNameSchema,
-    /** SHA-256 of the provider command approved when the automation was saved. */
-    providerHash: providerHashSchema,
-    repository: repositoryPinSchema,
-    baseBranch: branchNameSchema,
-    allow: allowSchema,
-    turnTimeout: z.string().max(32),
-    autoContinue: autoContinueSchema,
-  }),
-  z.strictObject({
-    type: z.literal("workflow"),
-    provider: agentNameSchema,
-    /** SHA-256 of the provider command approved when the automation was saved. */
-    providerHash: providerHashSchema,
-    repository: repositoryPinSchema,
-    baseBranch: branchNameSchema,
-    tasks: workflowTasksSchema,
-    repairs: z.number().int().min(0).max(30),
-    retries: z.number().int().min(0).max(30),
-    autoApprove: z.boolean(),
-    ...workflowRoleSettingsShape(agentNameSchema),
-    /** SHA-256 of each role's provider command approved when the automation was saved. */
-    agentHashes: z
-      .strictObject({
-        verifier: providerHashSchema.optional(),
-        coordinator: providerHashSchema.optional(),
-      })
-      .optional(),
-    template: workflowTemplateUseSchema.optional(),
-  }),
-]);
+const automationActionSchema = z.strictObject({
+  type: z.literal("prompt"),
+  prompt: z.string().max(32_000),
+  agent: agentNameSchema,
+  /** SHA-256 of the provider command approved when the automation was saved. */
+  providerHash: providerHashSchema,
+  repository: repositoryPinSchema,
+  baseBranch: branchNameSchema,
+  allow: allowSchema,
+  turnTimeout: z.string().max(32),
+  autoContinue: autoContinueSchema,
+});
 export type AutomationAction = z.infer<typeof automationActionSchema>;
 
 /** Fields a person chooses. Repository paths are supplied only by trusted local callers. */
@@ -238,6 +189,7 @@ const evidenceSchema = z.strictObject({
 });
 export type AutomationEvidence = z.infer<typeof evidenceSchema>;
 
+/** How a workflow job of an earlier version ended; history rows only. */
 const workflowExecutionStatusSchema = z.enum([
   "preparing",
   "running",
@@ -249,7 +201,6 @@ const workflowExecutionStatusSchema = z.enum([
   "cancelled",
   "uncertain",
 ]);
-export type ScheduledWorkflowStatus = z.infer<typeof workflowExecutionStatusSchema>;
 
 const promptArtifactSchema = z.strictObject({
   type: z.literal("prompt"),
@@ -264,6 +215,7 @@ const promptArtifactSchema = z.strictObject({
   changedFiles: z.number().int().min(0).nullable(),
 });
 
+/** What a workflow job of an earlier version left. Read, never written. */
 const workflowArtifactSchema = z.strictObject({
   type: z.literal("workflow"),
   repository: repositoryPinSchema,
@@ -286,7 +238,8 @@ const executionSchema = z.strictObject({
   sequence: z.number().int().positive(),
   automationId: z.uuid(),
   automationName: z.string().max(80),
-  actionType: automationActionTypeSchema,
+  /** `workflow` only on history rows an earlier version wrote. */
+  actionType: z.enum(["prompt", "workflow"]),
   revision: z.number().int().positive(),
   trigger: z.enum(["schedule", "manual"]),
   scheduledFor: isoInstant.nullable(),
@@ -318,21 +271,12 @@ export const automationStateSchema = z.strictObject({
   held: z.array(scheduleOwnerSchema).max(SCHEDULE_LIMITS.total),
   /** Changes the person made to conversations' schedules, until each conversation is told. */
   notices: z.array(scheduleNoticeSchema).max(SCHEDULE_LIMITS.total),
+  /** Names of saved workflow jobs that were removed with workflows, until the person is told. */
+  removedJobs: z.array(z.string().max(80)).max(AUTOMATION_LIMIT),
 });
 export type AutomationState = z.infer<typeof automationStateSchema>;
 
-/** Format 2 state, retained for lossless read-time upgrade to format 3. */
-const format2StateSchema = z.strictObject({
-  format: z.literal(2),
-  revision: z.number().int().min(0),
-  sequence: z.number().int().min(0),
-  pausedAll: z.boolean(),
-  block: serviceBlockSchema.nullable(),
-  automations: z.array(automationSchema).max(AUTOMATION_LIMIT),
-  executions: z.array(executionSchema).max(5000),
-});
-
-/** Legacy format 1 schemas retained for lossless read-time upgrade to format 2. */
+/** Legacy format 1 schemas retained for lossless read-time upgrade. */
 const legacyAutomationSchema = z.strictObject({
   id: z.uuid(),
   revision: z.number().int().positive(),
@@ -384,21 +328,44 @@ const legacyAutomationStateSchema = z.strictObject({
   executions: z.array(legacyExecutionSchema).max(5000),
 });
 
-/** Parse format 3 state directly, or upgrade format 1 or 2 state losslessly. */
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** Formats 2 and 3 as format 4: workflow jobs leave by name, schedules watch no Factory. */
+function withoutWorkflows(raw: unknown): AutomationState {
+  const state = record(raw);
+  const isWorkflow = (job: unknown) => record(record(job).action).type === "workflow";
+  const jobs = list(state.automations);
+  return automationStateSchema.parse({
+    schedules: [],
+    held: [],
+    notices: [],
+    ...state,
+    format: AUTOMATION_STATE_FORMAT,
+    automations: jobs.filter((job) => !isWorkflow(job)),
+    removedJobs: jobs.filter(isWorkflow).map((job) => String(record(job).name ?? "Scheduled job")),
+    ...(state.schedules
+      ? {
+          schedules: list(state.schedules).map((entry) => {
+            const { watch, baseline: _lines, ...schedule } = record(entry);
+            return { ...schedule, ...(watch ? { onlyIfChanged: true } : {}) };
+          }),
+        }
+      : {}),
+  });
+}
+
+/** Parses the current state directly, or upgrades an older format. */
 export function parseAutomationState(raw: unknown): AutomationState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
   if (typeof format === "number" && format > AUTOMATION_STATE_FORMAT)
     throw new Error(
       "A newer version of Code60 wrote the scheduler state. Update Code60 to read it; the file was left unchanged.",
     );
-  if (format === 2)
-    return automationStateSchema.parse({
-      ...format2StateSchema.parse(raw),
-      format: AUTOMATION_STATE_FORMAT,
-      schedules: [],
-      held: [],
-      notices: [],
-    });
+  if (format === 2 || format === 3) return withoutWorkflows(raw);
   if (format === 1) {
     const legacy = legacyAutomationStateSchema.parse(raw);
     return automationStateSchema.parse({
@@ -453,6 +420,7 @@ export function parseAutomationState(raw: unknown): AutomationState {
       schedules: [],
       held: [],
       notices: [],
+      removedJobs: [],
     });
   }
   return automationStateSchema.parse(raw);
@@ -474,6 +442,8 @@ export interface ServiceStatus {
   block: z.infer<typeof serviceBlockSchema> | null;
   activeExecutionId: string | null;
   activeExecutionIds?: string[];
+  /** Workflow jobs that were removed with workflows and the person has not been told about yet. */
+  removedJobs?: string[];
 }
 
 /** Read-only live scheduler health; not persisted state. */
@@ -503,6 +473,8 @@ const automationRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("pauseAll"), cancelActive: z.boolean() }),
   z.strictObject({ action: z.literal("resumeAll") }),
   z.strictObject({ action: z.literal("resolveBlock") }),
+  /** The person was told which workflow jobs were removed. */
+  z.strictObject({ action: z.literal("removedJobsTold") }),
   z.strictObject({ action: z.literal("transcript"), executionId: z.uuid() }),
   z.strictObject({ action: z.literal("diff"), executionId: z.uuid() }),
   z.strictObject({ action: z.literal("subscribe") }),

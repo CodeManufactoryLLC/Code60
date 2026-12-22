@@ -29,7 +29,7 @@ import { useBackgroundFailure, useErrorToast, withNotification } from "./app-not
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
-import { askPageSpec, askRelayChat, askSpecChat } from "./ask-drawer-model.js";
+import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
@@ -59,16 +59,10 @@ import {
 } from "./navigation-dock.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import {
-  OpenChatContext,
-  OpenPageContext,
-  OpenWorkflowContext,
-  type WorkflowTarget,
-} from "./open-page.js";
+import { OpenChatContext, OpenPageContext } from "./open-page.js";
 import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
-import { workflowSpec } from "./plugins/index.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
@@ -98,12 +92,6 @@ import {
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
-import {
-  openSpecAlert,
-  openWorkflowSpec,
-  type SpecRequest,
-  specAlertActions,
-} from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
@@ -128,7 +116,7 @@ export function App({
   const { state: appState, accept } = useDesktopSnapshot(transport, backgroundFailure);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
   const [ownTabs, setTabs] = useState(initialTabs);
-  // Home opens the Factory once a database is connected (`openedPage`).
+  // Home opens Chats once a database is connected (`openedPage`).
   const tabs = openedTabs(ownTabs, appState?.snapshot.database ?? null);
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
@@ -137,8 +125,6 @@ export function App({
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
   const askState = useAskState(ask);
-  // A Work Owner can be visible over any page.
-  const specId = askPageSpec(askState.page);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -152,7 +138,6 @@ export function App({
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
       // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
       askState.open ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
-      specId ? askSpecChat(appState?.snapshot.chats ?? [], specId) : undefined,
     ),
     shownChatKey,
     lastProject,
@@ -169,14 +154,6 @@ export function App({
   );
   const providerManagement = useProviderManagement(api, snapshot);
 
-  const [specDialog, setSpecDialog] = useState<{ request: SpecRequest; database: string }>();
-  const specDatabase = JSON.stringify([
-    state?.snapshot.database,
-    state?.databaseGeneration,
-    state?.snapshot.databaseEpoch,
-  ]);
-  const requestSpec = (request: SpecRequest | undefined) =>
-    setSpecDialog(request && { request, database: specDatabase });
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -364,7 +341,7 @@ export function App({
       ? `code60.resume.${JSON.stringify(database)}`
       : undefined,
     history,
-    resumeFallback(database, builtinRelayId(snapshot?.chats ?? [])),
+    resumeFallback(builtinRelayId(snapshot?.chats ?? [])),
     setError,
   );
 
@@ -519,17 +496,6 @@ export function App({
     if (!(await navigation.open({ kind: "conversation", id })))
       throw new Error("Could not open Relay. Try again shortly.");
   };
-  const specAlerts = specAlertActions(notify, requestSpec);
-  // A workflow is shown on the Building tab of the spec it builds.
-  const openWorkflow = (workflowId: string) =>
-    void openWorkflowSpec(
-      workflowId,
-      database,
-      snapshot?.databaseEpoch,
-      (epoch, id) => workflowSpec(api, epoch, id),
-      specAlerts,
-    );
-  const openWorkflowTarget = (target: WorkflowTarget) => openWorkflow(target.workflowId);
   const openConversation = (id: string) => {
     const matchedChat = snapshot?.chats.find(
       (chat) => chat.run?.id === id || chat.conversationId === id,
@@ -540,12 +506,6 @@ export function App({
     });
   };
   // Stable functions for the contexts below, as `openPage` is, so hidden pages skip rendering.
-  const latestOpenWorkflow = useRef(openWorkflowTarget);
-  latestOpenWorkflow.current = openWorkflowTarget;
-  const openWorkflowContext = useCallback(
-    (target: WorkflowTarget) => latestOpenWorkflow.current(target),
-    [],
-  );
   const latestOpenChat = useRef(openConversation);
   latestOpenChat.current = openConversation;
   const openChatContext = useCallback((id: string) => latestOpenChat.current(id), []);
@@ -567,9 +527,6 @@ export function App({
           notify(errorMessage(cause, "Could not open Relay."), "error"),
         );
         return;
-      case "workflow":
-        openWorkflow(target.id);
-        return;
       case "settings":
         void navigation.open({ kind: "settings", id: target.id });
         return;
@@ -578,9 +535,6 @@ export function App({
         return;
       case "conversation":
         openConversation(target.id);
-        return;
-      case "spec":
-        openSpecAlert(target, database, specAlerts);
         return;
       case "page":
         if (!pageAvailable(target.id, database)) {
@@ -621,7 +575,6 @@ export function App({
         api={api}
         busy={busy}
         attempt={projectAttempt}
-        setError={setError}
         setTabs={setTabs}
         browseFiles={browseFiles}
         setSettingsSection={setSettingsSection}
@@ -765,8 +718,6 @@ export function App({
           showProject={showProject}
           openReview={openReview}
           openRelay={() => openRelay()}
-          requestedSpec={specDialog?.database === specDatabase ? specDialog.request : undefined}
-          requestSpec={requestSpec}
           act={act}
           fileAction={fileAction}
           accept={accept}
@@ -803,11 +754,9 @@ export function App({
         project={project}
         busy={busy}
         error={error}
-        setError={setError}
         attempt={projectAttempt}
         notify={notify}
         updates={updates}
-        orchestratorConfigured={orchestratorConfigured}
         updateNotice={updateNotice}
         openUpdates={openUpdates}
       />
@@ -819,13 +768,9 @@ export function App({
         <KeymapStoreContext.Provider value={keymapStore}>
           <ItemCommandsContext.Provider value={itemCommands}>
             <OpenPageContext.Provider value={openPage}>
-              <OpenWorkflowContext.Provider value={openWorkflowContext}>
-                <OpenChatContext.Provider value={openChatContext}>
-                  <ShowChatContext.Provider value={setShownChat}>
-                    {content}
-                  </ShowChatContext.Provider>
-                </OpenChatContext.Provider>
-              </OpenWorkflowContext.Provider>
+              <OpenChatContext.Provider value={openChatContext}>
+                <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
+              </OpenChatContext.Provider>
             </OpenPageContext.Provider>
           </ItemCommandsContext.Provider>
         </KeymapStoreContext.Provider>

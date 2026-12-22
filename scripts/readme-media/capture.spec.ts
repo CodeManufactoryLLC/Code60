@@ -1,7 +1,7 @@
 // Drives a real Code60 build with the scripted demo agent and records the raw material for the
-// README video and stills: one sharp 2x clip of the whole run (Providers, Specs, the Factory
-// board, a Relay run with a Code Mode script, Mission Control, Usage, a staged workflow with a
-// repair, and the Codebase Index), full-frame and cropped stills, and timeline.json, which says
+// README video and stills: one sharp 2x clip of the whole run (Providers, a Relay run with a Code
+// Mode script, Mission Control, Usage and the Codebase Index), full-frame and cropped stills, and
+// timeline.json, which says
 // when each moment happens and where its elements sit so scenes can zoom straight to them. Output goes to the ignored
 // test-results/readme-media/capture/. Run with `npm run readme:capture`. The run gets a fresh,
 // private HOME so it never reads or writes the user's Code60 data. Dark (G100) theme only.
@@ -15,22 +15,15 @@ import type { startGateway as GatewayFactory } from "../../src/gateway/index.js"
 import {
   createDatabase,
   expandNavigation,
-  openNavigation,
   openProject,
-  pickerLabel,
 } from "../../test/fixtures/browser-actions.js";
 import {
   DEMO_PROJECT,
   DEMO_REQUEST,
   EXTRA_REPOSITORIES,
-  FACTORY_TASKS,
   PROJECT_FILES,
   SEARCH_QUERY,
-  SPEC,
-  SPEC_IDEA,
   WORKER_SCRIPTS,
-  WORKFLOW_DRAFT,
-  WORKFLOW_REQUEST,
 } from "./demo-content.mjs";
 import { type Box, boxOf, Recorder } from "./recorder.js";
 
@@ -47,7 +40,7 @@ const SCALE = 2;
 const PACE = "3";
 const DEBUG = process.env.CODE60_DEMO_DEBUG === "1";
 const log = (message: string) => DEBUG && console.log(`[capture] ${message}`);
-/** Debug aid: CODE60_DEMO_SKIP=providers,specs,factory leaves those scenes out of a run. */
+/** Debug aid: CODE60_DEMO_SKIP=providers leaves that scene out of a run. */
 const SKIP = new Set((process.env.CODE60_DEMO_SKIP ?? "").split(",").filter(Boolean));
 
 /** A fixed, short root keeps paths in the shots readable and identical between runs. */
@@ -188,31 +181,6 @@ async function openProviders(page: Page) {
   await dismissToasts(page);
 }
 
-/** Opens Specs (Knowledge) or the Factory (Automations) from the product navigation. */
-async function openApp(page: Page, id: "specs" | "factory") {
-  await expandNavigation(page, id === "specs" ? "Knowledge" : "Automations");
-  await page.locator(`#tab-${id}`).click();
-  await dismissToasts(page);
-}
-
-/** Runs one plugin call in the demo project, the way the plugin's own page would. */
-async function pluginCall(page: Page, plugin: string, method: string, input: object) {
-  return page.evaluate(
-    async ([plugin, method, input, project]) => {
-      const snapshot = await window.code60.snapshot();
-      const projectId = snapshot.openProjects?.find((entry) =>
-        entry.path.endsWith(`/${project}`),
-      )?.id;
-      return window.code60.pluginCall(plugin, method, {
-        projectId,
-        databaseEpoch: snapshot.databaseEpoch,
-        ...input,
-      } as never);
-    },
-    [plugin, method, input, DEMO_PROJECT] as const,
-  );
-}
-
 /** Returns to Relay from the product navigation. */
 async function openRelay(page: Page) {
   await page.getByRole("banner").getByRole("link", { name: "Code60" }).click();
@@ -345,20 +313,7 @@ test("README capture", async ({ browser }) => {
     await app.mark("request-typed", { composer });
     await composer.press("Enter");
 
-    // 2. The plan, waiting for a human.
-    log("waiting for the plan");
-    const plan = page.getByRole("region", { name: "Plan", exact: true });
-    await expect(plan.getByRole("heading", { name: "Rate limit the public API" })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(chat.getByText("Accept the plan to start.")).toBeVisible({ timeout: 30_000 });
-    const accept = plan.getByRole("button", { name: "Accept", exact: true });
-    await app.mark("plan-ready", { plan, accept });
-    await still(page, "plan", plan);
-    await accept.click();
-    await app.mark("plan-accepted", { plan });
-
-    // 3. Fan-out: one worker per task, listed in the sidebar.
+    // 2. Fan-out: one worker per task, listed in the sidebar.
     log("waiting for the workers");
     await expect(page.getByText("Monitoring subagents")).toBeVisible({ timeout: 30_000 });
     const history = page
@@ -371,7 +326,7 @@ test("README capture", async ({ browser }) => {
     await app.mark("workers", { workers });
     await still(page, "workers", workers, 16);
 
-    // 4. Mission Control while the workers run: wait until the chart has a few seconds of work.
+    // 3. Mission Control while the workers run: wait until the chart has a few seconds of work.
     log("watching Mission Control");
     await openMissionControl(page);
     await app.mark("mission-control-open", { trends, events });
@@ -381,7 +336,7 @@ test("README capture", async ({ browser }) => {
     await still(page, "mission-control-trends", trends, 8);
     await still(page, "mission-control-events", events, 8);
 
-    // 5. One worker up close.
+    // 4. One worker up close.
     log("opening a worker");
     await openRelay(page);
     await workers.filter({ hasText: "Rate limiter" }).first().click();
@@ -399,7 +354,7 @@ test("README capture", async ({ browser }) => {
     await app.mark("code-mode", { script, calls: scriptCalls });
     await still(page, "code-mode", worker);
 
-    // 6. Relay checks each result against the plan.
+    // 5. Relay checks each result against its task.
     log("waiting for the checks");
     await history
       .getByRole("button", { name: /^Relay( \(\d+ unread\))?$/ })
@@ -414,19 +369,19 @@ test("README capture", async ({ browser }) => {
     await app.mark("checked", { checks, changed });
     await still(page, "checked", checks);
 
-    // 7. The whole run in Mission Control: the agent count rising to three and settling.
+    // 6. The whole run in Mission Control: the agent count rising to three and settling.
     log("Mission Control after the run");
     await openMissionControl(page);
     await setTimeWindow(page, "Last 1m");
     await app.mark("mission-control-done", { trends, events });
     await still(page, "mission-control-trends-done", trends, 8);
 
-    // 8. Review the diff.
+    // 7. Review the diff.
     log("reviewing the diff");
     await openRelay(page);
     await page.getByRole("button", { name: "Close chat history", exact: true }).click();
     await changed.click();
-    const panel = page.locator("#relay-plan-panel");
+    const panel = page.locator("#relay-panel");
     const diff = panel.locator(".review-panel .review-diff-editor");
     await expect(diff).toContainText("rateLimit", { timeout: 30_000 });
     const resize = page
@@ -439,7 +394,7 @@ test("README capture", async ({ browser }) => {
     await still(page, "diff", diff, 8);
     await still(page, "review", panel, 0);
 
-    // 9. Usage: tokens by provider, model and chat.
+    // 8. Usage: tokens by provider, model and chat.
     log("usage");
     await expandNavigation(page, "System");
     await page.locator("#tab-usage").click();
@@ -449,54 +404,14 @@ test("README capture", async ({ browser }) => {
     await app.mark("usage", { table: byProvider });
     await still(page, "usage", usage, 0);
 
-    // 10. A staged workflow: two lanes, a failed check, a repair, then the docs stage.
-    log("workflow");
-    await expandNavigation(page, "Automations");
-    await page.locator("#tab-workflows").click();
-    const workflows = page.locator(".workflows-page");
-    await page
-      .locator("#panel-workflows")
-      .getByRole("button", { name: "New workflow", exact: true })
-      .click();
-    const form = workflows.getByRole("region", { name: "New workflow", exact: true });
-    const next = form.getByRole("button", { name: "Next", exact: true });
-    await form.getByRole("button", { name: "Choose repository", exact: true }).click();
-    const chooser = page.getByRole("dialog", { name: "Choose repository", exact: true });
-    await pickerLabel(chooser, DEMO_PROJECT).click();
-    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
-    await next.click();
-    const describe = form.getByRole("textbox", { name: "Describe the workflow", exact: true });
-    await describe.pressSequentially(WORKFLOW_REQUEST, { delay: 8 });
-    await form.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(form).toContainText("two lanes run at once", { timeout: 30_000 });
-    await next.click();
-    await expect(form.getByRole("button", { name: /^Edit task \d+ name$/ })).toHaveCount(
-      WORKFLOW_DRAFT.tasks.length,
-    );
-    await app.mark("workflow-tasks", { form });
-    await still(page, "workflow-tasks", form, 0);
-    await next.click();
-    await form.getByRole("button", { name: "Start workflow", exact: true }).click();
-    const tasks = workflows.locator(".workflow-task-list");
-    const status = workflows.getByRole("region", { name: "Workflow status" });
-    const activity = workflows.getByRole("log", { name: "Workflow activity" });
-    await expect(tasks.locator("summary").first()).toContainText("Repairing", { timeout: 90_000 });
-    await app.mark("workflow-repair", { tasks, activity });
-    await still(page, "workflow-repair", workflows, 0);
-    await expect(status.getByRole("img", { name: /100% complete/ })).toBeVisible({
-      timeout: 180_000,
-    });
-    await app.mark("workflow-done", { tasks, status, activity });
-    await still(page, "workflow-done", workflows, 0);
-
-    // 11. Mission Control after all of it: spend, agents and the host's CPU.
-    log("Mission Control after the workflow");
+    // 9. Mission Control after all of it: spend, agents and the host's CPU.
+    log("Mission Control after all of it");
     await openMissionControl(page);
     await setTimeWindow(page, "Last 5m");
     await app.mark("mission-control-host", { trends, events });
     await still(page, "mission-control-host", workbench, 0);
 
-    // 12. The Codebase Index: every opened repository indexed offline, then a hybrid search.
+    // 10. The Codebase Index: every opened repository indexed offline, then a hybrid search.
     log("codebase index");
     await expandNavigation(page, "Knowledge");
     await page.locator("#tab-vector-search").click();
@@ -521,9 +436,10 @@ test("README capture", async ({ browser }) => {
     await app.mark("search", { query, hits });
     await still(page, "search", index, 0);
 
-    // These scenes record last: they leave the app in states (the Factory on, a Work Owner open)
-    // that the Relay scenes above do not expect. The video orders scenes by mark, not by time.
-    // A. Bring your own: the built-in agent with its key, Code Mode, and the ACP catalog.
+    // This scene records last: it leaves the provider catalog where the Relay scenes above do not
+    // expect it. The video orders scenes by mark, not by time.
+    //
+    // Bring your own: the built-in agent with its key, Code Mode, and the ACP catalog.
     if (!SKIP.has("providers")) {
       log("providers");
       await openProviders(page);
@@ -541,72 +457,6 @@ test("README capture", async ({ browser }) => {
       await still(page, "providers", catalog);
       await page.keyboard.press("Escape");
       await expect(catalog).toHaveCount(0);
-    }
-
-    // B. Spec-driven development: the spec's Work Owner writes each step; a person approves it.
-    if (!SKIP.has("specs")) {
-      log("specs");
-      await openApp(page, "specs");
-      const specs = page.locator(".specs-page").first();
-      await page.getByRole("button", { name: "Start Work Owner", exact: true }).click();
-      const idea = specs.getByRole("textbox", { name: "What do you want to build?" });
-      await idea.pressSequentially(SPEC_IDEA, { delay: 8 });
-      await app.mark("spec-idea", { idea });
-      await specs.getByRole("button", { name: "Write intent", exact: true }).click();
-      await expect(specs.getByText(SPEC.intent)).toBeVisible({ timeout: 30_000 });
-      for (const step of ["requirements", "design", "plan"] as const) {
-        await specs.getByRole("button", { name: "Approve", exact: true }).click();
-        await specs.getByRole("button", { name: `Write ${step}`, exact: true }).click();
-        await specs.locator(`#specs-tab-${step}`).click().catch(() => undefined);
-        if (step === "requirements") {
-          const table = specs.locator(".specs-table").first();
-          await expect(table).toContainText("REQ-4", { timeout: 30_000 });
-          await app.mark("spec-requirements", { requirements: table });
-          await still(page, "spec-requirements", specs, 0);
-        }
-        if (step === "design") await expect(specs).toContainText(SPEC.design.sections[2].title, {
-          timeout: 30_000,
-        });
-      }
-      const planGrid = specs.getByRole("table", { name: "Plan by stage and lane" });
-      await expect(planGrid).toContainText(SPEC.plan.stages[1].tasks[0].title, { timeout: 30_000 });
-      const specChat = specs.locator(".specs-chat");
-      await app.mark("spec-plan", { plan: planGrid, chat: specChat });
-      await still(page, "spec-plan", specs, 0);
-    }
-
-    // C. The Factory board: approved specs move through build, review and merge on their own.
-    if (!SKIP.has("factory")) {
-      log("factory");
-      await pluginCall(page, "factory", "setEnabled", { enabled: true, revision: 0 });
-      await pluginCall(page, "factory", "setEnabled", { enabled: false, revision: 1 });
-      for (const [status, name, description, tags] of FACTORY_TASKS)
-        await pluginCall(page, "tasks", "save", { name, description, status, tags });
-      // Only the Factory's columns and Done, so the board fits the window. Deleted after the cards
-      // are saved: until then the default columns are not stored, and deleting them does nothing.
-      const board = (await pluginCall(page, "tasks", "list", {})) as {
-        columns: { id: string; name: string }[];
-      };
-      for (const column of board.columns)
-        if (!column.id.startsWith("factory-") && column.id !== "done")
-        {
-        // The app asks before deleting a column; answer its dialog.
-        const deleted = pluginCall(page, "tasks", "deleteColumn", { id: column.id });
-        await page.getByRole("button", { name: "Delete column", exact: true }).click();
-        await deleted;
-      }
-      await pluginCall(page, "factory", "setEnabled", { enabled: true, revision: 2 });
-      await openNavigation(page);
-      await page.locator("#navigation-sidebar").getByRole("tab", { name: "Projects" }).click();
-      // The board opens on the first open project; show the one the seeds went to.
-      await page.getByLabel("Project", { exact: true }).filter({ visible: true }).selectOption({ label: DEMO_PROJECT });
-      const boardView = page.locator(".project-task-board").first();
-      await expect(boardView.locator(".project-task-card")).toHaveCount(FACTORY_TASKS.length);
-      const review = boardView
-        .locator(".project-task-card")
-        .filter({ hasText: "Validate request bodies" });
-      await app.mark("factory", { board: boardView, review });
-      await still(page, "factory", boardView, 0);
     }
 
     for (const recorder of recorders) await recorder.stop();

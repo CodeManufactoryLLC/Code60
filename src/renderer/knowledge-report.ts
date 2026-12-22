@@ -52,7 +52,6 @@ function reportedTab(tab: FileTab): ReportedTab | null {
     return isKnowledgeRelativePath(tab.path)
       ? { id: tab.id, kind: "file", path: tab.path, savedRevision: tab.source !== undefined }
       : null;
-  if (tab.kind === "plan") return { id: tab.id, kind: "plan", planId: tab.planId };
   if (tab.kind === "revision")
     return { id: tab.id, kind: "revision", reviewId: tab.reviewId, revisionId: tab.revisionId };
   return { id: tab.id, kind: tab.kind };

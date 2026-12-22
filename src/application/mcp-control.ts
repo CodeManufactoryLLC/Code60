@@ -3,8 +3,6 @@ import {
   commandFieldsSchema,
   MCP_CONTROL_LIMITS,
   type McpControlTool,
-  planCreateSchema,
-  planUpdateSchema,
   renderWorkerStallState,
   type WorkerStallKind,
 } from "../bridge/index.js";
@@ -54,9 +52,6 @@ const gitBranchName = z
 
 const controlSchemas = {
   code60_create_command: commandFieldsSchema,
-  code60_create_plan: planCreateSchema,
-  code60_read_plan: z.strictObject({ planId: z.string().uuid() }),
-  code60_update_plan: planUpdateSchema,
   code60_read_review: z.strictObject({ reviewId: z.string().uuid() }),
   code60_address_feedback: z.strictObject({
     scope,
@@ -83,7 +78,6 @@ const controlSchemas = {
       .optional(),
   }),
   code60_dispatch_agent: z.strictObject({
-    planTaskId: z.string().uuid().optional(),
     reviewId: z.string().uuid().optional(),
     label: name.optional(),
     scope,
@@ -111,7 +105,6 @@ const controlSchemas = {
     scope,
     runId,
     prompt,
-    planTaskId: z.string().uuid().optional(),
   }),
   code60_cancel_agent: target,
   code60_finish_agent: target,
@@ -120,7 +113,6 @@ const controlSchemas = {
     scope,
     runId,
     prompt,
-    planTaskId: z.string().uuid().optional(),
   }),
 } satisfies Record<McpControlTool, z.ZodType>;
 
@@ -212,7 +204,7 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
     open = undefined;
     // Raw ACP updates duplicate this view and can be large; the Events table tools expose them.
     if (event.type === "acp") continue;
-    // Workflow steps belong to the workflow's own event feed, not to a run transcript.
+    // Steps of a workflow an earlier version ran are not part of a run transcript.
     if (event.type === "workflow") continue;
     // Code60's own record of a gateway call; the agent's report of the call is already listed.
     if (event.type === "code60Tool") continue;

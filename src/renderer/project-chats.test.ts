@@ -42,12 +42,11 @@ describe("a project's chats", () => {
     expect(projectChatList(snapshot([chat("run-1")]), "unknown")).toBeUndefined();
   });
 
-  it("lists and opens through the window, and is absent outside the app shell", () => {
-    expect(projectChatsApi(snapshot([]), undefined)).toBeUndefined();
+  it("lists and opens through the window", () => {
     const open = vi.fn();
     const api = projectChatsApi(snapshot([chat("run-1")]), open);
-    expect(api?.list(stored)).toEqual([{ id: "run-1", title: "Chat 1" }]);
-    api?.open("run-1");
+    expect(api.list(stored)).toEqual([{ id: "run-1", title: "Chat 1" }]);
+    api.open("run-1");
     expect(open).toHaveBeenCalledWith("run-1");
   });
 });

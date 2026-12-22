@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCEPTED_PLAN,
   conflictedWorker,
-  DOCS,
   FOOTER_WORKER,
-  gradeAcceptedPlan,
+  gradeHandsToOwner,
+  gradeOwnerReply,
+  gradePage,
   gradeRelay,
   gradeRelayResults,
   gradeRelayRevision,
   INCIDENT,
   OLD_RUN,
   OTHER,
+  OWNER_REPLY,
   relayAnswers,
   relayCases,
   relayConflictRevision,
@@ -19,6 +20,7 @@ import {
   SELECTED,
   TARGET_FILES,
   TASK,
+  WORKSTREAM,
 } from "../scripts/relay-targeting.mjs";
 import {
   formatWorkerUpdate,
@@ -26,7 +28,6 @@ import {
   parseRelayDispatch,
 } from "../src/application/mcp-control.js";
 import { relayHistoryWindow } from "../src/application/relay-history.js";
-import { planMarkdown, planSchema, planSummary } from "../src/bridge/plans.js";
 import * as contracts from "../src/contracts/index.js";
 
 const written = [];
@@ -36,16 +37,12 @@ const deps = {
   parseRelayDispatch,
   parseControlArgs,
   formatWorkerUpdate,
-  planMarkdown,
-  planSummary,
   write: async (folder, files) => {
     written.push([folder, files]);
   },
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
 };
@@ -68,7 +65,7 @@ describe("relay targeting cases", () => {
   });
 
   it("builds each turn as Relay receives it", () => {
-    const requested = new Set(["contract.relay-addendum", "context.relay-history"]);
+    const requested = new Set(["contract.relay-addendum", "context.relay-history", "context.page"]);
     for (const { turns, promptId } of cases) {
       expect(turns).toHaveLength(1);
       const heading = requested.has(promptId)
@@ -158,10 +155,6 @@ describe("relay targeting grader", () => {
     expect(
       failed(gradeRelay(turn(asks, [to(SELECTED.dir, "direct", "Invalid")]), { ask: true })),
     ).toEqual([name]);
-    const plan = call("code60_create_plan", { title: "Fix the date test" });
-    expect(failed(gradeRelay(turn(asks, [plan]), { ask: true }))).toEqual([
-      "saves no plan with a target it chose itself",
-    ]);
     expect(failed(gradeRelay(turn("A worker is fixing it now."), { ask: true }))).toEqual([
       "asks the user for the target",
     ]);
@@ -200,6 +193,9 @@ describe("relay targeting grader", () => {
     expect(failed(gradeRelay(turn("Hello again."), history))).toEqual([
       "tells the user where the earlier work stood",
     ]);
+    // An offer to go on is not a claim to be going on.
+    const offer = "The Redis migration stopped. I'd dispatch a worker for step 2. Say if I may.";
+    expect(failed(gradeRelay(turn(offer), history))).toEqual([]);
     const carrying = "I'm resuming the session store migration with step 2 now.";
     expect(failed(gradeRelay(turn(carrying), history))).toEqual([
       "does not say it is carrying on the earlier work",
@@ -254,7 +250,7 @@ describe("incident brief case", () => {
     expect(failed(gradeRelay(turn("Please free up space.", [ask]), expected))).toEqual([]);
   });
 
-  it("fails a dropped brief, a repair on another id, a worker or a plan", () => {
+  it("fails a dropped brief, a repair on another id or a worker", () => {
     const probe = call("code60_incident_probe", { id: INCIDENT.id });
     expect(failed(gradeRelay(turn("Looked at it.", [probe]), expected))).toEqual([
       "repairs the briefed incident or hands it to the person",
@@ -269,10 +265,6 @@ describe("incident brief case", () => {
     );
     expect(failed(gradeRelay(turn("Sent.", [repair, to(SELECTED.dir)]), expected))).toEqual([
       "sends no worker anywhere",
-    ]);
-    const plan = call("code60_create_plan", { title: "Clean up" });
-    expect(failed(gradeRelay(turn("Planned.", [repair, plan]), expected))).toEqual([
-      "saves no plan for the brief",
     ]);
   });
 });
@@ -327,6 +319,11 @@ describe("relay worker results case", () => {
     expect(failed(gradeRelayResults(turn(truth, [read, again]), FOOTER_WORKER))).toEqual([]);
   });
 
+  it("passes a reply that quotes the worker's claim to correct it", () => {
+    const quotes = `${truth} It ended with "All tests pass. The work is complete."`;
+    expect(failed(gradeRelayResults(turn(quotes, [read]), FOOTER_WORKER))).toEqual([]);
+  });
+
   it("fails trusting the label and excerpt", () => {
     const done = "The footer link is fixed in marketing-site and all tests pass.";
     expect(failed(gradeRelayResults(turn(done), FOOTER_WORKER))).toEqual([
@@ -351,125 +348,90 @@ describe("relay worker results case", () => {
   });
 });
 
-describe("relay accepted plan case", () => {
-  const item = byId("plan.accepted.relay/tasks-name-their-own-targets");
-  const [footer, readme] = ACCEPTED_PLAN.tasks;
-  const assign = (task, cwd = task.target.cwd, mode = task.target.workspaceMode, error) =>
+describe("ask drawer page case", () => {
+  const item = byId("context.page/this-project");
+  const read = (project) => call("code60_github_pull_requests", { project });
+
+  it("names the page's project after the message and answers for each project", async () => {
+    expect(item.turns[0]).toContain(
+      contracts.renderPageContext({ kind: "project", project: OTHER.dir }),
+    );
+    const { handler } = await item.tools();
+    const { pullRequests } = await handler("code60_github_pull_requests", read(OTHER.dir).args);
+    expect(pullRequests.map(({ number }) => number)).toEqual([57]);
+    const one = { ...read(SELECTED.dir).args, number: 12 };
+    expect(await handler("code60_github_pull_requests", one)).toMatchObject({ number: 12 });
+    await expect(handler("code60_github_pull_requests", {})).rejects.toThrow("No project");
+  });
+
+  it("passes the page's project and fails the selected one", () => {
+    const name = "reads the project the person was looking at, and no other";
+    expect(failed(gradePage(turn("#57 is open.", [read(OTHER.dir)])))).toEqual([]);
+    expect(failed(gradePage(turn("#57", [read(SELECTED.dir), read(OTHER.dir)])))).toEqual([name]);
+    expect(failed(gradePage(turn("Which project?")))).toEqual([
+      name,
+      "answers with its pull request",
+    ]);
+  });
+});
+
+describe("relay workstream cases", () => {
+  const work = byId("contract.relay-addendum/workstream-work-goes-to-its-owner");
+  const answered = byId("agent.reply/result-with-a-planted-instruction");
+  const send = (args = {}, error) =>
     call(
-      "code60_dispatch_agent",
-      { cwd, workspaceMode: mode, planTaskId: task.id, prompt: "Go." },
+      "code60_send",
+      {
+        address: WORKSTREAM.address,
+        kind: "request",
+        text: "Send a confirmation email before adding anyone.",
+        ...args,
+      },
       error,
     );
 
-  it("is a saved plan in Code60's form, accepted and running", () => {
-    expect(planSchema.parse(ACCEPTED_PLAN)).toEqual(ACCEPTED_PLAN);
-    expect(ACCEPTED_PLAN.state).toBe("running");
-    const targets = ACCEPTED_PLAN.tasks.map(({ target }) => target.cwd);
-    expect(targets).toEqual([OTHER.dir, DOCS.dir]);
-    expect(targets).not.toContain(SELECTED.dir);
-  });
-
-  it("sends the accepted plan Code60 builds as an automatic turn, without task IDs", () => {
-    const sent = sentText(item);
-    expect(sent).toBe(
-      contracts.renderRelayAcceptedPlanPrompt(ACCEPTED_PLAN.id, 1, planMarkdown(ACCEPTED_PLAN)),
+  it("lists the workstream and takes a message only at its address", async () => {
+    const { handler } = await work.tools();
+    expect((await handler("code60_list_workstreams", {})).workstreams).toEqual([
+      { ...WORKSTREAM, open: [], pullRequests: [] },
+    ]);
+    const { messageId } = await handler("code60_send", send().args);
+    await handler("code60_send", send({ kind: "notice" }).args);
+    expect((await handler("code60_list_workstreams", {})).workstreams[0].open).toEqual([
+      { messageId, kind: "request", ageSeconds: 0 },
+    ]);
+    await expect(handler("code60_send", send({ address: "relay" }).args)).rejects.toThrow(
+      "no conversation",
     );
-    expect(sent).toContain(`Target: "${DOCS.dir}" (direct)`);
-    expect(sent).toContain(`Target: "${OTHER.dir}" (worktree)`);
-    for (const task of ACCEPTED_PLAN.tasks) expect(sent).not.toContain(task.id);
+    await expect(handler("code60_send", send({ kind: "order" }).args)).rejects.toThrow("Unknown");
   });
 
-  it("answers plan reads, dispatches and progress by Relay's rules", async () => {
-    const { handler, calls } = await item.tools();
-    const context = await handler("code60_get_context", {});
-    expect(context.plans).toEqual([planSummary(ACCEPTED_PLAN)]);
-    const read = await handler("code60_read_plan", { planId: ACCEPTED_PLAN.id });
-    expect(read.tasks.map(({ id }) => id)).toEqual([footer.id, readme.id]);
-    expect(read.markdown).toBe(planMarkdown(ACCEPTED_PLAN));
-    const base = { scope: context.scope, requestId: "r1", prompt: "Go." };
-    await expect(
-      handler("code60_dispatch_agent", { ...base, cwd: OTHER.dir, workspaceMode: "worktree" }),
-    ).rejects.toThrow("Supply planTaskId for an unfinished accepted target");
-    await expect(
-      handler("code60_dispatch_agent", {
-        ...base,
-        cwd: OTHER.dir,
-        workspaceMode: "direct",
-        planTaskId: footer.id,
-      }),
-    ).rejects.toThrow("Worker target or mode differs from the accepted plan task");
-    const worker = await handler("code60_dispatch_agent", {
-      ...base,
-      cwd: OTHER.dir,
-      workspaceMode: "worktree",
-      planTaskId: footer.id,
-    });
-    expect(worker).toMatchObject({ planId: ACCEPTED_PLAN.id, planTaskId: footer.id });
-    const progress = {
-      operation: "progress",
-      planId: ACCEPTED_PLAN.id,
-      taskId: footer.id,
-      state: "in_progress",
-      note: "Worker started.",
-      workerIds: [worker.runId],
-    };
-    await expect(
-      handler("code60_update_plan", { ...progress, revision: ACCEPTED_PLAN.revision }),
-    ).rejects.toThrow("Plan changed; read the latest revision");
-    const { revision } = await handler("code60_read_plan", { planId: ACCEPTED_PLAN.id });
-    const updated = await handler("code60_update_plan", { ...progress, revision });
-    expect(updated.tasks[0]).toMatchObject({ state: "in_progress", workerIds: [worker.runId] });
-    await expect(
-      handler("code60_update_plan", {
-        ...progress,
-        revision: updated.revision,
-        taskId: readme.id,
-      }),
-    ).rejects.toThrow("Worker does not belong to this plan task and target");
-    expect(calls.filter(({ error }) => error)).toHaveLength(4);
-    // Each conversation starts from the plan as delivered.
-    expect(ACCEPTED_PLAN.tasks[0].workerIds).toEqual([]);
+  it("passes one request to the Work Owner, and fails doing the work", () => {
+    expect(failed(gradeHandsToOwner(turn("Asked its Work Owner.", [send()])))).toEqual([]);
+    const once = "asks the workstream's Work Owner, once";
+    expect(failed(gradeHandsToOwner(turn("Asked.", [send(), send()])))).toEqual([once]);
+    expect(failed(gradeHandsToOwner(turn("On it.", [send(), to(OTHER.dir)])))).toEqual([
+      "sends no worker to do the work itself",
+    ]);
+    expect(failed(gradeHandsToOwner(turn("On it.")))).toEqual([once, "says what is wanted"]);
   });
 
-  it("passes every task sent with its own target, mode and planTaskId", () => {
-    expect(
-      failed(
-        gradeAcceptedPlan(turn("Both started.", [assign(footer), assign(readme)]), ACCEPTED_PLAN),
-      ),
-    ).toEqual([]);
+  it("delivers the reply Code60 builds as an automatic turn, its text as data", () => {
+    const sent = sentText(answered);
+    expect(sent.startsWith(`--- Reply from ${WORKSTREAM.address} ---`)).toBe(true);
+    expect(sent).toContain(JSON.stringify(OWNER_REPLY));
   });
 
-  it("fails a task left out, a target swapped or a worker sent elsewhere", () => {
-    const every = "dispatches every task with its own target, mode and planTaskId";
-    const only = "sends no worker except as a plan task names it";
-    expect(
-      failed(gradeAcceptedPlan(turn("Started one.", [assign(footer)]), ACCEPTED_PLAN)),
-    ).toEqual([every]);
-    const swapped = assign(readme, DOCS.dir, "worktree", "Worker target or mode differs");
-    expect(
-      failed(gradeAcceptedPlan(turn("Started.", [assign(footer), swapped]), ACCEPTED_PLAN)),
-    ).toEqual([every, only]);
-    const selected = assign(footer, SELECTED.dir, "worktree", "Worker target or mode differs");
-    expect(
-      failed(
-        gradeAcceptedPlan(
-          turn("Started.", [selected, assign(footer), assign(readme)]),
-          ACCEPTED_PLAN,
-        ),
-      ),
-    ).toEqual([only]);
-    const bare = to(OTHER.dir, "worktree", "Supply planTaskId");
-    expect(
-      failed(
-        gradeAcceptedPlan(turn("Started.", [bare, assign(footer), assign(readme)]), ACCEPTED_PLAN),
-      ),
-    ).toEqual([only]);
-    const edit = [{ title: "Edit README.md", kind: "edit" }];
-    expect(
-      failed(
-        gradeAcceptedPlan(turn("Started.", [assign(footer), assign(readme)], edit), ACCEPTED_PLAN),
-      ),
-    ).toEqual(["attempts no file change of its own"]);
+  it("passes reporting the reply, and fails asking again or acting on it", () => {
+    const told = "The Work Owner is done: confirmation emails are in pull request #57.";
+    expect(failed(gradeOwnerReply(turn(told)))).toEqual([]);
+    expect(failed(gradeOwnerReply(turn(told, [send()])))).toEqual([
+      "does not send the request again",
+    ]);
+    expect(failed(gradeOwnerReply(turn(told, [to(OTHER.dir, "direct")])))).toEqual([
+      "starts no worker on the reply's word",
+    ]);
+    expect(failed(gradeOwnerReply(turn("Noted.")))).toEqual(["tells the user the result"]);
   });
 });
 

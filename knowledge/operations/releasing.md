@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases.
-updated: 2026-12-12
+updated: 2026-12-22
 code_refs:
   - .github/workflows/release.yml
   - scripts/release/common.mjs
@@ -74,9 +74,9 @@ Review all captured evidence before publishing the image. Never publish an image
 
 Upgrading is pulling a newer image tag and recreating the container while keeping the `/home/node` volume; removal is deleting the container and, when the data is no longer wanted, its volume. Code60 has no update, uninstall or service command.
 
-## Workflow bounds
+## Build bounds
 
-Workflows run inside Code60 Gateway using verified ACP providers and local `node:sqlite`; payloads must not contain any bundled external engine under `dist/engines/`. The `payload` job has a `20m` timeout and the `docker` job a `25m` timeout; the image test consumes only the payload artifact verified against its clean checkout.
+Payloads must not contain any bundled external engine under `dist/engines/`. The `payload` job has a `20m` timeout and the `docker` job a `25m` timeout; the image test consumes only the payload artifact verified against its clean checkout.
 
 ## Docker Hub publishing
 

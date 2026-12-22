@@ -7,7 +7,7 @@ type Agents = ConstructorParameters<typeof HostMailbox>[2];
 
 /**
  * Gives Relay, a Custom Assistant or a whole `ApplicationAgents` the lasting mailbox they post
- * their automatic mail to (worker results, schedule runs, briefs, questions, plans, feedback), as
+ * their automatic mail to (worker results, schedule runs, briefs, feedback), as
  * the backend wires it: a real `HostMailbox` whose store is the file under `env`'s
  * `XDG_STATE_HOME`. It is closed when the test ends; opening another on the same `env` reads
  * what the first left, as a restart would.

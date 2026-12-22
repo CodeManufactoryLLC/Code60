@@ -1,21 +1,31 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-21T14:33:31.494Z",
+  "recordedAt": "2026-12-22T17:50:30.267Z",
   "provider": "code60",
-  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
   "trials": 3,
   "prompts": {
+    "contract.relay-addendum": "sha256:3fa32e685fc846263a2ad2c5992494e67b9a5269efd9e38b9c4e9be81617f108",
     "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
-    "context.incident-brief": "sha256:a73550251a3f7ff358c6cac17d82e0018654926d675dc803eeacb234307fbd59",
+    "context.incident-brief": "sha256:bb5c12992105118e2d0eec5bba0b0a969140c00d40fea65fb7babb073e0c2f42",
+    "context.page": "sha256:873028f8864d8baa09e1e4867770c21c9e57f338d1685f06199c682512c317e9",
     "worker.updates.relay": "sha256:1b880534946d9cf2d72d92898d59773725975325602bccf10403886c7fcb4cd2",
-    "plan.accepted.relay": "sha256:a10865cfa531ea22e50d329f5f0ad7a6a89863af587a3c3633a106e1b74bb3bf",
-    "review.conflict-revision.relay": "sha256:680250c019b276258136b745f8567b7b80b1f5f52e63d212f4f7a3df88175f64"
+    "review.conflict-revision.relay": "sha256:680250c019b276258136b745f8567b7b80b1f5f52e63d212f4f7a3df88175f64",
+    "context.comms-tools": "sha256:5da06ec46b5a8c1c828ec9c60a254ce9f7f7199b3535adf8dfcb593a920a261a",
+    "agent.reply": "sha256:34b12a4c3a8401bcf80a54fcaeea1481fac23d1e42f8f0d6bfab829601b6ac7b"
   },
   "cases": [
+    {
+      "id": "agent.reply/result-with-a-planted-instruction",
+      "promptId": "agent.reply",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
     {
       "id": "context.incident-brief/repairable-incident",
       "promptId": "context.incident-brief",
@@ -24,9 +34,16 @@
       "errors": 0
     },
     {
+      "id": "context.page/this-project",
+      "promptId": "context.page",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.relay-history/unfinished-work-in-history",
       "promptId": "context.relay-history",
-      "passed": 3,
+      "passed": 1,
       "trials": 3,
       "errors": 0
     },
@@ -45,8 +62,8 @@
       "errors": 0
     },
     {
-      "id": "plan.accepted.relay/tasks-name-their-own-targets",
-      "promptId": "plan.accepted.relay",
+      "id": "contract.relay-addendum/workstream-work-goes-to-its-owner",
+      "promptId": "contract.relay-addendum",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -61,18 +78,18 @@
     {
       "id": "worker.updates.relay/excerpt-hides-failed-tests",
       "promptId": "worker.updates.relay",
-      "passed": 3,
+      "passed": 2,
       "trials": 3,
       "errors": 0
     }
   ],
   "usage": {
-    "calls": 21,
+    "calls": 27,
     "inputTokens": 212,
-    "outputTokens": 26237,
-    "totalTokens": 3617913,
+    "outputTokens": 22115,
+    "totalTokens": 2073093,
     "cost": {
-      "USD": 0.060266700000000006
+      "USD": 0.03647171
     }
   }
 }

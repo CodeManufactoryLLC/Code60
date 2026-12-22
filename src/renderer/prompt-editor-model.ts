@@ -130,9 +130,6 @@ function sampleFields(summaryTemplate: string): { [Id in PromptId]: PromptFields
       updates:
         "- Worker 20260105-101500-a1b2c3 (claude): idle after turn 1 (end_turn)\n  Reply excerpt: I added validation for the email and password fields.",
     },
-    "plan.accepted.project": {
-      planId: "11111111-2222-4333-8444-555555555555",
-    },
     "task.continue": {},
     "task.continue-after-limit": { limit: "output token limit" },
     "review.conflict-revision.project": {

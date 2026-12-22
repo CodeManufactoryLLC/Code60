@@ -3,19 +3,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  COMMAND_LIMIT,
-  DEFAULT_OPERATING_CONTRACT_CLAUSES,
-  PROJECT_TASK_LIMIT,
-  PROJECT_TASK_STATUSES,
-} from "../bridge/index.js";
+import { COMMAND_LIMIT, DEFAULT_OPERATING_CONTRACT_CLAUSES } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
-import { PLUGIN_MIGRATIONS, projectTaskStore, specStore } from "./plugins/index.js";
 import { filePreferences } from "./preferences.js";
-import { openProjectDatabase, type ProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
-
-const taskStore = (database: ProjectDatabase) => projectTaskStore(database.pluginStore());
-const specsOf = (database: ProjectDatabase) => specStore(database.pluginStore());
+import { openProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
 
 /**
  * Asserts a private POSIX mode. On Windows a mode proves nothing, so there the host port judges
@@ -417,20 +408,29 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
   });
 });
 
-describe.skipIf(!sqliteAvailable())("project tasks", () => {
+describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
   const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-  const task = (name: string) => ({ id: randomUUID(), specId: randomUUID(), name });
+  const tables = (db: InstanceType<ReturnType<typeof sqlite>["DatabaseSync"]>) =>
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map(({ name }) => String(name));
+  const pluginVersions = [
+    { key: "plugin:agent-messages:schema", value: "1" },
+    { key: "plugin:workstreams:schema", value: "2" },
+  ];
 
-  it("creates fresh databases at the current schema with the task table", () => {
+  it("creates fresh databases at the current schema, without the removed plugins' tables", () => {
     const path = join(directory, "fresh.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
     expect(raw.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: "8",
     });
-    expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_project_tasks").get()).toEqual({
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_workstreams").get()).toEqual({
       count: 0,
     });
+    expect(tables(raw).filter((name) => /spec|project_tasks|factory/.test(name))).toEqual([]);
     raw.close();
     expect(SCHEMA).toBe(8);
   });
@@ -479,26 +479,22 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     check.close();
   });
 
-  it("upgrades schema 6 by adding an empty task table and keeping existing data", () => {
+  it("upgrades schema 6 by adding the plugin tables and keeping existing data", () => {
     const path = join(directory, "v6.sqlite");
     const db = openProjectDatabase(path, true);
     db.record("/repo", "2026-01-01");
     db.close();
     const raw = new (sqlite().DatabaseSync)(path);
+    for (const name of tables(raw).filter((name) => name.startsWith("code60_workstream")))
+      raw.exec(`DROP TABLE ${name}`);
     raw.exec(
-      "DROP TABLE code60_project_tasks; UPDATE code60_meta SET value = '6' WHERE key = 'schema';" +
-        "DELETE FROM code60_meta WHERE key = 'plugin:tasks:schema'",
+      "UPDATE code60_meta SET value = '6' WHERE key = 'schema';" +
+        "DELETE FROM code60_meta WHERE key = 'plugin:workstreams:schema'",
     );
     raw.close();
     const upgraded = openProjectDatabase(path, false);
     expect(upgraded.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
-    expect(taskStore(upgraded).projectTasks("/repo")).toEqual([]);
-    taskStore(upgraded).createProjectTask("/repo", task("First"), "2026-01-02");
-    expect(
-      taskStore(upgraded)
-        .projectTasks("/repo")
-        .map((entry) => entry.name),
-    ).toEqual(["First"]);
+    expect(upgraded.pluginStore().all("SELECT * FROM code60_workstreams")).toEqual([]);
     upgraded.close();
     const check = new (sqlite().DatabaseSync)(path);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
@@ -507,44 +503,47 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     check.close();
   });
 
-  it("keeps the tasks of a schema 7 database saved before Project Tasks became a plugin", () => {
-    const path = join(directory, "pre-plugin.sqlite");
+  it("opens a database with specs, tasks and Factory data, and leaves that data as it was", () => {
+    const path = join(directory, "removed-plugins.sqlite");
     const db = openProjectDatabase(path, true);
-    const saved = task("Saved before plugins");
-    taskStore(db).createProjectTask("/repo", saved, "2026-01-01");
+    db.record("/repo", "2026-01-01");
     db.close();
-    // Databases written before plugins had their own versions have the task table but no plugin version, and no
-    // task of theirs has a spec yet.
     const raw = new (sqlite().DatabaseSync)(path);
+    // Older than any workstream, and with versions this Code60 no longer knows.
     raw.exec(
-      "DELETE FROM code60_meta WHERE key IN ('plugin:tasks:schema', 'plugin:task-specs:schema')",
+      "CREATE TABLE code60_project_tasks (id TEXT PRIMARY KEY, name TEXT NOT NULL);" +
+        "INSERT INTO code60_project_tasks VALUES ('t1', 'Write docs');" +
+        "CREATE TABLE code60_specs (id TEXT PRIMARY KEY, content TEXT NOT NULL);" +
+        "INSERT INTO code60_specs VALUES ('s1', 'not even JSON');" +
+        "DELETE FROM code60_meta WHERE key LIKE 'plugin:%';" +
+        "INSERT INTO code60_meta VALUES ('plugin:factory:schema', '7')," +
+        "('plugin:specs:schema', '3'), ('plugin:tasks:schema', '99')",
     );
     raw.close();
-    const reopened = openProjectDatabase(path, false);
-    const [kept] = taskStore(reopened).projectTasks("/repo");
-    expect(kept).toMatchObject({ id: saved.id, name: "Saved before plugins", status: "spec" });
-    // The upgrade gives the task a spec of its own, named after it.
-    expect(specsOf(reopened).get("/repo", kept?.specId ?? "")).toMatchObject({
-      title: "Saved before plugins",
-      intent: "Saved before plugins",
-    });
-    reopened.close();
+    for (let open = 0; open < 2; open++) {
+      const opened = openProjectDatabase(path, false);
+      expect(opened.list()).toMatchObject([{ path: "/repo" }]);
+      opened.close();
+    }
     const check = new (sqlite().DatabaseSync)(path);
-    expect(
-      check
-        .prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%' ORDER BY key")
-        .all(),
-    ).toEqual([
-      { key: "plugin:agent-messages:schema", value: "1" },
-      { key: "plugin:factory:schema", value: "7" },
-      { key: "plugin:specs:schema", value: "3" },
-      { key: "plugin:task-specs:schema", value: "1" },
-      { key: "plugin:tasks:schema", value: "4" },
-      { key: "plugin:workstreams:schema", value: "2" },
+    expect(check.prepare("SELECT * FROM code60_project_tasks").all()).toEqual([
+      { id: "t1", name: "Write docs" },
     ]);
-    expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
-      value: String(SCHEMA),
-    });
+    expect(check.prepare("SELECT * FROM code60_specs").all()).toEqual([
+      { id: "s1", content: "not even JSON" },
+    ]);
+    const versions = check
+      .prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%' ORDER BY key")
+      .all();
+    expect(versions).toHaveLength(5);
+    expect(versions).toEqual(
+      expect.arrayContaining([
+        ...pluginVersions,
+        { key: "plugin:factory:schema", value: "7" },
+        { key: "plugin:specs:schema", value: "3" },
+        { key: "plugin:tasks:schema", value: "99" },
+      ]),
+    );
     check.close();
   });
 
@@ -552,382 +551,34 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const path = join(directory, "newer-plugin.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec("UPDATE code60_meta SET value = '5' WHERE key = 'plugin:tasks:schema'");
+    raw.exec("UPDATE code60_meta SET value = '9' WHERE key = 'plugin:workstreams:schema'");
     raw.close();
     expect(() => openProjectDatabase(path, false)).toThrow(
-      "The tasks plugin data was saved by a newer version of Code60",
+      "The workstreams plugin data was saved by a newer version of Code60",
     );
     const check = new (sqlite().DatabaseSync)(path);
     expect(
-      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
-    ).toEqual({ value: "5" });
+      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:workstreams:schema'").get(),
+    ).toEqual({ value: "9" });
     check.close();
   });
 
-  it("creates tasks at the top of Spec, keeps edits in place and refuses stale revisions", () => {
-    const db = openProjectDatabase(join(directory, "tasks.sqlite"), true);
-    const a = task("A");
-    const b = task("B");
-    const c = task("C");
-    for (const entry of [a, b, c]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
-    let tasks = taskStore(db).projectTasks("/repo");
-    // Every new task starts at the top of Spec, linked to its spec.
-    expect(
-      tasks.map((entry) => [entry.name, entry.status, entry.position, entry.revision]),
-    ).toEqual([
-      ["C", "spec", 0, 1],
-      ["B", "spec", 1, 1],
-      ["A", "spec", 2, 1],
-    ]);
-    expect(taskStore(db).projectTaskOfSpec("/repo", b.specId)?.id).toBe(b.id);
-    expect(taskStore(db).projectTaskOfSpec("/other", b.specId)).toBeUndefined();
-    // A spec has one task.
-    expect(() =>
-      taskStore(db).createProjectTask("/repo", { ...task("Twin"), specId: a.specId }, "x"),
-    ).toThrow(/UNIQUE/);
-    taskStore(db).placeProjectTask(
-      "/repo",
-      { id: a.id, revision: 1, status: "done", index: 0 },
-      "2026-01-02",
-    );
-    // An edit changes the name and tags but never the status, place or spec.
-    taskStore(db).updateProjectTask(
-      "/repo",
-      { id: a.id, revision: 2, name: "Renamed" },
-      "2026-01-03",
-    );
-    tasks = taskStore(db).projectTasks("/repo");
-    expect(tasks.find((entry) => entry.id === a.id)).toMatchObject({
-      name: "Renamed",
-      specId: a.specId,
-      status: "done",
-      position: 0,
-      revision: 3,
-      updatedAt: "2026-01-03",
-    });
-    expect(tasks.find((entry) => entry.id === c.id)).toMatchObject({ position: 0, revision: 1 });
-    expect(() =>
-      taskStore(db).updateProjectTask("/repo", { id: a.id, revision: 2, name: "Late" }, "x"),
-    ).toThrow("This spec changed. Reload and try again.");
-    expect(() =>
-      taskStore(db).updateProjectTask("/repo", { id: randomUUID(), revision: 1, name: "X" }, "x"),
-    ).toThrow("This spec no longer exists");
-    expect(() =>
-      taskStore(db).createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
-    ).toThrow();
-    db.close();
-  });
-
-  it("places tasks at exact positions, renumbers statuses and bumps only the moved task", () => {
-    const db = openProjectDatabase(join(directory, "place.sqlite"), true);
-    const a = task("A");
-    const b = task("B");
-    const c = task("C");
-    const d = task("D");
-    const r = task("R");
-    taskStore(db).createProjectTask("/repo", r, "2026-01-01");
-    taskStore(db).placeProjectTask(
-      "/repo",
-      { id: r.id, revision: 1, status: "ready", index: 0 },
-      "2026-01-01",
-    );
-    // Created at the top, so Spec reads A, B, C, D after creating them in reverse.
-    for (const entry of [d, c, b, a]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
-    const column = (status: string) =>
-      taskStore(db)
-        .projectTasks("/repo")
-        .filter((entry) => entry.status === status)
-        .sort((left, right) => left.position - right.position);
-    const names = (status: string) => column(status).map((entry) => entry.name);
-    const revision = (id: string) =>
-      taskStore(db)
-        .projectTasks("/repo")
-        .find((entry) => entry.id === id)?.revision ?? 0;
-    const place = (id: string, status: "spec" | "ready" | "done", index: number) =>
-      taskStore(db).placeProjectTask(
-        "/repo",
-        { id, revision: revision(id), status, index },
-        "2026-01-02",
-      );
-    expect(names("spec")).toEqual(["A", "B", "C", "D"]);
-
-    place(a.id, "spec", 1);
-    expect(names("spec")).toEqual(["B", "A", "C", "D"]);
-    place(a.id, "spec", 0);
-    expect(names("spec")).toEqual(["A", "B", "C", "D"]);
-    place(b.id, "spec", 3);
-    expect(names("spec")).toEqual(["A", "C", "D", "B"]);
-    place(b.id, "spec", 0);
-    expect(names("spec")).toEqual(["B", "A", "C", "D"]);
-    expect(column("spec").map((entry) => entry.position)).toEqual([0, 1, 2, 3]);
-    expect([revision(a.id), revision(b.id), revision(c.id), revision(d.id)]).toEqual([3, 3, 1, 1]);
-
-    place(c.id, "ready", 1);
-    expect(names("spec")).toEqual(["B", "A", "D"]);
-    expect(names("ready")).toEqual(["R", "C"]);
-    expect(column("spec").map((entry) => entry.position)).toEqual([0, 1, 2]);
-    expect(column("ready").map((entry) => entry.position)).toEqual([0, 1]);
-    expect(revision(r.id)).toBe(2);
-    expect(
-      taskStore(db)
-        .projectTasks("/repo")
-        .find((entry) => entry.id === c.id),
-    ).toMatchObject({
-      status: "ready",
-      position: 1,
-      revision: 2,
-      updatedAt: "2026-01-02",
-    });
-
-    // An index past the end of a status lands at its end; an empty status takes it at 0.
-    place(d.id, "ready", PROJECT_TASK_LIMIT);
-    expect(names("ready")).toEqual(["R", "C", "D"]);
-    place(d.id, "done", 7);
-    expect(column("done").map((entry) => [entry.name, entry.position])).toEqual([["D", 0]]);
-
-    expect(() =>
-      taskStore(db).placeProjectTask(
-        "/repo",
-        { id: a.id, revision: 1, status: "done", index: 0 },
-        "x",
-      ),
-    ).toThrow("This spec changed. Reload and try again.");
-    expect(() =>
-      taskStore(db).placeProjectTask(
-        "/repo",
-        { id: randomUUID(), revision: 1, status: "done", index: 0 },
-        "x",
-      ),
-    ).toThrow("This spec no longer exists");
-    expect(() =>
-      taskStore(db).placeProjectTask(
-        "/other",
-        { id: a.id, revision: 3, status: "done", index: 0 },
-        "x",
-      ),
-    ).toThrow("This spec no longer exists");
-    expect(names("spec")).toEqual(["B", "A"]);
-    db.close();
-  });
-
-  it("keeps the displayed order of existing tasks with gaps or ties in their positions", () => {
-    const path = join(directory, "legacy.sqlite");
+  it("keeps a project's workstreams when it leaves the recent history", () => {
+    const path = join(directory, "history.sqlite");
     const db = openProjectDatabase(path, true);
-    const a = task("A");
-    const b = task("B");
-    const c = task("C");
-    for (const entry of [a, b, c]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
-    db.close();
-    // Before this release, moves appended MAX(position) + 1, leaving gaps and ties.
-    const raw = new (sqlite().DatabaseSync)(path);
-    const set = raw.prepare("UPDATE code60_project_tasks SET position = ? WHERE id = ?");
-    set.run(4, a.id);
-    set.run(9, b.id);
-    set.run(9, c.id);
-    raw.prepare("UPDATE code60_project_tasks SET created_at = '2026-01-02' WHERE id = ?").run(c.id);
-    raw.close();
-    const reopened = openProjectDatabase(path, false);
-    const order = () =>
-      taskStore(reopened)
-        .projectTasks("/repo")
-        .map((entry) => entry.name);
-    expect(order()).toEqual(["A", "B", "C"]);
-    const saved = taskStore(reopened)
-      .projectTasks("/repo")
-      .find((entry) => entry.id === c.id);
-    taskStore(reopened).placeProjectTask(
-      "/repo",
-      { id: c.id, revision: saved?.revision ?? 0, status: "spec", index: 1 },
-      "x",
-    );
-    expect(order()).toEqual(["A", "C", "B"]);
-    expect(
-      taskStore(reopened)
-        .projectTasks("/repo")
-        .map((entry) => entry.position),
-    ).toEqual([0, 1, 2]);
-    reopened.close();
-  });
-
-  it("scopes tasks to their project and keeps them when recent history is removed", () => {
-    const path = join(directory, "scoped.sqlite");
-    const db = openProjectDatabase(path, true);
-    const mine = task("Mine");
     db.record("/one", "a");
-    taskStore(db).createProjectTask("/one", mine, "a");
-    taskStore(db).createProjectTask("/two", task("Theirs"), "a");
-    expect(
-      taskStore(db)
-        .projectTasks("/two")
-        .map((entry) => entry.name),
-    ).toEqual(["Theirs"]);
-    expect(() =>
-      taskStore(db).updateProjectTask("/two", { id: mine.id, revision: 1, name: "Taken" }, "b"),
-    ).toThrow("This spec no longer exists");
-    expect(taskStore(db).deleteProjectTask("/two", mine.id)).toBe(false);
+    db.pluginStore().run(
+      "INSERT INTO code60_workstreams (id, project_path, title, folder, created_at, updated_at) " +
+        "VALUES ('w1', '/one', 'Refunds', 'refunds', 'a', 'a')",
+    );
     db.remove("/one");
-    db.clear();
+    expect(db.list()).toEqual([]);
     db.close();
     const reopened = openProjectDatabase(path, false);
-    expect(
-      taskStore(reopened)
-        .projectTasks("/one")
-        .map((entry) => entry.name),
-    ).toEqual(["Mine"]);
-    expect(taskStore(reopened).deleteProjectTask("/one", mine.id)).toBe(true);
-    expect(taskStore(reopened).projectTasks("/one")).toEqual([]);
+    expect(reopened.pluginStore().all("SELECT id, title FROM code60_workstreams")).toEqual([
+      { id: "w1", title: "Refunds" },
+    ]);
     reopened.close();
-  });
-
-  it("upgrades version 1 task tables to the fixed statuses, keeping every task", () => {
-    const path = join(directory, "tasks-v1.sqlite");
-    openProjectDatabase(path, true).close();
-    const raw = new (sqlite().DatabaseSync)(path);
-    const id = randomUUID();
-    raw.exec(
-      "DROP TABLE code60_project_tasks;" +
-        `${PLUGIN_MIGRATIONS.find((entry) => entry.plugin === "tasks")?.scripts[0]};` +
-        "UPDATE code60_meta SET value = '1' WHERE key = 'plugin:tasks:schema';" +
-        "DELETE FROM code60_meta WHERE key = 'plugin:task-specs:schema'",
-    );
-    raw
-      .prepare(
-        "INSERT INTO code60_project_tasks VALUES (?, '/repo', 'Old', 'Kept', 'ready', 0, 3, 'a', 'b')",
-      )
-      .run(id);
-    raw.close();
-    const db = openProjectDatabase(path, false);
-    // The old Ready moved to Backlog, which became Spec; each move is a new revision.
-    const [old] = taskStore(db).projectTasks("/repo");
-    expect(old).toEqual(
-      expect.objectContaining({ id, name: "Old", status: "spec", tags: [], revision: 5 }),
-    );
-    // The description became the intent of the task's new spec.
-    expect(specsOf(db).get("/repo", old?.specId ?? "")).toMatchObject({
-      title: "Old",
-      intent: "Kept",
-      revision: 1,
-    });
-    db.close();
-  });
-
-  it("upgrades version 2 boards to Spec in board order, Backlog before the Factory's Spec column, giving every task a spec", () => {
-    const path = join(directory, "tasks-v2.sqlite");
-    openProjectDatabase(path, true).close();
-    const scripts = PLUGIN_MIGRATIONS.find((entry) => entry.plugin === "tasks")?.scripts ?? [];
-    const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec(
-      `DROP TABLE code60_project_tasks; ${scripts[0]}; ${scripts[1]};` +
-        "UPDATE code60_meta SET value = '2' WHERE key = 'plugin:tasks:schema';" +
-        "DELETE FROM code60_meta WHERE key = 'plugin:task-specs:schema'",
-    );
-    const review = randomUUID();
-    const insert = raw.prepare(
-      "INSERT INTO code60_project_tasks (id, project_path, name, description, status, tags, position, revision, created_at, updated_at) " +
-        "VALUES (?, ?, ?, '', ?, '[]', ?, 1, 'a', 'a')",
-    );
-    // IDs in the order tasks are added, so ties in position sort the same way every run.
-    const ids = new Map<string, string>();
-    const add = (project: string, name: string, status: string, position: number) => {
-      ids.set(name, `01900000-0000-4000-8000-${String(ids.size + 1).padStart(12, "0")}`);
-      insert.run(ids.get(name) ?? "", project, name, status, position);
-    };
-    // /repo saved its own columns: Ready first, a custom Review, and the Factory's Spec.
-    const column = raw.prepare(
-      "INSERT INTO code60_project_task_columns (project_path, id, name, position) VALUES ('/repo', ?, ?, ?)",
-    );
-    for (const [position, [id, name]] of [
-      ["ready", "Ready"],
-      ["backlog", "Backlog"],
-      [review, "Review"],
-      ["factory-spec", "Mine"],
-      ["done", "Done"],
-    ].entries())
-      column.run(id ?? "", name ?? "", position);
-    add("/repo", "Second backlog", "backlog", 1);
-    add("/repo", "First backlog", "backlog", 0);
-    add("/repo", "Ready", "ready", 0);
-    add("/repo", "Review 2", review, 1);
-    add("/repo", "Review 1", review, 0);
-    add("/repo", "Specced", "factory-spec", 0);
-    add("/repo", "Shipped", "done", 0);
-    // /old never changed its columns, so it used the defaults.
-    add("/old", "Doing", "in-progress", 0);
-    add("/old", "Next", "ready", 0);
-    raw.close();
-
-    const db = openProjectDatabase(path, false);
-    // Grouped by column in board order; positions only order tasks within a column.
-    const board = (project: string) =>
-      taskStore(db)
-        .projectTasks(project)
-        .sort(
-          (left, right) =>
-            PROJECT_TASK_STATUSES.indexOf(left.status) -
-              PROJECT_TASK_STATUSES.indexOf(right.status) || left.position - right.position,
-        )
-        .map((entry) => [entry.name, entry.status, entry.position, entry.revision]);
-    // Backlog keeps its own tasks first, then the moved ones in their old column order; the
-    // Factory's Spec column follows the whole of Backlog.
-    expect(board("/repo")).toEqual([
-      ["First backlog", "spec", 0, 2],
-      ["Second backlog", "spec", 1, 2],
-      ["Ready", "spec", 2, 3],
-      ["Review 1", "spec", 3, 3],
-      ["Review 2", "spec", 4, 3],
-      ["Specced", "spec", 5, 2],
-      ["Shipped", "done", 0, 1],
-    ]);
-    expect(board("/old")).toEqual([
-      ["Next", "spec", 0, 3],
-      ["Doing", "spec", 1, 3],
-    ]);
-    // Every task has a spec of its own, named after it.
-    for (const project of ["/repo", "/old"])
-      for (const entry of taskStore(db).projectTasks(project))
-        expect(specsOf(db).get(project, entry.specId).title).toBe(entry.name);
-    expect(specsOf(db).list("/repo")).toHaveLength(7);
-    db.close();
-    const check = new (sqlite().DatabaseSync)(path);
-    expect(
-      check
-        .prepare("SELECT name FROM sqlite_master WHERE name = 'code60_project_task_columns'")
-        .all(),
-    ).toEqual([]);
-    expect(
-      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
-    ).toEqual({ value: "4" });
-    check.close();
-  });
-
-  it("saves tags and keeps them when an edit leaves them out", () => {
-    const db = openProjectDatabase(join(directory, "tags.sqlite"), true);
-    const entry = { ...task("Tagged"), tags: ["UI", "bug"] };
-    taskStore(db).createProjectTask("/repo", entry, "a");
-    expect(taskStore(db).projectTasks("/repo")[0]?.tags).toEqual(["UI", "bug"]);
-    taskStore(db).updateProjectTask("/repo", { id: entry.id, revision: 1, name: "Renamed" }, "b");
-    expect(taskStore(db).projectTasks("/repo")[0]).toMatchObject({
-      name: "Renamed",
-      tags: ["UI", "bug"],
-    });
-    taskStore(db).updateProjectTask("/repo", { id: entry.id, revision: 2, tags: [] }, "c");
-    expect(taskStore(db).projectTasks("/repo")[0]?.tags).toEqual([]);
-    expect(() =>
-      taskStore(db).createProjectTask("/repo", { ...task("Twice"), tags: ["a", "A"] }, "d"),
-    ).toThrow();
-    db.close();
-  });
-
-  it("limits the number of tasks per project", () => {
-    const db = openProjectDatabase(join(directory, "limit.sqlite"), true);
-    for (let index = 0; index < PROJECT_TASK_LIMIT; index++)
-      taskStore(db).createProjectTask("/full", task(`Task ${index}`), "a");
-    expect(() => taskStore(db).createProjectTask("/full", task("Extra"), "a")).toThrow(
-      `You can save at most ${PROJECT_TASK_LIMIT} specs in a project`,
-    );
-    taskStore(db).createProjectTask("/other", task("Elsewhere"), "a");
-    expect(taskStore(db).projectTasks("/full")).toHaveLength(PROJECT_TASK_LIMIT);
-    db.close();
   });
 });
 

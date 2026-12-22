@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CodeModeService } from "../dist/application/code-mode-service.js";
 import { parseControlArgs } from "../dist/application/mcp-control.js";
-import { PlanStore } from "../dist/application/plans.js";
-import { planMarkdown } from "../dist/bridge/plans.js";
 import * as contracts from "../dist/contracts/index.js";
 import { createMcpBroker } from "../dist/gateway/mcp-broker.js";
 import { codeModeCases, scriptServerFor } from "./code-mode.mjs";
@@ -20,21 +18,13 @@ import { runCheckedEval } from "./eval-live.mjs";
 // and the eval refuses every edit and shell command. Pass `--provider <id>` to run the same
 // cases against another harness. Flags: see eval-live.mjs.
 
-const root = await mkdtemp(join(tmpdir(), "code60-code-mode-plans-"));
+const root = await mkdtemp(join(tmpdir(), "code60-code-mode-"));
 const broker = await createMcpBroker();
-let conversation = 0;
-const tools = async () => {
-  const plans = await PlanStore.open(join(root, String(conversation++)), "eval-chat");
-  // The store's timer would hold the process open; nothing here measures plan timing.
-  plans.stopTiming();
-  return {
-    parse: parseControlArgs,
-    isControl: contracts.isMcpControlTool,
-    plans,
-    planMarkdown,
-    activityTypes: contracts.ACTIVITY_TYPES,
-  };
-};
+const tools = () => ({
+  parse: parseControlArgs,
+  isControl: contracts.isMcpControlTool,
+  activityTypes: contracts.ACTIVITY_TYPES,
+});
 const scriptServer = scriptServerFor({
   // The provider under test gets Code Mode whatever the compatibility matrix says about it.
   service: new CodeModeService({ applies: () => true }),

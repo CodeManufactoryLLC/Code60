@@ -7,10 +7,11 @@ import {
   pages,
   renderedPages,
   resolvePage,
+  startPage,
 } from "./navigation.js";
 import { hubChildren, sidebarRowOf } from "./navigation-tree.js";
 import { hubPages, primaryItems } from "./page-icons.js";
-import { resumeFallback } from "./resume-destination.js";
+import { readResume, resumeFallback } from "./resume-destination.js";
 import { initialTabs, openedTabs, shownPage, updateTabs } from "./tabs.js";
 
 const rendered = new Set<string>(renderedPages.map((page) => page.id));
@@ -30,17 +31,15 @@ describe("page redirects", () => {
     },
   );
 
-  it("opens Home on the Factory once a database is connected, and Home before that", () => {
+  it("opens Home on Chats once a database is connected, and Home before that", () => {
     expect(openedPage("home", null)).toBe("home");
-    expect(openedPage("home", "/db")).toBe("factory");
+    expect(openedPage("home", "/db")).toBe("chat");
     expect(openedTabs({ ...initialTabs, active: "home" }, null).active).toBe("home");
-    expect(openedTabs({ ...initialTabs, active: "home" }, "/db").active).toBe("factory");
-    for (const id of ["inbox", "factory", "chat", "workflows"] as const)
-      expect(openedPage(id, "/db")).toBe(id);
+    expect(openedTabs({ ...initialTabs, active: "home" }, "/db").active).toBe("chat");
+    for (const id of ["inbox", "projects", "chat"] as const) expect(openedPage(id, "/db")).toBe(id);
   });
 
-  it("opens Workflows on the Factory, Scheduled Jobs on Schedules, and Files on Chats", () => {
-    expect(resolvePage("workflows")).toBe("factory");
+  it("opens Scheduled Jobs on Schedules, and Files on Chats", () => {
     expect(resolvePage("automations")).toBe("schedules");
     expect(resolvePage("files")).toBe("chat");
   });
@@ -65,8 +64,8 @@ describe("page redirects", () => {
     expect(resolvePage("decision-model")).toBe("settings");
   });
 
-  it("opens Specs for the removed OpenSpec plugin", () => {
-    expect(resolvePage("openspec")).toBe("specs");
+  it("opens Chats for the removed OpenSpec plugin", () => {
+    expect(resolvePage("openspec")).toBe("chat");
   });
 
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
@@ -147,13 +146,11 @@ describe("page redirects", () => {
     expect(new Set(rows).size).toBe(rows.length);
     // Every destination of the former groups keeps a row.
     for (const id of [
-      "factory",
       "github",
       "mcp-servers",
       "providers",
       "vector-search",
       "memory",
-      "specs",
       "commands",
       "prompts",
       "tables",
@@ -172,11 +169,25 @@ describe("page redirects", () => {
   });
 });
 
+describe("pages that no longer exist", () => {
+  it("have no view, row, tab or command, and a saved window on one opens the start page", () => {
+    const known: string[] = pages.map((page) => page.id);
+    const rows: string[] = [...primaryItems, ...Object.values(hubPages).flat()];
+    for (const id of ["specs", "factory", "workflows"]) {
+      expect(known).not.toContain(id);
+      expect(rows).not.toContain(id);
+      expect(initialTabs.open).not.toContain(id);
+      const storage = { getItem: () => JSON.stringify({ page: id }) } as unknown as Storage;
+      expect(readResume(storage, "/db")).toBeUndefined();
+    }
+    expect(resumeFallback("relay-1")).toEqual({ page: "chat", chat: "relay-1" });
+    expect(startPage("/db")).toBe("chat");
+  });
+});
+
 describe("resume fallback", () => {
-  it("starts on the Factory once a database is connected, and on Relay before that", () => {
-    expect(resumeFallback("/db", "relay-1")).toEqual({ page: "factory" });
-    expect(resumeFallback("/db", undefined)).toEqual({ page: "factory" });
-    expect(resumeFallback(null, "relay-1")).toEqual({ page: "chat", chat: "relay-1" });
-    expect(resumeFallback(null, undefined)).toBeUndefined();
+  it("starts on Relay's chat, and nowhere before Relay is listed", () => {
+    expect(resumeFallback("relay-1")).toEqual({ page: "chat", chat: "relay-1" });
+    expect(resumeFallback(undefined)).toBeUndefined();
   });
 });

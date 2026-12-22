@@ -1,6 +1,5 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
-@use 'workflow-stages' as stages;
 
 @layer carbon-app {
   :root[data-mission-control-fullscreen='true'] .app {
@@ -181,15 +180,6 @@
       min-block-size: 0;
     }
 
-    .mission-control-workflows-pane {
-      display: flex;
-      flex-direction: column;
-      block-size: 100%;
-      min-block-size: 0;
-      min-inline-size: 0;
-      background: var(--cds-background);
-    }
-
     .mission-control-graph-header,
     .mission-control-sidebar-header {
       display: flex;
@@ -202,108 +192,6 @@
       background: var(--cds-layer-01);
       border-block-end: 1px solid var(--cds-border-subtle-01);
       flex: 0 0 auto;
-    }
-
-    .mission-control-workflows-body {
-      flex: 1 1 auto;
-      min-block-size: 0;
-      overflow-y: auto;
-      scrollbar-gutter: stable;
-    }
-
-    .mission-control-workflows-empty {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      block-size: 100%;
-      padding: space.$spacing-05;
-      @include type.type-style('body-compact-01');
-      color: var(--cds-text-secondary);
-    }
-
-    .mission-control-workflow-group {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .mission-control-workflow-group-header {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      padding: space.$spacing-02 space.$spacing-04;
-      background: var(--cds-layer-01);
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-      @include type.type-style('label-01');
-      color: var(--cds-text-secondary);
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    .mission-control-workflow-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .mission-control-workflow-row {
-      display: flex;
-      flex-direction: column;
-      gap: space.$spacing-02;
-      padding: space.$spacing-03 space.$spacing-04;
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-
-      &:hover {
-        background: var(--cds-layer-hover-01);
-      }
-    }
-
-    .mission-control-workflow-meta {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: space.$spacing-03;
-      min-inline-size: 0;
-    }
-
-    .mission-control-workflow-name {
-      @include type.type-style('body-compact-01');
-      color: var(--cds-text-primary);
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-inline-size: 0;
-    }
-
-    .mission-control-workflow-meta .cds--tag {
-      flex: 0 0 auto;
-      margin-block: 0;
-    }
-
-    .mission-control-workflow-time {
-      @include type.type-style('label-01');
-      color: var(--cds-text-secondary);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      flex: 0 0 auto;
-      // The origin tag stays beside the name; the time keeps to the end of the row.
-      margin-inline-start: auto;
-    }
-
-    .mission-control-workflow-handed-back {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: space.$spacing-03;
-    }
-
-    .mission-control-workflow-status {
-      @include type.type-style('label-01');
-      color: var(--cds-text-secondary);
-      overflow-wrap: anywhere;
     }
 
     .mission-control-events-pane {
@@ -658,7 +546,6 @@
     // nothing comes between a tab and the content it opens.
     .mission-control-panel {
       .mission-control-chart-panel,
-      .mission-control-workflows-pane,
       .mission-control-events-pane,
       .mission-control-terminal-pane,
       .mission-control-sidebar,
@@ -1412,48 +1299,6 @@
       --mc-series-acp-payloads: #ee5396;
       --mc-series-turns-started: #009d9a;
       --mc-series-turns-ended: #f1c21b;
-    }
-  }
-}
-
-// A workflow's progress bar, shown on Mission Control's Workflows list and on the Factory's spec
-// cards, so it is not tied to Mission Control's page. Its look lives in `_workflow-stages.scss`,
-// which the Factory line's progress strips share.
-@layer carbon-app {
-  .mission-control-workflow-stages {
-    @include stages.track;
-  }
-
-  .mission-control-workflow-stage {
-    @include stages.segment;
-
-    &[data-stage-status='accepted'] {
-      background: stages.$done;
-    }
-
-    &[data-stage-status='active'] {
-      background: stages.$working;
-      @include stages.pulse;
-    }
-
-    &[data-stage-status='paused'] {
-      background: stages.$waiting;
-    }
-
-    &[data-stage-status='failed'] {
-      background: stages.$failed;
-    }
-
-    &[data-stage-status='cancelled'] {
-      background: stages.$cancelled;
-    }
-  }
-
-  @include stages.keyframes;
-
-  @media (prefers-reduced-motion: reduce) {
-    .mission-control-workflow-stage[data-stage-status='active'] {
-      animation: none;
     }
   }
 }

@@ -88,7 +88,6 @@ const snapshot: DebugSnapshot = {
   autonomy: null,
   repairing: [],
   relayEscalation: true,
-  workflowQuestions: true,
   relayReady: true,
 };
 
@@ -132,7 +131,6 @@ const view = (overrides: Partial<DebuggerViewProps> = {}) =>
       onAutonomy={noop}
       onEscalate={noop}
       onEscalation={noop}
-      onWorkflowQuestions={noop}
       onNavigate={noop}
       {...overrides}
     />,
@@ -275,7 +273,6 @@ describe("DebuggerView", () => {
     expect(html).toContain("Handed to Relay (brief 2 of 2).");
     expect(html).toContain("2 of 2 Relay briefs used, 0 left");
     expect(html).toContain("Automatically send Debugger reports to Relay");
-    expect(html).toContain("Send workflow questions to Relay and Custom Assistants");
     expect(html).not.toContain("Relay is ready.");
   });
 

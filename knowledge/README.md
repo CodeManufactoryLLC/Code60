@@ -43,7 +43,7 @@ Enforced automatically by `npm run kb:check` (`KB_LIMITS` in `scripts/kb.mjs`):
 | --- | --- | --- |
 | `governance/` | `GOV` | Normative policies, RFC 2119 standards, contributor/release/branch rules |
 | `architecture/` | `ARCH` | System architecture and module boundaries |
-| `subsystems/` | `SUB` | Canonical specifications per runtime subsystem (gateway, MCP, workflows, UI, etc.) |
+| `subsystems/` | `SUB` | Canonical specifications per runtime subsystem (workstreams, scheduled turns, etc.) |
 | `operations/` | `OPS` | Operational runbooks, installation, distribution, updates, and safe recovery |
 | `reference/` | `REF` | Machine-synced or generated technical references (CLI, config, limits, capabilities) |
 | `templates/` | — | Starter templates for new knowledge documents |

@@ -1,20 +1,13 @@
 #!/usr/bin/env node
 // A scripted ACP agent for README screenshots. It plays believable runs on the demo project from
-// demo-content.mjs: a Relay plan with one worker per accepted task (the first runs a Code Mode
-// script), a spec written one step per turn, and a staged workflow whose first check fails and is
-// repaired. It never calls a model and never leaves its working folder. Not used by tests; see
+// demo-content.mjs: a Relay request with one worker per task (the first runs a Code Mode script).
+// It never calls a model and never leaves its working folder. Not used by tests; see
 // capture.spec.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
-import {
-  DEMO_REQUEST,
-  SPEC,
-  WORKER_SCRIPTS,
-  WORKFLOW_DRAFT,
-  WORKFLOW_REJECTION,
-} from "./demo-content.mjs";
+import { DEMO_REQUEST, WORKER_SCRIPTS } from "./demo-content.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const option = (name) => {
@@ -28,7 +21,7 @@ let cwd = process.cwd();
 let gateway = {};
 /** Code60's Code Mode server, offered in place of the codebase tools when Code Mode is on. */
 let scriptServer;
-let planId;
+let dispatched = false;
 let checked = 0;
 
 const SCRIPT_SERVER = "code60-script";
@@ -84,10 +77,6 @@ const connectorCall = async (server, name, args = {}) => {
   if (!response.ok) throw new Error(`request refused (${response.status})`);
   return response.json();
 };
-
-/** The JSON data line a workflow turn ends with. */
-const turnData = (text) => JSON.parse(text.trim().split("\n").at(-1));
-const reply = (value) => JSON.stringify(value);
 
 /** Fixed token counts per turn, reported the standard ACP way, so Mission Control has spend to plot. */
 const done = (inputTokens, outputTokens) => ({
@@ -147,117 +136,6 @@ agent({ name: "demo-agent" })
     const think = (value) =>
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: value } });
 
-    if (text.includes("Draft an ordered coding workflow, never execute it.")) {
-      await sleep(900 * pace);
-      await say(
-        reply({
-          message: "Three tasks in two stages: two lanes run at once, then the docs.",
-          draft: WORKFLOW_DRAFT,
-        }),
-      );
-      return done(9_000, 900);
-    }
-
-    if (text.includes("You coordinate a workflow")) {
-      const { point } = turnData(text);
-      await sleep(300 * pace);
-      await say(
-        point === "stage_start"
-          ? reply({ kind: "briefing", briefings: [] })
-          : reply({ kind: "stage", decision: "pass" }),
-      );
-      return done(6_000, 120);
-    }
-
-    if (text.includes("Implement the assigned task")) {
-      const data = turnData(text);
-      const task = WORKFLOW_DRAFT.tasks.find((candidate) => candidate.name === data.task?.name);
-      const repair = String(data.feedback ?? "").length > 0;
-      const file = { T1: "src/validate.js", T2: "src/request-id.js", T3: "docs/errors.md" }[
-        task?.id ?? "T3"
-      ];
-      const step = async (id, title, kind, ms) => {
-        await update({
-          sessionUpdate: "tool_call",
-          toolCallId: id,
-          title,
-          kind,
-          status: "in_progress",
-        });
-        await sleep(ms * pace);
-        await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
-      };
-      await step(`${task?.id}-read`, "Read src/routes.js", "read", 600);
-      await step(`${task?.id}-edit`, `${repair ? "Edit" : "Create"} ${file}`, "edit", 1200);
-      mkdirSync(dirname(join(cwd, file)), { recursive: true });
-      writeFileSync(join(cwd, file), `// ${task?.name}${repair ? " (empty body handled)" : ""}\n`);
-      await step(`${task?.id}-test`, "Run node --test", "execute", 1000);
-      await say(
-        reply({
-          kind: "result",
-          summary: repair
-            ? "Repaired: an empty body now returns 400; added the case to the tests."
-            : `Done: ${task?.instructions ?? "task complete"}`,
-        }),
-      );
-      return done(30_000, 2_400);
-    }
-
-    if (text.includes("Independently verify the candidate")) {
-      const data = turnData(text);
-      const checks = data.task?.checks ?? [];
-      const reject =
-        data.task?.name === WORKFLOW_DRAFT.tasks[0].name &&
-        !String(data.candidate?.summary ?? "").startsWith("Repaired");
-      await sleep(1200 * pace);
-      await say(
-        reply(
-          reject
-            ? {
-                kind: "verdict",
-                decision: "reject",
-                reason: WORKFLOW_REJECTION,
-                checks: checks.map((command) => ({
-                  command,
-                  passed: false,
-                  evidence: "1 failing: POST /harvests with an empty body returned 500",
-                })),
-              }
-            : {
-                kind: "verdict",
-                decision: "accept",
-                reason: "Checks pass and the change matches the task.",
-                checks: checks.map((command) => ({
-                  command,
-                  passed: true,
-                  evidence: "all tests pass",
-                })),
-              },
-        ),
-      );
-      return done(16_000, 500);
-    }
-
-    if (text.includes("--- Spec assistant ---") && gateway.CODE60_MCP_GATEWAY_URL) {
-      const step = /Write the (requirements|design|plan) for spec ([\w-]+)/.exec(request);
-      await think("Read the routes and the records store before writing this step.");
-      await sleep(900 * pace);
-      if (!step) {
-        await tool("code60_create_spec", { title: SPEC.title, intent: SPEC.intent });
-        await say("I wrote the intent. Review it on the Specs page, then approve it to continue.");
-        return done(12_000, 700);
-      }
-      const [, name, specId] = step;
-      const spec = await tool("code60_read_spec", { specId });
-      await tool("code60_update_spec", {
-        specId,
-        revision: spec.revision ?? spec.spec?.revision,
-        [name]: SPEC[name],
-      });
-      await say(`I wrote the ${name}. Review it on the Specs page, then approve it to continue.`);
-      return done(14_000, 1_400);
-    }
-
     if (text.includes("Write a descriptive chat title")) {
       await say("API rate limits");
       return done(900, 12);
@@ -268,41 +146,22 @@ agent({ name: "demo-agent" })
         "Split the work so each worker owns separate files and can run at the same time.",
       );
       await sleep(400 * pace);
-      const plan = await tool("code60_create_plan", {
-        requestId: "demo-rate-limit-plan",
-        title: "Rate limit the public API",
-        description:
-          "Three workers in isolated worktrees. Nothing touches the project folder until you apply it.",
-        tasks: WORKER_SCRIPTS.map((script) => ({
-          text: script.task,
-          target: { cwd: project ?? cwd, workspaceMode: "worktree" },
-        })),
-      });
-      planId = plan.id;
-      await sleep(1500 * pace);
-      await say(
-        "I drafted a three-part plan: the limiter itself, its tests and the API guide. Each part runs in its own worktree, so they cannot collide. Accept the plan to start.",
-      );
-      return done(18_400, 1_150);
-    }
-
-    if (planId && text.includes("Human accepted plan ")) {
-      const plan = await tool("code60_read_plan", { planId });
       const context = await tool("code60_get_context");
-      for (const [index, task] of plan.tasks.entries()) {
-        const script = WORKER_SCRIPTS[index];
+      for (const [index, script] of WORKER_SCRIPTS.entries()) {
         await tool("code60_dispatch_agent", {
           scope: context.scope,
           requestId: `demo-worker-${index + 1}`,
-          planTaskId: task.id,
           label: script.label,
-          cwd: task.target.cwd,
-          workspaceMode: task.target.workspaceMode,
+          cwd: project ?? cwd,
+          workspaceMode: "worktree",
           prompt: script.task,
         });
       }
-      await say("Dispatched three workers. I will check each result against the plan.");
-      return done(21_000, 420);
+      dispatched = true;
+      await say(
+        "I split this into three parts: the limiter itself, its tests and the API guide. Each worker has its own worktree, so they cannot collide. I will check each result.",
+      );
+      return done(21_000, 1_150);
     }
 
     const worker = WORKER_SCRIPTS.findIndex((script) => request.trim() === script.task);
@@ -355,20 +214,10 @@ agent({ name: "demo-agent" })
       return done(42_000 + 9_000 * worker, 3_800);
     }
 
-    if (planId && checked < WORKER_SCRIPTS.length) {
-      // Relay hears back once per finished worker; mark the next task verified each time.
+    if (dispatched && checked < WORKER_SCRIPTS.length) {
+      // Relay hears back once per finished worker; it checks one result each time.
       await think("Compare the worker's diff and test output with its task.");
       await sleep(1200 * pace);
-      let plan = await tool("code60_read_plan", { planId });
-      const task = plan.tasks[checked];
-      plan = await tool("code60_update_plan", {
-        operation: "progress",
-        planId,
-        revision: plan.revision,
-        taskId: task.id,
-        state: "completed",
-        note: WORKER_SCRIPTS[checked].checked,
-      });
       checked += 1;
       await say(
         checked < WORKER_SCRIPTS.length
@@ -377,7 +226,7 @@ agent({ name: "demo-agent" })
       );
       return done(24_000 + 2_000 * checked, 600);
     }
-    await say("Tell me what you would like to change, and I will propose a plan first.");
+    await say("Tell me what you would like to change, and I will split it between workers.");
     return done(1_200, 40);
   })
   .connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));

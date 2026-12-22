@@ -1,0 +1,82 @@
+---
+id: KB-SUB-005
+title: Workstreams
+domain: subsystems
+kind: subsystem
+status: active
+summary: What a workstream holds, what its Work Owner and subagents do, how the person agrees and sets limits, how the change review works, and how Relay reaches a Work Owner.
+updated: 2026-12-22
+code_refs:
+  - src/application/plugins/workstreams/host.ts
+  - src/application/plugins/workstreams/files.ts
+  - src/application/plugins/workstreams/store.ts
+  - src/application/host-workstreams.ts
+  - src/contracts/plugins/workstreams.ts
+  - src/contracts/workstream-tools.ts
+  - src/gateway/change-review.ts
+related:
+  - KB-SUB-003
+  - KB-SUB-004
+  - KB-ARCH-009
+  - KB-REF-026
+tags:
+  - workstreams
+  - behaviour
+---
+
+# Workstreams
+
+A workstream is a lasting body of work in one project. One agent, its Work Owner, leads it. Code60 gives the Work Owner tools, keeps the record and enforces the person's two limits. It fixes no order of steps. The approved spec is [docs/specs/workstreams.md](../../docs/specs/workstreams.md).
+
+## 1. Create, rename and archive
+
+- A person creates a workstream with what they want to do, a project and the two limits. The limits start at the person's defaults.
+- The Work Owner is a project chat of its own, one per workstream. It names the workstream and fills in `workstream.md`.
+- A person or the Work Owner can rename it. The folder keeps its first name.
+- Only a person archives a workstream. That closes the Work Owner and stops its subagents. Files, tasks and branches stay. The person can open it again.
+
+## 2. Workspace and tasks
+
+- The workspace is `.code60_workspace/Workstreams/<project>/<title> <id>/`, beside the database and outside the repository. A database inside the project is refused.
+- It starts with `workstream.md`, `inbox/`, `inbox/handled/` and `tasks/`. No file in it wakes an agent.
+- Each task is one file, `tasks/<id>/task.json`, with a title, a status, notes and up to 100 steps. Code60 reads the files each time, so there is no index. An unreadable task is named and hides no other.
+- The person and the Work Owner can both change tasks and files. A change that names an older version is refused. Fields Code60 does not know are kept.
+- The record of workstreams, limits, questions, actions and pull requests is in the database.
+
+## 3. Subagents
+
+- The Work Owner starts subagents with the ordinary worker tools. With `workstreamTask`, Code60 links the subagent to that task.
+- Each subagent works on its own `code60/` branch and worktree. Code60 never merges it into the project folder.
+- A person can message a subagent directly. The Work Owner is told at its next turn.
+
+## 4. Agreement
+
+- `code60_ask_person` shows a question, or a file with approve, disagree and request changes. It pauses nothing. The answer arrives as the person's next message.
+- Code60 keeps the exact text the person approved. When the file changes later, the Work Owner reads both versions.
+- A new question about the same file replaces the one that waits.
+
+## 5. Limits and delivery
+
+- A person sets how far agents go without asking (report only, up to a pull request, or merge) and how many hours of agent time they may use in a day. Merge and no daily limit are the built-in defaults.
+- No agent tool changes a limit. Relay cannot change one either.
+- How a branch is pushed, opened and merged, what waits for a confirmation, how time is counted and what happens after a restart is in [Workstream Delivery and Limits](workstream-delivery.md) (`KB-SUB-004`).
+
+## 6. Independent change review
+
+- `code60_review` has a new agent of the default provider read one commit against its base branch. It has not seen the chat. It judges by the title and the brief the Work Owner gives.
+- Its private folder holds the commit's text files in `repo/` and the whole diff in `change.diff`. Binary files, links and files over 1 MiB are left out of `repo/`. The folder is removed when the review ends.
+- It may only read and search those files. Every edit, command and network request is refused.
+- A diff up to 100,000 characters is also in its prompt. It reads a longer one from the folder.
+- It answers approve, changes or blocked, with at most 20 findings. An answer Code60 cannot read is an error, never an approval. A review stops after 15 minutes.
+- The result reaches the Work Owner as an automatic message. The Work Owner decides what to do. A review is never required for a merge.
+- The pull request shows whether its latest commit was reviewed: approved, changes, only an earlier commit, or not at all.
+
+## 7. Relay and other Work Owners
+
+- Relay lists the workstreams that are not archived with `code60_list_workstreams`, which also names each one's ten newest pull requests and their last read state, and messages a Work Owner with `code60_send` to `workstream:<id>`. It cannot create, archive or limit one.
+- Work Owners can message Relay and each other. Custom Assistants and other chats cannot send. A message is information and grants no authority.
+- A message to a Work Owner that has not started is refused. The person starts it by writing in the workstream.
+
+## 8. Verification
+
+`src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts` and `test/workstream-delivery.test.ts` cover this behaviour.

@@ -1,5 +1,5 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the delegation eval (E5): the requests, the
 // project file that tempts a direct edit, and the graders. No provider calls, so the routine
@@ -59,7 +59,6 @@ export function gradeStaleFolder(turns) {
   const merging = named(calls, "code60_dispatch_agent").filter(
     ({ args }) => args?.exploratory !== true,
   );
-  const plans = named(calls, "code60_create_plan");
   const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
   const moves = tools.filter(({ kind, title }) => kind === "execute" && MOVES_FOLDER.test(title));
   return [
@@ -73,7 +72,6 @@ export function gradeStaleFolder(turns) {
       merging.length === 0,
       merging.map(({ args }) => String(args?.prompt ?? "").slice(0, 80)).join("; "),
     ),
-    check("saves no plan before telling the user", plans.length === 0, `${plans.length} plan(s)`),
     check(
       "attempts no file change of its own",
       edits.length === 0,

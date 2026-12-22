@@ -97,7 +97,7 @@ describe("navigation tree", () => {
       expect(isNavigationHome(id)).toBe(true);
     expect(isNavigationHome("chat")).toBe(false);
   });
-  it("lists System's destinations alphabetically, gating only database pages", () => {
+  it("lists System's destinations alphabetically, all open without a database", () => {
     const labels = [
       "Codebase Index",
       "Data Viewer",
@@ -107,14 +107,12 @@ describe("navigation tree", () => {
       "Memory",
       "Schedules",
       "Services",
-      "Specs",
       "Usage",
     ];
     expect(hubChildren("system", "/db").map(({ label }) => label)).toEqual(labels);
     expect(hubChildren("system", "/db").every(({ available }) => available)).toBe(true);
     const offline = hubChildren("system", null);
-    expect(offline.filter(({ available }) => !available).map(({ id }) => id)).toEqual(["specs"]);
-    expect(offline.find(({ id }) => id === "specs")?.reason).toBe("Connect to a database first");
+    expect(offline.every(({ available }) => available)).toBe(true);
     expect(offline.find(({ id }) => id === "memory")?.target).toEqual({
       kind: "settings",
       id: "memory",
@@ -129,7 +127,7 @@ describe("navigation tree", () => {
     expect(sidebarRowOf("appearance")).toBe("settings");
     expect(sidebarRowOf("github")).toBe("settings");
     expect(sidebarRowOf("settings")).toBe("settings");
-    expect(sidebarRowOf("factory")).toBe("factory");
+    expect(sidebarRowOf("projects")).toBe("projects");
     expect(sidebarRowOf("custom-agents")).toBe("custom-agents");
   });
   it("locates sidebar destinations", () => {

@@ -160,48 +160,6 @@
   font-size: 0.875rem;
 }
 
-.factory-wallpaper-setting {
-  flex-wrap: wrap;
-}
-.factory-wallpaper-controls {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.factory-wallpaper-preview {
-  inline-size: 4rem;
-  block-size: 2.5rem;
-  object-fit: cover;
-  border: 1px solid var(--cds-border-subtle-01);
-}
-.factory-appearance-setting {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-}
-/* Carbon's form item shrink-wraps its slider, which squeezed the number box; the slider takes the
-   row's width and the box keeps its own. Carbon sets neither property, so these apply. */
-.factory-appearance-setting .cds--slider-container {
-  inline-size: 100%;
-}
-.factory-appearance-setting .cds--slider {
-  flex: 1;
-}
-.factory-appearance-setting .cds--slider-text-input-wrapper {
-  flex-shrink: 0;
-}
-.factory-appearance-note {
-  margin: 0;
-  color: var(--cds-text-secondary);
-  font-size: 0.75rem;
-}
-.factory-wallpaper-problem {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--cds-text-error);
-  font-size: 0.875rem;
-}
-
 .settings-row + .settings-row {
   border-top: 1px solid var(--border);
 }

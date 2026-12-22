@@ -51,10 +51,10 @@ const workflowDraft = {
 };
 
 describe("automation contracts", () => {
-  it("validates prompt and workflow drafts without transforming saved timeouts", () => {
+  it("validates prompt drafts without transforming saved timeouts", () => {
     const parsed = automationDraftSchema.parse(promptDraft);
     expect(parsed.action.type === "prompt" && parsed.action.turnTimeout).toBe("30m");
-    expect(automationDraftSchema.parse(workflowDraft).action.type).toBe("workflow");
+    expect(automationDraftSchema.safeParse(workflowDraft).success).toBe(false);
     for (const turnTimeout of ["", "0m", "oops", "9007199254740992h"]) {
       expect(
         automationDraftSchema.safeParse({
@@ -91,7 +91,7 @@ describe("automation contracts", () => {
     expect(automationDraftSchema.safeParse({ ...promptDraft, shell: "bad" }).success).toBe(false);
   });
 
-  it("rejects unsafe branch names, permissions, oversized workflows and invalid schedules", () => {
+  it("rejects unsafe branch names, permissions and invalid schedules", () => {
     for (const branch of ["--help", "../main", "a.lock", "a/.hidden", "a..b", "a//b"])
       expect(branchNameSchema.safeParse(branch).success).toBe(false);
     expect(branchNameSchema.safeParse("feature/checks").success).toBe(true);
@@ -110,23 +110,9 @@ describe("automation contracts", () => {
         action: { ...promptDraft.action, allow: ["execute", "execute"] },
       }).success,
     ).toBe(false);
-    expect(
-      automationDraftSchema.safeParse({
-        ...workflowDraft,
-        action: {
-          ...workflowDraft.action,
-          tasks: Array.from({ length: 10 }, (_, i) => ({
-            name: `Task ${i}`,
-            instructions: "x".repeat(30_000),
-            verify: "ok",
-            checks: [],
-          })),
-        },
-      }).success,
-    ).toBe(false);
   });
 
-  it("upgrades legacy format 1 prompt state losslessly to format 2", () => {
+  it("upgrades legacy format 1 prompt state losslessly to the current format", () => {
     const automationId = randomUUID();
     const executionId = randomUUID();
     const legacy = {

@@ -33,26 +33,14 @@ export function scenes(timeline: Timeline): Scene[] {
     rate: (to - from) / (seconds * PACE),
   });
 
-  const board = box(timeline, "factory", "board");
-  const review = box(timeline, "factory", "review");
-  // The Building column's card sits one column left of the In review card; columns are 240 px apart.
-  const building = { ...review, x: review.x - 240 };
   const agent = box(timeline, "providers-page", "agent");
   const key = box(timeline, "providers-page", "key");
   // The dialog's box is the whole overlay; its panel starts 96 px lower and is 512 px tall.
   const dialogBox = box(timeline, "providers", "dialog");
   const dialog = { ...dialogBox, y: dialogBox.y + 96, height: 512 };
-  const repair = box(timeline, "workflow-repair", "tasks");
-  const activity = box(timeline, "workflow-repair", "activity");
-  // The task list opens with a 13 px header; the repairing task is the 64 px row under it.
-  const repairRow = crop(repair, { y: repair.y + 13, height: 64 });
-  const progress = { x: 96, y: 298, width: 280, height: 284 };
-  const workflowView = { x: 96, y: 120, width: 736, height: 600 };
   // The rows run the sidebar's full width; inset them so the ring stays inside the sidebar.
   const workerRows = box(timeline, "workers", "workers");
   const workers = { ...workerRows, x: workerRows.x + 6, width: workerRows.width - 12 };
-  const requirements = box(timeline, "spec-requirements", "requirements");
-  const specPlan = box(timeline, "spec-plan", "plan");
   const script = box(timeline, "code-mode", "script");
   const calls = box(timeline, "code-mode", "calls");
   // The calls box spans the whole row, but the script's text ends about 420 px in; the ring also
@@ -77,25 +65,7 @@ export function scenes(timeline: Timeline): Scene[] {
       id: "title",
       seconds: 3,
       render: () => (
-        <Card title="Code60" lines={["The open-source software factory", "Specs in. Reviewed pull requests out."]} />
-      ),
-    },
-    {
-      id: "factory",
-      seconds: 4.6,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ still: still("factory") }}
-          to={pad(crop(board, { height: 300 }), 16)}
-          title="An open-source software factory for your repos"
-          overlay={(at) => (
-            <>
-              <Callout box={at(building)} label="Builds approved specs unattended" side="below" delay={s(0.9)} until={s(2.7)} />
-              <Callout box={at(review)} label="Opens a reviewed pull request" side="below" delay={s(2.6)} />
-            </>
-          )}
-        />
+        <Card title="Code60" lines={["The open-source workspace for coding agents", "One request. Many agents."]} />
       ),
     },
     {
@@ -118,25 +88,6 @@ export function scenes(timeline: Timeline): Scene[] {
       ),
     },
     {
-      id: "long-horizon",
-      seconds: 6,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ still: still("workflow-repair") }}
-          to={pad(workflowView, 8)}
-          then={{ to: pad(workflowView, 8), at: s(3.1), still: still("workflow-done") }}
-          title="Built for work that runs for hours, not minutes"
-          overlay={(at) => (
-            <>
-              <Callout box={at(repairRow)} label="Failures are repaired, then re-checked" side="above" delay={s(0.8)} until={s(3.2)} />
-              <Callout box={at(activity)} label="Every task has its own check" side="below" delay={s(3.4)} />
-            </>
-          )}
-        />
-      ),
-    },
-    {
       id: "parallel",
       seconds: 3.8,
       render: () => (
@@ -146,26 +97,7 @@ export function scenes(timeline: Timeline): Scene[] {
           to={pad(workerRows, 30)}
           title="Parallel agents, each in its own Git worktree"
           overlay={(at) => (
-            <Callout box={at(workers)} label="Nothing touches your checkout until you apply it" side="below" delay={s(1.1)} />
-          )}
-        />
-      ),
-    },
-    {
-      id: "specs",
-      seconds: 5.6,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ still: still("spec-requirements") }}
-          to={pad(requirements, 70)}
-          then={{ to: pad(specPlan, 24), at: s(2.8), still: still("spec-plan") }}
-          title="Spec first: intent, requirements, design, plan"
-          overlay={(at) => (
-            <>
-              <Callout box={at(requirements)} label="Requirements in EARS form" side="below" delay={s(0.9)} until={s(2.7)} />
-              <Callout box={at(specPlan)} label="A plan in stages and lanes" side="below" delay={s(3.6)} />
-            </>
+            <Callout box={at(workers)} label="Each worker edits its own copy" side="below" delay={s(1.1)} />
           )}
         />
       ),
@@ -235,7 +167,7 @@ export function scenes(timeline: Timeline): Scene[] {
       render: () => (
         <Card
           title="Code60"
-          lines={["The open-source software factory", "Apache 2.0 · macOS, Linux and Windows"]}
+          lines={["The open-source workspace for coding agents", "Apache 2.0 · macOS, Linux and Windows"]}
           footer="github.com/CodeManufactoryLLC/Code60"
         />
       ),

@@ -1,28 +1,64 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { capabilityResources } from "../src/application/capability-resources.js";
+import { McpRuntime } from "../src/application/mcp-runtime.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 
-it("keeps the worker lease streaming across a long turn and repair without extending turn authority", async () => {
+it("keeps a connector's lease streaming across a long turn and the next one without extending turn authority", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "code60-mcp-lease-"));
   const broker = await createMcpBroker();
+  const submit = vi.fn();
+  const runtime = new McpRuntime(
+    join(directory, "runtime"),
+    {
+      expose: broker.expose,
+      connect: async () => ({
+        tools: [{ name: "submit_result" }],
+        call: async (_name, args) => {
+          submit(args);
+          return { content: [], isError: false };
+        },
+        close: async () => {},
+      }),
+    },
+    () => {},
+    {},
+  );
   // The real HTTP listener stays on wall time. Advance just the broker's recurring writes.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {
-    const submit = vi.fn();
-    const factory = capabilityResources(
-      broker.expose,
-      { specTool: async () => ({}), assertBuildScope: () => {} },
-      { project: "project", specId: "spec", workflowId: "build", role: "worker", submit },
-      1,
+    const factory = runtime.factory(
+      async () => ({
+        role: "relay",
+        user: {
+          targetId: "a".repeat(64),
+          revision: "c".repeat(64),
+          document: {
+            version: 1,
+            servers: {
+              fixture: {
+                label: "Fixture",
+                enabled: true,
+                type: "stdio",
+                command: "synthetic",
+                args: [],
+                env: {},
+              },
+            },
+          },
+        },
+      }),
       () => {},
     );
     const resources = await factory({
-      runId: "build",
+      runId: "run",
       provider: "test",
-      cwd: "checkout",
+      cwd: directory,
       controls: { idle: () => true, canRestore: () => false, reconnect: async () => {} },
     });
     const server = resources.servers[0];
-    if (!server || !("env" in server)) throw new Error("Expected the worker adapter");
+    if (!server || !("env" in server)) throw new Error("Expected the connector adapter");
     const env = Object.fromEntries(server.env.map(({ name, value }) => [name, value]));
     const owner = env.CODE60_CONNECTOR_OWNER;
     if (!owner) throw new Error("Missing lease owner");
@@ -54,15 +90,17 @@ it("keeps the worker lease streaming across a long turn and repair without exten
     }
     expect(await (await send("first")).json()).toMatchObject({ isError: false });
     resources.endTurn();
-    expect(await (await send("between turns")).json()).toMatchObject({ isError: true });
+    expect((await send("between turns")).status).toBe(403);
     resources.beginTurn(Date.now() + minute);
-    expect(await (await send("repair")).json()).toMatchObject({ isError: false });
-    expect(submit.mock.calls.map(([result]) => result.summary)).toEqual(["first", "repair"]);
+    expect(await (await send("next turn")).json()).toMatchObject({ isError: false });
+    expect(submit.mock.calls.map(([result]) => result.summary)).toEqual(["first", "next turn"]);
     await resources.close();
     expect((await stream.read()).done).toBe(true);
     expect((await send("revoked")).status).toBe(403);
   } finally {
+    await runtime.close();
     await broker.close();
     vi.useRealTimers();
+    await rm(directory, { recursive: true, force: true });
   }
 });

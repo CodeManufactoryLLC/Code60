@@ -109,9 +109,6 @@ function state(overrides: Partial<MissionControlDataState> = {}): MissionControl
     snapshots: { "15m": snapshot(), "1h": snapshot("1h") },
     loading: {},
     errors: {},
-    workflows: [],
-    workflowsLoading: false,
-    workflowsError: "",
     heartbeat: null,
     heartbeatLoading: false,
     heartbeatTriggering: false,
@@ -154,7 +151,7 @@ describe("MissionControlWorkbench", () => {
   it("renders each group's tablist before its panels, placed from the geometry", () => {
     const layout = presetLayout("monitoring");
     const html = renderWorkbench(layout);
-    expect(html.match(/role="tablist"/g)).toHaveLength(4);
+    expect(html.match(/role="tablist"/g)).toHaveLength(3);
     expect(html).toContain('aria-label="Group 2 (Events)"');
     expect(html).toContain(
       `id="${tabId("events-1")}" class="mission-control-tab-button" aria-selected="true" aria-controls="${panelHostId("events-1")}" tabindex="0"`,
@@ -173,12 +170,12 @@ describe("MissionControlWorkbench", () => {
     expect(html).toContain('data-dragging="false"');
     // Heartbeat is a singleton alone in its group, so it cannot split.
     expect(html).toMatch(
-      /data-group="group-4"[\s\S]*?disabled=""[\s\S]*?Split Group 4 \([A-Za-z]+\) right/,
+      /data-group="group-3"[\s\S]*?disabled=""[\s\S]*?Split Group 3 \([A-Za-z]+\) right/,
     );
   });
 
   it("shows only the maximized group and hides the other panels without unmounting them", () => {
-    const html = renderWorkbench(toggleMaximize(presetLayout("default"), "group-4"));
+    const html = renderWorkbench(toggleMaximize(presetLayout("default"), "group-3"));
     expect(html.match(/role="tablist"/g)).toHaveLength(1);
     expect(html).toContain("Restore");
     expect(html).toContain("terminal-1:shown");
@@ -209,24 +206,23 @@ describe("workbench actions", () => {
       "Move Events to new group right",
       "Move Events to new group below",
       "Move Events to Group 1 (Trends)",
-      "Move Events to Group 3 (Workflows)",
-      "Move Events to Group 4 (Heartbeat)",
+      "Move Events to Group 3 (Heartbeat)",
       "Close Events",
       "Close group",
     ]);
     for (const item of items) item.run();
     const results = apply.mock.calls.map(([next]) => next as WorkbenchLayout);
-    expect(listGroups(results[0]?.root ?? layout.root)).toHaveLength(5);
+    expect(listGroups(results[0]?.root ?? layout.root)).toHaveLength(4);
     expect(results[2]?.maximizedGroup).toBe("group-2");
     expect(findGroup(results[5] ?? layout, "group-1")?.panels).toEqual(["trends-1", "events-1"]);
-    expect(results[8]?.panels["events-1"]).toBeUndefined();
-    expect(findGroup(results[9] ?? layout, "group-2")).toBeNull();
+    expect(results[7]?.panels["events-1"]).toBeUndefined();
+    expect(findGroup(results[8] ?? layout, "group-2")).toBeNull();
     expect(groupMenuActions(layout, "missing", apply)).toEqual([]);
   });
 
   it("disables what a lone singleton tab cannot do", () => {
-    const layout = toggleMaximize(presetLayout("monitoring"), "group-4");
-    const items = groupMenuActions(layout, "group-4", vi.fn()).flat();
+    const layout = toggleMaximize(presetLayout("monitoring"), "group-3");
+    const items = groupMenuActions(layout, "group-3", vi.fn()).flat();
     const byId = Object.fromEntries(items.map((item) => [item.id, item]));
     expect(byId["split-right"]?.disabled).toBe(true);
     expect(byId["dock-right"]).toMatchObject({ disabled: true, reason: "Only tab in this group" });
@@ -239,7 +235,6 @@ describe("workbench actions", () => {
     const items = addPanelActions(presetLayout("terminal"), add);
     expect(items.map((item) => item.label)).toEqual([
       "Trends",
-      "Show Workflows",
       "Events",
       "Show Terminal",
       "Heartbeat",
@@ -318,7 +313,6 @@ describe("panel rendering", () => {
       .map((panel) => renderToStaticMarkup(renderMissionControlPanel(panel, context())))
       .join("\n");
     expect(html).toContain("Mission Control telemetry graph");
-    expect(html).toContain("No workflows yet");
     expect(html).toContain('aria-label="Live event stream"');
     expect(html).toContain("Read file");
     expect(html).toContain("No heartbeats yet");

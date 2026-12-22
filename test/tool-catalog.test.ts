@@ -5,9 +5,7 @@ import { PROMPT_EVAL_COVERAGE } from "../src/contracts/prompt-evals.js";
 import {
   renderMemoryToolText,
   renderScheduleToolText,
-  renderSpecToolText,
   renderToolText,
-  renderWorkflowToolText,
   TOOL_KIND_PROMPTS,
   UNCATALOGUED_TOOL_KINDS,
 } from "../src/contracts/tool-text.js";
@@ -44,9 +42,7 @@ describe("tool descriptions in the prompt catalog (EVAL-1.1.1)", () => {
     const text = (kind: string) =>
       renderToolText(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === kind));
     expect(renderMemoryToolText()).toBe(text("memory"));
-    expect(renderSpecToolText()).toBe(text("spec"));
     expect(renderScheduleToolText()).toBe(text("schedule"));
-    expect(renderWorkflowToolText()).toBe(text("workflow"));
   });
 
   it("gives every catalogued tool entry coverage, and none is a render test", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ApplicationClient, RelayReviewEntry, Snapshot } from "../bridge/index.js";
+import type { ApplicationClient, RelayReviewEntry } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";

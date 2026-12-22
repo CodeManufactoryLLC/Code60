@@ -19,13 +19,11 @@ import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
-import { postAutomatic, type SpecGateCheck, specGateCheck } from "./mail/post.js";
+import { postAutomatic } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
-import type { PlanStore } from "./plans.js";
-import type { SpecChats } from "./spec-chats.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -44,8 +42,6 @@ export const chatMemoryKey = (directory: string, revision = 0) => `${directory}:
 /** A worker run dispatched by the orchestration chat. Ownership is held only in memory. */
 export interface Worker {
   taskId?: string | undefined;
-  planId?: string;
-  planTaskId?: string;
   /** The chat generation that dispatched it; only that chat may control it. */
   generation: number;
   directory: string;
@@ -62,19 +58,6 @@ export interface Worker {
 type SavedWorkerEntry = TaskContext["workers"][number];
 /** What a saved entry cannot say: which chat generation, project and provider dispatched it. */
 type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
-
-/** A decision of a spec's build that waits for its chat's answer. */
-export interface PendingSpecDecision {
-  id: string;
-  workflowId: string;
-  point: string;
-  /** What to fix in a reply, or undefined when the point accepts it. */
-  check(reply: unknown): string | undefined;
-  /** Settles the decision with the chat's reply, or undefined for the point's default. */
-  settle(reply: unknown): void;
-  /** The chat turn the decision was delivered in, once its mail was. */
-  turn?: number;
-}
 
 /** How the turn that carried a batch of mail ended. */
 type MailTurnEnd = "ended" | { failed: string };
@@ -149,10 +132,6 @@ export class ChatSession {
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
-  /** Set on a Work Owner; `id` is its spec once the chat created it or was started for it. */
-  spec: { id?: string | undefined } | undefined;
-  /** Set on a workflow's assistant chat: the workflow it is for. */
-  workflow: { id: string } | undefined;
   /** Set on the Work Owner of a workstream. */
   workstream: { id: string } | undefined;
   /** What a person told this Work Owner's subagents directly; `turn` once a turn carries it. */
@@ -181,15 +160,13 @@ export class ChatSession {
   /** Who set `title`. A `person` title is never replaced by an agent or fallback title. */
   titleSource: "person" | "agent" | "fallback" | undefined = undefined;
   titleTask: { abort: AbortController; done: Promise<void> } | undefined;
-  plans: PlanStore | undefined;
   /** What the chat recorded with `code60_record_state`, once its folder is known. */
   workingState: ChatStateLog | undefined;
-  /** Opens the working state saved in the chat's folder, beside its plans. */
+  /** Opens the working state saved in the chat's folder. */
   async openWorkingState(directory: string, clock: { now(): Date }): Promise<void> {
     const log = await ChatStateLog.open(directory, { now: () => clock.now() });
     if (this.chatDirectory === directory) this.workingState = log;
   }
-  planScope: string | undefined;
   reviewTask: { title: string; turn: number; reviewId?: string } | undefined;
   revoked = false;
   chat: Orchestrator | undefined;
@@ -209,8 +186,6 @@ export class ChatSession {
   browserTurn: number | undefined;
   dispatches = new Map<string, { key: string; result: Promise<unknown> }>();
   workerScope = randomUUID();
-  /** Decisions of the spec's build that wait for this chat's answer, by id. */
-  readonly specDecisions = new Map<string, PendingSpecDecision>();
   updatesPaused = false;
   /**
    * While a batch of mail is being sent: the task of the worker results it carries (the oldest
@@ -259,19 +234,14 @@ interface CoordinationDeps {
     deliveredText?: string,
   ): Promise<boolean>;
   /**
-   * The project's Work Owners. Between turns they settle the decisions a finished turn left
-   * unanswered; the chats' mailboxes open a spec's chat and send mail through them.
+   * Sends a chat one batch of its mail as an automatic turn: `label` and the batch are what the
+   * transcript shows, the batch is what the agent is sent. False when the chat did not take it.
    */
-  specChats?(): Pick<SpecChats, "idle" | "open" | "mail">;
+  sendMail?(session: ChatSession, label: string, batch: string): Promise<boolean>;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
   /** The mailboxes of the project's chats; read when used, since the host builds them later. */
   mail?(): ChatMail | undefined;
-  /**
-   * Whether a Factory line gate's request is still wanted: asked, from the data its mail was saved
-   * with, just before the Work Owner's mail is taken into a turn. Without it, requests stay.
-   */
-  gateCurrent?(check: SpecGateCheck): boolean;
   /**
    * When the chat's next automatic turn may start: undefined for now, else the time its
    * workstream's daily limit starts again. A person's message never waits for it.
@@ -312,12 +282,6 @@ export class ConversationCoordinator {
   private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
   private readonly stalls: WorkerStallWatch;
-  /**
-   * Checks asked again just before a waiting message is taken into a turn, by message id: an
-   * offer, such as a Needs attention stop, the router may withdraw meanwhile. In memory only:
-   * after a restart the router offers it again.
-   */
-  private readonly rechecks = new Map<string, () => boolean>();
 
   constructor(private readonly deps: CoordinationDeps) {
     this.stalls = new WorkerStallWatch(deps.timerClock ?? systemTimerClock, (stall) =>
@@ -348,6 +312,9 @@ export class ConversationCoordinator {
     if (previous) {
       // A restarted chat keeps the schedules it owns; their runs go to the new session.
       session.schedules = previous.schedules;
+      // A restarted Work Owner still leads its workstream, and hears what it was not told yet.
+      if (previous.workstream) session.workstream = { ...previous.workstream };
+      session.directNotes = previous.directNotes;
       this.retire(session, [
         ...previous.retiredWorkers,
         ...this.dispatchedWorkers(previous, directory).keys(),
@@ -395,10 +362,7 @@ export class ConversationCoordinator {
     return !!session.schedules?.due && !session.schedules.held;
   }
 
-  /**
-   * The mailbox address of the chat that owns a worker or schedule: a Work Owner's `spec:<id>`,
-   * which opens its chat again, or else `chat:<runId>`.
-   */
+  /** The mailbox address of the chat that owns a worker or schedule. */
   private mailAddress(session: ChatSession): OwnerAddress | undefined {
     return chatMailAddresses(session).find(isOwnerAddress);
   }
@@ -665,15 +629,8 @@ export class ConversationCoordinator {
         }
       if (!found) continue;
       const { entry, origin, taskId } = found;
-      const plan = session.plans?.active();
-      const planned = entry.planTaskId
-        ? plan?.tasks.some((task) => task.id === entry.planTaskId)
-        : false;
       return {
         taskId,
-        ...(planned && plan && entry.planTaskId
-          ? { planId: plan.id, planTaskId: entry.planTaskId }
-          : {}),
         ...origin,
         ...(entry.label === undefined ? {} : { label: entry.label }),
         // It ended after its last saved turn was reported, so only a later turn wakes the chat.
@@ -685,8 +642,8 @@ export class ConversationCoordinator {
   }
 
   /**
-   * Releases ended workers once nothing still needs their registration: no queued update, no
-   * active plan and no open review refers to them, and the chat's saved tasks record them, so
+   * Releases ended workers once nothing still needs their registration: no queued update
+   * and no open review refers to them, and the chat's saved tasks record them, so
    * every reader can rebuild them from there.
    */
   releaseEnded(): void {
@@ -696,12 +653,6 @@ export class ConversationCoordinator {
       if (status && ACTIVE_STATUSES.has(status)) continue;
       const session = this.sessions.find((item) => item.chatGeneration === worker.generation);
       if (!session || this.openWorkerMail(session, id).length > 0) continue;
-      const plan = session.plans?.active();
-      if (
-        plan &&
-        (worker.planId === plan.id || plan.tasks.some((task) => task.workerIds.includes(id)))
-      )
-        continue;
       if (this.deps.openReview?.(session, id)) continue;
       const saved = this.saved(id);
       if (saved?.generation !== worker.generation || saved.directory !== worker.directory) continue;
@@ -828,7 +779,7 @@ export class ConversationCoordinator {
     this.scheduleUpdates();
   }
 
-  /** Whether the chat still has queued messages, worker updates, timer wake-ups or plan or review feedback to send. */
+  /** Whether the chat still has queued messages, worker updates, timer wake-ups or review feedback to send. */
   hasPendingDelivery(session: ChatSession): boolean {
     return (
       session.queue.length > 0 ||
@@ -968,7 +919,6 @@ export class ConversationCoordinator {
           runId: event.runId,
           turn: event.turn,
           ...(worker.label ? { label: worker.label } : {}),
-          ...(worker.planTaskId ? { planTaskId: worker.planTaskId } : {}),
         };
         task.workers.push(entry);
         this.origins.set(entry, {
@@ -1014,7 +964,7 @@ export class ConversationCoordinator {
 
   scheduleUpdates(): void {
     if (this.deps.closing()) return;
-    // Queued human messages go first, ahead of plans, feedback and worker updates.
+    // Queued human messages go first, ahead of feedback and worker updates.
     for (const session of this.sessions)
       if (session.queue.length && !session.queueHeld) this.deps.drainQueue?.(session);
     if (this.updateTimer !== undefined) return;
@@ -1022,7 +972,6 @@ export class ConversationCoordinator {
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
       for (const session of this.sessions) {
-        this.deps.specChats?.().idle(session);
         void this.deliverUpdates(session);
       }
     }, 50);
@@ -1031,7 +980,7 @@ export class ConversationCoordinator {
   /**
    * Hands due schedule runs to the chat's mailbox, then, only between the chat's turns and never
    * overlapping a prompt, has the mailbox send what waits for the chat: worker results, schedule
-   * runs, workflow questions and a Work Owner's items, in the order the mailbox accepted them.
+   * runs and messages from other agents, in the order the mailbox accepted them.
    */
   private async deliverUpdates(session: ChatSession): Promise<void> {
     this.repostWorkers(session);
@@ -1088,29 +1037,10 @@ export class ConversationCoordinator {
     return mail;
   }
 
-  /**
-   * Whether a Factory line gate's request is still wanted, from the data saved with its mail. A
-   * check that throws counts as no longer wanted; without a check every request stays.
-   */
-  gateCurrent(check: SpecGateCheck): boolean {
-    if (!this.deps.gateCurrent) return true;
-    try {
-      return this.deps.gateCurrent(check) === true;
-    } catch {
-      return false;
-    }
-  }
-
-  /** Has a waiting message ask `current` again just before its turn; false withdraws it. */
-  recheck(id: string, current: () => boolean): void {
-    this.rechecks.set(id, current);
-  }
-
-  /** The project's Work Owners, for the code that reaches a chat through its project. */
-  specChats(): Pick<SpecChats, "open" | "mail"> {
-    const chats = this.deps.specChats?.();
-    if (!chats) throw new Error("This project's chats cannot take mail");
-    return chats;
+  /** Sends a chat its mail, for the code that reaches a chat through its project. */
+  sendMail(session: ChatSession, label: string, batch: string): Promise<boolean> {
+    if (!this.deps.sendMail) throw new Error("This project's chats cannot take mail");
+    return this.deps.sendMail(session, label, batch);
   }
 
   /**
@@ -1130,42 +1060,9 @@ export class ConversationCoordinator {
   /**
    * Whether the chat's mail may take the turn now: nothing is being sent, no human message waits,
    * and the chat is idle. A saved chat with no live session is free, since it is taken up again
-   * for its mail. A running turn is never cancelled or steered. When it is free, the gate requests
-   * waiting for a Work Owner that are no longer wanted are withdrawn first, so they take no turn.
+   * for its mail. A running turn is never cancelled or steered.
    */
   mailFree(session: ChatSession): boolean {
-    if (!this.chatFree(session)) return false;
-    this.dropStaleMail(session);
-    return true;
-  }
-
-  /**
-   * Withdraws each message waiting for the chat that is no longer wanted: a gate request whose
-   * saved re-check says its step was written or its gate is no longer the system's, or an offer
-   * whose check says so. An offer's check is forgotten once its message is withdrawn or taken.
-   */
-  private dropStaleMail(session: ChatSession): void {
-    const mail = this.deps.mail?.();
-    if (!mail) return;
-    try {
-      for (const row of mail.open(session)) {
-        const offer = this.rechecks.get(row.id);
-        if (row.state !== "waiting") {
-          this.rechecks.delete(row.id);
-          continue;
-        }
-        const check = specGateCheck(row);
-        if ((check && !this.gateCurrent(check)) || (offer && !wanted(offer))) {
-          mail.settle(row.id);
-          this.rechecks.delete(row.id);
-        }
-      }
-    } catch {
-      // A mailbox that cannot be read sends nothing either; it reports its own failure.
-    }
-  }
-
-  private chatFree(session: ChatSession): boolean {
     if (this.deps.closing() || session.revoked || session.rewinding) return false;
     if (!this.sessions.includes(session)) return false;
     if (session.deliveryPending || session.mailDelivering) return false;
@@ -1206,9 +1103,7 @@ export class ConversationCoordinator {
       const ended = (
         watch?.ended ?? Promise.resolve<MailTurnEnd>({ failed: "The chat has no session" })
       ).then((end) => {
-        // The turn is over: a decision it left unanswered takes its default before the next
-        // mail goes, and mail that arrived during it is looked at now.
-        this.deps.specChats?.().idle(session);
+        // The turn is over: mail that arrived during it is looked at now.
         mail?.kick(session);
         return end;
       });
@@ -1235,20 +1130,3 @@ export class ConversationCoordinator {
     return undefined;
   }
 }
-
-/** Whether an offer is still wanted; a check that throws says no. */
-function wanted(current: () => boolean): boolean {
-  try {
-    return current() === true;
-  } catch {
-    return false;
-  }
-}
-
-/** The folder of the project whose chats these are, in whichever scope it is asked. */
-export const projectOfChats = (
-  owners: readonly {
-    state: { conversations: ConversationCoordinator; workspace?: { dir: string } | undefined };
-  }[],
-  chats: ConversationCoordinator,
-) => owners.find(({ state }) => state.conversations === chats)?.state.workspace?.dir;

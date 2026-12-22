@@ -15,7 +15,7 @@ export interface ShellCommandOptions {
   cwd: string;
   /** The time limit: a command still running after this long is stopped and counts as failed. */
   timeoutMs: number;
-  /** Stops the command, for example when its workflow pauses or Code60 stops. */
+  /** Stops the command, for example when Code60 stops. */
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   /** Tests replace the host and the process start. */

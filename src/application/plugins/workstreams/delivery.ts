@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  type FactoryReview,
-  type GithubFactoryPullState,
+  type ChangeReview,
+  type GithubPullState,
   type GithubRepositoryDefaults,
   type GithubWrite,
   renderWorkstreamConfirmation,
@@ -54,7 +54,7 @@ export interface WorkstreamDelivery {
   find(project: string, branch: string): Promise<FoundPull[]>;
   /** Branch names of the repository's open and recently merged pull requests. */
   branches(project: string): Promise<string[]>;
-  pull(project: string, number: number): Promise<GithubFactoryPullState>;
+  pull(project: string, number: number): Promise<GithubPullState>;
   open(
     project: string,
     pull: { head: string; base: string; title: string; body: string },
@@ -80,7 +80,7 @@ export interface WorkstreamDelivery {
     project: string,
     review: { branch: string; commit: string; base: string; title: string; brief: string },
     conversationId: string | undefined,
-  ): Promise<FactoryReview>;
+  ): Promise<ChangeReview>;
   /** Milliseconds of agent turns since `since` recorded for these conversations. */
   turnTime(conversationIds: readonly string[], since: number): number;
 }
@@ -152,7 +152,7 @@ const aboutOf = (request: DeliveryRequest): string | undefined => {
   return request.kind === "merge" ? request.title : undefined;
 };
 
-function reviewText(review: FactoryReview): string {
+function reviewText(review: ChangeReview): string {
   return [
     review.summary,
     ...review.findings.map(({ file, problem }) => `- ${file ? `${file}: ` : ""}${problem}`),
@@ -250,7 +250,7 @@ export class WorkstreamDeliveries {
   private async merge(
     context: DeliveryContext,
     { number, method }: { number: number; method: "merge" | "squash" | "rebase" },
-    pull: GithubFactoryPullState,
+    pull: GithubPullState,
   ): Promise<unknown> {
     if (pull.state === "closed") throw new Error("The pull request is closed.");
     const known = this.store(context.record).pull(number);
@@ -353,7 +353,7 @@ export class WorkstreamDeliveries {
   }
 
   /** Reads the workstream's pull requests again and settles what was cut short. */
-  refresh(context: DeliveryContext): Promise<ReadonlyMap<number, GithubFactoryPullState>> {
+  refresh(context: DeliveryContext): Promise<ReadonlyMap<number, GithubPullState>> {
     return this.exclusive(context.record.id, async () => {
       const { record } = context;
       const { project } = record;
@@ -374,7 +374,7 @@ export class WorkstreamDeliveries {
             if (!known.has(`${branch}#${found.number}`))
               await this.save(context, { ...found, outside: true });
         }
-      const states = new Map<number, GithubFactoryPullState>();
+      const states = new Map<number, GithubPullState>();
       for (const pull of store.pulls()) {
         if (pull.state === "merged" || pull.state === "closed") continue;
         states.set(pull.number, await this.read(context, pull.number));
@@ -725,7 +725,7 @@ export class WorkstreamDeliveries {
     context: DeliveryContext,
     number: number,
     merging = false,
-  ): Promise<GithubFactoryPullState> {
+  ): Promise<GithubPullState> {
     const state = await this.hooks.delivery().pull(context.record.project, number);
     const store = this.store(context.record);
     const saved = store.pull(number);

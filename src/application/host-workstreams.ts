@@ -1,6 +1,6 @@
 import { basename } from "node:path";
-import { isOwnerAddress } from "../bridge/index.js";
-import type { ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
+import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
 import { postAutomatic } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
@@ -50,6 +50,42 @@ export function takeDirectNotes(session: ChatSession, turn: number) {
   return session.directNotes;
 }
 
+type OpenProjects = Pick<HostChatsPorts["projects"], "all" | "run">;
+
+/** An open project's Work Owner of a workstream, with that project. */
+function openOwner(projects: OpenProjects, { project, id }: { project: string; id: string }) {
+  const owner = projects
+    .all()
+    .find((entry) => !entry.closed && entry.state.workspace?.dir === project);
+  return { owner, session: owner && workstreamOwner(owner.state.conversations.sessions, id) };
+}
+
+/**
+ * Posts to a workstream's Work Owner through `operation`, which gets its address and its chats'
+ * mailbox. `free` is true when nothing else waits for it, so the post is its next turn. Undefined
+ * when its project is not open or its chat has not started.
+ */
+export function postToOwner<T>(
+  projects: OpenProjects,
+  workstream: { project: string; id: string },
+  operation: (to: OwnerAddress, mail: Pick<ChatMail, "post">, free: boolean) => T,
+): T | undefined {
+  const { owner, session } = openOwner(projects, workstream);
+  const to = session && chatMailAddresses(session).find(isOwnerAddress);
+  if (!owner || !session || !to) return undefined;
+  return projects.run(owner, () => {
+    const { conversations } = owner.state;
+    const mail = conversations.chatMail();
+    const free =
+      mail.open(session).length === 0 &&
+      !session.restored &&
+      session.chat?.runs()[0]?.status === "idle";
+    const result = operation(to, mail, free);
+    conversations.scheduleUpdates();
+    return result;
+  });
+}
+
 /** Archiving a workstream closes its Work Owner and stops everything it started (REQ-1.6). */
 export function workstreamChats(
   ports: Pick<HostChatsPorts, "withProject" | "exclusive" | "projects" | "chatTools" | "changed">,
@@ -58,16 +94,9 @@ export function workstreamChats(
     closeMcpGateway(s: ChatSession): Promise<void>;
   },
 ): WorkstreamChats {
-  const loaded = (project: string, id: string) => {
-    const owner = ports.projects
-      .all()
-      .find((entry) => !entry.closed && entry.state.workspace?.dir === project);
-    const session = owner && workstreamOwner(owner.state.conversations.sessions, id);
-    return { owner, session };
-  };
   return {
     turns: (project, id) => {
-      const { owner, session } = loaded(project, id);
+      const { owner, session } = openOwner(ports.projects, { project, id });
       if (!owner || !session) return { conversationIds: [], running: [] };
       const chatId = session.chatDirectory
         ? basename(session.chatDirectory)
@@ -83,18 +112,9 @@ export function workstreamChats(
           ports.projects.run(owner, () => owner.state.conversations.scheduleUpdates());
     },
     notify: (project, id, key, text) => {
-      const { owner, session } = loaded(project, id);
-      const to = session && chatMailAddresses(session).find(isOwnerAddress);
-      if (!owner || !to) return;
-      ports.projects.run(owner, () => {
-        postAutomatic(
-          "workstream.event",
-          to,
-          { text, key: `workstream:${key}` },
-          owner.state.conversations.chatMail(),
-        );
-        owner.state.conversations.scheduleUpdates();
-      });
+      postToOwner(ports.projects, { project, id }, (to, mail) =>
+        postAutomatic("workstream.event", to, { text, key: `workstream:${key}` }, mail),
+      );
     },
     archived: (projectId, id) =>
       ports.withProject(projectId, () =>

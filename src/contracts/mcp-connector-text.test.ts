@@ -25,20 +25,20 @@ describe("strict MCP text validation", () => {
   });
   it.each([
     "",
-    "// comment\n" + empty,
+    `// comment\n${empty}`,
     '{"version":1,"servers":{},}',
     '{"version":01,"servers":{}}',
     '{"version":1.0.1,"servers":{}}',
     '{"version":NaN,"servers":{}}',
     "{'version':1}",
-    empty + "false",
+    `${empty}false`,
     "[1,]",
     '{"x" 1}',
     '{"x":"bad\\q"}',
     '{"x":"bad\\u000z"}',
     '{"x":"unterminated}',
     '{"x":"line\nbreak"}',
-    "\ufeff" + empty,
+    `\ufeff${empty}`,
   ])("rejects non-JSON grammar %#", (text) => {
     const result = validateMcpConnectorText(text);
     expect(result.valid).toBe(false);
@@ -86,16 +86,14 @@ describe("strict MCP text validation", () => {
     expect(validateMcpConnectorText(empty.padEnd(MCP_TEXT_LIMITS.bytes + 1)).issues[0]?.code).toBe(
       "too-large",
     );
-    expect(validateMcpConnectorText('"' + "😀".repeat(300_000) + '"').issues[0]?.code).toBe(
-      "too-large",
-    );
-    expect(validateMcpConnectorText("[".repeat(33) + "0" + "]".repeat(33)).issues[0]?.code).toBe(
+    expect(validateMcpConnectorText(`"${"😀".repeat(300_000)}"`).issues[0]?.code).toBe("too-large");
+    expect(validateMcpConnectorText(`${"[".repeat(33)}0${"]".repeat(33)}`).issues[0]?.code).toBe(
       "too-deep",
     );
-    expect(
-      validateMcpConnectorText("[" + Array(32_768).fill("0").join(",") + "]").issues[0]?.code,
-    ).toBe("too-complex");
-    const source = '{"version":1,"servers":{},' + Array(100).fill('"duplicate":0').join(",") + "}";
+    expect(validateMcpConnectorText(`[${Array(32_768).fill("0").join(",")}]`).issues[0]?.code).toBe(
+      "too-complex",
+    );
+    const source = `{"version":1,"servers":{},${Array(100).fill('"duplicate":0').join(",")}}`;
     expect(validateMcpConnectorText(source).issues).toHaveLength(32);
   });
 });

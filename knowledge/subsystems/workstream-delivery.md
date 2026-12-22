@@ -13,8 +13,8 @@ code_refs:
   - src/gateway/workstream-delivery.ts
   - src/contracts/workstream-tools.ts
 related:
-  - KB-SUB-002
   - KB-SUB-003
+  - KB-SUB-005
 tags:
   - workstreams
   - delivery
@@ -23,7 +23,7 @@ tags:
 
 # Workstream Delivery and Limits
 
-The Work Owner decides when to review, push, open and merge. Code60 fixes no order. It enforces only the person's two limits.
+The Work Owner decides when to review, push, open and merge. Code60 fixes no order. It enforces only the person's two limits. [Workstreams](workstreams.md) (`KB-SUB-005`) covers the rest.
 
 ## 1. Actions
 

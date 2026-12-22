@@ -19,6 +19,7 @@ import {
   type WorkstreamFileEntry,
   type WorkstreamFilesRequest,
   type WorkstreamLimits,
+  type WorkstreamPull,
   type WorkstreamSummary,
   type WorkstreamTask,
   type WorkstreamTool,
@@ -34,7 +35,6 @@ import {
   writeCapabilityText,
 } from "../../../platform/index.js";
 import type { PluginHostPorts } from "../ports.js";
-import { readable } from "../specs/documents.js";
 import { WorkstreamDeliveries, type WorkstreamDelivery } from "./delivery.js";
 import {
   applyChanges,
@@ -47,6 +47,7 @@ import {
   workstreamFolder,
   workstreamFolderName,
 } from "./files.js";
+import { readable } from "./readable.js";
 import { type WorkstreamRecord, workstreamStore } from "./store.js";
 
 /** The Work Owner's own workstream, as its session names it. */
@@ -66,6 +67,19 @@ export interface WorkstreamChats {
   limitsChanged(project: string): void;
   /** Sends the Work Owner an automatic message at its next free turn. */
   notify(project: string, id: string, key: string, text: string): void;
+}
+
+/** A workstream another agent can message. */
+export interface ActiveWorkstream {
+  id: string;
+  /** The path of its project, and the id a request names it by. */
+  project: string;
+  projectId: string;
+  title: string;
+  /** Whether one of its agents is in a turn now. */
+  working: boolean;
+  /** Its pull requests, newest first, as Code60 last read them. */
+  pulls: Pick<WorkstreamPull, "number" | "title" | "base" | "state" | "updatedAt">[];
 }
 
 /** The start of the local day `at` is in, and of the next one. */
@@ -125,6 +139,20 @@ export class HostWorkstreams {
       .flatMap((record) => {
         const projectId = known.get(record.project);
         return projectId ? [this.summary(record, projectId)] : [];
+      });
+  }
+
+  /** The workstreams that are not archived, in the projects this database knows. */
+  active(): ActiveWorkstream[] {
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return this.store()
+      .all()
+      .flatMap((record) => {
+        const { id, project, title, archived } = record;
+        const projectId = known.get(project);
+        if (archived || !projectId) return [];
+        const working = (this.#chats?.turns(project, id).running.length ?? 0) > 0;
+        return [{ id, project, projectId, title, working, pulls: this.deliveries.pulls(record) }];
       });
   }
 

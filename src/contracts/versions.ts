@@ -216,11 +216,10 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: true,
     sources: [
       source("src/application/plugins/store.ts", ":schema`"),
-      source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
       source("src/application/plugins/workstreams/store.ts", "WORKSTREAMS_MIGRATIONS"),
     ],
     mismatch:
-      "Factory format 7 protects per-project verification settings, including skipped verification, verifier model defaults and per-spec overrides. Format 6 retains project model defaults and per-spec overrides. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
+      "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts. The tables of the removed specs, tasks and Factory plugins stay in the database, unread.",
   },
   {
     id: "run-records",
@@ -233,7 +232,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/records.ts", "was created by a newer version of Code60"),
     ],
     mismatch:
-      "Factory verification settings, including skipped verification and verifier model settings, require format 7. Pinned model settings require format 6. Active amendments require format 5. Work Owner decisions require format 4. Factory budgets require format 3. A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
+      "A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits. Formats 3 to 7 were only written for workflows, which were removed; their records stay readable.",
   },
   {
     id: "message-envelopes",
@@ -297,7 +296,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/contracts/debugger.ts", "DEBUG_STATE_FORMAT")],
     mismatch:
-      "Formats 1 to 7 retain workflow preferences and start with automatic Debugger reports off.",
+      "Formats 1 to 8 are migrated to 9, which leaves out cases about removed workflows and specs; formats 1 to 7 start with automatic Debugger reports off. A newer format is refused.",
   },
   {
     id: "automation-state",
@@ -307,7 +306,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/contracts/automation.ts", "AUTOMATION_STATE_FORMAT")],
     mismatch:
-      "Formats 1 and 2 are migrated to 3, which adds conversation schedules, holds and notices; other formats fail validation.",
+      "Formats 1 to 3 are migrated to 4, which removes workflow jobs, keeping their names until the person is told, and the Factory lines a schedule watched. A copy of the older file is kept. A newer format is refused.",
   },
   {
     id: "alerts",
@@ -316,7 +315,8 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [source("src/contracts/alerts.ts", "ALERT_SCHEMA_VERSION")],
-    mismatch: "Records in another format fail validation.",
+    mismatch:
+      "Records in another format fail validation. Alerts about removed workflows and specs are left out when the file is read.",
   },
   {
     id: "mailbox-store",
@@ -335,17 +335,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/application/mail/upgrade.ts", "MAIL_UPGRADE_FORMAT")],
     mismatch:
-      "A newer or unreadable record is left unchanged and nothing is marked as moved; waiting plans and feedback still go under their routes' own keys.",
-  },
-  {
-    id: "workflow-registry",
-    label: "Workflow registry (registry.json)",
-    kind: "store",
-    scheme: "format",
-    public: false,
-    sources: [source("src/application/workflows.ts", "z.literal(6)")],
-    mismatch:
-      "Format 6 retains verification settings, including skipped verification and verifier model settings. Format 5 retains model settings. Format 4 preserves Work Owner decisions. Formats 2 and 3 remain readable.",
+      "A newer or unreadable record is left unchanged and nothing is marked as moved; waiting feedback still goes under its route's own key.",
   },
   {
     id: "custom-agents",
@@ -592,25 +582,15 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "Eval records hold each prompt's fingerprint, and a changed prompt makes its records stale. A run's prompt events name the fingerprint of every catalogued part they delivered (VER-6.1.1).",
   },
   {
-    id: "spec-files",
-    label: "Spec files in a project's repository (.code60/specs/<id>.md)",
-    kind: "content",
-    scheme: "format",
-    public: true,
-    sources: [source("src/contracts/plugins/spec-file.ts", "SPEC_FILE_FORMAT")],
-    mismatch:
-      "Each file states its format in its header. Code60 writes these files and never reads them back, so a format change only changes what people and their tools read.",
-  },
-  {
     id: "saved-ids",
-    label: "Ids saved data refers to (commands, workflow stages and roles, plugins, pages)",
+    label: "Ids saved data refers to (commands, plugins, pages)",
     kind: "content",
     scheme: "stable-id",
     public: true,
     sources: [
       source("src/contracts/commands.ts", "BUILTIN_COMMANDS"),
-      source("src/contracts/workflow-stages.ts", "WORKFLOW_LANES"),
-      source("src/contracts/plugins/plugin.ts", "Wire id"),
+      source("src/contracts/plugins/index.ts", "PLUGIN_IDS"),
+      source("src/contracts/navigation.ts", "export const pages"),
     ],
     mismatch: "A renamed id silently stops matching keymaps, templates and saved filters.",
     gap: "No check that ids stay stable or that renames keep an alias (VER-6.1.2).",
@@ -627,18 +607,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch:
       "A moved path is not found, so data appears lost; Docker users keep this layout in a volume.",
     gap: "Layout is unversioned (VER-7.1.1).",
-  },
-  {
-    id: "capability-folders",
-    label: "Project capability folders and Intent attachments (.code60_workspace/Capabilities)",
-    kind: "footprint",
-    scheme: "format",
-    public: true,
-    sources: [
-      source("src/application/plugins/specs/documents.ts", "CAPABILITY_FOLDER_FORMAT"),
-      source("src/application/projects.ts", '"Capabilities"'),
-    ],
-    mismatch: "Missing folders cannot be read. Saved approvals remain in the project database.",
   },
   {
     id: "workstream-folders",
@@ -663,7 +631,6 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/core/index.ts", '".code60", "runs"'),
       source("src/core/orchestrator.ts", "branch: `code60/"),
       source("src/git/tasks.ts", "refs/code60/tasks/"),
-      source("src/contracts/plugins/spec-file.ts", '".code60/specs"'),
     ],
     mismatch:
       "Maintenance finds Code60 worktrees by branch name, so a renamed convention leaves old ones behind.",

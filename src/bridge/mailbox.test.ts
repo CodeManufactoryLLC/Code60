@@ -28,19 +28,14 @@ describe("readMailbox request", () => {
 });
 
 describe("a conversation's mailboxes", () => {
-  it("names Relay, a Custom Assistant, a project chat, a Work Owner and a worker", () => {
+  it("names Relay, a Custom Assistant, a project chat and a worker", () => {
     const run = { id: "run-1" };
     expect(chatMailAddresses({ kind: "relay", run })).toEqual(["relay"]);
     expect(chatMailAddresses({ kind: "relay", customAgentId: "helper", run })).toEqual([
       "assistant:helper",
     ]);
     expect(chatMailAddresses({ kind: "project", run })).toEqual(["chat:run-1"]);
-    expect(chatMailAddresses({ kind: "project", spec: { id: SPEC }, run })).toEqual([
-      `spec:${SPEC}`,
-      "chat:run-1",
-    ]);
-    // A Work Owner that has not made its spec yet, and a chat with no run, have less to name.
-    expect(chatMailAddresses({ kind: "project", spec: {}, run })).toEqual(["chat:run-1"]);
+    // A chat with no run has no mailbox yet.
     expect(chatMailAddresses({ kind: "project", run: null })).toEqual([]);
     expect(workerMailAddresses("w1")).toEqual(["worker:w1"]);
     expect(workerMailAddresses("not an id")).toEqual([]);
@@ -49,10 +44,10 @@ describe("a conversation's mailboxes", () => {
   it("puts the count on a snapshot entry only when something waits", () => {
     const counts = new Map([
       ["chat:run-1", 2],
-      [`spec:${SPEC}`, 1],
+      ["assistant:helper", 1],
     ]);
     expect(mailboxSummary(counts, ["chat:run-1"])).toEqual({ mailbox: { waiting: 2 } });
-    expect(mailboxSummary(counts, [`spec:${SPEC}`, "chat:run-1"])).toEqual({
+    expect(mailboxSummary(counts, ["assistant:helper", "chat:run-1"])).toEqual({
       mailbox: { waiting: 3 },
     });
     expect(mailboxSummary(counts, ["relay"])).toEqual({});

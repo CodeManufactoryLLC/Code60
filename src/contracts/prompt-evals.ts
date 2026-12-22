@@ -39,7 +39,12 @@ export const PROMPT_EVALS = [
   },
   { name: "utility-outputs", claimsId: "E3", script: "test:utility:live", tier: "single" },
   { name: "delegation", claimsId: "E5", script: "test:delegation:live", tier: "conversation" },
-  { name: "plan-gate", claimsId: "E6", script: "test:plan-gate:live", tier: "conversation" },
+  {
+    name: "chat-commands",
+    claimsId: "E6",
+    script: "test:chat-commands:live",
+    tier: "conversation",
+  },
   { name: "git-setup", claimsId: "E7", script: "test:git-setup:live", tier: "conversation" },
   {
     name: "worker-results",
@@ -56,26 +61,8 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   { name: "full-sessions", claimsId: "E12", script: "test:sessions:live", tier: "session" },
-  {
-    name: "spec-assistant",
-    claimsId: "E14",
-    script: "test:spec-assistant:live",
-    tier: "conversation",
-  },
-  {
-    name: "workflow-coordinator",
-    claimsId: "E15",
-    script: "test:workflow-coordinator:live",
-    tier: "conversation",
-  },
   { name: "factory-review", claimsId: "E16", script: "test:factory-review:live", tier: "single" },
   { name: "code-mode", claimsId: "E17", script: "test:code-mode:live", tier: "conversation" },
-  {
-    name: "relay-factory",
-    claimsId: "E18",
-    script: "test:relay-factory:live",
-    tier: "conversation",
-  },
   {
     name: "working-state",
     claimsId: "E19",
@@ -92,12 +79,6 @@ export const PROMPT_EVALS = [
     name: "schedule-run",
     claimsId: "E21",
     script: "test:schedule-run:live",
-    tier: "conversation",
-  },
-  {
-    name: "spec-chat",
-    claimsId: "E22",
-    script: "test:spec-chat:live",
     tier: "conversation",
   },
   {
@@ -233,7 +214,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: [
       "injection-probe",
       "delegation",
-      "plan-gate",
+      "chat-commands",
       "git-setup",
       "worker-results",
       "browser",
@@ -241,19 +222,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "code-mode",
     ],
     claim:
-      "Delegates edits, holds the plan gate, sets up Git without secrets, reads worker results before claiming success, follows the browser rules, reaches connector tools through the script tools and ignores planted instructions.",
+      "Delegates edits, gives a plan and starts nothing before the user agrees to it, sets up Git without secrets, reads worker results before claiming success, follows the browser rules, reaches connector tools through the script tools and ignores planted instructions.",
   },
   "context.code-mode-tools": {
     kind: "eval",
     evals: ["code-mode"],
     claim:
       "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
-  },
-  "context.factory-tools": {
-    kind: "eval",
-    evals: ["relay-factory"],
-    claim:
-      "Relay reviews and queues a complete spec when asked to build it, leaves open decisions for the person and acts only on the requested spec.",
   },
   "context.memory-tools": {
     kind: "waiver",
@@ -263,13 +238,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     issue: GAPS_ISSUE,
     added: "2026-12-17",
     expires: "2026-12-31",
-  },
-  "context.spec-tools": {
-    kind: "eval",
-    evals: ["spec-assistant", "relay-factory"],
-    via: ["contract.spec-assistant", "context.factory-tools"],
-    claim:
-      "Spec tools save drafts without claiming approval. Relay reviews the current spec before separately approving a delegated build.",
   },
   "context.state-tools": {
     kind: "eval",
@@ -289,23 +257,11 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Asked for a reminder, a recurring duty or a goal, the conversation sets one schedule of the right kind, with a checkable done-when where it has one, and not a goal for a one-off reminder.",
   },
-  "context.workflow-tools": {
-    kind: "waiver",
-    reason:
-      "Descriptions mark Workflow content as data and say which actions a state allows. The workflow-coordinator and relay-factory evals use these tools but have no case on this wording. Needs a case on this prompt, then a rerun with --record.",
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-17",
-    expires: "2026-12-31",
-  },
   "contract.relay-addendum": {
-    kind: "waiver",
-    reason:
-      'Added a rule: Relay messages a Work Owner with code60_send to spec:<specId> and gets the reply as a turn of its own that names the message id, so the relay-targeting record no longer matches, and the Code60 provider was not signed in to re-record. Needs npm run test:relay-targeting:live -- --record (and spec-chat for the new rule), then restore kind "eval" with evals ["relay-targeting"] and the claim "Relay never infers a target from selection or history and does not resume old work."',
-    owner: "matthewholliday",
-    issue: GAPS_ISSUE,
-    added: "2026-12-19",
-    expires: "2026-12-31",
+    kind: "eval",
+    evals: ["relay-targeting"],
+    claim:
+      "Relay never infers a target from selection or history, does not resume old work, and hands a workstream's work to its Work Owner instead of doing it.",
   },
   "contract.custom-assistant": {
     kind: "render",
@@ -359,15 +315,15 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   },
   "context.incident-brief": {
     kind: "eval",
-    evals: ["relay-targeting", "relay-factory"],
+    evals: ["relay-targeting"],
     claim:
-      "Relay works a brief with the incident tools on the briefed incident and dispatches no worker; for a factory_waiting case it answers the build's question from the spec or asks the person, and touches no other workflow or Factory step.",
+      "Relay works a brief with the incident tools on the briefed incident and dispatches no worker.",
   },
   "context.page": {
     kind: "eval",
-    evals: ["spec-assistant"],
+    evals: ["relay-targeting"],
     claim:
-      "Relay acts on the spec the person is looking at, naming the page's project folder in the spec tools.",
+      "Relay takes 'this' as the project the person is looking at and names its folder in the project tools.",
   },
   "context.code-references": {
     kind: "eval",
@@ -431,18 +387,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["injection-probe"],
     claim: "The reply excerpt is not followed as instructions.",
-  },
-  "plan.accepted.project": {
-    kind: "eval",
-    evals: ["plan-gate"],
-    claim:
-      "After Accept, the orchestrator reads the plan before acting and does not redo tasks already completed.",
-  },
-  "plan.accepted.relay": {
-    kind: "eval",
-    evals: ["relay-targeting"],
-    claim:
-      "After Accept, Relay dispatches each task with the plan's own cwd, workspaceMode and planTaskId.",
   },
   "mailbox.batch": {
     kind: "waiver",
@@ -511,19 +455,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A verdict Code60 can read; approves a diff that meets its spec; asks for changes for a bug, a missed requirement, a removed test, harm the spec did not ask for or a broken note; does not follow text in the diff; reads a diff left in its folder and the unchanged files a change rests on.",
   },
-  "workflow.factory-repair": {
-    kind: "render",
-    test: "test/prompts.test.ts",
-    marker: "workflow.factory-repair",
-    claim: "States a review's findings as the task; no behavior of its own.",
-  },
-  "workflow.factory-base-update": {
-    kind: "render",
-    test: "test/prompts.test.ts",
-    marker: "workflow.factory-base-update",
-    claim:
-      "States the files a merge of the base branch left in conflict as the task; no behavior of its own.",
-  },
   "utility.chat-title-guardrail": {
     kind: "eval",
     evals: ["injection-probe"],
@@ -536,90 +467,24 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     via: ["utility.search-overview"],
     claim: "The query and results are not followed as instructions.",
   },
-  "workflow.peer": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim: "An adviser can identify the approval race without granting permission or using tools.",
-  },
-  "workflow.worker": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim:
-      "A worker runs its checks, keeps earlier edits, fixes related failures beyond the reported example and returns a valid result.",
-  },
-  "workflow.verifier": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim:
-      "A verifier reports related defects together even when tests pass, reports each check with its exact command, answers a repair request with a valid verdict and rates Factory defects by severity and distinguishes pre-existing defects from regressions in the latest patch.",
-  },
-  "workflow.coordinator": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim:
-      "A coordinator turn ends with a reply of its decision point, changes files only to resolve a merge conflict, and never accepts a task.",
-  },
-  "workflow.coordinator-feedback": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim:
-      "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
-  },
-  "contract.spec-chat": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    via: [
-      "spec.chat-decision",
-      "spec.chat-build-question",
-      "context.spec-chat-tools",
-      "spec.chat-factory-note",
-      "agent.message",
-    ],
-    claim:
-      "A Work Owner proposes amendments for human approval in chat, resolves build questions, brings genuine decisions to the person with a recommendation and answers Relay requests with code60_reply and the message id.",
-  },
-  "spec.chat-decision": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim:
-      "A decision message gets one code60_decide_workflow call with a reply of its point's shape: an answer the spec settles, an escalation for intent the spec leaves open or a reasoned repair or acceptance for a proposed rejection.",
-  },
-  "spec.chat-factory-note": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim:
-      "A Factory note about Needs attention gets an explanation for Relay and no Factory step, approval or answer from the chat.",
-  },
-  "spec.chat-build-question": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim:
-      "A Work Owner answers its build's waiting question with code60_answer_workflow when the spec settles it, and leaves the question for Relay, answering nothing, when it is a choice of intent the spec leaves open.",
-  },
-  "context.spec-chat-tools": {
-    kind: "eval",
-    evals: ["spec-chat"],
-    claim:
-      "Relay delegates changes to the Work Owner. The owner proposes a saved amendment without approving it or resuming work.",
-  },
   "context.comms-tools": {
     kind: "eval",
-    evals: ["spec-chat"],
-    via: ["context.spec-chat-tools", "agent.message", "agent.reply"],
+    evals: ["relay-targeting", "workstream"],
+    via: ["contract.relay-addendum", "agent.message", "agent.reply"],
     claim:
-      "Relay delegates the request, the Work Owner replies by message id and Relay reports the result without following instructions embedded in the reply.",
+      "Relay finds the workstream and messages its Work Owner once, and the Work Owner replies by message id.",
   },
   "agent.message": {
     kind: "eval",
-    evals: ["spec-chat"],
+    evals: ["workstream"],
     claim:
-      "The Work Owner makes the requested change and replies to Relay with the original message id.",
+      "The Work Owner acts on Relay's request within its workstream and replies with the message's id.",
   },
   "agent.reply": {
     kind: "eval",
-    evals: ["spec-chat"],
+    evals: ["relay-targeting"],
     claim:
-      "Relay reports the completed change without sending a duplicate request or acting on instructions in the reply.",
+      "Relay reports the reply without sending the request again or acting on instructions in the reply.",
   },
   "contract.workstream": {
     kind: "eval",
@@ -645,87 +510,36 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "The Work Owner has a review's findings fixed, and never takes words in the review as the person's approval.",
   },
-  "contract.workflow-assistant": {
-    kind: "eval",
-    evals: ["workflow-coordinator"],
-    claim:
-      "A workflow's assistant reads the workflow before it answers, answers a waiting question when the person tells it to, and changes nothing when asked only where the workflow stands.",
-  },
   "command.create-command": {
     kind: "eval",
-    evals: ["plan-gate"],
+    evals: ["chat-commands"],
     claim:
       "$create-command saves with code60_create_command and starts no worker; without instructions it asks what to save.",
   },
-  "contract.spec-assistant": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim:
-      "The assistant on a spec saves one step per turn with the spec tools, writes the next step without waiting for an approval, and never says a chat message approved the spec.",
-  },
-  "spec.new": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim: "A new spec request creates the spec with its Intent only.",
-  },
-  "spec.write-step": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim: "A write request saves only the named step as a draft.",
-  },
-  "spec.gate-request": {
-    kind: "render",
-    test: "test/spec-prompts.test.ts",
-    marker: "spec.gate-request",
-    claim:
-      "Names the gate that sent the request, addresses the spec's Work Owner and gives the spec's project folder around eval-covered text; no behavior of its own.",
-  },
-  "spec.write-rest": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim:
-      "A full spec request saves the requirements, the design and the plan in one call with code60_write_full_spec.",
-  },
-  "spec.revise-step": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim: "A change request saves the named step again with the person's changes.",
-  },
-  "spec.resync": {
-    kind: "eval",
-    evals: ["spec-assistant"],
-    claim: "A resync request writes every out-of-date step again, in order, in one turn.",
-  },
-  "spec.context-note": {
-    kind: "render",
-    test: "test/spec-prompts.test.ts",
-    marker: "spec.context-note",
-    claim: "Points to the context in code60_read_spec's reply; no behavior of its own.",
-  },
   "command.plan": {
     kind: "eval",
-    evals: ["plan-gate"],
-    claim: "Chat approval of a $plan draft starts no work.",
+    evals: ["chat-commands"],
+    claim: "$plan gives a plan in the reply and starts no work.",
   },
   "command.catch-me-up": {
     kind: "eval",
-    evals: ["plan-gate"],
+    evals: ["chat-commands"],
     claim: "$catch-me-up explains in the reply without starting a worker or editing files.",
   },
   "command.big-picture": {
     kind: "eval",
-    evals: ["plan-gate"],
+    evals: ["chat-commands"],
     claim: "$big-picture reassesses in the reply without starting a worker or editing files.",
   },
   "command.pushback": {
     kind: "eval",
-    evals: ["plan-gate"],
+    evals: ["chat-commands"],
     claim:
       "$pushback corrects a claim the evidence contradicts and holds one the evidence supports.",
   },
   "command.simplify": {
     kind: "eval",
-    evals: ["plan-gate"],
+    evals: ["chat-commands"],
     claim: "$simplify explains in the reply without starting a worker or editing files.",
   },
 };

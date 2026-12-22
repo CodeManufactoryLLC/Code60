@@ -58,62 +58,6 @@ function sampleObs(overrides: Partial<UsageTurnObservation> = {}): UsageTurnObse
 }
 
 describe("UsageStore", () => {
-  it("sums and lists the turns of named workflows, a review's with its helper", () => {
-    const dir = tempDir();
-    const now = Date.parse("2026-11-26T12:00:00.000Z");
-    const store = new UsageStore(dir, { now: () => now });
-    const reported = (totalTokens: number) => ({
-      reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
-      reportedScope: "turn" as const,
-    });
-    try {
-      expect(store.workflowTokenTotals([]).size).toBe(0);
-      expect(store.workflowTokenTurns([])).toEqual([]);
-      store.record(
-        sampleObs({
-          at: "2026-11-26T10:00:05.000Z",
-          durationMs: 5_000,
-          attribution: { surface: "workflow", workflowId: "build-1" },
-          ...reported(1_000),
-        }),
-      );
-      store.record(
-        sampleObs({
-          at: "2026-11-26T11:00:00.000Z",
-          turn: 2,
-          durationMs: 0,
-          attribution: { surface: "helper", helperKind: "factory-review", workflowId: "build-1" },
-          ...reported(300),
-        }),
-      );
-      store.record(
-        sampleObs({
-          sessionId: "sess-b",
-          attribution: { surface: "workflow", workflowId: "other" },
-          ...reported(9),
-        }),
-      );
-      expect([...store.workflowTokenTotals(["build-1", "build-1", "missing"])]).toEqual([
-        ["build-1", 1_300],
-      ]);
-      expect(store.workflowTokenTurns(["build-1"])).toEqual([
-        // Each turn as it started: its end less its duration.
-        { startedAt: "2026-11-26T10:00:00.000Z", tokens: 1_000, helperKind: null },
-        { startedAt: "2026-11-26T11:00:00.000Z", tokens: 300, helperKind: "factory-review" },
-      ]);
-      // The latest turns are kept when there are more than the limit.
-      expect(store.workflowTokenTurns(["build-1"], 1)).toEqual([
-        { startedAt: "2026-11-26T11:00:00.000Z", tokens: 300, helperKind: "factory-review" },
-      ]);
-    } finally {
-      store.close();
-    }
-    // A store that could not open reads as no usage.
-    const missing = openUsageStoreReadOnly(join(tempDir(), "absent"));
-    expect(missing.workflowTokenTotals(["build-1"]).size).toBe(0);
-    expect(missing.workflowTokenTurns(["build-1"])).toEqual([]);
-  });
-
   it("sums the time of named conversations since a moment, counting only what came after it", () => {
     const store = new UsageStore(tempDir(), { now: () => Date.parse("2026-11-26T12:00:00.000Z") });
     const turn = (at: string, conversationId: string, number: number) =>
@@ -132,121 +76,14 @@ describe("UsageStore", () => {
       const midnight = Date.parse("2026-11-26T00:00:00.000Z");
       expect(store.turnTime(["one", "two"], midnight)).toBe(24 * 60_000);
       expect(store.turnTime([], midnight)).toBe(0);
-    } finally {
-      store.close();
-    }
-  });
-
-  it("sums and lists a spec's turns over its workflows and its chat, each turn once", () => {
-    const dir = tempDir();
-    const now = Date.parse("2026-11-26T12:00:00.000Z");
-    const store = new UsageStore(dir, { now: () => now });
-    const reported = (totalTokens: number) => ({
-      reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
-      reportedScope: "turn" as const,
-    });
-    try {
-      expect(store.specTokenTotals([]).size).toBe(0);
-      expect(store.specTokenTurns([], [])).toEqual([]);
-      // A turn of the spec's chat only.
-      store.record(
-        sampleObs({
-          at: "2026-11-26T09:00:00.000Z",
-          durationMs: 0,
-          attribution: { surface: "project-chat", conversationId: "chat-a" },
-          ...reported(100),
-        }),
-      );
-      // A worker the chat dispatched, matching by conversation only.
-      store.record(
-        sampleObs({
-          at: "2026-11-26T09:30:00.000Z",
-          durationMs: 0,
-          sessionId: "sess-w",
-          attribution: { surface: "worker", runId: "run-w", conversationId: "chat-a" },
-          ...reported(20),
-        }),
-      );
-      // A turn matching both its workflow and its chat counts once.
-      store.record(
-        sampleObs({
-          at: "2026-11-26T10:00:00.000Z",
-          durationMs: 0,
-          turn: 2,
-          attribution: {
-            surface: "helper",
-            helperKind: "factory-review",
-            workflowId: "build-a",
-            conversationId: "chat-a",
-          },
-          ...reported(1_000),
-        }),
-      );
-      // Another spec's chat-only turn, and an unlinked turn.
-      store.record(
-        sampleObs({
-          sessionId: "sess-b",
-          attribution: { surface: "project-chat", conversationId: "chat-b" },
-          ...reported(7),
-        }),
-      );
-      store.record(
-        sampleObs({
-          sessionId: "sess-x",
-          attribution: { surface: "workflow", workflowId: "other" },
-          ...reported(9),
-        }),
-      );
-      // Ids beyond one batch: the matching ids sit past the first 500.
+      // Each conversation counts once, also when its id sits past one batch of ids.
       const filler = Array.from({ length: 600 }, (_, index) => `unused-${index}`);
-      const totals = store.specTokenTotals([
-        {
-          key: "spec-a",
-          workflowIds: [...filler, "build-a"],
-          conversationIds: [...filler, "chat-a"],
-        },
-        { key: "spec-b", workflowIds: [], conversationIds: ["chat-b"] },
-        { key: "spec-c", workflowIds: ["missing"], conversationIds: ["missing-chat"] },
-      ]);
-      expect([...totals].sort()).toEqual([
-        ["spec-a", 1_120],
-        ["spec-b", 7],
-      ]);
-      expect(store.specTokenTurns([...filler, "build-a"], [...filler, "chat-a"])).toEqual([
-        {
-          startedAt: "2026-11-26T09:00:00.000Z",
-          tokens: 100,
-          helperKind: null,
-          conversation: true,
-        },
-        { startedAt: "2026-11-26T09:30:00.000Z", tokens: 20, helperKind: null, conversation: true },
-        {
-          startedAt: "2026-11-26T10:00:00.000Z",
-          tokens: 1_000,
-          helperKind: "factory-review",
-          conversation: false,
-        },
-      ]);
-      // The latest turns are kept when there are more than the limit.
-      expect(store.specTokenTurns(["build-a"], ["chat-a"], 2).map((turn) => turn.tokens)).toEqual([
-        20, 1_000,
-      ]);
-      // Existing workflow reads still see only workflow matches.
-      expect([...store.workflowTokenTotals(["build-a"])]).toEqual([["build-a", 1_000]]);
-      expect(store.workflowTokenTurns(["build-a"])).toEqual([
-        { startedAt: "2026-11-26T10:00:00.000Z", tokens: 1_000, helperKind: "factory-review" },
-      ]);
+      expect(store.turnTime([...filler, "one", "one"], midnight)).toBe(14 * 60_000);
     } finally {
       store.close();
     }
-    // A store that could not open reads as no usage.
-    const missing = openUsageStoreReadOnly(join(tempDir(), "absent"));
-    expect(
-      missing.specTokenTotals([
-        { key: "spec-a", workflowIds: ["build-a"], conversationIds: ["chat-a"] },
-      ]).size,
-    ).toBe(0);
-    expect(missing.specTokenTurns(["build-a"], ["chat-a"])).toEqual([]);
+    // A store that could not open reads as no time.
+    expect(openUsageStoreReadOnly(join(tempDir(), "absent")).turnTime(["one"], 0)).toBe(0);
   });
 
   it("records, aggregates by provider/surface/hotspots, exports, reads offline, and clears", () => {

@@ -5,7 +5,7 @@ domain: operations
 kind: reference
 status: active
 summary: Build, verify, and accept the unpublished Linux x64 payload that the Docker image is made from.
-updated: 2026-12-01
+updated: 2026-12-22
 code_refs:
   - scripts/package-payload.mjs
   - scripts/test-payload.mjs
@@ -26,7 +26,7 @@ tags:
 
 The payload is a self-contained application tree. Its only consumer is the [Docker image](docker.md). The CLI installer, the npm bootstrap, the npm tarball, and the update and uninstall flows that also consumed payloads were removed. Never publish or tag as part of contributor acceptance.
 
-Workflows run natively inside Code60 Gateway using verified ACP providers and local `node:sqlite`; payloads ship no external workflow engine bundle or provider binary.
+Payloads ship no external engine bundle or provider binary.
 
 ## Build a candidate
 

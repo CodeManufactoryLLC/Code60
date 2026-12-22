@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, Relay working state and fresh sessions, and automatic context handoff.
-updated: 2026-12-19
+updated: 2026-12-22
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-19`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -34,10 +34,10 @@ Code60 sends the user's request, role instructions, relevant session continuity,
 
 - **Prompts and attachments:** Code60 sends the chat message and up to eight attachments: code references from **Files** or **Changes**, or text files from **Attach files**. Each file sends its name and up to 8,000 characters as untrusted content.
 - **Role instructions:** Project orchestrators receive the **Operating Contract**, **Relay** receives its own application instructions, and **Custom Assistants** receive their custom instructions. Workers receive the standalone task prompt, follow-ups from their orchestrator, and the global rules.
-- **Global rules:** Text in **Settings → Rules** goes at the start of each turn to every agent, including workers, **Scheduled Jobs**, and **Workflows**. One-turn helpers such as chat titles do not receive it.
+- **Global rules:** Text in **Settings → Rules** goes at the start of each turn to every agent, including workers and **Scheduled Jobs**. One-turn helpers such as chat titles do not receive it.
 - **Continuity, history, and recall:** **Relay** sends up to 64,000 characters of recent history once after a restart. Context handoffs send a continuity checkpoint, and active **Memory** adds relevant long-term recall.
 - **Memory tools:** **Relay**, **Custom Assistants**, and project chats can search, record, correct, promote, and forget memories. Workers get no memory tools, and **Relay** recalls memories from its earlier connections.
-- **Updates, plans, and helpers:** Orchestrators receive automatic worker-update summaries and plans the user accepts. **Search** overviews send matching project excerpts, memories, and Code60 help text.
+- **Updates and helpers:** Orchestrators receive automatic worker-update summaries. **Search** overviews send matching project excerpts, memories, and Code60 help text.
 - **Sent by:** A chat shows each prompt's sender and exact text.
 - **Exclusions:** Code60 never sends provider passwords, MCP secrets, diagnostic logs, or composer drafts automatically. Once active in a repository, an agent can still read files under its operating-system permissions.
 
@@ -45,11 +45,11 @@ Code60 sends the user's request, role instructions, relevant session continuity,
 
 Code60 sends context only during explicit user actions, active orchestration updates, **Scheduled Jobs**, **Debugger** briefs, or optional background helpers. Startup, page navigation, opening projects, viewing history, and provider checks send no prompts.
 
-- **User actions:** Sending a chat message, accepting or resuming a plan, or running **Search**.
+- **User actions:** Sending a chat message, answering a Work Owner's question, or running **Search**.
 - **Active orchestration and handoffs:** When a worker finishes or fails, Code60 mails a worker update to its orchestrator. Between turns at 70% capacity, Code60 runs a no-tool helper to build a continuity checkpoint before opening a fresh ACP session.
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Only jobs from an earlier release still have a schedule.
 - **Schedules:** A due schedule sends its brief at the chat's next free turn, unless it skips a quiet run.
-- **Factory builds:** On its schedule, the **Factory** starts a **Workflow** for the first spec in its queue. That **Workflow** sends each task to its worker and verifier, and build decisions to the spec's Work Owner. A **System** gate on a writing stage has the spec's Work Owner write the next step.
+- **Workstreams:** A finished change review and a message from another agent go to the Work Owner at its next free turn. At the daily time limit they wait. A review sends the change to a new agent.
 - **Debugger** reports stay local by default. Choose **Ask Relay** for one case or enable **Automatically send Debugger reports to Relay** in **System → Debugger**. Reports reach **Relay** only when it is idle.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.
 
@@ -94,6 +94,6 @@ Vector Codebase Search indexes the committed files of each project folder locall
 
 - **Search matches what workers get:** Code60 indexes the folder's checked-out commit, never the remote. Workers start from the same folder, so search finds only code that a worker can edit. Uncommitted files are not searched.
 - **Folder state:** Every search result reports how many commits the folder is behind its remote default branch, such as `origin/main`. It also reports the number of uncommitted files. Code60 fetches the remote to measure this and never changes local files, branches, or the Git index.
-- **Available surfaces:** **Relay**, **Custom Assistants**, project orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive `code60_search_codebase` and `code60_codebase_index_status`. **Relay** and **Custom Assistants** pass an explicit repository path, while other surfaces search their active repository automatically.
+- **Available surfaces:** **Relay**, **Custom Assistants**, project orchestrators, workers, and **Scheduled Jobs** receive `code60_search_codebase` and `code60_codebase_index_status`. **Relay** and **Custom Assistants** pass an explicit repository path, while other surfaces search their active repository automatically.
 - **Local privacy and sharing:** Code60 runs CPU embeddings offline in a separate Node.js worker process and saves vectors in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite`. Worktrees of the same repository share one index, which follows the folder searched most recently.
 - **Inspection and management:** Open **System → Codebase Index** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.

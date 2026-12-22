@@ -197,35 +197,19 @@ function parseRecord(text: string, id: string): RunRecord {
 }
 
 /**
- * The format a record is written with: the lowest one whose readers understand it. Only parent
- * and child records need format 2. Format 3 protects Factory spending on downgrade.
+ * The format a record is written with: the lowest one whose readers understand it. Formats 3 to 7
+ * were only written for workflows, which were removed; such a record keeps the newest format.
  */
 function recordFormat(record: RunRecord): number {
-  const plan = record.workflow?.plan as
-    | { verification?: unknown; modelSettings?: unknown }
-    | undefined;
-  if (plan?.verification) return RUN_RECORD_FORMAT;
-  if (plan?.modelSettings) return 6;
-  if (record.workflow?.agentTime) {
-    if (record.workflow.amendment) return 5;
-    const slots = record.workflow.slots;
-    const hold = record.workflow.hold as { question?: { ownerReview?: unknown } } | undefined;
-    return hold?.question?.ownerReview ||
-      (Array.isArray(slots) && slots.some((slot) => slot?.question?.ownerReview))
-      ? 4
-      : 3;
-  }
-  return record.parent !== undefined ||
-    record.children !== undefined ||
-    record.role !== undefined ||
-    record.workflow !== undefined
+  if (record.workflow !== undefined) return RUN_RECORD_FORMAT;
+  return record.parent !== undefined || record.children !== undefined || record.role !== undefined
     ? 2
     : 1;
 }
 
 /**
  * The delivered text an envelope names, from whichever record store this process has opened on
- * `fs` holds it: a chat's, Relay's, a workflow's or the helper ledger's. The text is named by its
+ * `fs` holds it: a chat's, Relay's or the helper ledger's. The text is named by its
  * content, so the first store that has it has the right one. Undefined when none does.
  */
 export async function readDeliveredText(fs: RecordFs, sha256: string): Promise<string | undefined> {

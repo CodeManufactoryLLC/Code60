@@ -1,6 +1,6 @@
 ---
 name: prompt-evals
-description: Catalogue, evaluate and record any prompt Code60 sends to a model. Use whenever a change adds, edits or removes model-facing text (helper prompts, wrappers, guardrails, templates, built-in $ commands, workflow instructions) or changes an eval's cases or graders.
+description: Catalogue, evaluate and record any prompt Code60 sends to a model. Use whenever a change adds, edits or removes model-facing text (helper prompts, wrappers, guardrails, templates, built-in $ commands, Work Owner instructions) or changes an eval's cases or graders.
 ---
 
 # Prompt Evals

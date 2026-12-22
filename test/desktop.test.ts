@@ -32,7 +32,6 @@ import {
   type ModelDefaultsRecord,
   type OrchestrationChat,
   type OrchestrationChatAction,
-  type Plan,
   type PollSettingsPatch,
   type ProjectRequestIdentity,
   type PromptTemplates,
@@ -46,7 +45,7 @@ import {
   openWorkspace,
 } from "../src/core/index.js";
 import type { Git, TaskGit } from "../src/git/index.js";
-import { hostPlatform, privateDirectory } from "../src/platform/index.js";
+import { hostPlatform } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -232,7 +231,16 @@ function savedDatabase(path: string) {
   const data = databases.get(path);
   if (!data) return undefined;
   const { store, ...rest } = data;
-  return { ...structuredClone(rest), tasks: store.all("SELECT * FROM code60_project_tasks") };
+  return { ...structuredClone(rest), workstreams: store.all("SELECT * FROM code60_workstreams") };
+}
+
+/** The fake databases keep no files of their own, so their stores get a private folder here. */
+async function workstreamFolders() {
+  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-workstream-")));
+  onTestFinished(() => fs.rm(home, { recursive: true, force: true }));
+  await fs.mkdir(join(home, ".code60_workspace"), { mode: 0o700 });
+  for (const { store } of databases.values())
+    Object.assign(store, { capabilityRoot: join(home, ".code60_workspace", "Capabilities") });
 }
 
 /** A real in-memory plugin store, so plugin hosts run their own SQL against the fake database. */
@@ -808,26 +816,6 @@ describe("retained project runtimes", {
     ).rejects.toThrow("no longer open");
   });
 
-  it("names each spec's chats, open, closed or in an unloaded project, by their chat directories", async () => {
-    await prepareRelay();
-    const a = await project("spec-chat-ids-a");
-    const spec = randomUUID();
-    await chatAction({ type: "new", projectId: a.id, spec: { id: spec } });
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    const chat = shownChat();
-    const chatId = basename(chat.directory ?? "");
-    expect(chatId).not.toBe("");
-    expect(controller.specChatIds().get(spec)).toEqual([chatId]);
-    // A closed spec chat still counts for its spec.
-    await chatAction({ type: "archive", id: chat.run?.id as string });
-    expect(controller.specChatIds().get(spec)).toEqual([chatId]);
-    // So does one whose project is no longer loaded, read from its saved chats.
-    await project("spec-chat-ids-b");
-    await controller.unloadProject(a.id);
-    await vi.waitFor(() => expect(controller.specChatIds().get(spec)).toEqual([chatId]));
-    expect(controller.specChatIds().has(randomUUID())).toBe(false);
-  });
-
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {
     await prepareRelay();
     const a = await project("restart-a");
@@ -1113,7 +1101,7 @@ describe("retained project runtimes", {
       expect(shownDirectory()).toBe(b.path);
     },
   );
-  it("loads visible restored project history and plans on reopen without starting its provider", async () => {
+  it("loads visible restored project history on reopen without starting its provider", async () => {
     await prepareRelay();
     const a = await project("a");
     const chat = await newChat(a.id);
@@ -1124,12 +1112,6 @@ describe("retained project runtimes", {
       text: "Preserved project request",
     });
     await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await call(id, "code60_create_plan", {
-      requestId: "restore-plan",
-      title: "Saved plan",
-      description: "Preserved",
-      tasks: [{ text: "Do the work" }],
-    });
     await controller.unloadProject(a.id);
     const launches = agents.specs.length;
     await openProject(a.path);
@@ -1139,10 +1121,9 @@ describe("retained project runtimes", {
         ({ event }) => event.type === "prompt" && event.text === "Preserved project request",
       ),
     ).toBe(true);
-    expect(shownChat().plans).toMatchObject([{ title: "Saved plan" }]);
     expect(agents.specs).toHaveLength(launches);
   });
-  it("keeps a restored chat's earlier history and plans when Undo follows archive auto-select", async () => {
+  it("keeps a restored chat's earlier history when Undo follows archive auto-select", async () => {
     await prepareRelay();
     const a = await project("a");
     const first = await newChat(a.id);
@@ -1153,12 +1134,6 @@ describe("retained project runtimes", {
       text: "Earlier request in the first chat",
     });
     await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await call(firstId, "code60_create_plan", {
-      requestId: "first-chat-plan",
-      title: "First chat plan",
-      description: "Must survive Undo",
-      tasks: [{ text: "Do the work" }],
-    });
     const second = await newChat(a.id);
     const secondId = second.run?.id as string;
     await controller.unloadProject(a.id);
@@ -1184,7 +1159,6 @@ describe("retained project runtimes", {
     );
     expect(prompts).toContain("Earlier request in the first chat");
     expect(prompts).not.toContain("Follow-up");
-    expect(shownChat().plans).toMatchObject([{ title: "First chat plan" }]);
   });
   it("pushes compact worker summaries for inactive projects without selecting them", async () => {
     await prepareRelay();
@@ -1668,7 +1642,7 @@ describe("retained project runtimes", {
     expect(projectView().worktrees?.worktrees).toEqual([]);
   });
 
-  it("publishes compact inactive chat summaries without transcripts or plan documents and preserves progress/reply counts", async () => {
+  it("publishes compact inactive chat summaries without transcripts and preserves reply counts", async () => {
     await prepareRelay();
     const a = await project("a");
     agents.script = () => "hang";
@@ -1680,12 +1654,6 @@ describe("retained project runtimes", {
       text: "Background task",
     });
     await vi.waitFor(() => expect(session?.turnActive).toBe(true));
-    await call(chatA.run?.id as string, "code60_create_plan", {
-      requestId: "compact-plan",
-      title: "Compact progress",
-      description: "p".repeat(16_000),
-      tasks: [{ text: "t".repeat(2_000) }],
-    });
     const b = await project("b");
     await newChat(b.id);
     const summaries = vi.fn();
@@ -1707,11 +1675,8 @@ describe("retained project runtimes", {
         .chats.find((chat) => chat.run?.id === chatA.run?.id);
       expect(compact).toMatchObject({
         events: [],
-        plans: [{ title: "Compact progress", proposalRevision: 1, completed: 0, total: 1 }],
         replies: { count: 1, lastTurn: 1 },
       });
-      expect(compact?.plans?.[0]).not.toHaveProperty("description");
-      expect(compact?.plans?.[0]).not.toHaveProperty("tasks");
       expect(JSON.stringify(compact).length).toBeLessThan(8_000);
       await vi.waitFor(() => expect(summaries).toHaveBeenCalled());
       expect(
@@ -1720,7 +1685,6 @@ describe("retained project runtimes", {
         ),
       ).toMatchObject({
         events: [],
-        plans: [{ title: "Compact progress", proposalRevision: 1, completed: 0, total: 1 }],
         replies: { count: 1, lastTurn: 1 },
       });
       show(a.id);
@@ -2091,98 +2055,104 @@ describe("retained project runtimes", {
     expect(agents.sessions[0]?.prompts).toEqual([]);
   });
 
-  it("keeps project tasks per open project, fenced by identity and kept after removal", async () => {
+  it("keeps workstreams per project, fenced by identity and kept after the project closes", async () => {
     await prepareRelay();
-    const tasks = <M extends "list" | "save" | "move" | "delete">(method: M, input: unknown) =>
-      controller.plugins.invoke("tasks", method, input);
-    const taskList = async (input: unknown) => (await tasks("list", input)).tasks;
+    const invoke = controller.plugins.invoke.bind(controller.plugins);
     const epoch = controller.snapshot().databaseEpoch as number;
-    // Every task request names its project and database epoch; none is implied.
-    await expect(tasks("save", { name: "No project" })).rejects.toThrow("Invalid input");
-    const a = await project("tasks-a");
-    const b = await project("tasks-b");
+    const id = randomUUID();
+    // Every request names its project and database epoch; none is implied.
+    await expect(invoke("workstreams", "create", { id, title: "No project" })).rejects.toThrow(
+      "Invalid input",
+    );
+    const a = await project("workstreams-a");
+    const b = await project("workstreams-b");
+    await workstreamFolders();
     const identity = { projectId: a.id, databaseEpoch: epoch };
-    const before = controller.snapshot().pluginRevisions?.tasks ?? 0;
-    const {
-      tasks: [created],
-    } = await tasks("save", {
-      ...identity,
-      name: "Write docs",
-    });
-    if (!created) throw new Error("Task was not created");
-    expect(created).toMatchObject({
-      name: "Write docs",
-      specId: expect.any(String),
-      status: "spec",
-      revision: 1,
-    });
-    expect(controller.snapshot().pluginRevisions?.tasks).toBeGreaterThan(before);
-    // The new task's spec is on the Specs page of the same project.
-    expect(
-      (await controller.plugins.invoke("specs", "list", identity)).specs.map((spec) => spec.id),
-    ).toEqual([created.specId]);
-    expect(await taskList({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
-    const {
-      tasks: [edited],
-    } = await tasks("save", {
-      ...identity,
-      id: created.id,
-      revision: 1,
-      name: "Write the docs",
-    });
-    expect(edited).toMatchObject({ name: "Write the docs", status: "spec", revision: 2 });
+    const inB = { projectId: b.id, databaseEpoch: epoch };
+    const list = () => invoke("workstreams", "listAll", { databaseEpoch: epoch });
+    const revision = () => controller.snapshot().pluginRevisions?.workstreams ?? 0;
+    const before = revision();
+    const created = await invoke("workstreams", "create", { ...identity, id, title: "Docs" });
+    expect(created).toMatchObject({ id, title: "Docs", archived: false });
+    expect(revision()).toBeGreaterThan(before);
+    expect(await list()).toMatchObject([{ id, title: "Docs" }]);
+    // Another open project cannot reach it, by its own identity or by taking its id.
+    await expect(invoke("workstreams", "archive", { ...inB, id, archived: true })).rejects.toThrow(
+      "unavailable in this project",
+    );
+    await expect(invoke("workstreams", "create", { ...inB, id, title: "Taken" })).rejects.toThrow(
+      "in another project",
+    );
     await expect(
-      tasks("move", { ...identity, id: created.id, revision: 1, to: "done" }),
-    ).rejects.toThrow("This spec changed");
-    // Its spec waits for approval, so the task cannot be marked done yet.
+      invoke("workstreams", "create", { projectId: a.id, id: randomUUID(), title: "Unpaired" }),
+    ).rejects.toThrow("Invalid input");
+    const later = { ...identity, databaseEpoch: epoch + 1 };
     await expect(
-      tasks("move", { ...identity, id: created.id, revision: 2, to: "done" }),
-    ).rejects.toThrow("Mark done does not apply to a spec in Draft.");
-    await expect(tasks("save", { ...identity, id: created.id, name: "x" })).rejects.toThrow(
-      "Edits need the task revision",
-    );
-    await expect(tasks("save", { projectId: a.id, name: "Unpaired" })).rejects.toThrow();
-    await expect(tasks("list", { projectId: a.id, databaseEpoch: epoch + 1 })).rejects.toThrow(
-      /instance changed/,
-    );
-    confirm.mockResolvedValueOnce(false);
-    expect(await tasks("delete", { ...identity, id: created.id })).toBeNull();
-    expect(confirm).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.stringContaining('Delete "Write the docs" and its spec? This cannot be undone.'),
-    );
-    await controller.removeProject(a.path, epoch);
-    expect(await taskList(identity)).toHaveLength(1);
-    expect((await tasks("delete", { ...identity, id: created.id }))?.tasks).toEqual([]);
-    expect((await controller.plugins.invoke("specs", "list", identity)).specs).toEqual([]);
-    await expect(tasks("delete", { ...identity, id: created.id })).rejects.toThrow(
-      "This spec no longer exists",
-    );
-    await controller.unloadProject(b.id);
-    await expect(tasks("list", { projectId: b.id, databaseEpoch: epoch })).rejects.toThrow(
-      "no longer open",
-    );
-    // A closed project stays reachable by its stored ID, which needs no runtime.
-    expect(recentProjects(controller.snapshot()).map((entry) => entry.path)).toContain(b.path);
-    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
-    expect(stored?.instanceId).toBeUndefined();
-    const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
-    const {
-      tasks: [later],
-    } = await tasks("save", {
-      ...byStored,
-      name: "Later",
-    });
-    expect(later).toMatchObject({ name: "Later", status: "spec" });
-    expect(await taskList(byStored)).toEqual([later]);
-    await expect(tasks("list", { ...byStored, databaseEpoch: epoch + 1 })).rejects.toThrow(
+      invoke("workstreams", "create", { ...later, id: randomUUID(), title: "Later" }),
+    ).rejects.toThrow(/instance changed/);
+    await expect(invoke("workstreams", "listAll", { databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,
     );
     // A path never names a project.
-    await expect(tasks("list", { projectPath: b.path, databaseEpoch: epoch })).rejects.toThrow();
+    await expect(
+      invoke("workstreams", "create", {
+        projectPath: a.path,
+        databaseEpoch: epoch,
+        id: randomUUID(),
+        title: "By path",
+      }),
+    ).rejects.toThrow();
+    expect(await list()).toHaveLength(1);
+
+    await controller.unloadProject(b.id);
+    await expect(
+      invoke("workstreams", "create", { ...inB, id: randomUUID(), title: "Closed" }),
+    ).rejects.toThrow("no longer open");
+    // A closed project stays reachable by its stored ID, which needs no runtime.
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
+    expect(stored?.instanceId).toBeUndefined();
+    const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
+    const other = randomUUID();
+    await invoke("workstreams", "create", { ...byStored, id: other, title: "Later" });
+    expect((await list()).map((entry) => entry.id).sort()).toEqual([id, other].sort());
     // Forgetting the project ends its stored ID.
     await controller.removeProject(b.path, epoch);
-    await expect(taskList(byStored)).rejects.toThrow("no longer open");
+    await expect(
+      invoke("workstreams", "archive", { ...byStored, id: other, archived: true }),
+    ).rejects.toThrow("no longer open");
+  });
+
+  it("keeps one Work Owner for a workstream when Retry starts it afresh", async () => {
+    await prepareRelay();
+    const opened = await project("workstream-retry");
+    await workstreamFolders();
+    const databaseEpoch = controller.snapshot().databaseEpoch as number;
+    const workstream = { id: randomUUID() };
+    await controller.plugins.invoke("workstreams", "create", {
+      projectId: opened.id,
+      databaseEpoch,
+      ...workstream,
+      title: "Docs",
+    });
+    const start = () => chatAction({ type: "new", projectId: opened.id, workstream });
+    const first = await start();
+    if (first?.type !== "chat-opened") throw new Error("Expected the Work Owner to open");
+    const restarted = await chatAction({ type: "restart", id: first.id });
+    if (restarted?.type !== "chat-opened") throw new Error("Expected a fresh Work Owner");
+    expect(restarted.id).not.toBe(first.id);
+    // Opening the workstream shows the fresh Work Owner; the one it replaced is saved closed.
+    expect(await start()).toEqual(restarted);
+    const root = projectChatRoot(controller.snapshot().database as string, opened.path);
+    const { chats } = await new ChatStore(root).load(true);
+    expect(
+      chats
+        .filter((chat) => chat.workstream?.id === workstream.id)
+        .map(({ runId, archived }) => ({ runId, archived }))
+        .sort((a, b) => Number(a.archived) - Number(b.archived)),
+    ).toEqual([
+      { runId: restarted.id, archived: false },
+      { runId: first.id, archived: true },
+    ]);
   });
 
   it("fences database writes after replacement without changing Relay or either saved database", async () => {
@@ -2903,7 +2873,6 @@ describe("retained project runtimes", {
 
     const renderer = controller.knowledgeModel.knowledge.rendererIdentity();
     const panelId = randomUUID();
-    const planId = randomUUID();
     controller.knowledgeModel.knowledge.report({
       renderer,
       sequence: 1,
@@ -2918,7 +2887,7 @@ describe("retained project runtimes", {
         active: false,
         open: true,
         selected: 1,
-        tabs: [{ id: 1, kind: "plan", planId }],
+        tabs: [{ id: 1, kind: "application" }],
         incomplete: false,
       },
     });
@@ -3060,7 +3029,7 @@ describe("retained project runtimes", {
     expect(() => controller.unloadProject(a.id)).toThrow("no longer open");
   });
 
-  it("reports a project folder that is behind its remote in context and on plan creation", async () => {
+  it("reports a project folder that is behind its remote in context", async () => {
     await prepareRelay();
     const a = await project("a");
     const chat = await newChat(a.id);
@@ -3085,14 +3054,6 @@ describe("retained project runtimes", {
     };
     read.mockResolvedValue(behind);
     expect((await call(id, "code60_get_context")).folder).toEqual(behind);
-    const plan = await call(id, "code60_create_plan", {
-      requestId: "behind-plan",
-      title: "Behind plan",
-      description: "",
-      tasks: [{ text: "Fix code the folder may not have" }],
-    });
-    expect(plan.folder).toEqual(behind);
-    expect(plan.markdown).toContain("Behind plan");
     read.mockRestore();
   });
 
@@ -3183,16 +3144,10 @@ describe("retained project runtimes", {
     resolve.mockRestore();
   });
 
-  it("routes background plan, review, diff and Git requests without selecting their project", async () => {
+  it("routes background review, diff and Git requests without selecting their project", async () => {
     await prepareRelay();
     const a = await project("a");
-    const chat = await newChat(a.id);
-    const plan = (await call(chat.run?.id as string, "code60_create_plan", {
-      requestId: "a-plan",
-      title: "A plan",
-      description: "",
-      tasks: [{ text: "Only A" }],
-    })) as unknown as Plan;
+    await newChat(a.id);
     Object.assign(git, {
       reviewSnapshot: async () => ({
         files: [
@@ -3222,16 +3177,6 @@ describe("retained project runtimes", {
     });
     await controller.reviewing.captureReview({ ...identity, reviewId, requestId: randomUUID() });
     const b = await project("b");
-    expect(
-      (await controller.planning.readPlan({ chatId: chat.run?.id as string, planId: plan.id }))
-        .title,
-    ).toBe("A plan");
-    await controller.planning.planAction({
-      type: "dismiss",
-      chatId: chat.run?.id as string,
-      planId: plan.id,
-      revision: plan.revision,
-    });
     const review = await controller.reviewing.readReview({
       ...identity,
       reviewId,
@@ -3263,9 +3208,6 @@ describe("retained project runtimes", {
     expect((await controller.git.checkGit(identity)).status).toBe("ready");
     expect(shownDirectory()).toBe(b.path);
     await controller.unloadProject(a.id);
-    await expect(
-      controller.planning.readPlan({ chatId: chat.run?.id as string, planId: plan.id }),
-    ).rejects.toThrow("no longer available");
     await expect(
       controller.reviewing.readReview({ ...identity, reviewId, requestId: randomUUID() }),
     ).rejects.toThrow("no longer open");
@@ -4087,21 +4029,21 @@ describe("prompt templates", () => {
     );
     await controller.library.savePromptTemplate(
       {
-        id: "plan.accepted.project",
-        template: "Run accepted plan {{planId}}",
+        id: "worker.updates.project",
+        template: "News: {{updates}}",
       },
       currentEpoch(),
     );
     await controller.connect(join(directory, "second.sqlite"), true);
     expect(state("handoff.summary")?.source).toBe("built-in");
-    expect(state("plan.accepted.project")?.source).toBe("built-in");
+    expect(state("worker.updates.project")?.source).toBe("built-in");
     await controller.connect(join(directory, "first.sqlite"), false);
     expect(state("handoff.summary")).toMatchObject({
       template: "S {{status}}",
       source: "database",
     });
-    expect(state("plan.accepted.project")).toMatchObject({
-      template: "Run accepted plan {{planId}}",
+    expect(state("worker.updates.project")).toMatchObject({
+      template: "News: {{updates}}",
       source: "database",
     });
   });
@@ -4374,7 +4316,6 @@ describe("app-wide orchestration chat", {
     "missing history",
     "corrupt history",
     "wrong directory",
-    "corrupt plans",
   ])("refuses unsafe stopped-chat continuation without starting agents: %s", async (failure) => {
     agents.script = () => "end_turn";
     const id = await ready();
@@ -4409,10 +4350,6 @@ describe("app-wide orchestration chat", {
     }
     if (failure === "missing history") await fs.rm(eventsFile);
     if (failure === "corrupt history") await fs.writeFile(eventsFile, "{\n");
-    if (failure === "corrupt plans") {
-      await fs.mkdir(join(chatDirectory, ".code60", "plans"), { recursive: true });
-      await fs.writeFile(join(chatDirectory, ".code60", "plans", `${randomUUID()}.json`), "{");
-    }
     agents = new FakeAgents(() => "end_turn");
     controller = new ApplicationHost(
       controllerDeps(),
@@ -6752,199 +6689,6 @@ describe("orchestrated workers over ACP", {
     expect(controller.snapshot().commands).toHaveLength(COMMAND_LIMIT);
   });
 
-  it("gates a revised plan, accepts once and persists verified progress", async () => {
-    const { call, scope } = await setup();
-    const chatId = shownChat().run?.id as string;
-    const created = await call("code60_create_plan", {
-      requestId: "plan",
-      title: "Build",
-      description: "Details",
-      tasks: [{ text: "Implement" }, { text: "Test" }],
-    });
-    expect(created.status).toBe(200);
-    let plan = created.body.result as unknown as Plan;
-    expect(shownChat().plans?.[0]).toMatchObject({
-      state: "draft",
-      total: 2,
-      completed: 0,
-    });
-    expect(
-      (await call("code60_dispatch_agent", { scope, requestId: "early", prompt: "Work" })).body
-        .error,
-    ).toContain("Accept");
-    const revised = await call("code60_update_plan", {
-      operation: "revise",
-      planId: plan.id,
-      revision: plan.revision,
-      draft: {
-        title: "Revised",
-        description: "More detail",
-        tasks: [{ id: plan.tasks[0]?.id, text: "Implement" }],
-      },
-    });
-    expect(revised.status).toBe(200);
-    await expect(
-      controller.planning.planAction({
-        type: "accept",
-        chatId,
-        planId: plan.id,
-        revision: plan.revision,
-      }),
-    ).rejects.toThrow("changed");
-    plan = revised.body.result as unknown as Plan;
-    const action = { type: "accept" as const, chatId, planId: plan.id, revision: plan.revision };
-    const before = chatPrompts().length;
-    await Promise.all([
-      controller.planning.planAction(action),
-      controller.planning.planAction(action),
-    ]);
-    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(before + 1));
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    expect(
-      (await call("code60_dispatch_agent", { scope, requestId: "no-task", prompt: "Work" })).body
-        .error,
-    ).toContain("planTaskId");
-    const worker = await call("code60_dispatch_agent", {
-      scope,
-      requestId: "planned",
-      prompt: "Work",
-      planTaskId: plan.tasks[0]?.id,
-    });
-    expect(worker.status).toBe(200);
-    await vi.waitFor(() => expect(session(worker.body.result.runId)?.prompts).toHaveLength(1));
-    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
-    expect(plan.tasks[0]?.workerIds).toContain(worker.body.result.runId);
-    const progress = await call("code60_update_plan", {
-      operation: "progress",
-      planId: plan.id,
-      revision: plan.revision,
-      taskId: plan.tasks[0]?.id,
-      state: "completed",
-      note: "Inspected worker output and passing tests",
-      workerIds: [worker.body.result.runId],
-    });
-    expect(progress.status).toBe(200);
-    expect(shownChat().plans?.[0]).toMatchObject({
-      state: "completed",
-      completed: 1,
-      total: 1,
-    });
-    const markdown = await fs.readFile(
-      join(shownChat().directory as string, "plans", `${plan.id}.md`),
-      "utf8",
-    );
-    expect(markdown).toContain("- [x] Implement");
-    expect(markdown).not.toContain("out of");
-    await chatAction({ type: "new", projectId: shown().projectId });
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    const other = caller(agents.specs.findIndex((spec) => spec.cwd === shownChat().directory));
-    expect((await other("code60_read_plan", { planId: plan.id })).body.error).toContain(
-      "Unknown plan",
-    );
-  });
-
-  it("queues acceptance behind a busy chat, pauses on Stop and resumes only explicitly", async () => {
-    const { call } = await setup();
-    const chatId = shownChat().run?.id as string;
-    await chatAction({
-      type: "send",
-      id: chatId,
-      text: "HANG while busy",
-    });
-    await vi.waitFor(() => expect(chatStatus()).toBe("running"));
-    const created = await call("code60_create_plan", {
-      requestId: "busy-plan",
-      title: "Later",
-      description: "",
-      tasks: [{ text: "Work" }],
-    });
-    let plan = created.body.result as unknown as Plan;
-    const before = chatPrompts().length;
-    await controller.planning.planAction({
-      type: "accept",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    expect(shownChat().plans?.[0]?.state).toBe("queued");
-    expect(chatPrompts()).toHaveLength(before);
-    await chatAction({ type: "cancel", id: chatId });
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    expect(shownChat().plans?.[0]?.state).toBe("paused");
-    await chatAction({ type: "resume-updates", id: chatId });
-    expect(chatPrompts()).toHaveLength(before);
-    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
-    await controller.planning.planAction({
-      type: "resume",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(before + 1));
-  });
-
-  it("keeps an accepted plan running when another project opens", async () => {
-    const { call } = await setup();
-    const chatId = shownChat().run?.id as string;
-    const result = await call("code60_create_plan", {
-      requestId: "scope-plan",
-      title: "Scoped",
-      description: "",
-      tasks: [{ text: "Work" }],
-    });
-    let plan = result.body.result as unknown as Plan;
-    await controller.planning.planAction({
-      type: "accept",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    await vi.waitFor(() => expect(shownChat().plans?.[0]?.state).toBe("running"));
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    const other = join(directory, "another-project");
-    await fs.mkdir(other);
-    // The chat belongs to its own project, so opening another one leaves its plan alone.
-    await openProject(other);
-    plan = await controller.planning.readPlan({ chatId, planId: plan.id });
-    expect(plan.state).toBe("running");
-    expect(plan.error).toBeUndefined();
-  });
-
-  it("pauses when a planned worker turn fails instead of automatically retrying", async () => {
-    const { call, scope } = await setup();
-    const chatId = shownChat().run?.id as string;
-    const created = await call("code60_create_plan", {
-      requestId: "failure-plan",
-      title: "Failure",
-      description: "",
-      tasks: [{ text: "Work" }],
-    });
-    const plan = created.body.result as unknown as Plan;
-    await controller.planning.planAction({
-      type: "accept",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    await vi.waitFor(() => expect(shownChat().plans?.[0]?.state).toBe("running"));
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    agents.script = () => "max_tokens";
-    const worker = await call("code60_dispatch_agent", {
-      scope,
-      requestId: "failed-worker",
-      prompt: "Work",
-      planTaskId: plan.tasks[0]?.id,
-    });
-    expect(worker.status).toBe(200);
-    await vi.waitFor(() => expect(shownChat().plans?.[0]?.state).toBe("paused"));
-    expect(shownChat().plans?.[0]?.completed).toBe(0);
-    expect(shownChat().updates.paused).toBe(true);
-    expect(
-      (await call("code60_send_agent", { scope, runId: worker.body.result.runId, prompt: "Retry" }))
-        .body.error,
-    ).toContain("resume");
-  });
-
   async function dispatch(call: Call, scope: string, prompt: string, requestId = prompt) {
     const result = await call("code60_dispatch_agent", { scope, requestId, prompt });
     expect(result.status, result.body.error).toBe(200);
@@ -7389,12 +7133,7 @@ describe("orchestrated workers over ACP", {
       const { identity } = await taskFixture(Buffer.from("after\n"), "automatic");
       const id = randomUUID();
       const workstreams = { ...shown(), id };
-      const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-workstream-")));
-      onTestFinished(() => fs.rm(home, { recursive: true, force: true }));
-      // The fake database keeps no files of its own, so its stores get a private folder here.
-      await fs.mkdir(join(home, ".code60_workspace"), { mode: 0o700 });
-      for (const { store } of databases.values())
-        Object.assign(store, { capabilityRoot: join(home, ".code60_workspace", "Capabilities") });
+      await workstreamFolders();
       await controller.plugins.invoke("workstreams", "create", { ...workstreams, title: "Export" });
       const open = () =>
         chatAction({ type: "new", projectId: shown().projectId, workstream: { id } });
@@ -7412,8 +7151,6 @@ describe("orchestrated workers over ACP", {
       const made = await call("code60_tasks", { action: "create", task: { title: "Export" } });
       expect(made.status, made.body.error).toBe(200);
       const task = (made.body.result as unknown as { task: { id: string } }).task.id;
-      const spec = await call("code60_create_spec", { title: "Export", intent: "Export." });
-      expect(spec.body.error).toContain("Write files with code60_workspace");
       const missing = { scope, requestId: "missing", prompt: "Work", workstreamTask: "missing" };
       expect((await call("code60_dispatch_agent", missing)).body.error).toContain(
         "no longer exists",
@@ -9094,53 +8831,6 @@ describe("controller terminals", () => {
 
     await controller.shutdown();
     expect(controller.terminals.list()).toEqual([]);
-  });
-
-  it("lists verified workflow providers and resolves provider specs with strict verification checks", async () => {
-    const listed = controller.workflowProviders();
-    expect(listed.defaultProvider).toBe("code60");
-    expect(listed.providers.find((p) => p.id === "code60")?.ready).toBe(true);
-    expect(listed.providers.find((p) => p.id === "claude")?.ready).toBe(true);
-    expect(listed.providers.find((p) => p.id === "codex")?.ready).toBe(true);
-    expect(listed.providers.find((p) => p.id === "kiro")?.ready).toBe(false);
-
-    expect(controller.resolveWorkflowProvider("", directory)).toMatchObject({
-      name: "code60",
-      cwd: directory,
-    });
-    expect(controller.resolveWorkflowProvider("codex", directory)).toMatchObject({
-      name: "codex",
-      cwd: directory,
-    });
-    expect(() => controller.resolveWorkflowProvider("kiro", directory)).toThrow();
-
-    // Unverified setup has no default workflow provider and refuses resolution.
-    await controller.shutdown();
-    const emptyState = await fs.mkdtemp(join(tmpdir(), "code60-wf-prov-"));
-    const fresh = new ApplicationHost(
-      controllerDeps(),
-      {
-        HOME: emptyState,
-        XDG_CONFIG_HOME: join(emptyState, "config"),
-        XDG_STATE_HOME: join(emptyState, "state"),
-        XDG_DATA_HOME: join(emptyState, "data"),
-        SHELL: "/bin/sh",
-      },
-      { confirm },
-      { openDatabase, preferences: { ...preferences, agentSetup: async () => null } },
-    );
-    try {
-      await fresh.restore();
-      const empty = fresh.workflowProviders();
-      expect(empty.defaultProvider).toBeNull();
-      expect(empty.providers.every((p) => !p.ready)).toBe(true);
-      expect(() => fresh.resolveWorkflowProvider("", directory)).toThrow(
-        "Connect a verified provider first.",
-      );
-    } finally {
-      await fresh.shutdown();
-      await fs.rm(emptyState, { recursive: true, force: true });
-    }
   });
 
   it("exposes Heartbeat runtime helpers for repos, pinned runs, wedged recovery, and sidecar healing", async () => {

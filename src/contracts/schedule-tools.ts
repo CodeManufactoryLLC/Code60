@@ -8,8 +8,8 @@ import { SCHEDULE_LIMITS, type ScheduleDraft, scheduleIdSchema } from "./schedul
 /**
  * The tools a conversation uses for anything timed or recurring: a reminder, a recurring duty
  * whose every run has its own done-when, or a goal it sees through. Relay, Custom Assistants and
- * project chats get them; workers, workflows and background jobs never do. Only Relay and Custom
- * Assistants may set a goal, and only Relay may watch a project's Factory.
+ * project chats get them; workers and background jobs never do. Only Relay and Custom Assistants
+ * may set a goal.
  */
 export const SCHEDULE_TOOLS = [
   "code60_set_schedule",
@@ -61,7 +61,6 @@ const setScheduleArgs = z
       })
       .optional(),
     onlyIfChanged: z.boolean().optional(),
-    projects: z.array(z.string().min(1).max(4096)).max(SCHEDULE_LIMITS.projects).optional(),
   })
   .superRefine((args, context) => {
     const issue = (message: string) => context.addIssue({ code: "custom", message });
@@ -144,7 +143,6 @@ export function scheduleDraftFromTool(
     ...(args.eachRunDoneWhen ? { eachRunDoneWhen: args.eachRunDoneWhen } : {}),
     ...(args.goal ? { goal: args.goal } : {}),
     ...(args.onlyIfChanged ? { onlyIfChanged: true } : {}),
-    ...(args.projects?.length ? { projects: args.projects } : {}),
   };
 }
 
@@ -158,7 +156,7 @@ export const MCP_SCHEDULE_TOOL_DEFINITIONS = [
   {
     name: "code60_set_schedule" as const,
     title: "Set a schedule",
-    description: `Schedule work for this conversation to come back to without the user prompting it. Pick the kind the user's request needs: a single reminder or check (inSeconds or at), such as looking at a build or deploy later; a recurring duty (everyMinutes, dailyAt or weeklyOn), such as triaging new issues every morning, with eachRunDoneWhen saying what makes one run done; or a goal to see through over days or weeks (goal, with onlyIfChanged and, for Relay, the projects whose Factory it waits on, so Relay's quiet runs cost nothing), set only when the user asks you to own or see something through. When the work has an end the user wants to reach or hear about, such as a pull request merging, set a goal whose doneWhen is that end, not a recurring duty that names the end only in its brief: a duty never ends itself. ${WHEN} ${DELIVERY} ${LIFETIME}`,
+    description: `Schedule work for this conversation to come back to without the user prompting it. Pick the kind the user's request needs: a single reminder or check (inSeconds or at), such as looking at a build or deploy later; a recurring duty (everyMinutes, dailyAt or weeklyOn), such as triaging new issues every morning, with eachRunDoneWhen saying what makes one run done; or a goal to see through over days or weeks (goal), set only when the user asks you to own or see something through. When the work has an end the user wants to reach or hear about, such as a pull request merging, set a goal whose doneWhen is that end, not a recurring duty that names the end only in its brief: a duty never ends itself. ${WHEN} ${DELIVERY} ${LIFETIME}`,
     properties: {
       name: {
         type: "string",
@@ -254,14 +252,7 @@ export const MCP_SCHEDULE_TOOL_DEFINITIONS = [
       onlyIfChanged: {
         type: "boolean",
         description:
-          "Before each run Code60 looks, in code, at what changed since the last one: worker turns of this conversation that ended, and the Factory of each folder in projects. When nothing changed Relay's run is skipped without waking you, however long that lasts; any other conversation's run is skipped only while one of its workers is in a turn, and is sent otherwise.",
-      },
-      projects: {
-        type: "array",
-        maxItems: SCHEDULE_LIMITS.projects,
-        items: { type: "string" },
-        description:
-          "With onlyIfChanged: absolute project folders whose Factory the runs watch (a spec moving to another stage, joining or leaving the line, opening a pull request, or a build waiting on a question). Relay only.",
+          "Before each run Code60 looks, in code, at whether a worker turn of this conversation ended since the last one. When none did, the run is skipped without waking you while one of its workers is still in a turn, and is sent otherwise.",
       },
     },
     required: ["name", "brief"],

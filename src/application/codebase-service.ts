@@ -355,8 +355,8 @@ interface ActiveIndexJob {
 
 /**
  * Application-owned automatic vector codebase indexing and hybrid search service.
- * Shared across Relay, Custom Assistants, Project Orchestrators, SubAgents, Workflow Engine,
- * and Scheduled Agents.
+ * Shared across Relay, Custom Assistants, Project Orchestrators, SubAgents and
+ * Scheduled Agents.
  */
 export class CodebaseIndexService {
   private readonly stateRoot: string;
@@ -1217,8 +1217,8 @@ export class CodebaseIndexService {
 
   /**
    * What a worker session receives. Where Code Mode applies, the search tools are offered to scripts
-   * through the runtime's shared script server; otherwise this is `sessionResources`. Workflow
-   * and scheduled sessions keep calling `sessionResources` and never get Code Mode.
+   * through the runtime's shared script server; otherwise this is `sessionResources`.
+   * Scheduled sessions keep calling `sessionResources` and never get Code Mode.
    */
   workerResources(
     repositoryPath: string,

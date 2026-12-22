@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseCommand } from "../../src/commuter/commands.js";
 import { CODE60_SCRIPT_SERVER } from "../../src/commuter/mcp.js";
 import { isAuthErrorMessage } from "../../src/commuter/session.js";
-import { CODE_MODE_SERVER_NAME } from "../../src/contracts/index.js";
 import { syntheticSecret } from "../support/synthetic-secrets.js";
 import { createHarness, type Harness, tick } from "./harness.js";
 

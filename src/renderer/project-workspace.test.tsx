@@ -34,7 +34,7 @@ const snapshot = {
       loaded: { workerIds: ["worker"] },
     },
   ],
-  chat: { kind: "project", projectId: "project", plans: [] },
+  chat: { kind: "project", projectId: "project" },
   runs: [{ record: { id: "worker", status: "finished" } }],
   liveIds: [],
 } as unknown as ShownSnapshot;

@@ -13,7 +13,7 @@ through their public indexes. Never import application or gateway or expose a TC
   separately in its own bounded state store, inspects scheduler health/drift, may trigger verified
   `resolveBlock` after orphan confirmation, and applies distinct low-disk hysteresis without
   consuming the 5,000-entry user execution cap or bypassing manual `pausedAll`.
-- Gateway-injected action handlers (such as `workflow`) register through `startSchedulerRuntime` without importing `application` here; unregistered handlers fail closed (`handler_unavailable`).
+- Injected action handlers register through `startSchedulerRuntime` without importing `application` here; unregistered handlers fail closed (`handler_unavailable`). `prompt` is the only action type that runs; a saved job of any other type is removed and named once in the Inbox.
 - Pin repository and provider identities. Treat missing/unsafe state as recovery,
   never permission to erase history or displace a live/unverifiable writer.
 - Bound storage reads, protocol frames, clients and notices. Keep diagnostics

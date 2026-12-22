@@ -11,7 +11,6 @@ import {
   openHome,
   openNavigation,
   openNewChatModal,
-  openPageFromCommands,
   openSettings,
   openSettingsPage,
   openSystem,
@@ -166,8 +165,7 @@ async function start(page: Page, directory: string) {
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(join(directory, "projects.sqlite"));
-  // A connected database opens the Factory; Relay is a Chats row away.
-  await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+  // A connected database opens Chats, on Relay.
   await openChat(page);
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
@@ -341,7 +339,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
     const second = await fixture.open();
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    // A fresh window opens on the Factory; Relay is in Chats.
+    // Relay is in Chats.
     await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     await expect(second.page.locator(".orchestration-chat-page:visible")).toContainText(
@@ -403,7 +401,7 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await fixture.restart();
     const second = await fixture.open();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    // A fresh window opens on the Factory; Relay is in Chats.
+    // Relay is in Chats.
     await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     chat = second.page.locator(".orchestration-chat-page:visible");
@@ -653,13 +651,13 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await openNavigation(page);
     // A page the Settings page lists selects the Settings row.
     await expect(settingsRow).toHaveAttribute("aria-selected", "true");
-    // Scheduled Jobs and Workflows are retired: no row and no command opens them.
+    // Scheduled Jobs is retired, and Factory and Workflows are gone: no row opens them.
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveCount(0);
     await expect(nav.getByRole("tab", { name: "Workflows" })).toHaveCount(0);
+    await expect(nav.getByRole("tab", { name: "Factory" })).toHaveCount(0);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
       "Inbox",
-      "Factory",
       "Projects",
       "Chats",
       "Search",
@@ -684,7 +682,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Memory",
       "Schedules",
       "Services",
-      "Specs",
       "Usage",
     ]);
     // At desktop width the two navigation lists share the same content limit.
@@ -737,24 +734,21 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Handoff",
       "Mailbox",
       "Memory",
-      "Plan",
       "Review",
-      "Spec",
       "Task",
       "Utility",
       "Worker",
-      "Workflow",
     ]);
     await expect(promptPanel.locator(".prompt-editor-id-badge code")).toHaveText(
       "contract.operating",
     );
     const promptFilter = promptPanel.getByRole("searchbox", { name: "Filter prompts" });
-    await promptFilter.fill("plan.accepted.project");
-    await promptPanel.getByRole("button", { name: /plan\.accepted\.project/ }).click();
+    await promptFilter.fill("worker.updates.project");
+    await promptPanel.getByRole("button", { name: /worker\.updates\.project/ }).click();
     await expect(promptPanel.locator(".prompt-editor-id-badge code")).toHaveText(
-      "plan.accepted.project",
+      "worker.updates.project",
     );
-    await promptPanel.getByLabel("Template", { exact: true }).fill("Run accepted plan {{planId}}.");
+    await promptPanel.getByLabel("Template", { exact: true }).fill("Workers reported: {{updates}}");
     await promptPanel.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
       promptPanel.locator(".prompt-editor-meta-card").getByText("Saved edit", { exact: true }),
@@ -922,8 +916,8 @@ test("browser: confirmed Stop Backend closes the runtime and preserves its datab
     await fixture.restart();
     const next = await fixture.open();
     await expect(next.page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    // The preserved database reopens, so a fresh window starts on the Factory.
-    await expect(next.page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    // The preserved database reopens, so a fresh window starts on Chats.
+    await expect(next.page.locator("#panel-chat")).toBeVisible();
     expect(fixture.gateway.application.snapshot().runs).toHaveLength(0);
   } finally {
     await fixture.close();
@@ -1038,9 +1032,10 @@ test("browser: resumes a verified destination per database and recovers a remove
     const scope = (name: string) =>
       `code60.resume.${JSON.stringify(join(fixture.directory, name))}`;
     const first = scope("projects.sqlite");
-    // With a database, the wordmark and a saved Home both open the Factory.
+    // With a database, the wordmark and a saved Home both open Chats.
     await openHome(page);
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await expect(page.locator("#panel-home")).toBeHidden();
     await openSearch(page);
     await expect
@@ -1055,14 +1050,16 @@ test("browser: resumes a verified destination per database and recovers a remove
       first,
     );
     await page.reload();
-    // A saved chat that no longer exists falls back to the Factory once a database is connected.
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    // A saved chat that no longer exists falls back to Relay.
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await page.evaluate(
       (key) => localStorage.setItem(key, JSON.stringify({ page: "home" })),
       first,
     );
     await page.reload();
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await openSearch(page);
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     await page.locator(".footer-database-create").click();
@@ -1071,10 +1068,16 @@ test("browser: resumes a verified destination per database and recovers a remove
     await chooser.getByLabel("Database filename", { exact: true }).fill("second.sqlite");
     await chooser.getByRole("button", { name: "Create database", exact: true }).click();
     await expect(chooser).toHaveCount(0);
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    const relay = (await page.evaluate(() => window.code60.snapshot())).chats.find(
+      (chat) => chat.kind === "relay",
+    );
+    const relayId = relay?.kind === "relay" ? (relay.run?.id ?? relay.conversationId) : undefined;
+    expect(relayId).toBeTruthy();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), scope("second.sqlite")))
-      .toBe(JSON.stringify({ page: "factory" }));
+      .toBe(JSON.stringify({ page: "chat", chat: relayId }));
     expect(await page.evaluate((key) => localStorage.getItem(key), first)).toBe(
       JSON.stringify({ page: "search" }),
     );
@@ -2370,11 +2373,9 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Inbox, Factory, Projects (the task page), Chats, Search, System and
-    // Settings rows, no groups, and no projects tree node.
+    // Left nav has top-level Inbox, Projects, Chats, Search, System and Settings rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Inbox",
-      "Factory",
       "Projects",
       "Chats",
       "Search",
@@ -2403,15 +2404,15 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     expect(versionPlacement).toEqual({ centered: true, atBottom: true });
     await expect(sidebar.locator("#nav-group-Develop")).toHaveCount(0);
     await expect(sidebar.locator("#nav-group-Chat")).toHaveCount(0);
-    // The only projects row is the top-level Projects task page.
+    // The only projects row is the top-level Projects page.
     await expect(sidebar.locator('[data-sidebar-item="projects"]')).toHaveCount(1);
     await expect(
       sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
     ).toHaveCount(1);
 
-    // Workflows has no row of its own; a workflow shows on the spec it builds.
+    // The removed Workflows and Factory pages have no row.
     await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
-    await expect(sidebar.locator(".product-nav-primary #tab-factory")).toBeVisible();
+    await expect(sidebar.locator("#tab-factory")).toHaveCount(0);
 
     // The chat history footer offers only Add Project, with no "Projects" word beside it.
     const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
@@ -2449,10 +2450,10 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       ).toBeVisible();
     }
 
-    // Navigate away to the Factory, then click Chats to open Relay + Carbon Chat History.
+    // Navigate away to Projects, then click Chats to open Relay + Carbon Chat History.
     await openNavigation(page);
-    await sidebar.locator("#tab-factory").click();
-    await expect(page.locator("#panel-factory")).toBeVisible();
+    await sidebar.locator("#tab-projects").click();
+    await expect(page.locator("#panel-projects")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();

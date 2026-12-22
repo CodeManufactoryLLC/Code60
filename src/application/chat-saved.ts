@@ -19,13 +19,18 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
       ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
       : {}),
     ...(session.integration ? { integration: session.integration } : {}),
-    ...(session.spec ? { spec: session.spec } : {}),
-    ...(session.workflow ? { workflow: session.workflow } : {}),
     ...(session.workstream ? { workstream: session.workstream } : {}),
     ...(session.directNotes.length ? { directNotes: session.directNotes } : {}),
     ...(session.queue.length ? { queue: session.queue } : {}),
   };
 }
+
+/**
+ * Whether a saved chat is closed. A chat of a spec or workflow an earlier Code60 had starts
+ * closed, so those do not fill the chat list; opened again, it is saved as an ordinary chat.
+ */
+export const savedArchived = (saved: SavedChat): boolean =>
+  saved.archived || saved.spec !== undefined || saved.workflow !== undefined;
 
 /** Takes a saved chat's file into its new session. */
 export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
@@ -33,13 +38,11 @@ export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
   session.title = saved.title;
   // A title saved before sources were recorded may be a person's rename, so protect it.
   session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
-  session.archived = saved.archived;
+  session.archived = savedArchived(saved);
   // Drop what chats saved with a tactic still carry.
   session.tasks = saved.tasks.map(({ tactic: _tactic, cleared: _cleared, ...task }) => task);
   for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
   session.taskId = saved.taskId;
-  session.spec = saved.spec;
-  session.workflow = saved.workflow;
   session.workstream = saved.workstream;
   session.directNotes = saved.directNotes ?? [];
   session.integration = saved.integration;

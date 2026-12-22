@@ -1,5 +1,5 @@
 {
-  "factory": {
+  "projects": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
@@ -29,7 +29,7 @@
     "hiddenRenders": 0,
     "commits": 13
   },
-  "factory-return": {
+  "projects-return": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,

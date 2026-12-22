@@ -1,5 +1,5 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the Code Mode eval (E17): the requests, two
 // canned connectors, and the graders. No provider calls, so the routine suite can test them.

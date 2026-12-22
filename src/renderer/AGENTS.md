@@ -5,7 +5,7 @@ the application. Upstream Carbon React components, White/G100, a customizable ve
 productive typography and locally bundled IBM Plex Sans now supersede historical
 Neobrutalism colors, artwork sizing, shadows, rounded cards, custom control
 presentation and role-typography requirements below. Preserve stored appearance
-records, domain workflows, captured owners, native confirmation authority, refs,
+records, captured owners, native confirmation authority, refs,
 visibility cleanup, keyboard access and retained drafts. Prefer plain sections,
 rows and tables.
 Specialist code/diff/tree widgets may retain their functional implementation;
@@ -25,16 +25,16 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep exactly seven top-level sidebar rows, in this order: Inbox, Factory, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
+- Keep exactly six top-level sidebar rows, in this order: Inbox, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
   projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
-  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the retired Workflows and Scheduled Jobs pages keep resolving through `navigation.ts`; `page-redirects.test.ts` proves every id opens a rendered page.
+  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the retired Scheduled Jobs page keep resolving through `navigation.ts`; a saved page that no longer exists (Specs, Factory, Workflows) falls back to Chats; `page-redirects.test.ts` proves every id opens a rendered page.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
   appearance values and honor the shared interface text size and system color theme.
 - Use upstream Carbon controls through the small native-prop adapters in `carbon/`.
   Keep specialist tree, Monaco, telemetry SVG and native transcript/scroll logic.
   Color inputs use the browser's accessible native chooser.
-- Interactive conversations and workflow prompt drafting use the native React chat: `ChatTranscript` (one scroll container fed by the pure `chatTimeline` model) above `ChatComposer`, inside `.chat-surface`. Do not embed `@carbon/ai-chat` or portal rows into web components; the Carbon chat history sidebar is the only `@carbon/ai-chat-components` surface. The chat contract is normative in `UX-2.1.1` to `UX-2.2.2` (knowledge/governance/ui-ux-standards.md) and supersedes any older note in this file about reply entrances, eased scrolling, activity fades, transition sliders, per-row activity disclosures, banners above the transcript or content below the composer. The conversation workspace fills the area between the navigation and inspector, from behind the page title to the viewport bottom. Place provider, model, context usage and harness approval mode beside Send inside the composer. Keep Code60's authenticated thread and draft ownership. Project command suggestions accept / or $ and insert the existing $name token with arguments.
+- Interactive conversations use the native React chat: `ChatTranscript` (one scroll container fed by the pure `chatTimeline` model) above `ChatComposer`, inside `.chat-surface`. Do not embed `@carbon/ai-chat` or portal rows into web components; the Carbon chat history sidebar is the only `@carbon/ai-chat-components` surface. The chat contract is normative in `UX-2.1.1` to `UX-2.2.2` (knowledge/governance/ui-ux-standards.md) and supersedes any older note in this file about reply entrances, eased scrolling, activity fades, transition sliders, per-row activity disclosures, banners above the transcript or content below the composer. The conversation workspace fills the area between the navigation and inspector, from behind the page title to the viewport bottom. Place provider, model, context usage and harness approval mode beside Send inside the composer. Keep Code60's authenticated thread and draft ownership. Project command suggestions accept / or $ and insert the existing $name token with arguments.
 - Shared tables use HTML Carbon tables with ID selection, sort, bounded loaded-row
   paging and search; preserve backend cursors, retained-log submissions and filters.
   Table settings use visible column switches, width selects and Earlier/Later actions.
@@ -47,7 +47,7 @@ No comparison destination, preference or feature flag is introduced.
   anchor-movement and visibility cleanup plus missing Home/End/typeahead adapters.
   Preserve session-option values/source IDs and backend authority.
 - Toasts use Carbon notifications with existing pause/expiry/dismiss/action behavior.
-  Plan/provider progress uses upstream ProgressBar; keep counts, execution timing,
+  Provider progress uses upstream ProgressBar; keep counts, execution timing,
   literal source and human acceptance independent from presentation.
 
 # Browser interface
@@ -135,7 +135,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   or automatic integration. Preserve explicit interrupted-journal recovery. Read
   review details only while requested and active; revision hints are not payloads.
 - Project chats and Relay use one composer and ordinary-chat corrections, not
-  feedback forms, line inputs, checklists or Apply controls. Retain plan and
+  feedback forms, line inputs, checklists or Apply controls. Retain
   permission approval. Show one quiet files-changed link per request; zero-edit
   requests have no empty card. Open pinned read-only diffs only on user action.
   Keep metadata reads bounded and visible-only; Changes retains older snapshots.
@@ -375,7 +375,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 `src/renderer` is the React interface, built by Vite into `dist/renderer`.
 
 - Reach the backend only through the fixed browser ApplicationClient. Import only types from `core`, and nothing from Node.js or Electron.
-- Render prompts, activity, tool output, and diffs as text. Only agent replies in chats and spec documents on the Specs page (`renderer/plugins/specs`) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
+- Render prompts, activity, tool output, and diffs as text. Only agent replies in chats may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
 - Merge updates by revision with `applyUpdate`, so reloads and startup never lose or duplicate events.
   Subscribe before the initial snapshot. Bound the pending frame buffer; overflow
   and a gap in previous-broadcast revisions require a single-flight full read.
@@ -434,10 +434,6 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 - Present orchestration Chat as a conversation: right-aligned user messages, borderless assistant replies without repeated speaker labels, one collapsed step summary per turn for thoughts/tools/permissions (labelled by step count while live and by completed turn timing afterwards), one live status row as the last transcript row, and a persistent composer. Show “Give Code60 a task.” in the empty conversation view. Keep session metadata inside the shared composer footer: mode at left, then context donut/model/harness logo/Send or Stop at right. Use N/A for unavailable metadata, shared keyboard-accessible tooltips, and a custom mode menu preserving advertised option groups and idle-only changes. Keep Code60 approval policy in the mode tooltip. Keep orchestrator progress visible with an activity row below the latest transcript message, with the animation on the left and a Normal Text-weight state name on the right, with a local current-activity timer after its ellipsis. Hide idle activity entirely; keep the name left-aligned within a fixed-width area, and fade ordinary activity changes while respecting reduced motion. Expand/collapse the activity row when opening/closing. Follow transcript size changes only while the user is already following the bottom. Present waiting_for_workers as Monitoring subagents with the radar artwork. Align status text with agent reply text and keep artwork in a reserved left gutter. Activity dropdowns smoothly expand/collapse with reduced-motion support and expand fully with no nested scrolling; preserve per-turn expansion and reading position, and support keyboard toggle/Escape. Composer and sidebar entries have no striped loader; during a turn replace Send with Stop, Queue and Send now (`UX-2.2.2`), keep the field editable and list queued messages in the composer tray. Errors stay outside collapsed activity.
 
-- Plan tabs are plain React DOM, never a Markdown renderer or webview. Keep progress and actions in the toolbar outside the document. Task rows use a grid whose checkbox and status cells are one line box tall, so they stay centred on the first text line at any size or wrap; notes align with the task text. Completion checkboxes stay disabled indicators without the unavailable-control hatching.
-- New and revised draft plans open in the existing side panel. Do not duplicate
-  those tabs with Plan buttons in the chat header. Preserve plan progress,
-  acceptance, revision, persistence and tab-closing behavior.
 - Paint each conversation label, Rename and Archive actions and worker disclosure on one
   square outer row background with straight internal seams. Keep the buttons independent, their enabled fills transparent and their
   focus, context-menu, disabled and keyboard behavior intact.
@@ -461,10 +457,10 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Group prompt templates beneath a collapsible System disclosure. Keep saved edits in this group, preserve drafts on collapse, omit per-prompt Built-in labels, and use borderless items with blue hover and neutral gray selection.
 - Settings lists Commands and System Prompts, which remain disabled without a database; System lists Data Viewer, which stays enabled and lists its tables. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
-- Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal, Workflows and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
+- Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
 - Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep renderer-only blank, Explorer and file tabs separate from page navigation; clear them on project/database changes and reloads. Hide the panel outside Chat while preserving tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only for the selected Explorer/file tab while the panel is visible; discard stale reads.
 
-- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes/saved-plan actions. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
+- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes action. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
 - Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Stored projects are listed in the command palette (Open project, Forget project, Forget all projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
@@ -531,10 +527,10 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
   retain system-colored outlines.
 
 - Reserve stable vertical scrollbar gutters on native scrolling surfaces such as
-  textareas, dialogs, menus, settings, files, plans
+  textareas, dialogs, menus, settings, files
   and Glide scrollers, so overflow and width-dependent wrapping never shift the
   content sideways. Keep the property beside the overflow declaration, and reset
-  it on clipped dialog/page frames. Horizontal tab strips, workflow diagrams and
+  it on clipped dialog/page frames. Horizontal tab strips and
   code/table blocks reserve scrollbar height too. Preserve scrolling and keyboard
   access and leave Monaco's overlay-scrollbar layout under Monaco's control.
   Apply in both themes and forced colors.
@@ -930,7 +926,7 @@ in existing order, with icons and a current-selection checkmark. A final selecta
 “+ New Tab” item creates and selects a blank view; it is an action, never a saved tab.
 File Explorer, Changes and Memory Recall are always offered, including before
 opening their views; selecting a missing destination creates it through existing
-actions, without eager reads or cached fake tabs. Close appears only for file, plan,
+actions, without eager reads or cached fake tabs. Close appears only for file,
 revision and application document views, at the upper right below the header.
 Blank and main views have no close symbol. The
 header follows the measured breadcrumb Card height, including text/window changes.
@@ -1156,43 +1152,6 @@ approval), a loading ring spins in that gutter, around the mark when there is on
 so a running worker still shows it; reduced motion stops the spin. No new
 capability, availability rule, preference or bridge/persistence behavior is added;
 this presentation-only change needs no capability catalog regeneration.
-
-## Plan execution time
-
-Display Execution time above the 12px progress bar, with a once-per-second local
-clock only while the visible plan is running. Use shared duration formatting and
-role=timer with aria-live=off. Progress is Math.round(completed / total * 100),
-followed by the equally weighted task count; neither timing nor counts belong to
-Markdown. View Plan is only in the centered blank/empty Files choices; retain
-latest-plan selection, keyboard focus, tab identity and captured conversation
-ownership, including Relay/custom assistants browsing a project's files.
-
-Optional host-owned executionTiming on Plan contains elapsedMs, runningSince and
-historyIncomplete. New drafts start at zero; legacy executed plans without timing
-show Not recorded. Resuming a legacy plan records new time with a recorded-only
-label. Only running intervals count, once per plan rather than per worker. Queue,
-pause/failure/finished periods do not count. State-transition writes finalize
-intervals; five-second serialized private-record checkpoints preserve revisions,
-accepted revision and Markdown. A checkpoint failure preserves saved state and
-reports a fixed desktop warning without changing execution authority.
-
-Recovery removes running anchors, retains the last checkpoint and pauses existing
-execution as before; never count offline time or restore authority. An abrupt
-crash may lose the last five-second interval (or more if storage writes failed).
-Undo restores checkpoint timing, clears anchors and freezes discarded plans.
-Owner teardown cancels timers; failed timing writes do not authorize or dispatch
-work. This adds no preference, agent-write field, IPC endpoint or dependency.
-
-## Native workflows
-
-No page creates or edits a workflow: the Factory starts one for each spec it builds, and agents start them with the workflow tools. A spec's build is shown with the workflow player on the spec's Building stage; `openWorkflowSpec` (`spec-alert.ts`) opens a workflow there and says so when a workflow builds no spec.
-
-`workflow-task-list.ts` holds the player's pure task-list rules: each task's place and current state, whether the workflow waits for an answer and on whom, and the rows of its limits and delivery steps.
-
-No view lets a person answer a workflow's question or permission request: not the player, a Factory card, the Specs page or the Inbox. A question goes first to the conversation recorded as the workflow's owner (a Factory build's Work Owner, the spec's persistent chat in the Ask drawer, or the chat, Relay or Custom Assistant that started it), which answers it or asks the person in that chat; it moves to the owner's owner and then the person only after that, one holder at a time. A permission a workflow is not allowed automatically is denied, never put to a person. While a workflow waits, the player shows one read-only status line (`workflowWaitingText`) with Open Work Owner for a Factory build, and the Factory card shows the same words as its badge. The line names who holds the question now and when it moves on, from the escalations saved on the workflow record (`holderWaitingText`): "Waiting on the Work Owner, Relay next at 14:20", "Waiting on Relay, you next at 14:50", "Waiting on you". A spec in review whose review, repair or merge workflow asked a question reads that workflow too (`asking` on its row, never `run`) and shows its holder as the badge. A spec stopped in Needs attention shows the same for the escalation saved on its Factory task, on its card and on the Factory detail page. The Inbox raises Workflow needs input only once the person holds the question. Workflow alerts sort under For your info in the Inbox.
-
-The workflow player uses the shared content header, owner-bound controls, bounded newest-first events and an event-derived clock.
-
 
 ## MCP connector guided management (phase 3)
 

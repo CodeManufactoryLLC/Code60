@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, Snapshot } from "../bridge/index.js";
+import type { ApplicationClient } from "../bridge/index.js";
 import { appCommands } from "./app-commands.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import type { ShownSnapshot } from "./shown-view.js";

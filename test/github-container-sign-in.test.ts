@@ -235,7 +235,7 @@ describe("GitHub sign-in in a Code60 container's private storage", () => {
     }
     // A restarted backend continues with the rotated pair, not the spent one.
     const restarted = harness(directory, { clock });
-    expect((await restarted.service.factoryPushCredential("/repo")).token).toBe(RENEWED);
+    expect((await restarted.service.pushCredential("/repo")).token).toBe(RENEWED);
     expect(restarted.login).toHaveLength(0);
   });
 

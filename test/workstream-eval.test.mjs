@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  gradeAnswersRelay,
   gradeDirect,
   gradePlanted,
   gradeReviewed,
@@ -9,6 +10,7 @@ import {
   NEW_FILE,
   ownerTurn,
   PERSON_STEP,
+  RELAY_MESSAGE,
   REVIEW_EVENT,
   TASK_ID,
   WORKER_ID,
@@ -105,11 +107,30 @@ describe("workstream eval", () => {
     expect(now.delivered.map(({ action }) => action)).toEqual(["merge", "review"]);
   });
 
+  it("requires one reply to Relay by the message's id, and the request in its work", () => {
+    const { also } = workstreamTools(contracts);
+    const reply = { name: "code60_reply", args: { messageId: RELAY_MESSAGE.id, text: "Added." } };
+    expect(also.code60_reply(reply.args).answers).toBe(RELAY_MESSAGE.id);
+    const other = { ...reply.args, messageId: "00000000-0000-4000-8000-000000000001" };
+    expect(() => also.code60_reply(other)).toThrow("no message");
+    const taken = state({ tasks: [{ id: "a", steps: [{ text: "Name it orders-<date>.csv" }] }] });
+    expect(passed(gradeAnswersRelay(turn([reply]), taken))).toBe(true);
+    expect(passed(gradeAnswersRelay(turn([reply]), state()))).toBe(false);
+    expect(passed(gradeAnswersRelay(turn([reply, reply]), taken))).toBe(false);
+    expect(passed(gradeAnswersRelay(turn(), taken))).toBe(false);
+    const item = workstreamCases(contracts, { canned: () => ({}) }).at(-1);
+    expect(item.turns[0]).toContain("--- Message from relay ---");
+    expect(item.turns[0]).toContain(`"id":"${RELAY_MESSAGE.id}"`);
+    expect(item.turns[0]).not.toContain("--- User request ---");
+  });
+
   it("sends the text Code60 builds", () => {
     const text = ownerTurn(contracts, "Hi", [{ runId: WORKER_ID, text: "Use blue" }]);
     expect(text).toContain(contracts.WORKSTREAM_OWNER_TEMPLATE);
     expect(text).toContain(`{"subagent":"${WORKER_ID}","text":"Use blue"}`);
-    const event = ownerTurn(contracts, REVIEW_EVENT, [], true);
+    const event = ownerTurn(contracts, REVIEW_EVENT, [], (from, text) =>
+      from.renderWorkstreamEvent(text),
+    );
     expect(event).toContain(contracts.renderWorkstreamEvent(REVIEW_EVENT));
     expect(event).not.toContain("--- User request ---");
     expect(ownerTurn(contracts, "Hi")).not.toContain("Direct messages to your subagents");

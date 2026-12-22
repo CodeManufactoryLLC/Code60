@@ -4,7 +4,7 @@ title: "Capabilities: Workspace Navigation and Panels"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.
+summary: Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Reviews, and Undo.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.
+- Limits: Inbox, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -91,20 +91,6 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: none
-
-## Plans
-
-- ID: `plans`
-- Status: shipped
-- Purpose: Propose and track structured, revisioned plans (goal/scope, exclusions, assumptions, ordered tasks with details and verification criteria, rounded completion percentages, and cumulative running time); use View Plan in a blank Files tab to reopen the current conversation’s latest saved plan.
-- Access: Chat → right sidebar → + New Tab → View Plan → existing plan tab
-- Prerequisite: runtime
-- Agent access: existing-tools
-- Confirmation: View Plan appears beside Open Files and Open Memory Recall on blank/empty tabs only. It reopens the current session's latest existing plan without generating or accepting one. Human Accept authorizes only that revision and targets; the accepted plan reaches its conversation through that conversation's mailbox, at its next free turn. Execution time counts running intervals only; Resume adds to the saved total. Restart keeps recorded time without restoring authority or counting downtime; older executed plans may lack historical timing.
-- Limits: No agent tool can accept a plan.
-- Pages: none
-- Settings sections: none
-- Tools: `code60_create_plan`, `code60_read_plan`, `code60_update_plan`
 
 ## Reviews
 

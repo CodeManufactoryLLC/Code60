@@ -397,26 +397,6 @@ export function useProjectWorkspace({
     filePanel.ensuredChangesReview = latest.id;
     filePanel.act({ type: "ensure-changes" });
   }, [reviewSummaries, filePanel, snapshot?.chat.run?.id, workerId]);
-  useEffect(() => {
-    if (!readsActive || tabs.active !== "chat" || workerId || snapshot?.chat.kind === "relay")
-      return;
-    for (const plan of snapshot?.chat.plans ?? []) {
-      if (plan.state !== "draft" || filePanel.openedPlans.get(plan.id) === plan.proposalRevision)
-        continue;
-      filePanel.openedPlans.set(plan.id, plan.proposalRevision);
-      filePanel.act({ type: "plan", planId: plan.id, title: plan.title });
-      setExplorerOpen(true);
-      setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-    }
-  }, [
-    snapshot?.chat.plans,
-    tabs.active,
-    snapshot?.chat.kind,
-    readsActive,
-    workerId,
-    filePanel,
-    setTabs,
-  ]);
   const openReview = (id: string) => {
     const review = snapshot?.reviews?.find((review) => review.id === id);
     const chatId = review?.chatId;

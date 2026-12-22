@@ -331,42 +331,6 @@
   }
 }
 
-@media (forced-colors: active) {
-  .plan-toolbar progress {
-    forced-color-adjust: auto;
-  }
-  .app .plan-task input[type="checkbox"]:disabled {
-    forced-color-adjust: none;
-    border-color: CanvasText;
-    background-color: Canvas;
-  }
-  .app .plan-task input[type="checkbox"]:disabled:checked {
-    border-color: Highlight;
-    background-color: Highlight;
-  }
-  .app .plan-task input[type="checkbox"]:disabled:checked::before {
-    background-color: HighlightText;
-  }
-  .plan-state::before {
-    forced-color-adjust: none;
-    border-color: CanvasText;
-    background: Canvas;
-  }
-}
-
-@media (forced-colors: active) {
-  .plan-toolbar progress::-webkit-progress-bar {
-    background: Canvas;
-    border: 1px solid CanvasText;
-  }
-  .plan-toolbar progress::-webkit-progress-value {
-    background: Highlight;
-  }
-  .plan-toolbar progress::-moz-progress-bar {
-    background: Highlight;
-  }
-}
-
 /* Preserve card boundaries in system high-contrast themes. */
 @media (forced-colors: active) {
   .sidebar-navigation-card,

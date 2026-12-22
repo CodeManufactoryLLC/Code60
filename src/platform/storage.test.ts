@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, symlinkSync } from "node:fs";
 import { lstat, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +7,6 @@ import { runningAdapter } from "./host.js";
 import {
   appendPrivateFile,
   atomicReplace,
-  claimPrivateDirectorySync,
   createPrivateDirectory,
   createPrivateFileSync,
   hostAdapterFor,
@@ -32,37 +30,6 @@ const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
-describe.skipIf(process.platform === "win32")("private directories in a shared folder", () => {
-  it("makes the directory private and takes its own back, with what is inside", async () => {
-    const root = await mkdtemp(join(tmpdir(), "code60-claim-"));
-    directories.push(root);
-    const folder = join(root, "scratch");
-    claimPrivateDirectorySync(folder);
-    expect((await stat(folder)).mode & 0o077).toBe(0);
-    await writeFile(join(folder, "kept"), "kept");
-    claimPrivateDirectorySync(folder);
-    expect(await readFile(join(folder, "kept"), "utf8")).toBe("kept");
-    // The parent must exist: nothing above the directory is made.
-    expect(() => claimPrivateDirectorySync(join(root, "missing", "scratch"))).toThrowError(
-      expect.objectContaining({ code: "ENOENT" }),
-    );
-  });
-
-  it("refuses a link, a file and a directory others can enter in its place", async () => {
-    const root = await mkdtemp(join(tmpdir(), "code60-claim-"));
-    directories.push(root);
-    const elsewhere = join(root, "elsewhere");
-    await createPrivateDirectory(elsewhere);
-    symlinkSync(elsewhere, join(root, "link"));
-    await writeFile(join(root, "file"), "");
-    mkdirSync(join(root, "open"), { mode: 0o755 });
-    for (const name of ["link", "file", "open"])
-      expect(() => claimPrivateDirectorySync(join(root, name))).toThrow(
-        "Unsafe private storage permissions",
-      );
-  });
-});
-
 describe("exclusive private directories", () => {
   it("reports EEXIST for synchronous private file creation without changing its contents", async () => {
     const root = await mkdtemp(join(tmpdir(), "code60-exclusive-file-"));

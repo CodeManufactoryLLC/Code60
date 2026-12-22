@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GithubProjects } from "../src/bridge/index.js";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { GithubProjects, Snapshot } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -13,17 +13,17 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import { ErrorNotice } from "../src/renderer/error-notice.js";
-import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
-import {
-  ProjectFactory,
-  ProjectFactoryWizard,
-} from "../src/renderer/plugins/factory/project-factory.js";
+import { AskStore, AskStoreContext } from "../src/renderer/ask-store.js";
+import { PageTitle } from "../src/renderer/page-title.js";
+import { ProjectPicker } from "../src/renderer/plugins/projects.js";
+import { ProjectChats } from "../src/renderer/plugins/projects-page/project-chats.js";
 import {
   type ProjectGithubApi,
+  ProjectIssues,
+  ProjectPullRequests,
   useProjectGithub,
-} from "../src/renderer/plugins/tasks/project-github.js";
-import { ProjectSettings } from "../src/renderer/plugins/tasks/project-settings.js";
+} from "../src/renderer/plugins/projects-page/project-github.js";
+import { ProjectsPage } from "../src/renderer/plugins/projects-page/projects-page.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -50,23 +50,48 @@ afterEach(() => harness().unmount());
 
 const app = "01900000-0000-4000-8000-000000000010";
 const identity = { projectId: app, databaseEpoch: 1 };
-const project = { id: app, path: "/code/app", active: true, loaded: true };
 
-describe("a project's Settings tab", () => {
-  function setup(listAll: FactoryApi["listAll"]) {
-    const api = { listAll: vi.fn(listAll) } as unknown as FactoryApi & {
-      listAll: ReturnType<typeof vi.fn>;
+describe("the Projects page", () => {
+  const api = "01900000-0000-4000-8000-000000000011";
+  /** A known project; loaded ones run under an ID equal to their stored one. */
+  const known = (id: string, path: string, loaded?: { active: boolean }) => ({
+    id,
+    path,
+    openedAt: "2026-12-01T00:00:00.000Z",
+    ...(loaded ? { instanceId: id, loaded: { ...loaded, chatIds: [], workerIds: [] } } : {}),
+  });
+  function setup({
+    github: withGithub = true,
+    // In path order, as the backend lists them; the second has work running.
+    projects = [
+      known(api, "/code/api", { active: false }),
+      known(app, "/code/app", { active: true }),
+      known("01900000-0000-4000-8000-000000000012", "/code/old"),
+    ],
+  } = {}) {
+    const github = {
+      read: vi.fn(async ({ projectIds }: { projectIds: string[] }) => ({
+        databaseEpoch: 1,
+        projects: projectIds.map((projectId) => ({ projectId, state: "not-connected" })),
+      })),
     };
+    const list = vi.fn((projectId: string) =>
+      projectId === app ? [{ id: "chat-1", title: "Chat 1" }] : undefined,
+    );
+    const open = vi.fn();
+    const openProject = vi.fn();
+    const snapshot = { databaseEpoch: 1, knownProjects: projects } as unknown as Snapshot;
+    let active = true;
     let tree: Node[] = [];
     const render = () => {
       tree = elements(
         harness().render(() =>
-          ProjectSettings({
-            factory: { api },
-            identity,
-            project,
-            open: true,
-            revision: "2:0",
+          ProjectsPage({
+            snapshot,
+            active,
+            github: withGithub ? (github as unknown as ProjectGithubApi) : undefined,
+            chats: { list, open },
+            onOpenProject: openProject,
           }),
         ),
       );
@@ -78,75 +103,131 @@ describe("a project's Settings tab", () => {
       return render();
     };
     const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
-    const button = (label: string) =>
-      tree.find((node) => text(node) === label && "onClick" in node.props)?.props;
-    return { api, render, load, find, button, tree: () => tree };
+    const tabs = () => tree.find((node) => typeof node.props.selectedIndex === "number")?.props;
+    const tabNames = () =>
+      tree
+        .filter((node) => (node.type as { displayName?: string }).displayName === "Tab")
+        .map(text);
+    return {
+      github,
+      list,
+      open,
+      openProject,
+      load,
+      find,
+      tabNames,
+      tree: () => tree,
+      bar: () => elements(find(PageTitle)?.actionBarItems),
+      picker: () =>
+        elements(find(PageTitle)?.actionBarItems).find((node) => node.type === ProjectPicker)
+          ?.props,
+      selected: () => tabNames()[tabs()?.selectedIndex as number],
+      /** Chooses a tab by its name, as a click on it does. */
+      choose: async (name: string) => {
+        call(tabs(), "onChange", { selectedIndex: tabNames().indexOf(name) });
+        return load();
+      },
+      /** Puts another page in front, or the Projects page back in front. */
+      show: async (front: boolean) => {
+        active = front;
+        return load();
+      },
+    };
   }
 
-  it("reads the Factory, then shows it under its heading", async () => {
-    const page = setup(async () => ({ factories: [{ projectId: app, enabled: true }] }) as never);
-    page.render();
-    expect(page.tree().find((node) => node.type === "h2")?.props.children).toBe("Factory");
-    expect(page.tree().some((node) => node.props.description === "Reading the Factory…")).toBe(
-      true,
-    );
+  it("opens on Chats of the first known project, and keeps the tab as the project changes", async () => {
+    const page = setup();
     await page.load();
-    expect(page.api.listAll).toHaveBeenCalledExactlyOnceWith({ databaseEpoch: 1 });
-    expect(page.find(ProjectFactory)).toMatchObject({
-      api: page.api,
-      identity,
-      open: true,
-      revision: "2:0",
+    expect(page.find(PageTitle)?.page).toBe("projects");
+    expect(page.tabNames()).toEqual(["Pull requests", "Issues", "Chats"]);
+    expect(page.selected()).toBe("Chats");
+    expect(page.picker()).toMatchObject({ project: { id: api } });
+    expect(page.picker()?.projects).toHaveLength(3);
+    // The first project is not open, so it has no chats to list.
+    expect(page.find(ProjectChats)?.chats).toBeUndefined();
+
+    call(page.picker(), "onChoose", app);
+    await page.load();
+    expect(page.selected()).toBe("Chats");
+    expect(page.list).toHaveBeenLastCalledWith(app);
+    expect(page.find(ProjectChats)?.chats).toEqual([{ id: "chat-1", title: "Chat 1" }]);
+    call(page.find(ProjectChats), "onOpen", "chat-1");
+    expect(page.open).toHaveBeenCalledWith("chat-1");
+  });
+
+  it("reads GitHub only while Pull requests or Issues is shown, once for both, per project", async () => {
+    const page = setup();
+    await page.load();
+    expect(page.github.read).not.toHaveBeenCalled();
+    await page.choose("Pull requests");
+    expect(page.github.read).toHaveBeenCalledExactlyOnceWith({
+      projectIds: [api],
+      databaseEpoch: 1,
     });
-    expect(page.button("New Factory")).toBeUndefined();
-  });
-
-  it("offers New Factory for a project without one, and shows the Factory once created", async () => {
-    const page = setup(async () => ({ factories: [] }) as never);
-    await page.load();
-    expect(page.find(ProjectFactory)).toBeUndefined();
-    expect(page.find(ProjectFactoryWizard)).toBeUndefined();
-    call(page.button("New Factory"), "onClick");
-    page.render();
-    expect(page.find(ProjectFactoryWizard)).toMatchObject({ identity, project });
-    call(page.find(ProjectFactoryWizard), "onClose");
-    page.render();
-    expect(page.find(ProjectFactoryWizard)).toBeUndefined();
-
-    call(page.button("New Factory"), "onClick");
-    page.render();
-    call(page.find(ProjectFactoryWizard), "onCreated");
-    page.render();
-    expect(page.find(ProjectFactoryWizard)).toBeUndefined();
-    expect(page.find(ProjectFactory)).toBeDefined();
-  });
-
-  it("says why the Factory could not be read, and reads again on Retry", async () => {
-    const page = setup(async () => Promise.reject(new Error("No database.")));
-    await page.load();
-    expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not read the Factory. No database.",
+    expect(page.find(ProjectPullRequests)).toMatchObject({
+      name: "api",
+      read: { state: "ready", overview: { projectId: api, state: "not-connected" } },
     });
-    page.api.listAll.mockResolvedValueOnce({ factories: [] });
-    call((page.find(ErrorNotice) as { action: Props }).action, "onClick");
-    page.render();
-    expect(page.find(ErrorNotice)).toBeUndefined();
+    // Only the shown tab renders, and Issues shows the same read.
+    expect(page.find(ProjectChats)).toBeUndefined();
+    await page.choose("Issues");
+    expect(page.github.read).toHaveBeenCalledTimes(1);
+    expect(page.find(ProjectIssues)).toMatchObject({ name: "api", read: { state: "ready" } });
+    // Another project is read for itself, on the same tab.
+    call(page.picker(), "onChoose", app);
     await page.load();
-    expect(page.api.listAll).toHaveBeenCalledTimes(2);
-    expect(page.button("New Factory")).toBeDefined();
+    expect(page.selected()).toBe("Issues");
+    expect(page.github.read).toHaveBeenLastCalledWith({ projectIds: [app], databaseEpoch: 1 });
+    call(page.find(ProjectIssues), "onRetry");
+    await page.load();
+    expect(page.github.read).toHaveBeenCalledTimes(3);
+    // Leaving the page or the tab reads nothing more; coming back reads again.
+    await page.show(false);
+    await page.choose("Chats");
+    await page.show(true);
+    expect(page.github.read).toHaveBeenCalledTimes(3);
+    await page.choose("Pull requests");
+    expect(page.github.read).toHaveBeenCalledTimes(4);
   });
 
-  it("ignores a check that ends after the tab closed", async () => {
-    let answer: (value: unknown) => void = () => undefined;
-    const page = setup(() => new Promise((resolve) => (answer = resolve as never)));
-    page.render();
-    harness().unmount();
-    answer({ factories: [] });
-    await settle();
-    // Shown again, it checks afresh and shows nothing it did not read itself.
-    page.render();
-    expect(page.button("New Factory")).toBeUndefined();
-    expect(page.api.listAll).toHaveBeenCalledTimes(2);
+  it("has only Chats without GitHub, and names a lone project instead of offering a menu", async () => {
+    const page = setup({
+      github: false,
+      projects: [known(app, "/code/app", { active: true })],
+    });
+    await page.load();
+    expect(page.tabNames()).toEqual(["Chats"]);
+    expect(page.selected()).toBe("Chats");
+    const path = page.bar().find((node) => node.props.className === "projects-path");
+    expect(path?.props).toMatchObject({ title: "/code/app", children: "app" });
+  });
+
+  it("offers Ask its project while shown, and nothing after leaving", async () => {
+    // The hook harness reads a context's current value; no provider is mounted.
+    const context = AskStoreContext as unknown as { _currentValue: AskStore | undefined };
+    const store = new AskStore();
+    context._currentValue = store;
+    onTestFinished(() => {
+      context._currentValue = undefined;
+    });
+    const page = setup();
+    await page.load();
+    expect(store.snapshot().page).toEqual({
+      label: "Project: api",
+      page: { kind: "project", project: "/code/api" },
+    });
+    await page.show(false);
+    expect(store.snapshot().page).toBeUndefined();
+  });
+
+  it("offers to open a project when none is known", async () => {
+    const page = setup({ projects: [] });
+    await page.load();
+    expect(page.tabNames()).toEqual([]);
+    const button = page.tree().find((node) => text(node) === "Open Project" && node.props.onClick);
+    call(button?.props, "onClick");
+    expect(page.openProject).toHaveBeenCalledOnce();
+    expect(page.github.read).not.toHaveBeenCalled();
   });
 });
 

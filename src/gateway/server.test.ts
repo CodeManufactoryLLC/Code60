@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { encodeMcpText } from "../contracts/index.js";
 import { hostPlatform, readPrivateJson } from "../platform/index.js";
 import { pairingControl } from "./pairing.js";
-import { factoryReport, managementRequest, startGateway } from "./server.js";
+import { managementRequest, startGateway } from "./server.js";
 
 // The version a page from this build sends; vitest.config.ts fills it in from package.json.
 declare const __CODE60_VERSION__: string;
@@ -60,31 +60,6 @@ async function fixture(
   owned.push({ directory, gateway });
   return { directory, gateway, env };
 }
-it("keeps Factory stops out of the Inbox until the person holds them and briefs Relay on retries", () => {
-  const projectId = crypto.randomUUID();
-  const specId = crypto.randomUUID();
-  const workflowId = crypto.randomUUID();
-  const item = { specId, itemId: `spec:${specId}:attention:1`, kind: "attention" as const };
-  const lists = {
-    attention: [{ projectId, specId, title: "Export", workflowId, step: "review" }],
-    waiting: [{ projectId, specId: crypto.randomUUID(), title: "Import" }],
-  };
-  const retries = new Map([[`${workflowId}:review`, 2]]);
-  const workflows = {
-    deliveryRetries: (id: string, stage: string) => retries.get(`${id}:${stage}`),
-  };
-  const owner = factoryReport(lists, [{ ...item, holder: `spec:${specId}` }], workflows);
-  expect(owner.alerts).toEqual([]);
-  expect(owner.events.map((event) => event.code)).toEqual(["factory_waiting"]);
-  const relay = factoryReport(lists, [{ ...item, holder: "relay" }], workflows);
-  expect(relay.alerts).toEqual([]);
-  expect(relay.events[0]?.summary).toContain("Automatic retries granted for this step: 2.");
-  retries.clear();
-  const person = factoryReport(lists, [{ ...item, holder: null }], workflows);
-  expect(person.events[0]?.summary).not.toContain("Automatic retries");
-  expect(person.alerts.map((alert) => alert.title)).toEqual(["Spec needs attention: Export"]);
-});
-
 it("fences exact-text MCP management, keeps definitions out of snapshots and fits a one-MiB file on the wire", async () => {
   const { directory, gateway } = await fixture();
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>

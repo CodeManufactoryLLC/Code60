@@ -90,8 +90,8 @@ test("browser: fresh Codex install, private device login, ACP verification, save
     await stopped(fixture.processLog, true);
     await wizard.getByRole("button", { name: "Close provider setup", exact: true }).click();
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    // Setup connects the default database, so the app opens on the Factory.
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    // Setup connects the default database, so the app opens on Chats.
+    await expect(page.locator("#panel-chat")).toBeVisible();
     const states = await readFile(join(fixture.directory, "state/code60/desktop.json"), "utf8");
     expect(JSON.parse(states).agentSetup.version).toBe(1);
     expect(states).not.toMatch(/QA60|auth\.openai/);

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, quiet or waiting workers, bug reports, security disclosures, and feature requests.
-updated: 2026-12-18
+updated: 2026-12-22
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-18`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -36,7 +36,6 @@ Code60 includes broad keyboard, screen-reader, contrast, and motion accessibilit
 - **Custom shortcuts:** **Settings → Keyboard Shortcuts** changes, removes, or resets any app shortcut and imports or exports them as JSON. `Mod+/` or `?` lists every shortcut, and `Mod` means `Cmd` on macOS and `Ctrl` elsewhere.
 - **Screen readers and status cues:** Controls include accessible labels, Accessible Rich Internet Applications (ARIA) states, and polite or alert status announcements. Status indicators include text labels alongside color.
 - **Themes, text, and system preferences:** **Settings → Appearance** offers **Light**, **Dark**, and **System** themes, a customizable accent color, and optional signal colors. **Settings → Text** adjusts the interface text size. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
-- **Factory page look:** **Settings → Appearance → Factory page** sets the wallpaper, background transparency, glass blur and glass opacity. With `prefers-reduced-transparency`, the glass turns solid.
 - **Navigation sidebar:** In a window 1056 pixels or wider, the sidebar stays beside the page. **Hide sidebar**, next to Back and Forward, hides or shows it.
 - **Current compliance status:** Code60 makes no formal Web Content Accessibility Guidelines (WCAG) compliance claim today. Full accessibility readiness sits under the `v0.12.0` milestone in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 
@@ -58,10 +57,9 @@ Open **System → Debugger** first. Its **Problems** table lists every case, inc
 
 - Code60 tries local repairs first. Choose **Ask Relay** to send one report for an eligible case.
 - **Repairs by Code60:** Each repair runs one Maintenance action. Code60 tries at most three times per case per hour and waits 2 minutes, then 10 minutes, between tries.
-- **Automatically send Debugger reports to Relay** starts off, even after upgrades. When enabled, Relay gets up to two briefs per case and has 2 hours to become idle. Sign-ins always go to you.
-- **Send workflow questions to Relay and Custom Assistants** keeps its previous setting. Questions and reports share a daily limit of 12 turns.
-- **Retry failed work** lets Relay rerun failed jobs, requeue specs or install missing providers. Other switches control individual repairs.
-- **Sources of cases:** Health Check and Maintenance findings open cases. Scheduled Jobs, Workflows, and agent runs that fail also open cases.
+- **Automatically send Debugger reports to Relay** starts off, even after upgrades. When enabled, Relay gets up to two briefs per case and has 2 hours to become idle. Reports have a daily limit of 12 turns, and sign-ins always go to you.
+- **Retry failed work** lets Relay rerun failed jobs or install missing providers. Other switches control individual repairs.
+- **Sources of cases:** Health Check and Maintenance findings open cases. Scheduled Jobs and agent runs that fail also open cases.
 - **Case details and actions:** Filters show **Waiting on you**, **In progress**, or **Resolved**. A case shows its fix, runbook, and timeline, and its menu offers **Check again**, **Ask Relay**, **Repair now**, and **Close case**.
 - **Health Check rows:** The **Debug** action on a failing row opens the matching Debugger case.
 

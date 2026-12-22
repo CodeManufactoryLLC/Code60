@@ -4,13 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkstreamTask } from "../../../bridge/index.js";
-import {
-  HostPlugins,
-  migratePlugins,
-  PLUGIN_MIGRATIONS,
-  readProjectText,
-  sqliteStore,
-} from "../index.js";
+import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
@@ -41,7 +35,6 @@ function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
     confirm: async () => true,
     now: () => new Date(Date.UTC(2026, 11, 21, 0, 0, clock++)).toISOString(),
     changed: vi.fn(),
-    readProjectText,
   });
   return { plugins, known };
 }

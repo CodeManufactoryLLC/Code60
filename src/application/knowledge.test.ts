@@ -68,7 +68,7 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
       },
       readView: async (_caller, _panel, tab) => {
         reads.push(tab.kind);
-        return tab.kind === "plan" ? { title: "Plan", body: "p".repeat(10_000) } : undefined;
+        return tab.kind === "file" ? { title: "File", body: "p".repeat(10_000) } : undefined;
       },
     },
     () => "2026-01-01T00:00:00.000Z",
@@ -112,23 +112,6 @@ const panel = (
 const result = (value: unknown) => (value as { result: Record<string, unknown> }).result;
 
 describe("DesktopKnowledge", () => {
-  it("discovers View Plan without treating saved plan viewing as provider or execution authority", async () => {
-    const { knowledge } = setup({ database: null, providers: [], projectOpen: false });
-    const capabilities = result(
-      await knowledge.call("code60_get_capabilities", { query: "View Plan" }, relay),
-    );
-    expect(capabilities.entries).toEqual([
-      expect.objectContaining({
-        id: "plans",
-        access: expect.stringContaining("right sidebar → + New Tab → View Plan"),
-        availability: expect.objectContaining({
-          status: "unknown",
-          reason: expect.stringContaining("current session has an existing plan"),
-          action: expect.stringContaining("View Plan"),
-        }),
-      }),
-    ]);
-  });
   it.each([false, true])(
     "discovers the auto-name limit with database availability %s",
     async (connected) => {
@@ -445,7 +428,7 @@ describe("DesktopKnowledge", () => {
     const automations = result(
       await knowledge.call(
         "code60_get_capabilities",
-        { query: "recurring single-prompt and workflow jobs" },
+        { query: "recurring single-prompt jobs" },
         project,
       ),
     );
@@ -532,10 +515,9 @@ describe("DesktopKnowledge", () => {
     const { knowledge, reads } = setup();
     const renderer = knowledge.rendererIdentity();
     const relayPanel = randomUUID();
-    const planId = randomUUID();
     knowledge.report(
       panel(renderer, 1, relayPanel, { kind: "relay", conversationId: relayId, generation: 2 }, [
-        { id: 1, kind: "plan", planId },
+        { id: 1, kind: "file", path: "notes.md", savedRevision: false },
       ]),
     );
     const tabs = result(await knowledge.call("code60_get_app_state", { section: "tabs" }, relay));
@@ -574,7 +556,7 @@ describe("DesktopKnowledge", () => {
     knowledge.report(navigation(renderer, 2));
     knowledge.report(
       panel(renderer, 3, relayPanel, { kind: "relay", conversationId: relayId, generation: 2 }, [
-        { id: 1, kind: "plan", planId: randomUUID() },
+        { id: 1, kind: "file", path: "other.md", savedRevision: false },
       ]),
     );
     await expect(
@@ -739,39 +721,24 @@ it("invalidates a discovered file view when its panel subscription or visibility
   }
 });
 
-it("describes workflow drafting and execution prerequisites without starting execution", async () => {
-  const { knowledge: blocked, reads: blockedReads } = setup({ database: null, providers: [] });
-  const blockedCaps = result(
-    await blocked.call("code60_get_capabilities", { query: "Workflows" }, relay),
-  );
-  expect(blockedCaps.entries).toContainEqual(
+it("describes workstreams by Git readiness and never offers specs, plans or workflows", async () => {
+  const entries = async (query: string, gitReady: boolean) =>
+    result(await setup({ gitReady }).knowledge.call("code60_get_capabilities", { query }, relay))
+      .entries as { id: string; tools: string[] }[];
+  const workstreams = (await entries("Workstreams", true)).find(({ id }) => id === "workstreams");
+  expect(workstreams).toMatchObject({ availability: { status: "available" } });
+  expect(workstreams?.tools).toContain("code60_list_workstreams");
+  expect(workstreams?.tools).not.toContain("code60_deliver");
+  expect(await entries("Workstreams", false)).toContainEqual(
     expect.objectContaining({
-      id: "workflows",
-      availability: expect.objectContaining({
-        status: "blocked",
-        reason: expect.stringContaining("Verify at least one provider"),
-      }),
+      id: "workstreams",
+      availability: expect.objectContaining({ status: "blocked" }),
     }),
   );
-  expect(blockedReads).toEqual([]);
-
-  const { knowledge: ready, reads: readyReads } = setup({
-    database: null,
-    providers: ["claude"],
-  });
-  const readyCaps = result(
-    await ready.call("code60_get_capabilities", { query: "Workflows" }, relay),
-  );
-  expect(readyCaps.entries).toContainEqual(
-    expect.objectContaining({
-      id: "workflows",
-      availability: expect.objectContaining({
-        status: "available",
-        reason: expect.stringContaining("pause, resume, steering, and diff inspection"),
-      }),
-    }),
-  );
-  expect(readyReads).toEqual([]);
+  for (const query of ["Specs", "View Plan", "Workflows", "Factory"])
+    expect((await entries(query, true)).map(({ id }) => id)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(specs|plans|workflows|factory)$/)]),
+    );
 });
 
 it("describes human MCP authentication prerequisites without exposing definitions or credentials", async () => {

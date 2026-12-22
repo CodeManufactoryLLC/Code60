@@ -5,7 +5,7 @@ import { privateDirectory } from "../platform/index.js";
 
 /**
  * The one empty private folder that background helper calls (chat titles, search overviews,
- * workflow drafts, memory extraction) run in, for the life of this process.
+ * memory extraction) run in, for the life of this process.
  *
  * It is the same folder for every call because a provider writes the working folder into its
  * system prompt: a fresh folder per call changes that prompt every time, so the provider's prompt

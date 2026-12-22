@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isSettingsSection, type PageId, pageDefinitions, startPage } from "./navigation.js";
+import { isSettingsSection, type PageId, pageDefinitions } from "./navigation.js";
 import type { Destination } from "./navigation-history.js";
 
 /** Persist only route identities. Browser storage is untrusted and can be unavailable. */
@@ -35,15 +35,8 @@ export function readResume(storage: Storage, key: string): Destination | undefin
   }
 }
 
-/**
- * Where a window opens without a saved destination: the Factory once a database is connected
- * (`startPage`), and Relay before that.
- */
-export function resumeFallback(
-  database: string | null,
-  relay: string | undefined,
-): Destination | undefined {
-  if (startPage(database) === "factory") return { page: "factory" };
+/** Where a window opens without a saved destination it can still show: Relay, on Chats. */
+export function resumeFallback(relay: string | undefined): Destination | undefined {
   return relay ? { page: "chat", chat: relay } : undefined;
 }
 

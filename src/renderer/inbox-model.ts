@@ -19,9 +19,7 @@ import type { ApprovalAnswer } from "./pending-approvals.js";
  */
 export const INBOX_ALERT_KEYS = {
   approval: "live:approval:",
-  planDraft: "live:plan-draft:",
   signIn: "live:sign-in:",
-  workflow: "live:workflow:",
 } as const;
 
 export type InboxBucket = "needs-you" | "for-info";
@@ -59,17 +57,11 @@ const INBOX_SECTION_LABELS: Record<InboxBucket, string> = {
   "for-info": "For your info",
 };
 
-/**
- * Alerts that wait on a decision or a sign-in from the human, rather than reporting an outcome. A
- * workflow's questions go to the conversation that owns it, so its alerts are only for info.
- */
+/** Alerts that wait on a decision or a sign-in from the human, rather than reporting an outcome. */
 export function inboxBucket(alert: AlertRecord): InboxBucket {
-  const key = alert.dedupeKey ?? "";
   switch (alert.source) {
     case "approval":
       return "needs-you";
-    case "plan":
-      return key.startsWith(INBOX_ALERT_KEYS.planDraft) ? "needs-you" : "for-info";
     case "provider":
       return "needs-you";
     default:
@@ -131,21 +123,13 @@ function projectForRun(
     ?.id;
 }
 
-/**
- * The open project an alert belongs to, when its target names a spec of it or its target or
- * approval names a project run.
- */
+/** The open project an alert belongs to, when its target or approval names a project run. */
 export function alertProject(
   alert: AlertRecord,
   snapshot: InboxSnapshot | undefined,
 ): string | undefined {
   if (!snapshot) return;
   const projects = loadedProjects(snapshot);
-  const target = alert.target;
-  if (target.kind === "spec")
-    return projects.some((project) => project.id === target.projectId)
-      ? target.projectId
-      : undefined;
   const candidates = [
     parseApprovalKey(alert.dedupeKey)?.runId,
     alert.target.kind === "conversation" ? alert.target.id : undefined,

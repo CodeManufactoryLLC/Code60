@@ -5,7 +5,6 @@ import {
   type DetailRequest,
   type DetailScope,
   detailScopeKey,
-  type Snapshot,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { useConnectionState } from "./connection-state.js";

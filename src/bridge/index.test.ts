@@ -250,13 +250,14 @@ describe("desktop IPC validation", () => {
   });
   it("accepts only editable canonical prompt templates and rejects read-only or legacy IDs", () => {
     expect(parsePromptTemplateId("handoff.first-turn")).toBe("handoff.first-turn");
-    expect(parsePromptTemplateId("plan.accepted.project")).toBe("plan.accepted.project");
+    expect(parsePromptTemplateId("worker.updates.project")).toBe("worker.updates.project");
     for (const value of [
       "other",
       "handoffTurn",
       "contract.relay-addendum",
       "memory.checkpoint-extract",
       "command.plan",
+      "plan.accepted.project",
       "",
       null,
       1,
@@ -269,10 +270,10 @@ describe("desktop IPC validation", () => {
       template: "Hi {{message}}",
     });
     expect(
-      parseSavePromptTemplate({ id: "plan.accepted.project", template: "Execute {{planId}}" }),
+      parseSavePromptTemplate({ id: "worker.updates.project", template: "Read {{updates}}" }),
     ).toEqual({
-      id: "plan.accepted.project",
-      template: "Execute {{planId}}",
+      id: "worker.updates.project",
+      template: "Read {{updates}}",
     });
     for (const value of [
       { id: "handoff.first-turn", template: "{{summary}}" },
@@ -284,6 +285,7 @@ describe("desktop IPC validation", () => {
       { id: "memory.checkpoint-extract", template: "Override memory" },
       { id: "handoffTurn", template: "{{message}}" },
       { id: "other", template: "x" },
+      { id: "plan.accepted.project", template: "Execute {{planId}}" },
       { id: "handoff.first-turn", template: "{{message}}", extra: true },
       "handoff.first-turn",
     ])

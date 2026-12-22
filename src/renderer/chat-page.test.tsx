@@ -41,17 +41,6 @@ const run = (id: string, status: RunStatus): RunView => ({
   pending: [],
   stopping: false,
 });
-const plan = (title: string) => ({
-  id: "00000000-0000-4000-8000-000000000001",
-  chatId: "orchestrator",
-  project: "/project",
-  revision: 1,
-  proposalRevision: 1,
-  title,
-  state: "draft" as const,
-  completed: 0,
-  total: 1,
-});
 const worker = (id: string, status: RunStatus): DesktopRun =>
   ({ record: { id }, view: run(id, status) }) as DesktopRun;
 /** The app shell's page opener, when a test renders inside it. */
@@ -434,7 +423,6 @@ describe("orchestration chat contract", () => {
           when: "every 1 hour",
           paused: true,
           onlyIfChanged: false,
-          projects: [],
           setAt: "2026-12-17T12:00:00.000Z",
           setBy: "agent",
           quietSkips: 0,
@@ -458,14 +446,6 @@ describe("orchestration chat contract", () => {
     expect(html.slice(0, html.indexOf('class="chat-transcript"'))).not.toContain(
       "Project readiness",
     );
-  });
-
-  it("does not duplicate plan tabs with chat-header plan buttons", () => {
-    const html = render("idle", [], [], [], [], "/db", 1, {}, { plans: [plan("A new plan")] });
-    expect(html).not.toContain('class="chat-plans');
-    expect(html).not.toContain('aria-label="Plans"');
-    expect(html).not.toContain("Plan · A new plan");
-    expect(html).not.toContain('class="orchestration-chat-heading');
   });
 
   it("shows the connecting status in the transcript and the empty prompt only once ready", () => {
@@ -700,7 +680,7 @@ describe("orchestration chat contract", () => {
     expect(ordinary).not.toContain("Open Providers");
   });
 
-  it("offers Accept plan and Undo recovery as notices with their actions", () => {
+  it("offers Undo recovery as a notice with its action", () => {
     const html = render(
       "idle",
       [],
@@ -711,12 +691,9 @@ describe("orchestration chat contract", () => {
       1,
       {},
       {
-        plans: [plan("Refactor auth")],
         checkpoint: { id: "c", turn: 1, phase: "undoing" },
       },
     );
-    expect(html).toContain("Plan ready for review: Refactor auth");
-    expect(html).toContain(">Accept plan</button>");
     expect(html).toContain("Undo needs recovery");
     expect(html).toContain(">Resume</button>");
     expect(html.indexOf(">Resume</button>")).toBeLessThan(html.indexOf('class="chat-composer"'));

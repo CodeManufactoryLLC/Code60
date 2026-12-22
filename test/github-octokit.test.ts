@@ -663,9 +663,9 @@ describe("octokitGithub writes", () => {
   });
 });
 
-describe("octokitGithub opens a Factory pull request", () => {
+describe("octokitGithub opens a pull request", () => {
   const pull = {
-    head: "code60/factory-01900000-0000-4000-8000-000000000001",
+    head: "code60/run-01900000-0000-4000-8000-000000000001",
     base: "main",
     title: "Inbox alerts",
     body: "## Intent",
@@ -734,83 +734,5 @@ describe("token expiry", () => {
     expect(await read({})).toBeNull();
     for (const value of ["tomorrow", "2026-12-31", "2026-13-45 99:99:99 UTC", "x".repeat(50)])
       expect(await read({ "github-authentication-token-expiration": value }), value).toBeNull();
-  });
-});
-
-describe("octokitGithub sets the Factory's stage label (KB-SUB-002)", () => {
-  type Sent = { method: string; path: string; body: unknown };
-  const network = (answer: (sent: Sent) => Response | Error) => {
-    const sent: Sent[] = [];
-    const client = octokitGithub(async (input, init) => {
-      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
-      const request = {
-        method: init?.method ?? "GET",
-        path: new URL(String(input)).pathname,
-        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
-      };
-      sent.push(request);
-      const reply = answer(request);
-      if (reply instanceof Error) throw reply;
-      return reply;
-    });
-    return { client, sent };
-  };
-  const labels = (...names: string[]) => names.map((name) => ({ name, color: "ededed" }));
-
-  it("adds the label, then removes only the other labels of the fixed set", async () => {
-    const { client, sent } = network((request) =>
-      request.method === "POST"
-        ? json(labels("bug", "code60:building", "Code60:Queued", "code60:later", "CODE60:Done"))
-        : request.path.endsWith("CODE60%3ADone")
-          ? json({ message: "Label does not exist" }, 404)
-          : json(labels("bug")),
-    );
-    await client.stageLabel(TOKEN, repository, 5, "code60:building");
-    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
-      ["POST", "/repos/acme/widgets/issues/5/labels", { labels: ["code60:building"] }],
-      ["DELETE", "/repos/acme/widgets/issues/5/labels/Code60%3AQueued", null],
-      // Already gone: that is what was wanted.
-      ["DELETE", "/repos/acme/widgets/issues/5/labels/CODE60%3ADone", null],
-    ]);
-  });
-
-  it("reads the labels and removes every label of the set when the spec has no stage", async () => {
-    const { client, sent } = network((request) =>
-      request.method === "GET" ? json(labels("code60:in-review", "help wanted")) : json([]),
-    );
-    await client.stageLabel(TOKEN, repository, 12, null);
-    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      "GET /repos/acme/widgets/issues/12/labels",
-      "DELETE /repos/acme/widgets/issues/12/labels/code60%3Ain-review",
-    ]);
-  });
-
-  it("marks a change nobody knows the outcome of, and stops at the first failure", async () => {
-    const cases: [Response | Error, string, boolean][] = [
-      [json({ message: "Validation Failed SECRET-TEXT" }, 422), "conflict", false],
-      [json({ message: "Not Found" }, 404), "not-found", false],
-      [json({ message: "Server Error" }, 502), "network", true],
-      [new Error("Network request failed"), "network", true],
-      [json({ unexpected: true }), "invalid-response", true],
-    ];
-    for (const [answer, expected, uncertain] of cases) {
-      const { client, sent } = network(() => (answer instanceof Error ? answer : answer.clone()));
-      const error = await client
-        .stageLabel(TOKEN, repository, 5, "code60:done")
-        .catch((cause: unknown) => cause);
-      expect(sent, expected).toHaveLength(1);
-      expect((error as GithubError).problem, expected).toBe(expected);
-      expect((error as GithubError).uncertain, expected).toBe(uncertain);
-      expect((error as GithubError).message).not.toContain("SECRET-TEXT");
-    }
-    const { client } = network((request) =>
-      request.method === "POST"
-        ? json(labels("code60:done", "code60:queued"))
-        : json({ message: "Forbidden" }, 403),
-    );
-    const refused = await client
-      .stageLabel(TOKEN, repository, 5, "code60:done")
-      .catch((cause: unknown) => cause);
-    expect((refused as GithubError).problem).toBe("forbidden");
   });
 });

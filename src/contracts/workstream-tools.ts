@@ -4,8 +4,6 @@ import {
   workstreamTaskChangesSchema,
   workstreamTaskId,
 } from "./plugins/workstreams.js";
-import { isSpecTool } from "./spec-tools.js";
-import { isWorkflowTool } from "./workflow-tools.js";
 
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
@@ -24,10 +22,6 @@ export const WORKSTREAM_TOOLS = [
 export type WorkstreamTool = (typeof WORKSTREAM_TOOLS)[number];
 export const isWorkstreamTool = (name: string): name is WorkstreamTool =>
   (WORKSTREAM_TOOLS as readonly string[]).includes(name);
-
-/** Tools a workstream's own tasks and files take the place of. */
-export const isReplacedInWorkstream = (name: string) =>
-  isSpecTool(name) || isWorkflowTool(name) || /^code60_(create|update|read)_plan$/.test(name);
 
 const path = z.string().min(1).max(1_024);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);

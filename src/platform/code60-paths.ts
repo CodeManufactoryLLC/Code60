@@ -84,7 +84,6 @@ export function code60Paths(env: Env) {
     mailbox: join(state, "mailbox.sqlite"),
     debugger: join(state, "debugger"),
     relay: join(state, "relay"),
-    workflows: join(state, "workflows"),
     usage: join(state, "usage"),
     mcpConfiguration: join(state, "mcp-configuration"),
     mcpAuthentication: join(state, "mcp-authentication"),

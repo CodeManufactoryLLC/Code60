@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderChatRules, type SavedChat } from "../bridge/index.js";
-import { savedChatOf, takeSavedChat } from "./chat-saved.js";
+import { renderChatRules, type SavedChat, savedChatSchema } from "../bridge/index.js";
+import { savedArchived, savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { type ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import {
   noteDirectMessage,
@@ -18,7 +18,7 @@ const coordinator = () =>
     changed: () => {},
     formatUpdates: JSON.stringify,
     deliver: () => Promise.resolve(true),
-    mail: () => ({}) as never,
+    mail: () => ({ closed: () => {} }) as never,
   });
 function owner() {
   const conversations = coordinator();
@@ -50,6 +50,16 @@ describe("a workstream's Work Owner", () => {
     expect(session.directNotes).toEqual([]);
   });
 
+  it("still leads its workstream when Retry replaces it with a fresh chat", () => {
+    const { conversations, session } = owner();
+    noteDirectMessage(conversations.sessions, session.chatGeneration, "claude-1", "Use blue");
+    const next = conversations.replace(session, "/project");
+    expect(next).not.toBe(session);
+    expect(next.workstream).toEqual({ id });
+    expect(next.directNotes).toEqual([{ runId: "claude-1", text: "Use blue" }]);
+    expect(conversations.sessions.filter((entry) => entry.workstream)).toEqual([next]);
+  });
+
   it("keeps its workstream and unheard messages across a restart", () => {
     const { conversations, session } = owner();
     noteDirectMessage(conversations.sessions, session.chatGeneration, "claude-1", "Use blue");
@@ -63,6 +73,31 @@ describe("a workstream's Work Owner", () => {
     takeSavedChat(restored, saved);
     expect(restored.workstream).toEqual({ id });
     expect(restored.directNotes).toEqual([{ runId: "claude-1", text: "Use blue" }]);
+  });
+
+  it("starts an old spec's or workflow's chat closed, and keeps it open once a person opens it", () => {
+    const identity = {
+      directoryId: id,
+      runId: "claude-0",
+      provider: "claude",
+      commandHash: "a".repeat(64),
+    };
+    const plain = savedChatOf(coordinator().create(), identity);
+    expect(plain.archived).toBe(false);
+    expect(savedArchived(plain)).toBe(false);
+    expect(savedArchived({ ...plain, archived: true })).toBe(true);
+    for (const old of [{ spec: { id } }, { workflow: { id, revision: 2 } }]) {
+      const saved = savedChatSchema.parse({ ...plain, title: "Export", ...old });
+      expect(savedArchived(saved)).toBe(true);
+      const session = coordinator().create();
+      takeSavedChat(session, saved);
+      expect(session).toMatchObject({ archived: true, title: "Export", restored: true });
+      session.archived = false;
+      const again = savedChatOf(session, identity);
+      expect(again).not.toHaveProperty("spec");
+      expect(again).not.toHaveProperty("workflow");
+      expect(savedArchived(again)).toBe(false);
+    }
   });
 
   it("is the one the workstream already has, opened again", async () => {

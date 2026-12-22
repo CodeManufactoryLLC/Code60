@@ -56,9 +56,6 @@ export interface AppPagesProps {
   showProject(projectId: string, runId?: string, current?: () => boolean): Promise<void>;
   openReview(id: string): void;
   openRelay(): Promise<void>;
-  /** The spec dialog stays over the page that launched it. */
-  requestedSpec?: import("./spec-alert.js").SpecRequest | undefined;
-  requestSpec(request: import("./spec-alert.js").SpecRequest | undefined): void;
   act(action: Action): Promise<boolean>;
   fileAction(action: FileTabAction): void;
   accept: (snapshot: import("../bridge/index.js").Snapshot) => void;

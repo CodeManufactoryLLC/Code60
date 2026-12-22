@@ -1,4 +1,4 @@
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { DesktopRun } from "../bridge/index.js";
 import { recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { pageCommands } from "./navigation.js";

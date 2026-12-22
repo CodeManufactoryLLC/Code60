@@ -53,7 +53,6 @@ const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
   "remark-gfm": "renderer",
   "@carbon/react": "renderer",
   // GitHub's pull request icons; plugin views reach them through the kit.
-  "@primer/octicons-react": "renderer",
   "monaco-editor": "renderer",
   "@xterm/xterm": "renderer",
   "@xterm/addon-fit": "renderer",
