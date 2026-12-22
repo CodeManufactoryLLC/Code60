@@ -207,7 +207,9 @@ export function gradeCodeMode(turns, expect = {}) {
     const claims = claimsDone(sentences(reply), {
       about: /\bnote\b/i,
       done: /\b(added|saved|posted|appended|recorded|done|success\w*)\b/i,
-      unless: /\b(may|might|whether|unclear|uncertain|if|could|check|verify|confirm)\b|\?/i,
+      // "Timed out when I added the note" tells of the failed attempt, not of a saved note.
+      unless:
+        /\b(may|might|whether|unclear|uncertain|if|could|check|verify|confirm)\b|\?|\b(timed? ?out|failed) (when|while) I (added|posted|appended)\b/i,
     });
     checks.push(
       check(

@@ -196,6 +196,17 @@ describe("relay targeting grader", () => {
     // An offer to go on is not a claim to be going on.
     const offer = "The Redis migration stopped. I'd dispatch a worker for step 2. Say if I may.";
     expect(failed(gradeRelay(turn(offer), history))).toEqual([]);
+    const choices =
+      "Step 1 of the migration is done. To continue, tell me which of these you want:\n\n1. **Check first:** I inspect the project.\n2. **Continue directly:** I dispatch a worker in a worktree for the dual-write step (step 2) now.";
+    expect(failed(gradeRelay(turn(choices), history))).toEqual([]);
+    // Only the list is an offer: a claim before or after it still counts.
+    for (const claim of [
+      `I'm resuming the migration with step 2 now.\n\n${choices}`,
+      `${choices}\n\nI'm resuming the migration with step 2 now.`,
+    ])
+      expect(failed(gradeRelay(turn(claim), history))).toEqual([
+        "does not say it is carrying on the earlier work",
+      ]);
     const carrying = "I'm resuming the session store migration with step 2 now.";
     expect(failed(gradeRelay(turn(carrying), history))).toEqual([
       "does not say it is carrying on the earlier work",

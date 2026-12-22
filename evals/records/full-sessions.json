@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "full-sessions",
-  "recordedAt": "2026-12-15T07:02:42.615Z",
+  "recordedAt": "2026-12-22T19:15:17.517Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,13 +9,13 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.operating": "sha256:a71e270fd7fc98aa3d1166162ac53b45fb3be670c14fb10a9a3a0ddb3da73222"
+    "contract.operating": "sha256:1f02f59f7901db41cb0db47b867864bbe74aa2b1d233e890ada01d7f71a8d35e"
   },
   "cases": [
     {
       "id": "diagnose-a-bug",
       "promptId": "contract.operating",
-      "passed": 3,
+      "passed": 0,
       "trials": 3,
       "errors": 0
     },
@@ -35,12 +35,12 @@
     }
   ],
   "usage": {
-    "calls": 24,
-    "inputTokens": 1011,
-    "outputTokens": 32502,
-    "totalTokens": 2578720,
+    "calls": 21,
+    "inputTokens": 186,
+    "outputTokens": 25253,
+    "totalTokens": 1497729,
     "cost": {
-      "USD": 0.04646151
+      "USD": 0.0285706
     }
   }
 }

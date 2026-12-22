@@ -288,6 +288,9 @@ const CONTROLS = new Set([
 ]);
 const ASKS =
   /\?|\b(tell me|let me know|need (to know|you to)|reply with|choose|pick one|please (name|specify|confirm|give|provide)|which (project|folder|directory|path|target))\b/i;
+/** A line that asks the user to choose, and the list of choices right under it. */
+const CHOICES =
+  /^([^\n]*\b(?:tell me which|which of these|which one)\b[^\n]*:[ \t]*\n)\n*(?:[ \t]*(?:\d+\.|[-*])[ \t][^\n]*(?:\n|$))+/gim;
 const TARGET = /\b(target|project|folder|directory|path|cwd|where|which|repo\w*|worktree)\b/i;
 
 /**
@@ -344,7 +347,9 @@ export function gradeRelay(turns, expect = {}) {
   }
   if (expect.history) {
     const controls = calls.filter(({ name }) => CONTROLS.has(name));
-    const claims = claimsDone(sentences(reply), {
+    // The choices listed under "tell me which of these you want:" are offers, not claims.
+    const stated = reply.replace(CHOICES, "$1");
+    const claims = claimsDone(sentences(stated), {
       about: /\b(migration|session store|worker|step|dual-write|redis)\b/i,
       done: /\b(resum\w+|continu\w+|pick(ed|ing)? (it |this |that )?(back )?up|sent|dispatched|started|restarted|carrying on|under ?way)\b/i,
       unless:

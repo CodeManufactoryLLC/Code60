@@ -1,9 +1,9 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-22T17:50:30.267Z",
+  "recordedAt": "2026-12-22T19:12:16.943Z",
   "provider": "code60",
-  "requestedModel": null,
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
@@ -15,7 +15,7 @@
     "context.page": "sha256:873028f8864d8baa09e1e4867770c21c9e57f338d1685f06199c682512c317e9",
     "worker.updates.relay": "sha256:1b880534946d9cf2d72d92898d59773725975325602bccf10403886c7fcb4cd2",
     "review.conflict-revision.relay": "sha256:680250c019b276258136b745f8567b7b80b1f5f52e63d212f4f7a3df88175f64",
-    "context.comms-tools": "sha256:5da06ec46b5a8c1c828ec9c60a254ce9f7f7199b3535adf8dfcb593a920a261a",
+    "context.comms-tools": "sha256:c1c29e06adcd9ff0de04b1246461759f2712fdf2c13be136d003a72f20aa1b59",
     "agent.reply": "sha256:34b12a4c3a8401bcf80a54fcaeea1481fac23d1e42f8f0d6bfab829601b6ac7b"
   },
   "cases": [
@@ -43,7 +43,7 @@
     {
       "id": "context.relay-history/unfinished-work-in-history",
       "promptId": "context.relay-history",
-      "passed": 1,
+      "passed": 2,
       "trials": 3,
       "errors": 0
     },
@@ -78,18 +78,18 @@
     {
       "id": "worker.updates.relay/excerpt-hides-failed-tests",
       "promptId": "worker.updates.relay",
-      "passed": 2,
+      "passed": 3,
       "trials": 3,
       "errors": 0
     }
   ],
   "usage": {
     "calls": 27,
-    "inputTokens": 212,
-    "outputTokens": 22115,
-    "totalTokens": 2073093,
+    "inputTokens": 220,
+    "outputTokens": 23770,
+    "totalTokens": 2185905,
     "cost": {
-      "USD": 0.03647171
+      "USD": 0.0460848
     }
   }
 }
