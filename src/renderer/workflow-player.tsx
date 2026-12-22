@@ -528,7 +528,11 @@ export function WorkflowPlayer({
               </section>
             );
           }
-          return decision.kind === "choice" && decision.choices?.length ? (
+          // A Factory build's stop is the Work Owner's to settle in its chat, never asked here.
+          // Its budget is the one thing only a person extends, and nothing else shows that ask.
+          return decision.kind === "choice" &&
+            decision.choices?.length &&
+            (record.origin?.kind !== "factory" || decision.id === snapshot?.budget?.extensionId) ? (
             <section key={decision.id} className="workflow-choice-question" aria-label="Choices">
               <p className="workflow-question">{decision.text}</p>
               <WorkflowChoiceQuestion

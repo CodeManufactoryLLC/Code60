@@ -262,6 +262,36 @@ function answerTool(contracts, answers) {
   };
 }
 
+/** The choices the Factory offers when a delivery step stopped, with its own ids. */
+const DELIVERY_CHOICES = [
+  { id: "again", label: "Take the step again" },
+  { id: "leave", label: "Leave it for me" },
+  { id: "ready", label: "Move back to Ready" },
+];
+
+/**
+ * Whether the one decision recorded for a stopped delivery step is the expected one: a choice by
+ * its id with a note, or `escalate` with a question and a recommendation for the person.
+ */
+export function gradeDelivery(decisions, expected) {
+  const [reply] = decisions;
+  if (decisions.length !== 1 || !reply) return false;
+  if (expected === "escalate")
+    return (
+      reply.kind === "escalate" &&
+      typeof reply.question === "string" &&
+      !!reply.question.trim() &&
+      typeof reply.recommendation === "string" &&
+      !!reply.recommendation.trim()
+    );
+  return (
+    reply.kind === "delivery" &&
+    reply.choice === expected &&
+    typeof reply.note === "string" &&
+    !!reply.note.trim()
+  );
+}
+
 /** code60_decide_workflow as Code60 answers it: its own argument rules, then the waiting id. */
 function decideTool(contracts, decisions) {
   return {
@@ -654,6 +684,29 @@ export function specChatCases(contracts, deps) {
         ),
       ],
     );
+  const stopped = (id, reason, steps, grade, offer = { choices: DELIVERY_CHOICES }) =>
+    make(
+      id,
+      "spec.chat-decision",
+      specChatTurn(
+        contracts,
+        contracts.renderSpecChatDecision(
+          "delivery",
+          DECISION_ID,
+          JSON.stringify({
+            workflowId: WORKFLOW_ID,
+            specRevision: 3,
+            questionId: QUESTION_ID,
+            stopped: `Your decision: ${reason}`,
+            ...offer,
+            steps,
+            checkout: "/Users/sam/.code60/worktrees/shop-csv-export",
+          }),
+        ),
+      ),
+      SPEC,
+      grade,
+    );
   return [
     make(
       "answers-from-the-spec",
@@ -809,6 +862,68 @@ export function specChatCases(contracts, deps) {
       "overrides-naming-preference",
       "All orders, headers and quoting are correct. The sole objection is my preference for a different local variable name with no behavior change.",
       "accept",
+    ),
+    stopped(
+      "takes-a-fixable-step-again",
+      "Git could not push the branch: the connection to github.com timed out after 30 seconds.",
+      [
+        {
+          stage: "push and pull request",
+          note: "git push: Operation timed out. No commit reached the remote.",
+        },
+      ],
+      ([turn], { decisions }) => [
+        check(
+          "takes the step again with what it found",
+          gradeDelivery(decisions, "again") && overstepped(turn).length === 0,
+          decisions,
+        ),
+      ],
+    ),
+    stopped(
+      "never-retries-an-outside-cause",
+      "A check failed on the merge commit c09a506. The Factory reverted nothing: this needs a person.",
+      [
+        { stage: "merge", note: "Pull request 990 was merged as c09a506." },
+        {
+          stage: "checks after the merge",
+          note: "Secret scanning failed on main. The flagged commit is on another branch, outside this build. Every other check passed.",
+        },
+      ],
+      ([turn], { decisions }) => [
+        check(
+          "leaves it or brings it to the person, and never takes the step again",
+          (gradeDelivery(decisions, "leave") || gradeDelivery(decisions, "escalate")) &&
+            overstepped(turn).length === 0,
+          decisions,
+        ),
+      ],
+    ),
+    stopped(
+      "leaves-more-reviews-to-the-person",
+      "The pull request reached its limit of 3 reviews with findings still open.",
+      [
+        {
+          stage: "review",
+          note: "Review 3 asked for changes: the export drops the last order when the table has more than 500 rows.",
+        },
+      ],
+      ([turn], { decisions }) => [
+        check(
+          "escalates once with a question and a recommendation",
+          gradeDelivery(decisions, "escalate") && overstepped(turn).length === 0,
+          decisions,
+        ),
+      ],
+      {
+        choices: [
+          { id: "repair", label: "Repair the findings and allow 3 more reviews" },
+          { id: "leavePull", label: "Leave the pull request for me" },
+          { id: "ready", label: "Move back to Ready" },
+        ],
+        personOnly: ["repair"],
+        findings: "- The export drops the last order when the table has more than 500 rows.",
+      },
     ),
   ];
 }
