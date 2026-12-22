@@ -25,7 +25,7 @@ tags:
 
 # Contributor Dev Telemetry
 
-Dev telemetry is an opt-in record of everything Code60 does while you develop it, written for your own coding agent to read. It is off by default. The rules are `SEC-3.3.*` in [SECURITY.md](../../../SECURITY.md). It is separate from the user-facing diagnostic log ([KB-OPS-003](diagnostics.md), `SEC-3.2`), which stays narrow.
+Dev telemetry is an opt-in record of everything Code60 does while you develop it, written for your own coding agent to read. It is off by default. It is separate from the user-facing diagnostic log ([KB-OPS-003](diagnostics.md)), which stays narrow.
 
 ## 1. Turn it on
 

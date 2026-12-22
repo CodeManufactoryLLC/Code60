@@ -25,8 +25,8 @@ export type ApprovalAnswer = "allow" | "allow-session" | "deny";
 
 /**
  * The answers offered for one ask, in the order shown: Deny, then "Allow for this session" only
- * where Code60 may hold such a rule (`SEC-2.2.7`), then the primary Allow once. No answer ever
- * names a provider's always option (`SEC-2.2.1`).
+ * where Code60 may hold such a rule, then the primary Allow once. No answer ever
+ * names a provider's always option.
  */
 export function approvalActions(
   request: Pick<PendingPermission, "allowForSession">,

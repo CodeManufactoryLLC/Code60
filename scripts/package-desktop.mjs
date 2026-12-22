@@ -71,15 +71,15 @@ export const ELECTRON_FUSES = Object.freeze({
   runAsNode: false,
   enableNodeOptionsEnvironmentVariable: false,
   enableNodeCliInspectArguments: false,
-  // Cookie encryption stays off: the interface keeps its session in page storage, not cookies
-  // (SEC-1.1.4), and turning it on makes macOS ask for keychain access on behalf of the app.
+  // Cookie encryption stays off: the interface keeps its session in page storage, not cookies,
+  // and turning it on makes macOS ask for keychain access on behalf of the app.
   enableCookieEncryption: false,
   onlyLoadAppFromAsar: true,
   enableEmbeddedAsarIntegrityValidation: true,
   grantFileProtocolExtraPrivileges: false,
 });
 
-/** Where a released Code60 looks for updates (SEC-4.4.2). */
+/** Where a released Code60 looks for updates. */
 export const RELEASE_FEED = Object.freeze({
   provider: "github",
   owner: "CodeManufactoryLLC",
@@ -87,7 +87,7 @@ export const RELEASE_FEED = Object.freeze({
 });
 
 /**
- * What a package trusts when it updates itself (SEC-4.4.5); the shell reads it from inside the
+ * What a package trusts when it updates itself; the shell reads it from inside the
  * application archive. An unsigned build has no metadata key and no release signature, so it
  * never updates itself; on Windows the shell asks instead who signed the running program. A feed
  * other than the release feed is accepted only on this computer's loopback address, which is how

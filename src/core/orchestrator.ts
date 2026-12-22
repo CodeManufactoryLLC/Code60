@@ -178,7 +178,7 @@ export interface Orchestrator {
    * supports that, otherwise in a fresh session whose next turn carries a handoff summary.
    */
   resume(runId: string): Promise<ResumeResult>;
-  /** Answers an ask, or with "revoke" ends a session rule (`SEC-2.2.7`). */
+  /** Answers an ask, or with "revoke" ends a session rule. */
   answerPermission(permissionId: string, answer: PermissionChoice): boolean;
   /**
    * Asks the user, in this run's pending approvals, about something Code60 itself does for the

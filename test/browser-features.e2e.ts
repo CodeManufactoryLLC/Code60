@@ -146,7 +146,7 @@ test("browser: skips pairing by default and can require or skip it again without
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(page.getByRole("button", { name: "Take control", exact: true })).toBeVisible();
     expect(await readFile(join(fixture.directory, "projects.sqlite"))).toBeTruthy();
-    // The backend restarts on its last port (SEC-1.1.1), so open tabs would reconnect and one
+    // The backend restarts on its last port, so open tabs would reconnect and one
     // could take control before the new tab loads. Close them so the new tab is the only one.
     await Promise.all([page.context().close(), second.context.close()]);
     await fixture.restart();
@@ -1380,7 +1380,7 @@ test("browser: GitHub page offers only GitHub sign-in while not connected", asyn
     await expect(
       github.getByRole("button", { name: "Sign In with GitHub", exact: true }),
     ).toBeVisible();
-    // No token is ever typed into the page (SEC-4.5.2).
+    // No token is ever typed into the page.
     await expect(github.getByRole("form")).toHaveCount(0);
     await expect(github.locator('input[type="password"]')).toHaveCount(0);
     // Nothing to refresh or remove, and no repository data, before a sign-in is stored.
@@ -1466,7 +1466,7 @@ test("browser: GitHub page switches between the open projects' repositories", as
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
     await expect(main.getByText("Saved in the system keychain", { exact: true })).toBeVisible();
     await expect(page.getByText("Last checked:")).toBeVisible();
-    // The sign-in can only be removed: no token is ever typed into the page (SEC-4.5.2).
+    // The sign-in can only be removed: no token is ever typed into the page.
     await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(1);
     await expect(main.locator('input[type="password"]')).toHaveCount(0);
 
@@ -1563,7 +1563,7 @@ test("browser: GitHub page switches between the open projects' repositories", as
     // One GraphQL read covers pull requests, their checks and issues. The page read alpha when it
     // opened, so the backend may answer the switch back from that recent read.
     expect(read.map((request) => request.url.pathname)).toEqual(read.length ? ["/graphql"] : []);
-    // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
+    // Read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
       expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");

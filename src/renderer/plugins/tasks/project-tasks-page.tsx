@@ -180,7 +180,7 @@ export function ProjectTasksPage({
     );
   const name = projectLabel(project.path);
   const open = loadedProjects(snapshot).some((entry) => entry.knownId === project.id);
-  // GitHub is read only for an open project (SEC-4.5.8); otherwise the spec takes the title alone.
+  // GitHub is read only for an open project; otherwise the spec takes the title alone.
   const readIssue = open ? github?.issue : undefined;
   const issueSpecs: IssueSpecs = {
     of: (number) => specOfIssue(tasks, number),

@@ -10,7 +10,7 @@ interface OpenTool {
 }
 
 /**
- * Contributor dev telemetry for one run (SEC-3.3): every run event in full, plus spans derived
+ * Contributor dev telemetry for one run: every run event in full, plus spans derived
  * from them for turns, tool calls and permission waits. Does nothing while telemetry is off.
  */
 export class RunTelemetry {

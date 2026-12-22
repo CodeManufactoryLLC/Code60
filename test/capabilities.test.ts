@@ -213,7 +213,7 @@ describe("browser capability catalog", () => {
     expect(jobs?.purpose).toContain("can no longer create or edit one");
     expect(jobs?.limitations).toContain("keep their schedule and run in the backend");
   });
-  it("describes one schedule system for every conversation's timed work (SEC-1.3.11)", () => {
+  it("describes one schedule system for every conversation's timed work", () => {
     const schedules = APPLICATION_CAPABILITIES.find((capability) => capability.id === "schedules");
     expect(schedules?.access).toContain("code60_set_schedule");
     expect(schedules?.limitations).toContain("only Relay watches a project's Factory");

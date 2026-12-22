@@ -14,7 +14,7 @@ const id = "3f2b8f0e-7a61-4a52-9d58-0d7a3d1f6c11";
 const other = "6d1e4b2a-9c83-4f17-8b40-2a5c7e9d1f33";
 
 describe("memory tools", () => {
-  it("are offered to every orchestrator role (SEC-1.3.10)", () => {
+  it("are offered to every orchestrator role", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map((tool) => tool.name);
     for (const tool of MEMORY_TOOLS) {
@@ -44,7 +44,7 @@ describe("memory tools", () => {
     ).toEqual(["code60_forget_memory"]);
   });
 
-  it("never accepts a conversation, project or scope from the agent (SEC-1.3.10)", () => {
+  it("never accepts a conversation, project or scope from the agent", () => {
     for (const tool of MCP_MEMORY_TOOL_DEFINITIONS) {
       expect(tool.inputSchema.additionalProperties).toBe(false);
       for (const field of ["conversationId", "projectId", "scope", "cid", "evidence"])

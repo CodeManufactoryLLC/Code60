@@ -621,7 +621,7 @@ describe("octokitGithub writes", () => {
     expect((unchanged as GithubError).problem).toBe("conflict");
   });
 
-  it("keeps GitHub's own words, redacted and bounded, beside the fixed message (SEC-4.5.8)", async () => {
+  it("keeps GitHub's own words, redacted and bounded, beside the fixed message", async () => {
     const merge = { action: "merge", number: 7, method: "merge", head: HEAD } as const;
     const leaked = ["ghs", "Ab9x".repeat(9)].join("_");
     const answer = json(

@@ -261,7 +261,7 @@ export function factoryChainStep(
  * Factory was turned off, or its project was forgotten. A spec is never in both lists: the
  * Factory clears the question when it sends a spec to Needs attention, and its case then gets
  * that newer symptom and its repair. The wording is fixed: the note the Factory saved can hold
- * text from GitHub or the workflow, which never enters a case (SEC-2.4.4).
+ * text from GitHub or the workflow, which never enters a case.
  *
  * `questionStep` says which step of the owner chain holds a waiting build's question. While it is
  * `owner`, the spec's Work Owner has the question and there is no case, so the Supervisor cannot

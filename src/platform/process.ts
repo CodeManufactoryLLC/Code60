@@ -293,7 +293,7 @@ export async function spawnOwnedProcess(
 ): Promise<OwnedProcess> {
   const telemetry = devTelemetry();
   if (!telemetry.enabled) return startOwnedProcess(command, cwd, env, options);
-  // Contributor dev telemetry (SEC-3.3): start to exit of every owned process, never its env.
+  // Contributor dev telemetry: start to exit of every owned process, never its env.
   const span = telemetry.span("process.spawn", { argv: command, cwd });
   try {
     const owned = await startOwnedProcess(command, cwd, env, options);

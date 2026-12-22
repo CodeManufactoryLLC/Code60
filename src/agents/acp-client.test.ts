@@ -527,7 +527,7 @@ describe("ACP provider errors", () => {
   });
 });
 
-describe("ACP provider error text for the person (SEC-3.1.5)", () => {
+describe("ACP provider error text for the person", () => {
   it("keeps the fixed message and carries the provider's words redacted and bounded apart", async () => {
     const token = ["sk-ant-api03", "Ab9x".repeat(8)].join("-");
     const words = `Overloaded: the model is at capacity, retry later. api_key=${token} ${"x".repeat(4000)}`;

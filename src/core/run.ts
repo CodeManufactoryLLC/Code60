@@ -454,7 +454,7 @@ export class Run {
       modeChanging: this.modeChanging || this.switching || this.suspending,
       ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
       pending: this.gate.pending().map(({ id, request, sessionRule }) => {
-        // The input digest stays in the backend (SEC-2.2.7).
+        // The input digest stays in the backend.
         const { inputDigest: _digest, ...shown } = request;
         return { id, runId: r.id, ...shown, ...(sessionRule ? { allowForSession: true } : {}) };
       }),
@@ -889,7 +889,7 @@ export class Run {
     return true;
   }
 
-  /** Answers an ask, or with "revoke" ends a session rule (`SEC-2.2.7`). */
+  /** Answers an ask, or with "revoke" ends a session rule. */
   answerPermission(id: string, answer: PermissionChoice): boolean {
     return this.gate.answer(id, answer);
   }
@@ -1878,7 +1878,7 @@ export class Run {
     const { clock } = this.deps;
     this.endTurnClock();
     this.withdrawPending();
-    // Session rules end with the run (SEC-2.2.7).
+    // Session rules end with the run.
     this.gate.clearSessionRules();
     delete this.record.pausing;
     this.deps.onChange();
@@ -1910,7 +1910,7 @@ export class Run {
 
   /**
    * Shows the person the provider's own words for a failed start or turn, redacted and bounded,
-   * as a note on their private run record (SEC-3.1.5). The run's reason, which agents and
+   * as a note on their private run record. The run's reason, which agents and
    * orchestrators read, keeps the fixed message, and the diagnostic log records only the outcome.
    */
   private showProviderError(error: unknown): void {

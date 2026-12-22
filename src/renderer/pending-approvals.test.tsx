@@ -42,7 +42,7 @@ it("shows a script in full and says the answer covers its tool calls", () => {
   expect(html).toContain("\nreturn page;</pre>");
   // The tool's name is not what the person is asked to read.
   expect(html).not.toContain("mcp__code60_script__code60_execute");
-  // Code60 only ever offers a once-only yes (`SEC-2.2.1`).
+  // Code60 only ever offers a once-only yes.
   expect(html.match(/>Allow once<\/button>/g)).toHaveLength(2);
   expect(html.match(/>Deny<\/button>/g)).toHaveLength(2);
   expect(html).not.toContain("Always");
@@ -67,7 +67,7 @@ it("offers Allow for this session only on a request the backend marked for it", 
   );
   expect(html.match(/>Allow for this session<\/button>/g)).toHaveLength(1);
   expect(html.match(/>Allow once<\/button>/g)).toHaveLength(2);
-  // No answer ever names a provider's always option (`SEC-2.2.1`).
+  // No answer ever names a provider's always option.
   expect(html).not.toContain("Always");
 });
 

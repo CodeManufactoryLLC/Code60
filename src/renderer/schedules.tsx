@@ -44,7 +44,7 @@ export function scheduleKind(schedule: Pick<ScheduleSummary, "goal" | "when">): 
 }
 
 /**
- * Every timed thing in Code60 in one place (`SEC-1.3.11`): what conversations scheduled for
+ * Every timed thing in Code60 in one place: what conversations scheduled for
  * themselves (reminders, recurring duties and goals), then the background jobs. A person can pause,
  * resume or end any schedule; the conversation that set it is told before its next message.
  */

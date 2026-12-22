@@ -151,7 +151,7 @@ export class BackendSupervisor {
 
   /**
    * Stops the backend this shell started and waits until it is gone. Interactive and scheduled
-   * work stop together with it (SEC-1.2.9). A backend the shell only attached to keeps running.
+   * work stop together with it. A backend the shell only attached to keeps running.
    */
   stop(): Promise<void> {
     this.#stopping ??= (async () => {

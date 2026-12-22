@@ -9,7 +9,7 @@ import {
 } from "./github.js";
 import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 
-it("accepts only the fixed connection actions, and no token (SEC-4.5.2)", () => {
+it("accepts only the fixed connection actions, and no token", () => {
   expect(parseGithubConnectionAction({ action: "status" })).toEqual({ action: "status" });
   expect(parseGithubConnectionAction({ action: "disconnect" })).toEqual({ action: "disconnect" });
   expect(parseGithubConnectionAction({ action: "sign-in", temporary: true })).toEqual({
@@ -113,7 +113,7 @@ it("offers the GitHub tools to project chats and never to Relay, with changes ma
   expect(isGithubTool("code60_browser")).toBe(false);
   const project = mcpToolsForRole("project").map((tool) => tool.name);
   const relay = mcpToolsForRole("relay").map((tool) => tool.name);
-  // Every orchestrator gets them (SEC-4.5.7); Relay and Custom Assistants name the project.
+  // Every orchestrator gets them; Relay and Custom Assistants name the project.
   for (const name of names) {
     expect(project).toContain(name);
     expect(relay).toContain(name);

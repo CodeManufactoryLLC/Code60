@@ -91,7 +91,7 @@ describe("desktop package", () => {
     });
   });
 
-  it("builds every package to trust the release feed and, unsigned, nothing else (SEC-4.4)", () => {
+  it("builds every package to trust the release feed and, unsigned, nothing else", () => {
     expect(RELEASE_FEED).toEqual({
       provider: "github",
       owner: "CodeManufactoryLLC",

@@ -1333,7 +1333,7 @@ export class DesktopWorkflows {
 
   /**
    * Factory: writes the committed text files of `commit`, a commit of the workflow `workflowId`,
-   * under `dest` for the reviewer to read (SEC-2.4.4). Nothing in the workflow's worktree changes.
+   * under `dest` for the reviewer to read. Nothing in the workflow's worktree changes.
    */
   async exportScheduledTree(
     workflowId: string,

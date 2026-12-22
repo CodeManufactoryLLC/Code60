@@ -75,14 +75,14 @@ export interface PermissionRequest {
   mcp?: { server?: string; tool?: string } | undefined;
   /**
    * The script of a Code Mode call, for the person asked to approve it. Held in memory only:
-   * it is never saved with the run or written to a log (`SEC-4.6.7`).
+   * it is never saved with the run or written to a log.
    */
   script?: string | undefined;
   /** The choices the agent offered, recorded for review; only "once" options are ever picked. */
   options?: readonly PermissionOption[];
   /**
    * A SHA-256 digest of the request's exact tool input in canonical JSON, so that a session rule
-   * matches only the same input (`SEC-2.2.7`). Held in memory only: never saved, logged or sent
+   * matches only the same input. Held in memory only: never saved, logged or sent
    * to the browser. Absent when the agent reported no input.
    */
   inputDigest?: string | undefined;
@@ -90,7 +90,7 @@ export interface PermissionRequest {
 
 /**
  * Only allow or deny: no caller can name an option, so an always-allow option can never be
- * selected (`SEC-2.2.1`). The ACP client maps the answer to the matching once-only option.
+ * selected. The ACP client maps the answer to the matching once-only option.
  */
 export type PermissionAnswer = "allow" | "deny";
 
@@ -166,7 +166,7 @@ export class AgentStartError extends Error {
     readonly stderrTail: string,
     readonly authRequired = false,
     readonly restoreUnavailable = false,
-    /** The provider's own words, redacted and bounded, for the person only (SEC-3.1.5). */
+    /** The provider's own words, redacted and bounded, for the person only. */
     readonly detail?: string,
   ) {
     super(message);

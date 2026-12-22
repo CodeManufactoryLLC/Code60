@@ -83,7 +83,7 @@ export const alertRecordSchema = z.strictObject({
 export type AlertRecord = z.infer<typeof alertRecordSchema>;
 
 /**
- * How much of an alert an operating-system notification shows (`SEC-1.6.11`): the alert's own
+ * How much of an alert an operating-system notification shows: the alert's own
  * title and detail, only what kind of alert it is, or only how many alerts need attention.
  */
 export const notificationDetailSchema = z.enum(["full", "kind", "count"]);
@@ -142,7 +142,7 @@ export interface AttentionNotice {
 }
 
 /**
- * What the desktop shell reads to show notifications, a badge and tray status (`SEC-1.6.11`).
+ * What the desktop shell reads to show notifications, a badge and tray status.
  * `notices` lists unread alerts the user chose to be notified about, newest first.
  */
 export interface AttentionSummary {

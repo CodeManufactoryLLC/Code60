@@ -105,8 +105,8 @@ export interface HostPlatform {
   /**
    * The publisher named by the code signature of the file at `path`, when that signature is
    * intact and the system trusts it; otherwise null. Only Windows answers: there a program's
-   * publisher is how an update is recognized as coming from whoever published the running one
-   * (SEC-4.4.5). macOS checks an update's signature itself, and Linux packages carry none.
+   * publisher is how an update is recognized as coming from whoever published the running one.
+   * macOS checks an update's signature itself, and Linux packages carry none.
    */
   codePublisher(path: string): Promise<string | null>;
   /**

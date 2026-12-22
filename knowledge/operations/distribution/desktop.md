@@ -49,7 +49,7 @@ npm run package:desktop -- --dir   # unpacked app only, for a quick local check
 npm run test:desktop
 ```
 
-`package:desktop` reads `release/payloads/<os>-<arch>.json`, verifies and extracts that [payload](artifacts.md), downloads the pinned Node.js archive and verifies its SHA-256 (`SEC-1.6.10`), bundles the shell into one file, and writes to `release/desktop/<os>-<arch>/`.
+`package:desktop` reads `release/payloads/<os>-<arch>.json`, verifies and extracts that [payload](artifacts.md), downloads the pinned Node.js archive and verifies its SHA-256, bundles the shell into one file, and writes to `release/desktop/<os>-<arch>/`.
 
 ## What is inside
 
@@ -61,7 +61,7 @@ npm run test:desktop
 | `icon.png` | The tray and window icon. |
 | `icon.ico` | Windows only: the same icon at the sizes the tray, taskbar and installer ask for (`scripts/generate-icon.mjs`). |
 
-Hardening fuses are applied to every package (`SEC-1.6.6`): the app cannot be run as Node.js, ignores `NODE_OPTIONS`, refuses debugger arguments, and loads code only from the integrity-checked archive. Cookie encryption is left off on purpose: the interface keeps its session in page storage (`SEC-1.1.4`), and turning it on makes macOS ask for keychain access.
+Hardening fuses are applied to every package: the app cannot be run as Node.js, ignores `NODE_OPTIONS`, refuses debugger arguments, and loads code only from the integrity-checked archive. Cookie encryption is left off on purpose: the interface keeps its session in page storage, and turning it on makes macOS ask for keychain access.
 
 macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. Gatekeeper still treats them as unidentified until release signing exists. Windows packages are a per-user NSIS installer that never asks for administrator rights; they are unsigned, so SmartScreen warns before running them.
 
@@ -75,7 +75,7 @@ Because the debugger fuses are off, the test drives the package by process and a
 
 ## Updates
 
-The app can update itself from GitHub Releases, under the rules of `SEC-4.4`. The decisions are in `src/shell/updater.ts`; packaging writes `update-policy.json` into the application archive with the feed, the Windows publisher and the Linux metadata key the package trusts.
+The app can update itself from GitHub Releases. The decisions are in `src/shell/updater.ts`; packaging writes `update-policy.json` into the application archive with the feed, the Windows publisher and the Linux metadata key the package trusts.
 
 - Nothing is downloaded or installed unless the user chooses **Check for updates…** in the Code60 menu, or runs `Code60 --update`. From the menu, the download and the restart are each confirmed.
 - **Check for updates automatically**, beside it in the menu, is off by default. When the user turns it on, the app checks release metadata about two minutes after it starts and then once a day, one check at a time. A newer verified release is announced once, with a system notification and the menu entry **Download Code60 <version>…**; clicking either leads into the same confirmed download and install. A failed automatic check shows no dialog. The choice is kept in `preferences/shell-preferences.json` under Electron's per-user data folder, private to the user (format `SHELL_PREFERENCES_FORMAT`); the backend, the browser, the environment and the command line cannot set it. A build that cannot verify an update shows the setting disabled and never checks.

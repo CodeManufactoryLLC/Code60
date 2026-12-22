@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 // The Electron entry point cannot be loaded by the unit runner, so its security-relevant settings
 // are pinned from its source here and exercised for real by scripts/test-shell.mjs and the
-// packaged smoke test (SEC-1.6.1 to SEC-1.6.4, SEC-1.6.9).
+// packaged smoke test.
 const main = readFileSync(new URL("../src/shell/main.ts", import.meta.url), "utf8");
 
 describe("desktop shell entry point", () => {
@@ -58,7 +58,7 @@ describe("desktop shell entry point", () => {
     expect(main).toContain("if (quitRequested(argv)) app.quit();");
   });
 
-  it("downloads and installs only on request, from the source built into the package (SEC-4.4.2, SEC-4.4.4)", () => {
+  it("downloads and installs only on request, from the source built into the package", () => {
     for (const setting of [
       "autoUpdater.autoDownload = false",
       "autoUpdater.autoInstallOnAppQuit = false",
@@ -85,13 +85,13 @@ describe("desktop shell entry point", () => {
     expect(main).toContain(
       'const automaticChecks = new AutomaticUpdateChecks({ check: () => requestUpdate("background") });',
     );
-    // It runs only on the user's saved choice in a build that can verify an update (SEC-4.4.6).
+    // It runs only on the user's saved choice in a build that can verify an update.
     expect(main.match(/automaticChecks\.set\(/g)).toHaveLength(2);
     expect(main).toContain('if (consent === "background") return;');
     expect(main).toContain("if (!updateSupported()) return;");
     // The choice is read from and written to the shell's own preferences, nowhere else.
     expect(main).not.toMatch(/env\.[A-Z_]*(?:CHECK|AUTOMATIC)/);
-    // Windows: the update must be signed by whoever signed the running program (SEC-4.4.5).
+    // Windows: the update must be signed by whoever signed the running program.
     expect(main).toContain(".codePublisher(process.execPath)");
     expect(main).toContain("publisher: (file) => hostPlatform().codePublisher(file)");
     expect(main).toContain('else if (action === "update") await requestUpdate("ask")');

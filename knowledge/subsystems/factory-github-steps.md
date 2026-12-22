@@ -24,10 +24,6 @@ tags:
 
 This page describes what a Factory does on GitHub once a build finishes. None of it is a security rule. Change it with an ordinary pull request that updates the code, its tests and this page.
 
-The security rules that hold whatever these steps do are in [SECURITY.md](../../SECURITY.md): where the Factory's values come from (`SEC-2.4.2`), the reviewer's isolation (`SEC-2.4.4`), the record of each send (`SEC-2.4.6`), the fixed list of GitHub requests (`SEC-4.5.4`), and the isolated push and fetch (`SEC-4.5.11`).
-
-Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `SEC-4.5.12`, `SEC-4.5.13`, `SEC-4.5.14`, `SEC-4.5.16` and `SEC-4.5.17`. Those identifiers are retired.
-
 ## 1. Start of a build
 
 - A Factory nobody saved yet takes its base branch and merge method from the project's `origin` repository, which the backend reads from GitHub when the Factory's page or New Factory opens: the default branch, and squash where the repository allows it, else the first it allows of merge and rebase. The form shows both; they are saved when a person saves it or turns the Factory on. A saved value is never replaced. While GitHub cannot be read, or does not report the merge methods, the built-in `main` and squash stand.
@@ -40,7 +36,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 - A finished build leaves Code60 in two steps the backend takes itself: a push of the build's branch, then one request that opens its pull request.
 - The reviewer independently checks the commit against the approved intent and active requirements. It can read prior verification and risk decisions as evidence. It records lower-severity concerns in the summary. Material failures become a repair on the same pull request within the saved limit and are posted as a comment.
 - Review progress stays visible. Only an unambiguous final answer can decide the review. A reviewer blocked by missing access reports that to the Factory without starting code repair.
-- The reviewer is a read-only agent (`SEC-2.4.4`). Each review gets a private folder holding `repo/`, the committed text files of exactly the reviewed commit, and `change.diff`, the whole diff. Its private read_file and search_files tools are available only for that review, and every request to edit, run a command or reach the network is refused. A diff up to 100,000 characters is also in its prompt; a longer one it reads from `change.diff`, so a change's size never stops the review.
+- The reviewer is a read-only agent. Each review gets a private folder holding `repo/`, the committed text files of exactly the reviewed commit, and `change.diff`, the whole diff. Its private read_file and search_files tools are available only for that review, and every request to edit, run a command or reach the network is refused. A diff up to 100,000 characters is also in its prompt; a longer one it reads from `change.diff`, so a change's size never stops the review.
 - An answer that cannot be read, files that cannot be copied for the reviewer, or a branch that is not at the pushed commit moves the task to Needs attention.
 
 ## 3. Merge

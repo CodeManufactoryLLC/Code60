@@ -53,8 +53,8 @@ const ELLIPSIS = "…";
 /**
  * The text of a failure (a provider's error, Git's output, GitHub's or an update source's answer)
  * as it may be shown to the person in the browser or a dialog, and kept on their private run or
- * task record: credential redaction first (SEC-3.1.3), then at most `limit` bytes of valid UTF-8.
- * Never for an agent, a tool result, a prompt, or a diagnostic record (SEC-3.2.4, SEC-3.2.5).
+ * task record: credential redaction first, then at most `limit` bytes of valid UTF-8.
+ * Never for an agent, a tool result, a prompt, or a diagnostic record.
  */
 export function userErrorText(text: string, limit = USER_ERROR_TEXT_BYTES): string {
   const redacted = diagnosticText(text.slice(0, USER_ERROR_INPUT), Number.POSITIVE_INFINITY)

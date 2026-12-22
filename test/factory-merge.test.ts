@@ -94,7 +94,7 @@ function github(overrides: Record<string, unknown> = {}) {
   return { fake, pull, state, service, sent, changes, client: octokitGithub(fake.network) };
 }
 
-describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
+describe("the Factory's fixed GraphQL documents", () => {
   it("holds exactly one mutation, which names the head commit GitHub must still see", () => {
     for (const query of [
       GITHUB_OVERVIEW_QUERY,

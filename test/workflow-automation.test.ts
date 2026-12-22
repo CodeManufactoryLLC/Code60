@@ -285,7 +285,7 @@ describe("scheduled workflows integration", () => {
     }
   });
 
-  it("denies a scheduled workflow's permission request without asking anyone when autoApprove is false (SEC-2.1.7)", async () => {
+  it("denies a scheduled workflow's permission request without asking anyone when autoApprove is false", async () => {
     const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-swf-perm-")));
     const answers: string[] = [];
     roots.push(root);

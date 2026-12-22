@@ -82,7 +82,7 @@ it("removes the retired CODE60_GITHUB_TOKEN from its environment and never uses 
   owned.push({ directory, gateway, page, draining });
 
   // Processes that inherit the backend environment (agents, providers, terminals, Git) cannot
-  // see it (SEC-4.5.3).
+  // see it.
   expect("CODE60_GITHUB_TOKEN" in env).toBe(false);
   expect(Object.values(env)).not.toContain(TOKEN);
 

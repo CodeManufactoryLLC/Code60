@@ -309,7 +309,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     : undefined;
   const sourceEnvironment = options.env ?? process.env;
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
-  // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
+  // here and is handed only to the built-in Code60 Agent.
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
   // A GitHub token an old container still sets is unused; it leaves too, so nothing inherits it.
   dropRetiredGithubToken(sourceEnvironment);
@@ -438,7 +438,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await Promise.allSettled([logs.close(), alerts.close()]);
     throw error;
   });
-  // Contributor dev telemetry (SEC-3.3): a no-op unless CODE60_DEV_TELEMETRY=1.
+  // Contributor dev telemetry: a no-op unless CODE60_DEV_TELEMETRY=1.
   const telemetry = startDevTelemetry({
     env,
     directory: code60Paths(env).devTelemetry,
@@ -446,7 +446,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     probes: true,
     notice: true,
   });
-  // Remembered LAN devices (SEC-1.4.22): read once the writer lock is held, since loading may
+  // Remembered LAN devices: read once the writer lock is held, since loading may
   // forget devices unused for thirty days.
   const lanDevices = new LanDevices(root);
   await lanDevices.load().catch(devTelemetry().swallowed("gateway.lan_devices_load"));
@@ -497,8 +497,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       providerCredentials: credentials,
       openRouterEnvironmentKey,
       ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
-      // A container's home is persistent private user state (SEC-4.2.7), so a GitHub sign-in may
-      // be kept there with consent when no keychain is usable (SEC-4.5.1).
+      // A container's home is persistent private user state, so a GitHub sign-in may
+      // be kept there with consent when no keychain is usable.
       githubContainerStorage: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
       mcpRuntime: {
         connect: connectMcpUpstream,
@@ -1046,7 +1046,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       if (!webServer) throw new Error("Remote Access Beta is unavailable.");
       if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
       const forgotten = await lanDevices.forget(lanDeviceForgetSchema.parse(input));
-      // Forgetting ends the device's live tabs at once; approved work continues (SEC-1.4.24).
+      // Forgetting ends the device's live tabs at once; approved work continues.
       await revokeLanDevices(forgotten);
       assertPage();
       return describeLanDevices();
@@ -1247,7 +1247,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   ];
   /**
    * Ends a page's authority. An explicit takeover names the `heir` session, which receives the
-   * page's pending confirmations instead of having them cancelled (SEC-1.2.3); its choosers,
+   * page's pending confirmations instead of having them cancelled; its choosers,
    * setup attempts and connector operations still end with the page.
    */
   const detach = async (session: string, heir?: string) => {
@@ -1328,7 +1328,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     (remote: boolean, expectedOrigin: () => string) =>
     (request: IncomingMessage, response: ServerResponse) => {
       if (preview?.owns(request.headers.host)) {
-        // SEC-1.5.8, SEC-1.5.13: preview origins are dispatched by exact Host before any
+        // Preview origins are dispatched by exact Host before any
         // Code60 route and never through the LAN ingress.
         if (remote || lifecycle.closing) {
           response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
@@ -1559,7 +1559,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               },
             });
           else if (path === "/management/attention")
-            // For the desktop shell's notifications, badge and tray (SEC-1.6.11): reduced here to
+            // For the desktop shell's notifications, badge and tray: reduced here to
             // the detail the user chose, so the shell never receives more than it may show.
             respond(response, attentionSummary(alerts.snapshot().alerts, alerts.notifications));
           else if (path === "/management/shutdown") {
@@ -1624,7 +1624,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             }
             const paired = sessions.pair(value.code, scope);
             // A LAN device that paired with a code is remembered, so its new tabs and a
-            // restarted backend need no new code (SEC-1.4.22). The credential is only in this
+            // restarted backend need no new code. The credential is only in this
             // reply's body.
             const device = remote
               ? await lanDevices
@@ -1971,7 +1971,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         });
       });
     // Without a fixed port, try the loopback port of the last start once, so the origin, and
-    // with it remembered LAN devices and bookmarks, survives a restart (SEC-1.1.1). A taken
+    // with it remembered LAN devices and bookmarks, survives a restart. A taken
     // port falls back to an ephemeral one at once; there is no retry and no wait.
     const lastPort = fixedPort === undefined ? await readLastPort(root) : undefined;
     if (lastPort?.port) await listen(lastPort.port).catch(() => listen(0));

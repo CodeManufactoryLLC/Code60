@@ -489,8 +489,8 @@ export function renderRelayAcceptedPlanPrompt(
 }
 
 /**
- * The automatic prompt that starts a Relay turn for incidents Code60 could not repair
- * (`SEC-1.3.9`). The wording is fixed; `{{incidents}}` is JSON built from allowlisted fields.
+ * The automatic prompt that starts a Relay turn for incidents Code60 could not repair.
+ * The wording is fixed; `{{incidents}}` is JSON built from allowlisted fields.
  */
 export const INCIDENT_BRIEF_TEMPLATE = [
   "Code60 incident brief. Code60 found the problems below and could not repair them by itself. No person asked for this turn.",
@@ -519,7 +519,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The specs of the `factory_waiting` cases in a rendered incident brief, by stored ids: the only
- * builds whose question that incident turn may answer (`SEC-1.3.9`). Empty
+ * builds whose question that incident turn may answer. Empty
  * for any other prompt or a brief that cannot be read.
  */
 export function incidentBriefWaitingSpecs(text: string): { id: string; projectId: string }[] {

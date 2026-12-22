@@ -11,7 +11,7 @@ import { renderAuthored } from "./prompts.js";
 /**
  * Longest diff the reviewer's prompt holds itself. A longer one is not in the prompt: the reviewer
  * reads it from `change.diff` in its folder, in pieces. Either way the reviewer reads the whole
- * change, whatever its length, and nothing about its size stops a review (SEC-2.4.4).
+ * change, whatever its length, and nothing about its size stops a review.
  */
 export const FACTORY_REVIEW_INLINE_LIMIT = 100_000;
 

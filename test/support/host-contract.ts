@@ -293,7 +293,7 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(await readFile(target, "utf8")).toBe("content");
     });
 
-    it("makes private directories whose files only this user can use (SEC-3.1.1)", async () => {
+    it("makes private directories whose files only this user can use", async () => {
       const { host, realFileJudge = host } = use();
       const directory = await temporary();
       const run = join(directory, "runs", "run-1");

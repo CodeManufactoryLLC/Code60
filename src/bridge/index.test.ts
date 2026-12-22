@@ -413,7 +413,7 @@ describe("desktop IPC validation", () => {
       id: "run-1#2",
       answer: "deny",
     });
-    // A session rule is Code60's own; the agent still gets a once-only answer (SEC-2.2.7).
+    // A session rule is Code60's own; the agent still gets a once-only answer.
     for (const answer of ["allow-session", "revoke"])
       expect(parseAction({ type: "permission", id: "run-1#3", answer })).toEqual({
         type: "permission",

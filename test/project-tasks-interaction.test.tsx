@@ -930,7 +930,7 @@ describe("one project at a time", () => {
     expect(specs().of(5)).toBeUndefined();
     specs().make(issue);
     await page.load();
-    // The first project is open, so the body is read from GitHub by its stored ID (SEC-4.5.8).
+    // The first project is open, so the body is read from GitHub by its stored ID.
     expect(page.github.issue).toHaveBeenCalledExactlyOnceWith({
       projectId: api,
       databaseEpoch: 1,

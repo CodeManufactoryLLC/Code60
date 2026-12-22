@@ -55,11 +55,11 @@ const newerFormat = (value: unknown) =>
 
 /**
  * The GitHub sign-in kept in a private file of a Code60 container's persistent home, for a
- * container with no usable keychain and only after the person's consent (SEC-4.5.1). The
+ * container with no usable keychain and only after the person's consent. The
  * directory and the file are private to the backend's user, the file is opened without following
  * a link, checked to be a single private file of this user, and replaced atomically. It holds the
  * access token, the refresh token and when each expires, nothing else. Every program running as
- * this user can read it, as it can read the providers' own sign-ins in the same home (SEC-4.2.7).
+ * this user can read it, as it can read the providers' own sign-ins in the same home.
  */
 export function githubSignInFile(directory: string) {
   const path = join(directory, GITHUB_SIGN_IN_FILE);

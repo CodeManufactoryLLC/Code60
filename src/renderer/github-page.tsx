@@ -85,7 +85,7 @@ const storageText: Partial<Record<GithubConnectionState["status"], string>> = {
   temporary: "Kept in memory until the backend restarts",
   container: "Kept in this container's private storage",
 };
-/** Said before a sign-in that the container's private storage would keep (SEC-4.5.1). */
+/** Said before a sign-in that the container's private storage would keep. */
 const containerText =
   "This container has no keychain. The sign-in is kept in a private file in its home, which programs in the container, agents included, can read.";
 const memoryText: Partial<Record<GithubConnectionState["status"], string>> = {

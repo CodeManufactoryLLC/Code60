@@ -21,7 +21,7 @@ async function release(files) {
 const publicKey = (pair) =>
   pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
 
-describe("signed release metadata (SEC-4.4.5)", () => {
+describe("signed release metadata", () => {
   it("lists every package with its SHA-512 and nothing else", async () => {
     const directory = await release({
       "Code60-1.2.3-linux-x86_64.AppImage": "appimage",

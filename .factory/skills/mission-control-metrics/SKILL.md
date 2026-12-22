@@ -16,7 +16,7 @@ Before editing code, settle four choices for the new metric:
 3. **Collection source:**
    - **Live sampled (in-memory ring buffer):** Sampled every 5s into `MissionControlService`'s 24h buffer. Pre-startup and sleep intervals MUST remain `null` (never fabricated as `0`). Pick bucket aggregation for downsampled windows (`1h`, `24h`): mean (e.g., CPU/latency) or peak `Math.max` (e.g., concurrency/queue depth).
    - **Historical store query:** Hydrated across the full `[windowStartMs, windowEndMs]` window via a bounded, indexed query (like `UsageStore.cumulativeTokenSeries`), degrading gracefully if the store is unavailable.
-4. **Privacy & safety:** Telemetry is read-only numeric data. Never expose prompts, transcripts, file paths, credentials, or raw payloads (`SEC-1.2.1`, `SEC-3.2.5`).
+4. **Privacy & safety:** Telemetry is read-only numeric data. Never expose prompts, transcripts, file paths, credentials, or raw payloads.
 
 ## 2. Update Contracts & Bridge
 

@@ -59,7 +59,7 @@ describe("parseProcNetTcp", () => {
 });
 
 describe("default port scan", () => {
-  it("never offers sockets held by the gateway process itself (SEC-1.5.3)", async () => {
+  it("never offers sockets held by the gateway process itself", async () => {
     const own = createServer();
     own.listen(0, "127.0.0.1");
     await once(own, "listening");
@@ -225,7 +225,7 @@ describe("ContainerPreview listing", () => {
     expect(bare.preview.owns(`${app.port}.localhost`)).toBe(true);
   });
 
-  it("is disabled for non-loopback and non-http origins (SEC-1.5.1)", async () => {
+  it("is disabled for non-loopback and non-http origins", async () => {
     const app = await upstream();
     for (const appOrigin of [
       "http://192.168.1.5:6060",
@@ -241,7 +241,7 @@ describe("ContainerPreview listing", () => {
 });
 
 describe("ContainerPreview request handling", () => {
-  it("serves a direct visit without any credential (SEC-1.5.6)", async () => {
+  it("serves a direct visit without any credential", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
     const page = await send(h, hostFor(h, app.port), "/hello?x=1");
@@ -250,7 +250,7 @@ describe("ContainerPreview request handling", () => {
     expect(app.seen).toHaveLength(1);
   });
 
-  it("rejects hosts that are not exact preview origins before any routing (SEC-1.5.5, SEC-1.5.8)", async () => {
+  it("rejects hosts that are not exact preview origins before any routing", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
     for (const host of [
@@ -271,7 +271,7 @@ describe("ContainerPreview request handling", () => {
     expect(app.seen).toHaveLength(0);
   });
 
-  it("forwards management and API paths to the app, never to Code60 (SEC-1.5.8)", async () => {
+  it("forwards management and API paths to the app, never to Code60", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
     for (const path of ["/management/status", "/api/connection"]) {
@@ -337,7 +337,7 @@ describe("ContainerPreview request handling", () => {
     expect(Object.getPrototypeOf({})).toBe(Object.prototype);
   });
 
-  it("adds nosniff and frame-ancestors without discarding app policy (SEC-1.5.9, SEC-1.5.10)", async () => {
+  it("adds nosniff and frame-ancestors without discarding app policy", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
     const reply = await send(h, hostFor(h, app.port), "/");
@@ -420,7 +420,7 @@ describe("ContainerPreview request handling", () => {
 });
 
 describe("ContainerPreview limits and shutdown", () => {
-  it("bounds concurrent connections per port (SEC-1.5.11)", async () => {
+  it("bounds concurrent connections per port", async () => {
     const waiting: ServerResponse[] = [];
     const app = await upstream((_request, response) => {
       waiting.push(response);
@@ -441,7 +441,7 @@ describe("ContainerPreview limits and shutdown", () => {
     expect((await next).status).toBe(200);
   });
 
-  it("close stops serving, drops open connections and disables the preview (SEC-1.5.12)", async () => {
+  it("close stops serving, drops open connections and disables the preview", async () => {
     const waiting: ServerResponse[] = [];
     const app = await upstream((_request, response) => {
       waiting.push(response);
@@ -510,7 +510,7 @@ function webSocket(
 }
 
 describe("ContainerPreview WebSocket upgrades", () => {
-  it("tunnels a same-origin upgrade without credentials and strips Code60 headers (SEC-1.5.5)", async () => {
+  it("tunnels a same-origin upgrade without credentials and strips Code60 headers", async () => {
     const app = await upstream();
     const h = await harness([app.port]);
     const result = await webSocket(h, app.port, {

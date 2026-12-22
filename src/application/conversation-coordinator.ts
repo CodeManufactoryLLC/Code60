@@ -224,7 +224,7 @@ export class ChatSession {
   interrupting = false;
 
   readonly activity: ActivityDisplay;
-  /** The schedules the chat owns (`SEC-1.3.11`), once its folder, and so its id, is known. */
+  /** The schedules the chat owns, once its folder, and so its id, is known. */
   schedules: ConversationSchedules | undefined;
   constructor(
     readonly chatGeneration: number,

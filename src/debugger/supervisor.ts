@@ -165,7 +165,7 @@ function rung(item: DebugCase, state: DebugPersistedState, ctx: LadderContext): 
   // Waiting to be briefed. If Relay stays unreachable, or has no turns left today, for a whole
   // Relay window, stop waiting: a case never sits with Relay while Relay cannot be told. A busy
   // Relay can still be told at its next free turn, so it keeps the case for the longer busy
-  // window instead (#807); a brief is never queued behind its work (SEC-1.3.9).
+  // window instead (#807); a brief is never queued behind its work.
   if (item.next?.action === "brief_relay") {
     const waited = now - Date.parse(item.next.by);
     if (waited >= DEBUG_LIMITS.relayMinutes * MINUTE_MS) {

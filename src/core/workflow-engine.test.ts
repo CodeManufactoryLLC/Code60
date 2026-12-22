@@ -610,7 +610,7 @@ describe("WorkflowEngine", () => {
     ).toBe(true);
   });
 
-  it("selects only once-only permission options, cancels without allow_once, and never asks a person (SEC-2.2, SEC-2.1.7)", async () => {
+  it("selects only once-only permission options, cancels without allow_once, and never asks a person", async () => {
     const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
     const always = { optionId: "always-1", name: "Allow always", kind: "allow_always" } as const;
     const deny = { optionId: "deny-1", name: "Deny", kind: "reject_once" } as const;
@@ -661,7 +661,7 @@ describe("WorkflowEngine", () => {
       (await engine!.events(runId, 0)).some((e) => JSON.stringify(e).includes("always-1"));
 
     // Auto-approve answers a plain "allow", which the ACP client maps to allow_once even when
-    // allow_always is listed first; no answer can name an option (SEC-2.2.1).
+    // allow_always is listed first; no answer can name an option.
     const autoOnce = await start("case-autoonce", true);
     await completed(autoOnce.runId);
     expect(selected.get("case-autoonce")).toBe("allow");
@@ -672,8 +672,8 @@ describe("WorkflowEngine", () => {
     expect(selected.get("case-autonone")).toBe("allow");
 
     // Nobody is asked (the K3 gate decides by policy). Auto-approve answers the plain "allow"
-    // that the ACP client turns into cancelled when no allow_once option exists (SEC-2.2.2);
-    // without auto-approve the gate denies a request no policy allows (SEC-2.1.7), with
+    // that the ACP client turns into cancelled when no allow_once option exists;
+    // without auto-approve the gate denies a request no policy allows, with
     // reject_once when it is offered and a plain deny when it is not.
     for (const [key, autoApprove, answer, chosen] of [
       ["case-autoalways", true, "allow", "cancelled"],
@@ -843,7 +843,7 @@ describe("WorkflowEngine", () => {
     await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
     await engine.close();
 
-    // No workflow asks a permission any more (SEC-2.1.7), but a record saved while one waited
+    // No workflow asks a permission any more, but a record saved while one waited
     // still holds it: turn the saved question into such a permission ask.
     const path = join(stateDir, "runs", run.runId, "run.json");
     const record = JSON.parse(readFileSync(path, "utf8"));
@@ -2702,7 +2702,7 @@ describe("WorkflowEngine", () => {
           await engine.close();
         });
 
-        it("denies a permission request without asking the person or the coordinator (SEC-2.1.7)", async () => {
+        it("denies a permission request without asking the person or the coordinator", async () => {
           const points: string[] = [];
           const answers: string[] = [];
           const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
@@ -5293,7 +5293,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("pauses a run nobody attends at its time limit, too (SEC-2.4.3)", async () => {
+    it("pauses a run nobody attends at its time limit, too", async () => {
       const { agents, started } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({

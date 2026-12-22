@@ -159,7 +159,7 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       readOnlyHint: false,
       destructiveHint: false,
     });
-    // Forgetting is the one memory tool that destroys evidence (`SEC-1.3.10`).
+    // Forgetting is the one memory tool that destroys evidence.
     expect(hint("code60_forget_memory")).toMatchObject({
       readOnlyHint: false,
       destructiveHint: true,

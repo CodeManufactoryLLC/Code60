@@ -2527,7 +2527,7 @@ export class WorkflowEngine {
     });
     if (held) {
       this.asks.delete(slot);
-      // K3 answers the agent; the answer can only ever be allow or deny (SEC-2.2.1).
+      // K3 answers the agent; the answer can only ever be allow or deny.
       held.gate.answer(held.id, answer === held.allow ? "allow" : "deny");
     }
     this.wake(r);
@@ -3255,7 +3255,7 @@ export class WorkflowEngine {
         (request) => {
           if (!mayDecide()) return "deny";
           if (r.plan.autoApprove || this.allowPermission(request)) return "allow";
-          // No workflow puts a permission request before a person (SEC-2.1.7): a request the
+          // No workflow puts a permission request before a person: a request the
           // policies do not allow is denied. Records saved with a permission question still load.
           return "deny";
         },
@@ -3267,7 +3267,7 @@ export class WorkflowEngine {
         // A workflow that stopped shows no new request; the request is withdrawn with its session.
         if (this.halted(r)) return;
         const options = pending.request.options ?? [];
-        // Only once-only options are ever offered (SEC-2.2.1).
+        // Only once-only options are ever offered.
         const allowOnce = options.find((o) => o.kind === "allow_once");
         const rejectOnce = options.find((o) => o.kind === "reject_once");
         this.asks.set(slot, {
@@ -3301,7 +3301,7 @@ export class WorkflowEngine {
         const options = request.options ?? [];
         const allowOnce = options.find((o) => o.kind === "allow_once");
         const rejectOnce = options.find((o) => o.kind === "reject_once");
-        // Without an allow_once option the ACP client answers cancelled (SEC-2.2.2).
+        // Without an allow_once option the ACP client answers cancelled.
         const selected =
           answer === "allow"
             ? (allowOnce?.optionId ?? (options.length > 0 ? "cancelled" : "allow"))

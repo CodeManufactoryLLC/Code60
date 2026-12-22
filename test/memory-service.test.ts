@@ -782,7 +782,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
   const remember = (tools: MemoryToolHost, key = "project:mine") =>
     tools.call("code60_remember", fact, key).then(write);
 
-  it("derives scope from the host and reaches no other conversation (SEC-1.3.10)", async () => {
+  it("derives scope from the host and reaches no other conversation", async () => {
     const mine = attached("mine");
     // A second chat in the same project, and one that belongs to no project at all.
     const sibling = attached("sibling");
@@ -897,7 +897,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
     memory.dispose();
   });
 
-  it("refuses to forget a pinned memory before the person is even asked (SEC-1.3.10)", async () => {
+  it("refuses to forget a pinned memory before the person is even asked", async () => {
     const memory = attached("mine");
     const { tools, confirm } = host();
     const stored = must((await remember(tools)).record);

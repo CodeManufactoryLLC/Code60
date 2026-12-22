@@ -125,7 +125,7 @@ export const FACTORY_PULL_READS_PER_STEP = 5;
 /** Minutes between two reads of a pull request whose spec the Factory is not working on. */
 export const FACTORY_PULL_IDLE_MINUTES = 5;
 
-/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.4.1). */
+/** What a person lets the Factory do. Only the Factory page saves these. */
 /** Where a project keeps its specs: in Code60's database only, or also in its repository. */
 export const FACTORY_SPEC_STORAGE = ["database", "repository"] as const;
 
@@ -171,12 +171,12 @@ export const factorySettingsSchema = z
     prepareCommand: z.string().trim().max(FACTORY_LIMITS.check).default(""),
     /** Minutes between the start of one build and the start of the next. */
     everyMinutes: z.number().int().min(1).max(FACTORY_LIMITS.everyMinutes),
-    /** Minutes one build may take before the Factory stops it (SEC-2.4.3). */
+    /** Minutes one build may take before the Factory stops it. */
     maxMinutes: z.number().int().min(1).max(FACTORY_LIMITS.maxMinutes),
-    /** How many times the Factory builds one task before it refuses (SEC-2.4.3). */
+    /** How many times the Factory builds one task before it refuses. */
     maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts).nullable(),
     /**
-     * How many of the project's specs may build at once, each in its own worktree (SEC-2.4.3).
+     * How many of the project's specs may build at once, each in its own worktree.
      * One unless a person raises it: a project's checks may not survive running side by side.
      */
     buildsAtOnce: z.number().int().min(1).default(1),
@@ -336,7 +336,7 @@ export function parseFactoryReview(reply: string): FactoryReview {
   return review.findings.length ? { ...review, decision: "changes" } : review;
 }
 
-/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.4.6). */
+/** One change the Factory sent outside Code60 for a task, and what came of it. */
 const factorySentSchema = z.strictObject({
   kind: z.enum(["push", "pull-request", "comment", "merge", "label"]),
   /** The commit sent; absent when a push failed before the commit was known. */
@@ -450,8 +450,8 @@ export const factoryItemSchema = z.strictObject({
    */
   asked: z.boolean().optional(),
   /**
-   * The stage of the line whose gate holds the spec now that the Factory's work before it is done
-   *: a person's gate waits for play, a system gate for its turn or for room under its
+   * The stage of the line whose gate holds the spec now that the Factory's work before it is done:
+   * a person's gate waits for play, a system gate for its turn or for room under its
    * backpressure limit. Absent while nothing holds it.
    */
   heldFor: z.enum(FACTORY_HELD_STAGES).optional(),
@@ -479,7 +479,7 @@ export const factoryItemSchema = z.strictObject({
   headBranch: z.string().max(FACTORY_LIMITS.branch).optional(),
   /** How many reviews the reviewer finished for this build. */
   reviews: counter.optional(),
-  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.4.4). */
+  /** The commit the reviewer approved. Only this exact commit counts as reviewed. */
   approvedCommit: z
     .string()
     .regex(/^[0-9a-f]{40,64}$/)
@@ -541,7 +541,7 @@ export const factoryItemSchema = z.strictObject({
   /** Why the task is where it is, in words for the person. */
   note: z.string().max(FACTORY_LIMITS.note).optional(),
   /**
-   * The words of the failure behind `note`, such as Git's output for a failed push (SEC-4.5.11),
+   * The words of the failure behind `note`, such as Git's output for a failed push,
    * redacted and bounded by the backend. For the person only: never sent to an agent, a workflow's
    * coordinator, or a log. Cleared whenever the note changes.
    */

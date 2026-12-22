@@ -7,8 +7,8 @@ z.config({ jitless: true });
 /**
  * Explicit memory tools for the three orchestrator roles: project chats, Custom Assistants and the
  * built-in Relay. Recall and learning stay automatic; these tools let an agent say what it wants
- * remembered, read what is remembered, correct a record and drop one that has gone stale
- * (`SEC-1.3.10`). Workers are offered none of them (`SEC-1.3.4`).
+ * remembered, read what is remembered, correct a record and drop one that has gone stale.
+ * Workers are offered none of them.
  *
  * Scope is never an argument. Main derives the caller's conversation, project and execution targets
  * from the host, so an agent cannot name another conversation's memory. Two things no agent can do:

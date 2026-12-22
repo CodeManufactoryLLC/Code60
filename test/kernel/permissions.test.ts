@@ -27,7 +27,7 @@ describe("kernel contract: permission answers (K3)", () => {
     bindPermissions(fake, () => answers.shift() as PermissionAnswer);
     expect(await fake.requestPermission(request)).toBe("allow");
     expect(await fake.requestPermission(request)).toBe("deny");
-    // Even a decider that ignores its type cannot name an always-allow option (SEC-2.2.1).
+    // Even a decider that ignores its type cannot name an always-allow option.
     expect(await fake.requestPermission(request)).toBe("deny");
     expect(await fake.requestPermission(request)).toBe("deny");
 
@@ -131,7 +131,7 @@ describe("kernel contract: permission gate (K3)", () => {
     ).toBe("deny");
     expect(await verdicts(allow, () => "always" as never)).toBe("deny");
     expect(await verdicts()).toBe("deny");
-    // Headless turns ask into deny (SEC-2.1.3).
+    // Headless turns ask into deny.
     expect(await verdicts(allow, ask)).toBe("deny");
   });
 
@@ -150,7 +150,7 @@ describe("kernel contract: permission gate (K3)", () => {
 
     expect(gate.answer("ask-2", "deny")).toBe(true);
     expect(await second).toBe("deny");
-    // Whatever a caller passes, the answer is only allow or deny (SEC-2.2.1).
+    // Whatever a caller passes, the answer is only allow or deny.
     expect(gate.answer("ask-1", { optionId: "always-1" } as never)).toBe(true);
     expect(await first).toBe("deny");
     expect(gate.answer("ask-1", "allow")).toBe(false);

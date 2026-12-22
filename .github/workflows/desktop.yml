@@ -75,11 +75,11 @@ jobs:
           else
             node scripts/test-desktop.mjs
           fi
-      # SEC-4.4: an earlier AppImage refuses unverified releases and installs the genuine one.
+      # An earlier AppImage refuses unverified releases and installs the genuine one.
       - name: Update from an earlier release
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum node scripts/test-desktop-update.mjs
-      # SEC-4.4 on Windows: an installed earlier release refuses an unsigned installer and one
+      # On Windows, an installed earlier release refuses an unsigned installer and one
       # signed by another publisher, then installs the one its own publisher signed. The two
       # code-signing certificates are made here, trusted on this runner only, cannot be exported,
       # and are gone with the runner. Not on every push: it builds and installs two more packages.

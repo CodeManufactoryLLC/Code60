@@ -137,7 +137,7 @@ describe("InboxPage", () => {
     expect(html).toContain(">Allow once</button>");
   });
 
-  it("offers Allow for this session only where the backend allows it (SEC-2.2.7)", () => {
+  it("offers Allow for this session only where the backend allows it", () => {
     const [chat] = snapshot.chats;
     const pending = chat?.run?.pending[0];
     if (!chat?.run || !pending) throw new Error("expected the pending approval");

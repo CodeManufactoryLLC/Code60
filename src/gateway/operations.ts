@@ -46,7 +46,7 @@ export function bindOperations(handlers: OperationHandlers): ReadonlyMap<string,
       const telemetry = devTelemetry();
       if (!telemetry.enabled || name === "dev-telemetry-ingest")
         return handler(parse(value), context);
-      // Contributor telemetry (SEC-3.3) keeps the full request and result for the agent reading it.
+      // Contributor telemetry keeps the full request and result for the agent reading it.
       return telemetry.time(
         "gateway.operation",
         async (span) => {

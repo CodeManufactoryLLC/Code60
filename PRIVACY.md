@@ -4,7 +4,7 @@ Effective date: 12 December 2026
 
 This policy explains what happens to your information when you use Code60, the application published by Code Manufactory LLC ("we", "us"). It covers the Code60 desktop app, the `code60` command-line tool, and the Docker image. It does not cover the AI providers, MCP servers, or other services you choose to connect to Code60; each of those has its own privacy policy.
 
-The technical rules behind this policy are in [SECURITY.md](SECURITY.md). Where this page summarises a rule, the `SEC-*` identifier points to the full text.
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## The short version
 
@@ -23,7 +23,7 @@ We do not receive information from the Code60 application. Specifically, Code60 
 - crash reports or diagnostic logs;
 - account details, device identifiers, or IP addresses.
 
-We receive information only when you choose to contact us, for example by emailing [support@code60.dev](mailto:support@code60.dev), reporting a vulnerability, or opening an issue or pull request on our GitHub repository. We use what you send only to answer you and to improve Code60. Please do not include credentials, private prompts, or other sensitive data in reports (`SEC-3.1.7`, `SEC-5.2.4`). Issues and pull requests on GitHub are public and are also governed by GitHub's privacy statement.
+We receive information only when you choose to contact us, for example by emailing [support@code60.dev](mailto:support@code60.dev), reporting a vulnerability, or opening an issue or pull request on our GitHub repository. We use what you send only to answer you and to improve Code60. Please do not include credentials, private prompts, or other sensitive data in reports. Issues and pull requests on GitHub are public and are also governed by GitHub's privacy statement.
 
 ## 2. Information Code60 stores on your computer
 
@@ -56,14 +56,14 @@ Task worktrees are created in a `<repository>.worktrees` folder beside each repo
 
 Some details worth knowing:
 
-- **Transcripts are yours and are kept until you delete them.** Code60 does not scrub, rewrite, or expire them on its own (`SEC-3.1.2`). They are not encrypted; Code60 makes the folders private to your user account, but anyone or anything with access to your account, your backups, or a copy of the files can read them (`SEC-3.1.1`).
-- **Error output is partly redacted.** Code60 tries to remove common credential formats from stored error output (`SEC-3.1.3`). This is a safety net, not a guarantee, so avoid putting secrets in prompts or command arguments (`SEC-3.1.8`).
-- **Diagnostic logs are short-lived.** They are kept for at most seven days and 20 MiB in total, and you can clear them from **System → Data Viewer → Logs** (`SEC-3.2.1`, `SEC-3.2.2`).
-- **Credentials never leave the credential store in readable form.** The Code60 page can set or remove a key but can never read it back (`SEC-4.2.19`, `SEC-4.5.2`). If no credential store is available, Code60 asks before holding a credential in memory until the next restart.
+- **Transcripts are yours and are kept until you delete them.** Code60 does not scrub, rewrite, or expire them on its own. They are not encrypted; Code60 makes the folders private to your user account, but anyone or anything with access to your account, your backups, or a copy of the files can read them.
+- **Error output is partly redacted.** Code60 tries to remove common credential formats from stored error output. This is a safety net, not a guarantee, so avoid putting secrets in prompts or command arguments.
+- **Diagnostic logs are short-lived.** They are kept for at most seven days and 20 MiB in total, and you can clear them from **System → Data Viewer → Logs**.
+- **Credentials never leave the credential store in readable form.** The Code60 page can set or remove a key but can never read it back. If no credential store is available, Code60 asks before holding a credential in memory until the next restart.
 
 ## 3. Information sent to services you connect
 
-Code60 is a tool for directing coding agents. To do that, it must pass your work to the services you set up. **Storing records locally does not mean your work stays local** (`SEC-4.1`).
+Code60 is a tool for directing coding agents. To do that, it must pass your work to the services you set up. **Storing records locally does not mean your work stays local**.
 
 Code60 sends information to a service only after you set that service up yourself: you choose a provider, add an MCP server, or connect GitHub, and you can remove each one again in Code60. Code60's own connections to GitHub, provider sign-in pages, and update and download servers use encrypted HTTPS. Connections that an agent or MCP server makes are controlled by that program and by the address you configure. Every service you connect can see your IP address, as any internet service can.
 
@@ -71,19 +71,19 @@ Code60 sends information to a service only after you set that service up yoursel
 
 When you run an agent, Code60 sends your prompts and the context the agent needs to that agent's program. The agent can then send prompts, repository content, and tool output to its provider. Code60 features that also involve your configured agent include search overviews (which can include excerpts of project files), memory extraction, and continuing a session (which can send a summary of earlier work).
 
-Depending on which providers you set up, this may include Anthropic (Claude), OpenAI (Codex), Google (Antigravity), GitHub (Copilot), Factory (Droid), Amazon (Kiro), OpenCode, and OpenRouter (for the built-in Code60 Agent). Each provider decides how it stores, retains, and uses your data, including whether it trains on it. Please review each provider's policy before you use it (`SEC-4.1.1`). Code60's provider setup tells you what it sends before you choose a provider, and you can disconnect a provider at any time in **Integrations → Providers**.
+Depending on which providers you set up, this may include Anthropic (Claude), OpenAI (Codex), Google (Antigravity), GitHub (Copilot), Factory (Droid), Amazon (Kiro), OpenCode, and OpenRouter (for the built-in Code60 Agent). Each provider decides how it stores, retains, and uses your data, including whether it trains on it. Please review each provider's policy before you use it. Code60's provider setup tells you what it sends before you choose a provider, and you can disconnect a provider at any time in **Integrations → Providers**.
 
-Signing in to a provider happens with that provider directly. Code60 only opens the provider's fixed sign-in pages (`SEC-4.2.4`, `SEC-4.2.13`).
+Signing in to a provider happens with that provider directly. Code60 only opens the provider's fixed sign-in pages.
 
 ### 3.2 MCP connectors
 
-If you add an MCP server, Code60 lets your agents call its tools. Those calls, and whatever data they carry, go to that server. Only connect servers you trust (`SEC-4.3.7`). The form for adding a server says this, and you can remove a server at any time in **Integrations → MCP Servers**.
+If you add an MCP server, Code60 lets your agents call its tools. Those calls, and whatever data they carry, go to that server. Only connect servers you trust. The form for adding a server says this, and you can remove a server at any time in **Integrations → MCP Servers**.
 
 ### 3.3 GitHub
 
-If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve (`SEC-4.5.4`). The GitHub page says this before you connect, and you can disconnect at any time in **Integrations → GitHub**. GitHub sign-in uses the Code60 GitHub App's device flow, and that sign-in is the only GitHub credential Code60 keeps; Code60 holds no secret for that app (`SEC-4.5.10`). Its token is sent only to GitHub: to `api.github.com`, and to `github.com` when a Factory you turned on pushes a finished build's branch (`SEC-4.5.3`, `SEC-4.5.11`). As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
+If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve. The GitHub page says this before you connect, and you can disconnect at any time in **Integrations → GitHub**. GitHub sign-in uses the Code60 GitHub App's device flow, and that sign-in is the only GitHub credential Code60 keeps; Code60 holds no secret for that app. Its token is sent only to GitHub: to `api.github.com`, and to `github.com` when a Factory you turned on pushes a finished build's branch. As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
 
-If you turn on a project's Factory, Code60 pushes its branches to your `origin` remote using your own Git credentials (`SEC-4.5.11`).
+If you turn on a project's Factory, Code60 pushes its branches to your `origin` remote using your own Git credentials.
 
 ### 3.4 Downloads during setup
 
@@ -91,15 +91,15 @@ When you install a provider from inside Code60, Code60 downloads a fixed release
 
 ## 4. Updates
 
-The desktop app contacts GitHub Releases when you choose **Check for updates…** or run it with `--update`, and, only if you turn on **Check for updates automatically** in its menu (off by default), shortly after it starts and about once a day to read release metadata (`SEC-4.4.4`). GitHub sees that request like any download. Builds that cannot verify an update, source checkouts, and `deb` installs make no update requests at all (`SEC-4.4.6`). Docker users update by pulling a newer image.
+The desktop app contacts GitHub Releases when you choose **Check for updates…** or run it with `--update`, and, only if you turn on **Check for updates automatically** in its menu (off by default), shortly after it starts and about once a day to read release metadata. GitHub sees that request like any download. Builds that cannot verify an update, source checkouts, and `deb` installs make no update requests at all. Docker users update by pulling a newer image.
 
 ## 5. Remote Access and LAN use
 
-Remote Access lets other devices on your private network use your Code60. It is off by default, and each device must enter a one-time pairing code (`SEC-1.4.2`, `SEC-1.4.5`). Traffic on your network is not encrypted in this beta, so only turn it on for networks you trust (`SEC-1.4.4`). A paired device can see and do everything you can in Code60.
+Remote Access lets other devices on your private network use your Code60. It is off by default, and each device must enter a one-time pairing code. Traffic on your network is not encrypted in this beta, so only turn it on for networks you trust. A paired device can see and do everything you can in Code60.
 
 ## 6. Contributor telemetry
 
-Code60 includes a development aid for people working on Code60 itself. It is off unless the environment variable `CODE60_DEV_TELEMETRY=1` is set; no setting in the app can turn it on (`SEC-3.3.1`). When on, it writes a detailed local record, which can include prompts and paths, to a private folder on that computer. It is never sent anywhere (`SEC-3.3.5`).
+Code60 includes a development aid for people working on Code60 itself. It is off unless the environment variable `CODE60_DEV_TELEMETRY=1` is set; no setting in the app can turn it on. When on, it writes a detailed local record, which can include prompts and paths, to a private folder on that computer. It is never sent anywhere.
 
 ## 7. Your choices and control
 
@@ -107,7 +107,7 @@ Because your Code60 data lives on your computer, you control it directly:
 
 - **See it:** run records, transcripts, and logs are ordinary files, and Code60's Data Viewer shows them.
 - **Delete it:** delete run directories, clear diagnostic logs in the app, forget projects, or remove Code60's state directory and database.
-- **Remove credentials:** remove keys and sign-ins from the Providers and GitHub pages, or from your operating system's credential store. Removing a provider from Code60 does not sign you out of it (`SEC-4.2.8`, `SEC-4.2.22`); to fully disconnect, sign out with the provider too.
+- **Remove credentials:** remove keys and sign-ins from the Providers and GitHub pages, or from your operating system's credential store. Removing a provider from Code60 does not sign you out of it; to fully disconnect, sign out with the provider too.
 - **Limit what leaves your machine:** choose which providers, MCP servers, and integrations to connect, and review each one's policy.
 - **Remove everything:** uninstalling Code60 removes the program but keeps your data, so a later install can pick up where you left off. To remove the data too, delete Code60's folders listed in section 2 after uninstalling, and remove the entries whose names start with `code60` from your credential store (on Windows, Credential Manager). Run records kept inside your repositories' Git directories (`code60/runs`) and task worktrees stay until you delete them.
 

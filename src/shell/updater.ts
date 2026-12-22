@@ -1,7 +1,7 @@
 import { createPublicKey, verify } from "node:crypto";
 import { userErrorMessage } from "../platform/index.js";
 
-// Every decision about application updates (SEC-4.4). Electron's updater is reached only through
+// Every decision about application updates. Electron's updater is reached only through
 // the ports below, which `main.ts` supplies; nothing here downloads or runs anything by itself.
 
 /** Asks the running Code60 to update itself: `Code60 --update`. The switch is the user's consent. */
@@ -99,7 +99,7 @@ export interface UpdateSupportInputs {
 
 /**
  * Whether this Code60 can update itself. A build with nothing to verify an update against never
- * updates (SEC-4.4.6): it tells the user why instead.
+ * updates: it tells the user why instead.
  */
 export function updateSupport(inputs: UpdateSupportInputs): UpdateSupport {
   const no = (reason: string): UpdateSupport => ({ supported: false, reason });
@@ -279,13 +279,13 @@ export interface UpdatePorts {
 /**
  * Who started a request. `ask` is the menu entry, which confirms the download and the install;
  * `given` is the command-line switch, the user's consent to the whole update; `background` is
- * the opt-in automatic check, which reads release metadata and never downloads (SEC-4.4.4).
+ * the opt-in automatic check, which reads release metadata and never downloads.
  */
 export type UpdateConsent = "ask" | "given" | "background";
 
 /**
  * Fixed, user-facing reasons: the state, the tray and the command line say only these. Feed and
- * network text never reaches a log or the backend (SEC-4.4.8).
+ * network text never reaches a log or the backend.
  */
 const REASONS = {
   check: "Code60 could not reach the update source.",
@@ -298,7 +298,7 @@ const WRONG_PUBLISHER = new Error("publisher");
 
 /**
  * What the dialog says: the fixed reason, then what the update source or the network said, after
- * credential redaction and within a bound (SEC-4.4.8). Only the person at this computer sees it.
+ * credential redaction and within a bound. Only the person at this computer sees it.
  */
 function told(reason: string, error: unknown): string {
   const said = error === WRONG_PUBLISHER ? undefined : userErrorMessage(error);
@@ -307,7 +307,7 @@ function told(reason: string, error: unknown): string {
 
 /**
  * Takes one update from request to install. Nothing is downloaded or installed until the user
- * asks (SEC-4.4.4): with the menu entry the download and the install are each confirmed, and the
+ * asks: with the menu entry the download and the install are each confirmed, and the
  * command-line switch is consent to both. An automatic check, which the user turns on, stops
  * once it knows whether a verified newer release exists.
  */
@@ -451,7 +451,7 @@ const processTimers: ScheduleTimers = {
 };
 
 /**
- * The opt-in automatic update check (SEC-4.4.4). While it is on, it checks once shortly after
+ * The opt-in automatic update check. While it is on, it checks once shortly after
  * the shell starts and then at most once a day, one check at a time. It is off until `set(true)`,
  * which the shell calls only for the user's saved choice in a build that can verify an update.
  */
@@ -500,7 +500,7 @@ export class AutomaticUpdateChecks {
     try {
       await this.options.check();
     } catch {
-      // Silent: the Updater keeps only its fixed reason, shown in the menu (SEC-4.4.8).
+      // Silent: the Updater keeps only its fixed reason, shown in the menu.
     } finally {
       this.#inFlight = false;
       if (this.#enabled && !this.#cancel) this.#schedule();

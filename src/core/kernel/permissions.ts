@@ -11,9 +11,9 @@ export type PermissionDecider = (
 /**
  * K3 is the only code that answers ACP permission requests; nothing
  * outside `src/agents` and `src/commuter` calls `session.onPermission` except this function.
- * The answer is only ever allow or deny, so no caller can name an always-allow option
- * (`SEC-2.2.1`), even for a request a session rule allows (`SEC-2.2.7`); the ACP client picks the
- * matching once-only option, or answers cancelled when the agent offered none (`SEC-2.2.2`). A
+ * The answer is only ever allow or deny, so no caller can name an always-allow option,
+ * even for a request a session rule allows; the ACP client picks the
+ * matching once-only option, or answers cancelled when the agent offered none. A
  * withdrawn request or a failing decider denies.
  */
 export function bindPermissions(session: AgentSession, decide: PermissionDecider): void {
@@ -35,7 +35,7 @@ export type PermissionPolicyLink = (request: PermissionRequest) => PermissionRul
 
 /**
  * What a person may answer to an ask. `allow-session` allows it once and also lets Code60 allow
- * the same request again in the same agent session (`SEC-2.2.7`); `revoke` names a session rule
+ * the same request again in the same agent session; `revoke` names a session rule
  * instead of an ask and ends that rule. The agent is still only ever answered allow or deny.
  */
 export type PermissionChoice = PermissionAnswer | "allow-session" | "revoke";
@@ -50,7 +50,7 @@ interface PermissionAsk {
   sessionRule: boolean;
 }
 
-/** A rule a person made with "Allow for this session", held in memory only (`SEC-2.2.7`). */
+/** A rule a person made with "Allow for this session", held in memory only. */
 interface SessionRule {
   /** Names the rule for `revoke`; shaped like an ask ID. */
   id: string;
@@ -61,8 +61,7 @@ interface SessionRule {
 /**
  * The exact request a session rule matches: its tool kind, title, MCP attribution and the digest
  * of its exact input. Undefined, so that no rule can be made or matched, for a request without
- * a reported input and for a Code Mode script, whose one decision covers only that script
- * (`SEC-4.6.5`).
+ * a reported input and for a Code Mode script, whose one decision covers only that script.
  */
 function sessionRuleKey(request: PermissionRequest): string | undefined {
   if (request.inputDigest === undefined) return undefined;
@@ -84,7 +83,7 @@ export interface PermissionGateOptions {
    * ask, then allow), a policy that throws denies, and an empty chain denies.
    */
   policies: readonly PermissionPolicyLink[];
-  /** Nobody can answer, so `ask` becomes deny (`SEC-2.1.3`). */
+  /** Nobody can answer, so `ask` becomes deny. */
   headless: boolean;
   /** A unique ID for a new ask. */
   newId(): string;
@@ -93,8 +92,8 @@ export interface PermissionGateOptions {
   /** Presents a new ask. The only thing a caller does for an ask is show it. */
   notify(ask: PermissionAsk): void;
   /**
-   * Offers "Allow for this session" on ordinary ACP requests a person is asked about
-   * (`SEC-2.2.7`). Off by default, so a gate that does not opt in never holds a session rule.
+   * Offers "Allow for this session" on ordinary ACP requests a person is asked about.
+   * Off by default, so a gate that does not opt in never holds a session rule.
    */
   sessionRules?: boolean;
   /**
@@ -224,7 +223,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
   };
 
   return {
-    // A new agent session starts without the rules of the one before (SEC-2.2.7).
+    // A new agent session starts without the rules of the one before.
     bind(session) {
       rules.clear();
       bindPermissions(session, decide);
