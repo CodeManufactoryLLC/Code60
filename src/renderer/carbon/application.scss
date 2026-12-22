@@ -1219,6 +1219,11 @@ $product-navigation-width: 24rem;
       --file-panel-gap: 0px;
       margin: 0;
       padding: 0;
+      @media (width > 42rem) {
+        .file-panel:not([data-minimized=true]) {
+          border-inline-start: 1px solid var(--cds-border-subtle-01);
+        }
+      }
     }
     .chat-history-rail {
       position: relative;
