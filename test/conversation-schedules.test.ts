@@ -181,6 +181,39 @@ describe("conversation schedules", () => {
     expect(await hub.list()).toEqual([]);
   });
 
+  it("wakes a closed assistant whose only-if-changed goal has no worker in a turn", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const assistant = { kind: "assistant", id: "a1" } as const;
+    await hub.request({
+      action: "scheduleCreate",
+      owner: assistant,
+      draft: {
+        name: "PR",
+        brief: "See whether the PR merged",
+        goal: { statement: "Get the PR merged", doneWhen: "The PR is merged" },
+        when: { type: "interval", everyMinutes: 15, anchor: new Date(START).toISOString() },
+        onlyIfChanged: true,
+      },
+      setBy: "agent",
+    });
+    const onWake = vi.fn();
+    hub.onWake = onWake;
+    now += 15 * 60_000;
+    await scheduler.tick();
+    expect(onWake).toHaveBeenCalledWith(assistant);
+
+    // Open, with a worker in a turn: that turn's end will say what changed, so the run waits for it.
+    const open = hub.for(assistant);
+    const inbox = await open.take();
+    if (!inbox) throw new Error("Missing the run");
+    await open.delivered(inbox);
+    open.workersBusy = () => true;
+    now += 15 * 60_000;
+    await scheduler.tick();
+    expect(await open.take()).toBeUndefined();
+  });
+
   it("reads a Factory line only for Relay", async () => {
     const hub = new ScheduleHub();
     const reader = vi.fn(async (projects: readonly string[]) =>
