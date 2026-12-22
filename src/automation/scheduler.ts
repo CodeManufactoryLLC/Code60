@@ -640,7 +640,8 @@ export class Scheduler {
         schedule.owner,
         schedule.watch?.projects ?? [],
       );
-      (book.runDue(schedule, now, lines) ? waiting : quiet).push(schedule.owner);
+      const busy = this.signals?.workersBusy?.(schedule.owner) ?? false;
+      (book.runDue(schedule, now, lines, busy) ? waiting : quiet).push(schedule.owner);
     }
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);

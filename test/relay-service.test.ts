@@ -1108,8 +1108,11 @@ it("qualifies a follow-up worker turn with the human task that sent it", async (
     prompt: "First turn",
   });
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
+  // Schedules that run only if something changed ask whether a worker turn can still end.
+  expect(schedules.workersBusy({ kind: "relay" })).toBe(true);
   agents.sessions[1]?.endTurn("end_turn");
   await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
+  expect(schedules.workersBusy({ kind: "relay" })).toBe(false);
   await relayIdle();
   await relay.action({ type: "send", id, text: "Second task with follow-up work" });
   await relayIdle();

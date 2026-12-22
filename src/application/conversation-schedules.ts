@@ -46,6 +46,11 @@ export class ScheduleHub implements ScheduleSignals {
       ?.inbox.runs.find((run) => run.scheduleId === id);
   }
 
+  /** Whether a worker of the owner is in a turn; an owner that is not open has none. */
+  workersBusy(owner: ScheduleOwner): boolean {
+    return this.owners.get(ownerKey(owner))?.workersBusy?.() ?? false;
+  }
+
   /** The scheduler is running; every open conversation reads what waits for it. */
   attach(service: ScheduleService): void {
     this.service = service;
@@ -150,6 +155,8 @@ export class ConversationSchedules {
   /** The person's changes the owner has not been told yet, as last read. */
   private notices: ScheduleNotice[] = [];
   currentDelivery?: () => ScheduleDelivery | undefined;
+  /** Whether one of this conversation's workers is in a turn. */
+  workersBusy?: () => boolean;
   /** Called when a run comes due, so the owner tries to deliver it. */
   onDue: (() => void) | undefined;
   /** Called when the list changes, so the chat redraws. */

@@ -34,8 +34,13 @@ function setup(initial: AutomationState = emptyState()) {
   };
   let lines: Record<string, WatchedLine> = {};
   const changed = vi.fn<(owner: ScheduleOwner, due: boolean) => void>();
-  const signals: ScheduleSignals & { changed: typeof changed } = {
+  const workersBusy = vi.fn<(owner: ScheduleOwner) => boolean>(() => false);
+  const signals: ScheduleSignals & {
+    changed: typeof changed;
+    workersBusy: typeof workersBusy;
+  } = {
     changed,
+    workersBusy,
     readLines: vi.fn(async (_owner: ScheduleOwner, projects: readonly string[]) =>
       Object.fromEntries(projects.map((project) => [project, lines[project] ?? null])),
     ),
@@ -129,8 +134,42 @@ describe("conversation schedules", () => {
     expect((await t.inbox(chat)).runs[0]?.merged).toBe(1);
   });
 
+  it.each([assistant, chat])(
+    "sends a quiet run when no $kind worker is in a turn, so the schedule never sleeps for good",
+    async (owner) => {
+      const t = setup();
+      await t.create(owner, {
+        name: "PR",
+        brief: "See whether the PR merged",
+        when: every(15),
+        onlyIfChanged: true,
+      });
+      t.signals.workersBusy.mockReturnValue(true);
+      t.advance(15 * MINUTE);
+      await t.scheduler.tick();
+      expect((await t.inbox(owner)).runs).toHaveLength(0);
+      expect((await t.list(owner))[0]?.quietSkips).toBe(1);
+      t.signals.workersBusy.mockReturnValue(false);
+      t.advance(15 * MINUTE);
+      await t.scheduler.tick();
+      expect(t.signals.workersBusy).toHaveBeenLastCalledWith(owner);
+      expect((await t.inbox(owner)).runs[0]).toMatchObject({ name: "PR", changes: [] });
+      expect((await t.list(owner))[0]?.quietSkips).toBe(0);
+    },
+  );
+
+  it("skips Relay's quiet runs even with no worker in a turn", async () => {
+    const t = setup();
+    await t.create(relay, { name: "Line", brief: "Go", when: every(15), onlyIfChanged: true });
+    t.advance(15 * MINUTE);
+    await t.scheduler.tick();
+    expect((await t.inbox(relay)).runs).toHaveLength(0);
+    expect((await t.list(relay))[0]?.quietSkips).toBe(1);
+  });
+
   it("skips a quiet run with no message, however long it stays quiet", async () => {
     const t = setup();
+    t.signals.workersBusy.mockReturnValue(true);
     await t.create(assistant, {
       name: "Goal",
       brief: "Work toward it",

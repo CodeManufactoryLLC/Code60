@@ -25,6 +25,11 @@ import { AutomationError } from "./errors.js";
 export interface ScheduleSignals {
   /** Trusted delivery identity, never supplied by an agent or socket caller. */
   inFlight?(owner: ScheduleOwner, id: string): ScheduleRun | undefined;
+  /**
+   * Whether a worker of the owner is in a turn, so a worker turn can still end. Absent or false,
+   * nothing but a Factory line can report a change to the owner's schedules.
+   */
+  workersBusy?(owner: ScheduleOwner): boolean;
   /** The owner's schedules changed; `due` is true when a run now waits for its next free turn. */
   changed(owner: ScheduleOwner, due: boolean): void;
   /** Each project's Factory line for a schedule the built-in Relay owns; null when unreadable. */
@@ -176,12 +181,16 @@ export function newSchedule(
 
 /**
  * A schedule came due: sends nothing when it watches for changes and none happened, otherwise
- * saves a pending run or merges into the one still waiting. Returns whether a run now waits.
+ * saves a pending run or merges into the one still waiting. Only Relay watches Factory lines, so
+ * for any other owner a quiet run is skipped only while `workersBusy`: with no worker in a turn
+ * no change could ever be seen, and the schedule would never run again. Returns whether a run
+ * now waits.
  */
 export function runDue(
   schedule: ConversationSchedule,
   now: Date,
   lines: Record<string, WatchedLine>,
+  workersBusy = false,
 ): boolean {
   const dueAt = schedule.nextRunAt ?? now.toISOString();
   const after = new Date(Math.max(now.getTime(), Date.parse(dueAt)));
@@ -191,7 +200,7 @@ export function runDue(
     );
     if (schedule.workerTurns)
       changes.push(`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`);
-    if (!changes.length) {
+    if (!changes.length && (schedule.owner.kind === "relay" || workersBusy)) {
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
       return false;

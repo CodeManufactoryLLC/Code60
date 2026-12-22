@@ -1600,6 +1600,14 @@ export class RelayService {
     const schedules = hub.for(owner);
     schedules.currentDelivery = () =>
       this.batch?.turn?.mail.route === "schedule.run" ? this.scheduleDelivery : undefined;
+    schedules.workersBusy = () =>
+      this.execution
+        .list()
+        .some(({ orchestrator }) =>
+          orchestrator
+            .runs()
+            .some((run) => run.status !== "idle" && ACTIVE_STATUSES.has(run.status)),
+        );
     schedules.onDue = () => this.wakeMail();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
