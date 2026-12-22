@@ -12,8 +12,8 @@ import { type RefObject, useEffect } from "react";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 
-/** Every glass surface on the page: each spec card and each stage's title row. */
-export const glassSelector = ".factory-line-spec, .factory-line-card .cds--cc--card-node__title";
+/** Stage backgrounds and spec cards each use a lens sized to their own edges. */
+export const glassSelector = ".factory-line-card, .factory-line-spec";
 
 /** The widest band along the edge that bends what lies behind it, in CSS pixels. */
 const maxBezel = 18;
@@ -21,7 +21,7 @@ const maxBezel = 18;
 const refraction = 0.7;
 /** A surface still changing size (a stack opening) waits this long before its lens is redrawn. */
 export const glassSettleMs = 120;
-/** Thinner than this, as a closed stack's tucked cards are, a surface has no lens. */
+/** A surface thinner than this has no lens. */
 const minSide = 16;
 
 /** The band along a surface's edge that bends what lies behind it. */

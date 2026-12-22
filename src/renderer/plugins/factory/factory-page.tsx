@@ -250,7 +250,7 @@ export function FactoryPage({
     "--factory-glass-opacity": `${opacity}%`,
     ...(wallpaper ? { "--factory-wallpaper": `url("${wallpaper}")` } : {}),
   } as CSSProperties;
-  // Stage headers and spec cards are liquid glass: each bends what lies behind its edge.
+  // Each stage and spec card bends the backdrop at its edges.
   const page = useRef<HTMLElement>(null);
   useFactoryGlass(page);
   return (
