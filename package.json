@@ -140,7 +140,8 @@
     "monaco-editor": {
       "dompurify": "3.5.0"
     },
-    "tar": "8.0.5"
+    "tar": "8.0.5",
+    "plist": "5.0.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

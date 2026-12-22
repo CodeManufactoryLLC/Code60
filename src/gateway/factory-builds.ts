@@ -6,6 +6,7 @@ import {
   type DesktopWorkflows,
   type FactoryBuildState,
   type FactoryBuilds,
+  type McpRuntimePorts,
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 import {
@@ -28,6 +29,7 @@ import {
   writePrivateFile,
 } from "../platform/index.js";
 import type { UsageStore } from "../usage/index.js";
+import { exposeReviewFiles } from "./review-files.js";
 
 /** Where the Factory reads what its builds spent: Code60's usage records. */
 export type FactoryUsage = Pick<UsageStore, "specTokenTotals" | "specTokenTurns">;
@@ -406,7 +408,7 @@ export function startFactoryLoop(
 /**
  * The Factory's reviewer: one isolated turn of the default provider, with no connectors, in a
  * private folder of each review's own that holds only the reviewed commit's files and the diff,
- * never the project folder. Every permission request is denied, so it may read and nothing else
+ * never the project folder. Only its private file tools may be allowed
  * (SEC-2.4.4). The folder is removed when the review ends. `stop` ends reviews in flight and
  * removes their folders.
  */
@@ -417,6 +419,7 @@ export function factoryReviewer(
   beginReview?: (
     workflowId: string,
   ) => Promise<{ signal: AbortSignal; finish(): void } | undefined>,
+  expose?: McpRuntimePorts["expose"],
 ): { review: FactoryReviewRun; reviewing: ReadonlySet<string>; stop(): Promise<void> } {
   const reviewing = new Set<string>();
   const roots = new Set<string>();
@@ -429,6 +432,7 @@ export function factoryReviewer(
       if (!provider) throw new Error("Connect a verified provider first.");
       const root = await mkdtemp(join(tmpdir(), "code60-review-"));
       roots.add(root);
+      let access: Awaited<ReturnType<typeof exposeReviewFiles>> | undefined;
       try {
         const cwd = join(root, "review");
         await privateDirectory(cwd);
@@ -447,6 +451,7 @@ export function factoryReviewer(
           flag: "wx",
         });
         const spec = resolve(provider, cwd);
+        if (expose) access = await exposeReviewFiles(expose, cwd, stopped.signal);
         const charge = await beginReview?.(workflowId);
         reviewing.add(workflowId);
         try {
@@ -458,6 +463,7 @@ export function factoryReviewer(
             charge ? AbortSignal.any([stopped.signal, charge.signal]) : stopped.signal,
             charge ? null : undefined,
             onText,
+            access?.descriptor,
           );
           charge?.finish();
           charge?.signal.throwIfAborted();
@@ -467,8 +473,12 @@ export function factoryReviewer(
           charge?.finish();
         }
       } finally {
-        roots.delete(root);
-        await rm(root, { recursive: true, force: true });
+        try {
+          await access?.revoke();
+        } finally {
+          roots.delete(root);
+          await rm(root, { recursive: true, force: true });
+        }
       }
     },
     stop: async () => {

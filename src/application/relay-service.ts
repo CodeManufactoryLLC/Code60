@@ -1598,6 +1598,8 @@ export class RelayService {
       ? ({ kind: "assistant", id: this.identity.id } as const)
       : ({ kind: "relay" } as const);
     const schedules = hub.for(owner);
+    schedules.currentDelivery = () =>
+      this.batch?.turn?.mail.route === "schedule.run" ? this.scheduleDelivery : undefined;
     schedules.onDue = () => this.wakeMail();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;

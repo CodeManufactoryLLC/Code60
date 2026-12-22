@@ -56,7 +56,7 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 - Workers use `submit_result` and verifiers use `submit_verdict` or structured replies. By default, changed files can trigger review and acceptance requires a verdict on the submitted tree.
 - Builds at once (default 1, no maximum) counts each project build through review, including waits.
 - One non-Factory workflow per repository blocks new builds but allows repairs within the project limit.
-- Roles share agent minutes. Pauses, downtime, human waits and external checks cost none. Blank build or review counts remove those caps.
+- Roles share agent minutes. The spec chat can still answer questions while delivery waits for a decision. Pauses, downtime, human waits and external checks cost none. Blank build or review counts remove those caps.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
 - Factory → Review applies to new builds. **Skip independent verification** requires an explicit worker result and skips verifier rounds. Saved checks and [PR review](factory-github-steps.md) still apply. Turn off **New verifier per round** to reuse one per task.
 - **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). Work Owner and Delivery list open issues by priority. Continue or stop. No extra time or PR reviews are granted.

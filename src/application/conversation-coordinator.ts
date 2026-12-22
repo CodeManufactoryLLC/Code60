@@ -360,6 +360,18 @@ export class ConversationCoordinator {
   /** Gives a chat its schedules; a run coming due wakes it as a worker's turn ending does. */
   bindSchedules(session: ChatSession, schedules: ConversationSchedules): void {
     session.schedules = schedules;
+    schedules.currentDelivery = () => {
+      const sent = this.scheduleMail.get(schedules);
+      if (
+        sent &&
+        this.deps
+          .mail?.()
+          ?.list(sent.to, ["in_turn"])
+          .some((row) => row.from === "code60" && row.key === sent.key)
+      )
+        return sent.delivery;
+      return undefined;
+    };
     schedules.onDue = () => {
       this.deps.changed();
       this.scheduleUpdates();
@@ -474,7 +486,13 @@ export class ConversationCoordinator {
       const delivery = await schedules.take();
       if (!delivery) return;
       const key = ConversationCoordinator.scheduleKey(delivery);
-      if (mail.list(to, ["delivered"]).some((entry) => entry.key === key)) {
+      // Escalation is terminal for this occurrence, including across restarts.
+      // A later merged occurrence has a different key and can still wake the owner.
+      const prior = mail
+        .list(to, ["delivered", "escalated"])
+        .findLast((entry) => entry.from === "code60" && entry.key === key);
+      if (prior?.state === "escalated") return;
+      if (prior?.state === "delivered") {
         // Delivered before a restart, and the scheduler had not heard yet.
         await schedules.delivered(delivery);
         return;

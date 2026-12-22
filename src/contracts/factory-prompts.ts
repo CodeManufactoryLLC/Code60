@@ -23,6 +23,32 @@ export const FACTORY_REVIEW_DIFF_FILE = "change.diff";
 /** The folder in the reviewer's folder that holds the project's files at the reviewed commit. */
 export const FACTORY_REVIEW_REPO_FOLDER = "repo";
 
+/** Fixed tools of the private reviewer, scoped to one exported commit. */
+export const FACTORY_REVIEW_TOOLS = [
+  {
+    name: "read_file",
+    description: "Read change.diff or a repo/ file. Continue with nextOffset until null.",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, offset: { type: "integer", minimum: 0 } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "search_files",
+    description:
+      "List review files matching literal text in their path or contents. Omit query to list all. Continue with nextOffset until null.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, offset: { type: "integer", minimum: 0 } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+] as const;
+
 /** The Factory reviewer's prompt (utility.factory-review). */
 export const FACTORY_REVIEW_TEMPLATE = [
   "You review one code change for Code60's Project Factory. Give an independent decision for this exact commit.",

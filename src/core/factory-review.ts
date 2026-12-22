@@ -1,5 +1,6 @@
-import type { AgentSpec, Agents } from "../agents/index.js";
+import type { AgentMcpServer, AgentSpec, Agents } from "../agents/index.js";
 import {
+  FACTORY_REVIEW_TOOLS,
   type FactoryReview,
   type FactoryReviewInput,
   parseFactoryReview,
@@ -37,7 +38,7 @@ function readVerdict(messages: ReviewMessage[]): FactoryReview {
 /**
  * One review of a Factory change: an isolated turn with no connectors, in `spec.cwd`, the
  * private folder the caller filled with the reviewed commit's files and the diff. The reviewer
- * may only read: every permission request is denied, so it can change no file, run no command
+ * may use only its dedicated snapshot tools, so it can change no file, run no command
  * and reach no network, and its only output is a verdict. A reply Code60 cannot read is an
  * error, never an approval (SEC-2.4.4). `onText` sees the reply as it streams, for a person to
  * watch; it is display only and never decides the verdict.
@@ -49,6 +50,7 @@ export async function reviewFactoryChange(
   signal: AbortSignal,
   timeoutMs: number | null = REVIEW_TIMEOUT_MS,
   onText?: (chunk: string) => void,
+  files?: AgentMcpServer,
 ): Promise<FactoryReview> {
   const abort = new AbortController();
   const timer =
@@ -59,13 +61,18 @@ export async function reviewFactoryChange(
     const messages: ReviewMessage[] = [];
     const { stopReason } = await oneShot(
       agents,
-      { ...spec, mcpServers: [] },
+      { ...spec, mcpServers: files ? [files] : [] },
       renderFactoryReview(input),
       AbortSignal.any([signal, abort.signal]),
       {
         promptId: "utility.factory-review",
         helperKind: "factory-review",
         outputLimit: REPLY_LIMIT,
+        allow: ({ mcp, script }) =>
+          !!files &&
+          script === undefined &&
+          mcp?.server?.replaceAll("_", "-") === files.name &&
+          FACTORY_REVIEW_TOOLS.some(({ name }) => name === mcp?.tool),
         onOverflow: () => abort.abort(new Error("The review is longer than its limit")),
         exitError: () => new Error("The reviewer's provider exited"),
         onText(chunk, messageId) {

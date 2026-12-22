@@ -593,6 +593,29 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
     h.coordinator.stop();
   });
 
+  it("recognizes the active schedule and never reposts an escalated occurrence", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const { delivery } = schedules(h.session, h.coordinator);
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.session.schedules?.currentDelivery?.()).toBeUndefined();
+    const batch = h.store.takeBatch("chat:chat");
+    expect(h.session.schedules?.currentDelivery?.()).toEqual(delivery);
+    h.store.escalate(batch!.rows[0]!.id, "person");
+    for (let pass = 0; pass < 2; pass++) {
+      h.coordinator.scheduleUpdates();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.session.schedules?.currentDelivery?.()).toBeUndefined();
+      expect(h.store.list("chat:chat").map((row) => row.state)).toEqual(["escalated"]);
+    }
+    delivery.inbox.runs[0]!.merged = 1;
+    h.coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.store.list("chat:chat").map((row) => row.state)).toEqual(["escalated", "waiting"]);
+    h.coordinator.stop();
+  });
+
   it("finds runs delivered before a restart by their key instead of posting them again", async () => {
     vi.useFakeTimers();
     const h = harness();

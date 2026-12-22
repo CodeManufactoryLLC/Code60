@@ -97,6 +97,48 @@ describe("conversation schedules", () => {
     expect(chat.list).toEqual([]);
   });
 
+  it("saves the current report before acknowledgement and never carries it into the next run", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const chat = hub.for(CHAT);
+    await chat.call(
+      "code60_set_schedule",
+      {
+        name: "Review",
+        brief: "Check review",
+        everyMinutes: 5,
+      },
+      { now: clock() },
+    );
+    for (const outcome of ["done", "not_done"] as const) {
+      now += 300_000;
+      await scheduler.tick();
+      const delivery = await chat.take();
+      const run = delivery?.inbox.runs[0];
+      if (!delivery || !run) throw new Error("Expected a due run");
+      chat.currentDelivery = () => delivery;
+      const note = "Review " + outcome;
+      await chat.call(
+        "code60_report_run",
+        { scheduleId: run.scheduleId, outcome, note },
+        { now: clock() },
+      );
+      expect(chat.list[0]?.lastRun).toEqual({ at: run.dueAt, outcome, note });
+      expect((await chat.inbox()).runs).toHaveLength(1);
+      now += 1000;
+      delete chat.currentDelivery;
+      await chat.delivered(delivery);
+      expect(chat.list[0]?.lastRun).toEqual({ at: clock().toISOString(), outcome, note });
+      expect((await chat.inbox()).runs).toEqual([]);
+    }
+    now += 300_000;
+    await scheduler.tick();
+    const last = await chat.take();
+    if (!last) throw new Error("Expected another run");
+    await chat.delivered(last);
+    expect(chat.list[0]?.lastRun).toEqual({ at: clock().toISOString() });
+  });
+
   it("tells the owner what the person changed before its next message", async () => {
     const hub = new ScheduleHub();
     attachMemoryScheduler(hub, clock);

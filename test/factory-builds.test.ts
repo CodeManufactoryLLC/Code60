@@ -1290,6 +1290,12 @@ describe("Factory builds as workflows", () => {
       expect(await builds.stopped(build.workflowId, "merge", "At the limit.", offer)).toBe("asked");
       const question = (await workflows.readScheduledState(build.workflowId))?.snapshot?.decision;
       expect(question?.text).toContain("- inbox.ts: Counts read alerts.");
+      const paused = await workflows.readScheduledState(build.workflowId);
+      expect(workflows.beginSpecTurn(build.specId, "owner")).toBeUndefined();
+      expect(() => workflows.beginSpecTurn(build.specId, "delegate")).toThrow(/not active/);
+      const afterChat = await workflows.readScheduledState(build.workflowId);
+      expect(afterChat?.snapshot?.budget).toEqual(paused?.snapshot?.budget);
+      expect(afterChat?.snapshot?.decision).toEqual(question);
       expect(await builds.answer?.(build.workflowId)).toBeUndefined();
       await workflows.request({
         action: "answer",
