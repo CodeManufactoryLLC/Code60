@@ -1,6 +1,6 @@
 import { Close, Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import {
   ASK_DRAWER_ID,
@@ -142,10 +142,16 @@ export function AskDrawer({ api, state, ask, onClose, onOpenInChats, onCopied }:
   const snapshot = state?.snapshot;
   const chats = snapshot?.chats ?? [];
   const chat = askRelayChat(chats);
+  const [timerTarget, setTimerTarget] = useState<HTMLSpanElement | null>(null);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <AskDrawerFrame
-      title={<span className="ask-drawer-heading">Relay</span>}
+      title={
+        <>
+          <span className="ask-drawer-heading">Relay</span>
+          <span ref={setTimerTarget} />
+        </>
+      }
       onClose={onClose}
       onOpenInChats={onOpenInChats}
     >
@@ -154,6 +160,7 @@ export function AskDrawer({ api, state, ask, onClose, onOpenInChats, onCopied }:
         api={api}
         chat={chat ? { ...chat, title: conversationTitle(chats, chat) } : undefined}
         compact
+        timerTarget={timerTarget}
         events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
         database={null}
         runs={snapshot?.runs ?? []}

@@ -305,7 +305,19 @@ export function createFakeAgent(options = {}) {
           /^Plan a change in (.+)\nCreate result\.txt containing "human accepted target" followed by a newline\. Use an isolated worktree and wait for my approval\.$/.exec(
             request,
           );
-        if (request.startsWith("Relay plan: ") || readable) {
+        if (request === "Set chat timers") {
+          await tool("code60_set_schedule", {
+            name: "Check the deploy",
+            brief: "Review the deployment logs",
+            everyMinutes: 5,
+          });
+          await tool("code60_set_schedule", {
+            name: "Review the latest release notes before publishing the weekly digest",
+            brief: "Read the release notes",
+            inSeconds: 3600,
+          });
+          steps = [{ message: "Timers set." }];
+        } else if (request.startsWith("Relay plan: ") || readable) {
           const target = readable
             ? { cwd: readable[1], workspaceMode: "worktree" }
             : JSON.parse(request.slice("Relay plan: ".length));

@@ -37,6 +37,64 @@ import {
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
+test("browser: Relay manages its timers in a dialog and keeps the draft", async ({ browser }) => {
+  const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const timers = chat.getByRole("button", { name: /^Timers \(/ });
+    await expect(timers).toHaveCount(0);
+    await composer.fill("Set chat timers");
+    await composer.press("Enter");
+    await expect(chat).toContainText("Timers set.");
+    await expect(timers).toHaveText("2");
+    await expect(chat.locator(".chat-composer-tray")).toHaveCount(0);
+    await composer.fill("Keep this draft");
+    await timers.click();
+    const dialog = page.getByRole("dialog", { name: "Timers", exact: true });
+    const rows = dialog.getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("Every 5 minutes");
+    await expect(rows.last()).toContainText("Once");
+    const countdown = rows.first().getByRole("timer");
+    await expect(countdown).toHaveText(/\dm \d+s/);
+    await expect(countdown).not.toHaveText((await countdown.textContent()) ?? "");
+    const deploy = dialog.getByRole("button", { name: "Actions for Check the deploy" });
+    await deploy.click();
+    await dialog.getByRole("menuitem", { name: "Pause" }).click();
+    await expect(rows.filter({ hasText: "Check the deploy" })).toContainText("Paused");
+    await deploy.click();
+    await dialog.getByRole("menuitem", { name: "Resume" }).click();
+    await expect(rows.filter({ hasText: "Check the deploy" })).not.toContainText("Paused");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(timers).toBeFocused();
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const drawer = page.getByRole("complementary", { name: "Ask", exact: true });
+    await drawer.getByRole("button", { name: "Timers (2)" }).click();
+    await expect(rows).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Close Timers" }).click();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await timers.click();
+    await page.setViewportSize({ width: 390, height: 700 });
+    await expect(rows.last().getByRole("button")).toBeInViewport();
+    await rows.last().getByRole("button").click();
+    await dialog.getByRole("menuitem", { name: "End" }).click();
+    await expect(rows).toHaveCount(1);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await expect(timers).toHaveText("1");
+    await deploy.click();
+    await dialog.getByRole("menuitem", { name: "End" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(timers).toHaveCount(0);
+    await expect(composer).toHaveValue("Keep this draft");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: skips pairing by default and can require or skip it again without restarting work", async ({
   browser,
 }) => {
