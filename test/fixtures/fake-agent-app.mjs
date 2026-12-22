@@ -7,7 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, workstream?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
@@ -379,6 +379,55 @@ export function createFakeAgent(options = {}) {
             prompt: target.prompt ?? "Worker fixture",
           });
           steps = [{ message: `Dispatched ${worker.runId} in ${worker.cwd}` }];
+        }
+      }
+      if (
+        options.workstream &&
+        gateway.CODE60_MCP_GATEWAY_URL &&
+        text.includes("You are the Work Owner of one workstream")
+      ) {
+        const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        if (request.startsWith("Export orders")) {
+          const home = await tool("code60_workspace", { action: "read", path: "workstream.md" });
+          await tool("code60_workspace", {
+            action: "write",
+            path: "workstream.md",
+            text: "# Orders export\n\nOwners download their orders.\n",
+            expected: home.digest,
+          });
+          await tool("code60_workspace", { action: "name", title: "Orders export" });
+          await tool("code60_workspace", {
+            action: "write",
+            path: "specs/export.md",
+            text: "# Export spec\n\n- Every order is one row.\n- The first row names the columns.\n",
+            expected: null,
+          });
+          await tool("code60_ask_person", {
+            question: "Is this what the export should do?",
+            path: "specs/export.md",
+          });
+          steps = [{ message: "I wrote a spec for you to agree on." }];
+        } else if (request.startsWith("Approved: specs/export.md")) {
+          const { task } = await tool("code60_tasks", {
+            action: "create",
+            task: {
+              title: "Write the export",
+              status: "in_progress",
+              steps: [{ text: "Read the orders", done: true }, { text: "Write the file" }],
+            },
+          });
+          const { scope } = await tool("code60_get_context");
+          await tool("code60_dispatch_agent", {
+            scope,
+            requestId: "export-worker",
+            label: "Export writer",
+            workstreamTask: task.id,
+            prompt: JSON.stringify([
+              { write: { path: "export.txt", content: "id,total" } },
+              { message: "The export is written." },
+            ]),
+          });
+          steps = [{ message: "Work has started on the export." }];
         }
       }
       if (options.planWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {

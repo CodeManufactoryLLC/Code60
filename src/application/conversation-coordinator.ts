@@ -153,6 +153,10 @@ export class ChatSession {
   spec: { id?: string | undefined } | undefined;
   /** Set on a workflow's assistant chat: the workflow it is for. */
   workflow: { id: string } | undefined;
+  /** Set on the Work Owner of a workstream. */
+  workstream: { id: string } | undefined;
+  /** What a person told this Work Owner's subagents directly; `turn` once a turn carries it. */
+  directNotes: { runId: string; text: string; turn?: number | undefined }[] = [];
   /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
   readonly retiredWorkers = new Set<string>();
   saved: SavedChat | undefined;

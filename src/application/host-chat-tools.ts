@@ -29,10 +29,12 @@ import {
   isMcpControlTool,
   isProjectTool,
   isRelaySpecChatTool,
+  isReplacedInWorkstream,
   isScheduleTool,
   isSpecChatDecisionTool,
   isSpecTool,
   isWorkflowTool,
+  isWorkstreamTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseCommsToolArgs,
@@ -75,6 +77,7 @@ import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
+import type { HostWorkstreams } from "./plugins/index.js";
 import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
@@ -218,6 +221,7 @@ export interface HostChatToolsPorts {
     args: unknown,
     scope: { project: string; epoch: number },
   ): Promise<unknown>;
+  workstreams(): HostWorkstreams;
   /** Publishes a new snapshot. */
   changed(): void;
 }
@@ -459,6 +463,13 @@ export class HostChatTools {
         revision,
       );
     }
+    if (isWorkstreamTool(name))
+      return this.ports.workstreams().tool(name, args, this.workstreamScope(session));
+    // They would start work this workstream's tasks and files do not show.
+    if (session.workstream && isReplacedInWorkstream(name))
+      throw new Error(
+        "A workstream has no Code60 specs, plans or workflows. Write files with code60_workspace, track work with code60_tasks and ask for agreement with code60_ask_person.",
+      );
     // The spec a chat owns comes from the session Code60 keeps, never from the call.
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: "chat", specId: session.spec?.id });
@@ -574,6 +585,27 @@ export class HostChatTools {
     } finally {
       done();
     }
+  }
+
+  /** The chat's own workstream, from the session Code60 keeps. */
+  private workstreamScope(session: ChatSession) {
+    const project = this.ports.projects.current.state.workspace?.dir;
+    if (!project || !session.workstream || session.revoked)
+      throw new Error("Only a workstream's Work Owner can use this tool.");
+    return {
+      project,
+      epoch: this.ports.projects.databaseEpoch,
+      workstreamId: session.workstream.id,
+    };
+  }
+
+  /** Stops every live worker the chat started. */
+  async stopWorkers(session: ChatSession): Promise<void> {
+    const { workers } = this.ports.projects.current.state.conversations;
+    const batches = [...workers]
+      .filter(([, worker]) => worker.generation === session.chatGeneration)
+      .map(([id]) => this.ports.liveBatch(id));
+    await Promise.all(batches.map((batch) => batch?.shutdown()));
   }
 
   private async readMcpTable(table: McpTable): Promise<readonly McpTableRow[]> {
@@ -1083,6 +1115,10 @@ export class HostChatTools {
         const reserved = 1;
         this.ports.requireScope(request.scope, session);
         if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
+        if (request.workstreamTask !== undefined)
+          this.ports
+            .workstreams()
+            .requireTask(this.workstreamScope(session), request.workstreamTask);
         this.ports.projects.current.state.conversations.assertCapacity(
           session,
           this.ports.config()?.maxParallel ?? 4,
@@ -1115,7 +1151,8 @@ export class HostChatTools {
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
-              const exploratory = request.exploratory === true;
+              // A workstream's subagents keep their changes on their own branches.
+              const exploratory = request.exploratory === true || session.workstream !== undefined;
               // An exploratory worker starts a review of its own unless it names an exploratory one,
               // so it never joins, or holds back, the merge of the request's other workers.
               const id =
@@ -1240,6 +1277,23 @@ export class HostChatTools {
           })
           .finally(() => {
             session.reservations -= reserved;
+          })
+          .then(async (result) => {
+            const task = request.workstreamTask;
+            if (task === undefined) return result;
+            // Not inside the chat's queue, which the database write needs.
+            try {
+              await this.ports.workstreams().linkAgent(this.workstreamScope(session), task, {
+                id: result.runId,
+                label: request.label,
+              });
+            } catch (cause) {
+              return {
+                ...result,
+                note: `${result.note} It could not be linked to task ${task}: ${diagnosticMessage(cause)}. Do not dispatch it again.`,
+              };
+            }
+            return result;
           });
       },
     );

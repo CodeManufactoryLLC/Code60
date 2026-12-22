@@ -27,6 +27,8 @@ import { SPECS_MIGRATIONS } from "./specs/store.js";
 import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
+import { HostWorkstreams } from "./workstreams/host.js";
+import { WORKSTREAMS_MIGRATIONS } from "./workstreams/store.js";
 
 export {
   type AgentMessageRecord,
@@ -48,6 +50,7 @@ export {
   sqliteStore,
 } from "./store.js";
 export { projectTaskStore } from "./tasks/store.js";
+export type { HostWorkstreams, WorkstreamChats } from "./workstreams/host.js";
 
 /** Every plugin's table migrations, applied when a database is opened. */
 export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
@@ -55,6 +58,7 @@ export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
   SPECS_MIGRATIONS,
   FACTORY_MIGRATIONS,
   AGENT_MESSAGES_MIGRATIONS,
+  WORKSTREAMS_MIGRATIONS,
   // Last: it reads and fills the tables of all three.
   PAIRING_MIGRATIONS,
 ];
@@ -116,6 +120,20 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   };
 }
 
+function workstreamsHandlers(host: HostWorkstreams): Handlers<"workstreams"> {
+  return {
+    listAll: (input) => host.listAll(input),
+    create: (input) => host.create(input),
+    rename: (input) => host.rename(input),
+    archive: (input) => host.archive(input),
+    files: (input) => host.files(input),
+    readFile: (input) => host.readFile(input),
+    writeFile: (input) => host.writeFile(input),
+    saveTask: (input) => host.saveTask(input),
+    answer: (input) => host.answer(input),
+  };
+}
+
 /**
  * Routes `plugin-call` to plugin hosts. Input is parsed with the method's bridge
  * schema before a host sees it, and results are checked before they leave the backend.
@@ -127,6 +145,8 @@ export class HostPlugins {
   readonly #tasks: HostProjectTasks;
   readonly #factory: HostFactory;
   readonly #factoryTools: FactoryTools;
+  /** Workstreams: their records, workspace files and tasks. */
+  readonly workstreams: HostWorkstreams;
   #builds: FactoryBuilds | undefined;
   #writer: SpecStepWriter | undefined;
   #specMoved: FactoryNotices["moved"];
@@ -180,10 +200,12 @@ export class HostPlugins {
       specs: this.#specs,
       tasks: this.#tasks,
     });
+    this.workstreams = new HostWorkstreams(scoped("workstreams"));
     this.#handlers = {
       tasks: tasksHandlers(this.#tasks),
       specs: specsHandlers(this.#specs, factory),
       factory: factoryHandlers(factory),
+      workstreams: workstreamsHandlers(this.workstreams),
     };
   }
 

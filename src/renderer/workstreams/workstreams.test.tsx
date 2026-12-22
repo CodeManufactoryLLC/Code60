@@ -1,0 +1,211 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  DesktopRun,
+  OrchestrationChat,
+  WorkstreamSummary,
+  WorkstreamTask,
+} from "../../bridge/index.js";
+import { CreateWorkstreamDialog } from "./create-workstream.js";
+import {
+  matchingViews,
+  parseRow,
+  provisionalTitle,
+  rowKey,
+  stepMarks,
+  workspaceEntries,
+  workstreamViews,
+} from "./workstream-model.js";
+import { TaskPanel, taskChanges } from "./workstream-panel.js";
+import { WorkstreamQuestions } from "./workstream-questions.js";
+import { WorkstreamTree, workstreamItems } from "./workstream-tree.js";
+
+const task = (id: string, change: Partial<WorkstreamTask["task"]> = {}): WorkstreamTask => ({
+  digest: `${id}-1`,
+  modified: "",
+  task: { format: 1, id, title: id, status: "open", ...change } as WorkstreamTask["task"],
+});
+const summary = (id: string, change: Partial<WorkstreamSummary> = {}) =>
+  ({
+    id,
+    projectId: "p",
+    title: id,
+    archived: false,
+    tasks: [],
+    unreadable: [],
+    questions: [],
+    ...change,
+  }) as unknown as WorkstreamSummary;
+const asked = { id: "q", question: "Right?", path: "specs/a.md", digest: "d", askedAt: "" };
+const noop = () => {};
+
+describe("the workstream list", () => {
+  it("puts what needs the person first and keeps each agent with its workstream", () => {
+    const owner = {
+      id: "chat-1",
+      state: "idle",
+      run: { id: "owner-1", status: "idle", pending: [] },
+      workstream: { id: "one" },
+      workers: ["run-1"],
+    } as unknown as OrchestrationChat;
+    const run = {
+      record: { id: "run-1", status: "completed" },
+      label: "Writer",
+    } as unknown as DesktopRun;
+    const views = workstreamViews(
+      [summary("one"), summary("two", { questions: [asked] })],
+      [owner],
+      [run],
+    );
+    expect(views.map((view) => [view.summary.id, view.waiting])).toEqual([
+      ["two", 1],
+      ["one", 0],
+    ]);
+    expect(views[0]?.agents).toEqual([]);
+    expect(views[1]?.agents).toHaveLength(2);
+  });
+
+  it("finds a workstream by its name or by a task", () => {
+    const views = workstreamViews(
+      [summary("Orders", { tasks: [task("Write rows")] }), summary("Login")],
+      [],
+      [],
+    );
+    const names = (query: string) => matchingViews(views, query).map((view) => view.summary.id);
+    expect(names("order")).toEqual(["Orders"]);
+    expect(names("ROWS")).toEqual(["Orders"]);
+    expect(names("nothing")).toEqual([]);
+  });
+
+  it("reads every row back from its key, also with separators in a path", () => {
+    for (const row of [
+      { kind: "file", workstreamId: "w", path: "a:b/c d.md" },
+      { kind: "task", workstreamId: "w", taskId: "t" },
+      { kind: "group", workstreamId: "w", group: "agents" },
+      { kind: "archive" },
+    ] as const)
+      expect(parseRow(rowKey(row))).toEqual(row);
+  });
+
+  it("names a workstream from the first line until the Work Owner does", () => {
+    expect(provisionalTitle("  Export orders \nas CSV")).toBe("Export orders");
+    expect(provisionalTitle("x".repeat(500)).length).toBeLessThan(200);
+  });
+});
+
+describe("the workstream tree", () => {
+  it("shows one box per step, and Archived apart", () => {
+    const steps = [{ text: "Read", done: true }, { text: "Write" }];
+    expect(stepMarks({ steps })).toMatchObject({ next: "Write" });
+    const items = workstreamItems(
+      workstreamViews(
+        [summary("one", { tasks: [task("t", { steps })] }), summary("old", { archived: true })],
+        [],
+        [],
+      ),
+      new Map(),
+    );
+    expect(items.map((item) => item.label)).toEqual(["one", "Archived"]);
+    const tasks = items[0]?.children?.find((item) => item.label === "Tasks");
+    expect(tasks?.children?.map((item) => item.label)).toEqual(["t", "Add task"]);
+    expect(tasks?.children?.[0]?.spoken).toBe("1 of 2 steps done, next: Write");
+  });
+
+  it("leaves the tasks folder out of the workspace", () => {
+    const entries = [
+      { path: "tasks", directory: true, modified: "" },
+      { path: "notes.md", directory: false, modified: "" },
+    ];
+    expect(workspaceEntries("", entries).map((entry) => entry.path)).toEqual(["notes.md"]);
+  });
+
+  it("offers Create Workstream before there is one, and hides on a search without a match", () => {
+    const props = {
+      views: [],
+      error: "",
+      version: 0,
+      selected: undefined,
+      disabled: false,
+      files: vi.fn(),
+      onCreate: noop,
+      onOpen: noop,
+      onReopen: noop,
+      onAgent: noop,
+      onItem: noop,
+    };
+    expect(renderToStaticMarkup(<WorkstreamTree {...props} query="" />)).toContain(
+      "Create Workstream",
+    );
+    expect(renderToStaticMarkup(<WorkstreamTree {...props} query="x" />)).toBe("");
+  });
+});
+
+describe("a task's editor", () => {
+  const saved = task("t", {
+    title: "Write",
+    notes: "N",
+    steps: [{ text: "Read", done: true, agent: "run-1" }, { text: "Write" }],
+  });
+  const draft = {
+    title: "Write",
+    status: "open" as const,
+    notes: "N",
+    steps: [
+      { text: "Read", done: true, agent: "run-1" },
+      { text: "Write", done: false },
+    ],
+  };
+
+  it("sends only what changed and keeps which agent did a step", () => {
+    expect(taskChanges(draft, saved)).toEqual({});
+    expect(taskChanges({ ...draft, notes: "" }, saved)).toEqual({ notes: "" });
+    const steps = [...draft.steps, { text: "  ", done: false }, { text: "Tell", done: false }];
+    expect(taskChanges({ ...draft, steps }, saved)).toEqual({
+      steps: [{ text: "Read", done: true, agent: "run-1" }, { text: "Write" }, { text: "Tell" }],
+    });
+  });
+
+  it("opens a linked agent only while it exists", () => {
+    const linked = task("t", { agents: [{ id: "gone", label: "Old writer" }] });
+    const html = renderToStaticMarkup(
+      <TaskPanel
+        saved={linked}
+        agents={[]}
+        kept={{ get: () => undefined, set: noop }}
+        onSave={vi.fn()}
+        onAgent={noop}
+        onFile={noop}
+        onClose={noop}
+      />,
+    );
+    expect(html).toContain("<p>Old writer</p>");
+  });
+});
+
+it("offers answers only on a question that shows a file", () => {
+  const card = (path?: string) =>
+    renderToStaticMarkup(
+      <WorkstreamQuestions
+        questions={[{ id: "q", question: "Right?", askedAt: "", ...(path ? { path } : {}) }]}
+        readFile={vi.fn()}
+        openLink={vi.fn()}
+        onOpenFile={noop}
+        onAnswer={vi.fn()}
+      />,
+    );
+  expect(card("specs/a.md")).toContain("Approve");
+  expect(card()).not.toContain("Approve");
+});
+
+it("asks for a project folder when none is open", () => {
+  const html = renderToStaticMarkup(
+    <CreateWorkstreamDialog
+      projects={[]}
+      initialProject={undefined}
+      onCreate={vi.fn()}
+      onOpenProject={noop}
+      onClose={noop}
+    />,
+  );
+  expect(html).toContain("Open Project Folder");
+});

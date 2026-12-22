@@ -22,6 +22,8 @@ export * from "./spec-tools.js";
 export * from "./spec-workflow.js";
 export * from "./usage.js";
 export * from "./worker-stall-prompts.js";
+export * from "./workstream-prompts.js";
+export * from "./workstream-tools.js";
 
 import { type OperatingContractClauses, type PromptId, validatePromptTemplate } from "./prompts.js";
 

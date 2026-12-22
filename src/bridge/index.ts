@@ -327,8 +327,11 @@ export {
   type InternalPromptId,
   incidentBriefWaitingSpecs,
   isActivityTool,
+  isFinishedTask,
   isIncidentBriefPrompt,
   isMcpControlTool,
+  isReplacedInWorkstream,
+  isWorkstreamTool,
   LEGACY_ADAPTER_COMMANDS,
   leadingCommand,
   MCP_ACTIVITY_TOOL_DEFINITIONS,
@@ -377,6 +380,7 @@ export {
   parseActivityReport,
   parseGlobalRules,
   parseValue,
+  parseWorkstreamToolArgs,
   pinnedAdapterCommand,
   projectTaskFieldsSchema,
   projectTaskMoves,
@@ -394,6 +398,7 @@ export {
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
+  renderWorkstreamAnswer,
   type SaveCommand,
   SEARCH_OVERVIEW_GUARDRAIL,
   SEARCH_QUERY_LIMIT,
@@ -402,7 +407,22 @@ export {
   STANDARD_AGENT_COMMANDS,
   searchEvidenceExcerpt,
   searchKeywords,
+  taskProgress,
   validatePromptTemplate,
+  WORKSTREAM_LIMITS,
+  WORKSTREAM_TASK_FORMAT,
+  WORKSTREAM_TASK_STATUSES,
+  type WorkstreamAnswer,
+  type WorkstreamFile,
+  type WorkstreamFileEntry,
+  type WorkstreamQuestion,
+  type WorkstreamSummary,
+  type WorkstreamTask,
+  type WorkstreamTaskChanges,
+  type WorkstreamTaskFile,
+  type WorkstreamTaskStatus,
+  type WorkstreamTool,
+  workstreamTaskFileSchema,
 } from "../contracts/index.js";
 
 /** Where a template's effective text comes from, highest priority first. */
@@ -1042,6 +1062,8 @@ export interface OrchestrationChat {
   spec?: { id?: string | undefined };
   /** Set on a workflow's assistant chat, the chat beside a workflow in the Ask drawer. */
   workflow?: { id: string };
+  /** Set on the Work Owner of a workstream. */
+  workstream?: { id: string };
   title?: string;
   archived?: boolean;
   /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
@@ -1131,6 +1153,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
     /** Starts the assistant chat of the workflow `id`, which belongs to the project. */
     workflow: z.strictObject({ id: z.string().uuid() }).optional(),
+    /** Starts, or opens again, the Work Owner of the workstream `id`, which belongs to the project. */
+    workstream: z.strictObject({ id: z.string().uuid() }).optional(),
   }),
   /**
    * Reads a chat's history and marks it recently shown, loading its project when needed,

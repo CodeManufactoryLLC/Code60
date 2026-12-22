@@ -16,6 +16,9 @@ export interface TreeItem {
   title?: string | undefined;
   /** A muted suffix after the label, such as "Symbolic link". */
   detail?: string | undefined;
+  /** Drawn after the label and never cut off, such as progress boxes; `spoken` says it. */
+  mark?: ReactNode;
+  spoken?: string | undefined;
   children?: readonly TreeItem[] | undefined;
   more?: { label: string; onMore(): void } | undefined;
 }
@@ -289,6 +292,28 @@ export class TreeController {
   };
 }
 
+function rowLabel(item: TreeItem): ReactNode {
+  const detail = item.detail && <span className="code60-tree__detail">{item.detail}</span>;
+  if (!item.mark)
+    return detail ? (
+      <>
+        {item.label}
+        {detail}
+      </>
+    ) : (
+      item.label
+    );
+  return (
+    <span className="code60-tree__marked">
+      <span className="code60-tree__name">
+        {item.label}
+        {detail}
+      </span>
+      {item.mark}
+    </span>
+  );
+}
+
 /**
  * The shared Carbon tree for file and folder browsing. Single click selects, the chevron or a
  * double-click toggles, and a leaf's double-click or Enter activates it. Collapsed branches render
@@ -340,17 +365,8 @@ export function CarbonTree({
       <TreeNode
         key={item.id}
         id={id}
-        label={
-          item.detail ? (
-            <>
-              {item.label}
-              <span className="code60-tree__detail">{item.detail}</span>
-            </>
-          ) : (
-            item.label
-          )
-        }
-        aria-label={item.detail ? `${item.label}, ${item.detail}` : item.label}
+        label={rowLabel(item)}
+        aria-label={[item.label, item.detail, item.spoken].filter(Boolean).join(", ")}
         disabled={item.disabled === true}
         {...(item.title ? { title: item.title } : {})}
         {...(item.icon ? { renderIcon: item.icon } : {})}

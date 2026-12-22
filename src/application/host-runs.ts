@@ -58,6 +58,7 @@ import type { HostGit } from "./host-git.js";
 import type { HostPlans } from "./host-plans.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { noteDirectMessage } from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { McpRuntime } from "./mcp-runtime.js";
@@ -294,6 +295,10 @@ export class HostRuns {
         "",
     );
     orchestrator.reply(id, text, sender);
+    if (sender) return;
+    const { conversations } = this.ports.projects.current.state;
+    const worker = conversations.workers.get(id);
+    noteDirectMessage(conversations.sessions, worker?.generation, id, text);
   }
 
   /** Recorded events plus live events not yet written to the event log. */

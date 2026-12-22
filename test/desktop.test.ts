@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
 import type { McpRuntimePorts } from "../src/application/index.js";
@@ -7383,6 +7383,83 @@ describe("orchestrated workers over ACP", {
       );
       // Its only worker has settled and been captured, yet the project folder is untouched.
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
+    });
+
+    it("runs one Work Owner per workstream, with its subagents apart and on their tasks", async () => {
+      const { identity } = await taskFixture(Buffer.from("after\n"), "automatic");
+      const id = randomUUID();
+      const workstreams = { ...shown(), id };
+      const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-workstream-")));
+      onTestFinished(() => fs.rm(home, { recursive: true, force: true }));
+      // The fake database keeps no files of its own, so its stores get a private folder here.
+      await fs.mkdir(join(home, ".code60_workspace"), { mode: 0o700 });
+      for (const { store } of databases.values())
+        Object.assign(store, { capabilityRoot: join(home, ".code60_workspace", "Capabilities") });
+      await controller.plugins.invoke("workstreams", "create", { ...workstreams, title: "Export" });
+      const open = () =>
+        chatAction({ type: "new", projectId: shown().projectId, workstream: { id } });
+      await open();
+      await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+      const owner = shownChat().run?.id as string;
+      expect(shownChat().workstream).toEqual({ id });
+      const ownerSession = agents.sessions.at(-1);
+      const prompts = () => ownerSession?.prompts ?? [];
+      await chatAction({ type: "send", id: owner, text: "Build the export" });
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      expect(prompts().at(-1)).toContain("You are the Work Owner of one workstream");
+      const call = caller();
+      const { scope } = (await call("code60_get_context")).body.result;
+      const made = await call("code60_tasks", { action: "create", task: { title: "Export" } });
+      expect(made.status, made.body.error).toBe(200);
+      const task = (made.body.result as unknown as { task: { id: string } }).task.id;
+      const spec = await call("code60_create_spec", { title: "Export", intent: "Export." });
+      expect(spec.body.error).toContain("Write files with code60_workspace");
+      const missing = { scope, requestId: "missing", prompt: "Work", workstreamTask: "missing" };
+      expect((await call("code60_dispatch_agent", missing)).body.error).toContain(
+        "no longer exists",
+      );
+      const started = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "export",
+        prompt: "HANG export",
+        label: "Export button",
+        workstreamTask: task,
+      });
+      expect(started.status, started.body.error).toBe(200);
+      // Not asked for: a workstream's subagents are never merged into the project folder.
+      expect(started.body.result).toMatchObject({ exploratory: true });
+      const worker = started.body.result.runId as string;
+      const [summary] = await controller.plugins.invoke("workstreams", "listAll", {
+        databaseEpoch: identity.databaseEpoch,
+      });
+      expect(summary?.tasks[0]?.task.agents).toEqual([{ id: worker, label: "Export button" }]);
+
+      // The person writes to the subagent; its owner hears of it in one turn only.
+      await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
+      session(worker)?.endTurn("end_turn");
+      await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(false));
+      await controller.runs.action({ type: "reply", id: worker, text: "Use a semicolon" });
+      const told = () => prompts().filter((prompt) => prompt.includes('"Use a semicolon"'));
+      for (const text of ["How is it going?", "And now?"]) {
+        const before = prompts().length;
+        await chatAction({ type: "send", id: owner, text });
+        await vi.waitFor(() => expect(prompts().length).toBeGreaterThan(before));
+        await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      }
+      expect(told()).toHaveLength(1);
+
+      // Asking for its chat again shows the same one.
+      const count = controller.snapshot().chats.length;
+      await open();
+      expect(controller.snapshot().chats).toHaveLength(count);
+      expect(shownChat().run?.id).toBe(owner);
+
+      await controller.plugins.invoke("workstreams", "archive", { ...workstreams, archived: true });
+      expect(controller.snapshot().chats.find((chat) => chat.run?.id === owner)?.archived).toBe(
+        true,
+      );
+      expect(session(worker)?.turnActive).toBe(false);
+      await expect(open()).rejects.toThrow("archived");
     });
 
     it("gives no conversation a separate working tree", async () => {

@@ -98,6 +98,7 @@ const controlSchemas = {
       .optional(),
     turnTimeout: z.string().min(1).max(64).optional(),
     exploratory: z.boolean().optional(),
+    workstreamTask: name.optional(),
   }),
   code60_list_agents: z.strictObject({}),
   code60_read_agent: z.strictObject({
@@ -125,11 +126,13 @@ const controlSchemas = {
 
 export type ControlArgs<T extends McpControlTool> = z.output<(typeof controlSchemas)[T]>;
 
-const relayDispatchSchema = controlSchemas.code60_dispatch_agent.omit({ reviewId: true }).extend({
-  cwd: z.string().min(1).max(32_768),
-  workspaceMode: z.enum(["direct", "worktree"]),
-  exploratory: z.boolean().optional(),
-});
+const relayDispatchSchema = controlSchemas.code60_dispatch_agent
+  .omit({ reviewId: true, workstreamTask: true })
+  .extend({
+    cwd: z.string().min(1).max(32_768),
+    workspaceMode: z.enum(["direct", "worktree"]),
+    exploratory: z.boolean().optional(),
+  });
 /** This schema is never used for project chats; they still reject cwd and mode. */
 export function parseRelayDispatch(args: unknown) {
   const result = relayDispatchSchema.safeParse(args, { jitless: true });

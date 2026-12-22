@@ -64,6 +64,19 @@ export const savedChatSchema = z.strictObject({
   spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
   /** A workflow's assistant chat, shown beside that workflow in the Ask drawer. */
   workflow: z.strictObject({ id: z.string().uuid() }).optional(),
+  /** The Work Owner of the workstream `id`. */
+  workstream: z.strictObject({ id: z.string().uuid() }).optional(),
+  /** Direct messages to subagents that the Work Owner has not heard of yet. */
+  directNotes: z
+    .array(
+      z.strictObject({
+        runId: runIdSchema,
+        text: z.string().max(4_000),
+        turn: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
   queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
 });

@@ -6,6 +6,8 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { renderDirectNotes, WORKSTREAM_OWNER_TEMPLATE } from "./workstream-prompts.js";
+
 /** Rules for writing a spec (contract.spec-assistant); `{{spec}}` is one of the two lines below. */
 export const SPEC_ASSISTANT_TEMPLATE = [
   "--- Spec assistant ---",
@@ -80,10 +82,14 @@ export const SPEC_CHAT_TEMPLATE = [
 /** The rules a chat gets after the Operating Contract: a Work Owner adds its own to the spec's. */
 export function renderChatRules(chat: {
   deciding?: boolean;
+  workstream?: { id: string } | undefined;
+  directNotes?: readonly { runId: string; text: string }[] | undefined;
   spec?: { id?: string | undefined } | undefined;
   workflow?: { id: string } | undefined;
 }): string {
   if (chat.deciding && chat.spec?.id) return `\n\n${SPEC_CHAT_TEMPLATE}`;
+  if (chat.workstream)
+    return `\n\n${WORKSTREAM_OWNER_TEMPLATE}${renderDirectNotes(chat.directNotes ?? [])}`;
   const rules = renderAssistantRules(chat);
   return chat.spec ? `${rules}\n\n${SPEC_CHAT_TEMPLATE}` : rules;
 }

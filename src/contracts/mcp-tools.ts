@@ -20,6 +20,7 @@ import {
 } from "./spec-chat-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
+import { isWorkstreamTool, MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 /**
  * Tool kinds that act on one project. A project chat's calls act on its own project; Relay and
@@ -103,6 +104,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
       (name) =>
         !projectChatControl.has(name) &&
         !isSpecChatDecisionTool(name) &&
+        !isWorkstreamTool(name) &&
         (role === "relay" || (!isFactoryTool(name) && !isRelaySpecChatTool(name))),
     ),
   );
@@ -157,7 +159,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
           "across Relay's execution targets",
         ),
       };
-    const { reviewId: _review, ...properties } = tool.inputSchema.properties;
+    const { reviewId: _review, workstreamTask: _task, ...properties } = tool.inputSchema.properties;
     return {
       ...tool,
       description:
@@ -273,6 +275,7 @@ export type McpToolDefinition =
   | (typeof MCP_COMMS_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_WORKSTREAM_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -648,6 +651,12 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           description:
             "true keeps this worker's changes in its own worktree and a review of its own: Code60 never merges them into the project. Use it when the user asks not to change the project, and for attempts you read but do not keep.",
         },
+        workstreamTask: {
+          type: "string",
+          maxLength: 128,
+          description:
+            "Only for a workstream's Work Owner: the id code60_tasks returned for the task this worker is for. Code60 links the two and refuses an id it does not know.",
+        },
       },
       ["scope", "requestId", "prompt"],
     ),
@@ -858,6 +867,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_COMMS_TOOL_DEFINITIONS,
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
   ...MCP_WORKFLOW_TOOL_DEFINITIONS,
+  ...MCP_WORKSTREAM_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

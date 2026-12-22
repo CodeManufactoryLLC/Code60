@@ -16,6 +16,7 @@ import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
+import { MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 interface DescribedTool {
   name: string;
@@ -32,6 +33,8 @@ export const renderSpecToolText = (): string => renderToolText(MCP_SPEC_TOOL_DEF
 export const renderScheduleToolText = (): string => renderToolText(MCP_SCHEDULE_TOOL_DEFINITIONS);
 export const renderStateToolText = (): string => renderToolText(MCP_CHAT_STATE_TOOL_DEFINITIONS);
 export const renderWorkflowToolText = (): string => renderToolText(MCP_WORKFLOW_TOOL_DEFINITIONS);
+export const renderWorkstreamToolText = (): string =>
+  renderToolText(MCP_WORKSTREAM_TOOL_DEFINITIONS);
 
 /**
  * The catalog entry that holds the descriptions of each kind of MCP tool. The `factory` kind is
@@ -44,6 +47,7 @@ export const TOOL_KIND_PROMPTS = {
   schedule: "context.schedule-tools",
   state: "context.state-tools",
   workflow: "context.workflow-tools",
+  workstream: "context.workstream-tools",
   factory: "context.factory-tools",
   "spec-chat": "context.spec-chat-tools",
   comms: "context.comms-tools",

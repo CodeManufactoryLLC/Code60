@@ -217,6 +217,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     sources: [
       source("src/application/plugins/store.ts", ":schema`"),
       source("src/application/plugins/specs/store.ts", "SPECS_MIGRATIONS"),
+      source("src/application/plugins/workstreams/store.ts", "WORKSTREAMS_MIGRATIONS"),
     ],
     mismatch:
       "Factory format 7 protects per-project verification settings, including skipped verification, verifier model defaults and per-spec overrides. Format 6 retains project model defaults and per-spec overrides. Newer plugin data is refused; older data is migrated by the plugin's ordered scripts.",
@@ -638,6 +639,19 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       source("src/application/projects.ts", '"Capabilities"'),
     ],
     mismatch: "Missing folders cannot be read. Saved approvals remain in the project database.",
+  },
+  {
+    id: "workstream-folders",
+    label: "Workstream folders and task files (.code60_workspace/Workstreams)",
+    kind: "footprint",
+    scheme: "format",
+    public: true,
+    sources: [
+      source("src/contracts/plugins/workstreams.ts", "WORKSTREAM_TASK_FORMAT"),
+      source("src/application/plugins/workstreams/files.ts", '"Workstreams"'),
+    ],
+    mismatch:
+      "A task written in a newer format is listed as unreadable and left unchanged. Unknown fields in a task are kept.",
   },
   {
     id: "repository-footprint",

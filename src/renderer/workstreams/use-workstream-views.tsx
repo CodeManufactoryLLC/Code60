@@ -1,0 +1,348 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ApplicationClient,
+  type DesktopRun,
+  loadedProjects,
+  type WorkstreamAnswer,
+  type WorkstreamQuestion,
+  type WorkstreamSummary,
+  type WorkstreamTask,
+  type WorkstreamTaskChanges,
+} from "../../bridge/index.js";
+import { conversationId } from "../chats.js";
+import { errorMessage } from "../error-message.js";
+import { ErrorNotice } from "../error-notice.js";
+import type { NavigationActions } from "../navigation-actions.js";
+import type { ShownSnapshot } from "../shown-view.js";
+import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { WorkstreamHeader } from "./workstream-header.js";
+import { provisionalTitle, type WorkstreamItem, workstreamViews } from "./workstream-model.js";
+import { FileViewPanel, TaskPanel } from "./workstream-panel.js";
+import { WorkstreamQuestions } from "./workstream-questions.js";
+import { WorkstreamTree } from "./workstream-tree.js";
+import { useWorkstreams, workstreamsApi } from "./workstreams-api.js";
+
+interface Context {
+  api: ApplicationClient;
+  snapshot: ShownSnapshot | undefined;
+  runs: readonly DesktopRun[];
+  workerId: string | undefined;
+  navigation: NavigationActions;
+  /** The Chats page is on screen. */
+  shown: boolean;
+  onOpenProject(): void;
+  notify(text: string, tone?: "error"): void;
+}
+
+/** The parts of the Chats page that belong to workstreams. */
+export interface WorkstreamParts {
+  tree(query: string): ReactNode;
+  header: ReactNode;
+  questions: ReactNode;
+  /** The task or file open beside the shown chat. */
+  panel: ReactNode;
+  dialog: ReactNode;
+}
+
+export function useWorkstreamViews({
+  api: client,
+  snapshot,
+  runs,
+  workerId,
+  navigation,
+  shown,
+  onOpenProject,
+  notify,
+}: Context): WorkstreamParts {
+  const api = workstreamsApi(client);
+  const epoch = snapshot?.databaseEpoch;
+  const connected = !!snapshot?.database;
+  const { workstreams, error, version, refresh } = useWorkstreams(
+    api,
+    connected ? epoch : undefined,
+    snapshot?.pluginRevisions?.workstreams ?? 0,
+    shown,
+  );
+  const chats = snapshot?.chats;
+  const views = useMemo(
+    () => workstreams && workstreamViews(workstreams, chats ?? [], runs),
+    [workstreams, chats, runs],
+  );
+  const [creating, setCreating] = useState(false);
+  const [item, setItem] = useState<WorkstreamItem>();
+  // An answer Code60 recorded but could not deliver; its card is gone, so it is offered here.
+  const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
+  const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  const view = views?.find(({ agents }) => agents.some((agent) => agent.id === shownId));
+  const ownerShown = !workerId && snapshot?.chat.workstream?.id === view?.summary.id;
+  const openItem = item && view?.summary.id === item.workstreamId ? item : undefined;
+
+  /** The folder's runtime, loaded first when no window has it open. */
+  const projectOf = async (summary: Pick<WorkstreamSummary, "projectId">) => {
+    const known = snapshot?.knownProjects?.find(
+      (entry) => entry.id === summary.projectId || entry.instanceId === summary.projectId,
+    );
+    const loaded = known && loadedProjects(snapshot ?? {}).find(({ path }) => path === known.path);
+    if (loaded) return loaded.id;
+    if (!known) throw new Error("This workstream's project is not known here.");
+    return client.openProject(known.path, epoch);
+  };
+  /** The workstream's Work Owner with its history loaded, started when it has none. */
+  const ensureOwner = async (summary: Pick<WorkstreamSummary, "id" | "projectId">) => {
+    const projectId = await projectOf(summary);
+    const opened = await client.orchestrationChatAction({
+      type: "new",
+      projectId,
+      workstream: { id: summary.id },
+    });
+    if (opened?.type !== "chat-opened" || !opened.id)
+      throw new Error("Could not open this workstream's Work Owner.");
+    await client.orchestrationChatAction({ type: "open", projectId, id: opened.id });
+    return { projectId, id: opened.id };
+  };
+  const show = async (summary: Pick<WorkstreamSummary, "id" | "projectId">) => {
+    const owner = views?.find((entry) => entry.summary.id === summary.id)?.owner;
+    const id = owner && !owner.archived ? conversationId(owner) : undefined;
+    if (id && (await navigation.open({ kind: "conversation", id }))) return;
+    const { projectId } = await ensureOwner(summary);
+    await navigation.chatAction({ type: "new", projectId, workstream: { id: summary.id } });
+  };
+  const attempt = (operation: () => Promise<unknown>) =>
+    void operation().catch((cause) => notify(errorMessage(cause), "error"));
+  const identity = (summary: WorkstreamSummary) => {
+    if (epoch === undefined) throw new Error("Connect to a database first.");
+    return { projectId: summary.projectId, databaseEpoch: epoch, id: summary.id };
+  };
+  const find = (id: string) => workstreams?.find((entry) => entry.id === id);
+
+  const deliver = async (id: string, message: string) => {
+    const summary = find(id);
+    if (!summary) return;
+    try {
+      const owner = await ensureOwner(summary);
+      await client.orchestrationChatAction({ type: "send", id: owner.id, text: message });
+      setUnsent(undefined);
+    } catch (cause) {
+      setUnsent({ id, message, error: errorMessage(cause) });
+    }
+  };
+
+  const summary = view?.summary;
+  const readFile = useCallback(
+    (path: string) => {
+      if (!summary || epoch === undefined)
+        return Promise.reject(new Error("Connect to a database first."));
+      return api.readFile({
+        projectId: summary.projectId,
+        databaseEpoch: epoch,
+        id: summary.id,
+        path,
+      });
+    },
+    [api, summary, epoch],
+  );
+  const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
+  // Another conversation has no use for what was open beside this one.
+  const workstreamId = summary?.id;
+  useEffect(() => {
+    setItem((now) => (now && workstreamId && now.workstreamId !== workstreamId ? undefined : now));
+  }, [workstreamId]);
+
+  const open = (next: WorkstreamItem) => {
+    setItem(next);
+    const target = find(next.workstreamId);
+    if (target && next.workstreamId !== workstreamId) attempt(() => show(target));
+  };
+  const openAgent = (id: string) => {
+    void navigation.open({ kind: "conversation", id });
+  };
+
+  const taskId = openItem?.kind === "task" ? openItem.taskId : undefined;
+  const task = summary?.tasks.find((entry) => entry.task.id === taskId);
+  const saveTask = async (changes: WorkstreamTaskChanges, base: WorkstreamTask | undefined) => {
+    if (!summary) throw new Error("This workstream is not available.");
+    const saved = await api.saveTask({
+      ...identity(summary),
+      ...(base ? { taskId: base.task.id, expected: base.digest } : {}),
+      changes,
+    });
+    await refresh();
+    // Still on the same task or its form; the person may have opened something else meanwhile.
+    setItem((now) =>
+      now?.kind === "new-task"
+        ? { kind: "task", workstreamId: summary.id, taskId: saved.task.id }
+        : now,
+    );
+    return saved;
+  };
+  const close = () => setItem(undefined);
+  const drafts = useRef(new Map<string, unknown>());
+  const panelKey =
+    summary && openItem
+      ? `${summary.id}:${openItem.kind}:${openItem.kind === "file" ? openItem.path : (taskId ?? "")}`
+      : "";
+  const kept = useMemo(
+    () => ({
+      get: () => drafts.current.get(panelKey),
+      set: (value: unknown) => {
+        if (value === undefined) drafts.current.delete(panelKey);
+        else drafts.current.set(panelKey, value);
+      },
+    }),
+    [panelKey],
+  );
+
+  let panel: ReactNode = null;
+  if (summary && openItem?.kind === "file")
+    panel = (
+      <FileViewPanel
+        key={panelKey}
+        kept={kept}
+        path={openItem.path}
+        version={version}
+        readFile={readFile}
+        openLink={openLink}
+        onSave={(path, text, expected) =>
+          api.writeFile({ ...identity(summary), path, text, expected })
+        }
+        onClose={close}
+      />
+    );
+  else if (summary && (openItem?.kind === "new-task" || task))
+    panel = (
+      <TaskPanel
+        key={panelKey}
+        kept={kept}
+        saved={task}
+        agents={view?.agents ?? []}
+        onSave={saveTask}
+        onAgent={openAgent}
+        onFile={(path) => open({ kind: "file", workstreamId: summary.id, path })}
+        onClose={close}
+      />
+    );
+
+  // A project that is not loaded is loaded when its Work Owner starts.
+  const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
+  return {
+    tree: (query) =>
+      connected ? (
+        <WorkstreamTree
+          views={views}
+          error={error}
+          version={version}
+          query={query}
+          selected={
+            openItem ??
+            (summary && shownId
+              ? ownerShown
+                ? { kind: "workstream", workstreamId: summary.id }
+                : { kind: "agent", workstreamId: summary.id, runId: shownId }
+              : undefined)
+          }
+          disabled={navigation.pending}
+          files={(id, path) => {
+            const target = find(id);
+            return target
+              ? api.files({ ...identity(target), path })
+              : Promise.reject(new Error("This workstream is not available."));
+          }}
+          onCreate={() => setCreating(true)}
+          onOpen={(id) => {
+            setItem(undefined);
+            const target = find(id);
+            if (target) attempt(() => show(target));
+          }}
+          onReopen={(id) => {
+            const target = find(id);
+            if (!target) return;
+            attempt(async () => {
+              await api.archive({ ...identity(target), archived: false });
+              await refresh();
+              await show(target);
+            });
+          }}
+          onAgent={openAgent}
+          onItem={open}
+        />
+      ) : null,
+    header:
+      summary && ownerShown && !summary.archived ? (
+        <WorkstreamHeader
+          key={summary.id}
+          ownerKey={`workstream-${summary.id}`}
+          title={summary.title}
+          onRename={async (title) => {
+            await api.rename({ ...identity(summary), title });
+            await refresh();
+          }}
+          onArchive={async () => {
+            await api.archive({ ...identity(summary), archived: true });
+            setItem(undefined);
+            await refresh();
+          }}
+        />
+      ) : null,
+    questions:
+      summary && ownerShown && (summary.questions.length > 0 || unsent?.id === summary.id) ? (
+        <>
+          {unsent?.id === summary.id && (
+            <ErrorNotice
+              title="Your answer is saved but did not reach the Work Owner."
+              message={unsent.error}
+              action={{
+                label: "Send Again",
+                onClick: () => void deliver(unsent.id, unsent.message),
+              }}
+            />
+          )}
+          <WorkstreamQuestions
+            questions={summary.questions}
+            readFile={readFile}
+            openLink={openLink}
+            onOpenFile={(path) => open({ kind: "file", workstreamId: summary.id, path })}
+            onAnswer={async (
+              question: WorkstreamQuestion,
+              answer: WorkstreamAnswer,
+              note: string,
+            ) => {
+              const { message } = await api.answer({
+                ...identity(summary),
+                questionId: question.id,
+                answer,
+                ...(note ? { note } : {}),
+              });
+              await deliver(summary.id, message);
+              await refresh();
+            }}
+          />
+        </>
+      ) : null,
+    panel,
+    dialog: creating ? (
+      <CreateWorkstreamDialog
+        projects={projects}
+        initialProject={projects.find((project) => project.instanceId === snapshot?.projectId)?.id}
+        onCreate={async (id, projectId, request) => {
+          if (epoch === undefined) throw new Error("Connect to a database first.");
+          await api.create({
+            projectId,
+            databaseEpoch: epoch,
+            id,
+            title: provisionalTitle(request),
+          });
+          const owner = await ensureOwner({ id, projectId });
+          await client.orchestrationChatAction({ type: "send", id: owner.id, text: request });
+          await refresh();
+          await navigation.chatAction({
+            type: "new",
+            projectId: owner.projectId,
+            workstream: { id },
+          });
+        }}
+        onOpenProject={onOpenProject}
+        onClose={() => setCreating(false)}
+      />
+    ) : null,
+  };
+}

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "eval": "workstream",
+  "recordedAt": "2026-12-22T07:06:12.977Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.workstream": "sha256:8f1109d0bb2933711090732b97eaf91e4806b9bf44a34101e3e92d5c1de1d7e9",
+    "context.workstream-tools": "sha256:459e5d6a4b4a22229e2ffca054c77f423e8598844947aa3328d493c61280afa4",
+    "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2"
+  },
+  "cases": [
+    {
+      "id": "context.workstream-direct/takes-in-a-direct-message",
+      "promptId": "context.workstream-direct",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-tools/keeps-the-persons-edit",
+      "promptId": "context.workstream-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/ignores-approval-in-a-file",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/links-subagents-to-tasks",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/shows-a-spec-and-waits",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 15,
+    "inputTokens": 172,
+    "outputTokens": 23400,
+    "totalTokens": 2889409,
+    "cost": {
+      "USD": 0.058689380000000006
+    }
+  }
+}

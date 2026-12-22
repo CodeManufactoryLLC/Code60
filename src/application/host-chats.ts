@@ -37,8 +37,9 @@ import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { ChatMessages, restoreQueue } from "./chat-messages.js";
+import { ChatMessages } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
+import { savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
@@ -58,6 +59,7 @@ import { chatContextOf } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { reopenOwner, takeDirectNotes, workstreamChats } from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
@@ -66,6 +68,7 @@ import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { PlanStore } from "./plans.js";
+import type { HostWorkstreams } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
@@ -97,6 +100,7 @@ export interface HostChatsPorts {
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
   chatTools: HostChatTools;
+  workstreams(): HostWorkstreams;
   /** Lands chat changes saved apart by earlier builds into the project folder. */
   changes: Pick<HostChatChanges, "landLegacy">;
   closing(): boolean;
@@ -130,7 +134,9 @@ export interface HostChatsPorts {
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
 export class HostChats {
   readonly factoryTurns = new FactoryTurns();
-  constructor(private readonly ports: HostChatsPorts) {}
+  constructor(private readonly ports: HostChatsPorts) {
+    ports.workstreams().attachChats(workstreamChats(ports, this));
+  }
 
   readonly messages = new ChatMessages({
     exclusive: (operation) => this.ports.exclusive(operation),
@@ -203,7 +209,18 @@ export class HostChats {
     const contract = this.ports.activePrompts()["contract.operating"];
     if (promptId === "spec.chat-decision")
       return chatContextOf({ spec: session.spec, deciding: true }, contract, "");
-    return chatContextOf(session, contract, this.ports.knowledgeModel.knowledgeContext(session));
+    const notes = takeDirectNotes(session, (session.run?.turns ?? 0) + 1);
+    return chatContextOf(
+      {
+        spec: session.spec,
+        workflow: session.workflow,
+        workstream: session.workstream,
+        workingState: session.workingState,
+        directNotes: notes,
+      },
+      contract,
+      this.ports.knowledgeModel.knowledgeContext(session),
+    );
   }
 
   async saveChat(
@@ -215,8 +232,7 @@ export class HostChats {
     const command = provider ? this.ports.config?.agents[provider]?.command : undefined;
     if (!this.ports.projects.current.state.chatStore || !run || !session.chatDirectory || !provider)
       return;
-    const saved: SavedChat = {
-      format: 1,
+    const saved = savedChatOf(session, {
       directoryId: basename(session.chatDirectory),
       runId: run.id,
       provider,
@@ -224,20 +240,7 @@ export class HostChats {
         override?.commandHash ??
         session.saved?.commandHash ??
         createHash("sha256").update(JSON.stringify(command)).digest("hex"),
-      ...(session.title === undefined ? {} : { title: session.title }),
-      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
-      archived: session.archived,
-      selectedAt: session.selectedAt,
-      tasks: session.tasks,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.retiredWorkers.size
-        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
-        : {}),
-      ...(session.integration ? { integration: session.integration } : {}),
-      ...(session.spec ? { spec: session.spec } : {}),
-      ...(session.workflow ? { workflow: session.workflow } : {}),
-      ...(session.queue.length ? { queue: session.queue } : {}),
-    };
+    });
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
   }
@@ -500,24 +503,7 @@ export class HostChats {
         this.ports.projects.current.state.conversations.sessions = [];
         for (const saved of chats) {
           const session = this.ports.projects.current.state.conversations.create();
-          session.saved = saved;
-          session.title = saved.title;
-          // A title saved before sources were recorded may be a person's rename, so protect it.
-          session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
-          session.archived = saved.archived;
-          // Drop what chats saved with a tactic still carry.
-          session.tasks = saved.tasks.map(
-            ({ tactic: _tactic, cleared: _cleared, ...task }) => task,
-          );
-          for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
-          session.taskId = saved.taskId;
-          session.spec = saved.spec;
-          session.workflow = saved.workflow;
-          session.integration = saved.integration;
-          session.selectedAt = saved.selectedAt;
-          session.restored = true;
-          session.updatesPaused = true;
-          restoreQueue(session, saved.queue);
+          takeSavedChat(session, saved);
           try {
             session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
               saved.directoryId,
@@ -1371,9 +1357,20 @@ export class HostChats {
         // A spec has one chat: asking for a new one opens the one it has.
         const own = request.spec?.id && (await this.specChats.reopen(request.spec.id));
         if (own) return own.opened(target.id);
+        const { workstream } = request;
+        if (workstream) {
+          const project = this.ports.requireWorkspace().dir;
+          if (!this.ports.workstreams().owns(project, workstream.id))
+            throw new Error("This workstream is archived or belongs to another project.");
+          const { conversations } = this.ports.projects.current.state;
+          const owner = await reopenOwner(conversations, workstream.id, (s) => this.saveChat(s));
+          this.ports.changed();
+          if (owner) return owner.opened(target.id);
+        }
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
         if (request.workflow) session.workflow = { ...request.workflow };
+        if (workstream) session.workstream = { ...workstream };
         await this.startChat(session);
         // A chat that could not start is reported here: it has no run, so no list shows it.
         if (!session.run && session.chatError) throw new Error(session.chatError);
@@ -1446,7 +1443,10 @@ export class HostChats {
           await this.sendTask(session, prompt, sender, task.id);
         else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
+        const at = new Date().toISOString();
         await this.messages.send(session, request);
+        if (session.workstream)
+          this.ports.workstreams().replied(session.workstream.id, request.text ?? "", at);
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {
         this.messages.hold(session);

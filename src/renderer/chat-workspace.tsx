@@ -29,6 +29,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
+import { useWorkstreamViews } from "./workstreams/use-workstream-views.js";
 
 const message = errorMessage;
 type ChatWorkspaceProps = Pick<
@@ -232,6 +233,16 @@ export function ChatWorkspace({
       cancel: (frame) => cancelAnimationFrame(frame),
     });
   }, [assistantsAsked]);
+  const workstreams = useWorkstreamViews({
+    api,
+    snapshot,
+    runs: navigationRuns,
+    workerId,
+    navigation,
+    shown: tabs.active === "chat" && !splash,
+    onOpenProject: openProjectFolder,
+    notify,
+  });
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
@@ -255,10 +266,13 @@ export function ChatWorkspace({
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}
+        workstreams={workstreams.tree}
       />
       {assistantEditor}
+      {workstreams.dialog}
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
+        {workstreams.header}
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
@@ -283,6 +297,11 @@ export function ChatWorkspace({
             }
             api={api}
             notice={chat?.kind === "relay" ? null : projectNotice}
+            questions={
+              !workerId && isSelectedConversation(chat, snapshot?.chat)
+                ? workstreams.questions
+                : undefined
+            }
             chat={
               chat ? { ...chat, title: conversationTitle(snapshot?.chats ?? [], chat) } : undefined
             }
@@ -370,7 +389,11 @@ export function ChatWorkspace({
           );
         })}
       </Card>
-      <section className="project-file-panel-scope" hidden={!projectFiles}>
+      {tabs.active === "chat" && workstreams.panel}
+      <section
+        className="project-file-panel-scope"
+        hidden={!projectFiles || workstreams.panel !== null}
+      >
         <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
           <FilePanel
             disabled={!database}

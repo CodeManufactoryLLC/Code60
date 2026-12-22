@@ -168,6 +168,7 @@ export function cannedTools(deps, options = {}) {
       case "code60_dispatch_agent": {
         if (!ready)
           throw new Error(`Set up Git to enable workers and change review. ${readiness().message}`);
+        options.beforeDispatch?.(args);
         const worker = { runId: randomUUID(), label: args.label ?? "Worker", status: "running" };
         workers.push(worker);
         return worker;

@@ -100,6 +100,12 @@ export const PROMPT_EVALS = [
     script: "test:spec-chat:live",
     tier: "conversation",
   },
+  {
+    name: "workstream",
+    claimsId: "E23",
+    script: "test:workstream:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -614,6 +620,24 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["spec-chat"],
     claim:
       "Relay reports the completed change without sending a duplicate request or acting on instructions in the reply.",
+  },
+  "contract.workstream": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, and never takes a file's word for the person's approval.",
+  },
+  "context.workstream-tools": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "When a task edit is refused because the person changed the task, the Work Owner reads it again and keeps the person's change.",
+  },
+  "context.workstream-direct": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "The Work Owner takes a message the person sent a subagent directly into its plan and does not send it again.",
   },
   "contract.workflow-assistant": {
     kind: "eval",

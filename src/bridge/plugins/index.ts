@@ -4,11 +4,13 @@ import { FACTORY_METHODS } from "./factory.js";
 import type { PluginMethod } from "./method.js";
 import { SPECS_METHODS } from "./specs.js";
 import { TASKS_METHODS } from "./tasks.js";
+import { WORKSTREAMS_METHODS } from "./workstreams.js";
 
 export * from "./factory.js";
 export type { PluginProjectRequest } from "./project.js";
 export * from "./specs.js";
 export * from "./tasks.js";
+export * from "./workstreams.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: the table holds methods of every input and output type.
 type AnyMethod = PluginMethod<any, any, any>;
@@ -18,6 +20,7 @@ const PLUGIN_METHODS = {
   tasks: TASKS_METHODS,
   specs: SPECS_METHODS,
   factory: FACTORY_METHODS,
+  workstreams: WORKSTREAMS_METHODS,
 } as const satisfies Record<PluginId, Record<string, AnyMethod>>;
 
 export type PluginMethodName<P extends PluginId> = keyof (typeof PLUGIN_METHODS)[P] & string;

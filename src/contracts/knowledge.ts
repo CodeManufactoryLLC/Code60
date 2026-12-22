@@ -550,6 +550,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation in the chat: a run only sends the conversation a message, and its turn runs under the conversation's usual permissions. End on System → Schedules asks first.",
   ),
   feature(
+    "workstreams",
+    "Workstreams",
+    "A lasting body of work in one project, run by one Work Owner agent. The Work Owner decides how work is split, starts subagents, and keeps tasks and files in a private workspace folder. The person can edit a task or a file directly, message any subagent, and approve, disagree with or ask for changes to a file the Work Owner shows.",
+    "Chats → Create Workstream; a workstream's row in Chat History opens its agents, tasks and workspace; its Work Owner → code60_tasks, code60_workspace, code60_ask_person and code60_dispatch_agent with workstreamTask",
+    "git",
+    "existing-tools",
+    "Only a workstream's own Work Owner has these tools. Relay, Custom Assistants, workers and other chats are refused. Subagents work on their own branches and Code60 never merges them into the project folder. Pushing, pull requests and merging are not part of a workstream yet. The workspace is outside the project's repository, beside the Code60 database, so the database must be outside the project. An edit based on an older version of a task or file is refused. At most 1,000 tasks of a workstream are read, and a task has at most 100 steps.",
+    "Creating, renaming and editing need no confirmation. Archive closes the Work Owner and stops its subagents; files, tasks and branches are kept, and the workstream can be opened again.",
+  ),
+  feature(
     "workflows",
     "Workflows",
     "Run ordered coding tasks in dedicated worktrees of committed files, with repairs, decisions and accepted diffs tracked. Each task gets an independent verifier unless the project enables Skip independent verification in Factory settings. The Factory starts a workflow to build each spec, and a chat starts one with its Workflow tools; a person no longer creates, templates, schedules or runs workflows by hand. A capability's Delivery tab shows tasks, activity and questions. Factory workers and verifiers can exchange notes, consult the Work Owner and ask private advisers using code60_collaborate. Work Owners can send advice directly to their active build, Relay and other Work Owners in the project. Messages do not force a repair. Advice grants no authority. Active agent time shares one budget. By default, each Factory task gets a fresh verifier per round and medium and low findings pass automatically. High and critical findings and unrated rejections go to the Work Owner for focused repair or acceptance with a recorded reason. Under Projects → Settings → Factory → Review, Verify with follows the developer or uses its own provider and model settings. Override either role when queueing a spec. Review can reuse the task verifier, enforce a round limit and require resolution at or above Critical, High, Medium or Low. Enable Monotonic Scope to block only on defects the latest round introduced. Earlier defects stay in the report. At the limit the Work Owner panel lists remaining issues by priority. Only you can authorize another batch. Required checks and pull request review still apply. The Work Owner resolves blocked tasks and asks you in the capability chat only when it needs your decision.",
@@ -820,6 +830,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_decide_workflow: "specs",
   code60_send: "specs",
   code60_reply: "specs",
+  code60_tasks: "workstreams",
+  code60_workspace: "workstreams",
+  code60_ask_person: "workstreams",
   code60_list_workflows: "workflows",
   code60_read_workflow: "workflows",
   code60_read_workflow_events: "workflows",
@@ -1016,9 +1029,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Projects and New spec, including pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.",
+      "Workstreams with their Work Owner, tasks and files, and Projects and New spec with pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.",
     tags: ["capabilities", "plugins", "reference"],
-    capabilities: ["project-tasks"],
+    capabilities: ["workstreams", "project-tasks"],
   },
   {
     id: "specs",

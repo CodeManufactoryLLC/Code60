@@ -9,7 +9,7 @@ import {
   HistoryShell,
   HistoryToolbar,
 } from "@carbon/ai-chat-components/es/react/history/index.js";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -59,6 +59,7 @@ export interface CarbonChatHistoryProps {
   onNewChatStarted?: (() => void) | undefined;
   /** Custom Assistants are created and changed here; absent, their rows only open them. */
   assistants?: AssistantManager | undefined;
+  workstreams?: ((query: string) => ReactNode) | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -76,6 +77,7 @@ export default function CarbonChatHistory({
   onConversationActivated,
   onNewChatStarted,
   assistants,
+  workstreams,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -234,6 +236,7 @@ export default function CarbonChatHistory({
           {navigation.error && (
             <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}
+          {workstreams?.(query)}
           <HistoryPanel expanded isNotChildOfHeader>
             <HistoryPanelItems>
               {searching ? (

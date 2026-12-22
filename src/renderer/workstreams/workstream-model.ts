@@ -1,0 +1,140 @@
+import {
+  type DesktopRun,
+  isFinishedTask,
+  type OrchestrationChat,
+  taskProgress,
+  WORKSTREAM_LIMITS,
+  type WorkstreamFileEntry,
+  type WorkstreamSummary,
+  type WorkstreamTaskFile,
+} from "../../bridge/index.js";
+import { conversationId, workerLabel } from "../chats.js";
+
+/** What a person can open beside a workstream's chat. */
+export type WorkstreamItem =
+  | { kind: "task"; workstreamId: string; taskId: string }
+  | { kind: "new-task"; workstreamId: string }
+  | { kind: "file"; workstreamId: string; path: string };
+
+/** What choosing a row does. Row ids are its JSON, so a path or label never needs parsing. */
+export type WorkstreamRow =
+  | { kind: "workstream"; workstreamId: string }
+  | { kind: "group"; workstreamId: string; group: "workspace" | "agents" | "tasks" | "finished" }
+  | { kind: "folder"; workstreamId: string; path: string }
+  | { kind: "agent"; workstreamId: string; runId: string }
+  | { kind: "unreadable"; workstreamId: string; taskId: string }
+  | { kind: "archive" }
+  | { kind: "archived"; workstreamId: string }
+  | WorkstreamItem;
+
+export const rowKey = (row: WorkstreamRow): string => JSON.stringify(row);
+export const parseRow = (id: string): WorkstreamRow => JSON.parse(id) as WorkstreamRow;
+
+export interface AgentView {
+  id: string;
+  label: string;
+  state: "working" | "waiting" | "idle";
+}
+
+export interface WorkstreamView {
+  summary: WorkstreamSummary;
+  owner: OrchestrationChat | undefined;
+  agents: AgentView[];
+  /** Questions and approvals that wait on the person. */
+  waiting: number;
+}
+
+/** The Work Owner of a workstream: its open chat, else its closed one. */
+const ownerChat = (chats: readonly OrchestrationChat[], id: string) => {
+  const own = chats.filter((chat) => chat.workstream?.id === id);
+  return own.find((chat) => !chat.archived) ?? own[0];
+};
+
+const stateOf = (view: { status: string; pending: readonly unknown[] } | null | undefined) =>
+  view?.pending.length
+    ? "waiting"
+    : view?.status === "running" || view?.status === "queued"
+      ? "working"
+      : "idle";
+
+/** Each workstream with its agents, those that need the person first. */
+export function workstreamViews(
+  list: readonly WorkstreamSummary[],
+  chats: readonly OrchestrationChat[],
+  runs: readonly DesktopRun[],
+): WorkstreamView[] {
+  const byId = new Map(runs.map((run) => [run.record.id, run]));
+  const views = list.map((summary) => {
+    const owner = ownerChat(chats, summary.id);
+    const agents: AgentView[] = [];
+    const ownerId = owner && conversationId(owner);
+    if (owner && ownerId)
+      agents.push({ id: ownerId, label: "Work Owner", state: stateOf(owner.run) });
+    // Agents linked to a task are known after a restart, when the chat no longer lists them.
+    const linked = summary.tasks.flatMap(({ task }) => task.agents ?? []);
+    for (const id of new Set([...(owner?.workers ?? []), ...linked.map((agent) => agent.id)])) {
+      const run = byId.get(id);
+      if (!run) continue;
+      const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
+      agents.push({ id, label, state: stateOf(run.view) });
+    }
+    const approvals =
+      (owner?.run?.pending.length ?? 0) +
+      agents.slice(1).reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
+    return { summary, owner, agents, waiting: summary.questions.length + approvals };
+  });
+  // The list arrives most recently changed first; sorting keeps that order within each part.
+  return views.sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0));
+}
+
+/** A task's steps as its row shows them: boxes while they fit, else a count. */
+export function stepMarks(task: Pick<WorkstreamTaskFile, "steps">) {
+  const steps = task.steps ?? [];
+  const { done, total } = taskProgress(task);
+  const next = steps.find((step) => step.done !== true)?.text;
+  const spoken = total
+    ? `${done} of ${total} steps done${next ? `, next: ${next}` : ""}`
+    : undefined;
+  return {
+    boxes: total <= WORKSTREAM_LIMITS.boxes ? steps : [],
+    count: total > WORKSTREAM_LIMITS.boxes ? `${done}/${total}` : undefined,
+    next,
+    spoken,
+  };
+}
+
+const RANK = { blocked: 0, in_progress: 1, open: 2, done: 3, cancelled: 4 } as const;
+/** Unfinished tasks, what is blocked or under way first, and finished ones apart. */
+export function splitTasks(summary: Pick<WorkstreamSummary, "tasks">) {
+  const sorted = summary.tasks
+    .map(({ task }) => task)
+    .sort((a, b) => RANK[a.status] - RANK[b.status]);
+  return {
+    open: sorted.filter((task) => !isFinishedTask(task.status)),
+    finished: sorted.filter((task) => isFinishedTask(task.status)),
+  };
+}
+
+/** Workstreams whose name or a task's title holds the search text. */
+export function matchingViews(views: readonly WorkstreamView[], query: string) {
+  const text = query.trim().toLowerCase();
+  if (!text) return [...views];
+  return views.filter(({ summary }) =>
+    [summary.title, ...summary.tasks.map(({ task }) => task.title)].some((entry) =>
+      entry.toLowerCase().includes(text),
+    ),
+  );
+}
+
+/** The first words of a request, until the Work Owner names the workstream. */
+export function provisionalTitle(request: string): string {
+  const line = request.trim().split(/\r?\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? "";
+  if (line.length <= 60) return line || "New workstream";
+  const cut = line.slice(0, 60);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : 60)}…`;
+}
+
+export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+/** Tasks have their own group, so their files are not listed twice. */
+export const workspaceEntries = (path: string, entries: readonly WorkstreamFileEntry[]) =>
+  path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;

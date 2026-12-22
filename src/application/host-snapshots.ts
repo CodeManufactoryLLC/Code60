@@ -397,6 +397,7 @@ export class HostSnapshots {
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.spec ? { spec: { ...session.spec } } : {}),
       ...(session.workflow ? { workflow: { ...session.workflow } } : {}),
+      ...(session.workstream ? { workstream: { ...session.workstream } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
       ...(this.ports.projects.current.state.workspace
         ? {

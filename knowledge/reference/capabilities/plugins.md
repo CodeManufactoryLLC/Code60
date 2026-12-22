@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Projects and New spec, including pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.
+summary: Workstreams with their Work Owner, tasks and files, and Projects and New spec with pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -20,6 +20,20 @@ tags:
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
 Schema version: 1
+
+## Workstreams
+
+- ID: `workstreams`
+- Status: shipped
+- Purpose: A lasting body of work in one project, run by one Work Owner agent. The Work Owner decides how work is split, starts subagents, and keeps tasks and files in a private workspace folder. The person can edit a task or a file directly, message any subagent, and approve, disagree with or ask for changes to a file the Work Owner shows.
+- Access: Chats → Create Workstream; a workstream's row in Chat History opens its agents, tasks and workspace; its Work Owner → code60_tasks, code60_workspace, code60_ask_person and code60_dispatch_agent with workstreamTask
+- Prerequisite: git
+- Agent access: existing-tools
+- Confirmation: Creating, renaming and editing need no confirmation. Archive closes the Work Owner and stops its subagents; files, tasks and branches are kept, and the workstream can be opened again.
+- Limits: Only a workstream's own Work Owner has these tools. Relay, Custom Assistants, workers and other chats are refused. Subagents work on their own branches and Code60 never merges them into the project folder. Pushing, pull requests and merging are not part of a workstream yet. The workspace is outside the project's repository, beside the Code60 database, so the database must be outside the project. An edit based on an older version of a task or file is refused. At most 1,000 tasks of a workstream are read, and a task has at most 100 steps.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_tasks`, `code60_workspace`, `code60_ask_person`
 
 ## Projects
 

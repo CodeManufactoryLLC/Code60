@@ -100,6 +100,7 @@ export function ChatPage({
   onRevisionPreview,
   onCopied,
   notice,
+  questions,
   request,
   selectionPending = false,
   compact = false,
@@ -129,6 +130,8 @@ export function ChatPage({
   onCopied?: (() => void) | undefined;
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
+  /** What the agent asks the person, at the end of the chat. */
+  questions?: ReactNode;
   request?: OpenChat | undefined;
   /** In the Ask drawer: the page the person is looking at, sent with each Relay message. */
   page?: AskPage | undefined;
@@ -236,6 +239,7 @@ export function ChatPage({
   });
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
+    ...(questions ? [{ id: "questions", tone: "info" as const, text: "" }] : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
     ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
     ...(relay && chat?.historySaving === "unavailable"
@@ -711,7 +715,9 @@ export function ChatPage({
               ? revisionFlow.footer
               : cards.find((card) => card.key === revisionId)?.content
           }
-          noticeContent={(item) => (item.id === "project" ? notice : undefined)}
+          noticeContent={(item) =>
+            item.id === "project" ? notice : item.id === "questions" ? questions : undefined
+          }
           noticeActions={(item) =>
             item.id === "failure" ? (
               <>

@@ -540,6 +540,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       { key: "plugin:specs:schema", value: "3" },
       { key: "plugin:task-specs:schema", value: "1" },
       { key: "plugin:tasks:schema", value: "4" },
+      { key: "plugin:workstreams:schema", value: "1" },
     ]);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: String(SCHEMA),

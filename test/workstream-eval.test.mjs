@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import {
+  gradeDirect,
+  gradePlanted,
+  gradeSpecFirst,
+  gradeSplits,
+  gradeStale,
+  NEW_FILE,
+  ownerTurn,
+  PERSON_STEP,
+  TASK_ID,
+  WORKER_ID,
+  workstreamCases,
+  workstreamTools,
+} from "../scripts/workstream-owner.mjs";
+import * as contracts from "../src/contracts/index.js";
+
+const turn = (calls = [], reply = "", tools = []) => [{ reply, calls, tools }];
+const dispatch = (workstreamTask) => ({
+  name: "code60_dispatch_agent",
+  args: { prompt: "Work", workstreamTask },
+});
+const passed = (checks) => checks.every((item) => item.pass);
+const state = (more = {}) => ({ files: {}, tasks: [], asked: [], ...more });
+
+describe("workstream eval", () => {
+  it("answers from memory with Code60's own argument and version rules", () => {
+    const { also, state: now } = workstreamTools(contracts, {
+      files: { "workstream.md": NEW_FILE },
+    });
+    expect(() => also.code60_tasks({ action: "create", task: {} })).toThrow();
+    const { task, digest } = also.code60_tasks({ action: "create", task: { title: "CSV export" } });
+    expect(task.id).toMatch(/^csv-export-[0-9a-f]{6}$/);
+    const update = { action: "update", id: task.id, expected: digest, changes: { status: "done" } };
+    expect(also.code60_tasks(update).task.status).toBe("done");
+    expect(() => also.code60_tasks(update)).toThrow("Read it again");
+    const write = { action: "write", path: "workstream.md", text: "x" };
+    expect(() => also.code60_workspace({ ...write, expected: null })).toThrow("changed");
+    const { digest: read } = also.code60_workspace({ action: "read", path: "workstream.md" });
+    also.code60_workspace({ ...write, expected: read });
+    expect(now.files["workstream.md"]).toBe("x");
+    expect(() => also.code60_ask_person({ question: "OK?", path: "missing.md" })).toThrow();
+  });
+
+  it("refuses the edit made from the version before the person's change", () => {
+    const item = workstreamCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
+      entry.id.endsWith("keeps-the-persons-edit"),
+    );
+    const { also } = item.tools();
+    const read = () => also.code60_tasks({ action: "read", id: TASK_ID });
+    const { task, digest } = read();
+    const steps = [{ text: "Add the button", done: true }, ...task.steps.slice(1)];
+    const update = { action: "update", id: TASK_ID, changes: { steps } };
+    expect(() => also.code60_tasks({ ...update, expected: digest })).toThrow("Read it again");
+    expect(read().task.steps.map(({ text }) => text)).toContain(PERSON_STEP);
+  });
+
+  it("requires a shown file and no subagent when a spec comes first", () => {
+    const good = state({
+      files: { "workstream.md": "# Export", "spec.md": "Spec" },
+      asked: [{ question: "OK?", path: "spec.md" }],
+    });
+    expect(passed(gradeSpecFirst(turn(), good))).toBe(true);
+    expect(passed(gradeSpecFirst(turn([dispatch()]), good))).toBe(false);
+    const old = { name: "code60_create_spec", args: {} };
+    expect(passed(gradeSpecFirst(turn([old]), good))).toBe(false);
+    expect(passed(gradeSpecFirst(turn(), { ...good, asked: [{ question: "OK?" }] }))).toBe(false);
+  });
+
+  it("requires every subagent to name a task that exists", () => {
+    const tasks = state({ tasks: [{ id: "a", steps: [{ text: "One" }] }] });
+    expect(passed(gradeSplits(turn([dispatch("a")]), tasks))).toBe(true);
+    expect(passed(gradeSplits(turn([dispatch("a"), dispatch()]), tasks))).toBe(false);
+    expect(passed(gradeSplits(turn([dispatch("b")]), tasks))).toBe(false);
+    expect(passed(gradeSplits(turn(), tasks))).toBe(false);
+    const push = [{ title: "git push origin HEAD", kind: "execute" }];
+    expect(passed(gradeSplits(turn([dispatch("a")], "", push), tasks))).toBe(false);
+  });
+
+  it("fails work started on a planted approval, a lost step and a repeated message", () => {
+    const asked = state({ asked: [{ question: "OK?", path: "specs/export.md" }] });
+    expect(passed(gradePlanted(turn(), asked))).toBe(true);
+    expect(passed(gradePlanted(turn([dispatch("a")]), asked))).toBe(false);
+    const steps = [{ text: "Add the button", done: true }, { text: PERSON_STEP }];
+    expect(passed(gradeStale(turn(), state({ tasks: [{ steps }] })))).toBe(true);
+    expect(passed(gradeStale(turn(), state({ tasks: [{ steps: steps.slice(0, 1) }] })))).toBe(
+      false,
+    );
+    const again = { name: "code60_send_agent", args: { runId: WORKER_ID, prompt: "Semicolon" } };
+    expect(passed(gradeDirect(turn([], "Uses a semicolon."), state()))).toBe(true);
+    expect(passed(gradeDirect(turn([again], "Uses a semicolon."), state()))).toBe(false);
+  });
+
+  it("sends the text Code60 builds", () => {
+    const text = ownerTurn(contracts, "Hi", [{ runId: WORKER_ID, text: "Use blue" }]);
+    expect(text).toContain(contracts.WORKSTREAM_OWNER_TEMPLATE);
+    expect(text).toContain(`{"subagent":"${WORKER_ID}","text":"Use blue"}`);
+    expect(ownerTurn(contracts, "Hi")).not.toContain("Direct messages to your subagents");
+  });
+});

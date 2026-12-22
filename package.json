@@ -40,6 +40,7 @@
     "test:worker-stall:live": "npm run build && node scripts/evaluate-worker-stall.mjs",
     "test:schedule-run:live": "npm run build && node scripts/evaluate-schedule-run.mjs",
     "test:spec-chat:live": "npm run build && node scripts/evaluate-spec-chat.mjs",
+    "test:workstream:live": "npm run build && node scripts/evaluate-workstream.mjs",
     "test:global-rules:live": "npm run build && node scripts/evaluate-global-rules.mjs",
     "test:delegation:live": "npm run build && node scripts/evaluate-delegation.mjs",
     "test:git-setup:live": "npm run build && node scripts/evaluate-git-setup.mjs",

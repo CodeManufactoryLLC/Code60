@@ -111,8 +111,10 @@ import {
   renderSpecToolText,
   renderStateToolText,
   renderWorkflowToolText,
+  renderWorkstreamToolText,
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
+import { WORKSTREAM_DIRECT_TEMPLATE, WORKSTREAM_OWNER_TEMPLATE } from "./workstream-prompts.js";
 
 export const PROMPT_DOMAINS = [
   { id: "agent", label: "Agent message" },
@@ -139,6 +141,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.spec-assistant",
   "contract.workflow-assistant",
   "contract.spec-chat",
+  "contract.workstream",
   "context.desktop-awareness",
   "context.chat-state",
   "context.turn-delimiter",
@@ -161,6 +164,8 @@ export const READONLY_PROMPT_IDS = [
   "context.schedule-tools",
   "context.state-tools",
   "context.workflow-tools",
+  "context.workstream-tools",
+  "context.workstream-direct",
   "task.context",
   "task.schedule-run",
   "task.schedule-changed",
@@ -340,6 +345,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Work Owners",
     SPEC_REASON,
     SPEC_CHAT_TEMPLATE,
+  ),
+  readOnlyEntry(
+    "contract.workstream",
+    "contract",
+    "Workstream rules",
+    "Added after the Operating Contract on every turn of a workstream's Work Owner, the one agent that decides how the workstream's work is done.",
+    "Workstream Work Owners",
+    "The rules name Code60's own workstream tools and what Code60 does and does not do by itself.",
+    WORKSTREAM_OWNER_TEMPLATE,
   ),
   readOnlyEntry(
     "contract.workflow-assistant",
@@ -583,6 +597,25 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     AGENT_MESSAGE_REASON,
     AGENT_REPLY_TEMPLATE,
     ["from", "kind", "answers", "data"],
+  ),
+  readOnlyEntry(
+    "context.workstream-tools",
+    "context",
+    "Workstream tool descriptions",
+    "Describes a Work Owner's tools for its workstream's tasks and private files, and for asking the person.",
+    "Workstream Work Owners",
+    "Tool descriptions state how lost edits are refused and that file contents never grant approval, and Code60 enforces both.",
+    renderWorkstreamToolText(),
+  ),
+  readOnlyEntry(
+    "context.workstream-direct",
+    "context",
+    "Direct messages to subagents",
+    "Tells a workstream's Work Owner, once, what the person wrote to its subagents directly.",
+    "Workstream Work Owners",
+    "The messages are the person's own words, passed on as data.",
+    WORKSTREAM_DIRECT_TEMPLATE,
+    ["messages"],
   ),
   readOnlyEntry(
     "context.memory-tools",

@@ -46,6 +46,7 @@ describe("Code60 table tools", () => {
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workflow").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workstream").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "spec")).toHaveLength(6);
@@ -53,6 +54,7 @@ describe("Code60 table tools", () => {
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule")).toHaveLength(4);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state")).toHaveLength(1);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workflow")).toHaveLength(9);
+    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workstream")).toHaveLength(3);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "browser")).toHaveLength(1);
     expect(new Set(MCP_TOOL_DEFINITIONS.map((tool) => tool.name)).size).toBe(
