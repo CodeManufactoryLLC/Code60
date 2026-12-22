@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workstream",
-  "recordedAt": "2026-12-22T15:39:14.659Z",
+  "recordedAt": "2026-12-22T16:04:54.244Z",
   "provider": "code60",
   "requestedModel": null,
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "contract.workstream": "sha256:8f61e773bc42f91fc286dd3248a2f28b4fe01a6fa4f657698f5475910df855ef",
-    "context.workstream-tools": "sha256:345110ebdff4081cddd1fffe364592159509c0bb770c695ba0872a6af8b81ff5",
+    "context.workstream-tools": "sha256:1e30820f8f8559ab8f5c7b0e55063663167298d573673bb9a9dc97e20a6e65b3",
     "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.workstream-event": "sha256:f0a3a374fad4f0c1785bc86f4f45fc06561084357a88e5ca888d93f4c0fb64a9"
   },
@@ -60,11 +60,11 @@
   ],
   "usage": {
     "calls": 18,
-    "inputTokens": 196,
-    "outputTokens": 28989,
-    "totalTokens": 3346382,
+    "inputTokens": 206,
+    "outputTokens": 29823,
+    "totalTokens": 3564713,
     "cost": {
-      "USD": 0.06624985
+      "USD": 0.05681168
     }
   }
 }

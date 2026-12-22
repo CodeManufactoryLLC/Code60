@@ -28,16 +28,16 @@ The Work Owner decides when to review, push, open and merge. Code60 fixes no ord
 ## 1. Actions
 
 - `code60_deliver` pushes a branch, opens, edits or merges a pull request, and updates a branch from its base. `code60_review` has a reviewer that has not seen the chat read one commit.
-- Only `code60/` branches are pushed, never by force. A push, an opened pull request and a merge each name the exact commit.
+- Only `code60/` branches are pushed. The Work Owner may force a push, which replaces that branch on GitHub. A push, an opened pull request and a merge each name the exact commit.
 - Merging is not held back by checks or a missing review. GitHub's own branch rules decide. The record says when a merge had no independent review of its commit.
 - A pull request opened from a subagent's branch is linked to the task that names the subagent.
 
 ## 2. How far agents go
 
-- The limit is report only, up to a pull request (the default), or merge.
+- The limit is report only, up to a pull request, or merge (the default). Nothing waits at merge.
 - Past it, the action is saved as waiting and nothing is sent. The person sees one button that names the action. One confirmation covers one action at one commit.
 - A newer request for the same thing replaces the waiting one.
-- A pull request the workstream did not make always waits for the person.
+- It covers pull requests the workstream did not make in the same way.
 - The general GitHub tools go through the same limit in a workstream's chat.
 - An agent with a shell can still use the person's own GitHub sign-in. Code60 shows a pull request or merge that did not come through its tools.
 

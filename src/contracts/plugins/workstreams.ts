@@ -114,7 +114,7 @@ export const workstreamLimitsSchema = z.strictObject({
 });
 export type WorkstreamLimits = z.infer<typeof workstreamLimitsSchema>;
 export const DEFAULT_WORKSTREAM_LIMITS: WorkstreamLimits = {
-  autonomy: "pull_request",
+  autonomy: "merge",
   dailyMinutes: null,
 };
 

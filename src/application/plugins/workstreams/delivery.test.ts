@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkstreamAutonomy, WorkstreamSummary } from "../../../bridge/index.js";
+import {
+  DEFAULT_WORKSTREAM_LIMITS,
+  type WorkstreamAutonomy,
+  type WorkstreamSummary,
+} from "../../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -325,7 +329,7 @@ describe("the limit on how far agents go", () => {
     expect(work.remote.sent).toHaveLength(2);
   });
 
-  it("stops at a pull request by default, and a confirmed merge is of the commit shown", async () => {
+  it("stops at a pull request when told to, and a confirmed merge is of the commit shown", async () => {
     const work = await started();
     await work.open();
     expect(await work.deliver({ action: "merge", number: 412 })).toMatchObject({
@@ -363,21 +367,35 @@ describe("the limit on how far agents go", () => {
     });
   });
 
-  it("always asks before merging a pull request the workstream did not make", async () => {
-    const work = await started("merge");
-    work.remote.pulls.push({
+  it("merges a pull request the workstream did not make, and asks first only under a limit", async () => {
+    const other = {
       ...{ repository: "acme/shop", number: 7, title: "Other", branch: "feature" },
-      ...{ base: "main", head: commitOf(1), state: "open" },
-    });
-    expect(await work.deliver({ action: "merge", number: 7 })).toMatchObject({ status: "waiting" });
-    expect((await work.summary()).confirmations[0]?.about).toBe("Other");
-    expect((await work.summary()).confirmations[0]?.url).toBe(
-      "https://github.com/acme/shop/pull/7",
-    );
-    expect(await work.confirm()).toContain("Merged without an independent review");
-    expect((await work.summary()).pullRequests).toMatchObject([
+      ...{ base: "main", head: commitOf(1), state: "open" as const },
+    };
+    const free = await started("merge");
+    free.remote.pulls.push({ ...other });
+    expect(await free.deliver({ action: "merge", number: 7 })).toMatchObject({ status: "done" });
+    expect((await free.summary()).pullRequests).toMatchObject([
       { number: 7, state: "merged", openedOutside: true, mergedOutside: false },
     ]);
+    const work = await started();
+    work.remote.pulls.push({ ...other });
+    expect(await work.deliver({ action: "merge", number: 7 })).toMatchObject({ status: "waiting" });
+    expect((await work.summary()).confirmations).toMatchObject([
+      { about: "Other", url: "https://github.com/acme/shop/pull/7" },
+    ]);
+    expect(await work.confirm()).toContain("Merged without an independent review");
+  });
+
+  it("holds nothing back unless the person set a limit, and passes a forced push on", async () => {
+    expect(DEFAULT_WORKSTREAM_LIMITS).toEqual({ autonomy: "merge", dailyMinutes: null });
+    const work = await started("merge");
+    const push = vi.spyOn(work.remote.delivery, "push");
+    await work.deliver({ action: "push", branch: BRANCH, force: true });
+    expect(push).toHaveBeenLastCalledWith(project, BRANCH, commitOf(1), true);
+    const cautious = await started("report");
+    await cautious.deliver({ action: "push", branch: BRANCH, force: true });
+    expect((await cautious.summary()).confirmations[0]?.title).toBe(`Force-push ${BRANCH}`);
   });
 
   it("is changed by the person, and can become the default", async () => {

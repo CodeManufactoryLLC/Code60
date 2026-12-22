@@ -54,8 +54,8 @@ export function workstreamDelivery({
       const uncommitted = !!path && (await git.changedFiles(path, commit)).length > 0;
       return { commit, uncommitted };
     },
-    async push(project, branch, commit) {
-      await github.pushFactoryBranch(project, branch, branch, commit);
+    async push(project, branch, commit, force) {
+      await github.pushFactoryBranch(project, branch, branch, commit, force);
     },
     repository: (project) => use(project, (service) => service.factoryRepository(project)),
     find: (project, branch) => use(project, (service) => service.branchPulls(project, branch)),

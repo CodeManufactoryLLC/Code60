@@ -206,6 +206,7 @@ export class HostGithub {
     branch: string,
     target = branch,
     expected?: string,
+    force = false,
   ): Promise<string> {
     const owner = this.openProject(directory);
     const git = this.ports.git;
@@ -218,7 +219,8 @@ export class HostGithub {
       // Fixed messages: not signed in, no origin remote, or an origin that is not github.com.
       const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
-        await push(directory, branch, commit, target, to);
+        if (force) await push(directory, branch, commit, target, to, undefined, true);
+        else await push(directory, branch, commit, target, to);
       } catch (error) {
         throw withDetail(
           `Git could not push the branch to ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository. GitHub also refuses an app's push that changes .github/workflows.`,

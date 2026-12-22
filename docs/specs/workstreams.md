@@ -148,7 +148,7 @@ Workstreams
 
 ### Limits
 
-**REQ-9.1 How far.** Code60 shall let the person choose, for each workstream, how far its agents may go by themselves: report only, up to a pull request, or merge. The default shall be up to a pull request.
+**REQ-9.1 How far.** Code60 shall let the person choose, for each workstream, how far its agents may go by themselves: report only, up to a pull request, or merge. The default shall be merge (changed by the person on 2026-12-22; it was up to a pull request).
 
 **REQ-9.2 Past the limit.** When an agent asks Code60 to go further than the limit, Code60 shall do nothing until the person confirms that one action.
 
@@ -347,7 +347,7 @@ Usable when an inbox file, a review comment and a schedule each wake the Work Ow
 1. Workstream is the unit. Specs are optional files inside it.
 2. Only agents orchestrate. The Factory line goes.
 3. Agreement is a conversation about a file, not a stage.
-4. Code60 enforces two limits and nothing else. New workstreams stop at a pull request.
+4. Code60 enforces two limits and nothing else. New workstreams may merge without asking (changed 2026-12-22).
 5. Task steps are written by the Work Owner. There are no fixed stages.
 6. The Work Owner writes a brief when the person returns, and on request.
 7. Schedules, own pull requests and `inbox/` wake a workstream. Other file changes do not.

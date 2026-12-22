@@ -8,7 +8,7 @@ import type { PluginStore } from "../store.js";
 
 /** What one action does, kept so that a confirmation or a restart acts on exactly it. */
 export type DeliveryRequest =
-  | { kind: "push"; branch: string; commit: string }
+  | { kind: "push"; branch: string; commit: string; force?: boolean | undefined }
   | {
       kind: "open";
       branch: string;

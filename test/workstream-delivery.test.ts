@@ -59,7 +59,7 @@ it("tells uncommitted work from committed, and commits it only when given a mess
   expect(uncommitted).toBe(false);
   expect(git(repo, "log", "-1", "--format=%s", commit)).toBe("Add b");
   await made.push(repo, BRANCH, commit);
-  expect(push).toHaveBeenCalledWith(repo, BRANCH, BRANCH, commit);
+  expect(push).toHaveBeenCalledWith(repo, BRANCH, BRANCH, commit, undefined);
   await made.review(repo, { ...nothing, commit }, "chat");
   expect(review).toHaveBeenCalledWith(
     expect.objectContaining({ title: "A", intent: "B", diff: expect.stringContaining("b.txt") }),

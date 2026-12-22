@@ -205,7 +205,8 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     const section = page.getByRole("region", { name: "Workstreams", exact: true });
     await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Workstream" });
-    await expect(dialog.getByLabel("Agents may go without asking")).toHaveValue("pull_request");
+    await expect(dialog.getByLabel("Agents may go without asking")).toHaveValue("merge");
+    await dialog.getByLabel("Agents may go without asking").selectOption("pull_request");
     await expect(dialog.getByLabel("Agent hours per day")).toHaveValue("");
     await dialog.getByLabel("What do you want to do?").fill("Merge pull request 412");
     await shot("7-create-limits");

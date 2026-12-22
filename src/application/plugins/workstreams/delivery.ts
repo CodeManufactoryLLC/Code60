@@ -47,8 +47,8 @@ export interface WorkstreamDelivery {
     branch: string,
     message?: string,
   ): Promise<{ commit: string; uncommitted: boolean }>;
-  /** Pushes the branch, which must still be at `commit`. Never forced. */
-  push(project: string, branch: string, commit: string): Promise<void>;
+  /** Pushes the branch, which must still be at `commit`. `force` replaces GitHub's history of it. */
+  push(project: string, branch: string, commit: string, force?: boolean): Promise<void>;
   repository(project: string): Promise<GithubRepositoryDefaults>;
   /** Pull requests from the branch, newest first. */
   find(project: string, branch: string): Promise<FoundPull[]>;
@@ -125,7 +125,7 @@ const pullUrl = (repository: string, number: number) =>
 function actionTitle(request: DeliveryRequest): string {
   switch (request.kind) {
     case "push":
-      return `Push ${request.branch}`;
+      return `${request.force ? "Force-push" : "Push"} ${request.branch}`;
     case "open":
       return `Open a pull request for ${request.branch}`;
     case "edit":
@@ -205,7 +205,12 @@ export class WorkstreamDeliveries {
         `The worktree of ${args.branch} has uncommitted files. Pass commit with a message to commit them, or have them removed.`,
       );
     if (args.action === "push")
-      return this.request(context, { kind: "push", branch: args.branch, commit });
+      return this.request(context, {
+        kind: "push",
+        branch: args.branch,
+        commit,
+        force: args.force,
+      });
     return this.request(context, {
       kind: "open",
       branch: args.branch,
@@ -472,12 +477,6 @@ export class WorkstreamDeliveries {
   private allowed(record: WorkstreamRecord, request: DeliveryRequest): boolean {
     const { autonomy } = record.limits;
     if (request.kind === "review") return true;
-    if (request.kind === "push" || request.kind === "open")
-      return reaches(autonomy, "pull_request");
-    // A pull request the workstream did not make is always the person's to decide on.
-    const pull = this.store(record).pull(request.number);
-    if (!pull || (pull.openedOutside && !this.hooks.branches(record).includes(pull.branch)))
-      return false;
     return reaches(autonomy, request.kind === "merge" ? "merge" : "pull_request");
   }
 
@@ -561,7 +560,7 @@ export class WorkstreamDeliveries {
     const store = this.store(context.record);
     switch (request.kind) {
       case "push": {
-        await delivery.push(project, request.branch, request.commit);
+        await delivery.push(project, request.branch, request.commit, request.force);
         const pull = store
           .pulls()
           .find(({ branch, state }) => branch === request.branch && state === "open");

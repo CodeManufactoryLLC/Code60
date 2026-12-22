@@ -209,6 +209,23 @@ describe("git", () => {
       await expect(g.commitDiff?.(repo, "main", tip)).rejects.toThrow("full commit hash");
     });
 
+    it("replaces the branch on GitHub only when forced", async () => {
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      git(repo, "checkout", "-q", branch);
+      git(repo, "commit", "-q", "--amend", "-m", "Rewritten");
+      const rewritten = git(repo, "rev-parse", "HEAD").trim();
+      git(repo, "checkout", "-q", "main");
+      const push = (force?: boolean) =>
+        pg.pushFactoryBranch?.(repo, branch, rewritten, branch, to, undefined, force);
+      await expect(push()).rejects.toThrow();
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
+      await push(true);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(rewritten);
+      await expect(
+        pg.pushFactoryBranch?.(repo, "main", rewritten, "main", to, undefined, true),
+      ).rejects.toThrow(/refusing to push/);
+    });
+
     it("pushes from a linked worktree, whose objects live in the main repository", async () => {
       const tree = join(dir, "tree");
       git(repo, "worktree", "add", "-q", tree, branch);

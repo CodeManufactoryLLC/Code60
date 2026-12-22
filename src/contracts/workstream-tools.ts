@@ -84,7 +84,12 @@ const schemas = {
   }),
   code60_deliver: z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("status"), branch: branch.optional() }),
-    z.strictObject({ action: z.literal("push"), branch, commit: commitMessage.optional() }),
+    z.strictObject({
+      action: z.literal("push"),
+      branch,
+      commit: commitMessage.optional(),
+      force: z.boolean().optional(),
+    }),
     z.strictObject({
       action: z.literal("open"),
       branch,
@@ -232,7 +237,7 @@ export const MCP_WORKSTREAM_TOOL_DEFINITIONS = [
   definition(
     "code60_deliver",
     "Deliver a branch",
-    "Only for a workstream's Work Owner. Send a subagent's code60/ branch to the project's GitHub repository. status reads this workstream's pull requests from GitHub with their checks, reviews and what is waiting: call it before you repeat anything that was interrupted. push sends the branch. open pushes it and opens its pull request, or gives back the one that is already open. edit changes a pull request's title or body. update merges the base branch into the branch here, without pushing, and lists files left with conflict markers for you to have resolved. merge merges the pull request at its current head commit, or adds it to the merge queue. When the person's limit does not cover an action, it returns waiting and does nothing. Code60 then shows the person a Confirm button, and their answer arrives as their next message, so carry on with other work and do not ask again or try another way.",
+    "Only for a workstream's Work Owner. Send a subagent's code60/ branch to the project's GitHub repository. status reads this workstream's pull requests from GitHub with their checks, reviews and what is waiting: call it before you repeat anything that was interrupted. push sends the branch; with force it replaces what GitHub has for that branch, for example after a rebase. open pushes it and opens its pull request, or gives back the one that is already open. edit changes a pull request's title or body. update merges the base branch into the branch here, without pushing, and lists files left with conflict markers for you to have resolved. merge merges the pull request at its current head commit, or adds it to the merge queue. When the person's limit does not cover an action, it returns waiting and does nothing. Code60 then shows the person a Confirm button, and their answer arrives as their next message, so carry on with other work and do not ask again or try another way.",
     properties({
       action: { type: "string", enum: ["status", "push", "open", "edit", "update", "merge"] },
       branch: {
@@ -249,6 +254,11 @@ export const MCP_WORKSTREAM_TOOL_DEFINITIONS = [
         type: "string",
         description:
           "For push and open: commit the uncommitted files of the branch's worktree first, with this message. Without it, uncommitted files are refused.",
+      },
+      force: {
+        type: "boolean",
+        description:
+          "For push: replace the branch on GitHub even if that drops commits it has there.",
       },
       task: { type: "string", description: "Task id the pull request is for, for open." },
       number: { type: "integer", minimum: 1, description: "Pull request, for edit and merge." },

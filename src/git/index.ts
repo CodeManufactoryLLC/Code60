@@ -117,8 +117,8 @@ export interface Git {
   /**
    * The Factory's and a workstream's push: sends `commit`, which must be the tip of the local branch
    * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
-   * is sent to its task's branch). Both are `code60/*` branches Code60 made; never a force push, a
-   * deletion or a tag. Git signs in with the GitHub App sign-in's token and never prompts.
+   * is sent to its task's branch). Both are `code60/*` branches Code60 made; never a
+   * deletion or a tag. `force` replaces the target's history, which only a workstream asks for. Git signs in with the GitHub App sign-in's token and never prompts.
    */
   pushFactoryBranch?(
     repoDir: string,
@@ -127,6 +127,7 @@ export interface Git {
     target: string,
     to: FactoryPushTarget,
     signal?: AbortSignal,
+    force?: boolean,
   ): Promise<void>;
   /**
    * The Factory's fetch: reads the tip of the branch `base` of the GitHub repository
@@ -733,7 +734,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
       return head;
     },
 
-    async pushFactoryBranch(repoDir, branch, commit, target, to, signal) {
+    async pushFactoryBranch(repoDir, branch, commit, target, to, signal, force = false) {
       for (const name of [branch, target])
         if (!BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
       if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
@@ -764,7 +765,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
           join(gitDir, "objects", "info", "alternates"),
           `${join(normalize(common), "objects")}\n`,
         );
-        // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
+        // Without force, Git refuses it unless the remote branch is new or an ancestor.
         await runGit(
           [
             "-c",
@@ -773,6 +774,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
             "--quiet",
             "--no-verify",
             "--no-follow-tags",
+            ...(force ? ["--force"] : []),
             pushUrl(to.repository),
             `${commit}:refs/heads/${target}`,
           ],
