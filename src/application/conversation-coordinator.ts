@@ -20,6 +20,7 @@ import { ChatStateLog } from "./chat-state-store.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
 import { postAutomatic } from "./mail/post.js";
+import type { MailTurnEnd } from "./mailbox.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
@@ -59,9 +60,6 @@ type SavedWorkerEntry = TaskContext["workers"][number];
 /** What a saved entry cannot say: which chat generation, project and provider dispatched it. */
 type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
 
-/** How the turn that carried a batch of mail ended. */
-type MailTurnEnd = "ended" | { failed: string };
-
 /** One batch of mail on its way into a chat: whether the turn started, and how it ended. */
 export interface MailTurn {
   accepted: boolean;
@@ -89,8 +87,8 @@ export interface ChatMail {
 const MAIL_NOT_FREE = "The chat was not free for its mail";
 
 /**
- * Resolves when the turn the chat is in, or starts next, is over. A turn that failed, timed out or
- * was cut short did not deliver its mail; neither did a session that ended.
+ * Resolves when the turn the chat is in, or starts next, is over. A turn that failed or timed out
+ * did not deliver its mail; neither did a session that ended. A cancelled turn was interrupted.
  */
 function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose(): void } {
   let dispose = () => {};
@@ -101,7 +99,9 @@ function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose()
         resolve(
           outcome === "" || outcome === "finished" || outcome === "limited"
             ? "ended"
-            : { failed: `The turn ended early: ${outcome.replace("_", " ")}` },
+            : outcome === "cancelled"
+              ? "interrupted"
+              : { failed: `The turn ended early: ${outcome.replace("_", " ")}` },
         );
       } else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
         resolve({ failed: event.reason ?? `The chat's session ended: ${event.status}` });

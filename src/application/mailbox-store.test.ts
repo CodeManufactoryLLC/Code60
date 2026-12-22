@@ -324,6 +324,17 @@ describe.skipIf(!sqliteAvailable())("mailbox store", () => {
     expect(texts(again.takeBatch(CHAT)?.rows ?? [])).toEqual(["carried"]);
   });
 
+  it("lets mail of a turn that was cut short wait again with no try counted", () => {
+    const store = open();
+    const sent = store.insert(post());
+    const back = store.interruptBatch(store.takeBatch(CHAT)?.id ?? "");
+    expect(back).toMatchObject([{ id: sent.id, state: "waiting", tries: 0, repeat: true }]);
+    expect(store.tries(sent.id)).toEqual([]);
+    expect(store.takeBatch(CHAT)).toBeUndefined();
+    time += MAILBOX_LIMITS.firstDelayMs;
+    expect(store.takeBatch(CHAT)?.rows).toMatchObject([{ id: sent.id, repeat: true }]);
+  });
+
   it("prunes old and surplus finished mail and never a waiting message", () => {
     const store = open();
     const waiting = store.insert(post({ text: "old but waiting" }));

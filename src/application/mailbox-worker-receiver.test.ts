@@ -122,13 +122,13 @@ describe("worker mail receiver", () => {
     expect(h.orchestrator.cancelTurn).not.toHaveBeenCalled();
   });
 
-  it("reports a failed turn when the person cancels the turn that carries the mail", async () => {
+  it("reports an interrupted turn when the person cancels the turn that carries the mail", async () => {
     const h = harness();
     h.status("idle");
     const turn = await (await open(h)).deliver(MAIL);
     expect(turn.accepted).toBe(true);
     h.turnEnd("cancelled");
-    expect(await turn.ended).toEqual({ failed: "The worker's turn was cancelled" });
+    expect(await turn.ended).toBe("interrupted");
   });
 
   it("is unreachable while Stop holds the worker's queue or its owner cannot be used", async () => {

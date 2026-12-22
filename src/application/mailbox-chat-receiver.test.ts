@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PROMPT_TEMPLATES,
+  MAILBOX_LIMITS,
   type MailAddress,
   type MailSender,
   parseMailAddress,
@@ -62,7 +63,7 @@ afterEach(async () => {
  * One open project on a real coordinator, the real mail send and a real mailbox. Everything sent to
  * a chat is logged by its lane, so a test reads the order turns were taken in.
  */
-function harness() {
+function harness(now: () => Date = () => new Date()) {
   const log: {
     lane: string;
     session: ChatSession;
@@ -155,7 +156,7 @@ function harness() {
     return true;
   };
 
-  const store = openMailboxStore(join(root, `${randomUUID()}.sqlite`), { exists: () => true });
+  const store = openMailboxStore(join(root, `${randomUUID()}.sqlite`), { exists: () => true, now });
   const mailbox = new Mailbox(
     store,
     {
@@ -173,13 +174,13 @@ function harness() {
       target: () => undefined,
     },
     // Held messages are woken by the test, never by a clock.
-    { timers: { set: () => undefined, clear: () => {} } },
+    { now, timers: { set: () => undefined, clear: () => {} } },
   );
   cleanups.push(() => mailbox.close());
 
   const chat = live(coordinator.current, "run-chat");
   /** Ends the chat's turn, as its session reports it. */
-  const endTurn = (session = chat, outcome: "finished" | "failed" = "finished") => {
+  const endTurn = (session = chat, outcome: "finished" | "failed" | "cancelled" = "finished") => {
     const state = chats.get(session);
     if (!state) throw new Error("The chat has no session");
     state.run.status = "idle";
@@ -215,7 +216,7 @@ function harness() {
 }
 
 describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
-  it("takes a Work Owner's waiting mail by its routes' order, one item per turn, then worker results", async () => {
+  it("gives a Work Owner its feedback alone first, then everything that reports in one turn", async () => {
     const h = harness();
     h.chat.workstream = { id: randomUUID() };
     h.busy();
@@ -240,23 +241,15 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     expect(h.log).toEqual([]);
     expect(h.mailbox.get(mail.id)).toMatchObject({ state: "waiting", tries: 0 });
 
-    // The feedback goes alone first, then Relay's message, then the worker's result: each turn
-    // carries one of them, in the routes' order (REQ-3.1, REQ-3.2).
-    const expected = ["Rename the helper.", "Hello", '"runId":"worker-1"'];
-    for (const [index, text] of expected.entries()) {
-      h.endTurn();
-      await vi.waitFor(() => expect(h.log).toHaveLength(index + 1));
-      const turn = h.log[index];
-      expect(turn?.delivered ?? turn?.text).toContain(text);
-      for (const other of expected.filter((entry) => entry !== text))
-        expect(turn?.text).not.toContain(other);
-    }
-    // Only mail another conversation sent goes as the mailbox's batch; a route sends its own text.
-    expect(h.log.map((turn) => turn.delivered?.split("\n")[0])).toEqual([
-      undefined,
-      expect.stringMatching(/^--- Mail \(1\) ---/),
-      undefined,
-    ]);
+    // The feedback goes alone first; Relay's mail and the worker's result share the next turn.
+    h.endTurn();
+    await vi.waitFor(() => expect(h.log).toHaveLength(1));
+    expect(h.log[0]).toMatchObject({ text: "Rename the helper.", delivered: undefined });
+    h.endTurn();
+    await vi.waitFor(() => expect(h.log).toHaveLength(2));
+    expect(h.log[1]?.delivered).toMatch(/^--- Mail \(2\) ---/);
+    expect(h.log[1]?.delivered).toContain("Hello");
+    expect(h.log[1]?.delivered).toContain('"runId":"worker-1"');
     h.endTurn();
     await vi.waitFor(() =>
       expect(h.mailbox.list(CHAT, ["delivered"]).map((row) => [row.from, row.kind])).toEqual([
@@ -363,7 +356,7 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     expect(sender.onBehalfOf).toBeUndefined();
   });
 
-  it("counts a failed try when the chat's session ends or the turn is cancelled", async () => {
+  it("counts a failed try when the chat's session ends, and none when the turn is cancelled", async () => {
     const h = harness();
     const mail = h.post(CHAT);
     await vi.waitFor(() => expect(h.lanes()).toEqual(["mailbox"]));
@@ -386,8 +379,37 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     run.run.status = "idle";
     for (const listener of [...run.listeners])
       listener({ type: "turnEnd", turn: 3, stopReason: "cancelled" } as RunEvent);
-    await vi.waitFor(() => expect(other.mailbox.get(stopped.id)?.tries).toBe(1));
-    expect(other.mailbox.tries(stopped.id).at(-1)?.reason).toBe("The turn ended early: cancelled");
+    await vi.waitFor(() => expect(other.mailbox.get(stopped.id)?.state).toBe("waiting"));
+    expect(other.mailbox.get(stopped.id)).toMatchObject({ tries: 0, repeat: true });
+    expect(other.mailbox.tries(stopped.id)).toEqual([]);
+  });
+
+  it("clears a Work Owner's whole backlog in one turn after a turn was cut short", async () => {
+    let now = Date.parse("2026-12-22T20:00:00Z");
+    const h = harness(() => new Date(now));
+    h.chat.workstream = { id: randomUUID() };
+    h.busy();
+    const event = (id: string) =>
+      postAutomatic("workstream.event", CHAT, { text: id, key: `workstream:${id}` }, h.mailbox);
+    const first = event("Review one");
+    h.endTurn();
+    await vi.waitFor(() => expect(h.log).toHaveLength(1));
+    const later = [event("Review two"), event("Review three")];
+    for (let cut = 0; cut < MAILBOX_LIMITS.tries + 1; cut++) {
+      h.chat.updatesPaused = true;
+      h.endTurn(h.chat, "cancelled");
+      await vi.waitFor(() => expect(h.mailbox.get(first.id)?.state).toBe("waiting"));
+      now += MAILBOX_LIMITS.firstDelayMs;
+      h.chat.updatesPaused = false;
+      h.mailbox.kick(CHAT);
+      await vi.waitFor(() => expect(h.log).toHaveLength(cut + 2));
+    }
+    // However often it was cut short, no try is counted and one finished turn delivers it all.
+    expect(h.mailbox.get(first.id)).toMatchObject({ tries: 0, repeat: true });
+    expect(h.log.at(-1)?.delivered).toMatch(/^--- Mail \(3\) ---/);
+    h.endTurn();
+    for (const row of [first, ...later])
+      await vi.waitFor(() => expect(h.mailbox.get(row.id)?.state).toBe("delivered"));
   });
 
   it("counts a failed try when the chat does not take the turn", async () => {

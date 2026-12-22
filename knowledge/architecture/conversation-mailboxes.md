@@ -56,9 +56,10 @@ A post is refused when its receiver has no mailbox here, its text is longer than
 2. A receiver in a turn is left alone. Waiting mail is never sent into a running turn, and a busy receiver counts no try.
 3. A free receiver gets up to 20 waiting messages, oldest first, as one automatic turn (`mailbox.batch` prompt, labelled "Mail from" with the senders).
 4. The rows are `in_turn` until that turn ends, and only then `delivered`.
-5. A turn that fails, a turn that does not start, or a receiver that cannot be reached returns the rows to `waiting` with one try recorded and its reason. A receiver that holds a batch back before its turn starts (Relay's own mail under a Stop) returns it with no try; a receiver that picks its batches (`MailReceiver.pick`) may also name which rows an unreachable try counts for.
-6. Tries are spaced 5 seconds apart at first, then twice as long each time, at most 5 minutes. After 6 tries the message is passed on (section 4).
-7. At a start, rows a turn was carrying when Code60 stopped wait again, and their next delivery is marked `(repeat)`. Delivery is therefore at least once.
+5. A turn that a person or a shutdown cut short returns the rows to `waiting` after 5 seconds, marked `(repeat)`, with no try counted: the agent had its mail, so nothing about the delivery failed.
+6. A turn that fails, a turn that does not start, or a receiver that cannot be reached returns the rows to `waiting` with one try recorded and its reason. A receiver that holds a batch back before its turn starts (Relay's own mail under a Stop) returns it with no try; a receiver that picks its batches (`MailReceiver.pick`) may also name which rows an unreachable try counts for.
+7. Tries are spaced 5 seconds apart at first, then twice as long each time, at most 5 minutes. After 6 tries the message is passed on (section 4).
+8. At a start, rows a turn was carrying when Code60 stopped wait again, and their next delivery is marked `(repeat)`. Delivery is therefore at least once.
 
 A project chat whose project is not open cannot be reached. A Work Owner takes no automatic mail while its workstream is at its daily limit; the mail waits and no try is counted. Relay or a Custom Assistant cannot be reached while a person's Stop or Cancel holds it, or while it is not connected.
 
@@ -84,6 +85,8 @@ Each automatic message is posted to `chat:<runId>` from `code60` with `postAutom
 3. Mail from other conversations, as one batch.
 4. Worker results and stall notices, together by task, at most 20.
 5. Schedule runs.
+
+A Work Owner gets everything that only reports (workstream events, mail from other conversations, worker results and stall notices, of any task) in one turn, at most 20 in the order they were accepted, as one batch when there is more than one route in it. Its turns can be long, so mail would otherwise pile up behind them. Requests (feedback, messages from other agents, schedule runs) still go one a turn.
 
 Each route's turn has its own text and sender. Only a Work Owner gets workstream events and messages from other agents. `postToOwner` in `src/application/host-workstreams.ts` finds its chat from the workstream's id.
 

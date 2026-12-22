@@ -133,6 +133,12 @@ export interface MailboxStore {
    */
   releaseBatch(batchId: string): MailRecord[];
   /**
+   * The turn that carried the batch was cut short: its messages wait again, marked as a possible
+   * repeat, with no try counted. A short wait lets what cut it short, such as a person's message,
+   * go first.
+   */
+  interruptBatch(batchId: string): MailRecord[];
+  /**
    * The sender's matter is closed: the message, by id or by sender and key, becomes `settled`
    * wherever it stands, and so do the notices that passed it on. Returns every row that changed.
    */
@@ -289,6 +295,7 @@ function refusedStore(): MailboxStore {
     markDelivered: refuse,
     returnBatch: refuse,
     releaseBatch: refuse,
+    interruptBatch: refuse,
     settle: refuse,
     escalate: refuse,
     recover: refuse,
@@ -582,6 +589,18 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
         const rows = byBatch(batchId);
         for (const row of rows)
           run("UPDATE mail SET state = 'waiting', batch_id = NULL WHERE id = ?", row.id);
+        return rows.map((row) => byId(row.id) as MailRecord);
+      }),
+    interruptBatch: (batchId) =>
+      transaction(() => {
+        const rows = byBatch(batchId);
+        const next = new Date(clock().getTime() + MAILBOX_LIMITS.firstDelayMs).toISOString();
+        for (const row of rows)
+          run(
+            "UPDATE mail SET state = 'waiting', batch_id = NULL, repeat = 1, next_try_at = ? WHERE id = ?",
+            next,
+            row.id,
+          );
         return rows.map((row) => byId(row.id) as MailRecord);
       }),
     settle: (target) =>

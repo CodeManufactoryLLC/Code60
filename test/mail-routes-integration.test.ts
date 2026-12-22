@@ -304,21 +304,23 @@ describe("project chats and Work Owners through the mailbox (application host, f
     post("agent.message", message.text, "agent-message:m-1:relay");
     post("review.feedback", feedback.text, "feedback:review-1:batch-1");
     provider.endTurn("end_turn");
-    await endTurns(session, provider, 5);
-    const turns = turnsOf(session);
-    // One item a turn: feedback, what finished and Relay's message as they came, then the mail
-    // another conversation sent, then the worker result.
-    expect(turns[0]).toEqual({ text: feedback.text, sender: feedback.sender });
-    expect(turns[1]).toEqual({ text: event.text, sender: event.sender });
-    expect(turns[2]).toEqual({ text: message.text, sender: message.sender });
-    expect(turns[2]?.sender.from).toEqual({ kind: "agent", role: "relay" });
-    expect(turns[3]?.text).toContain("Which base branch?");
-    expect(turns[3]?.text).toMatch(/^Mail from .+\n\n--- Mail \(1\) ---/);
-    expect(turns[4]?.text).toContain("Worker worker-1");
+    await endTurns(session, provider, 3);
     await vi.waitFor(
       () => expect(mail(to).every((row) => row.state === "delivered")).toBe(true),
       settled,
     );
+    const turns = turnsOf(session);
+    // Feedback alone, then everything that reports in one turn, then Relay's message.
+    expect(turns).toHaveLength(3);
+    expect(turns[0]).toEqual({ text: feedback.text, sender: feedback.sender });
+    expect(turns[1]?.text).toMatch(/^Mail from .+\n\n--- Mail \(3\) ---/);
+    // In the order they were accepted.
+    const texts = ["Worker worker-1", "Which base branch?", event.text.split("\n")[0] as string];
+    const at = texts.map((text) => turns[1]?.text.indexOf(text) ?? -1);
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(turns[2]).toEqual({ text: message.text, sender: message.sender });
+    expect(turns[2]?.sender.from).toEqual({ kind: "agent", role: "relay" });
   });
 });
 

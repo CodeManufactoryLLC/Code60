@@ -75,22 +75,35 @@ const rankOf = (mail: ChatMail | undefined, to: OwnerAddress): number =>
     ? (mailReceiver(mail.route, parseOwner(to).kind)?.rank ?? Number.MAX_SAFE_INTEGER)
     : OTHER_MAIL_RANK;
 
+/** Mail that tells what happened and asks for nothing: worker results, workstream events, others' mail. */
+const REPORTS: readonly MailRouteId[] = ["worker.updates", "worker.stall", "workstream.event"];
+const reports = (mail: ChatMail | undefined): boolean => !mail || REPORTS.includes(mail.route);
+
 /**
  * The messages of a chat's next turn, from its due mail: the highest ranked one, and when its
  * route goes together (worker results) the others of its batch and task, up to the route's limit;
  * mail from other conversations goes as one batch. `taskOf` names a
  * worker run's originating task, while the chat still knows it.
+ *
+ * A Work Owner takes everything that only reports in one turn, whatever its route or task, so one
+ * long turn does not leave the rest behind. Requests still go one a turn.
  */
 export function pickChatMail(
   due: readonly MailRecord[],
   to: OwnerAddress,
   taskOf: (runId: string) => string | undefined,
+  workOwner = false,
 ): string[] {
   const candidates = due
     .map((row) => ({ row, mail: chatMail(row) }))
     .sort((x, y) => rankOf(x.mail, to) - rankOf(y.mail, to) || x.row.seq - y.row.seq);
   const head = candidates[0];
   if (!head) return [];
+  if (workOwner && reports(head.mail))
+    return candidates
+      .filter(({ mail }) => reports(mail))
+      .slice(0, MAILBOX_LIMITS.batch)
+      .map(({ row }) => row.id);
   if (!head.mail)
     return candidates
       .filter(({ mail }) => !mail)

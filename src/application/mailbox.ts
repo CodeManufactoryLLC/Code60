@@ -23,10 +23,17 @@ import {
 /**
  * The delivery scheduler of the conversation mailboxes: one per backend process. It sends a
  * mailbox's waiting mail as one batch at its receiver's next free turn, marks it delivered only
- * when that turn ends, tries a failed delivery again with a growing wait, and when the tries are
+ * when that turn ends, sends mail of a turn that was cut short again with no try counted, tries a
+ * failed delivery again with a growing wait, and when the tries are
  * spent passes the message along the escalation chain, one step at a time, until it reaches the
  * person's Inbox. The store keeps the rows right; this file decides when to call what.
  */
+
+/**
+ * How a turn that carried mail ended. `interrupted` is a turn a person or a shutdown cut short: the
+ * receiver had its mail, so nothing about the delivery failed.
+ */
+export type MailTurnEnd = "ended" | "interrupted" | { failed: string };
 
 /** One conversation as the Mailbox reaches it, for one delivery. */
 export interface MailReceiver {
@@ -38,7 +45,7 @@ export interface MailReceiver {
    */
   deliver(text: string): Promise<{
     accepted: boolean;
-    ended: Promise<"ended" | { failed: string }>;
+    ended: Promise<MailTurnEnd>;
     /** Not accepted because the receiver holds this mail now: it waits with no try counted. */
     held?: boolean;
   }>;
@@ -328,15 +335,13 @@ export class Mailbox {
       }
       if (outcome === "ended") {
         this.store.markDelivered(batch.id);
-      } else this.store.returnBatch(batch.id, outcome.failed);
+      } else if (outcome === "interrupted") this.store.interruptBatch(batch.id);
+      else this.store.returnBatch(batch.id, outcome.failed);
       this.ports.changed(address);
     }
   }
 
-  private async send(
-    receiver: MailReceiver,
-    text: string,
-  ): Promise<"ended" | "held" | { failed: string }> {
+  private async send(receiver: MailReceiver, text: string): Promise<MailTurnEnd | "held"> {
     try {
       const turn = await receiver.deliver(text);
       if (!turn.accepted) {

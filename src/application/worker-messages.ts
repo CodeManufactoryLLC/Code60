@@ -53,7 +53,6 @@ interface WorkerMail {
 }
 
 const WORKER_FINISHED = "The worker finished";
-const WORKER_TURN_CANCELLED = "The worker's turn was cancelled";
 const WORKER_NOT_FREE = "The worker is not free";
 
 /** A run that ended for good. A paused one may be resumed, so it only holds its mail. */
@@ -274,10 +273,7 @@ export class WorkerMessages {
    */
   event(runId: string, event: RunEvent): void {
     if (event.type === "turnEnd")
-      this.mailOver(
-        runId,
-        event.stopReason === "cancelled" ? { failed: WORKER_TURN_CANCELLED } : "ended",
-      );
+      this.mailOver(runId, event.stopReason === "cancelled" ? "interrupted" : "ended");
     if (event.type !== "status") return;
     if (event.status === "idle") {
       const hooks = this.ports.mail?.();
