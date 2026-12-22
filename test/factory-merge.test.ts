@@ -3,6 +3,7 @@ import { GithubService } from "../src/application/github.js";
 import {
   GITHUB_FACTORY_COMMIT_QUERY,
   GITHUB_FACTORY_ENQUEUE_MUTATION,
+  GITHUB_FACTORY_PULL_COUNTS_QUERY,
   GITHUB_FACTORY_PULL_QUERY,
   GITHUB_OVERVIEW_QUERY,
   octokitGithub,
@@ -25,6 +26,24 @@ const rollup = (runs: Record<string, number>) => ({
   },
 });
 const PASSED = rollup({ SUCCESS: 2, SKIPPED: 1 });
+/** A rollup that lists each check, as GitHub answers the pull request read: `!` marks a required one. */
+const listed = (checks: Record<string, string>) => {
+  const entries = Object.entries(checks);
+  const counts: Record<string, number> = {};
+  for (const [, state] of entries) counts[state] = (counts[state] ?? 0) + 1;
+  return {
+    contexts: {
+      ...rollup(counts).contexts,
+      nodes: entries.map(([name, state]) => ({
+        name: name.replace("!", ""),
+        isRequired: name.endsWith("!"),
+        ...(["QUEUED", "IN_PROGRESS"].includes(state)
+          ? { status: state, conclusion: null }
+          : { status: "COMPLETED", conclusion: state }),
+      })),
+    },
+  };
+};
 
 /** A fake GitHub that answers the Factory's fixed documents from `pull`, changed in place. */
 function github(overrides: Record<string, unknown> = {}) {
@@ -42,7 +61,8 @@ function github(overrides: Record<string, unknown> = {}) {
     statusCheckRollup: PASSED,
     ...overrides,
   };
-  const state: { enqueue: () => Response; commit: unknown } = {
+  const state: { enqueue: () => Response; commit: unknown; pull: () => Response } = {
+    pull: () => json({ data: { repository: { pullRequest: pull } } }),
     enqueue: () => json({ data: { enqueuePullRequest: { mergeQueueEntry: { id: "MQE_1" } } } }),
     commit: { oid: MERGED, statusCheckRollup: PASSED },
   };
@@ -56,7 +76,8 @@ function github(overrides: Record<string, unknown> = {}) {
     });
   fake.state.routes["/graphql"] = () => {
     const { query } = sent().at(-1) ?? {};
-    if (query === GITHUB_FACTORY_PULL_QUERY)
+    if (query === GITHUB_FACTORY_PULL_QUERY) return state.pull();
+    if (query === GITHUB_FACTORY_PULL_COUNTS_QUERY)
       return json({ data: { repository: { pullRequest: pull } } });
     if (query === GITHUB_FACTORY_COMMIT_QUERY)
       return json({ data: { repository: { object: state.commit } } });
@@ -78,6 +99,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
     for (const query of [
       GITHUB_OVERVIEW_QUERY,
       GITHUB_FACTORY_PULL_QUERY,
+      GITHUB_FACTORY_PULL_COUNTS_QUERY,
       GITHUB_FACTORY_COMMIT_QUERY,
     ]) {
       expect(query.trimStart().startsWith("query ")).toBe(true);
@@ -123,6 +145,8 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
       mergeCommit: null,
       mergeable: "yes",
       checks: { state: "pending", total: 2, failed: 0, pending: 1 },
+      // The checks were not listed one by one, so which are required is not known.
+      required: null,
     });
     Object.assign(pull, { state: "MERGED", mergeCommit: { oid: MERGED } });
     expect(await client.factoryPull(TOKEN, repository, 12)).toMatchObject({
@@ -199,6 +223,105 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
     await expect(client.commitChecks(TOKEN, repository, MERGED)).rejects.toMatchObject({
       problem: "invalid-response",
     });
+  });
+
+  it("reads which checks the base branch requires, and nothing when it cannot tell (KB-SUB-002)", async () => {
+    expect(GITHUB_FACTORY_PULL_QUERY).toContain("isRequired(pullRequestNumber: $number)");
+    expect(GITHUB_FACTORY_PULL_COUNTS_QUERY).not.toContain("isRequired");
+    const read = async (statusCheckRollup: unknown) =>
+      (await github({ statusCheckRollup }).client.factoryPull(TOKEN, repository, 12)).required;
+    expect(
+      await read(listed({ "build!": "SUCCESS", coverage: "FAILURE", lint: "TIMED_OUT" })),
+    ).toEqual({
+      state: "success",
+      passed: true,
+      optionalFailed: ["coverage", "lint"],
+    });
+    expect(await read(listed({ "build!": "FAILURE", coverage: "SUCCESS" }))).toEqual({
+      state: "failure",
+      passed: true,
+      optionalFailed: [],
+    });
+    expect(await read(listed({ "build!": "IN_PROGRESS", coverage: "FAILURE" }))).toMatchObject({
+      state: "pending",
+      passed: false,
+    });
+    expect(await read(listed({ coverage: "FAILURE", lint: "SUCCESS" }))).toEqual({
+      state: "none",
+      passed: true,
+      optionalFailed: ["coverage"],
+    });
+    // A commit status counts as a check run does.
+    const statuses = {
+      contexts: {
+        totalCount: 2,
+        checkRunCountsByState: [],
+        statusContextCountsByState: [
+          { state: "SUCCESS", count: 1 },
+          { state: "ERROR", count: 1 },
+        ],
+        nodes: [
+          { context: "ci/build", state: "SUCCESS", isRequired: true },
+          { context: "ci/coverage", state: "ERROR", isRequired: false },
+        ],
+      },
+    };
+    expect(await read(statuses)).toEqual({
+      state: "success",
+      passed: true,
+      optionalFailed: ["ci/coverage"],
+    });
+    // Not known: GitHub did not say for one check, listed fewer than it counted, listed one
+    // Code60 cannot read, or its list and its counts disagree.
+    const known = listed({ "build!": "SUCCESS", coverage: "FAILURE" });
+    const [build, coverage] = known.contexts.nodes;
+    for (const nodes of [
+      undefined,
+      null,
+      [build],
+      [build, { ...coverage, isRequired: null }],
+      [build, { name: "coverage", status: "COMPLETED", conclusion: "FAILURE" }],
+      [build, null],
+      [build, { ...coverage, conclusion: "SUCCESS" }],
+    ])
+      expect(await read({ contexts: { ...known.contexts, nodes } })).toBeNull();
+    expect(await read(null)).toBeNull();
+  });
+
+  it("reads the pull request without each check when GitHub will not answer with them", async () => {
+    const { client, state, sent } = github({
+      statusCheckRollup: rollup({ SUCCESS: 1, FAILURE: 1 }),
+    });
+    state.pull = () => json({ errors: [{ message: "Field 'isRequired' doesn't exist" }] });
+    expect(await client.factoryPull(TOKEN, repository, 12)).toMatchObject({
+      checks: { state: "failure", total: 2, failed: 1, pending: 0 },
+      required: null,
+    });
+    expect(sent().map(({ query }) => query)).toEqual([
+      GITHUB_FACTORY_PULL_QUERY,
+      GITHUB_FACTORY_PULL_COUNTS_QUERY,
+    ]);
+    // One check GitHub could not answer for leaves the rest of the read usable.
+    const partial = github({
+      statusCheckRollup: {
+        contexts: { ...rollup({ SUCCESS: 1, FAILURE: 1 }).contexts, nodes: [null, null] },
+      },
+    });
+    partial.state.pull = () =>
+      json({
+        data: { repository: { pullRequest: partial.pull } },
+        errors: [
+          {
+            type: "FORBIDDEN",
+            path: ["repository", "pullRequest", "statusCheckRollup", "contexts", "nodes", 0],
+          },
+        ],
+      });
+    expect(await partial.client.factoryPull(TOKEN, repository, 12)).toMatchObject({
+      checks: { state: "failure" },
+      required: null,
+    });
+    expect(partial.sent()).toHaveLength(1);
   });
 
   it("reports an answer it cannot use as a fixed problem", async () => {
@@ -326,6 +449,22 @@ describe("the Factory's merge", () => {
         reason,
       });
       expect(changes()).toEqual([]);
+    }
+    // Only a check the base branch requires stops the merge; without that knowledge every one does.
+    for (const [statusCheckRollup, input, sends] of [
+      [listed({ "build!": "SUCCESS", coverage: "FAILURE" }), merge, true],
+      [listed({ "build!": "SUCCESS", coverage: "IN_PROGRESS" }), merge, true],
+      [listed({ "build!": "FAILURE", coverage: "SUCCESS" }), merge, false],
+      [listed({ "build!": "IN_PROGRESS", coverage: "SUCCESS" }), merge, false],
+      // None is required: a check that passed is the one a merge needs.
+      [listed({ coverage: "FAILURE", lint: "SUCCESS" }), merge, true],
+      [listed({ coverage: "FAILURE" }), merge, false],
+      [listed({ coverage: "FAILURE" }), { ...merge, requireChecks: false }, true],
+      [rollup({ SUCCESS: 1, FAILURE: 1 }), merge, false],
+    ] as const) {
+      const { service, changes } = github({ statusCheckRollup });
+      expect((await service.factoryMerge("/repo", input)).done).toBe(sends);
+      expect(changes()).toHaveLength(sends ? 1 : 0);
     }
     const none = github({ statusCheckRollup: null });
     expect(

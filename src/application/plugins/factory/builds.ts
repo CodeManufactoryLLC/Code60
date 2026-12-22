@@ -284,7 +284,22 @@ export interface FactoryPullRead {
   mergeable: "yes" | "conflict" | "behind" | "unknown";
   inQueue: boolean;
   mergeCommit: string | null;
+  /** Every check of the head together. */
   checks: FactoryChecks;
+  /**
+   * The checks the base branch requires, which alone block a merge (KB-SUB-002). Absent when
+   * GitHub did not say which checks are required: then every check counts.
+   */
+  required?: FactoryRequiredChecks;
+}
+
+interface FactoryRequiredChecks {
+  /** The required checks together; `none` when no check that reported is required. */
+  state: FactoryChecks;
+  /** Some check, required or not, ended without failing. */
+  passed: boolean;
+  /** Checks that failed and are not required, by name. */
+  optionalFailed: string[];
 }
 
 export interface FactoryMerge {

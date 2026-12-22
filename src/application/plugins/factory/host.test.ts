@@ -2550,6 +2550,70 @@ describe("Factory merge and build", () => {
     }
   });
 
+  it("merges past a failed check the base branch does not require, and names it (KB-SUB-002)", async () => {
+    const { builds, github, tick, item, statusOf, task } = await approved();
+    Object.assign(github, {
+      checks: "failure",
+      required: { state: "success", passed: true, optionalFailed: ["coverage", "lint"] },
+    });
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect((await item(task.id))?.note).toBe(
+      "Pull request 12 was merged. Not required, failed and did not block: coverage, lint.",
+    );
+  });
+
+  it("does not merge while a required check failed or still runs", async () => {
+    const failed = await approved({ requireChecks: false });
+    Object.assign(failed.github, {
+      checks: "failure",
+      required: { state: "failure", passed: true, optionalFailed: [] },
+    });
+    await failed.tick();
+    expect(failed.builds.merge).not.toHaveBeenCalled();
+    expect(await failed.statusOf(failed.task.id)).toBe("factory-attention");
+    expect((await failed.item(failed.task.id))?.note).toBe(
+      "A check failed on the approved commit of pull request 12, so it was not merged.",
+    );
+    const running = await approved();
+    Object.assign(running.github, {
+      checks: "failure",
+      required: { state: "pending", passed: false, optionalFailed: ["coverage"] },
+    });
+    await running.tick();
+    expect(running.builds.merge).not.toHaveBeenCalled();
+    expect(await running.statusOf(running.task.id)).toBe("factory-review");
+    expect((await running.item(running.task.id))?.note).toBe(
+      "Approved. Waiting for the checks of pull request 12. Not required, failed and did not block: coverage.",
+    );
+  });
+
+  it("counts every failed check when GitHub did not say which are required", async () => {
+    // Also where a person saved that no check is needed: that never excuses a failed one.
+    const { builds, github, tick, statusOf, task } = await approved({ requireChecks: false });
+    github.checks = "failure";
+    await tick();
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+  });
+
+  it("takes a check that passed where none is required, and applies the saved minimum", async () => {
+    for (const [checks, passed, requireChecks, merges, status] of [
+      ["failure", true, true, true, "factory-review"],
+      // No check passed: with the minimum it waits for one still running, and stops once all failed.
+      ["pending", false, true, false, "factory-review"],
+      ["failure", false, true, false, "factory-attention"],
+      ["failure", false, false, true, "factory-review"],
+    ] as const) {
+      const { builds, github, tick, statusOf, task } = await approved({ requireChecks });
+      Object.assign(github, { checks, required: { state: "none", passed, optionalFailed: [] } });
+      await tick();
+      expect(builds.merge).toHaveBeenCalledTimes(merges ? 1 : 0);
+      expect(await statusOf(task.id)).toBe(status);
+    }
+  });
+
   it("waits for pending or missing checks, up to the saved limit (SEC-2.4.3)", async () => {
     for (const checks of ["pending", "none"] as const) {
       const { builds, github, tick, wait, item, statusOf, task } = await approved({

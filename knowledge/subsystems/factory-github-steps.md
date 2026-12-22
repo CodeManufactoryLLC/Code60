@@ -45,7 +45,10 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 ## 3. Merge
 
 - An approved pull request merges when the gate into Merging is the system's, or a person pressed play on the spec held there (`KB-SUB-001`).
-- Before asking, the Factory reads the pull request from GitHub. It merges only when the pull request is open with its head at the approved commit, and every check run and commit status for that commit has ended with none failed. A commit with no check is not merged unless a person saved that no check is needed.
+- Before asking, the Factory reads the pull request from GitHub. It merges only when the pull request is open with its head at the approved commit, and every check run and commit status that the base branch requires for that commit has ended with none failed.
+- GitHub says which checks are required (branch protection and rulesets together). A check that is not required never blocks a merge; one that failed is named in the task's note.
+- When GitHub does not say for every check whether it is required, every check counts: one that failed blocks the merge.
+- A commit with no check is not merged unless a person saved that no check is needed. Where checks ran and none is required, one that passed is enough; with none passed the Factory waits while checks run and does not merge once all have failed, unless a person saved that no check is needed.
 - It asks once on its own for each approved commit, for the merge or for the merge queue where the base branch has one.
 - When GitHub refuses, the outcome is unknown, or a queued pull request leaves the queue without a merge for a reason other than a conflict, the task moves to Needs attention.
 - Going on from there takes a Continue (a person's, Relay's, or the workflow's own recorded decision). The Factory then reads the pull request again, follows a merge that already happened, and asks once more only when every condition holds again. The same applies to opening the pull request.

@@ -111,6 +111,39 @@ export interface GithubChecks {
   failed: number;
   pending: number;
 }
+/** How many checks of a pull request's head are read one by one to learn which are required. */
+export const GITHUB_REQUIRED_CHECK_RUNS = 100;
+/** How many optional checks that failed a pull request read names. */
+export const GITHUB_OPTIONAL_FAILED_CHECKS = 10;
+/**
+ * The checks of a pull request's head that its base branch requires before a merge (branch
+ * protection and rulesets together), as GitHub answers `isRequired` for each one.
+ */
+export interface GithubRequiredChecks {
+  /** The required checks together; `none` when no check that reported is required. */
+  state: GithubChecks["state"];
+  /** Some check, required or not, ended without failing. */
+  passed: boolean;
+  /** Checks that failed and are not required, by name, at most `GITHUB_OPTIONAL_FAILED_CHECKS`. */
+  optionalFailed: string[];
+}
+/**
+ * The state of a commit's checks that a Factory merge decides on (KB-SUB-002). Only required
+ * checks block: `all` is every check together and `required` the required ones, or null when
+ * GitHub did not say which are required, and then every check counts as it did before.
+ * Where checks ran and none is required, a merge that needs a check (`requireChecks`) takes one
+ * that passed; without one it waits for those still running and refuses once all have failed.
+ */
+export function githubMergeChecks(
+  all: GithubChecks["state"],
+  required: Pick<GithubRequiredChecks, "state" | "passed"> | null | undefined,
+  requireChecks: boolean,
+): GithubChecks["state"] {
+  if (!required || all === "none") return all;
+  if (required.state !== "none") return required.state;
+  if (!requireChecks || required.passed) return "success";
+  return all === "pending" ? "pending" : "failure";
+}
 /** How many runs of one commit a checks read lists by name, and how long each name may be. */
 export const GITHUB_COMMIT_CHECK_RUNS = 50;
 export const GITHUB_COMMIT_CHECK_NAME = 200;
@@ -307,6 +340,11 @@ export interface GithubFactoryPullState {
   mergeable: "yes" | "conflict" | "behind" | "unknown";
   /** Check runs and commit statuses of the head commit. */
   checks: GithubChecks;
+  /**
+   * Which of them the base branch requires. Null when GitHub did not say for every one of them:
+   * then a merge counts every check, as it did before required checks were read.
+   */
+  required: GithubRequiredChecks | null;
 }
 
 /** The merge the Factory asks for: one pull request it opened, at one commit. */

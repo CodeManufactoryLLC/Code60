@@ -215,6 +215,17 @@ export function factoryBuilds(
         inQueue: pull.inQueue,
         mergeCommit: pull.mergeCommit,
         checks: pull.checks.state,
+        ...(pull.required
+          ? {
+              required: {
+                state: pull.required.state,
+                passed: pull.required.passed,
+                optionalFailed: pull.required.optionalFailed.map((name) =>
+                  name.slice(0, FACTORY_LIMITS.checkRunName),
+                ),
+              },
+            }
+          : {}),
       };
     },
     label: async (repository, number, label) => {

@@ -30,6 +30,7 @@ import {
   factoryProtectedPath,
   factoryStageLabel,
   factoryStageTokens,
+  githubMergeChecks,
   isFactoryStatus,
   lineDueAt,
   lineFull,
@@ -2037,7 +2038,8 @@ export class HostFactory {
   /**
    * One step toward the merge of an approved pull request. The Factory merges only
    * when its setting says so, the pull request is still at the commit the reviewer approved, no
-   * protected path changed (KB-SUB-002) and every check on that commit passed. It asks GitHub at
+   * protected path changed (KB-SUB-002) and every check the base branch requires on that commit
+   * passed; a failed check that is not required is named in the note. It asks GitHub at
    * most once, and whatever it cannot tell ends in Needs attention. A merge a person makes is
    * followed in the same way.
    */
@@ -2075,6 +2077,13 @@ export class HostFactory {
       );
       return;
     }
+    // Checks the base branch does not require never block; the ones that failed are named.
+    const optional = state.required?.optionalFailed ?? [];
+    const noted = (note: string) =>
+      (optional.length
+        ? `${note} Not required, failed and did not block: ${optional.map((name) => name.slice(0, 60)).join(", ")}.`
+        : note
+      ).slice(0, FACTORY_LIMITS.note);
     if (state.state === "merged") {
       if (!state.mergeCommit) return;
       await this.change(project, taskId, "factory-deploying", {
@@ -2083,7 +2092,9 @@ export class HostFactory {
         mergedAt: at,
         mergeCommit: state.mergeCommit,
         pullState: "merged",
-        note: `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
+        note: noted(
+          `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
+        ),
       });
       return;
     }
@@ -2171,7 +2182,9 @@ export class HostFactory {
     }
     const limit = settings.maxMinutes;
     const late = Date.parse(at) - Date.parse(item.startedAt ?? at) > limit * 60_000;
-    if (state.checks === "failure") {
+    // Only the checks the base branch requires decide; every check does where GitHub did not say.
+    const checks = githubMergeChecks(state.checks, state.required, settings.requireChecks);
+    if (checks === "failure") {
       await this.attention(
         project,
         taskId,
@@ -2179,14 +2192,16 @@ export class HostFactory {
       );
       return;
     }
-    if (state.checks === "pending" || (state.checks === "none" && settings.requireChecks)) {
+    if (checks === "pending" || (checks === "none" && settings.requireChecks)) {
       if (late)
         await this.attention(
           project,
           taskId,
-          `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
+          noted(
+            `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
+          ),
         );
-      else await wait(`Approved. Waiting for the checks of pull request ${pull}.`);
+      else await wait(noted(`Approved. Waiting for the checks of pull request ${pull}.`));
       return;
     }
     if (state.mergeable === "unknown" && !late) {
@@ -2219,10 +2234,11 @@ export class HostFactory {
         mergeAsked: true,
         startedAt: at,
         sent: sent({ ...record, outcome: "done" }),
-        note:
+        note: noted(
           answer.outcome === "queued"
             ? `Pull request ${pull} was added to the merge queue.`
             : `Pull request ${pull} was merged.`,
+        ),
       });
       return;
     }
