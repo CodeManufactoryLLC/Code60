@@ -117,6 +117,12 @@
 
   .project-chats {
     max-inline-size: 48rem;
+
+    .carbon-app & .project-chat-title:focus-visible {
+      // Keep keyboard focus visible despite the app-wide Carbon focus reset.
+      outline: 2px solid var(--cds-text-primary) !important;
+      outline-offset: -2px;
+    }
   }
 
   // The Settings tab: the project's Factory, its settings, then its stages.

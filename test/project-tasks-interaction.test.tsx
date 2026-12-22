@@ -826,15 +826,15 @@ describe("one project at a time", () => {
     expect(page.open).toHaveBeenCalledWith({ project: app, specId: theirs.specId });
   });
 
-  it("shows the project another page asks for, on its Specs tab", async () => {
+  it("keeps Chats selected when another page asks for a project", async () => {
     const page = setup({ chats: true });
     await page.load();
     await page.choose("Chats");
     expect(page.selected()).toBe("Chats");
     await page.ask(app);
     expect(page.picker().project).toMatchObject({ id: app });
-    expect(page.selected()).toBe("Specs");
-    expect(page.list().tasks).toEqual([mine]);
+    expect(page.selected()).toBe("Chats");
+    expect(page.chatList).toHaveBeenLastCalledWith(app);
   });
 
   it("names why a project's tasks could not be read", async () => {

@@ -305,6 +305,11 @@ describe("a project's Chats tab", () => {
     );
     expect(html).toContain("Chat 1");
     expect(html).toContain("Fix login");
+    expect(html).toContain("<table");
+    expect(html).toContain('aria-label="Chats"');
+    expect(html).toContain('scope="col"');
+    expect(html).toContain(">Chat<");
+    expect(html.indexOf("Chat 1")).toBeLessThan(html.indexOf("Fix login"));
     expect(html).toContain("<button");
     expect(renderToStaticMarkup(<ProjectChats chats={[]} onOpen={() => {}} />)).toContain(
       "No chats yet",
@@ -314,12 +319,18 @@ describe("a project's Chats tab", () => {
     );
   });
 
-  it("opens a chat from its row", () => {
+  it("opens duplicate titles by the ID of the activated row", () => {
     const onOpen = vi.fn();
-    const tree = ProjectChats({ chats: [{ id: "c1", title: "Chat 1" }], onOpen }) as {
-      props: { children: { props: { onClick(): void } }[] };
-    };
-    tree.props.children[0]?.props.onClick();
-    expect(onOpen).toHaveBeenCalledWith("c1");
+    const tree = ProjectChats({
+      chats: [
+        { id: "c1", title: "Same title" },
+        { id: "c2", title: "Same title" },
+      ],
+      onOpen,
+    });
+    // TableContainer → Table → TableBody → rows → cell → native Carbon button.
+    const rows = tree.props.children.props.children[1].props.children;
+    for (const row of rows) row.props.children.props.children.props.onClick();
+    expect(onOpen.mock.calls).toEqual([["c1"], ["c2"]]);
   });
 });

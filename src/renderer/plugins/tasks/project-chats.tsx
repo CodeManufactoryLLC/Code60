@@ -1,4 +1,13 @@
-import { ContainedList, ContainedListItem } from "@carbon/react";
+import {
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@carbon/react";
 
 /** One of a project's chats, as the chat history names it. */
 export interface ProjectChat {
@@ -35,12 +44,30 @@ export function ProjectChats({
       </p>
     );
   return (
-    <ContainedList label="Chats" kind="on-page" className="project-chats">
-      {chats.map((chat) => (
-        <ContainedListItem key={chat.id} onClick={() => onOpen(chat.id)}>
-          {chat.title}
-        </ContainedListItem>
-      ))}
-    </ContainedList>
+    <TableContainer title="Chats" className="project-chats">
+      <Table size="md" aria-label="Chats">
+        <TableHead>
+          <TableRow>
+            <TableHeader scope="col">Chat</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {chats.map((chat) => (
+            <TableRow key={chat.id}>
+              <TableCell>
+                <Button
+                  className="project-chat-title"
+                  kind="ghost"
+                  size="sm"
+                  onClick={() => onOpen(chat.id)}
+                >
+                  {chat.title}
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
