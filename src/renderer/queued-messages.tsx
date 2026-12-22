@@ -21,7 +21,8 @@ export interface QueuedMessagesProps {
 
 /** What a queued message carries besides its text, for its row. */
 function queuedDetails(item: QueuedMessage): string[] {
-  const attachments = (item.references?.length ?? 0) + (item.files?.length ?? 0);
+  const attachments =
+    (item.references?.length ?? 0) + (item.files?.length ?? 0) + (item.images?.length ?? 0);
   return [
     ...(attachments ? [`${attachments} attachment${attachments === 1 ? "" : "s"}`] : []),
     ...(item.state === "held" ? ["Held"] : []),
@@ -94,7 +95,7 @@ export function QueuedMessages({
               <Icon name="time" className="queued-message-icon" />
               {item.command && <span className="status-label">${item.command}</span>}
               <span className="queued-message-text" title={item.text}>
-                {item.text}
+                {item.text || item.images?.map((image) => image.name).join(", ")}
               </span>
               {queuedDetails(item).map((detail) => (
                 <span className="status-label" key={detail}>

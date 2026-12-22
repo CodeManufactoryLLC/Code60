@@ -91,7 +91,8 @@ import {
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
-import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
+import { validateImages } from "./chat-images.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
@@ -1716,6 +1717,9 @@ export class RelayService {
       const run = chat?.runs()[0];
       if (!chat || !run) throw new Error("Relay is not connected. Retry the connection.");
       if (itemId !== undefined) requireQueued(this.messages, itemId);
+      const images =
+        request?.images ?? this.messages.queue.find((item) => item.id === itemId)?.images;
+      if (images?.length && busy(run)) await validateImages(images, run);
       beginInterrupt(this.messages);
       const paused = this.paused;
       if (!busy(run)) return { chat, paused };
@@ -2330,15 +2334,16 @@ export class RelayService {
     const checkpoint = checkpoints?.undoTarget;
     if (!checkpoints || !checkpoint || checkpoint.id !== request.checkpointId || !this.store)
       throw new Error("This request is no longer the latest checkpoint");
-    if (
-      !(await this.dialogs.confirm(
-        "undo-request",
-        `Rewind to before “${checkpoint.text.slice(0, 240)}” and restore this request's changes in:\n${[...new Set([...checkpoint.operations.map((entry) => entry.project), ...checkpoint.direct.map((entry) => entry.project), ...this.currentWorkers().map((worker) => worker.target.cwd)])].join("\n") || "No recorded file changes."}${checkpoint.direct.length ? "\nDirect-folder snapshots also rewind manual edits made in those folders since the checkpoint." : ""}${request.replacesDraft ? "\nYour unsent composer draft will be replaced with the original request." : ""}`,
-      ))
-    )
-      return;
+    const detail = undoDetail(
+      checkpoint,
+      this.currentWorkers().map((worker) => worker.target.cwd),
+      request.replacesDraft,
+      true,
+    );
+    if (!(await this.dialogs.confirm("undo-request", detail))) return;
     this.rewinding = true;
     try {
+      const images = await checkpoints.restoreImages(checkpoint);
       await checkpoints.retainWorkers(
         checkpoint.id,
         this.currentWorkers().map((worker) => worker.id),
@@ -2367,13 +2372,7 @@ export class RelayService {
       await this.connect();
       await checkpoints.complete(checkpoint.id);
       this.changed();
-      return {
-        type: "rewound",
-        checkpointId: checkpoint.id,
-        text: restored.text,
-        ...(restored.references.length ? { references: restored.references } : {}),
-        ...(restored.files.length ? { files: restored.files } : {}),
-      };
+      return undoDraft(restored, images);
     } finally {
       this.rewinding = false;
       this.changed();
@@ -2466,8 +2465,17 @@ export class RelayService {
           throw new Error("Relay history could not be saved. Retry the connection before sending.");
         if (request.command) throw new Error("Relay does not use database command overrides.");
         if (busy(run)) {
-          enqueue(this.messages, contentOf(request));
-          this.saveQueue();
+          if (request.images?.length) await validateImages(request.images, run);
+          const item = enqueue(this.messages, contentOf(request));
+          if (request.images?.length) {
+            try {
+              await this.queueFile?.save(new Map([["relay", this.messages]]));
+            } catch (cause) {
+              takeQueued(this.messages, item.id);
+              throw cause;
+            }
+            this.pumpHuman();
+          } else this.saveQueue();
         } else if (run.stopping || run.modeChanging)
           throw new Error("Wait for Relay to be idle before sending.");
         else {
@@ -2491,6 +2499,7 @@ export class RelayService {
   private async sendHuman(chat: Orchestrator, run: RunView, message: QueuedContent): Promise<void> {
     if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
     if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
+    if (message.images?.length) await validateImages(message.images, run);
     await this.writer?.flush();
     const references = await savedChatReferences(message.references ?? [], async (id) => {
       const store = await this.reviews?.store.read(id);
@@ -2503,7 +2512,12 @@ export class RelayService {
       references +
       attachedChatFiles(message.files) +
       (message.page ? renderPageContext(message.page) : "");
-    const shownText = displayedChatText(message.text, message.files, message.references?.length);
+    const shownText = displayedChatText(
+      message.text,
+      message.files,
+      message.references?.length,
+      message.images,
+    );
     this.pruneTasks();
     if (this.tasks.size >= 1024)
       throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
@@ -2513,6 +2527,7 @@ export class RelayService {
       text: message.text,
       references: message.references ?? [],
       files: message.files ?? [],
+      ...(message.images?.length ? { images: message.images } : {}),
       before: await this.store.boundary(),
       // Every task this connection began, kept or released. Relay rewind never reads it back: it
       // stops the chat, which clears the tasks and this count, and reconnects with none.
@@ -2577,11 +2592,19 @@ export class RelayService {
     const epoch = this.connectionEpoch;
     let replied = false;
     try {
-      const dispatched = chat.reply(run.id, shownText, undefined, delivered);
+      const dispatched = chat.reply(
+        run.id,
+        shownText,
+        undefined,
+        delivered,
+        ...(message.images?.length ? ([message.images] as const) : []),
+      );
+      if (message.images?.length && !(await dispatched))
+        throw new Error("Could not send images. Check the provider and model and try again.");
       replied = true;
       this.historyPending = false;
       this.initialHistory = "";
-      // Dispatch is not awaited so Cancel and Stop are not queued behind context preparation.
+      // Text sends return immediately. Image sends wait for the provider receipt above.
       // A refused dispatch never delivered the reconnected history, so keep it for the next
       // request instead of losing it.
       void dispatched.then((sent) => {
@@ -2603,6 +2626,7 @@ export class RelayService {
       if (this.checkpoints.rewound) await this.checkpoints.continued();
     } catch (cause) {
       this.tasks.delete(this.task.taskId);
+      this.knownTasks.delete(this.task.taskId);
       this.task = previous;
       this.scope = previousScope;
       // Nothing was sent, so the request's checkpoint must not remain as an Undo target.

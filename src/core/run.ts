@@ -8,6 +8,7 @@ import {
   type AgentUpdate,
   type PermissionAnswer,
   type PermissionRequest,
+  type PromptImage,
   providerErrorDetail,
 } from "../agents/index.js";
 import {
@@ -442,6 +443,7 @@ export class Run {
     return {
       id: r.id,
       agent: r.agent,
+      ...(this.session?.imageSupported ? { imageSupported: true } : {}),
       status: r.status,
       ...(r.reason === undefined ? {} : { reason: r.reason }),
       turns: r.turns,
@@ -559,6 +561,7 @@ export class Run {
     reason: string,
     deliveredText = text,
     origin?: "automatic" | PromptSender,
+    images?: readonly PromptImage[],
   ): Promise<void> {
     await this.assertRecoverableAndSafe();
     if (summary.trim() === "") throw new Error("the recovery handoff is empty");
@@ -590,7 +593,13 @@ export class Run {
         detail: summary,
       });
       await this.setStatus("running", "Started a fresh session with a handoff summary.");
-      void this.runTurn(text, true, true, sent, sender, false, undefined, draft);
+      if (images?.length) {
+        const dispatched = await this.dispatchTurn(() =>
+          this.runTurn(text, true, true, sent, sender, false, undefined, draft, images),
+        );
+        if (!dispatched)
+          throw new Error("Could not send images. Check the restored provider and model.");
+      } else void this.runTurn(text, true, true, sent, sender, false, undefined, draft);
     } finally {
       this.recovering = false;
       if (this.shutdownRequested && !ACTIVE_STATUSES.has(this.status) && !this.ending) {
@@ -800,7 +809,12 @@ export class Run {
    * Sends a follow-up prompt to an idle run (desktop app only). State errors throw synchronously;
    * the promise resolves true once the prompt is dispatched and false if it never will be.
    */
-  reply(text: string, origin?: "automatic" | PromptSender, deliveredText = text): Promise<boolean> {
+  reply(
+    text: string,
+    origin?: "automatic" | PromptSender,
+    deliveredText = text,
+    images?: readonly PromptImage[],
+  ): Promise<boolean> {
     if (this.settings.mode !== "interactive")
       throw new Error("follow-up prompts are only available in the desktop app");
     if (
@@ -813,6 +827,8 @@ export class Run {
       throw new Error(`run ${this.id} is ${this.status}; you can reply only to an idle run`);
     }
     if (text.trim() === "") throw new Error("the reply is empty");
+    if (images?.length && !this.session?.imageSupported)
+      throw new Error("Could not send images. Choose a provider and model that accept images.");
     const sender = promptSender(origin);
     const { request, draft } = this.request(sender, deliveredText);
     // A resumed agent first learns that it was paused; the user's text stays as typed.
@@ -829,12 +845,18 @@ export class Run {
       );
     const pendingHandoff = this.pendingHandoffSummary;
     const sent = pendingHandoff ? this.handoffTurn(draft, pendingHandoff, baseSent) : baseSent;
+    return this.dispatchTurn(() =>
+      this.runTurn(text, true, false, sent, sender, Boolean(pendingHandoff), notice, draft, images),
+    );
+  }
+
+  private dispatchTurn(start: () => Promise<void>): Promise<boolean> {
     this.settleDispatch(false);
     const dispatched = new Promise<boolean>((resolve) => {
       this.dispatchSettle = resolve;
     });
     const receipt = this.dispatchSettle;
-    this.runTurn(text, true, false, sent, sender, Boolean(pendingHandoff), notice, draft)
+    start()
       .catch((error) => this.end({ status: "failed", reason: message(error) }))
       .finally(() => {
         if (this.dispatchSettle === receipt) this.settleDispatch(false);
@@ -1521,6 +1543,7 @@ export class Run {
       promptSender(origin).part ?? authoredPart(promptSender(origin).from),
       sent,
     ),
+    images?: readonly PromptImage[],
   ): Promise<void> {
     const sender = promptSender(origin);
     let session = this.session as AgentSession;
@@ -1531,7 +1554,8 @@ export class Run {
     this.turnStarted = clock.now().getTime();
     this.log("turn.start", "started");
     const turn = this.record.turns;
-    if (setInitialPrompt && this.record.firstPrompt === "") this.record.firstPrompt = text;
+    const initial = setInitialPrompt && this.record.firstPrompt === "";
+    if (initial && !images?.length) this.record.firstPrompt = text;
     this.cancelCause = undefined;
     this.turnActive = true;
     const statusSaved = this.status === "running" ? Promise.resolve() : this.setStatus("running");
@@ -1668,30 +1692,61 @@ export class Run {
           this.preparationAbort = undefined;
         }
       }
-      this.emit({
-        type: "prompt",
-        turn,
-        text,
-        ...(sender.automatic ? { origin: "automatic" as const } : {}),
-        message: this.envelope(draft, sender, sent),
-      });
-      if (resumeNotice !== undefined && this.pendingResumeNotice === resumeNotice)
-        this.pendingResumeNotice = undefined;
-      if (consumePendingHandoff) {
-        this.pendingHandoffSummary = undefined;
-        if (session.sessionId) {
-          this.record.acpSessionId = session.sessionId;
-          void this.save();
-        }
-      }
-      this.settleDispatch(true);
-      if (memoryUsed.length)
+      // Preparation may have replaced the physical session, including its selected model.
+      if (images?.length && !session.imageSupported)
+        return await this.notSent(
+          statusSaved,
+          "Could not send images. Choose a provider and model that accept images.",
+          text,
+        );
+      let accepted = false;
+      const accept = () => {
+        if (accepted) return;
+        accepted = true;
+        if (initial && images?.length) this.record.firstPrompt = text;
         this.emit({
-          type: "note",
-          text: `Memory used (${memoryUsed.length}). Inspect Data Viewer → Memories for sources.`,
-          detail: JSON.stringify(memoryUsed),
+          type: "prompt",
+          turn,
+          text,
+          ...(sender.automatic ? { origin: "automatic" as const } : {}),
+          message: this.envelope(draft, sender, sent),
         });
-      stopReason = await session.prompt(sent);
+        if (resumeNotice !== undefined && this.pendingResumeNotice === resumeNotice)
+          this.pendingResumeNotice = undefined;
+        if (consumePendingHandoff) {
+          this.pendingHandoffSummary = undefined;
+          if (session.sessionId) {
+            this.record.acpSessionId = session.sessionId;
+            void this.save();
+          }
+        }
+        this.settleDispatch(true);
+        if (memoryUsed.length)
+          this.emit({
+            type: "note",
+            text: `Memory used (${memoryUsed.length}). Inspect Data Viewer → Memories for sources.`,
+            detail: JSON.stringify(memoryUsed),
+          });
+      };
+      // ACP has no separate receipt. For images wait for a response, tool call
+      // or permission request. A refusal before that leaves no sent bubble.
+      if (!images?.length) accept();
+      try {
+        const args: Parameters<AgentSession["prompt"]> = images?.length
+          ? [sent, images, accept]
+          : [sent];
+        stopReason = await session.prompt(...args);
+        if (stopReason !== "refusal" && stopReason !== "cancelled") accept();
+      } catch (cause) {
+        if (!images?.length) throw cause;
+        if (accepted) throw new Error("The agent stopped during the image turn.");
+      }
+      if (!accepted)
+        return await this.notSent(
+          statusSaved,
+          "Could not send images. Check the provider and model and try again.",
+          text,
+        );
     } catch (error) {
       failure = error;
     }

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
+  ChatImage,
   ChatUndoResult,
   OrchestrationChatAction,
   OrchestrationChatResult,
@@ -36,7 +37,7 @@ import {
 import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
-import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { ChatMessages, restoreQueue } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
@@ -216,7 +217,7 @@ export class HostChats {
     if (!this.ports.projects.current.state.chatStore || !run || !session.chatDirectory || !provider)
       return;
     const saved: SavedChat = {
-      format: 1,
+      format: session.queue.some((item) => item.images?.length) ? 2 : 1,
       directoryId: basename(session.chatDirectory),
       runId: run.id,
       provider,
@@ -806,6 +807,7 @@ export class HostChats {
     origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
+    images?: ChatImage[],
   ): Promise<void> {
     if (
       !this.ports.projects.current.state.chatStore ||
@@ -918,15 +920,20 @@ export class HostChats {
           recovery.reason,
           taskDelivery(task, deliveredText ?? text),
           origin,
+          images,
         );
-      } else
-        this.ports.projects.current.state.conversations.send(
+      } else {
+        const receipt = this.ports.projects.current.state.conversations.send(
           session,
           text,
           origin,
           deliveredText,
           taskId,
+          images,
         );
+        if (images?.length && !(await receipt))
+          throw new Error("Could not send images. Check the restored provider and model.");
+      }
       session.restored = false;
       if (session.checkpoints?.rewound) await session.checkpoints.continued();
       session.chatError = null;
@@ -1154,21 +1161,14 @@ export class HostChats {
     const checkpoint = checkpoints.undoTarget;
     if (!checkpoint || checkpoint.id !== request.checkpointId)
       throw new Error("This request is no longer the latest checkpoint");
-    const targets = [
-      ...new Set([
-        ...checkpoint.operations.map((entry) => entry.project),
-        ...[
-          ...this.ports.projects.current.state.conversations.generationWorkers(session).values(),
-        ].map((worker) => worker.directory),
-      ]),
-    ];
-    if (
-      !(await this.ports.dialogs.confirm(
-        "undo-request",
-        `Rewind to before “${checkpoint.text.slice(0, 240)}” and restore this conversation's changes.\n${targets.join("\n") || "No recorded file changes."}${request.replacesDraft ? "\nYour unsent composer draft will be replaced with the original request." : ""}`,
-      ))
-    )
-      return;
+    const active = this.ports.projects.current.state.conversations.generationWorkers(session);
+    const detail = undoDetail(
+      checkpoint,
+      [...active.values()].map((worker) => worker.directory),
+      request.replacesDraft,
+    );
+    if (!(await this.ports.dialogs.confirm("undo-request", detail))) return;
+    const images = await checkpoints.restoreImages(checkpoint);
     session.rewinding = true;
     session.titleTask?.abort.abort();
     session.workerScope = randomUUID();
@@ -1191,6 +1191,9 @@ export class HostChats {
       ]);
       for (const task of session.tasks)
         if (task.reviewId) await this.ports.diffReads.cancel(undefined, `capture:${task.reviewId}`);
+      // Undo already has the complete transcript. Reloading it on the next send
+      // would publish earlier turns again with new revisions.
+      session.historyLoaded = true;
       session.restored = true;
       this.ports.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
@@ -1233,13 +1236,7 @@ export class HostChats {
       await this.saveChat(session);
       await checkpoints.complete(checkpoint.id);
       this.ports.changed();
-      return {
-        type: "rewound",
-        checkpointId: checkpoint.id,
-        text: restored.text,
-        ...(restored.references.length ? { references: restored.references } : {}),
-        ...(restored.files.length ? { files: restored.files } : {}),
-      };
+      return undoDraft(restored, images);
     } finally {
       session.rewinding = false;
       this.ports.changed();

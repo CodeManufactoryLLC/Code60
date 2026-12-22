@@ -8,6 +8,7 @@ import {
 import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
+import { validateImages } from "./chat-images.js";
 import { attachedChatFiles, displayedChatText } from "./chat-reference.js";
 import {
   type ChatSession,
@@ -65,6 +66,7 @@ export interface ChatMessagesPorts {
     origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
+    images?: ChatMessage["images"],
   ): Promise<void>;
   pausePlan(session: ChatSession, reason: string): Promise<void>;
   closing(): boolean;
@@ -91,6 +93,19 @@ export class ChatMessages {
     const message = contentOf(request);
     if (turnInProgress(session, session.run)) {
       if (message.command !== undefined) this.command(message.command);
+      if (message.images?.length) {
+        await validateImages(message.images, session.run);
+        const item = enqueue(session, message);
+        try {
+          await this.ports.saveChat(session);
+        } catch (cause) {
+          takeQueued(session, item.id);
+          throw cause;
+        }
+        this.ports.changed();
+        this.ports.conversations().scheduleUpdates();
+        return;
+      }
       enqueue(session, message);
       this.ports.persistChatSoon(session);
       this.ports.changed();
@@ -135,6 +150,9 @@ export class ChatMessages {
       const session = this.ports.session(id);
       if (itemId !== undefined) requireQueued(session, itemId);
       if (request?.command !== undefined) this.command(request.command);
+      const images = request?.images ?? session.queue.find((item) => item.id === itemId)?.images;
+      if (images?.length && turnInProgress(session, session.run))
+        await validateImages(images, session.run);
       // Nothing else may take the next turn until this message is sent.
       beginInterrupt(session);
       const run = session.run;
@@ -270,6 +288,13 @@ export class ChatMessages {
     if (!run) throw new Error("No orchestration session is available");
     if (turnInProgress(session, run))
       throw new Error("Wait for the current turn to end before sending");
+    if (message.images?.length) {
+      await validateImages(
+        message.images,
+        session.restored || !ACTIVE_STATUSES.has(run.status) ? undefined : run,
+      );
+      deliveredText ??= message.text;
+    }
     // The checkpoint records the history and plans this request starts from. A restored chat
     // that was never opened has neither loaded yet, and recording that empty state would let
     // Undo of this one message wipe every earlier turn and plan.
@@ -280,7 +305,12 @@ export class ChatMessages {
         (deliveredText ?? message.text) + (await this.ports.references(message.references, run.id));
     if (message.files?.length)
       deliveredText = (deliveredText ?? message.text) + attachedChatFiles(message.files);
-    const shownText = displayedChatText(message.text, message.files, message.references?.length);
+    const shownText = displayedChatText(
+      message.text,
+      message.files,
+      message.references?.length,
+      message.images,
+    );
     const before = session.chatEvents.length;
     const checkpointId = await checkpoints.begin({
       runId: run.id,
@@ -288,6 +318,7 @@ export class ChatMessages {
       text: message.text,
       references: message.references ?? [],
       files: message.files ?? [],
+      ...(message.images?.length ? { images: message.images } : {}),
       before,
       taskCount: session.tasks.length,
       title: session.title ?? null,
@@ -302,19 +333,39 @@ export class ChatMessages {
     });
     const task = captureTask(shownText, run.turns + 1, this.ports.workspaceDir());
     const previous = session.taskId;
+    const previousReview = session.reviewTask;
     session.tasks.push(task);
     session.taskId = task.id;
     session.deliveryPending = true;
     try {
       await this.ports.saveChat(session);
       if (session.restored || !ACTIVE_STATUSES.has(run.status))
-        await this.ports.continueChat(session, shownText, undefined, deliveredText, task.id);
-      else conversations.send(session, shownText, undefined, deliveredText, task.id);
+        await this.ports.continueChat(
+          session,
+          shownText,
+          undefined,
+          deliveredText,
+          task.id,
+          ...(message.images?.length ? ([message.images] as const) : []),
+        );
+      else {
+        const receipt = conversations.send(
+          session,
+          shownText,
+          undefined,
+          deliveredText,
+          task.id,
+          ...(message.images?.length ? ([message.images] as const) : []),
+        );
+        if (message.images?.length && !(await receipt))
+          throw new Error("Could not send images. Check the provider and model and try again.");
+      }
     } catch (cause) {
       session.tasks = session.tasks.filter((entry) => entry !== task);
       session.taskId = previous;
+      session.reviewTask = previousReview;
       // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
-      if (session.chatEvents.length === before)
+      if (message.images?.length || session.chatEvents.length === before)
         await checkpoints.abandon(checkpointId).catch(() => {});
       this.ports.persistChatSoon(session);
       throw cause;

@@ -116,6 +116,28 @@ describe("composer interaction", () => {
     return { field, state, props, render, type, key };
   }
 
+  it("leaves text paste alone and queues an image-only paste from clipboard items", () => {
+    const onImages = vi.fn();
+    const composer = setup({ busy: true, onImages });
+    const photo = new File(["fixture"], "paste.png", { type: "image/png" });
+    const text = { kind: "string", type: "text/plain" };
+    const image = { kind: "file", type: photo.type, getAsFile: () => photo };
+    const paste = (files: File[], items: unknown[]) => {
+      const preventDefault = vi.fn();
+      call(composer.render().input, "onPaste", { clipboardData: { files, items }, preventDefault });
+      return preventDefault;
+    };
+    expect(paste([], [text])).not.toHaveBeenCalled();
+    expect(paste([], [text, image])).toHaveBeenCalledOnce();
+    expect(paste([photo], [image])).toHaveBeenCalledOnce();
+    expect(onImages.mock.calls).toEqual([[[photo]], [[photo]]]);
+    expect(composer.render().button("Queue")?.disabled).toBe(true);
+    composer.props.hasImages = true;
+    expect(composer.render().button("Queue")?.disabled).toBe(false);
+    composer.key("Enter");
+    expect(composer.props.onSend).toHaveBeenCalledWith("", "queue");
+  });
+
   it("grows with its text and takes focus once when asked", () => {
     const composer = setup({ focus: 1 });
     expect(composer.field.style.height).toBe("96px");

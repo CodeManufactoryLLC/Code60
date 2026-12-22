@@ -33,6 +33,24 @@ function storage() {
   };
 }
 describe("conversation drafts", () => {
+  it("reloads an unsent screenshot, ignores duplicates and removes only the selected attachment", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    const image = {
+      kind: "image",
+      name: "capture.png",
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    } as const;
+    draft.attach(attachment);
+    expect(draft.attach(image)).toEqual({ ok: true });
+    expect(draft.attach({ ...image, name: "copy.png" })).toEqual({ ok: true, duplicate: true });
+    const reloaded = new ChatDraft("key", saved);
+    expect(reloaded.snapshot().attachments).toEqual([attachment, image]);
+    reloaded.remove(1);
+    expect(new ChatDraft("key", saved).snapshot().attachments).toEqual([attachment]);
+    expect(saved.getItem("key:references")).not.toContain(image.data);
+  });
   it("keeps the Relay draft owner stable as its conversation identity appears", () => {
     const beforeConnection = {
       kind: "relay",

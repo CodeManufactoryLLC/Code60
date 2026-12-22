@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type ChatImage,
   type ChatIntegration,
   type ChatOpenedResult,
   isOwnerAddress,
@@ -253,6 +254,7 @@ interface CoordinationDeps {
     text: string,
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
+    images?: ChatImage[],
   ): Promise<boolean>;
   /**
    * The project's Work Owners. Between turns they settle the decisions a finished turn left
@@ -762,6 +764,7 @@ export class ConversationCoordinator {
     origin?: "automatic" | PromptSender,
     deliveredText?: string,
     taskId: string | null | undefined = session.taskId,
+    images?: ChatImage[],
   ): Promise<boolean> {
     this.assertCurrent(session);
     const run = session.chat?.runs()[0];
@@ -789,6 +792,7 @@ export class ConversationCoordinator {
         notices
           ? `${notices.text}\n\n--- New human request ---\n${deliveredText ?? text}`
           : deliveredText,
+        ...(images?.length ? ([images] as const) : []),
       );
     } catch (cause) {
       session.taskId = previous;

@@ -70,6 +70,8 @@ export interface SessionApproval {
 
 /** What the CLI renders for one run. */
 export interface RunView {
+  /** Only the live physical session can grant this capability. */
+  imageSupported?: boolean;
   id: string;
   agent: string;
   status: RunStatus;

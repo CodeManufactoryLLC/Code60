@@ -25,6 +25,7 @@ const workflowGatesIndex = process.argv.indexOf("--workflow-gates");
 let promptSequence = 0;
 createFakeAgent({
   restoreSupported: process.argv.includes("--restore"),
+  imageSupported: process.argv.includes("--images"),
   workflowGatesDir: workflowGatesIndex >= 0 ? process.argv[workflowGatesIndex + 1] : undefined,
   onPrompt: () => {
     if (promptLogIndex >= 0)

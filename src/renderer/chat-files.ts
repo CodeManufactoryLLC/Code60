@@ -1,10 +1,12 @@
-import type { ChatFile } from "../bridge/index.js";
+import type { ChatFile, ChatImage } from "../bridge/index.js";
 import { chatFileSchema, MAX_CHAT_ATTACHMENTS, MAX_CHAT_FILE_CHARACTERS } from "../bridge/index.js";
+import { readChatImage } from "./chat-image.js";
 
 /** The slice of a browser `File` this module reads. It never sees a local path. */
 export interface PickedFile {
   name: string;
   size: number;
+  type?: string;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 interface ChatFileRefusal {
@@ -12,7 +14,7 @@ interface ChatFileRefusal {
   message: string;
 }
 export interface ReadChatFiles {
-  added: ChatFile[];
+  added: (ChatFile | ChatImage)[];
   refused: ChatFileRefusal[];
 }
 
@@ -29,17 +31,31 @@ function decode(bytes: ArrayBuffer): string | null {
   }
 }
 
-/** Reads each picked file once and keeps only text that fits the per-file and per-message limits. */
+/** Reads each picked file once and keeps only content that fits the per-file and per-message limits. */
 export async function readChatFiles(
   files: Iterable<PickedFile>,
   room: number,
 ): Promise<ReadChatFiles> {
-  const added: ChatFile[] = [];
+  const added: (ChatFile | ChatImage)[] = [];
   const refused: ChatFileRefusal[] = [];
   let full = false;
   for (const file of files) {
     const name = file.name;
     const refuse = (message: string) => refused.push({ name, message });
+    if (added.length >= room) {
+      full = true;
+      break;
+    }
+    if (file.type?.startsWith("image/") || /\.(png|jpe?g)$/i.test(name)) {
+      try {
+        added.push(await readChatImage(file));
+      } catch {
+        refuse(
+          `Could not attach ${name}. Choose a valid PNG or JPEG up to 24 MiB and 32 megapixels.`,
+        );
+      }
+      continue;
+    }
     if (file.size === 0) {
       refuse(`${name} is empty and was not attached.`);
       continue;
@@ -70,10 +86,6 @@ export async function readChatFiles(
     const parsed = chatFileSchema.safeParse({ name, text });
     if (!parsed.success) {
       refuse(`${name} has a name that cannot be attached.`);
-      continue;
-    }
-    if (added.length >= room) {
-      full = true;
       continue;
     }
     added.push(parsed.data);

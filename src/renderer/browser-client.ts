@@ -55,6 +55,18 @@ export async function browserRequest<T>(
   session: BrowserSession | null,
   value?: unknown,
 ): Promise<T> {
+  const body = value === undefined ? undefined : JSON.stringify(value);
+  if (
+    body &&
+    typeof value === "object" &&
+    value &&
+    "operation" in value &&
+    value.operation === "orchestration-chat" &&
+    new TextEncoder().encode(body).length > GATEWAY_LIMITS.requestBytes
+  )
+    throw new Error(
+      "Message too large. Shorten the message or remove an attachment and try again.",
+    );
   const response = await fetch(path, {
     method: value === undefined ? "GET" : "POST",
     mode: "same-origin",
@@ -71,7 +83,7 @@ export async function browserRequest<T>(
           }
         : {}),
     },
-    ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+    ...(body === undefined ? {} : { body }),
   }).catch(() => {
     // fetch rejects only when the backend cannot be reached; its own text ("Failed to fetch",
     // "Load failed") differs by browser and says nothing useful.

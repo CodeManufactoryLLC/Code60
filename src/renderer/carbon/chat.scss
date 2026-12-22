@@ -598,7 +598,13 @@
     list-style: none;
   }
 
+  .composer-tags img {
+    object-fit: contain;
+    margin-inline-end: space.$spacing-02;
+  }
+
   .composer-tags > li {
+    align-items: center;
     display: flex;
     min-inline-size: 0;
     max-inline-size: 100%;

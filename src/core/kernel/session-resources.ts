@@ -86,10 +86,10 @@ export function sessionResourceAgents(
     });
     const overrides = {
       exited,
-      async prompt(text: string) {
+      async prompt(...args: Parameters<AgentSession["prompt"]>) {
         resources.beginTurn(Date.now() + timeout);
         try {
-          return await session.prompt(text);
+          return await session.prompt(...args);
         } finally {
           resources.endTurn();
         }

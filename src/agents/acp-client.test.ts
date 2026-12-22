@@ -1152,3 +1152,41 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     agent.close();
   }
 });
+
+it("delivers native image-only and mixed prompts exactly once and suppresses echoed image payloads", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    expect(session.imageSupported).toBe(true);
+    await session.prompt("", [image]);
+    await session.prompt("caption", [image]);
+    const block = { type: "image" as const, ...image };
+    expect(
+      agent.received
+        .filter((item) => item.method === "session/prompt")
+        .map((item) => item.params?.prompt),
+    ).toEqual([[block], [{ type: "text", text: "caption" }, block]]);
+    expect(
+      rawUpdate({ sessionUpdate: "user_message_chunk", content: block }).payload,
+    ).not.toContain(image.data);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("refuses image input before a text-only session sees any prompt", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  try {
+    await expect(
+      session.prompt("caption", [{ mimeType: "image/jpeg", data: "aW1hZ2U=" }]),
+    ).rejects.toThrow("cannot receive images");
+    expect(agent.seen).not.toContain("session/prompt");
+    expect(await session.prompt("ordinary text")).toBe("end_turn");
+  } finally {
+    session.close();
+    agent.close();
+  }
+});

@@ -49,8 +49,10 @@ export function displayedChatText(
   text: string,
   files: readonly ChatFile[] = [],
   references = 0,
+  images: readonly { name: string }[] = [],
 ): string {
   const notes = [
+    ...(images.length ? [`Attached images: ${images.map((image) => image.name).join(", ")}`] : []),
     ...(files.length ? [`Attached files: ${files.map((file) => file.name).join(", ")}`] : []),
     ...(references && !text.trim()
       ? [`Attached saved code reference${references === 1 ? "" : "s"}: ${references}`]

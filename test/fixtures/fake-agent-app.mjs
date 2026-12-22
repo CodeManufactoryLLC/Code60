@@ -7,7 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
@@ -89,7 +89,10 @@ export function createFakeAgent(options = {}) {
   return agent({ name: "fake-agent" })
     .onRequest(methods.agent.initialize, () => ({
       protocolVersion: PROTOCOL_VERSION,
-      agentCapabilities: options.restoreSupported ? { loadSession: true } : {},
+      agentCapabilities: {
+        ...(options.restoreSupported ? { loadSession: true } : {}),
+        ...(options.imageSupported ? { promptCapabilities: { image: true } } : {}),
+      },
     }))
     .onRequest(methods.agent.session.new, async ({ params, client }) => {
       if (options.authRequired) throw RequestError.authRequired();
@@ -154,7 +157,19 @@ export function createFakeAgent(options = {}) {
             .trimStart()
         : delivered;
       let steps;
-      if (text.startsWith("Draft an ordered coding workflow, never execute it.")) {
+      const images = params.prompt.filter((block) => block.type === "image");
+      if (images.length) {
+        if (!options.imageSupported) throw RequestError.invalidParams();
+        if (text.includes("refuse this image")) return { stopReason: "refusal" };
+        const details = images.map(
+          (image) => `${image.mimeType} ${Buffer.from(image.data, "base64").length} bytes`,
+        );
+        steps = [
+          {
+            message: `Received ${images.length} image(s): ${details.join(", ")}. ${text.includes("Check layout") && text.includes("sample file body") ? "Mixed input." : ""}`,
+          },
+        ];
+      } else if (text.startsWith("Draft an ordered coding workflow, never execute it.")) {
         const input = JSON.parse(text.split("Input:\n")[1]);
         const latest = input.conversation.at(-1)?.text ?? "";
         if (latest.includes("wait for cancellation")) {

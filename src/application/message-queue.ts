@@ -20,7 +20,7 @@ export interface MessageQueueState {
 
 export type QueuedContent = Pick<
   QueuedMessage,
-  "text" | "command" | "references" | "files" | "page"
+  "text" | "command" | "references" | "files" | "images" | "page"
 >;
 
 /**
@@ -128,12 +128,19 @@ export function queueView(
   if (!state?.queue.length) return {};
   return {
     queued: state.queue.map((item) => {
-      if (!summary) return structuredClone(item);
-      const { files, ...rest } = item;
+      const { images, files, ...rest } = item;
+      const metadata = images?.map(({ name, mimeType }) => ({ name, mimeType, data: "" }));
       return {
         ...structuredClone(rest),
-        text: item.text.slice(0, 500),
-        ...(files ? { files: files.map(({ name }) => ({ name, text: "" })) } : {}),
+        text: summary ? item.text.slice(0, 500) : item.text,
+        ...(metadata ? { images: metadata } : {}),
+        ...(files
+          ? {
+              files: summary
+                ? files.map(({ name }) => ({ name, text: "" }))
+                : structuredClone(files),
+            }
+          : {}),
       };
     }),
     queueHeld: state.queueHeld,
@@ -145,6 +152,7 @@ export function contentOf(message: QueuedContent): QueuedContent {
     text: message.text,
     ...(message.command === undefined ? {} : { command: message.command }),
     ...(message.references?.length ? { references: message.references } : {}),
+    ...(message.images?.length ? { images: message.images } : {}),
     ...(message.files?.length ? { files: message.files } : {}),
     ...(message.page ? { page: message.page } : {}),
   };
@@ -198,7 +206,7 @@ const MAX_SAVED_QUEUES = 1_000;
 export const MAX_QUEUE_FILE_BYTES = 64 * 1_048_576;
 
 const savedQueuesSchema = z.strictObject({
-  format: z.literal(1),
+  format: z.literal([1, 2]),
   queues: z
     .record(z.string().min(1).max(128), z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES))
     .refine((queues) => Object.keys(queues).length <= MAX_SAVED_QUEUES, "Too many saved queues"),
@@ -236,7 +244,9 @@ export class QueueFile {
   /** Saves every non-empty queue; resolves once this write (and earlier ones) finished. */
   save(queues: ReadonlyMap<string, MessageQueueState>): Promise<void> {
     const next = {
-      format: 1 as const,
+      format: [...queues.values()].some((state) => state.queue.some((item) => item.images?.length))
+        ? 2
+        : 1,
       queues: Object.fromEntries(
         [...queues]
           .filter(([, state]) => state.queue.length)

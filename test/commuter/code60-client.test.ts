@@ -74,3 +74,51 @@ describe("the Code60 Agent through Code60's ACP client", () => {
     expect(new Set(compactions.map((update) => update.compactionId)).size).toBe(1);
   });
 });
+
+it("sends the image once to the selected vision model and refuses after a switch to text only", async () => {
+  h = await createHarness();
+  const client = await connect(h);
+  session = client.opened;
+  expect(session.imageSupported).toBe(true);
+  const image = {
+    mimeType: "image/png" as const,
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  };
+  const received: unknown[] = [];
+  h.faux.setResponses([
+    (context) => {
+      received.push(context.messages.at(-1)?.content);
+      return fauxAssistantMessage("I saw the image");
+    },
+  ]);
+  await session.prompt("Check this", [image]);
+  expect(received).toEqual([
+    [
+      { type: "text", text: "Check this" },
+      { type: "image", ...image },
+    ],
+  ]);
+  h.faux.setResponses([
+    (context) => {
+      received.push(context.messages.at(-1)?.content);
+      return fauxAssistantMessage("Saw it again");
+    },
+  ]);
+  await session.prompt("", [image]);
+  // pi always includes its text slot, even for a single native ACP image block.
+  expect(received.at(-1)).toEqual([
+    { type: "text", text: "" },
+    { type: "image", ...image },
+  ]);
+  expect(JSON.stringify(client.updates)).not.toContain(image.data);
+  await session.prompt("/export");
+  expect(client.messages()).toContain("Use Export transcript");
+  await session.setMode({
+    source: "config",
+    configId: "model",
+    value: `${h.model.provider}/faux-free`,
+  });
+  expect(session.imageSupported).toBe(false);
+  await expect(session.prompt("Check this", [image])).rejects.toThrow("cannot receive images");
+  expect(received).toHaveLength(2);
+});
