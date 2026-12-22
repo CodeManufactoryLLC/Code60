@@ -16,17 +16,6 @@ import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { fakeGithub, json, pullFixture, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-function hasWorkstreams(path: string): boolean {
-  const database = new DatabaseSync(path, { readOnly: true });
-  try {
-    return !!database
-      .prepare("SELECT 1 FROM sqlite_master WHERE name = 'code60_workstreams'")
-      .get();
-  } finally {
-    database.close();
-  }
-}
-
 test("browser: a workstream is created, agreed on, worked on and kept across a restart", async ({
   browser,
 }, info) => {
@@ -134,13 +123,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
 
     // Hours pass: only the time of the last visit is moved, everything else is real.
     await page.context().close();
-    const [data] = execFileSync("find", [fixture.directory, "-name", "*.sqlite", "-size", "+0"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n")
-      .filter((path) => hasWorkstreams(path));
-    const database = new DatabaseSync(data ?? "");
+    const database = new DatabaseSync(join(fixture.directory, "projects.sqlite"));
     database
       .prepare("UPDATE code60_workstreams SET visited_at = ?")
       .run(new Date(Date.now() - 5 * 60 * 60_000).toISOString());
