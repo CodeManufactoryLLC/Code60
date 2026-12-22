@@ -66,7 +66,7 @@ async function checkLayout(
             ? 12
             : short.includes(name)
               ? 16
-              : name === "Check command"
+              : name === "Check command" || name === "Setup command"
                 ? 36
                 : 24;
         const box = bounds(input);

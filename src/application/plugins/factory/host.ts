@@ -2584,6 +2584,7 @@ export class HostFactory {
             ? { verification: { ...policy, ...(verifier ? { verifier } : {}) } }
             : {}),
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
+          ...(settings.prepareCommand ? { prepareCommand: settings.prepareCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
           ...(modelSettings ? { modelSettings } : {}),
         });

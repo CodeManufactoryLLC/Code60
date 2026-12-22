@@ -201,7 +201,12 @@ const sharedShape = {
   attempts: z.array(z.string()),
   pauseAt: z.enum(["turnEnd", "now"]).optional(),
   /** The lane worktrees of a staged plan that exist now, by lane name. */
-  lanes: z.record(z.string(), z.object({ path: z.string(), branch: z.string() })).optional(),
+  lanes: z
+    .record(
+      z.string(),
+      z.object({ path: z.string(), branch: z.string(), prepared: z.literal(true).optional() }),
+    )
+    .optional(),
   /** The stages whose merged work passed the coordinator's check, or the person let pass. */
   checked: z.array(z.number().int()).optional(),
   /** The stage check in progress: repairs it has asked for, and its question to the person. */
@@ -216,6 +221,10 @@ const sharedShape = {
   extraMinutes: z.number().int().min(0).optional(),
   /** Check commands a person saved, which the engine runs itself; never taken from the plan. */
   trustedChecks: z.array(text).max(30).optional(),
+  /** The setup command a person saved, which the engine runs once in each folder agents work in. */
+  trustedPrepare: text.optional(),
+  /** The setup command ran in the workflow's checkout, where the tasks of a plan without lanes work. */
+  preparedCheckout: z.literal(true).optional(),
   /**
    * Why the engine paused the workflow for the person, and its question: the workflow reached
    * its time limit, or a provider could not be used.
@@ -370,7 +379,8 @@ export interface StoredRun {
   readonly attempts: readonly string[];
   /** A pause was requested and has not completed. */
   readonly pauseAt?: PauseAt;
-  lanes?: Record<string, { path: string; branch: string }>;
+  /** `prepared` once the saved setup command ran in the lane's worktree. */
+  lanes?: Record<string, { path: string; branch: string; prepared?: true }>;
   readonly checked?: readonly number[];
   readonly barrier?: { stage: number; repairs: number; question?: Question };
   readonly extraMinutes?: number;
@@ -380,6 +390,13 @@ export interface StoredRun {
    * agents may write or extend, ever adds to them or is run.
    */
   readonly trustedChecks?: readonly string[];
+  /**
+   * The setup command a person saved (the Factory's), given by the backend when the run started.
+   * The engine runs it once in each folder agents work in (a lane's worktree, or the checkout of
+   * a plan without lanes), before an agent works there.
+   */
+  readonly trustedPrepare?: string;
+  preparedCheckout?: true;
   readonly hold?: { kind: "time" | "provider" | "delivery"; question: Question };
   delivery?: { stage: string; note: string; at: string }[];
   deliveryTries?: Record<string, number>;

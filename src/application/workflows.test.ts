@@ -701,20 +701,25 @@ it("retains the trusted check across a restart before the first engine save", as
   try {
     const input = scheduledStart(f.repo, git(f.repo, "branch", "--show-current"));
     const trustedChecks = ["npm run check"];
-    await expect(f.service.startScheduled({ ...input, trustedChecks })).rejects.toThrow(
-      "unconfirmed",
-    );
+    await expect(
+      f.service.startScheduled({ ...input, trustedChecks, trustedPrepare: "npm ci" }),
+    ).rejects.toThrow("unconfirmed");
     await f.service.close();
+    const saved = JSON.parse(await readFile(join(f.service.root, "registry.json"), "utf8"));
+    expect(saved.entries[0].pendingPrepare).toBe("npm ci");
     const restarted = f.open();
     await restarted.reconcileOnStartup();
     expect(start).toHaveBeenCalledTimes(2);
     expect(start.mock.calls[1]?.[1]?.trustedChecks).toEqual(trustedChecks);
+    // The saved setup command is kept with it, and is not part of the public record either.
+    expect(start.mock.calls[1]?.[1]?.trustedPrepare).toBe("npm ci");
     expect(start.mock.calls[1]?.[0].idempotencyKey).toBe(start.mock.calls[0]?.[0].idempotencyKey);
     const result = (await restarted.request({
       action: "read",
       id: input.workflowId,
     })) as WorkflowRead;
     expect(result.record).not.toHaveProperty("trustedChecks");
+    expect(result.record).not.toHaveProperty("pendingPrepare");
   } finally {
     start.mockRestore();
   }

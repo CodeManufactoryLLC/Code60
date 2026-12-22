@@ -605,6 +605,7 @@ describe("Factory tick", () => {
   it("builds the first queued task from the Factory's own saved state, one at a time", async () => {
     const { builds, started, queue, tick, item, finish, statusOf, wait } = await building({
       checkCommand: "npm run check",
+      prepareCommand: "npm ci",
       autoApprove: true,
       maxMinutes: 90,
     });
@@ -628,6 +629,8 @@ describe("Factory tick", () => {
       maxMinutes: 90,
       // The engine runs the saved command itself, apart from any check in the plan.
       checkCommand: "npm run check",
+      // And the saved setup command, once in each worktree it makes for the build.
+      prepareCommand: "npm ci",
     });
     expect(builds.base).toHaveBeenCalledExactlyOnceWith("/repo", "main");
     // Every task carries the project's check command.

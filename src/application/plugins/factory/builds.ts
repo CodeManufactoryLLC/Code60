@@ -81,6 +81,11 @@ export interface FactoryBuildStart {
    */
   checkCommand?: string;
   /**
+   * The setup command a person saved in the Factory's settings, which the workflow engine runs
+   * itself once in each worktree it makes for the build. Taken from the settings only.
+   */
+  prepareCommand?: string;
+  /**
    * The provider the build runs with: the spec's, else the Factory's. Absent for Code60's default
    * provider, which the workflow service picks as it starts.
    */

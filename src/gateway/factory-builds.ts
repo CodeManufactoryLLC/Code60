@@ -324,6 +324,7 @@ export function factoryBuilds(
           holding: input.holding,
           // Only the command the person saved is run by the engine; the plan's checks never are.
           ...(input.checkCommand ? { trustedChecks: [input.checkCommand] } : {}),
+          ...(input.prepareCommand ? { trustedPrepare: input.prepareCommand } : {}),
           origin: {
             kind: "factory",
             taskId: input.taskId,

@@ -1,6 +1,7 @@
-import { lstatSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { appendFile, rename, writeFile } from "node:fs/promises";
-import { runningAdapter } from "./host.js";
+import { hostPlatform, runningAdapter } from "./host.js";
+import { PRIVATE_DIRECTORY_MODE } from "./modes.js";
 
 // Private storage is private by its directory. A directory made here lets only this user (and the
 // operating system) in, and files created inside it inherit that: POSIX through the 0700 mode of
@@ -18,6 +19,28 @@ export async function createPrivateDirectory(path: string): Promise<void> {
 
 export function privateDirectorySync(path: string): void {
   runningAdapter().makePrivateDirectorySync(path);
+}
+
+/**
+ * Makes a private directory in a folder other users may write to, such as `/tmp`. It is created
+ * new, never through a link, and one already there is used only when it is a real directory of
+ * this user that no one else can enter: another user could have put anything else in its place.
+ */
+export function claimPrivateDirectorySync(path: string): void {
+  const host = runningAdapter();
+  if (hostPlatform().os === "win32") {
+    host.makePrivateDirectorySync(path);
+    return;
+  }
+  try {
+    mkdirSync(path, { mode: PRIVATE_DIRECTORY_MODE });
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  const info = lstatSync(path);
+  if (!info.isDirectory() || !host.ownedByCurrentUser(path, info) || !host.ownerOnly(path, info))
+    throw new Error("Unsafe private storage permissions");
 }
 
 export function createPrivateFileSync(path: string): void {
