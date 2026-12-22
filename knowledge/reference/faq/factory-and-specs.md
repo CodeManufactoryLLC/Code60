@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Factory builds and their review, line gates and backpressure, Relay's part in the Factory, each spec's Work Owner, and agent mail.
-updated: 2026-12-19
+updated: 2026-12-21
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/contracts/plugins/factory.ts
@@ -33,8 +33,8 @@ Each build fetches the tip of the project's base branch from GitHub and starts f
 
 - **GitHub out of reach:** The spec waits in Queued with a note, and Code60 tries again every 30 seconds. The wait uses none of the spec's builds.
 - **Provider:** A build uses the provider a person picks at **Add to Factory queue**, else the Factory's **Build with** setting, else Code60's default provider. The spec's card names it.
-- **Several builds:** A project builds up to **Builds at once** specs at a time, each in its own worktree. Their pull requests merge one at a time, in the order they passed Deploying's gate.
-- **Base updates:** Before a merge, the Factory merges the base branch into the build when GitHub reports a conflict or another spec merged first. A repair task resolves any conflicts, and the reviewer reads the result again. After 3 updates with conflicts, or 10 without, the Factory asks a person.
+- **Several builds:** A project builds up to **Builds at once** specs at a time, each in its own worktree. Approved pull requests merge when ready, and none waits for another.
+- **Base updates:** The Factory merges the base branch into the build only when GitHub reports a conflict or your branch rules require an up-to-date branch. A repair task resolves any conflicts, and the reviewer reads the result again. After 3 updates with conflicts, or 10 without, the Factory asks a person.
 - **A build that stops moving:** The Factory stops a build that it loses track of for 5 minutes, and moves its spec to **Needs attention**. It does the same when nothing changes for the Factory's time limit plus 15 minutes.
 - **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
 

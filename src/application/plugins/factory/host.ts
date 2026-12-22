@@ -961,50 +961,6 @@ export class HostFactory {
   }
 
   /**
-   * The title of the spec ahead of task `taskId` in its project's merge lane, or undefined when it
-   * is at the head: the lane holds specs past Deploying's gate that have not merged yet, in the
-   * order they joined it.
-   */
-  private laneAhead(project: string, taskId: string, laneAt: string): string | undefined {
-    const tasks = this.tasks().projectTasks(project);
-    const status = new Map(tasks.map((task) => [task.id, task.status]));
-    // Specs that joined at the same moment go in the order of the board.
-    const place = new Map(tasks.map((task, index) => [task.id, index]));
-    const order = (entry: FactoryItem) =>
-      [entry.laneAt ?? "", place.get(entry.taskId) ?? 0] as const;
-    const before = (a: FactoryItem, b: FactoryItem) => {
-      const [at, index] = order(a);
-      const [otherAt, otherIndex] = order(b);
-      return at < otherAt || (at === otherAt && index < otherIndex);
-    };
-    const self = { taskId, laneAt } as FactoryItem;
-    const first = this.factory()
-      .items(project)
-      .filter(
-        (entry) =>
-          entry.taskId !== taskId &&
-          entry.laneAt !== undefined &&
-          status.get(entry.taskId) === "factory-review" &&
-          before(entry, self),
-      )
-      .sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0))[0];
-    if (!first) return undefined;
-    return (this.specOf(project, first.specId)?.title ?? "another spec").slice(0, 200);
-  }
-
-  /** Whether another spec of the project merged after this build's branch last took its base. */
-  private baseMoved(project: string, item: FactoryItem): boolean {
-    const { baseAt } = item;
-    if (!baseAt) return false;
-    return this.factory()
-      .items(project)
-      .some(
-        (entry) =>
-          entry.taskId !== item.taskId && entry.mergedAt !== undefined && entry.mergedAt > baseAt,
-      );
-  }
-
-  /**
    * The project's specs that take one of its Builds at once: those it builds, reviews or repairs,
    * each with a worktree in use. A spec past them, at its merge or deploy, takes none, also while
    * its workflow waits on a question. The workflow service counts the same ones.
@@ -1448,8 +1404,6 @@ export class HostFactory {
       repairing: false,
       commenting: false,
       merging: false,
-      // A spec that needs a person leaves the merge lane, and joins at its end once it goes on.
-      laneAt: undefined,
       // A person's guidance goes only with the repair they chose.
       guidance: undefined,
       ...patch,
@@ -1600,7 +1554,6 @@ export class HostFactory {
           repairing: false,
           commenting: false,
           merging: false,
-          laneAt: undefined,
           asked: false,
           stoppedAt: stopped,
           note: atReview
@@ -2069,7 +2022,6 @@ export class HostFactory {
       repairing: findings === "",
       findings: findings || undefined,
       baseCommit: updated.base,
-      baseAt: this.ports.now(),
       ...(findings === "" ? { cleanUpdates: clean + 1 } : { updates: done + 1 }),
       // The reviewer reads the new commit, on top of the reviews a person allowed.
       extraReviews: (item.extraReviews ?? 0) + 1,
@@ -2183,21 +2135,13 @@ export class HostFactory {
       ))
     )
       return;
-    // Past the gate, the spec joins its project's merge lane: one merges at a time, first come
-    // first, so builds that ran side by side land one after another.
-    const laneAt = item.laneAt ?? at;
-    if (!item.laneAt) await this.change(project, taskId, null, { laneAt });
-    const ahead = this.laneAhead(project, taskId, laneAt);
-    if (ahead) {
-      const notice = stale || this.baseMoved(project, item) ? " It needs a base update first." : "";
-      await wait(`Waiting to merge: ${ahead} merges first.${notice}`);
-      return;
-    }
-    // At the head of the lane, and only there, a pull request is brought up to its base: when it
-    // no longer merges, or when another spec merged since its branch took the base, so the
-    // reviewer and the checks see the combined code (KB-SUB-002).
-    if (stale || this.baseMoved(project, item)) {
-      await this.updateBase(project, { ...item, laneAt }, builds, state);
+    // Past the gate each pull request goes on by its own conditions: the Factory keeps no merge
+    // order between the specs of a project. It is brought up to its base only when GitHub says it
+    // has to be (a conflict, or a branch that must be up to date before it merges). Whether two
+    // changes that each passed alone also work together is for the repository's own rules to
+    // check: required up-to-date branches or a merge queue (KB-SUB-002).
+    if (stale) {
+      await this.updateBase(project, item, builds, state);
       return;
     }
     let held: string | undefined;
@@ -2511,8 +2455,6 @@ export class HostFactory {
         updating: undefined,
         updates: undefined,
         cleanUpdates: undefined,
-        baseAt: now,
-        laneAt: undefined,
         mergedAt: undefined,
         baseCommit: undefined,
         merging: undefined,

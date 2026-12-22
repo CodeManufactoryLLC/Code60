@@ -742,7 +742,7 @@ describe("Factory tick", () => {
     );
   });
 
-  it("merges side-by-side builds one at a time, bringing the later one up to its base first (KB-SUB-002)", async () => {
+  it("asks to merge side-by-side builds each on its own, without a base update when the other merges (KB-SUB-002)", async () => {
     const context = await building({ buildsAtOnce: 2, autoMerge: true });
     const { builds, started, queue, tick, wait, item, statusOf } = context;
     const pulls = new Map<number, FactoryPullRead>();
@@ -770,48 +770,29 @@ describe("Factory tick", () => {
     await tick();
     expect(started).toHaveLength(2);
     builds.state.mockResolvedValue("completed");
-    // Each stage's gate lets one through at a time, so both reach the lane a few minutes apart.
+    // The Factory keeps no merge order: the second is asked while the first is still in the queue.
     for (let step = 0; step < 12; step++) {
-      if ((await item(second.id))?.note?.startsWith("Waiting to merge")) break;
+      if ((await item(second.id))?.mergeAsked) break;
       wait(5);
       await tick();
     }
-    expect(builds.merge).toHaveBeenCalledOnce();
-    expect(builds.merge).toHaveBeenLastCalledWith("/repo", expect.objectContaining({ number: 12 }));
+    expect(builds.merge).toHaveBeenCalledTimes(2);
+    expect(builds.merge).toHaveBeenCalledWith("/repo", expect.objectContaining({ number: 12 }));
+    expect(builds.merge).toHaveBeenCalledWith("/repo", expect.objectContaining({ number: 13 }));
     expect(await item(first.id)).toMatchObject({ mergeAsked: true });
-    expect(await item(second.id)).toMatchObject({
-      stage: "merge",
-      note: "Waiting to merge: Inbox alerts merges first.",
-    });
-    expect(builds.update).not.toHaveBeenCalled();
+    expect(await item(second.id)).toMatchObject({ mergeAsked: true });
+    expect((await item(second.id))?.note).not.toContain("Waiting to merge");
 
-    // The first merges, which moves the base under the second: it is brought up to it first.
+    // The first merges. The second is not brought up to its base for that alone: GitHub's own
+    // rules (a merge queue here) decide whether it has to be.
     const merged = pulls.get(12);
     if (merged)
       Object.assign(merged, { state: "merged", inQueue: false, mergeCommit: "e".repeat(40) });
     await tick();
     expect(await statusOf(first.id)).toBe("factory-deploying");
-    expect(builds.update).toHaveBeenCalledExactlyOnceWith({
-      repository: "/repo",
-      workflowId: started[1]?.workflowId,
-      base: "main",
-    });
-    expect(await item(second.id)).toMatchObject({ updating: true, cleanUpdates: 1 });
-    expect(await item(second.id)).not.toHaveProperty("updates");
-    // Pushed, reviewed again on the combined code, then merged.
-    const UPDATED = "a".repeat(40);
-    builds.push.mockResolvedValueOnce(UPDATED);
-    builds.diff.mockResolvedValue({ text: "diff", head: UPDATED });
-    await tick();
-    const open = pulls.get(13);
-    if (open) open.head = UPDATED;
-    await tick();
-    await tick();
+    expect(builds.update).not.toHaveBeenCalled();
+    expect(await item(second.id)).toMatchObject({ stage: "merge", mergeAsked: true });
     expect(builds.merge).toHaveBeenCalledTimes(2);
-    expect(builds.merge).toHaveBeenLastCalledWith(
-      "/repo",
-      expect.objectContaining({ number: 13, head: UPDATED }),
-    );
   });
 
   it("wakes the Factory's loop for a person's Pull now, queue and play, so none waits for the next check", async () => {
@@ -2396,6 +2377,47 @@ describe("Factory merge and build", () => {
     return { ...context, task };
   };
   const merge = { kind: "merge", commit: COMMIT, number: 12, at: expect.any(String) };
+
+  it("merges a ready pull request while an unrelated one waits for a person (KB-SUB-002)", async () => {
+    const context = await building({ buildsAtOnce: 2, autoMerge: true, holdProtectedPaths: true });
+    const { builds, started, queue, tick, wait, item } = context;
+    const pulls = new Map<number, FactoryPullRead>();
+    let next = 12;
+    builds.openPullRequest.mockImplementation(async () => {
+      const number = next++;
+      pulls.set(number, { ...context.github });
+      return { outcome: "done", repository: "acme/widgets", number };
+    });
+    builds.pull.mockImplementation(async (_repository, number) => {
+      const read = pulls.get(number);
+      if (!read) throw new Error(`No pull request ${number}`);
+      return read;
+    });
+    // The first spec changes a protected path, which only a person may merge; the second does not.
+    builds.paths.mockImplementation(async (workflowId) =>
+      workflowId === started[0]?.workflowId ? ["CONSTITUTION.md"] : ["readme.md"],
+    );
+    const first = await queue("Inbox alerts");
+    const second = await queue("Desktop alerts");
+    await tick();
+    wait(30);
+    await tick();
+    expect(started).toHaveLength(2);
+    builds.state.mockResolvedValue("completed");
+    for (let step = 0; step < 12; step++) {
+      if ((await item(second.id))?.mergeAsked) break;
+      wait(5);
+      await tick();
+    }
+    expect((await item(first.id))?.note).toContain("Only a person");
+    expect(await item(first.id)).not.toHaveProperty("mergeAsked");
+    expect(builds.merge).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      expect.objectContaining({ number: (await item(second.id))?.pull }),
+    );
+    expect(await item(second.id)).toMatchObject({ mergeAsked: true });
+    expect(builds.update).not.toHaveBeenCalled();
+  });
 
   it("merges the approved commit once, then follows the merge commit to Done", async () => {
     const { builds, started, github, tick, item, statusOf, task, plugins, store } = await approved({

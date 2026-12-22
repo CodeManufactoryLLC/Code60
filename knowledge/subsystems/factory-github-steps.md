@@ -4,8 +4,8 @@ title: Factory GitHub Steps
 domain: subsystems
 kind: subsystem
 status: active
-summary: What the Factory does on GitHub after a build today (push, pull request, review, base updates, merge order, labels, checks); product behaviour, not security policy.
-updated: 2026-12-19
+summary: What the Factory does on GitHub after a build today (push, pull request, review, base updates, labels, checks); product behaviour, not security policy.
+updated: 2026-12-21
 code_refs:
   - src/application/plugins/factory/host.ts
   - src/application/plugins/factory/builds.ts
@@ -50,43 +50,40 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 - When GitHub refuses, the outcome is unknown, or a queued pull request leaves the queue without a merge for a reason other than a conflict, the task moves to Needs attention.
 - Going on from there takes a Continue (a person's, Relay's, or the workflow's own recorded decision). The Factory then reads the pull request again, follows a merge that already happened, and asks once more only when every condition holds again. The same applies to opening the pull request.
 
-## 4. Merge order
+- The Factory keeps no merge order of its own. Each approved pull request is asked to merge as soon as its own conditions hold, so one that waits (for a person, for checks) never holds another.
 
-- Past Merging's gate, the specs of one project merge one at a time, in the order they passed it.
-- The Factory does not ask to merge one while an earlier one has not merged and is not in Needs attention. Each waiting task shows which spec merges first.
-- A task in Needs attention leaves the order and joins at its end when it goes on.
+## 4. Base updates
 
-## 5. Base updates
-
-- The Factory fetches the base branch again when GitHub reports that its approved pull request conflicts with the base or has to hold it first, and when the pull request is first in the merge order and another one merged since its branch last took the base.
+- The Factory fetches the base branch again only when GitHub reports that its approved pull request conflicts with the base or must be up to date with it before merging.
+- It does not update a branch just because another pull request merged. Two changes that each passed review alone are checked together only where the repository requires it: required up-to-date branches or a merge queue. Without either, they can merge unchecked against each other.
 - It merges the fetched commit into the build's own branch in the build's worktree, as a merge commit and never a rebase. Files Git could not combine are committed as Git left them and resolved only by a repair.
 - The result goes out with an ordinary push, as a step of its own. The earlier approval does not count: the reviewer reads the new commit before any merge. A base update allows one review more.
 - Conflict repairs and further reviews spend the remaining agent-minutes of the same build. A moving base does not reset that allowance.
 
-## 6. Protected paths
+## 5. Protected paths
 
 - A person can save that changes to protected paths are theirs to merge (off by default). The Factory then leaves such a pull request for a person.
 - The Factory computes changed paths itself with Git, from the commit the build started from (or the base commit last merged in) to the approved commit, counting both names of a renamed file. When it cannot compute them it does not merge.
 - Protected paths always include everything under `.github/` and every file named `CODEOWNERS`, `SECURITY.md` or `CONSTITUTION.md`, compared without regard to case. A person can add patterns; no setting removes the fixed ones.
 
-## 7. After a merge
+## 6. After a merge
 
 - After its pull request merges, by the Factory or by a person, the Factory only reads the checks of the merge commit.
 - The task moves to Done when they have all ended and none failed, and to Needs attention when one fails or they do not complete within the saved limit.
 - It does not revert, deploy, push or comment for that task after the merge.
 
-## 8. Stage labels
+## 7. Stage labels
 
 - While a person has the Factory on, it keeps one stage label on the issue the spec was made from and on the pull request it opened: `code60:queued`, `code60:building`, `code60:in-review`, `code60:deploying`, `code60:needs-attention` or `code60:done`.
 - It adds the current stage's label and removes the others of that set, comparing names without regard to case, and touches no other label.
 - A label is sent again after a failure, with a growing wait, at most four times per stage. A label that fails never fails a build or moves a spec; the first failure for a stage is recorded on the task.
 
-## 9. Specs in pull requests
+## 8. Specs in pull requests
 
 - A person can choose, per project, that specs go in its pull requests (the default is Code60 only).
 - The Factory then writes `.code60/specs/<spec id>.md` from the built spec revision, just before each push and after each base update, replacing whatever the build left there. It writes no other path, refuses a path through a symbolic link, and stops with a message instead of pushing a commit that leaves out a file Git ignores.
 - The file lists the spec's context items without their text. The reviewer leaves the file out of the change only at a commit where the Factory wrote it. Code60 does not read the file back.
 
-## 10. Verification
+## 9. Verification
 
 `test/factory-rules.test.ts` and `src/application/plugins/factory/host.test.ts` cover these steps. A change here needs those tests updated, not a security amendment.
