@@ -173,6 +173,7 @@ async function setup(
     review: vi.fn(),
     factoryPull: vi.fn(),
     factoryCommitChecks: vi.fn(),
+    factoryRerun: vi.fn(async () => 1),
     factoryMerge: vi.fn(),
     factoryStageLabel: vi.fn(),
   };
@@ -1651,8 +1652,13 @@ describe("Factory repair of a staged build, end to end", () => {
       expect(initial?.[0]).not.toHaveProperty("stage");
       expect(initial?.[0]).not.toHaveProperty("lane");
 
-      // The reviewer asks for changes: the findings are posted and the repair is next.
+      // The reviewer asks for changes: the findings are posted, and with no Work Owner to rule on
+      // them the repair is next.
       delivery.review.mockResolvedValueOnce(CHANGES);
+      await tick();
+      await vi.waitFor(async () => expect(await line.builds.state(build)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
       await tick();
       expect(await item(task.id)).toMatchObject({ stage: "repair", reviews: 1 });
       const attention = vi.fn();

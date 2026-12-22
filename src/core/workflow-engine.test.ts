@@ -3643,11 +3643,13 @@ describe("WorkflowEngine", () => {
       ) {
         const workers: { id: string; prompt: string }[] = [];
         const scopes: ReturnType<typeof inspectScope>[] = [];
+        const verifiers: string[] = [];
         let cwd = "";
         let count = 0;
         const { agents } = createStubAgents(({ sessionId, prompt, emit, spec }) => {
           if (prompt.startsWith("Independently verify")) {
             cwd = spec.cwd;
+            verifiers.push(prompt);
             const data = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1));
             if (data.monotonicScope) scopes.push(inspectScope(prompt, spec));
             const report = reports[count++];
@@ -3655,6 +3657,7 @@ describe("WorkflowEngine", () => {
             emit({ type: "message", text: JSON.stringify(report) });
             return;
           }
+          cwd = spec.cwd;
           const edit = options.edits?.[workers.length];
           if (edit !== undefined) writeFileSync(join(spec.cwd, "export.txt"), edit);
           workers.push({ id: sessionId, prompt });
@@ -3689,10 +3692,11 @@ describe("WorkflowEngine", () => {
           },
         );
         await until(() => expect(engine?.status(runId).status).toBe("completed"));
-        const events = (await engine.events(runId, 0))
-          .filter((e) => e.kind === "verdict")
-          .map((e) => e.detail);
+        const saved = await engine.events(runId, 0);
+        const events = saved.filter((e) => e.kind === "verdict").map((e) => e.detail);
         return {
+          saved,
+          verifiers,
           workers,
           scopes,
           chat,
@@ -3712,6 +3716,7 @@ describe("WorkflowEngine", () => {
         level: "medium" as const,
       };
 
+      const noDecision = () => undefined;
       const monotonic = { ...verification, monotonicScope: true, enforceMaxRounds: false };
       const skip = {
         ...verification,
@@ -3721,7 +3726,7 @@ describe("WorkflowEngine", () => {
       };
 
       it("requires a worker submission, repairs failed checks and ignores hidden verifier settings", async () => {
-        const { workers, scopes, events, chat, checks, accepted } = await run([], undefined, {
+        const { workers, scopes, events, chat, checks, accepted } = await run([], noDecision, {
           verification: skip,
           required: true,
           trusted: true,
@@ -3735,7 +3740,8 @@ describe("WorkflowEngine", () => {
         expect(checks.calls.map((c) => c.command)).toEqual(["required", "required"]);
         expect(scopes).toEqual([]);
         expect(events).toEqual([]);
-        expect(chat).not.toHaveBeenCalled();
+        // The failed check is the Work Owner's to judge; without a decision it is repaired.
+        expect(chat).toHaveBeenCalledOnce();
         expect(accepted).not.toHaveProperty("verifier");
         expect(accepted?.verdict.ran).toMatchObject([{ command: "required", exitCode: 0 }]);
       });
@@ -3813,7 +3819,7 @@ describe("WorkflowEngine", () => {
             scoped(older),
             { ...scoped(current), checks: [{ command: "required", passed: true, evidence: "ok" }] },
           ],
-          undefined,
+          noDecision,
           {
             edits: ["x".repeat(80_000) + "end-of-export\n"],
             verification: monotonic,
@@ -3851,7 +3857,7 @@ describe("WorkflowEngine", () => {
       });
 
       it("still runs the project's saved checks when all findings are advisory", async () => {
-        const { events, checks, workers } = await run([scoped(older), scoped(older)], undefined, {
+        const { events, checks, workers } = await run([scoped(older), scoped(older)], noDecision, {
           edits: ["first", "fixed"],
           verification: monotonic,
           trusted: true,
@@ -3994,7 +4000,7 @@ describe("WorkflowEngine", () => {
             verdict("high"),
             { ...verdict("high"), checks: [{ command: "required", passed: true, evidence: "ok" }] },
           ],
-          undefined,
+          noDecision,
           {
             required: true,
             verification: {
@@ -4008,7 +4014,9 @@ describe("WorkflowEngine", () => {
         expect(events.map((e) => e.decision)).toEqual(["reject", "reject", "accept"]);
         expect(events[1]?.reason).toContain("Missing passing verifier evidence");
         expect(workers).toHaveLength(3);
-        expect(chat).not.toHaveBeenCalled();
+        // The critical finding is the person's to insist on; only the missing check was asked about.
+        expect(chat).toHaveBeenCalledOnce();
+        expect(JSON.parse(chat.mock.calls[0]![0].data).missingChecks).toEqual(["required"]);
       });
 
       it("stops at the first unresolved low finding without accepting the task", async () => {
@@ -4128,31 +4136,88 @@ describe("WorkflowEngine", () => {
         expect(events[1]?.revision).not.toBe(events[0]?.revision);
       });
 
-      it("does not waive a failing Code60 check after an override", async () => {
-        const { workers, checks, events } = await run([verdict("high")], () => override, {
-          trusted: true,
+      it("lets the Work Owner accept a failing Code60 check, and tells the verifier it failed", async () => {
+        const { workers, verifiers, saved, checks, events, chat, accepted } = await run(
+          [],
+          () => override,
+          {
+            trusted: true,
+          },
+        );
+        expect(workers).toHaveLength(1);
+        // The accepted result stands for this candidate: the command is not run again.
+        expect(checks.calls).toHaveLength(1);
+        expect(chat).toHaveBeenCalledOnce();
+        expect(JSON.parse(chat.mock.calls[0]![0].data)).toMatchObject({
+          missingChecks: ["required"],
+          reason: expect.stringContaining("failed required check"),
         });
-        // The check failed first, so no override could reach that candidate.
-        expect(checks.calls).toHaveLength(2);
-        expect(workers[1]?.prompt).toContain("failed required check");
         expect(events).toHaveLength(1);
-        expect(events[0]).toMatchObject({ decision: "accept", ownerDecision: override });
-        expect(events[0]?.ran).toMatchObject([{ command: "required", exitCode: 0 }]);
+        expect(events[0]?.ran).toMatchObject([{ command: "required", exitCode: 1 }]);
+        expect(accepted?.verdict.ran).toMatchObject([{ command: "required", exitCode: 1 }]);
+        const failed = saved.find((event) => event.kind === "checks_failed");
+        expect(failed?.detail.ownerDecision).toEqual(override);
+        expect(verifiers.at(-1)).toContain(override.reason);
+        expect(verifiers.at(-1)).toContain('"passed":false');
       });
 
-      it("requires passing evidence even for low findings or a willing owner", async () => {
-        const checks = (passed: boolean) => [{ command: "required", passed, evidence: "result" }];
-        const { workers, chat } = await run(
+      it("repairs a failing Code60 check with the Work Owner's reason", async () => {
+        const repair = {
+          kind: "verification",
+          decision: "repair",
+          reason: "This change broke the export test.",
+        };
+        const { workers, checks } = await run([], () => repair, { trusted: true });
+        expect(checks.calls).toHaveLength(2);
+        expect(workers[1]?.prompt).toContain(repair.reason);
+        expect(workers[1]?.prompt).toContain("failed required check");
+      });
+
+      it("reads a failing Code60 check again when the tree changed while the owner decided", async () => {
+        const { workers, checks } = await run(
+          [],
+          (_, cwd) => {
+            writeFileSync(join(cwd, "changed.txt"), "changed");
+            return override;
+          },
+          { trusted: true },
+        );
+        expect(checks.calls).toHaveLength(2);
+        expect(workers[1]?.prompt).toContain("Source changed");
+      });
+
+      it("lets the Work Owner accept missing check evidence", async () => {
+        const accepted = await run(
           [
-            verdict("low"),
-            { ...verdict("high"), checks: checks(false) },
-            { ...verdict("low"), checks: checks(true) },
+            {
+              ...verdict("low"),
+              checks: [{ command: "required", passed: false, evidence: "result" }],
+            },
           ],
           () => override,
+          {
+            required: true,
+          },
+        );
+        expect(accepted.workers).toHaveLength(1);
+        expect(accepted.events[0]).toMatchObject({ decision: "accept", ownerDecision: override });
+      });
+
+      it("repairs missing check evidence when the Work Owner gives no decision", async () => {
+        const repaired = await run(
+          [
+            verdict("low"),
+            {
+              ...verdict("low"),
+              checks: [{ command: "required", passed: true, evidence: "result" }],
+            },
+          ],
+          noDecision,
           { required: true },
         );
-        expect(chat).not.toHaveBeenCalled();
-        expect(workers).toHaveLength(3);
+        expect(repaired.workers).toHaveLength(2);
+        expect(repaired.chat).toHaveBeenCalledOnce();
+        expect(repaired.workers[1]?.prompt).toContain("Missing passing verifier evidence");
       });
 
       it("keeps ordinary workflow rejections independent of severity", async () => {
@@ -4584,6 +4649,19 @@ describe("WorkflowEngine", () => {
           expect(engine?.status(runId).decision?.ownerReview?.status).toBe("unavailable"),
         );
         expect(engine?.status(runId).status).toBe("paused");
+      });
+
+      it("takes the fallback when the Work Owner gives no usable reply, without a note", async () => {
+        const consult = vi.fn<WorkflowChatCoordinator>(async () => undefined);
+        const { runId } = await finished(consult);
+        const rule = { ...offer, fallback: "again" };
+        expect(await engine?.deliveryStopped(runId, "review", "Changes.", rule)).toBe("asked");
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(consult).toHaveBeenCalledOnce();
+        expect(engine?.deliveryAnswer(runId)).toEqual({ choice: "again" });
+        await expect(
+          engine?.deliveryStopped(runId, "review", "Changes.", { ...offer, fallback: "merge" }),
+        ).rejects.toThrow("fallback is one of its choices");
       });
 
       it("withdraws the Work Owner's decision once someone else answered the stop", async () => {

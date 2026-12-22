@@ -74,6 +74,7 @@ import type {
   FactoryCommitChecks,
   FactoryPullRead,
   FactorySpecFile,
+  FactoryStopAnswer,
   FactoryStopOffer,
 } from "./builds.js";
 import {
@@ -84,7 +85,7 @@ import {
   lineSpecs,
 } from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
-import { type FactoryStore, factoryStore } from "./store.js";
+import { type FactoryMergeEvidence, type FactoryStore, factoryStore } from "./store.js";
 
 /** How the Factory tells the Projects page that it changed its tasks. */
 /** A spec the Factory stopped on, for the Inbox, or whose build waits on a question. */
@@ -254,7 +255,14 @@ const STOP_CHOICES = {
   again: "Take the step again",
   leave: "Leave it for me",
   ready: "Move back to Ready",
+  accept: "Accept the findings and go on to the merge",
+  fix: "Send it to a repair",
+  rerun: "Run the failed checks again",
+  finish: "Accept the failed checks and finish",
 } as const;
+
+/** How long GitHub may still show a check as failed after its run was started again. */
+const RERUN_SETTLE_MS = 120_000;
 
 /** How long after a merge was accepted the pull request may still read as open and unqueued. */
 const MERGE_SETTLE_MS = 120_000;
@@ -292,6 +300,15 @@ const STALLED = {
   /** Minutes of silence beyond the Factory's time limit before a build counts as stalled. */
   marginMinutes: 15,
 } as const;
+
+/** The failed runs by name, as a sentence; empty for none. */
+const failedRuns = (runs: readonly FactoryCheckRun[]): string => {
+  const failed = runs.filter((run) => run.state === "failed").map((run) => run.name.slice(0, 60));
+  const more = failed.length - 10;
+  return failed.length
+    ? `Failed: ${failed.slice(0, 10).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`
+    : "";
+};
 
 /** The pull request a spec still has open on GitHub, as far as the Factory last read it. */
 const openPull = (item: Pick<FactoryItem, "pull" | "pullState">): number | undefined =>
@@ -1467,6 +1484,7 @@ export class HostFactory {
     taskId: string,
     note: string,
     patch: Partial<FactoryItem> = {},
+    offer?: FactoryStopOffer,
   ): Promise<void> {
     const ended: Partial<FactoryItem> = {
       stage: undefined,
@@ -1489,7 +1507,7 @@ export class HostFactory {
             held.workflowId,
             STEP_NAMES[held.stoppedAt ?? "build"],
             note,
-            this.offer(project, held),
+            offer ?? this.offer(project, held),
           )
         : "unavailable";
     if (!next || !held || decided === "unavailable") {
@@ -1545,6 +1563,177 @@ export class HostFactory {
         { id: "ready", label: STOP_CHOICES.ready },
       ],
     };
+  }
+
+  /**
+   * What the Work Owner may do with a commit whose checks failed: run them again, repair the change
+   * (or, once it is merged, end the spec because the failure is not its own), or as at any stop.
+   */
+  private checkOffer(merged: boolean): FactoryStopOffer {
+    const other = merged ? "finish" : "fix";
+    return {
+      choices: [
+        { id: "rerun", label: STOP_CHOICES.rerun },
+        { id: other, label: STOP_CHOICES[other] },
+        { id: "again", label: STOP_CHOICES.again },
+        { id: "leave", label: STOP_CHOICES.leave },
+        { id: "ready", label: STOP_CHOICES.ready },
+      ],
+    };
+  }
+
+  /** The names of the failed checks of `commit`, as a sentence; empty when GitHub names none. */
+  private async failedChecks(
+    project: string,
+    commit: string,
+    builds: FactoryBuilds,
+  ): Promise<string> {
+    const read = await builds.checks(project, commit).catch(() => undefined);
+    return failedRuns(read?.runs ?? []);
+  }
+
+  /**
+   * Lets the build's Work Owner rule on what a review asked for: accept the findings and go on to
+   * the merge of exactly the reviewed commit, or have them repaired. Without its decision they are
+   * repaired, so a review never waits for an owner that cannot be reached.
+   */
+  private async rule(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+    record: Partial<FactoryItem>,
+  ): Promise<void> {
+    const { taskId, workflowId, commit, findings } = item;
+    const note = `Review ${item.reviews ?? 1} of commit ${commit?.slice(0, 7) ?? ""} asked for changes.`;
+    const decided =
+      workflowId && findings
+        ? await builds.stopped(workflowId, STEP_NAMES.review, note, {
+            choices: [
+              { id: "fix", label: STOP_CHOICES.fix },
+              { id: "accept", label: STOP_CHOICES.accept },
+              { id: "leave", label: STOP_CHOICES.leavePull },
+              { id: "ready", label: STOP_CHOICES.ready },
+            ],
+            findings,
+            fallback: "fix",
+          })
+        : "unavailable";
+    await this.change(
+      project,
+      taskId,
+      "factory-review",
+      decided === "asked"
+        ? {
+            ...record,
+            stage: "review",
+            asked: true,
+            stoppedAt: "review",
+            note: `${note} The Work Owner decides whether they are repaired.`,
+          }
+        : { ...record, stage: "repair" },
+    );
+  }
+
+  /**
+   * Does one of the choices that name their own next step: accept, fix, rerun or finish. False for
+   * any other answer, or when the spec no longer holds what the choice needs.
+   */
+  private async chosen(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+    stopped: NonNullable<FactoryItem["stoppedAt"]>,
+    answer: FactoryStopAnswer | undefined,
+  ): Promise<boolean> {
+    const at = this.ports.now();
+    const pull = openPull(item);
+    const reason = answer?.note?.trim().slice(0, FACTORY_LIMITS.note) || undefined;
+    const why = reason ? ` ${reason}` : "";
+    const go = async (status: ProjectTaskStatus, patch: Partial<FactoryItem>, note: string) => {
+      await this.change(
+        project,
+        item.taskId,
+        status,
+        {
+          asked: false,
+          stoppedAt: undefined,
+          startedAt: at,
+          ...patch,
+          note: note.slice(0, FACTORY_LIMITS.note),
+        },
+        (fresh) => fresh.asked === true,
+      );
+      return true;
+    };
+    const accepted = (commit: string) => ({ commit, ...(reason ? { reason } : {}) });
+    const { commit, approvedCommit, mergeCommit } = item;
+    switch (answer?.choice) {
+      case "accept":
+        if (stopped !== "review" || !pull || !commit) return false;
+        return go(
+          "factory-review",
+          {
+            stage: "merge",
+            approvedCommit: commit,
+            accepted: accepted(commit),
+            findings: undefined,
+          },
+          `Chosen: accept the findings on commit ${commit.slice(0, 7)}.${why}`,
+        );
+      case "fix":
+        if (stopped === "review" && pull && item.findings)
+          return go(
+            "factory-review",
+            { stage: "repair", guidance: reason },
+            `Chosen: repair the findings.${why}`,
+          );
+        if (stopped !== "merge" || !pull || !approvedCommit) return false;
+        return go(
+          "factory-review",
+          {
+            stage: "repair",
+            findings:
+              `Checks failed on GitHub for commit ${approvedCommit}. ${await this.failedChecks(project, approvedCommit, builds)}`.trim(),
+            guidance: reason,
+            approvedCommit: undefined,
+            accepted: undefined,
+            // The reviewer reads the repaired commit, on top of the reviews a person allowed.
+            extraReviews: (item.extraReviews ?? 0) + 1,
+          },
+          `Chosen: repair the failed checks.${why}`,
+        );
+      case "rerun": {
+        const head = stopped === "deploy" ? mergeCommit : approvedCommit;
+        if ((stopped !== "deploy" && stopped !== "merge") || !head || !item.pull) return false;
+        const outcome = await builds.rerun(project, { number: item.pull, head });
+        const times = item.rerun?.commit === head ? item.rerun.times : 0;
+        const failed = outcome.outcome === "failed" ? outcome.reason : undefined;
+        return go(
+          stopped === "deploy" ? "factory-deploying" : "factory-review",
+          {
+            stage: stopped,
+            rerun: {
+              commit: head,
+              at,
+              times: failed ? times : times + 1,
+              ...(failed ? { failed: failed.slice(0, FACTORY_LIMITS.note) } : {}),
+            },
+          },
+          failed
+            ? `The checks of commit ${head.slice(0, 7)} were not run again. ${failed}`
+            : `Chosen: run the failed checks of commit ${head.slice(0, 7)} again.${why}`,
+        );
+      }
+      case "finish":
+        if (stopped !== "deploy" || !mergeCommit) return false;
+        return go(
+          "factory-deploying",
+          { stage: "deploy", accepted: accepted(mergeCommit) },
+          `Chosen: accept the failed checks of commit ${mergeCommit.slice(0, 7)}.${why}`,
+        );
+      default:
+        return false;
+    }
   }
 
   /**
@@ -1633,6 +1822,7 @@ export class HostFactory {
       );
       return;
     }
+    if (await this.chosen(project, item, builds, stopped, answer)) return;
     const next = await this.continuation(project, { ...item, stoppedAt: stopped });
     if (!next) {
       await this.change(
@@ -1732,9 +1922,8 @@ export class HostFactory {
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
     if (item.commenting) {
       // Code60 stopped between posting the findings and the answer. It never posts twice.
-      await this.change(project, taskId, "factory-review", {
+      await this.rule(project, item, builds, {
         commenting: false,
-        stage: "repair",
         sent: sent({ kind: "comment", ...(commit ? { commit } : {}), outcome: "unknown" }),
       });
       return;
@@ -1829,6 +2018,7 @@ export class HostFactory {
         startedAt: this.ports.now(),
         reviews,
         approvedCommit: commit,
+        accepted: undefined,
         findings: undefined,
         note: `The reviewer approved commit ${short}. ${review.summary}`.slice(
           0,
@@ -1862,15 +2052,25 @@ export class HostFactory {
         )
       : "failed";
     const record = { commenting: false, sent: sent({ kind: "comment", commit, outcome }) };
-    // The comment is for people; the repair goes on whether or not it arrived.
+    // The comment is for people; the work goes on whether or not it arrived.
     if (settings.maxReviews !== null && reviews >= settings.maxReviews + (item.extraReviews ?? 0))
       await this.attention(
         project,
         taskId,
         `The reviewer still asked for changes after ${plural(reviews, "review")}, which is the limit.`,
         record,
+        // Only here, where these findings are about the commit the pull request holds now.
+        {
+          choices: [
+            { id: "repair", label: STOP_CHOICES.repair(settings.maxReviews) },
+            { id: "accept", label: STOP_CHOICES.accept },
+            { id: "leave", label: STOP_CHOICES.leavePull },
+            { id: "ready", label: STOP_CHOICES.ready },
+          ],
+          findings,
+        },
       );
-    else await this.change(project, taskId, "factory-review", { ...record, stage: "repair" });
+    else await this.rule(project, { ...item, reviews, findings }, builds, record);
   }
 
   /** Starts one workflow that fixes what the last review found, on a branch from the last commit. */
@@ -2103,6 +2303,97 @@ export class HostFactory {
     });
   }
 
+  /** Whether checks of `commit` were just started again, so GitHub may still show the old result. */
+  private settling({ rerun }: FactoryItem, commit: string): boolean {
+    return (
+      rerun?.commit === commit &&
+      !rerun.failed &&
+      Date.parse(this.ports.now()) - Date.parse(rerun.at) < RERUN_SETTLE_MS
+    );
+  }
+
+  /** Which checks of `commit` failed and what running them again did, to decide on. */
+  private async checkDetail(
+    project: string,
+    { rerun }: FactoryItem,
+    commit: string,
+    builds: FactoryBuilds,
+    runs?: readonly FactoryCheckRun[],
+  ): Promise<string> {
+    const names = runs ? failedRuns(runs) : await this.failedChecks(project, commit, builds);
+    const again = rerun?.commit === commit ? rerun : undefined;
+    return [
+      names,
+      again?.times ? `Run again ${plural(again.times, "time")} already.` : "",
+      again?.failed ? `The last request to run them again failed: ${again.failed}` : "",
+    ]
+      .filter(Boolean)
+      .map((part) => ` ${part}`)
+      .join("");
+  }
+
+  /**
+   * Someone pushed to the pull request after its commit was approved: the build's branch takes that
+   * commit, and the reviewer reads it before anything is merged.
+   */
+  private async takeHead(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+    base: string,
+  ): Promise<void> {
+    const { taskId, pull, workflowId, approvedCommit } = item;
+    if (!workflowId) {
+      await this.attention(project, taskId, "The record of this task's build is missing.");
+      return;
+    }
+    if (this.superseded.has(taskId)) return;
+    this.sending.add(taskId);
+    let taken: Awaited<ReturnType<FactoryBuilds["takeHead"]>>;
+    try {
+      taken = await builds.takeHead({
+        repository: project,
+        workflowId,
+        base,
+        branch: buildBranch(item),
+      });
+    } catch (error) {
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} changed after commit ${approvedCommit?.slice(0, 7)} was approved, and the new commit could not be read for a review. ${message(error)}`,
+        detailOf(error),
+      );
+      return;
+    } finally {
+      this.sending.delete(taskId);
+    }
+    // GitHub's answer was behind its own branch: the approved commit is still the newest.
+    if (taken.commit === approvedCommit) return;
+    // A person may have stopped the Factory while Git worked.
+    const now = this.factory().itemOfTask(project, taskId);
+    if (
+      !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
+      this.task(project, taskId)?.status !== "factory-review" ||
+      now?.stage !== "merge" ||
+      now.approvedCommit !== approvedCommit
+    )
+      return;
+    await this.change(project, taskId, "factory-review", {
+      stage: "review",
+      commit: taken.commit,
+      baseCommit: taken.base,
+      specFileCommit: undefined,
+      approvedCommit: undefined,
+      accepted: undefined,
+      // The reviewer reads the new commit, on top of the reviews a person allowed.
+      extraReviews: (item.extraReviews ?? 0) + 1,
+      startedAt: this.ports.now(),
+      note: `Pull request ${pull} changed after it was approved. The reviewer reads commit ${taken.commit.slice(0, 7)} next.`,
+    });
+  }
+
   /**
    * One step toward the merge of an approved pull request. The Factory merges only
    * when its setting says so, the pull request is still at the commit the reviewer approved, no
@@ -2196,11 +2487,7 @@ export class HostFactory {
       return;
     }
     if (state.head !== approvedCommit) {
-      await this.attention(
-        project,
-        taskId,
-        `Pull request ${pull} changed after the reviewer approved commit ${approvedCommit.slice(0, 7)}, so it was not merged.`,
-      );
+      await this.takeHead(project, item, builds, state.base);
       return;
     }
     // Deploying's gate stands for merging without a person: a person's gate waits for
@@ -2210,7 +2497,9 @@ export class HostFactory {
         project,
         item,
         "factory-deploying",
-        `The reviewer approved commit ${approvedCommit.slice(0, 7)} of pull request ${pull}.`,
+        item.accepted?.commit === approvedCommit
+          ? `The findings on commit ${approvedCommit.slice(0, 7)} of pull request ${pull} were accepted.`
+          : `The reviewer approved commit ${approvedCommit.slice(0, 7)} of pull request ${pull}.`,
       ))
     )
       return;
@@ -2253,10 +2542,13 @@ export class HostFactory {
     // Only the checks the base branch requires decide; every check does where GitHub did not say.
     const checks = githubMergeChecks(state.checks, state.required, settings.requireChecks);
     if (checks === "failure") {
+      if (this.settling(item, approvedCommit)) return;
       await this.attention(
         project,
         taskId,
-        `A check failed on the approved commit of pull request ${pull}, so it was not merged.`,
+        `A check failed on the approved commit of pull request ${pull}, so it was not merged.${await this.checkDetail(project, item, approvedCommit, builds)}`,
+        {},
+        this.checkOffer(false),
       );
       return;
     }
@@ -2322,8 +2614,8 @@ export class HostFactory {
 
   /**
    * Reads the checks of the merge commit until they end, or until none has reported for the quiet
-   * minutes. The Factory only reads here: a failed build moves the task to Needs attention and
-   * nothing is reverted or pushed.
+   * minutes. Nothing is reverted or pushed here. A failed check goes to the build's Work Owner,
+   * which has it run again, or finishes the spec when the failure is not its own.
    */
   private async followBuild(
     project: string,
@@ -2339,9 +2631,11 @@ export class HostFactory {
     const settings = this.factory().state(project).settings;
     const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
     let checks: FactoryCommitChecks["state"];
+    let seen: readonly FactoryCheckRun[] = [];
     try {
       const read = await builds.checks(project, mergeCommit);
       checks = read.state;
+      seen = read.runs;
       const key = `${project}\n${taskId}`;
       const runs = read.runs.slice(0, FACTORY_LIMITS.checkRuns);
       const before = this.mergeChecks.get(key);
@@ -2363,11 +2657,15 @@ export class HostFactory {
     // checks on pull requests only, so a merge commit on which nothing reported is built once the
     // quiet minutes have passed; checks can take a moment to appear after a merge.
     const quiet = checks === "none" && elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
-    if (checks === "success" || quiet) {
-      const merged =
+    const accepted = checks === "failure" && item.accepted?.commit === mergeCommit;
+    if (checks === "success" || quiet || accepted) {
+      const merged = (
         checks === "success"
           ? `Merged as ${short}, and its checks passed.`
-          : `Merged as ${short}. No checks ran on the merge commit.`;
+          : accepted
+            ? `Merged as ${short}. Its failed checks were accepted. ${item.accepted?.reason ?? ""}`.trim()
+            : `Merged as ${short}. No checks ran on the merge commit.`
+      ).slice(0, FACTORY_LIMITS.note);
       if (!(await this.gate(project, item, "done", merged))) return;
       // The Factory's own Done ends the line's total time; a person's move to Done is stamped at
       // the next step, by stampDone.
@@ -2375,17 +2673,20 @@ export class HostFactory {
         stage: undefined,
         doneAt: this.ports.now(),
         note: merged,
-        mergeEvidence: checks === "success" ? "passed" : "none",
+        mergeEvidence: checks === "success" ? "passed" : accepted ? "accepted" : "none",
       });
       // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
       await builds.tidy(taskId);
       return;
     }
     if (checks === "failure") {
+      if (this.settling(item, mergeCommit)) return;
       await this.attention(
         project,
         taskId,
-        `A check failed on the merge commit ${short}. The Factory reverted nothing: this needs a person.`,
+        `A check failed on the merge commit ${short}. The Factory reverted nothing.${await this.checkDetail(project, item, mergeCommit, builds, seen)}`,
+        {},
+        this.checkOffer(true),
       );
       return;
     }
@@ -2534,6 +2835,8 @@ export class HostFactory {
         headBranch: branch,
         reviews: undefined,
         approvedCommit: undefined,
+        accepted: undefined,
+        rerun: undefined,
         findings: undefined,
         commenting: undefined,
         repairing: undefined,
@@ -2740,7 +3043,7 @@ export class HostFactory {
     project: string,
     taskId: string,
     status: ProjectTaskStatus | null,
-    patch: Partial<FactoryItem> & { mergeEvidence?: "passed" | "none" },
+    patch: Partial<FactoryItem> & { mergeEvidence?: FactoryMergeEvidence },
     only?: (item: FactoryItem) => boolean,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {

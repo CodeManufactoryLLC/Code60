@@ -1280,6 +1280,21 @@ export class DesktopWorkflows {
   }
 
   /**
+   * Factory: moves the completed build's branch to `commit`, the head its pull request has on
+   * GitHub after someone pushed to it. Returns the commit of `base` that it holds.
+   */
+  async takeScheduledHead(workflowId: string, commit: string, base: string): Promise<string> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record || record.snapshot?.status !== "completed")
+      throw new Error("The workflow has not completed");
+    await this.target(record);
+    const { takeFactoryHead } = this.deps.git;
+    if (!takeFactoryHead) throw new Error("This build of Code60 cannot take a pushed commit");
+    return takeFactoryHead(record.worktree, record.branch, commit, base);
+  }
+
+  /**
    * Factory: removes the worktree and the local branch of every ended build of one task, once its
    * work is merged. A worktree that changed hands since the build is left alone. Returns how many
    * were removed.

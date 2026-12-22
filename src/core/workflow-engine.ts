@@ -361,6 +361,8 @@ export interface DeliveryOffer {
   readonly findings?: string;
   /** One plain sentence: what stopped and why. The stop reason when absent. */
   readonly why?: string;
+  /** The choice taken when the Work Owner gives no usable decision, so the build never waits. */
+  readonly fallback?: string;
 }
 
 /** Checks an offer and trims it to what a question holds. */
@@ -368,6 +370,7 @@ function stopOffer(offer: DeliveryOffer): {
   choices: { id: string; label: string; detail?: string }[];
   findings?: string;
   why?: string;
+  fallback?: string;
 } {
   const choices = offer.choices.map((choice) => {
     const id = choice.id.trim();
@@ -384,9 +387,17 @@ function stopOffer(offer: DeliveryOffer): {
     throw new Error(`A stop question offers 1 to ${STOP_CHOICES} choices.`);
   if (new Set(choices.map((choice) => choice.id)).size !== choices.length)
     throw new Error("A stop question's choices need distinct ids.");
+  const { fallback } = offer;
+  if (fallback !== undefined && !choices.some((choice) => choice.id === fallback))
+    throw new Error("A stop question's fallback is one of its choices.");
   const findings = offer.findings?.trim().slice(0, FINDINGS_LENGTH);
   const why = offer.why?.trim().slice(0, RETRY_REASON_LENGTH);
-  return { choices, ...(findings ? { findings } : {}), ...(why ? { why } : {}) };
+  return {
+    choices,
+    ...(findings ? { findings } : {}),
+    ...(why ? { why } : {}),
+    ...(fallback ? { fallback } : {}),
+  };
 }
 
 /**
@@ -909,10 +920,14 @@ export class WorkflowEngine {
   private readonly checking = new Map<TaskSlot, AbortController>();
   /**
    * The check commands that passed on a task's submitted candidate, by the tree they ran on: the
-   * verifier is given them and the acceptance does not run them again. Kept in memory only, so
-   * after a restart the commands run once more.
+   * verifier is given them and the acceptance does not run them again. `waived` is the Work Owner's
+   * reason for accepting a failure among them. Kept in memory only, so after a restart the
+   * commands run once more.
    */
-  private readonly checked = new Map<TaskSlot, { revision: string; ran: CheckRun[] }>();
+  private readonly checked = new Map<
+    TaskSlot,
+    { revision: string; ran: CheckRun[]; waived?: string }
+  >();
   /** The last saved command to enter the line: one runs at a time on this machine. */
   private checkLine: Promise<unknown> = Promise.resolve();
   private readonly minuteMs: number;
@@ -1801,6 +1816,8 @@ export class WorkflowEngine {
     const offered = offer === undefined ? undefined : stopOffer(offer);
     if (r.hold?.kind === "delivery") return "asked";
     if (r.status !== "completed") throw new Error("The workflow has not completed.");
+    // Without a Work Owner nobody rules on this step: the caller takes its fallback.
+    if (offered?.fallback && !r.agentTime) return "continue";
     const tries = r.deliveryTries?.[stage] ?? 0;
     const why = reason.slice(0, RETRY_REASON_LENGTH);
     let advice: string | undefined;
@@ -1845,6 +1862,7 @@ export class WorkflowEngine {
           ].join("\n\n"),
           choices: offered.choices,
           ...(offered.findings === undefined ? {} : { findings: offered.findings }),
+          ...(offered.fallback === undefined ? {} : { fallback: offered.fallback }),
           // A Factory build's stop goes to its Work Owner, never to the person directly.
           ...(r.agentTime ? { ownerReview: { status: "reviewing" as const } } : {}),
         }
@@ -1946,7 +1964,11 @@ export class WorkflowEngine {
       )
         return;
       const reply = parse(result);
-      if (!reply?.success) this.setDeliveryReview(r, { status: "unavailable" });
+      const fallback = choices.find((choice) => choice.id === q.fallback);
+      if (!reply?.success && fallback)
+        // Its label alone as the answer records the choice without a note.
+        this.answer(r.id, q.id, fallback.label, undefined, fallback.id, true);
+      else if (!reply?.success) this.setDeliveryReview(r, { status: "unavailable" });
       else if (reply.data.kind === "delivery")
         try {
           this.answer(r.id, q.id, reply.data.note, undefined, reply.data.choice, true);
@@ -3893,6 +3915,8 @@ export class WorkflowEngine {
       kept && kept.revision === slot.candidate?.revision
         ? kept.ran.map(({ command }) => command)
         : [];
+    const passed = (command: string) =>
+      kept?.ran.find((run) => run.command === command)?.exitCode === 0;
     const data = {
       ...(notes?.length ? { messages: notes } : {}),
       ...relatedTasks(r, task),
@@ -3900,7 +3924,8 @@ export class WorkflowEngine {
         ? {
             checksAlreadyRun: ranAlready.map((command) => ({
               command,
-              passed: true,
+              passed: passed(command),
+              ...(passed(command) || !kept?.waived ? {} : { acceptedByWorkOwner: kept.waived }),
               ranBy: "Code60",
               onRevision: kept?.revision,
             })),
@@ -4319,7 +4344,8 @@ export class WorkflowEngine {
   /**
    * Runs the saved check commands on a submitted candidate before its verifier reads it, so the
    * whole check runs once per candidate, by Code60, and never beside another run of it. A failure
-   * goes back to the worker without a verifier turn. A pass is kept: the verifier is given it as
+   * goes back to the worker without a verifier turn, unless the build's Work Owner accepts it as
+   * unrelated to the change. A pass is kept: the verifier is given it as
    * evidence, and the acceptance uses it instead of running the commands again. Returns whether
    * the candidate went back to its worker.
    */
@@ -4344,15 +4370,42 @@ export class WorkflowEngine {
         this.checked.set(slot, { revision: candidate.revision, ran: checked.ran });
       return false;
     }
-    await this.step(
+    const task = r.plan.tasks[r.slots.indexOf(slot)];
+    const ownerDecision =
+      r.agentTime && task
+        ? await this.step(
+            permit,
+            this.reviewFailedCheck(r, slot, task, checked.failure, checked.ran, permit),
+          )
+        : undefined;
+    const saved = await this.step(
       permit,
       this.save(r, "checks_failed", {
         worker: slot.worker,
         revision: candidate.revision,
         ran: checked.ran,
+        ...(ownerDecision ? { ownerDecision } : {}),
       }),
     );
-    await this.repair(r, slot, checked.failure, undefined, checked.failure);
+    if (ownerDecision?.decision === "accept") {
+      // The acceptance is for this tree only, and only once its reason is saved.
+      if (saved && candidate.revision === snapshotWorkflowTree(cwd, this.runDir(r)))
+        this.checked.set(slot, {
+          revision: candidate.revision,
+          ran: checked.ran,
+          waived: ownerDecision.reason,
+        });
+      return !saved;
+    }
+    await this.repair(
+      r,
+      slot,
+      ownerDecision
+        ? `Work Owner requested repair: ${ownerDecision.reason}\n${checked.failure}`
+        : checked.failure,
+      undefined,
+      checked.failure,
+    );
     return true;
   }
 
@@ -4390,6 +4443,31 @@ export class WorkflowEngine {
     });
   }
 
+  /** The Work Owner's decision on a saved check command that failed when Code60 ran it. */
+  private reviewFailedCheck(
+    r: StoredRun,
+    slot: TaskSlot,
+    task: PlanTask,
+    failure: string,
+    ran: readonly CheckRun[],
+    signal: AbortSignal,
+  ) {
+    const failed = ran.filter((run) => run.exitCode !== 0).map((run) => run.command);
+    return this.reviewRejection(
+      r,
+      slot,
+      task,
+      {
+        kind: "verdict",
+        decision: "reject",
+        reason: failure,
+        checks: failed.map((command) => ({ command, passed: false, evidence: failure })),
+      },
+      signal,
+      failed,
+    );
+  }
+
   /** Only the build's Work Owner may accept a proposed rejection. No coordinator fallback. */
   private async reviewRejection(
     r: StoredRun,
@@ -4397,6 +4475,7 @@ export class WorkflowEngine {
     task: PlanTask,
     v: VerifierVerdict,
     signal: AbortSignal,
+    missingChecks?: readonly string[],
   ): Promise<z.infer<typeof verificationReply> | undefined> {
     const chat = this.chatFor(r);
     if (!chat) return;
@@ -4422,6 +4501,7 @@ export class WorkflowEngine {
           findings: v.findings,
           reason: v.reason,
           checks: v.checks,
+          ...(missingChecks?.length ? { missingChecks } : {}),
           previousFeedback,
         }),
         check: (value) =>
@@ -4484,10 +4564,16 @@ export class WorkflowEngine {
             : v.reason,
         ].join("\n");
       }
+      // The person asked for these findings to be repaired, so nobody accepts them.
+      const barred =
+        policy?.untilResolved && decision === "reject" && (!!findings.length || !missing?.length);
+      if (missing?.length) {
+        decision = "reject";
+        reason = `Missing passing verifier evidence for ${missing.join(", ")}. ${reason}`;
+      }
       if (
         decision === "reject" &&
-        !policy?.untilResolved &&
-        !missing?.length &&
+        !barred &&
         candidate.revision === revision &&
         !slot.messages.length &&
         !messages.length
@@ -4495,7 +4581,7 @@ export class WorkflowEngine {
         const report = slot.roundBase ? { ...v, findings, reason } : v;
         ownerDecision = await this.step(
           permit,
-          this.reviewRejection(r, slot, task, report, permit),
+          this.reviewRejection(r, slot, task, report, permit, missing),
         );
         revision = snapshotWorkflowTree(this.workdir(r, slot), this.runDir(r));
         if (ownerDecision?.decision === "accept") decision = "accept";
@@ -4505,7 +4591,7 @@ export class WorkflowEngine {
         reason = `${note}\nVerifier report:\n${reason}`;
       }
     }
-    if (missing?.length && (decision === "accept" || r.agentTime)) {
+    if (missing?.length && decision === "accept" && !r.agentTime) {
       decision = "reject";
       reason = `Missing passing verifier evidence for ${missing.join(", ")}. ${reason}`;
     }
@@ -4540,7 +4626,8 @@ export class WorkflowEngine {
           permit,
         )
       : undefined;
-    const { inScope, missing, ownerDecision } = result ?? {};
+    const { inScope, missing } = result ?? {};
+    let ownerDecision = result?.ownerDecision;
     let revision = result?.revision ?? current;
     let decision = result?.decision ?? "accept";
     let reason = result?.reason ?? "Independent verification skipped by project setting.";
@@ -4562,9 +4649,20 @@ export class WorkflowEngine {
           : await this.step(permit, this.runChecks(slot, trusted, cwd, permit, !!review));
       this.checked.delete(slot);
       ran = checked.ran;
-      if (checked.failure !== undefined) {
+      if (checked.failure !== undefined && r.agentTime) {
+        ownerDecision = await this.step(
+          permit,
+          this.reviewFailedCheck(r, slot, task, checked.failure, checked.ran, permit),
+        );
+        revision = snapshotWorkflowTree(cwd, this.runDir(r));
+      }
+      if (checked.failure !== undefined && ownerDecision?.decision === "accept") {
+        reason = `Work Owner accepted the failed check: ${ownerDecision.reason}\n${reason}`;
+      } else if (checked.failure !== undefined) {
         decision = "reject";
-        reason = checked.failure;
+        reason = ownerDecision
+          ? `Work Owner requested repair: ${ownerDecision.reason}\n${checked.failure}`
+          : checked.failure;
         checkFailure = checked.failure;
       } else {
         // A check that changed files leaves something other than what was verified.
@@ -4580,6 +4678,8 @@ export class WorkflowEngine {
         decision,
         reason,
         ...(review ? { verifier: review.session, kind: "verdict" } : {}),
+        // A skipped verification has no verdict to record the Work Owner's decision with.
+        ...(!v && ownerDecision ? { ownerDecision } : {}),
         ...(r.agentTime && v
           ? {
               proposedDecision: v.decision,

@@ -76,6 +76,7 @@ export interface FactoryDelivery {
     directory: string,
     merge: Parameters<FactoryBuilds["merge"]>[1],
   ): Promise<{ done: boolean; uncertain: boolean; queued: boolean; reason?: string }>;
+  factoryRerun(directory: string, rerun: { number: number; head: string }): Promise<number>;
   openFactoryPullRequest(
     directory: string,
     pull: Parameters<FactoryBuilds["openPullRequest"]>[1],
@@ -102,6 +103,7 @@ export function factoryBuilds(
     | "commitScheduled"
     | "ignoredScheduled"
     | "mergeScheduledBase"
+    | "takeScheduledHead"
     | "readScheduledDiffFrom"
     | "exportScheduledTree"
     | "readScheduledPathsFrom"
@@ -197,6 +199,31 @@ export function factoryBuilds(
         );
       }
       return { base: commit, conflicts: merged.conflicts };
+    },
+    takeHead: async ({ repository, workflowId, base, branch }) => {
+      const tip = await delivery.fetchFactoryBase(repository, base);
+      // Read last: GitHub may have an even newer head than the one the Factory saw.
+      const commit = await delivery.fetchFactoryBase(repository, branch);
+      try {
+        return { commit, base: await workflows.takeScheduledHead(workflowId, commit, tip) };
+      } catch (error) {
+        const detail = userErrorMessage(error);
+        throw Object.assign(
+          new Error("Git could not bring the new commit into the build's worktree."),
+          detail === undefined ? {} : { detail },
+        );
+      }
+    },
+    rerun: async (repository, rerun) => {
+      try {
+        const started = await delivery.factoryRerun(repository, rerun);
+        return started > 0
+          ? { outcome: "done" }
+          : { outcome: "failed", reason: "GitHub Actions has no failed run to run again." };
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
+        return { outcome: "failed", reason };
+      }
     },
     base: (repository, base) => delivery.fetchFactoryBase(repository, base),
     // Bounded, so a page never waits long on a GitHub that does not answer.

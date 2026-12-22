@@ -956,6 +956,21 @@ export class GithubService {
   }
 
   /**
+   * Has GitHub Actions run the failed jobs of one commit again, for the Work Owner of a Factory
+   * build. Returns how many runs started again; a failure is a `GithubError`.
+   */
+  async factoryRerun(
+    directory: string,
+    rerun: { number: number; head: string },
+    signal?: AbortSignal,
+  ): Promise<number> {
+    const result = await this.write(directory, { action: "rerun-failed", ...rerun }, signal);
+    // Without an answer the runs may have started: the Factory reads the checks again either way.
+    if (result.done || result.uncertain) return result.rerun ?? 1;
+    throw new GithubError(result.problem ?? "invalid-response");
+  }
+
+  /**
    * The Factory's merge, without a confirmation in the page. It reads the pull
    * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
    * at exactly `head`, with every check the base branch requires on that commit complete and

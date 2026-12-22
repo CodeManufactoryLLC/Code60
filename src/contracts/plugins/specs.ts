@@ -564,7 +564,7 @@ export const specTaskSchema = z.strictObject({
         mergedAt: z.string().max(40),
         commit: z.string().regex(/^[a-f0-9]{40,64}$/i),
         pull: z.number().int().positive(),
-        checks: z.enum(["passed", "none"]),
+        checks: z.enum(["passed", "none", "accepted"]),
       }),
     )
     .max(50)

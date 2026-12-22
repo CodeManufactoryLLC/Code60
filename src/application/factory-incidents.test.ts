@@ -175,6 +175,8 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     tidy: vi.fn(async () => {}),
     base: vi.fn(async () => COMMIT),
     update: vi.fn(async () => ({ base: COMMIT, conflicts: [] })),
+    takeHead: vi.fn(async () => ({ commit: COMMIT, base: COMMIT })),
+    rerun: vi.fn(async () => ({ outcome: "done" as const })),
     pull: vi.fn(async () => ({
       state: merged ? ("merged" as const) : ("open" as const),
       head: COMMIT,

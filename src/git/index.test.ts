@@ -304,6 +304,33 @@ describe("git", () => {
         expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(merged?.commit);
       });
 
+      it("takes a commit someone pushed to the task's branch, and names the base it holds", async () => {
+        const landed = await land("landed.txt", "landed\n");
+        await pg.fetchFactoryBase?.(repo, "main", to);
+        // Someone merged the base branch in on GitHub and added a commit.
+        git(repo, "checkout", "-q", "-b", "elsewhere", branch);
+        git(repo, "merge", "-q", "--no-edit", landed);
+        await writeFile(join(repo, "added.txt"), "added\n");
+        git(repo, "add", "added.txt");
+        git(repo, "commit", "-q", "-m", "Added by a person");
+        const pushed = git(repo, "rev-parse", "HEAD").trim();
+        git(repo, "checkout", "-q", branch);
+        expect(await pg.takeFactoryHead?.(repo, branch, pushed, landed)).toBe(landed);
+        expect(git(repo, "rev-parse", branch).trim()).toBe(pushed);
+        expect(existsSync(join(repo, "added.txt"))).toBe(true);
+        // Uncommitted work the move would overwrite stops it, and nothing changes.
+        await writeFile(join(repo, "added.txt"), "local\n");
+        await expect(pg.takeFactoryHead?.(repo, branch, tip, landed)).rejects.toThrow();
+        expect(git(repo, "rev-parse", branch).trim()).toBe(pushed);
+        expect(await readFile(join(repo, "added.txt"), "utf8")).toBe("local\n");
+        await expect(pg.takeFactoryHead?.(repo, "main", pushed, landed)).rejects.toThrow(
+          "refusing",
+        );
+        await expect(pg.takeFactoryHead?.(repo, branch, "HEAD", landed)).rejects.toThrow(
+          "refusing",
+        );
+      });
+
       it("commits a conflict as Git left it and lists the files, also when it is asked again", async () => {
         const landed = await land("built.txt", "theirs\n");
         await pg.fetchFactoryBase?.(repo, "main", to);

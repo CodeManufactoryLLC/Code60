@@ -34,7 +34,7 @@ This page describes what a Factory does on GitHub once a build finishes. None of
 ## 2. Push, pull request and review
 
 - A finished build leaves Code60 in two steps the backend takes itself: a push of the build's branch, then one request that opens its pull request.
-- The reviewer independently checks the commit against the approved intent and active requirements. It can read prior verification and risk decisions as evidence. It records lower-severity concerns in the summary. Material failures become a repair on the same pull request within the saved limit and are posted as a comment.
+- The reviewer independently checks the commit against the approved intent and active requirements. It can read prior verification and risk decisions as evidence. It records lower-severity concerns in the summary. Material failures are posted as a comment. The Work Owner then has them repaired on the same pull request within the saved limit, or accepts them with a recorded reason, and the reviewed commit goes on to the merge. Without its decision they are repaired.
 - Review progress stays visible. Only an unambiguous final answer can decide the review. A reviewer blocked by missing access reports that to the Factory without starting code repair.
 - The reviewer is a read-only agent. Each review gets a private folder holding `repo/`, the committed text files of exactly the reviewed commit, and `change.diff`, the whole diff. Its private read_file and search_files tools are available only for that review, and every request to edit, run a command or reach the network is refused. A diff up to 100,000 characters is also in its prompt; a longer one it reads from `change.diff`, so a change's size never stops the review.
 - An answer that cannot be read, files that cannot be copied for the reviewer, or a branch that is not at the pushed commit moves the task to Needs attention.
@@ -46,6 +46,8 @@ This page describes what a Factory does on GitHub once a build finishes. None of
 - GitHub says which checks are required (branch protection and rulesets together). A check that is not required never blocks a merge; one that failed is named in the task's note.
 - When GitHub does not say for every check whether it is required, every check counts: one that failed blocks the merge.
 - A commit with no check is not merged unless a person saved that no check is needed. Where checks ran and none is required, one that passed is enough; with none passed the Factory waits while checks run and does not merge once all have failed, unless a person saved that no check is needed.
+- When someone pushed to the pull request after the approval, the build's branch takes that commit and the reviewer reads it before any merge. This allows one review more.
+- When a check fails, the Work Owner has it run again, has it repaired on the same pull request (one review more), or leaves it. A failed check never merges.
 - It asks once on its own for each approved commit, for the merge or for the merge queue where the base branch has one.
 - When GitHub refuses, the outcome is unknown, or a queued pull request leaves the queue without a merge for a reason other than a conflict, the task moves to Needs attention.
 - Going on from there takes a Continue (a person's, Relay's, or the workflow's own recorded decision). The Factory then reads the pull request again, follows a merge that already happened, and asks once more only when every condition holds again. The same applies to opening the pull request.
@@ -68,10 +70,10 @@ This page describes what a Factory does on GitHub once a build finishes. None of
 
 ## 6. After a merge
 
-- After its pull request merges, by the Factory or by a person, the Factory only reads the checks of the merge commit.
-- The task moves to Done when they have all ended and none failed, and to Needs attention when one fails or they do not complete within the saved limit.
+- After its pull request merges, by the Factory or by a person, the Factory reads the checks of the merge commit.
+- The task moves to Done when they have all ended and none failed. When one fails, the Work Owner has it run again, or finishes the spec when the cause is not its change; Delivery then shows **Failed checks accepted**. Checks that do not complete within the saved limit stop the task.
 - A merge commit on which no check or status has reported for 5 minutes after the merge also moves to Done, recorded as merged with no checks, whether or not checks are required: that setting is about the approved commit before the merge, and many repositories run their checks on pull requests only.
-- It does not revert, deploy, push or comment for that task after the merge.
+- Apart from running failed checks again, it changes nothing on GitHub for that task after the merge.
 
 ## 7. Stage labels
 

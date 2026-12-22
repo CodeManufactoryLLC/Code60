@@ -111,7 +111,10 @@ export type PlanTask = WorkflowEnginePlan["tasks"][number];
 export type Status = WorkflowSnapshot["status"];
 export type TaskState = WorkflowSnapshot["tasks"][number]["state"];
 export type Accepted = WorkflowSnapshot["accepted"][number];
-export type Question = NonNullable<WorkflowSnapshot["decision"]>;
+export type Question = NonNullable<WorkflowSnapshot["decision"]> & {
+  /** The choice taken when the Work Owner gives no usable decision. */
+  fallback?: string | undefined;
+};
 export type Role = "worker" | "verifier";
 
 /** Steps of delivery one run records. */
@@ -127,6 +130,8 @@ const questionSchema = z.object({
     .optional(),
   /** What the stopped step found, shown under the question. */
   findings: z.string().optional(),
+  /** The choice taken when the Work Owner gives no usable decision. */
+  fallback: z.string().optional(),
   ownerReview: ownerReviewSchema.optional(),
 });
 /** An answer the engine recorded: its text, and for a question with choices the choice and note. */

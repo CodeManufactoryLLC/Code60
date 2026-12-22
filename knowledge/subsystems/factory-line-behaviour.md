@@ -60,9 +60,9 @@ Update line behaviour, tests and this page together in an ordinary pull request.
 - Delivery shows time by role and the balance. At zero, work pauses with its worktree intact. Only a person can add one more allowance or stop. Resume, silence, Relay and restart grant nothing.
 - Factory → Review applies to new builds. **Skip independent verification** requires an explicit worker result and skips verifier rounds. Saved checks and [PR review](factory-github-steps.md) still apply. Turn off **New verifier per round** to reuse one per task.
 - **Enforce max rounds** pauses before further repairs after the chosen number of rounds per task (initially 3). Work Owner and Delivery list open issues by priority. Continue or stop. No extra time or PR reviews are granted.
-- **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. Checks and the round cap still apply.
-- **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier compares both snapshots directly with Git. Older and uncertain findings stay in the report. Required checks still apply.
-- The round cap, severity threshold and Monotonic Scope default off. Normally medium and low pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. No answer means repair.
+- **Until resolved** requires repairs at or above Critical, High (initial selection), Medium or Low. The Work Owner cannot waive these findings. The round cap still applies.
+- **Monotonic Scope** limits blocking findings to defects introduced since task start or the previous submission. The verifier compares both snapshots directly with Git. Older and uncertain findings stay in the report.
+- The round cap, severity threshold and Monotonic Scope default off. Normally medium and low pass. For high, critical or unrated rejections, the Work Owner requests repair or accepts risk with a recorded reason. It decides failed or unproven checks the same way. No answer means repair.
 - The worker gets the Owner's reason separately from review evidence and chooses how to investigate. The verifier can check earlier failures. Pause and restart restore supported sessions. Missing sessions keep work and budget. Transient errors wait for recovery.
 
 ## 4. Questions and the Work Owner
