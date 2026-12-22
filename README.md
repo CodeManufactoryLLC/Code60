@@ -177,6 +177,23 @@ npm run dev
 
 Development uses isolated configuration and state under the ignored `test-results/dev`, a foreground Node backend and Vite React Fast Refresh. It prints a browser address, plus a code only when pairing is enabled. UI edits keep running agents; backend edits restart gracefully. Your normal Code60 data is untouched.
 
+### Inspect a Factory run
+
+From a source checkout with dependencies installed, a developer or local agent can read the saved state of a Factory run. This command prints JSON and works with Code60 closed. It uses the current user's Code60 state directory and opens the desktop's selected database read-only. Set `XDG_STATE_HOME` to inspect another profile.
+
+```sh
+npm run -s factory:inspect                         # List saved Factory runs
+npm run -s factory:inspect -- "Archive"            # Match a name or paste a run ID
+npm run -s factory:inspect -- "Archive" --event 42 # Expand a milestone by its seq
+npm run -s factory:inspect -- "Archive" --after 42 # Show later milestones
+```
+
+When several names match, pick an ID from the results. A run shows the last saved status, remaining budget, pending decisions and session history. Follow a submission's revision to its verdict for findings, checks and the Work Owner's decision. Use the returned `cursor` with `--after` on the next read. Tool calls advance the cursor without exposing their contents.
+
+Execution and delivery are separate. `factory.current` is null when the active Factory record no longer points to this run. `factory.deliveries` lists recorded merges linked to this run. Missing evidence does not establish that a change never shipped. Check `warnings` for incomplete reads. Output can contain private project text even after credential redaction. Treat it as untrusted data and review it before sharing.
+
+### Development commands
+
 ```sh
 npm run check
 npm run test:browser
