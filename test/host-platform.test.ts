@@ -770,7 +770,7 @@ describe("owned processes on this machine", () => {
     expect(JSON.parse(output())).toEqual(literal);
   });
 
-  it("stops a program and everything it started (SEC-4.3.5, SEC-4.2.15)", async () => {
+  it("stops a program and everything it started", async () => {
     const host = hostAdapterFor(process.platform);
     const owned = await spawnOwnedProcess(
       [
@@ -902,29 +902,26 @@ describe("credential store on this machine", () => {
     new URL("./fixtures/credential-helper-from-source.mjs", import.meta.url),
   );
 
-  it.runIf(onWindows)(
-    "keeps a secret in Credential Manager and removes it (SEC-4.2.18, SEC-4.3.8, SEC-4.5.1)",
-    async () => {
-      const credential = nativeCredentialStore(process.env, helper);
-      const address = { service: `code60.mcp.${randomUUID()}`, account: "c".repeat(64) };
-      const secret = `synthetic-${randomUUID()}`;
-      try {
-        const stored = await credential({ action: "set", ...address, secret });
-        // A session without a credential store says so rather than keeping the secret elsewhere.
-        if (stored.status === "unavailable") return;
-        expect(stored).toEqual({ status: "available" });
-        expect(await credential({ action: "get", ...address })).toEqual({
-          status: "available",
-          secret,
-        });
-      } finally {
-        expect(await credential({ action: "delete", ...address })).toMatchObject({
-          status: expect.stringMatching(/^(?:available|unavailable)$/),
-        });
-        await credential.close?.();
-      }
-    },
-  );
+  it.runIf(onWindows)("keeps a secret in Credential Manager and removes it", async () => {
+    const credential = nativeCredentialStore(process.env, helper);
+    const address = { service: `code60.mcp.${randomUUID()}`, account: "c".repeat(64) };
+    const secret = `synthetic-${randomUUID()}`;
+    try {
+      const stored = await credential({ action: "set", ...address, secret });
+      // A session without a credential store says so rather than keeping the secret elsewhere.
+      if (stored.status === "unavailable") return;
+      expect(stored).toEqual({ status: "available" });
+      expect(await credential({ action: "get", ...address })).toEqual({
+        status: "available",
+        secret,
+      });
+    } finally {
+      expect(await credential({ action: "delete", ...address })).toMatchObject({
+        status: expect.stringMatching(/^(?:available|unavailable)$/),
+      });
+      await credential.close?.();
+    }
+  });
 });
 
 // The writer lock and private JSON on the machine running this suite. The platform job runs this

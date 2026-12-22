@@ -15,7 +15,7 @@ import { isRelaySpecChatTool } from "./spec-chat-tools.js";
 const id = "3f2b8f0e-7a61-4a52-9d58-0d7a3d1f6c11";
 
 describe("incident tools", () => {
-  it("are offered to every orchestrator (SEC-1.3.8)", () => {
+  it("are offered to every orchestrator", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map((tool) => tool.name);
     for (const tool of INCIDENT_TOOLS) {
@@ -23,8 +23,7 @@ describe("incident tools", () => {
       expect(names("assistant")).toContain(tool);
       expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools
-    // (SEC-2.4.7).
+    // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools.
     expect(names("assistant")).toEqual(
       names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
     );
@@ -37,7 +36,7 @@ describe("incident tools", () => {
     );
   });
 
-  it("accept only an incident id and one bounded question (SEC-1.3.8)", () => {
+  it("accept only an incident id and one bounded question", () => {
     expect(parseIncidentArgs("code60_incident_list", undefined)).toEqual({});
     expect(parseIncidentArgs("code60_incident_repair", { id })).toEqual({ id });
     expect(parseIncidentArgs("code60_incident_ask", { id, question: "  Sign in?  " })).toEqual({
@@ -287,7 +286,7 @@ describe("incident brief prompts", () => {
     expect(isIncidentBriefPrompt(`Hello\n${renderIncidentBrief([])}`)).toBe(false);
   });
 
-  it("reads the specs of factory_waiting cases only (SEC-1.3.9)", () => {
+  it("reads the specs of factory_waiting cases only", () => {
     expect(
       incidentBriefWaitingSpecs(
         renderIncidentBrief([

@@ -19,7 +19,7 @@ through their public indexes. Never import application or gateway or expose a TC
 - Bound storage reads, protocol frames, clients and notices. Keep diagnostics
   fixed and free of paths, prompts, tokens and provider output.
 - The scheduler runs only inside the backend. There is no standalone scheduler service and no
-  OS service registration (`SEC-1.2.7`). Browser closure and interactive Stop all must not
+  OS service registration. Browser closure and interactive Stop all must not
   terminate scheduler-owned work; backend shutdown must stop it. Tests use fake agents and
   injected clocks.
 - Scheduler status is read-only live health: a native state and an optional live status.

@@ -6,7 +6,7 @@ Thanks for helping. You do not need to read the whole rulebook first: the checks
 
 [Open an issue](https://github.com/CodeManufactoryLLC/Code60/issues/new/choose). Pick **Something is broken** or **Suggest an idea**, or write a blank issue if neither fits. Questions are welcome as issues too.
 
-Remove passwords, tokens, private prompts and personal information from anything you paste. Report security problems privately as described in [SECURITY.md](SECURITY.md#52-reporting-a-vulnerability), never in a public issue.
+Remove passwords, tokens, private prompts and personal information from anything you paste. Report security problems privately as described in [SECURITY.md](SECURITY.md#reporting-a-vulnerability), never in a public issue.
 
 ## Find something to work on
 

@@ -1,7 +1,7 @@
 import { DEV_TELEMETRY_LIMITS, type DevTelemetryIngestRecord } from "../bridge/index.js";
 
 /**
- * Contributor dev telemetry in the browser (SEC-3.3). Nothing is captured until the backend's
+ * Contributor dev telemetry in the browser. Nothing is captured until the backend's
  * connection status says telemetry is on; then errors, React failures, long tasks, slow
  * interactions, page load and operation round trips are batched to `dev-telemetry-ingest`.
  */

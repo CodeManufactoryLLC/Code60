@@ -71,8 +71,9 @@ Yes, in its own project. Ask the chat to draft a Workflow, and the chat saves a 
 
 Code60 runs only the check command in a Factory's settings. It never runs a check that a plan lists.
 
-- **Factory check command:** After the verifier accepts a task, Code60 runs the command in the task's folder for up to 30 minutes. The task passes only when the command exits with 0.
-- **A check that fails:** The task goes back to its worker with the end of the command's output.
+- **Factory check command:** Code60 runs it on each candidate before the verifier, one run at a time, for up to 30 minutes. The task passes only when it exits with 0.
+- **A check that fails:** The task returns to its worker with the end of the output.
+- **Factory setup command:** Code60 runs it once in each new build worktree.
 - **Plan checks:** The verifier must report each check in a plan as a pass. Code60 does not run them, because an agent can write a plan.
 
 ## Schedules and Scheduled Jobs

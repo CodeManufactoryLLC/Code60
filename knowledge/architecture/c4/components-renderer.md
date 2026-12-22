@@ -38,4 +38,4 @@ Structurizr view: `code60-renderer-components` ([components-renderer.dsl](../../
 
 - Standard UI controls, themes (`White` / `G100`), modals, tabs, and tables come from upstream `@carbon/react`, `@carbon/ai-chat-components` (chat history sidebar only), and `@carbon/icons-react`; pull request state icons come from `@primer/octicons-react`, so they match GitHub. Conversations render through Code60's own React transcript and composer.
 - Specialist surfaces (Monaco, xterm.js, transcript scrolling) keep focused wrappers while relying on Gateway for all persistence, file reads, and execution authority.
-- No Node.js APIs, filesystem paths, or secrets enter the browser bundle; all host mutations flow through allowlisted `POST /api/operation` RPCs (`SEC-1.2.1`–`SEC-1.2.5`).
+- No Node.js APIs, filesystem paths, or secrets enter the browser bundle; all host mutations flow through allowlisted `POST /api/operation` RPCs.

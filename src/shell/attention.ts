@@ -1,4 +1,4 @@
-// What the shell shows for alerts that need the user (SEC-1.6.11): system notifications, a badge
+// What the shell shows for alerts that need the user: system notifications, a badge
 // and tray status. The backend prepares the summary at the detail level the user chose; the shell
 // keeps it in memory only and never logs or stores it.
 
@@ -89,7 +89,7 @@ const ATTENTION_POLL_MS = 3000;
 /**
  * Reads the attention summary on a fixed beat, one read at a time, so a slow answer never shows
  * the same notification twice. A failed read (a backend without the action, or one restarting)
- * is skipped. Only attention is timed here: the opt-in update check keeps its own daily schedule in updater.ts (SEC-4.4.4).
+ * is skipped. Only attention is timed here: the opt-in update check keeps its own daily schedule in updater.ts.
  */
 export function pollAttention(
   read: () => Promise<void>,

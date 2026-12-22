@@ -117,7 +117,7 @@ export class AcpError extends Error {
     message: string,
     readonly authRequired = false,
     /**
-     * The provider's own words for the failure, redacted and bounded (SEC-3.1.5), for the person
+     * The provider's own words for the failure, redacted and bounded, for the person
      * only: shown in their transcript, never in `message`, a run's reason, or anything an agent reads.
      */
     readonly detail?: string,
@@ -129,7 +129,7 @@ export class AcpError extends Error {
 
 /**
  * A provider error's own text, as the person may see it: its message and any text it sent with
- * it as JSON-RPC error data, redacted and bounded (SEC-3.1.3, SEC-3.1.5).
+ * it as JSON-RPC error data, redacted and bounded.
  */
 function providerDetail(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
@@ -194,7 +194,7 @@ function canonical(value: unknown): unknown {
 
 /**
  * A SHA-256 digest of a tool call's exact input as canonical JSON, for matching a session rule
- * to the same request only (`SEC-2.2.7`). Undefined when the agent reported no input, so such a
+ * to the same request only. Undefined when the agent reported no input, so such a
  * request can never match a rule.
  */
 function inputDigestOf(rawInput: unknown): string | undefined {
@@ -264,7 +264,7 @@ function mcpAttribution(update: {
 /**
  * The script of a Code Mode call, so the person asked to approve it can read what it will do.
  * It is the only tool argument a permission request carries, and it is never written to a
- * record or a log (`SEC-4.6.7`).
+ * record or a log.
  */
 function scriptOf(tool: string | undefined, rawInput: unknown): string | undefined {
   if (tool !== CODE_MODE_EXECUTE_TOOL) return undefined;
@@ -661,7 +661,7 @@ async function connectSession(
         const script =
           scriptOf(mcpTool, toolCall.rawInput) ??
           (mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
-        // The request's own input, or the input of the tool call it follows (SEC-2.2.7).
+        // The request's own input, or the input of the tool call it follows.
         const inputDigest = inputDigestOf(toolCall.rawInput) ?? known?.inputDigest;
         const answer = await new Promise<PermissionAnswer | undefined>((resolve, reject) => {
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
@@ -683,8 +683,8 @@ async function connectSession(
           ).then(resolve, reject);
         });
         if (answer === undefined || controller.signal.aborted) return CANCELLED;
-        // Only once-only options are ever selected (SEC-2.2.1), also for a request a session
-        // rule of Code60's own allows; without one, cancel (SEC-2.2.2).
+        // Only once-only options are ever selected, also for a request a session
+        // rule of Code60's own allows; without one, cancel.
         const option = params.options.find(
           (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
         );
@@ -698,7 +698,7 @@ async function connectSession(
 
   const connection = app.connect(target as Stream);
   const ctx = connection.agent;
-  // Contributor dev telemetry (SEC-3.3): each ACP request with its parameters and result.
+  // Contributor dev telemetry: each ACP request with its parameters and result.
   // Every argument (including request options with an abort signal) passes through unchanged.
   const request = ((method: string, params: unknown, ...rest: unknown[]) => {
     const pending = (
@@ -745,7 +745,7 @@ async function connectSession(
         throw new AcpError(error.message);
       // Provider errors can echo private prompts, tool payloads, or credentials, so the message,
       // which runs and agents report, is fixed. The one cause named here is recognized by its
-      // error code alone. The provider's own words go only to the person, redacted (SEC-3.1.5).
+      // error code alone. The provider's own words go only to the person, redacted.
       if (nameTooLong(error))
         throw new AcpError(
           `agent '${options.agentName}' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path`,

@@ -46,7 +46,7 @@ export interface HostGithubPorts {
   projects: Projects;
   /** Every project the connected database knows: its stored ID and canonical folder. */
   knownProjects(): readonly { id: string; path: string }[];
-  /** Only the Factory's push uses Git here (SEC-4.5.11), with the sign-in's token. */
+  /** Only the Factory's push uses Git here, with the sign-in's token. */
   git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch" | "fetchFactoryBase">;
 }
 
@@ -61,7 +61,7 @@ export class HostGithub {
 
   /**
    * The open projects' github.com repositories for the GitHub page's switcher, read from each
-   * project's local `origin` remote without any request to GitHub (SEC-4.5.8).
+   * project's local `origin` remote without any request to GitHub.
    */
   async githubRepositories(): Promise<GithubRepositories> {
     // Capture the owners before the first await; the reads run outside the action queue.
@@ -105,7 +105,7 @@ export class HostGithub {
 
   /**
    * Open pull requests and issues of one project's GitHub repository: the open project the
-   * request names by opaque identity, never by a path (SEC-4.5.8). Without a request there is
+   * request names by opaque identity, never by a path. Without a request there is
    * no project to read, except the caller's own project scope.
    */
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
@@ -126,7 +126,7 @@ export class HostGithub {
 
   /**
    * One issue's title and body, for Make spec on the Projects page: a read of the open project the
-   * request names by opaque identity, never by a path (SEC-4.5.8). A project that is not open is
+   * request names by opaque identity, never by a path. A project that is not open is
    * refused, as is a result read while it closed.
    */
   async githubIssue(request: GithubIssueRequest): Promise<GithubIssueText> {
@@ -143,7 +143,7 @@ export class HostGithub {
 
   /**
    * Open pull requests, recently merged pull requests and open issues of several known projects,
-   * each named by its stored ID, whether or not it is open (SEC-4.5.15). The folder comes from the
+   * each named by its stored ID, whether or not it is open. The folder comes from the
    * database, never the request. An ID the database does not know is answered `no-project` and
    * nothing is read for it; one project's failure is its own state and does not fail the others.
    */
@@ -173,7 +173,7 @@ export class HostGithub {
 
   /**
    * One change on the GitHub page to the repository of the open project the request names by
-   * opaque identity (SEC-4.5.8). Unlike a read, the result is returned even if the project closes
+   * opaque identity. Unlike a read, the result is returned even if the project closes
    * meanwhile: the change may already be on GitHub.
    */
   async githubWrite(request: GithubWriteRequest): Promise<GithubWriteResult> {
@@ -186,7 +186,7 @@ export class HostGithub {
     );
   }
 
-  /** The open project at `directory`; a project that closed gets nothing sent (SEC-2.4.5). */
+  /** The open project at `directory`; a project that closed gets nothing sent. */
   private openProject(directory: string) {
     const owner = this.ports.projects
       .all()
@@ -197,7 +197,7 @@ export class HostGithub {
 
   /**
    * Pushes the tip of a Factory branch of the open project at `directory` to the project's
-   * repository on GitHub with the GitHub App sign-in, and returns the commit (SEC-4.5.11). A
+   * repository on GitHub with the GitHub App sign-in, and returns the commit. A
    * failure's message is fixed; Git's own words, redacted and bounded, ride beside it as `detail`
    * for the person only, never for an agent or a log.
    */
@@ -280,8 +280,8 @@ export class HostGithub {
   }
 
   /**
-   * The Factory's comment on the pull request it opened, sent once (SEC-4.5.4). The Factory keeps
-   * the number; nothing an agent wrote chooses it (SEC-2.4.2).
+   * The Factory's comment on the pull request it opened, sent once. The Factory keeps
+   * the number; nothing an agent wrote chooses it.
    */
   async commentFactoryPullRequest(
     directory: string,
@@ -315,7 +315,7 @@ export class HostGithub {
   }
 
   /**
-   * The pull request of a Factory build, for the open project at `directory` (SEC-4.5.4). The
+   * The pull request of a Factory build, for the open project at `directory`. The
    * Factory names the project by the path it keeps. The outcome is returned even if the project
    * closes meanwhile.
    */
@@ -332,7 +332,7 @@ export class HostGithub {
 
 /**
  * An error with the fixed `message` that agents, workflows and logs may read, and the failure's
- * own words, redacted and bounded, as `detail` for the person (SEC-4.5.11, KB-SUB-002).
+ * own words, redacted and bounded, as `detail` for the person (KB-SUB-002).
  */
 function withDetail(message: string, cause: unknown): Error & { detail?: string } {
   const detail = userErrorMessage(cause);

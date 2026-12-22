@@ -70,7 +70,7 @@ describe("git", () => {
       );
   });
 
-  describe("the Factory's push (SEC-4.5.11)", () => {
+  describe("the Factory's push", () => {
     const branch = "code60/factory-01900000-0000-4000-8000-000000000001";
     let origin: string;
     let tip: string;
@@ -206,7 +206,7 @@ describe("git", () => {
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
-    describe("the Factory's base update (SEC-4.5.11)", () => {
+    describe("the Factory's base update", () => {
       /** Someone else's work lands on `main` of the remote after the build started. */
       const land = async (file: string, text: string) => {
         const other = join(dir, "other");

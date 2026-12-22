@@ -105,7 +105,7 @@ export const githubNeedsMemory = (connection: GithubView["connection"]): boolean
 
 /**
  * True when the keychain cannot store the sign-in and the backend runs in a Code60 container, so
- * Sign In is the consent to keep it in the container's private storage (SEC-4.5.1). Sign In Until
+ * Sign In is the consent to keep it in the container's private storage. Sign In Until
  * Restart keeps it in RAM instead.
  */
 export const githubKeepsInContainer = (connection: GithubView["connection"]): boolean =>

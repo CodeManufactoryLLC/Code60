@@ -40,7 +40,7 @@ function readVerdict(messages: ReviewMessage[]): FactoryReview {
  * private folder the caller filled with the reviewed commit's files and the diff. The reviewer
  * may use only its dedicated snapshot tools, so it can change no file, run no command
  * and reach no network, and its only output is a verdict. A reply Code60 cannot read is an
- * error, never an approval (SEC-2.4.4). `onText` sees the reply as it streams, for a person to
+ * error, never an approval. `onText` sees the reply as it streams, for a person to
  * watch; it is display only and never decides the verdict.
  */
 export async function reviewFactoryChange(

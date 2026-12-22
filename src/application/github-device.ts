@@ -2,7 +2,7 @@ import { z } from "zod";
 import { GITHUB_LIMITS } from "../bridge/index.js";
 import { GithubError } from "./github-port.js";
 
-/** The only origin GitHub sign-in talks to (SEC-4.5.3). No token is ever sent here. */
+/** The only origin GitHub sign-in talks to. No token is ever sent here. */
 const LOGIN = "https://github.com/login";
 const TOKEN = /^[\x21-\x7e]+$/;
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";

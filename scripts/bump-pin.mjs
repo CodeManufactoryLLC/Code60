@@ -358,7 +358,7 @@ function createEditor(context) {
 
 /**
  * Lines that still name an old pin after the rewrite: prose and tests a person should read. A
- * version inside an identifier (`SEC-4.5.1`) or after `>=` (a supported minimum) is not a pin.
+ * version inside an identifier (`TEST-4.5.1`) or after `>=` (a supported minimum) is not a pin.
  */
 export function leftovers(files, readText, versions) {
   const found = [];

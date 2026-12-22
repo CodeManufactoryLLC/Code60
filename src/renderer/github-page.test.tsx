@@ -186,7 +186,7 @@ it("offers only GitHub sign-in while not connected", () => {
   } as const;
   const html = render({ connection: missing });
   expect(html).toContain(">Sign In with GitHub<");
-  // No token is ever typed into the page (SEC-4.5.2).
+  // No token is ever typed into the page.
   for (const absent of ["<form", 'type="password"', "Personal access token", "Replace Token"])
     expect(html).not.toContain(absent);
   // Nothing to refresh or remove, and no repository, before a sign-in exists.
@@ -219,7 +219,7 @@ it("offers only GitHub sign-in while not connected", () => {
   plain(html + refused + noApp);
 });
 
-it("says where a Code60 container keeps the sign-in before asking for it (SEC-4.5.1)", () => {
+it("says where a Code60 container keeps the sign-in before asking for it", () => {
   const connection = {
     status: "unavailable",
     account: null,

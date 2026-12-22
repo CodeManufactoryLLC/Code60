@@ -8,7 +8,7 @@ z.config({ jitless: true });
  * and why it changed, its next step, the approaches it tried and rejected, and what it produced.
  * Code60 keeps the record on disk, beside the chat's plans, and shows it to the chat at the start
  * of every turn, so a long chat, a restart or a fresh session does not lose its place. Relay,
- * Custom Assistants and project chats get this tool; workers do not (`SEC-1.3.12`).
+ * Custom Assistants and project chats get this tool; workers do not.
  */
 export const CHAT_STATE_TOOLS = ["code60_record_state"] as const;
 export type ChatStateTool = (typeof CHAT_STATE_TOOLS)[number];

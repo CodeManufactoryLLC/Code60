@@ -18,7 +18,7 @@ export { AgentStartError, TOOL_KINDS } from "./types.js";
 
 /**
  * The provider's own words for a failed start or turn, redacted and bounded, for the person
- * only (SEC-3.1.5); undefined when the error carries none. Never for a run's reason or an agent.
+ * only; undefined when the error carries none. Never for a run's reason or an agent.
  */
 export function providerErrorDetail(error: unknown): string | undefined {
   return error instanceof AcpError || error instanceof AgentStartError ? error.detail : undefined;

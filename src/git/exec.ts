@@ -87,7 +87,7 @@ function execGit(
 ): Promise<string | Buffer> {
   const env = { ...process.env, ...options.env };
   const signal = options.signal;
-  // Contributor dev telemetry (SEC-3.3): one span per git invocation.
+  // Contributor dev telemetry: one span per git invocation.
   const span = devTelemetry().span("git.command", { args, cwd });
   return new Promise<string | Buffer>((resolve, reject) => {
     if (signal?.aborted) {

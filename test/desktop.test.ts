@@ -4612,7 +4612,7 @@ describe("app-wide orchestration chat", {
     expect((await call("code60_get_activity_context")).body.result.scope).not.toBe(context.scope);
   });
 
-  it("shows the schedules a chat set for itself and lets the person end one (SEC-1.3.11)", async () => {
+  it("shows the schedules a chat set for itself and lets the person end one", async () => {
     attachMemoryScheduler(controller.schedules);
     const id = await ready();
     const call = tableCaller();
@@ -4656,7 +4656,7 @@ describe("app-wide orchestration chat", {
     expect(chatAgents()[0]?.prompts.at(-1)).not.toContain('"Check the deploy": paused');
   });
 
-  it("shows the working state a chat recorded at the start of its next turn (SEC-1.3.12)", async () => {
+  it("shows the working state a chat recorded at the start of its next turn", async () => {
     const id = await ready();
     const call = tableCaller();
     const recorded = await call("code60_record_state", {

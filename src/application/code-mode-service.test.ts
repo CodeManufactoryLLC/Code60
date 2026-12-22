@@ -213,7 +213,7 @@ describe("code mode service", () => {
   it("declares one script server and withholds the session's own servers", async () => {
     const { resources, wire } = await open();
     expect(resources.servers.map((server) => server.name)).toEqual([CODE_MODE_SERVER_NAME]);
-    // SEC-4.6.2: the provider is given the script server only, never the server behind it.
+    // The provider is given the script server only, never the server behind it.
     expect(wire.declared.map((entry) => entry.id)).toEqual([CODE_MODE_SERVER_NAME]);
     expect(wire.declared[0]?.tools.map((tool) => tool.name)).toEqual([
       CODE_MODE_SEARCH_TOOL,
@@ -335,7 +335,7 @@ describe("code mode service", () => {
     expect(reports.filter((report) => report.status !== "in_progress")).toSatisfy(
       (ended: ScriptCallReport[]) => ended.every((report) => report.durationMs === 5),
     );
-    // SEC-4.6.7: no argument and no result reaches the record.
+    // No argument and no result reaches the record.
     expect(JSON.stringify(reports)).not.toContain("secret phrase");
     expect(JSON.stringify(reports)).not.toContain("kernel");
     // A second run of the same script is a different run with the same key.
@@ -406,7 +406,7 @@ describe("code mode service", () => {
        await tools.docs__fail({});
        await tools.docs__read_page({ id: 5 });`,
     );
-    // SEC-4.6.4: the ordered call log comes back after a failure, and nothing ran twice.
+    // The ordered call log comes back after a failure, and nothing ran twice.
     expect(answer).toMatchObject({
       isError: true,
       body: {
@@ -467,7 +467,7 @@ describe("code mode service", () => {
     await waiting;
     resources.endTurn();
     const answer = await pending;
-    // SEC-4.6.3: the script and its in-flight call end with the turn.
+    // The script and its in-flight call end with the turn.
     expect(answer).toMatchObject({ isError: true, body: { error: { kind: "cancelled" } } });
     expect(answer.body.calls).toMatchObject([{ name: "docs__wait", status: "cancelled" }]);
   });
@@ -572,7 +572,7 @@ describe("code mode service", () => {
   });
 
   it("writes nothing about a script to the console", async () => {
-    // SEC-4.6.7: the service has no logging port; this guards against one being added.
+    // The service has no logging port; this guards against one being added.
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(() => {}),
     );

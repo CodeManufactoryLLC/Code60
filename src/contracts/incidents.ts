@@ -15,7 +15,7 @@ z.config({ jitless: true });
  * Relay's part of the escalation ladder (rung 3).
  * The Supervisor hands Relay a brief for each case it could not repair, and Relay acts on it
  * through these tools. They are offered to the built-in Relay only, never to Custom Assistants,
- * project chats or workers (`SEC-1.3.8`), and they can do nothing the repair catalog cannot.
+ * project chats or workers, and they can do nothing the repair catalog cannot.
  */
 export const INCIDENT_TOOLS = [
   "code60_incident_list",
@@ -84,7 +84,7 @@ export interface IncidentBrief {
   link?: string;
   question?: string;
   /**
-   * The spec a spec case is about, by stored ids (`SEC-1.3.8`), so Relay can
+   * The spec a spec case is about, by stored ids, so Relay can
    * find its build. Never a path or a title.
    */
   spec?: { id: string; projectId: string };

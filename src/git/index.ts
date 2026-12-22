@@ -19,11 +19,11 @@ export type {
 export type { GitReadiness, GitSetupFile, GitSetupOps } from "./setup.js";
 export type { TaskEntry, TaskGit } from "./tasks.js";
 
-/** Where the Factory's push goes and what it signs in with (SEC-4.5.11). */
+/** Where the Factory's push goes and what it signs in with. */
 interface FactoryPushTarget {
   /** A github.com repository, already checked against GitHub's owner and name rules. */
   repository: { owner: string; name: string };
-  /** The GitHub App sign-in's token. Only this push's Git process receives it (SEC-4.5.3). */
+  /** The GitHub App sign-in's token. Only this push's Git process receives it. */
   token: string;
 }
 
@@ -115,7 +115,7 @@ export interface Git {
   /** Whether Git's ignore rules keep `path`, relative to `repoDir`, out of `git add -A`. */
   ignored?(repoDir: string, path: string): Promise<boolean>;
   /**
-   * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
+   * The Factory's push: sends `commit`, which must be the tip of the local branch
    * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
    * is sent to its task's branch). Both are `code60/factory-*` branches; never a force push, a
    * deletion or a tag. Git signs in with the GitHub App sign-in's token and never prompts.
@@ -129,7 +129,7 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<void>;
   /**
-   * The Factory's fetch (SEC-4.5.11): reads the tip of the branch `base` of the GitHub repository
+   * The Factory's fetch: reads the tip of the branch `base` of the GitHub repository
    * `to` into the project's own objects and returns that commit. It signs in as the push does,
    * from an empty repository of its own, and changes no branch and no working tree.
    */
@@ -140,7 +140,7 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<string>;
   /**
-   * The Factory's base update (SEC-4.5.11): merges the commit `base` into the `code60/factory-*`
+   * The Factory's base update: merges the commit `base` into the `code60/factory-*`
    * branch checked out in `worktree`. Where Git cannot combine a file, the merge is committed as
    * Git left it, with conflict markers, and those files are listed for a repair to resolve.
    */
@@ -174,7 +174,7 @@ export interface Git {
   changedFiles(worktree: string, base: string): Promise<ChangedFile[]>;
   /**
    * Writes the committed text files of `commit` under `dest`, read as raw blobs, for the Factory's
-   * reviewer to read (SEC-2.4.4). Leaves the repository, its index and its worktrees unchanged.
+   * reviewer to read. Leaves the repository, its index and its worktrees unchanged.
    */
   exportTree?(
     repoDir: string,
@@ -206,7 +206,7 @@ const FACTORY_BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const FACTORY_CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
 const FACTORY_MERGE_SUBJECT = "Merge the base branch";
 
-/** The only branches Code60 ever pushes: those a Factory created (SEC-4.5.11). */
+/** The only branches Code60 ever pushes: those a Factory created. */
 const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
 const COMMIT_RE = /^[0-9a-f]{40,64}$/;
 const PUSH_TIMEOUT_MS = 120_000;
@@ -218,7 +218,7 @@ const githubPushUrl = ({ owner, name }: FactoryPushTarget["repository"]): string
   `https://github.com/${owner}/${name}.git`;
 
 /**
- * The environment of the Factory's push (SEC-4.5.3, SEC-4.5.11). Git fails instead of asking. It
+ * The environment of the Factory's push. Git fails instead of asking. It
  * reads no system or global configuration: `global` is an empty file of the push's own. The token
  * reaches Git only as an `Authorization` header for `https://github.com/`, so a URL rewrite sends
  * it nowhere else, and Git follows no redirect with it.

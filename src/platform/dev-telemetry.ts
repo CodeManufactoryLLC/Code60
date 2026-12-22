@@ -10,7 +10,7 @@ import { PRIVATE_FILE_MODE } from "./modes.js";
 import { privateDirectory, privateDirectorySync } from "./storage.js";
 
 /**
- * Contributor dev telemetry (SEC-3.3). Off unless `CODE60_DEV_TELEMETRY=1`; while off every call
+ * Contributor dev telemetry. Off unless `CODE60_DEV_TELEMETRY=1`; while off every call
  * goes to a frozen no-op, so instrumented code costs one property read. While on, records go to
  * one JSONL file per process launch with full content: prompts, payloads, error text and stacks.
  * Credential patterns are the only thing removed (`diagnosticText`).

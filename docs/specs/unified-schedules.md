@@ -94,9 +94,7 @@ Replace Agent Timers, goal check-ins and the separate Scheduled Jobs model with 
 
 **REQ-7.1 Ordinary permissions.** The system shall run every turn a schedule starts under its conversation's ordinary permissions, and the scheduler shall never run a conversation's turn itself.
 
-**REQ-7.2 No new authority.** A turn a schedule starts shall gain no authority over the Factory, specs or approvals beyond what its conversation already has (`SEC-2.3.2`, `SEC-2.3.9`).
-
-**REQ-7.3 One security rule.** The change shall replace `SEC-1.3.11` and `SEC-1.3.13` with one schedules rule in SECURITY.md, with rationale and tests, in the same pull request as the behaviour (`CON-4.1.3`).
+**REQ-7.2 No new authority.** A turn a schedule starts shall gain no authority over the Factory, specs or approvals beyond what its conversation already has.
 
 ### Migration and versions
 
@@ -243,7 +241,7 @@ Lines for absent fields are left out. The notice for the person's changes follow
 
 ### Security
 
-One new rule replaces `SEC-1.3.11` and `SEC-1.3.13`. It keeps their guarantees:
+Schedules keep these guarantees:
 
 - Orchestrators only, never workers.
 - A conversation reaches its own schedules only.
@@ -253,9 +251,9 @@ One new rule replaces `SEC-1.3.11` and `SEC-1.3.13`. It keeps their guarantees:
 - A run after a restart starts under a task of its own with ordinary permissions.
 - The person can see and end every schedule.
 
-It changes one guarantee: chat schedules now survive a restart, which `SEC-1.3.11` forbade for timers. Stopping the backend still stops every schedule (`SEC-1.2.9`).
+It changes one guarantee: chat schedules now survive a restart, which timers did not before. Stopping the backend still stops every schedule.
 
-`SEC-2.1.2` and `SEC-2.1.3` stay as written, because the scheduler never runs a conversation's turn: the conversation does, under its own permissions.
+Scheduled jobs' permissions do not change, because the scheduler never runs a conversation's turn: the conversation does, under its own permissions.
 
 ### Migration
 
@@ -327,9 +325,9 @@ Check:
 - the parse tests cover every `when` form, the limits and the 15-minute minimum for goals;
 - render tests cover the run message with and without each optional line, and the changes notice.
 
-**T3 (Lane C) Security and versioning text.** Requirements: REQ-7.1, 7.2, 7.3, 8.3.
-Files: `SECURITY.md` (one schedules rule replacing `SEC-1.3.11` and `SEC-1.3.13`, with rationale), `knowledge/governance/versioning-standards.md` if any rule text changes, release notes entry.
-Check: `npm run kb:check` passes, and every guarantee listed under Design → Security is in the new rule.
+**T3 (Lane C) Security and versioning text.** Requirements: REQ-7.1, 7.2, 8.3.
+Files: `knowledge/governance/versioning-standards.md` if any rule text changes, release notes entry.
+Check: `npm run kb:check` passes, and every guarantee listed under Design → Security is tested.
 
 ### Stage 2: Wiring
 
@@ -405,7 +403,7 @@ The build follows the design above, with these differences:
 
 - **Own list, not an action type.** Conversation schedules are a `schedules` list in the scheduler store (`src/contracts/schedules.ts`, `src/automation/schedules.ts`), beside `automations`, `held` and `notices`. Background jobs, their lanes, claims and executions are untouched, and a signal run writes no execution row.
 - **Owners.** `{kind:"relay"}`, `{kind:"assistant", id}` and `{kind:"chat", id}`, where a project chat's id is its chat folder's id, which stays the same across restarts and projects.
-- **Signals, not a handler.** The scheduler takes a `ScheduleSignals` (`changed(owner, due)`, `readLines(owner, projects)`). The application's `ScheduleHub` implements it, and the gateway passes it to `startSchedulerRuntime` and attaches the scheduler to it. `readLines` reaches only Relay's Factory reads (`SEC-2.3.9`), bounded to 10 seconds.
+- **Signals, not a handler.** The scheduler takes a `ScheduleSignals` (`changed(owner, due)`, `readLines(owner, projects)`). The application's `ScheduleHub` implements it, and the gateway passes it to `startSchedulerRuntime` and attaches the scheduler to it. `readLines` reaches only Relay's Factory reads, bounded to 10 seconds.
 - **Protocol requests.** `schedules`, `scheduleCreate`, `scheduleEnd`, `scheduleSetEnabled`, `scheduleInbox`, `scheduleDelivered`, `scheduleReport`, `scheduleWorkerTurn`, `scheduleHold` and `scheduleRetain`; `AUTOMATION_PROTOCOL_VERSION` is 2.
 - **A block stops jobs only.** A leftover agent's block stops background jobs from launching but not conversation schedules, which start no agent. Pause all stops both, and resuming does not catch up.
 - **A closed Custom Assistant** is opened in the background (not selected) when a run waits for it, at the run or after a restart. Archiving an assistant ends its schedules.

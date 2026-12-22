@@ -53,7 +53,7 @@ const credentialHash = (origin: string, credential: string) =>
   createHash("sha256").update(`code60-lan-device\n${origin}\n${credential}`).digest("hex");
 
 /**
- * Remembered LAN devices (SEC-1.4.22 to SEC-1.4.25). Only a hash of each device credential is
+ * Remembered LAN devices. Only a hash of each device credential is
  * kept, in an owner-only file in the private gateway directory, so a device survives a backend
  * restart and Remote Access being turned off and on again.
  */

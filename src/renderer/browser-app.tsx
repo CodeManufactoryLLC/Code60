@@ -190,7 +190,7 @@ export function BrowserApp() {
   const [ready, setReady] = useState(false);
   const [requirePairing, setRequirePairing] = useState(true);
   const [client, setClient] = useState<ReturnType<typeof createBrowserClient>>();
-  // A window another window took control from keeps its page, read-only (SEC-1.2.2).
+  // A window another window took control from keeps its page, read-only.
   const [, rendered] = useReducer((count: number) => count + 1, 0);
   const [readOnlyWindow] = useState(
     () => new ReadOnlyWindow<ReturnType<typeof createBrowserClient>>(rendered),
@@ -234,7 +234,7 @@ export function BrowserApp() {
           next = null;
         }
       }
-      // A LAN device that paired before connects each new tab without a code (SEC-1.4.22).
+      // A LAN device that paired before connects each new tab without a code.
       if (!next && policy.requirePairing) next = await resumeLanDevice();
       if (!next && !policy.requirePairing) next = await connectBrowser();
       establish(next);

@@ -3,7 +3,7 @@ import { inheritHelperLedger } from "./one-shot.js";
 
 /**
  * One tool call a Code Mode script made, reported when it starts and again when it ends. It
- * names the server and tool as Code60 knows them, never arguments or results (`SEC-4.6.7`).
+ * names the server and tool as Code60 knows them, never arguments or results.
  */
 export interface ScriptCallReport {
   /** One run of one script. */

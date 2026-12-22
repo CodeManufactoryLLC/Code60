@@ -99,7 +99,7 @@ export async function computeNextRoots(
   return remaining;
 }
 
-/** Local management only; browsers can never expand or modify workspace roots (SEC-1.2.4, SEC-1.2.6). */
+/** Local management only; browsers can never expand or modify workspace roots. */
 export async function rootsControl(
   env: Readonly<NodeJS.ProcessEnv>,
   request: RootsManagementRequest,

@@ -40,7 +40,7 @@ import { octokitGithub } from "./github-octokit.js";
 import { GithubError, type GithubPort, parseGithubRemote } from "./github-port.js";
 import { type GithubSignInFile, githubSignInFile } from "./github-sign-in-file.js";
 
-/** Fixed keychain address of the GitHub sign-in (SEC-4.5.1). */
+/** Fixed keychain address of the GitHub sign-in. */
 const address = {
   service: "code60.integration.github",
   account: createHash("sha256").update("code60.integration.github.token").digest("hex"),
@@ -51,7 +51,7 @@ const TOKEN_PATTERN = /^[\x21-\x7e]+$/;
 /**
  * Earlier releases read a personal access token from this variable. Code60 no longer uses it, but
  * an old container or launcher may still set it, so it leaves the backend environment at startup
- * and no agent, provider, terminal or Git command inherits it (SEC-4.5.3).
+ * and no agent, provider, terminal or Git command inherits it.
  */
 const RETIRED_TOKEN_ENV = "CODE60_GITHUB_TOKEN";
 export function dropRetiredGithubToken(env: NodeJS.ProcessEnv): void {
@@ -109,7 +109,7 @@ function deserialize(secret: string): GithubAppCredential | null {
 
 /**
  * Write-only storage of the GitHub sign-in in the OS keychain, with explicitly accepted fallbacks
- * for hosts without one (SEC-4.5.1): backend RAM until restart, or, in a Code60 container, a
+ * for hosts without one: backend RAM until restart, or, in a Code60 container, a
  * private file in the container's persistent home. Nothing stored is returned outside the
  * backend. A RAM copy takes precedence: it is newer whenever another exists. A keychain entry
  * comes before the file, which is written only while the keychain cannot be used.
@@ -163,7 +163,7 @@ function githubTokenStore(
               : "unavailable",
       };
     },
-    /** Whether a sign-in may later be written to the container's file (`SEC-4.5.1`). */
+    /** Whether a sign-in may later be written to the container's file. */
     async checkContainer(): Promise<void> {
       if (!file)
         throw new Error(
@@ -193,7 +193,7 @@ function githubTokenStore(
       temporary = credential;
     },
     /**
-     * Keep a renewed pair, before it is used, wherever the sign-in was kept (SEC-4.5.10). GitHub
+     * Keep a renewed pair, before it is used, wherever the sign-in was kept. GitHub
      * already spent the old refresh token, so when neither the keychain nor the file takes the new
      * pair it stays in RAM until restart, and the file's spent pair goes.
      */
@@ -303,8 +303,7 @@ export class GithubService {
   private account: (GithubAccount & { expiresAt: string | null }) | null = null;
   /**
    * Overview and merged pull request reads by kind, token hash and repository: one in flight or
-   * recently finished read answers every caller, so open pages and tabs do not each ask GitHub
-   * (SEC-4.5.9).
+   * recently finished read answers every caller, so open pages and tabs do not each ask GitHub.
    */
   private readonly overviews = new Map<
     string,
@@ -487,7 +486,7 @@ export class GithubService {
       if (!(error instanceof GithubError)) throw error;
       if (this.now() < credential.expiresAt) return { credential, status, problem: null };
       // GitHub refused the expired sign-in, or its refresh token expired too: the container's
-      // file no longer holds a usable sign-in, so it goes (SEC-4.5.1).
+      // file no longer holds a usable sign-in, so it goes.
       if (status === "container" && error.problem === "unauthorized")
         await tokens.discard(credential);
       return { credential: null, status, problem: error.problem };
@@ -622,7 +621,7 @@ export class GithubService {
   /**
    * The github.com repositories of the given open projects, merged where projects share one
    * (worktrees, second clones). Reads only each project's local `origin` URL: no token and no
-   * request to GitHub (SEC-4.5.8). A project whose remote is missing, is not github.com or
+   * request to GitHub. A project whose remote is missing, is not github.com or
    * cannot be read counts in `otherProjects`.
    */
   async repositories(
@@ -693,7 +692,7 @@ export class GithubService {
 
   /**
    * Open pull requests, recently merged pull requests and open issues of several projects'
-   * repositories, in the order given (SEC-4.5.15). Each project is read on its own: one whose
+   * repositories, in the order given. Each project is read on its own: one whose
    * remote or read fails reports that in its own state and problem, and the others are read as
    * usual. A null directory is a project the database does not know: nothing is read for it.
    */
@@ -750,7 +749,7 @@ export class GithubService {
         });
       } catch (error) {
         if (signal?.aborted) throw error;
-        // A fixed problem, with GitHub's own words beside it for the page (SEC-4.5.8); never the
+        // A fixed problem, with GitHub's own words beside it for the page; never the
         // text of an unexpected failure.
         if (!(error instanceof GithubError))
           return result("failed", { repository, problem: "invalid-response" });
@@ -800,7 +799,7 @@ export class GithubService {
   }
 
   /**
-   * One change from the fixed list (SEC-4.5.4) to the project's repository, sent once. The
+   * One change from the fixed list to the project's repository, sent once. The
    * shared overview of that repository is dropped afterwards, so the next read shows the change.
    */
   async write(
@@ -813,7 +812,7 @@ export class GithubService {
   }
 
   /**
-   * One change an agent asked for (SEC-4.5.7). The repository is resolved first, so a missing
+   * One change an agent asked for. The repository is resolved first, so a missing
    * connection or remote fails before anyone is asked. `approve` then gets a title naming the
    * change and the repository, and nothing is sent unless it resolves true. After approval the
    * repository is resolved again and must still be the one approved. Failures are fixed text.
@@ -848,7 +847,7 @@ export class GithubService {
   }
 
   /**
-   * Opens the pull request of a Factory build in the project's own repository (SEC-4.5.4): from a branch under the Factory's fixed prefix, sent once. Only the Factory of
+   * Opens the pull request of a Factory build in the project's own repository: from a branch under the Factory's fixed prefix, sent once. Only the Factory of
    * that project reaches this; no page request and no agent tool does. A failure is a
    * `GithubError`; one marked `uncertain` may have opened the pull request.
    */
@@ -878,10 +877,10 @@ export class GithubService {
   }
 
   /**
-   * What the Factory's push sends with (SEC-4.5.11): the project's github.com repository, from its
+   * What the Factory's push sends with: the project's github.com repository, from its
    * local `origin` URL, and the sign-in's current token, renewed first when it is about to expire.
    * Only the Factory's push reaches this, and the token goes only to the one Git command that
-   * pushes to that repository on github.com (SEC-4.5.3).
+   * pushes to that repository on github.com.
    */
   factoryPushCredential(
     directory: string,
@@ -936,7 +935,7 @@ export class GithubService {
 
   /**
    * The default branch and allowed merge methods of the project's repository, for a Factory nobody
-   * saved yet (KB-SUB-002). A read (SEC-4.5.4) of the repository `origin` names (SEC-4.5.6).
+   * saved yet (KB-SUB-002). A read of the repository `origin` names.
    */
   async factoryRepository(
     directory: string,
@@ -1050,7 +1049,7 @@ export class GithubService {
    * App is not installed on the repository: public repositories read fine without it, so nothing
    * shows until the first change. One fixed read of the user's installations tells them apart.
    * Any other failure, a token that is not the sign-in's, or a check that cannot be made keeps
-   * GitHub's own answer. Nothing is sent again (SEC-4.5.4).
+   * GitHub's own answer. Nothing is sent again.
    */
   private async explain(
     error: GithubError,
@@ -1071,7 +1070,7 @@ export class GithubService {
     }
   }
 
-  /** Read agent tools (SEC-4.5.7). Errors carry fixed messages only. */
+  /** Read agent tools. Errors carry fixed messages only. */
   async tool(
     name: GithubTool,
     args: unknown,
@@ -1123,7 +1122,7 @@ export class GithubService {
 
 /**
  * GitHub's own words for a failure, already redacted and bounded, for a result the GitHub page
- * shows (SEC-4.5.8). An agent's tool gets the fixed message only (SEC-4.5.7).
+ * shows. An agent's tool gets the fixed message only.
  */
 const shown = (error: GithubError): { detail?: string } =>
   error.detail ? { detail: error.detail } : {};

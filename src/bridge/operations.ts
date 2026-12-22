@@ -393,7 +393,7 @@ export const OPERATIONS = {
   "web-server-devices": op(unchecked).returns<Bridge.LanDevices>().accepts<undefined>(),
   "web-server-forget": op(unchecked).returns<Bridge.LanDevices>().accepts<Bridge.LanDeviceForget>(),
   "preview-ports": op(unchecked).returns<Bridge.PreviewPorts>().accepts<undefined>(),
-  /** Contributor dev telemetry from the browser (SEC-3.3): write-only, refused while it is off. */
+  /** Contributor dev telemetry from the browser: write-only, refused while it is off. */
   "dev-telemetry-ingest": op(parseDevTelemetryIngest).returns<void>().noReplay(),
 } satisfies Record<string, Operation<unknown, unknown, unknown>>;
 

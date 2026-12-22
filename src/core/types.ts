@@ -56,11 +56,11 @@ export interface PendingPermission {
   kind: ToolKind;
   /** The script of a Code Mode call. Absent for other requests and after a restart. */
   script?: string | undefined;
-  /** The person may choose "Allow for this session" (`SEC-2.2.7`). Absent when they may not. */
+  /** The person may choose "Allow for this session". Absent when they may not. */
   allowForSession?: true;
 }
 
-/** A request a person chose to allow for the rest of the agent session (`SEC-2.2.7`). */
+/** A request a person chose to allow for the rest of the agent session. */
 export interface SessionApproval {
   /** Revokes the rule as the permission answer "revoke". */
   id: string;

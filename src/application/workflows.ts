@@ -105,8 +105,10 @@ const recordSchema = z.strictObject({
 // Dispatch authority lives only in the private registry. Never expose it in the
 // public record or accept commands from the workflow definition.
 const pendingChecksSchema = z.array(z.string().trim().min(1).max(65536)).max(30);
+const pendingPrepareSchema = z.string().trim().min(1).max(65536);
 const persistedRecordSchema = recordSchema.extend({
   pendingChecks: pendingChecksSchema.optional(),
+  pendingPrepare: pendingPrepareSchema.optional(),
 });
 /** The registry file around its records; each record is then checked on its own. */
 const registryEnvelopeSchema = z.strictObject({
@@ -279,6 +281,11 @@ export interface ScheduledWorkflowStartInput {
    * engine keeps it in its run record.
    */
   trustedChecks?: readonly string[];
+  /**
+   * The setup command a person saved (the Factory's), which the engine runs itself once in each
+   * worktree it makes for the run. Only backend callers set this, as with `trustedChecks`.
+   */
+  trustedPrepare?: string;
 }
 
 /** Human-approved ordered workflows running natively in-process through Code60's ACP agents. */
@@ -287,6 +294,8 @@ export class DesktopWorkflows {
   private engine: WorkflowEngine | undefined;
   /** Trusted check commands of starts not yet confirmed by the engine, by workflow ID. */
   private readonly trustedChecks = new Map<string, readonly string[]>();
+  /** The saved setup command of starts not yet confirmed by the engine, by workflow ID. */
+  private readonly trustedPrepare = new Map<string, string>();
   private unwatchEngine: (() => void) | undefined;
   private readonly workflowObservers = new Map<string, Set<(snapshot: WorkflowSnapshot) => void>>();
   private readonly globalObservers = new Set<
@@ -447,6 +456,7 @@ export class DesktopWorkflows {
           env: this.env,
           git: this.deps.git,
           ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
+          ...(this.deps.workflowScratchRoot ? { scratchRoot: this.deps.workflowScratchRoot } : {}),
           coordinatorChat: (runId) => this.coordinatorChat(runId),
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
@@ -893,6 +903,8 @@ export class DesktopWorkflows {
           record.id,
           pendingChecksSchema.parse([...(input.trustedChecks ?? [])]),
         );
+      if (input.trustedPrepare)
+        this.trustedPrepare.set(record.id, pendingPrepareSchema.parse(input.trustedPrepare));
       this.entries.push(record);
       await this.save(record.id);
       try {
@@ -1321,7 +1333,7 @@ export class DesktopWorkflows {
 
   /**
    * Factory: writes the committed text files of `commit`, a commit of the workflow `workflowId`,
-   * under `dest` for the reviewer to read (SEC-2.4.4). Nothing in the workflow's worktree changes.
+   * under `dest` for the reviewer to read. Nothing in the workflow's worktree changes.
    */
   async exportScheduledTree(
     workflowId: string,
@@ -1421,8 +1433,10 @@ export class DesktopWorkflows {
             // Older versions saved a repair task with a stage but no id or lane.
             const parsed = persistedRecordSchema.safeParse(completeSavedRecord(saved));
             if (parsed.success) {
-              const { pendingChecks, ...entry } = parsed.data;
+              const { pendingChecks, pendingPrepare, ...entry } = parsed.data;
               if (pendingChecks && !entry.snapshot) this.trustedChecks.set(entry.id, pendingChecks);
+              if (pendingPrepare && !entry.snapshot)
+                this.trustedPrepare.set(entry.id, pendingPrepare);
               entries.push(structuredClone(entry) as WorkflowRecord);
               return;
             }
@@ -1526,7 +1540,14 @@ export class DesktopWorkflows {
       const own = mine && mine.pass > since ? mine.issue : undefined;
       const persisted: unknown[] = written.map((entry) => {
         const checks = this.trustedChecks.get(entry.id);
-        return checks && !entry.snapshot ? { ...entry, pendingChecks: checks } : entry;
+        const prepare = this.trustedPrepare.get(entry.id);
+        return (checks || prepare) && !entry.snapshot
+          ? {
+              ...entry,
+              ...(checks ? { pendingChecks: checks } : {}),
+              ...(prepare ? { pendingPrepare: prepare } : {}),
+            }
+          : entry;
       });
       // A record that could not be read on load goes back as it was found.
       for (const { index, raw } of this.unreadable)
@@ -1681,11 +1702,13 @@ export class DesktopWorkflows {
         {
           ...(record.origin ? { origin: record.origin } : {}),
           trustedChecks: this.trustedChecks.get(record.id) ?? [],
+          trustedPrepare: this.trustedPrepare.get(record.id) ?? "",
         },
       );
       this.snapshot(record, result);
       await this.save(record.id);
       this.trustedChecks.delete(record.id);
+      this.trustedPrepare.delete(record.id);
       return structuredClone(record);
     } catch (error) {
       if (error instanceof WorkflowProviderError) {

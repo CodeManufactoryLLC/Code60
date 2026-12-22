@@ -2195,7 +2195,7 @@ it("sends an assistant-started workflow's question to that assistant, and alerts
     gone.router.stop();
   }
 });
-it("lets an incident turn answer only the waiting build its brief names (SEC-1.3.9)", async () => {
+it("lets an incident turn answer only the waiting build its brief names", async () => {
   const projectId = randomUUID();
   const otherProject = randomUUID();
   const specId = randomUUID();
@@ -2338,7 +2338,7 @@ it("runs project tools in the project folder a call names, and lists the known p
   );
   await expect(tool("code60_list_specs", {})).rejects.toThrow("Name the project's absolute folder");
   expect(call).toHaveBeenCalledTimes(1);
-  // The built-in Relay runs the Factory in the project a call names (SEC-2.4.7).
+  // The built-in Relay runs the Factory in the project a call names.
   await tool("code60_factory_status", { project: "/work/app" });
   expect(call).toHaveBeenLastCalledWith(
     "code60_factory_status",
@@ -2346,7 +2346,7 @@ it("runs project tools in the project folder a call names, and lists the known p
     expect.objectContaining({ project: "/work/app" }),
   );
 });
-it("refuses the Factory tools to a Custom Assistant (SEC-2.4.7)", async () => {
+it("refuses the Factory tools to a Custom Assistant", async () => {
   const deps = defaultDeps();
   const assistant = new RelayService(
     { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },

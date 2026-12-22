@@ -15,7 +15,7 @@
   is the named `code60/*` branch, merges only another `code60/*` branch, and runs without
   hooks or signing. Push only on an explicit user command for that push, only a
   `code60/<run-id>` branch that the tool created, and only to the `origin` remote. The one
-  push without a command for it is `pushFactoryBranch` (`SEC-4.5.11`): a full commit hash at
+  push without a command for it is `pushFactoryBranch`: a full commit hash at
   the tip of a `code60/factory-*` branch, for a Factory a person turned on. Never
   force-push, never push to another branch name, and never push tags. Run the push with
   `GIT_TERMINAL_PROMPT=0` and a timeout. Use normal Git operations for guided initial commits,

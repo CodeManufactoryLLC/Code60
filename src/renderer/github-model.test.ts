@@ -71,7 +71,7 @@ function backend(
     status?: GithubConnectionState["status"];
     repositories?: GithubRepositories;
     listing?: boolean;
-    /** The backend runs in a Code60 container that can keep a sign-in (SEC-4.5.1). */
+    /** The backend runs in a Code60 container that can keep a sign-in. */
     container?: boolean;
   } = {},
 ) {

@@ -26,11 +26,11 @@ export interface TrayModel {
   /** The update entry: its label for the current update state, and whether it can be chosen. */
   update?: { label: string; enabled: boolean };
   /**
-   * The opt-in automatic update check (SEC-4.4.4): whether it is on, and whether this build can
-   * verify an update at all (SEC-4.4.6). A build that cannot shows it off and disabled.
+   * The opt-in automatic update check: whether it is on, and whether this build can
+   * verify an update at all. A build that cannot shows it off and disabled.
    */
   checkForUpdates?: { on: boolean; supported: boolean };
-  /** How many alerts wait for the user (SEC-1.6.11); absent or 0 shows nothing. */
+  /** How many alerts wait for the user; absent or 0 shows nothing. */
   needsYou?: number;
 }
 

@@ -9,7 +9,7 @@ import { SCHEDULE_LIMITS, type ScheduleDraft, scheduleIdSchema } from "./schedul
  * The tools a conversation uses for anything timed or recurring: a reminder, a recurring duty
  * whose every run has its own done-when, or a goal it sees through. Relay, Custom Assistants and
  * project chats get them; workers, workflows and background jobs never do. Only Relay and Custom
- * Assistants may set a goal, and only Relay may watch a project's Factory (`SEC-1.3.11`).
+ * Assistants may set a goal, and only Relay may watch a project's Factory.
  */
 export const SCHEDULE_TOOLS = [
   "code60_set_schedule",

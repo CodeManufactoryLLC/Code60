@@ -383,7 +383,7 @@ export class MemoryService {
   }
   /**
    * Where an explicit memory tool may act: the live runtime's own conversation and execution
-   * targets. Scope comes from the host, never from tool arguments (`SEC-1.3.10`).
+   * targets. Scope comes from the host, never from tool arguments.
    */
   async toolScope(key: string) {
     if (!this.active) throw new Error("Memory is unavailable in this application.");

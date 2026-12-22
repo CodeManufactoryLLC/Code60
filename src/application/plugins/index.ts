@@ -291,7 +291,7 @@ export class HostPlugins {
   }
 
   /**
-   * The built-in Relay's Factory tool call (SEC-2.4.7), in the known project `scope` names. Only
+   * The built-in Relay's Factory tool call, in the known project `scope` names. Only
    * the built-in Relay is offered these tools; the caller refuses everyone else.
    */
   async factoryTool(name: FactoryTool, args: unknown, scope: FactoryToolScope): Promise<unknown> {

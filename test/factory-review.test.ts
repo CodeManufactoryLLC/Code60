@@ -124,7 +124,7 @@ describe("one review of a Factory change", () => {
     expect(agents.sessions[0]?.stops).toEqual([1000]);
   });
 
-  it("never turns an answer it cannot use into an approval (SEC-2.4.4)", async () => {
+  it("never turns an answer it cannot use into an approval", async () => {
     const signal = new AbortController().signal;
     const cases: [FakeAgents, string][] = [
       [answering("Approved!"), "could not be read"],
@@ -177,7 +177,7 @@ describe("one review of a Factory change", () => {
     }
   });
 
-  it("streams the reply to a watcher as it arrives, and only text within its limit (SEC-2.4.4)", async () => {
+  it("streams the reply to a watcher as it arrives, and only text within its limit", async () => {
     const chunks: string[] = [];
     const agents = new FakeAgents((_, session) => {
       session.update({ type: "message", text: approve.slice(0, 10) });
@@ -204,7 +204,7 @@ describe("one review of a Factory change", () => {
     expect(long).toEqual(["Reading. "]);
   });
 
-  it("reviews a change of any length, reading a long diff from its folder instead of its prompt (SEC-2.4.4)", async () => {
+  it("reviews a change of any length, reading a long diff from its folder instead of its prompt", async () => {
     const diff = `diff --git a/inbox.ts b/inbox.ts\n@@ -1 +1 @@\n${"+x\n".repeat(FACTORY_REVIEW_INLINE_LIMIT)}`;
     let sent = "";
     const agents = new FakeAgents((text, session) => {
@@ -321,7 +321,7 @@ describe("the reviewer the gateway gives the Factory", () => {
     },
   );
 
-  it("runs the default provider in a private folder of the review's own, holding the commit's files and the diff, never the project (SEC-2.4.4)", async () => {
+  it("runs the default provider in a private folder of the review's own, holding the commit's files and the diff, never the project", async () => {
     let seen: { repo: string; diff: string } | undefined;
     const agents = new FakeAgents((_, session) => {
       const cwd = agents.specs[0]?.cwd ?? "";

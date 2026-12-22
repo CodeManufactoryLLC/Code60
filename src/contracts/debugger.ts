@@ -260,7 +260,7 @@ interface DebugRepairDefinition {
  * Needs attention: it queues the spec again at the revision a person approved, with no new
  * approval, and the build counts toward the spec's limit (KB-SUB-001). `install-provider` does
  * what a person's Install in Providers does for a connected provider whose executable is missing:
- * it installs the catalog release pinned in policy, and never signs in (SEC-4.2.1).
+ * it installs the catalog release pinned in policy, and never signs in.
  */
 export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition>> = {
   "reconcile-dead-runs": {

@@ -99,7 +99,7 @@ export interface FactoryAttention {
   retries?: number;
 }
 
-/** Only stored identifiers and fixed classifications may enter a Relay brief (SEC-1.3.8). */
+/** Only stored identifiers and fixed classifications may enter a Relay brief. */
 function blockerDetails(item: FactoryItem | undefined) {
   if (!item) return {};
   const stage = item.stoppedAt ?? stoppedAt(item);
@@ -149,7 +149,7 @@ const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
 /**
  * The failure's own words that a step's error carries beside its fixed message, such as Git's
- * output for a failed push, already redacted and bounded (SEC-4.5.11, KB-SUB-002). Saved for the
+ * output for a failed push, already redacted and bounded (KB-SUB-002). Saved for the
  * person on the task only; the note, which a workflow's coordinator reads, stays fixed.
  */
 const detailOf = (error: unknown): { detail?: string } => {
@@ -203,7 +203,7 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
 /**
  * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
  * the workflow is kept; the question goes to the spec's Work Owner, which answers it or
- * asks the person, and Relay may answer it too (SEC-2.4.7).
+ * asks the person, and Relay may answer it too.
  */
 const WAITING = {
   build: "The build is waiting on a question. Its Work Owner has it.",
@@ -302,7 +302,7 @@ const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
   item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
 
 /**
- * Who takes a step of the Factory page: a person, the built-in Relay's tool (SEC-2.4.7), or the
+ * Who takes a step of the Factory page: a person, the built-in Relay's tool, or the
  * line's system gate a person set.
  */
 export type FactoryActor = "person" | "relay" | "line";
@@ -310,8 +310,8 @@ export type FactoryActor = "person" | "relay" | "line";
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
- * page reaches `setEnabled` and `saveSettings` (SEC-2.4.1); `queue`, `resume` and `pullNow` are
- * also reached by the built-in Relay's Factory tools (KB-SUB-001, SEC-2.4.7). `requeue` is reached
+ * page reaches `setEnabled` and `saveSettings`; `queue`, `resume` and `pullNow` are
+ * also reached by the built-in Relay's Factory tools (KB-SUB-001). `requeue` is reached
  * only by the Debugger's catalog repair for a spec's case.
  */
 export class HostFactory {
@@ -605,7 +605,7 @@ export class HostFactory {
   /**
    * Reads the repository's default branch and allowed merge methods from GitHub for a Factory
    * nobody saved yet, at most once every `DISCOVERY_MS`. The backend reads the project's own
-   * `origin` repository; nothing here comes from the browser or an agent (SEC-2.4.2). Memory
+   * `origin` repository; nothing here comes from the browser or an agent. Memory
    * only: the values are saved when a person saves the form or turns the Factory on. While
    * GitHub cannot be read the built-in defaults stand. Never throws.
    */
@@ -803,9 +803,9 @@ export class HostFactory {
       );
       // A Pull now does not outlast the Factory being turned off.
       if (!request.enabled) this.pullNowAsked.delete(project);
-      // A stopped review's text is dropped with its verdict (SEC-2.4.5).
+      // A stopped review's text is dropped with its verdict.
       if (!request.enabled) this.reviewStreams.dropProject(project);
-      // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.4.5).
+      // Turning the Factory off stops what it is building, reviewing or repairing.
       if (!request.enabled)
         for (const item of factory
           .items(project)
@@ -890,7 +890,7 @@ export class HostFactory {
   /**
    * One step for each open project whose Factory is on: follow the build in progress, or start
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
-   * that is off and a task a person moved out of Building all stop here (SEC-2.4.5).
+   * that is off and a task a person moved out of Building all stop here.
    */
   async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     this.open(loadedPaths);
@@ -977,7 +977,7 @@ export class HostFactory {
     const state = this.factory().state(project);
     if (!state.enabled) return;
     // Up to Builds at once, each until its review ends. A merge and its build need no worktree
-    // work (SEC-2.4.3).
+    // work.
     if (this.liveBuilds(project) >= state.settings.buildsAtOnce) return;
     await this.startNext(project, builds);
   }
@@ -1094,10 +1094,10 @@ export class HostFactory {
 
   /**
    * Acts on what GitHub says about a spec's pull request. A merge, by anyone and in any stage of a
-   * spec the Factory holds, ends its work on the spec except for the checks of the merge commit
-   *: a build or repair in progress is stopped and the spec goes to Deploying. A close
+   * spec the Factory holds, ends its work on the spec except for the checks of the merge commit:
+   * a build or repair in progress is stopped and the spec goes to Deploying. A close
    * ends a review or a repair in Needs attention. A spec a person took out of the Factory's
-   * statuses only has the state recorded (SEC-2.4.5).
+   * statuses only has the state recorded.
    */
   private async pullRead(
     project: string,
@@ -1300,7 +1300,7 @@ export class HostFactory {
       return;
     }
     // The workflow itself measures its running time against the saved limit and asks for more
-    // when it is reached (SEC-2.4.3), so time spent waiting for a person counts toward nothing.
+    // when it is reached, so time spent waiting for a person counts toward nothing.
     if (await this.waits(project, item, state, WAITING.build)) return;
     const note = STOPPED[state];
     if (note) await this.change(project, item.taskId, "factory-attention", { note });
@@ -1370,8 +1370,8 @@ export class HostFactory {
   /**
    * Sends a finished build out, one change per step: first the push, then the pull request. The
    * step before it checked that the Factory is on and the task is still in Building, so a person
-   * can stop between the two (SEC-2.4.5). Each change is recorded on the task (SEC-2.4.6), and the
-   * branch, the base and the commit come from saved state alone (SEC-2.4.2).
+   * can stop between the two. Each change is recorded on the task, and the
+   * branch, the base and the commit come from saved state alone.
    */
   private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
     const branch = buildBranch(item);
@@ -1411,7 +1411,7 @@ export class HostFactory {
     }
     const commit = item.commit;
     if (item.opening) {
-      // Code60 stopped between asking and the answer. It never asks twice (SEC-4.5.4).
+      // Code60 stopped between asking and the answer. It never asks twice.
       await this.attention(
         project,
         item.taskId,
@@ -1678,7 +1678,7 @@ export class HostFactory {
 
   /**
    * One step for a task whose pull request is open: a review, the start of a repair, or the
-   * push of a finished repair. Moving the task out of In review is Stop (SEC-2.4.5).
+   * push of a finished repair. Moving the task out of In review is Stop.
    */
   private async reviewStep(
     project: string,
@@ -1720,7 +1720,7 @@ export class HostFactory {
 
   /**
    * Has the reviewer read the pushed commit against the build's starting point. Only that
-   * reviewer's answer for exactly that commit counts (SEC-2.4.4): a change Code60 could not read
+   * reviewer's answer for exactly that commit counts: a change Code60 could not read
    * whole, a changed branch and an unreadable answer all end in Needs attention, never approval.
    */
   private async review(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
@@ -2584,6 +2584,7 @@ export class HostFactory {
             ? { verification: { ...policy, ...(verifier ? { verifier } : {}) } }
             : {}),
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
+          ...(settings.prepareCommand ? { prepareCommand: settings.prepareCommand } : {}),
           ...(runWith ? { provider: runWith } : {}),
           ...(modelSettings ? { modelSettings } : {}),
         });
@@ -2699,7 +2700,7 @@ export class HostFactory {
     return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()), asked: held };
   }
 
-  /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.4.1). */
+  /** A person saves the line's gates in the Factory page; no agent tool reaches this. */
   saveLine(request: SaveFactoryLine): Promise<FactoryLine> {
     return this.ports.write(request.databaseEpoch, async () => {
       this.lineStore().save(request.settings, request.revision, this.ports.now());
@@ -2852,8 +2853,7 @@ export class HostFactory {
   /**
    * What the reviewer has written so far in the running review of one task, for a person to
    * watch. Null unless the project is open, its Factory is on and the task is in In review with
-   * its review running; a stream whose task was stopped or moved is dropped here, like its verdict
-   * (SEC-2.4.5).
+   * its review running; a stream whose task was stopped or moved is dropped here, like its verdict.
    */
   reviewStream(request: FactoryTaskRequest): FactoryReviewStream {
     this.ports.assertDatabase(request.databaseEpoch);
@@ -2911,7 +2911,7 @@ export class HostFactory {
     return builds.modelOptions(project, request.provider, request.modelSettings);
   }
 
-  /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.4.7). */
+  /** `by` is who queued it: a person in the page, or the built-in Relay's tool. */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.soon(this.queueTask(request, by));
   }
@@ -2974,7 +2974,7 @@ export class HostFactory {
    * The Debugger's one Factory repair, which Relay or a person starts for a spec's case: queue a
    * spec in Needs attention again, as Back to Ready and Add to Factory queue do, at the revision a
    * person approved and with no new approval (KB-SUB-001). The spec comes only from the case, and
-   * the build counts toward its limit (SEC-2.4.3). Resolves with the reason when the spec may not
+   * the build counts toward its limit. Resolves with the reason when the spec may not
    * be queued again, and changes nothing then.
    */
   requeue(specId: string, epoch: number | undefined): Promise<string | undefined> {
@@ -3034,7 +3034,7 @@ export class HostFactory {
         taskId: task.id,
         specId: spec.id,
         approvedRevision: outcomeRevision(spec),
-        // Builds of this revision still count toward the limit (SEC-2.4.3).
+        // Builds of this revision still count toward the limit.
         ...(linked?.builtRevision === outcomeRevision(spec)
           ? {
               builtRevision: linked.builtRevision,
@@ -3042,7 +3042,7 @@ export class HostFactory {
               ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
             }
           : {}),
-        // What was sent for the task stays on record (SEC-2.4.6), and so do its earlier builds.
+        // What was sent for the task stays on record, and so do its earlier builds.
         ...(linked?.sent ? { sent: linked.sent } : {}),
         ...(linked?.workflowIds ? { workflowIds: linked.workflowIds } : {}),
         ...(note ? { note } : {}),

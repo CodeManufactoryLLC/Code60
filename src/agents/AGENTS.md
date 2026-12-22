@@ -20,7 +20,7 @@
   once, with allowlisted provider/error metadata and opaque correlation IDs only.
   Never serialize AgentSpec, process arguments/environments or ACP payloads into logs.
 - Cancel with `session/cancel`, then stop through `platform`: POSIX SIGTERM/SIGKILL grace.
-- Keep only a bounded, credential-scrubbed tail of stderr through the platform diagnostic utility. Redact before clipping; do not echo provider errors that may contain prompts in an error's message, which runs and agents read. A provider's own words go only in the error's `detail`, through `userErrorText`, for the person (`SEC-3.1.5`). Preserve transcript events separately.
+- Keep only a bounded, credential-scrubbed tail of stderr through the platform diagnostic utility. Redact before clipping; do not echo provider errors that may contain prompts in an error's message, which runs and agents read. A provider's own words go only in the error's `detail`, through `userErrorText`, for the person. Preserve transcript events separately.
 
 ## MCP production connections (phase 5)
 

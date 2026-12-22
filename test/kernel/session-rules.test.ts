@@ -7,8 +7,8 @@ import type { FakeSession } from "../fakes.js";
 import { createFakeAgent } from "../fixtures/fake-agent-app.mjs";
 import { kernelHarness } from "../support/kernel-harness.js";
 
-// "Allow for this session" (SEC-2.2.7): a rule Code60 holds in memory for one exact request in
-// one agent session, which still answers the agent only with a once-only option (SEC-2.2.1).
+// "Allow for this session": a rule Code60 holds in memory for one exact request in
+// one agent session, which still answers the agent only with a once-only option.
 
 const once = [
   { optionId: "always-1", name: "Always", kind: "allow_always" },
@@ -72,7 +72,7 @@ async function allowForSession(
   return rule?.id ?? "";
 }
 
-describe("session rules on the permission gate (SEC-2.2.7)", () => {
+describe("session rules on the permission gate", () => {
   it("allows an identical request in the same session without asking, as a once-only allow", async () => {
     const setup = gateSetup([() => "ask"]);
     const fake = await session();
@@ -210,7 +210,7 @@ describe("session rules on the permission gate (SEC-2.2.7)", () => {
     ];
     const answers = refused.map((request) => fake.requestPermission(request));
     await expect.poll(() => setup.gate.pending()).toHaveLength(3);
-    // A GitHub change and every other ask about Code60's own action (SEC-4.5.7).
+    // A GitHub change and every other ask about Code60's own action.
     const own = setup.gate.ask({ ...command, toolCallId: "gh-1" }, new AbortController().signal);
     expect(setup.gate.pending()).toHaveLength(4);
     for (const ask of setup.gate.pending()) {
@@ -239,7 +239,7 @@ describe("session rules on the permission gate (SEC-2.2.7)", () => {
     expect(await asked).toBe("allow");
     expect(off.gate.sessionRules()).toEqual([]);
 
-    // Scheduled jobs and other headless runs deny without asking (SEC-2.1.2, SEC-2.1.3).
+    // Scheduled jobs and other headless runs deny without asking.
     const headless = gateSetup([() => "ask"], { headless: true });
     headless.gate.bind(fake);
     expect(await fake.requestPermission(command)).toBe("deny");
@@ -247,7 +247,7 @@ describe("session rules on the permission gate (SEC-2.2.7)", () => {
   });
 });
 
-describe("session rules over ACP (SEC-2.2.1, SEC-2.2.7)", () => {
+describe("session rules over ACP", () => {
   it("answers a request the rule allows with allow_once, never allow_always", async () => {
     const acp = await openSession(createFakeAgent(), { cwd: "/tmp", agentName: "fake" });
     const { clock } = kernelHarness();

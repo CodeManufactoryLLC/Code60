@@ -28,7 +28,7 @@ export function fakeKeychain(status: "available" | "unavailable" | "locked" = "a
   return { port, secret, secrets, state };
 }
 
-/** The keychain key of the GitHub sign-in (SEC-4.5.1). */
+/** The keychain key of the GitHub sign-in. */
 export const GITHUB_KEYCHAIN_KEY = `code60.integration.github:${createHash("sha256")
   .update("code60.integration.github.token")
   .digest("hex")}`;
@@ -191,7 +191,7 @@ const FIXED_READS: readonly string[] = [
   GITHUB_FACTORY_COMMIT_QUERY,
 ];
 
-/** SEC-4.5.4: a REST `GET`, or one of the fixed read queries posted to `/graphql`. */
+/** A REST `GET`, or one of the fixed read queries posted to `/graphql`. */
 export const readOnlyRequest = (request: { method: string; url: URL; body: string | null }) =>
   request.method === "GET" ||
   (request.method === "POST" &&

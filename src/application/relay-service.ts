@@ -196,7 +196,7 @@ export interface RelayProjectTools {
 }
 
 /**
- * What a turn an incident brief started may call besides the incident tools (`SEC-1.3.9`): reads
+ * What a turn an incident brief started may call besides the incident tools: reads
  * of Relay's own context, and nothing that dispatches, controls a worker, changes a plan or sets
  * a timer. Project tools are refused too, except the reads and the one answer a factory_waiting
  * case allows (`INCIDENT_FACTORY_TOOLS`).
@@ -227,7 +227,7 @@ const INCIDENT_FACTORY_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 const INCIDENT_REFUSAL =
-  "This turn was started by an incident brief, which authorizes only incident work: no workers, plans, other workflows or project changes (SEC-1.3.9). Call code60_incident_ask if a person must act.";
+  "This turn was started by an incident brief, which authorizes only incident work: no workers, plans, other workflows or project changes. Call code60_incident_ask if a person must act.";
 
 /** The part of the lasting mailbox (KB-ARCH-009) a Relay or Custom Assistant conversation uses. */
 export interface RelayMailbox {
@@ -472,7 +472,7 @@ export class RelayService {
     (stall) => this.workerStalled(stall),
   );
 
-  /** Schedules this conversation owns; undefined until its store opens (`SEC-1.3.11`). */
+  /** Schedules this conversation owns; undefined until its store opens. */
   private schedules: ConversationSchedules | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -1075,7 +1075,7 @@ export class RelayService {
 
   /**
    * A schedule run's before-turn step: the runs go under a task of their own, as a person's
-   * request would start (`SEC-1.3.11`). `sendOwnTurn` restores the earlier task when the run is
+   * request would start. `sendOwnTurn` restores the earlier task when the run is
    * refused.
    */
   private startScheduleTask(): void {
@@ -1611,7 +1611,7 @@ export class RelayService {
     schedules.onDue = () => this.wakeMail();
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
-    // Only Relay reads a project's Factory (SEC-2.4.7).
+    // Only Relay reads a project's Factory.
     if (!this.identity) hub.attachLineReader((projects) => this.readFactoryLines(projects));
     hub.whenAttached(() => {
       void migrateSavedGoals(store.root, owner, hub, () => this.deps.clock.now()).then(
@@ -3102,7 +3102,7 @@ export class RelayService {
     };
   }
   /**
-   * Refuses what a turn an incident brief started may not do (`SEC-1.3.9`).
+   * Refuses what a turn an incident brief started may not do.
    * Besides the incident tools and reads of Relay's own context, it may read the Factory of a
    * project in its factory_waiting cases, read those specs and their builds' workflows, and answer
    * the question a build waits on. Every other workflow, worker, plan and project action is
@@ -3208,7 +3208,7 @@ export class RelayService {
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");
-      // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
+      // Only the built-in Relay answers for the Factory's result.
       if ((isFactoryTool(name) || isRelaySpecChatTool(name)) && this.identity)
         throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
       const call = splitProjectArgument(args);

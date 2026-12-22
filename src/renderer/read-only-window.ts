@@ -1,6 +1,6 @@
 /**
  * A window that lost control of Code60 to another window keeps showing what it last saw, read
- * only, with an inline Take control action (SEC-1.2.2, SEC-1.2.3). These pure rules decide
+ * only, with an inline Take control action. These pure rules decide
  * which input the frozen page lets through; `browser-app.tsx` applies them.
  */
 

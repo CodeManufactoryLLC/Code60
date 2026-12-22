@@ -28,7 +28,7 @@ tags:
 
 # Factory Line Behaviour
 
-The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2.4.7`. Update line behaviour, tests and this page together in an ordinary pull request.
+Update line behaviour, tests and this page together in an ordinary pull request.
 
 ## 1. Approval and the queue
 
@@ -67,7 +67,7 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 
 ## 4. Questions and the Work Owner
 
-- A build never asks a person for a permission. A request no saved rule allows is denied (`SEC-2.1.7`).
+- A build never asks a person for a permission. A request no saved rule allows is denied.
 - The Work Owner follows a capability across deliveries. The ordinary outcome build runs without stage briefings or a stage coordinator.
 - Through `code60_collaborate`, workers and verifiers can exchange notes, consult their Work Owner and ask private advisers. Advisers share the budget and receive only the supplied context. Activity records messages. Restoring a conversation never resends a request.
 - Work Owners can post advice to their own build with `code60_steer_workflow` and contact Relay or another project Work Owner with `code60_send`. Agents can read advice during a turn. It also appears at submission and on subsequent turns. Advice grants no authority and forces no repair.
@@ -91,7 +91,7 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 
 ## 7. Stop
 
-- Turning the Factory off, closing the project, or moving a task out of Building, In review or Deploying stops its build or repair, withdraws a waiting question, and prevents later sends (`SEC-2.4.5`).
+- Turning the Factory off, closing the project, or moving a task out of Building, In review or Deploying stops its build or repair, withdraws a waiting question, and prevents later sends.
 - The Factory sends one change outside Code60 per step, so a person can stop it between a push and a pull request, or between an approval and a merge.
 
 ## 8. Verification

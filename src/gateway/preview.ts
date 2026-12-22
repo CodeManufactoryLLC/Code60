@@ -9,7 +9,7 @@ import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { type LoopbackHost, listLoopbackListeners } from "../platform/index.js";
 
-/** SEC-1.5.* container preview of agent-started web servers. */
+/** Container preview of agent-started web servers. */
 export const PREVIEW_LIMITS = {
   perPort: 64,
   total: 256,

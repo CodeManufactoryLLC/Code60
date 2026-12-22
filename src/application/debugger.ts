@@ -333,7 +333,7 @@ export class DebuggerService {
   /**
    * Call whenever Relay may have changed. When Relay just became ready and a case waits for a
    * brief, run a pass now instead of at the next minute, so the brief gets Relay's first free
-   * turn. It still yields to people and workers there (SEC-1.3.9).
+   * turn. It still yields to people and workers there.
    */
   relayChanged(): void {
     const ready = this.relayReady();

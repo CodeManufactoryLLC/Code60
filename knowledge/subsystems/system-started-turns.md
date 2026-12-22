@@ -26,8 +26,6 @@ tags:
 
 This page covers schedule runs and Debugger incidents. These behaviours can change by an ordinary pull request.
 
-The security rules that bound these turns are in [SECURITY.md](../../SECURITY.md): which tools reach which conversations and what a scheduled run is allowed to do (`SEC-1.3.11`), incident tools (`SEC-1.3.8`), and the authority of an incident turn (`SEC-1.3.9`). Until 2026-12-18 the behaviour below was part of those three rules.
-
 ## 1. Schedules
 
 - Every timed thing a conversation asks for is one schedule in the scheduler's saved state. A person sees all of them in one list and in the conversation.

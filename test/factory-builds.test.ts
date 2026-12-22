@@ -919,6 +919,21 @@ describe("Factory builds as workflows", () => {
     ]);
   });
 
+  it("has the engine run the saved setup command once where the build's agents work", async () => {
+    const { workflows, builds, input, checkCalls } = await setup();
+    const build = { ...input(), checkCommand: "npm run check", prepareCommand: "npm ci" };
+    expect(await builds.start(build)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const record = await workflows.readScheduledState(build.workflowId);
+    // Set up first, then the check, both in the build's own worktree.
+    expect(checkCalls).toEqual([
+      { command: "npm ci", cwd: record?.worktree },
+      { command: "npm run check", cwd: record?.worktree },
+    ]);
+  });
+
   it("starts a build from exactly the commit fetched from GitHub, never the local branch (KB-SUB-002)", async () => {
     const { workflows, builds, input, git, repo, delivery } = await setup();
     const local = git("rev-parse", "HEAD");
@@ -1058,7 +1073,7 @@ describe("Factory builds as workflows", () => {
     expect(await workflows.removeScheduled(randomUUID())).toBe(0);
     expect(git("worktree", "list")).toContain(worktree);
 
-    // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
+    // The branch a build leaves is one the Factory's push accepts.
     const origin = join(repo, "..", "origin.git");
     execFileSync("git", ["init", "-q", "--bare", origin]);
     git("remote", "add", "origin", origin);

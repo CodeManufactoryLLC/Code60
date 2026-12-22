@@ -31,8 +31,8 @@ export async function startsAtLogin(ports: AutostartPorts): Promise<boolean> {
 }
 
 /**
- * Turns starting at login on or off. It is opt-in and happens only on the user's explicit choice
- * (SEC-1.2.7). Turning it off removes only an entry Code60 wrote: a file with other contents is
+ * Turns starting at login on or off. It is opt-in and happens only on the user's explicit choice.
+ * Turning it off removes only an entry Code60 wrote: a file with other contents is
  * someone else's and is left alone.
  */
 export async function setStartAtLogin(ports: AutostartPorts, enabled: boolean): Promise<void> {

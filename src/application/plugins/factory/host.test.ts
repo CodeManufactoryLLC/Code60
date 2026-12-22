@@ -230,7 +230,7 @@ async function readyTask(context: ReturnType<typeof host>, name: string, descrip
 }
 
 describe("Factory", () => {
-  it("is off for a project until a person turns it on (SEC-2.4.1)", async () => {
+  it("is off for a project until a person turns it on", async () => {
     const { factory, turnOn } = host();
     const defaults = { ...settings, maxAttempts: null, maxReviews: null };
     expect(await factory()).toEqual({ enabled: false, revision: 0, settings: defaults, items: [] });
@@ -387,7 +387,7 @@ describe("Factory", () => {
     expect((await factory()).items).toEqual([]);
   });
 
-  it("starts each project's Factory off (SEC-2.4.1)", async () => {
+  it("starts each project's Factory off", async () => {
     const fresh = host();
     expect((await fresh.factory()).enabled).toBe(false);
     await fresh.turnOn();
@@ -605,6 +605,7 @@ describe("Factory tick", () => {
   it("builds the first queued task from the Factory's own saved state, one at a time", async () => {
     const { builds, started, queue, tick, item, finish, statusOf, wait } = await building({
       checkCommand: "npm run check",
+      prepareCommand: "npm ci",
       autoApprove: true,
       maxMinutes: 90,
     });
@@ -628,6 +629,8 @@ describe("Factory tick", () => {
       maxMinutes: 90,
       // The engine runs the saved command itself, apart from any check in the plan.
       checkCommand: "npm run check",
+      // And the saved setup command, once in each worktree it makes for the build.
+      prepareCommand: "npm ci",
     });
     expect(builds.base).toHaveBeenCalledExactlyOnceWith("/repo", "main");
     // Every task carries the project's check command.
@@ -714,7 +717,7 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(2);
   });
 
-  it("builds up to Builds at once side by side, each in its own run (SEC-2.4.3)", async () => {
+  it("builds up to Builds at once side by side, each in its own run", async () => {
     const context = await building({ buildsAtOnce: 2, everyMinutes: 30 });
     const { plugins, started, queue, tick, wait, statusOf } = context;
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);
@@ -1229,7 +1232,7 @@ describe("Factory tick", () => {
     );
   });
 
-  it("leaves a build's time limit to its workflow, which stops the clock while it waits (SEC-2.4.3)", async () => {
+  it("leaves a build's time limit to its workflow, which stops the clock while it waits", async () => {
     const { builds, started, queue, tick, statusOf, item, wait } = await building({
       maxMinutes: 45,
     });
@@ -1243,7 +1246,7 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBeUndefined();
   });
 
-  it("builds one approved spec only as often as its limit allows (SEC-2.4.3)", async () => {
+  it("builds one approved spec only as often as its limit allows", async () => {
     const { started, queue, tick, finish, statusOf, item, wait, back, enqueue } = await building({
       maxAttempts: 2,
       everyMinutes: 1,
@@ -1344,7 +1347,7 @@ describe("Factory tick", () => {
     expect(await item(task.id)).not.toHaveProperty("detail");
   });
 
-  it("starts nothing when a person takes the task back while GitHub is read (SEC-2.4.5)", async () => {
+  it("starts nothing when a person takes the task back while GitHub is read", async () => {
     const { builds, queue, tick, statusOf, back } = await building();
     const task = await queue("Inbox alerts");
     builds.base.mockImplementationOnce(async () => {
@@ -1425,7 +1428,7 @@ describe("Factory tick", () => {
     expect((await item(cancelled.id))?.note).toBe("The build was cancelled.");
   });
 
-  it("stops when a person moves the task Back to Ready, turns the Factory off or closes the project (SEC-2.4.5)", async () => {
+  it("stops when a person moves the task Back to Ready, turns the Factory off or closes the project", async () => {
     const context = await building({ everyMinutes: 1 });
     const { plugins, builds, started, queue, tick, finish, statusOf, item, wait, factory, back } =
       context;
@@ -1583,7 +1586,7 @@ describe("Factory delivery", () => {
     return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
-  it("pushes the build, then opens its pull request, from saved state alone (SEC-2.4.2, SEC-2.4.6)", async () => {
+  it("pushes the build, then opens its pull request, from saved state alone", async () => {
     const { builds, started, tick, item, statusOf, task, branch } = await built({
       baseBranch: "develop",
     });
@@ -1662,7 +1665,7 @@ describe("Factory delivery", () => {
     expect(builds.openPullRequest).not.toHaveBeenCalled();
   });
 
-  it("keeps Git's words for the person beside the fixed note, never for the workflow (SEC-4.5.11)", async () => {
+  it("keeps Git's words for the person beside the fixed note, never for the workflow", async () => {
     const { builds, tick, item, statusOf, task, branch, back } = await built();
     const words = "remote: Permission to acme/widgets.git denied to code60-github-plugin[bot].";
     builds.push.mockRejectedValueOnce(
@@ -1728,7 +1731,7 @@ describe("Factory delivery", () => {
     expect(await item(task.id)).not.toHaveProperty("opening");
   });
 
-  it("sends nothing more once a person stops it between the push and the pull request (SEC-2.4.5)", async () => {
+  it("sends nothing more once a person stops it between the push and the pull request", async () => {
     const moved = await built();
     await moved.tick();
     await moved.back(moved.task.id);
@@ -1774,7 +1777,7 @@ describe("Factory review and repair", () => {
     return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
-  it("has the reviewer read the pushed commit against the spec, and records its approval (SEC-2.4.4)", async () => {
+  it("has the reviewer read the pushed commit against the spec, and records its approval", async () => {
     const { builds, started, tick, item, statusOf, task } = await opened({
       reviewNotes: "Never change the public API.",
     });
@@ -1942,7 +1945,7 @@ describe("Factory review and repair", () => {
     ]);
   });
 
-  it("stops at the limit on reviews (SEC-2.4.3)", async () => {
+  it("stops at the limit on reviews", async () => {
     const { builds, started, tick, item, statusOf, finish, task } = await opened({ maxReviews: 2 });
     builds.review.mockResolvedValue(CHANGES);
     await tick();
@@ -1963,7 +1966,7 @@ describe("Factory review and repair", () => {
     expect(builds.repair).toHaveBeenCalledOnce();
   });
 
-  it("sends the reviewer a change of any length whole, and records its verdict (SEC-2.4.4)", async () => {
+  it("sends the reviewer a change of any length whole, and records its verdict", async () => {
     const { builds, tick, item, task } = await opened();
     // Far over anything one prompt holds: the reviewer reads it from its folder, and the Factory
     // never stops at the review because of a change's size.
@@ -1974,7 +1977,7 @@ describe("Factory review and repair", () => {
     expect(await item(task.id)).toMatchObject({ stage: "merge", approvedCommit: COMMIT });
   });
 
-  it("never counts a review it could not finish as approval (SEC-2.4.4)", async () => {
+  it("never counts a review it could not finish as approval", async () => {
     const cases: [string, (builds: Awaited<ReturnType<typeof opened>>["builds"]) => void][] = [
       [
         "The review did not finish. The reviewer's answer could not be read",
@@ -2002,7 +2005,7 @@ describe("Factory review and repair", () => {
     }
   });
 
-  it("drops a verdict that arrives after a person stopped the Factory (SEC-2.4.5)", async () => {
+  it("drops a verdict that arrives after a person stopped the Factory", async () => {
     const { plugins, builds, tick, item, statusOf, factory, task } = await opened();
     builds.review.mockImplementationOnce(async () => {
       // The person turns the Factory off while the reviewer reads.
@@ -2068,7 +2071,7 @@ describe("Factory review and repair", () => {
       });
     });
 
-    it("drops the stream with the verdict when a person stops the review (SEC-2.4.5)", async () => {
+    it("drops the stream with the verdict when a person stops the review", async () => {
       const { plugins, builds, tick, factory, task } = await opened();
       const seen: unknown[] = [];
       builds.review.mockImplementationOnce(async (_input, onText) => {
@@ -2157,7 +2160,7 @@ describe("Factory review and repair", () => {
     });
   });
 
-  it("stops the repair when a person moves the task Back to Ready (SEC-2.4.5)", async () => {
+  it("stops the repair when a person moves the task Back to Ready", async () => {
     const { builds, started, tick, item, task, back } = await opened();
     builds.review.mockResolvedValueOnce(CHANGES);
     await tick();
@@ -2614,7 +2617,7 @@ describe("Factory merge and build", () => {
     }
   });
 
-  it("waits for pending or missing checks, up to the saved limit (SEC-2.4.3)", async () => {
+  it("waits for pending or missing checks, up to the saved limit", async () => {
     for (const checks of ["pending", "none"] as const) {
       const { builds, github, tick, wait, item, statusOf, task } = await approved({
         maxMinutes: 30,
@@ -2705,7 +2708,7 @@ describe("Factory merge and build", () => {
     expect(await statusOf(task.id)).toBe("factory-review");
   });
 
-  it("reports a refused merge and an unanswered one, and never asks twice (SEC-2.4.6)", async () => {
+  it("reports a refused merge and an unanswered one, and never asks twice", async () => {
     for (const [outcome, note] of [
       [
         "failed",
@@ -2768,9 +2771,9 @@ describe("Factory merge and build", () => {
       extraReviews: 1,
       note: "Merged main into the branch of pull request 12. Pushing it for another review.",
     });
-    // The approval was for the commit before the merge, so it no longer counts (SEC-2.4.4).
+    // The approval was for the commit before the merge, so it no longer counts.
     expect(updated).not.toHaveProperty("approvedCommit");
-    // A clean merge needs no repair: the next step pushes it, one change per step (SEC-2.4.5).
+    // A clean merge needs no repair: the next step pushes it, one change per step.
     builds.push.mockResolvedValueOnce(MERGED_BASE);
     builds.diff.mockResolvedValue({ text: "diff", head: MERGED_BASE });
     await tick();
@@ -2956,7 +2959,7 @@ describe("Factory merge and build", () => {
     expect(failed.builds.merge).not.toHaveBeenCalled();
   });
 
-  it("does not move a task on when a person stopped the Factory during a base update (SEC-2.4.5)", async () => {
+  it("does not move a task on when a person stopped the Factory during a base update", async () => {
     const { builds, plugins, factory, github, tick, item, task } = await approved();
     github.mergeable = "conflict";
     builds.update.mockImplementationOnce(async () => {
@@ -2997,7 +3000,7 @@ describe("Factory merge and build", () => {
     );
   });
 
-  it("sends nothing once a person stops it before the merge (SEC-2.4.5)", async () => {
+  it("sends nothing once a person stops it before the merge", async () => {
     const moved = await approved();
     await moved.back(moved.task.id);
     await moved.tick();
@@ -3167,7 +3170,7 @@ describe("Factory merge and build", () => {
       );
     });
 
-    it("stops following when a person moves the task Back to Ready (SEC-2.4.5)", async () => {
+    it("stops following when a person moves the task Back to Ready", async () => {
       const { builds, tick, item, back, task } = await merged();
       await back(task.id);
       await tick();
@@ -3321,7 +3324,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     expect(resumed.tasks.find((entry) => entry.id === task.id)?.status).toBe("factory-review");
   });
 
-  it("only records the state of a pull request whose spec a person took out of the Factory (SEC-2.4.5)", async () => {
+  it("only records the state of a pull request whose spec a person took out of the Factory", async () => {
     const { builds, github, tick, wait, back, item, statusOf, task } = await opened();
     await back(task.id);
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
@@ -4272,7 +4275,7 @@ describe("every project's Factory", () => {
   });
 });
 
-describe("Relay's Factory tools (SEC-2.4.7)", () => {
+describe("Relay's Factory tools", () => {
   const relay = async (
     plugins: HostPlugins,
     name: "code60_factory_status" | "code60_approve_spec" | "code60_factory_control",
@@ -4364,7 +4367,7 @@ describe("Relay's Factory tools (SEC-2.4.7)", () => {
     await tick();
     expect(builds.push).toHaveBeenCalledTimes(2);
 
-    // Back to Ready stops what runs for it and says Relay did it (SEC-2.4.5).
+    // Back to Ready stops what runs for it and says Relay did it.
     expect(
       await relay(plugins, "code60_factory_control", {
         action: "back_to_ready",
@@ -4406,7 +4409,7 @@ describe("Relay's Factory tools (SEC-2.4.7)", () => {
     ).rejects.toThrow("This spec no longer exists in this project.");
   });
 
-  it("says when the Factory is off, which only a person changes (SEC-2.4.1)", async () => {
+  it("says when the Factory is off, which only a person changes", async () => {
     const { plugins } = host();
     const read = await status(plugins);
     expect(read.factory).toMatchObject({ enabled: false, canPullNow: false });

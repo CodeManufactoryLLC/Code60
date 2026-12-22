@@ -356,8 +356,8 @@ export class HostChats {
   private memoryTools: MemoryToolHost | undefined;
 
   /**
-   * The explicit memory tools for a project chat, scoped to that chat's own memory conversation
-   * (`SEC-1.3.10`). Routed here rather than from `HostChatTools` because this facade already owns
+   * The explicit memory tools for a project chat, scoped to that chat's own memory conversation.
+   * Routed here rather than from `HostChatTools` because this facade already owns
    * the memory service and the confirmation dialogs the write tools gate on, and attaches every
    * chat under the same `chatMemoryKey`.
    */
@@ -1252,7 +1252,7 @@ export class HostChats {
     return response;
   }
 
-  /** Gives a chat the schedules it owns, by its folder's id (`SEC-1.3.11`). */
+  /** Gives a chat the schedules it owns, by its folder's id. */
   private bindSchedules(session: ChatSession): void {
     const schedules = chatSchedules(this.ports.schedules, session.chatDirectory);
     if (schedules)

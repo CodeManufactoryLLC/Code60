@@ -10,7 +10,7 @@ export const sameSecret = (a: string, b: string) => {
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 };
-/** `device` names the remembered LAN device a session came from (SEC-1.4.24). */
+/** `device` names the remembered LAN device a session came from. */
 type Session = { token: string; expires: number; scope: string; device?: string };
 
 /** Browser tokens are required in both optional and required pairing modes. */
@@ -172,7 +172,7 @@ export class Sessions {
       .filter(([, session]) => session.device !== undefined && devices.includes(session.device))
       .map(([token]) => token);
   }
-  /** Ends every session of the given remembered LAN devices at once (SEC-1.4.24). */
+  /** Ends every session of the given remembered LAN devices at once. */
   revokeDevices(devices: readonly string[]): string[] {
     const revoked = this.deviceSessions(devices);
     for (const token of revoked) {

@@ -1,7 +1,7 @@
 import type { DevTelemetryErrorRecord, DevTelemetryRecord } from "../contracts/index.js";
 
 /**
- * Pure analysis of contributor dev telemetry records (SEC-3.3) for `code60 telemetry`. Every
+ * Pure analysis of contributor dev telemetry records for `code60 telemetry`. Every
  * function takes parsed records and returns plain data, so output stays testable and the CLI
  * only formats.
  */

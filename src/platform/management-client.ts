@@ -14,7 +14,7 @@ export interface BackendConnection {
 const fileCode = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
 /**
- * Reads the private connection record of the running backend (SEC-1.2.6). A missing record keeps
+ * Reads the private connection record of the running backend. A missing record keeps
  * its `ENOENT` code, so a caller can tell "no backend" from "unsafe or invalid record".
  */
 export async function readBackendConnection(

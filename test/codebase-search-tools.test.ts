@@ -317,7 +317,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       }
 
       // 5. Workflow Engine (worker & verifier sessions): receives `code60-code` bound to repo.
-      // SEC-4.6.6: workflow and scheduled sessions take the direct server, never Code Mode.
+      // Workflow and scheduled sessions take the direct server, never Code Mode.
       const workflowStateDir = await makeTempDir("code60-wf-engine-");
       const seenSpecs: AgentSpec[] = [];
       let workflowToolResult: CodebaseSearchResult | undefined;

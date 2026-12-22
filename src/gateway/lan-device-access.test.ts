@@ -1,4 +1,4 @@
-// Remembered Remote Access devices through the real gateway (SEC-1.4.22 to SEC-1.4.25).
+// Remembered Remote Access devices through the real gateway.
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -41,7 +41,7 @@ async function fixture() {
   };
   let address = "192.168.50.20";
   let target = 0;
-  // No fixed port: the gateway reuses its last loopback port on restart (SEC-1.1.1).
+  // No fixed port: the gateway reuses its last loopback port on restart.
   const options = {
     env,
     assets,
@@ -311,7 +311,7 @@ it("keeps a paired device across a restart, a disable and a pairing policy chang
   await f.takeLocalControl();
   expect((await f.resume(origin, device)).status).toBe(200);
 
-  // Turning local pairing on ends every session but keeps paired devices (SEC-1.2.8).
+  // Turning local pairing on ends every session but keeps paired devices.
   const management = JSON.parse(
     await readFile(join(f.directory, "state/code60/gateway/connection.json"), "utf8"),
   );

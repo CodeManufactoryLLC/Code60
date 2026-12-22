@@ -57,7 +57,7 @@ import {
 // this file is exercised by the packaged smoke test (layer L2).
 
 const env = process.env;
-// Contributor dev telemetry (SEC-3.3): a no-op unless CODE60_DEV_TELEMETRY=1.
+// Contributor dev telemetry: a no-op unless CODE60_DEV_TELEMETRY=1.
 startDevTelemetry({
   env,
   directory: code60Paths(env).devTelemetry,
@@ -95,7 +95,7 @@ let requirePairing: boolean | null = null;
 let startAtLogin: boolean | null = null;
 /** The user's opt-in to automatic update checks, read from the shell's own preferences. */
 let checkForUpdates = false;
-// The attention summary is held in memory only and never logged (SEC-1.6.11).
+// The attention summary is held in memory only and never logged.
 let attentionSeen: Set<string> | null = null;
 let needsYou = 0;
 const notifications = new Set<Notification>();
@@ -139,7 +139,7 @@ const autostart: AutostartPorts = {
   },
 };
 
-// Updates (SEC-4.4). The policy is read from inside the application archive, never from a
+// Updates. The policy is read from inside the application archive, never from a
 // setting, the environment or the command line; the decisions are in updater.ts.
 const { autoUpdater } = electronUpdater;
 const updatePolicy = (() => {
@@ -186,7 +186,7 @@ function loadUpdater(): Promise<Updater> {
 async function requestUpdate(consent: UpdateConsent): Promise<void> {
   updater = await loadUpdater();
   if (updater.state.kind === "unsupported") {
-    // A build that cannot verify an update never checks on its own (SEC-4.4.6).
+    // A build that cannot verify an update never checks on its own.
     if (consent === "background") return;
     // A request from the command line shows no dialog, so a build that cannot update says why here.
     console.info(`Update: unsupported. ${updater.state.reason}`);
@@ -195,7 +195,7 @@ async function requestUpdate(consent: UpdateConsent): Promise<void> {
   }
   await updater.request(consent);
 }
-/** The opt-in automatic check (SEC-4.4.4): reads release metadata only, at most once a day. */
+/** The opt-in automatic check: reads release metadata only, at most once a day. */
 const automaticChecks = new AutomaticUpdateChecks({ check: () => requestUpdate("background") });
 const updateSupported = () => updater !== undefined && updater.state.kind !== "unsupported";
 /** The shell's own preferences live in Electron's per-user data folder, never in Code60's state. */
@@ -222,7 +222,7 @@ const createUpdater = async () =>
       packaged: app.isPackaged,
       os: hostPlatform().os,
       appImage: Boolean(env.APPIMAGE),
-      // An update must be signed by whoever signed this program (SEC-4.4.5).
+      // An update must be signed by whoever signed this program.
       publisher: app.isPackaged
         ? await hostPlatform()
             .codePublisher(process.execPath)
@@ -292,13 +292,13 @@ if (updatePolicy) {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
-  // A prerelease build follows prereleases; a release build never does (SEC-4.4.7).
+  // A prerelease build follows prereleases; a release build never does.
   autoUpdater.allowPrerelease = prerelease(app.getVersion());
   autoUpdater.disableWebInstaller = true;
   autoUpdater.disableDifferentialDownload = true;
   autoUpdater.logger = null;
   autoUpdater.setFeedURL(updatePolicy.feed);
-  // The Updater reports failures to the person (SEC-4.4.8); this only keeps them from being thrown.
+  // The Updater reports failures to the person; this only keeps them from being thrown.
   autoUpdater.on("error", (error) => {
     console.warn(`Update error: ${error.message.split("\n", 1)[0]}`);
   });
@@ -449,7 +449,7 @@ async function act(action: TrayAction): Promise<void> {
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
   } else if (action === "require-pairing") {
     const next = !requirePairing;
-    // Changing the pairing policy is a local management action that needs consent (SEC-1.2.8).
+    // Changing the pairing policy is a local management action that needs consent.
     const answer = await dialog.showMessageBox({
       type: "question",
       buttons: [next ? "Require a code" : "Stop requiring a code", "Cancel"],
@@ -512,7 +512,7 @@ function refreshTray(): void {
 
 // A launch that finds Code60 running hands over its command line and ends. `--quit` asks the
 // running one to quit; with nothing running there is nothing to stop. `--update` asks it to
-// update itself, and is the user's consent to do so (SEC-4.4.4).
+// update itself, and is the user's consent to do so.
 const handOver = (argv: readonly string[]) => {
   if (quitRequested(argv)) app.quit();
   else if (updateRequested(argv)) requestUpdate("given").catch(() => {});

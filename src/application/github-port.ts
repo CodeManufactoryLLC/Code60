@@ -31,7 +31,7 @@ const MESSAGES: Record<GithubProblem, string> = {
 
 /**
  * A failed GitHub read. Its message is a fixed reason, never response text or the token, and is
- * all an agent tool or a log ever gets (SEC-4.5.7). A rate limit carries `retryAt`, the time in
+ * all an agent tool or a log ever gets. A rate limit carries `retryAt`, the time in
  * milliseconds when GitHub accepts this token again.
  */
 export class GithubError extends Error {
@@ -42,7 +42,7 @@ export class GithubError extends Error {
     readonly uncertain = false,
     /**
      * GitHub's own words for the failure, redacted and bounded, for the person on the GitHub page
-     * only (SEC-4.5.8); never put in a tool result, a prompt or a log.
+     * only; never put in a tool result, a prompt or a log.
      */
     readonly detail?: string,
   ) {
@@ -157,7 +157,7 @@ export interface GithubPort {
     signal?: AbortSignal,
   ): Promise<{ pullRequests: GithubPullRequest[]; issues: GithubIssue[] }>;
   /**
-   * One change from the fixed list (SEC-4.5.4), sent once and never retried. A failure that may
+   * One change from the fixed list, sent once and never retried. A failure that may
    * have reached GitHub is a `GithubError` marked `uncertain`. A rerun reports how many failed
    * GitHub Actions runs it started again.
    */
@@ -168,7 +168,7 @@ export interface GithubPort {
     signal?: AbortSignal,
   ): Promise<{ rerun?: number }>;
   /**
-   * Opens the pull request of a Factory build (SEC-4.5.4), sent once and never retried. A failure
+   * Opens the pull request of a Factory build, sent once and never retried. A failure
    * that may have reached GitHub is a `GithubError` marked `uncertain`.
    */
   openPullRequest(
@@ -205,7 +205,7 @@ export interface GithubPort {
   ): Promise<GithubCommitChecks>;
   /**
    * Adds a pull request to its merge queue while its head is `head`: the one GraphQL mutation
-   * Code60 sends (SEC-4.5.4), sent once and never retried.
+   * Code60 sends, sent once and never retried.
    */
   enqueue(token: string, pullId: string, head: string, signal?: AbortSignal): Promise<void>;
   /**

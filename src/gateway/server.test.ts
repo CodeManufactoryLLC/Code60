@@ -930,7 +930,7 @@ it("prepares a database only through authenticated payload-free private manageme
   await managementRequest(env, "prepare-database");
   expect(await readFile(path)).toEqual(before);
 });
-it("answers the shell's attention summary only over the management connection (SEC-1.6.11)", async () => {
+it("answers the shell's attention summary only over the management connection", async () => {
   const { gateway, env } = await fixture();
   const call = (headers: Record<string, string>) =>
     fetch(`${gateway.origin}/management/attention`, { method: "POST", headers });

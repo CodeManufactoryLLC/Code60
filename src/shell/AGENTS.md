@@ -1,6 +1,6 @@
 # Shell
 
-The Electron desktop shell (`SEC-1.6.*`): a window, a tray and a supervisor around
+The Electron desktop shell: a window, a tray and a supervisor around
 the unchanged backend. It is the only module that may import `electron`, and it may depend only on
 `platform`.
 
@@ -12,7 +12,7 @@ the unchanged backend. It is the only module that may import `electron`, and it 
   permission request goes through `navigation.ts`; change the policy there, with tests.
 - The backend runs on the packaged Node.js (`runtime.ts`), never on Electron's. Keep Electron's
   environment variables out of the backend's environment.
-- Alerts reach the user through `attention.ts` (`SEC-1.6.11`): the shell reads the backend's
+- Alerts reach the user through `attention.ts`: the shell reads the backend's
   `attention` management action, already reduced to the user's notification detail, and shows
   system notifications, the badge and tray status. Keep that summary in memory only; never log,
   store or send it to dev telemetry. A click opens the window at `#alert=<id>` on its own origin.
@@ -23,7 +23,7 @@ the unchanged backend. It is the only module that may import `electron`, and it 
 - Starting at login is opt-in. Linux writes an XDG autostart entry through the host platform port;
   macOS uses its own login-item service.
 - Operating-system differences belong in `src/platform`, behind the host platform port.
-- Updates (`SEC-4.4`): every decision is in `updater.ts`; `main.ts` only supplies its ports and
+- Updates: every decision is in `updater.ts`; `main.ts` only supplies its ports and
   is the one file that may import `electron-updater`. Nothing downloads or installs unless the
   user asks. The only check the user does not start each time is the opt-in daily one, whose
   choice lives in the shell's own preferences (`preferences.ts`); it reads release metadata only.

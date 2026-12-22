@@ -176,7 +176,7 @@ const DEFINITIONS = CODE_MODE_TOOL_DEFINITIONS.map((tool) => ({
 }));
 
 /**
- * Code Mode for one backend (`SEC-4.6.1` to `SEC-4.6.7`). A session's resource
+ * Code Mode for one backend. A session's resource
  * factories hand their servers to `exposeFor` in place of the capability broker, and `wrap`
  * gives the session one server with a tool that finds those servers' tools and a tool that runs
  * a script against them. The servers keep their own turn, revocation and health checks, because
@@ -242,7 +242,7 @@ export class CodeModeService {
     };
   }
 
-  /** Runs once. Nothing here or below repeats a script or one of its calls (`SEC-4.6.4`). */
+  /** Runs once. Nothing here or below repeats a script or one of its calls. */
   private async execute(session: ScriptSession, args: unknown, signal: AbortSignal) {
     const { code } = parseCodeModeExecuteArgs(args);
     const timeMs = session.deadline - this.now();
@@ -251,7 +251,7 @@ export class CodeModeService {
     const script = new AbortController();
     session.running.add(script);
     // Each call is recorded with the run when it starts and when it ends, by server and tool
-    // only (`SEC-4.6.7`). Recording never changes what the script sees.
+    // only. Recording never changes what the script sees.
     const run = { script: randomUUID(), key: codeModeScriptKey(code) };
     let made = 0;
     const record = (report: Omit<ScriptCallReport, "script" | "key">) => {
