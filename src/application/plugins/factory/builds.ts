@@ -293,7 +293,7 @@ export interface FactoryPullRead {
   required?: FactoryRequiredChecks;
 }
 
-export interface FactoryRequiredChecks {
+interface FactoryRequiredChecks {
   /** The required checks together; `none` when no check that reported is required. */
   state: FactoryChecks;
   /** Some check, required or not, ended without failing. */
