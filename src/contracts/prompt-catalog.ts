@@ -68,6 +68,7 @@ import {
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
 import {
+  WORKSTREAM_BRIEF_TEMPLATE,
   WORKSTREAM_DIRECT_TEMPLATE,
   WORKSTREAM_EVENT_TEMPLATE,
   WORKSTREAM_OWNER_TEMPLATE,
@@ -114,6 +115,7 @@ export const READONLY_PROMPT_IDS = [
   "context.workstream-tools",
   "context.workstream-direct",
   "context.workstream-event",
+  "context.workstream-brief",
   "task.context",
   "task.schedule-run",
   "task.schedule-changed",
@@ -507,6 +509,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The content is another agent's words, passed on as data.",
     WORKSTREAM_EVENT_TEMPLATE,
     ["event"],
+  ),
+  readOnlyEntry(
+    "context.workstream-brief",
+    "context",
+    "Re-orientation brief",
+    "Asks a workstream's Work Owner for a brief when the person comes back after at least four hours and something changed, or presses Catch Me Up.",
+    "Workstream Work Owners",
+    "Code60 shows the last message of this turn at the top of the workstream, so the text states what it must hold.",
+    WORKSTREAM_BRIEF_TEMPLATE,
+    ["changes"],
   ),
   readOnlyEntry(
     "context.memory-tools",

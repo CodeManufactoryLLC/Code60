@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +34,7 @@ function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
   const store = sqliteStore(db, root);
   migratePlugins(store, PLUGIN_MIGRATIONS);
   let clock = 0;
+  const start = Date.UTC(2026, 11, 21);
   const known = { value: project };
   const plugins = new HostPlugins({
     project: () => known.value,
@@ -33,14 +43,17 @@ function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
     write: (_epoch, operation) => operation(),
     storage: () => store,
     confirm: async () => true,
-    now: () => new Date(Date.UTC(2026, 11, 21, 0, 0, clock++)).toISOString(),
+    now: () => new Date(start + clock++ * 1_000).toISOString(),
     changed: vi.fn(),
   });
-  return { plugins, known };
+  const wait = (hours: number) => {
+    clock += hours * 3_600;
+  };
+  return { plugins, known, wait };
 }
 
 async function started(title = "Refunds") {
-  const { plugins, known } = open();
+  const { plugins, known, wait } = open();
   const id = randomUUID();
   await plugins.invoke("workstreams", "create", { ...identity, id, title });
   const scope = { project, epoch: 1, workstreamId: id };
@@ -52,7 +65,7 @@ async function started(title = "Refunds") {
     (await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 }))[0];
   const tool = (name: string, args: unknown) =>
     plugins.workstreams.tool(name as never, args, scope) as Promise<never>;
-  return { plugins, known, id, scope, root, list, tool };
+  return { plugins, known, wait, id, scope, root, list, tool };
 }
 const request = (id: string) => ({ ...identity, id });
 
@@ -98,6 +111,8 @@ describe("workstreams", () => {
       turns: () => ({ conversationIds: [], running: [] }),
       limitsChanged: vi.fn(),
       notify: vi.fn(),
+      brief: () => true,
+      briefing: () => false,
     });
     await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
     expect(archived).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
@@ -316,5 +331,111 @@ describe("workspace files and agreement", () => {
     await expect(plugins.invoke("workstreams", "answer", answer)).rejects.toThrow(
       "already answered",
     );
+  });
+});
+
+describe("coming back", () => {
+  /** A workstream whose files are all older than the person's first visit. */
+  async function visited() {
+    const now = await started();
+    const asked: string[] = [];
+    const open = { value: true };
+    const time = { conversationIds: ["c"], running: [] as number[] };
+    now.plugins.workstreams.attachChats({
+      archived: async () => undefined,
+      turns: () => time,
+      limitsChanged: vi.fn(),
+      notify: vi.fn(),
+      brief: (_project, _id, text) => open.value && asked.push(text) > 0,
+      briefing: () => asked.length > 0,
+    });
+    const age = async (path: string, at: Date) => utimes(join(now.root, path), at, at);
+    await age("workstream.md", new Date(0));
+    const visit = () => now.plugins.invoke("workstreams", "visit", request(now.id));
+    await visit();
+    return { ...now, asked, open, time, age, visit };
+  }
+  const data = (text: string | undefined) => JSON.parse(text?.split("\n").at(-1) ?? "");
+
+  it("asks for a brief after four hours, with what changed meanwhile", async () => {
+    const { wait, visit, asked, age, root, list } = await visited();
+    wait(3);
+    await visit();
+    await writeFile(join(root, "notes.md"), "Found it");
+    await age("notes.md", new Date(Date.UTC(2026, 11, 21, 4)));
+    wait(3);
+    await visit();
+    expect(asked).toEqual([]);
+    wait(5);
+    await age("notes.md", new Date(Date.UTC(2026, 11, 21, 8)));
+    await visit();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("--- Re-orientation brief ---");
+    expect(data(asked[0])).toMatchObject({ changedFiles: ["notes.md"], changedTasks: [] });
+    expect((await list())?.briefing).toBe(true);
+    // The visit itself is on record, so staying does not ask again.
+    await visit();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("starts nothing when nothing changed, and keeps the last brief with its date", async () => {
+    const { wait, visit, asked, plugins, id, list } = await visited();
+    wait(1);
+    await plugins.workstreams.briefed(id, 1, "All quiet.");
+    wait(30);
+    await visit();
+    expect(asked).toEqual([]);
+    expect((await list())?.brief).toMatchObject({
+      text: "All quiet.",
+      at: expect.stringMatching(/^2026-12-21T01:00/),
+    });
+  });
+
+  it("takes an agent at work as a change, but not the turn that wrote the last brief", async () => {
+    const { wait, visit, asked, time, plugins, id } = await visited();
+    // The person left before the brief was written.
+    wait(1);
+    await plugins.workstreams.briefed(id, 1, "All quiet.");
+    wait(9);
+    await visit();
+    expect(asked).toEqual([]);
+    wait(9);
+    time.running = [Date.UTC(2026, 11, 21, 18, 30)];
+    await visit();
+    expect(asked).toHaveLength(1);
+    expect(data(asked[0]).agentMinutes).toBeGreaterThan(20);
+  });
+
+  it("does not report the person's own edits to them", async () => {
+    const { wait, visit, asked, plugins, id, age } = await visited();
+    wait(1);
+    const file = { ...request(id), path: "mine.md", text: "Mine", expected: null };
+    await plugins.invoke("workstreams", "writeFile", file);
+    await age("mine.md", new Date(Date.UTC(2026, 11, 21, 1)));
+    wait(9);
+    await visit();
+    expect(asked).toEqual([]);
+  });
+
+  it("tries again at the next visit when the Work Owner's chat was not open", async () => {
+    const { wait, visit, asked, open, tool } = await visited();
+    await tool("code60_tasks", { action: "create", task: { title: "Export" } });
+    wait(9);
+    open.value = false;
+    await visit();
+    open.value = true;
+    await visit();
+    expect(asked).toHaveLength(1);
+    expect(data(asked[0]).changedTasks).toMatchObject([{ title: "Export", status: "open" }]);
+  });
+
+  it("asks at any time for Catch Me Up, and says when it cannot", async () => {
+    const { asked, open, plugins, id } = await visited();
+    await plugins.invoke("workstreams", "brief", request(id));
+    expect(asked).toHaveLength(1);
+    open.value = false;
+    await expect(plugins.invoke("workstreams", "brief", request(id))).rejects.toThrow("not open");
+    await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
+    await expect(plugins.invoke("workstreams", "brief", request(id))).rejects.toThrow("archived");
   });
 });

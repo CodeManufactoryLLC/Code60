@@ -13,6 +13,8 @@ export function WorkstreamHeader({
   ownerKey,
   title,
   limits,
+  briefing,
+  onCatchUp,
   onRename,
   onLimits,
   onArchive,
@@ -20,6 +22,9 @@ export function WorkstreamHeader({
   ownerKey: string;
   title: string;
   limits: WorkstreamLimits;
+  /** A brief is being written already. */
+  briefing: boolean;
+  onCatchUp(): void;
   onRename(title: string): Promise<void>;
   onLimits(limits: WorkstreamLimits, asDefault: boolean): Promise<void>;
   onArchive(): Promise<void>;
@@ -54,6 +59,11 @@ export function WorkstreamHeader({
         portal={undefined}
         ownerKey={ownerKey}
         title={title}
+        actionBarItems={
+          <Button variant="quiet" disabled={briefing} onClick={onCatchUp}>
+            Catch Me Up
+          </Button>
+        }
         actions={[
           { id: "rename", label: "Rename", run: () => show("rename") },
           { id: "limits", label: "Limits", run: () => show("limits") },

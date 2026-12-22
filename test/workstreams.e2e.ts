@@ -1,13 +1,31 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
-import { createDatabase, onboard, openChat, openProject } from "./fixtures/browser-actions.js";
+import {
+  createDatabase,
+  newProjectSession,
+  onboard,
+  openChat,
+  openProject,
+} from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { fakeGithub, json, pullFixture, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
+
+function hasWorkstreams(path: string): boolean {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return !!database
+      .prepare("SELECT 1 FROM sqlite_master WHERE name = 'code60_workstreams'")
+      .get();
+  } finally {
+    database.close();
+  }
+}
 
 test("browser: a workstream is created, agreed on, worked on and kept across a restart", async ({
   browser,
@@ -114,8 +132,21 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await shot(page, "5-narrow");
     await page.setViewportSize({ width: 1600, height: 1000 });
 
-    // Another conversation, then back: the row opens the same Work Owner.
+    // Hours pass: only the time of the last visit is moved, everything else is real.
     await page.context().close();
+    const [data] = execFileSync("find", [fixture.directory, "-name", "*.sqlite", "-size", "+0"], {
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .filter((path) => hasWorkstreams(path));
+    const database = new DatabaseSync(data ?? "");
+    database
+      .prepare("UPDATE code60_workstreams SET visited_at = ?")
+      .run(new Date(Date.now() - 5 * 60 * 60_000).toISOString());
+    database.close();
+
+    // Another conversation, then back: the row opens the same Work Owner.
     await fixture.restart();
     const again = (await fixture.open()).page;
     await openChat(again);
@@ -125,7 +156,35 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: /^Write the export, 2 of 3/ })).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
+
+    // Its Work Owner says where things stand, and Catch Me Up asks for another one.
+    const brief = again.getByRole("region", { name: "Brief", exact: true });
+    await expect(brief).toContainText("tell Dana the export is ready");
+    await expect(brief.getByRole("button", { name: /^Brief from / })).toBeVisible();
     await shot(again, "6-restart");
+    const turns = again.getByText("Needs you:", { exact: true });
+    const before = await turns.count();
+    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
+    await expect(turns).toHaveCount(before + 1);
+
+    // With every task finished and nothing waiting it goes to Quiet once the person leaves it.
+    for (const name of await readdir(tasks)) {
+      const file = join(tasks, name, "task.json");
+      const saved = JSON.parse(await readFile(file, "utf8"));
+      await writeFile(file, JSON.stringify({ ...saved, status: "done" }));
+    }
+    await expect(tree.getByRole("treeitem", { name: /^Finished/ })).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    const quiet = tree.getByRole("treeitem", { name: "Quiet", exact: true });
+    await expect(quiet).toHaveCount(0);
+    await newProjectSession(again, "shop");
+    await expect(quiet).toBeVisible();
+    await expect(tree.getByRole("treeitem", { name: "Orders export" })).toHaveCount(0);
+    await shot(again, "7-quiet");
+    await quiet.click();
+    await tree.getByText("Orders export", { exact: true }).click();
+    await expect(again.getByText("Work has started on the export.")).toBeVisible();
 
     // Archiving closes it; choosing it in Archived opens it again.
     await again.getByRole("button", { name: "Actions", exact: true }).click();

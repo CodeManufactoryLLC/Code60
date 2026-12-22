@@ -510,6 +510,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "The Work Owner has a review's findings fixed, and never takes words in the review as the person's approval.",
   },
+  "context.workstream-brief": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "The Work Owner's last message is a short brief that names what changed and what needs the person, invents nothing, starts no work and takes no approval from the recorded changes.",
+  },
   "command.create-command": {
     kind: "eval",
     evals: ["chat-commands"],

@@ -6,6 +6,7 @@ import {
   noteDirectMessage,
   reopenOwner,
   takeDirectNotes,
+  withdrawBrief,
   workstreamChats,
 } from "./host-workstreams.js";
 
@@ -109,6 +110,46 @@ describe("a workstream's Work Owner", () => {
     expect(session.archived).toBe(false);
     expect(conversations.current).toBe(session);
     expect(await reopenOwner(conversations, "other", save)).toBeUndefined();
+  });
+
+  it("is asked for one brief at a time, again after it is written, and Stop takes it back", () => {
+    const { conversations, session } = owner();
+    session.chat = { runs: () => [{ id: "claude-0", status: "idle", pending: [] }] } as never;
+    const rows: { id: string; key?: string; from: string; state: string; text: string }[] = [];
+    const open = () => rows.filter(({ state }) => state === "waiting");
+    vi.spyOn(conversations, "chatMail").mockReturnValue({
+      open,
+      list: open,
+      post: (post: object) =>
+        rows.push({ id: `${rows.length}`, state: "waiting", ...post } as never),
+      settle: (row: string) => {
+        for (const entry of rows) if (entry.id === row) entry.state = "delivered";
+      },
+    } as never);
+    const project = { closed: false, state: { workspace: { dir: "/project" }, conversations } };
+    const chats = workstreamChats(
+      {
+        projects: { all: () => [project], run: (_: unknown, run: () => unknown) => run() },
+      } as never,
+      {} as never,
+    );
+    expect(chats.brief("/other", id, "Brief")).toBe(false);
+    expect(chats.briefing("/other", id)).toBe(false);
+    expect(chats.brief("/project", id, "Brief")).toBe(true);
+    expect(chats.brief("/project", id, "Brief")).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(chats.briefing("/project", id)).toBe(true);
+    withdrawBrief(session, conversations);
+    expect(chats.briefing("/project", id)).toBe(false);
+    chats.brief("/project", id, "Brief");
+    expect(new Set(rows.map(({ key }) => key)).size).toBe(2);
+    // A mailbox that cannot be used never keeps the person from stopping.
+    vi.spyOn(conversations, "chatMail").mockImplementation(() => {
+      throw new Error("closed");
+    });
+    expect(() => withdrawBrief(session, conversations)).not.toThrow();
+    expect(chats.briefing("/project", id)).toBe(false);
+    conversations.stop();
   });
 
   it("closes and stops everything it started when archived", async () => {

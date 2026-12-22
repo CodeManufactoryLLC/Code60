@@ -21,6 +21,8 @@ export const WORKSTREAM_LIMITS = {
   /** A pull request's text, and what an agent asks a reviewer to look at. */
   pullText: 60_000,
   reviewBrief: 20_000,
+  /** What is kept of a re-orientation brief. */
+  brief: 8_000,
 } as const;
 
 export const WORKSTREAM_TASK_FORMAT = 1;
@@ -215,6 +217,12 @@ export const workstreamSummarySchema = z.strictObject({
   minutesToday: z.number().int().nonnegative().optional(),
   confirmations: z.array(workstreamConfirmationSchema),
   pullRequests: z.array(workstreamPullSchema),
+  /** The Work Owner's last re-orientation brief (REQ-6.1). */
+  brief: z.strictObject({ text: z.string(), at: z.string() }).optional(),
+  /** A new brief is asked for and not written yet. */
+  briefing: z.boolean(),
+  /** An independent review runs now. */
+  reviewing: z.boolean(),
   /** The workspace folder is missing or could not be read. */
   problem: z.string().optional(),
 });

@@ -7,6 +7,7 @@ import {
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import { pickChatMail } from "./mail/chat-mail.js";
+import { isBriefMail } from "./mail/post.js";
 import type { MailReceiverResult } from "./mailbox.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 
@@ -90,7 +91,15 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
     };
   }
 
+  asked(session: ChatSession): boolean {
+    return this.waits(session, isBriefMail);
+  }
+
   due(session: ChatSession): boolean {
+    return this.waits(session, () => true);
+  }
+
+  private waits(session: ChatSession, wanted: (row: MailRecord) => boolean): boolean {
     const now = (this.ports.now?.() ?? new Date()).getTime();
     try {
       // Any due message, not only the oldest: the chat picks past one in backoff. A spent
@@ -100,9 +109,10 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
           .list(address, ["waiting"])
           .some(
             (row) =>
-              row.tries >= MAILBOX_LIMITS.tries ||
-              !row.nextTryAt ||
-              Date.parse(row.nextTryAt) <= now,
+              wanted(row) &&
+              (row.tries >= MAILBOX_LIMITS.tries ||
+                !row.nextTryAt ||
+                Date.parse(row.nextTryAt) <= now),
           ),
       );
     } catch {

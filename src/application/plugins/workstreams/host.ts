@@ -3,6 +3,7 @@ import {
   type AllWorkstreamsRequest,
   type AnswerWorkstream,
   type ArchiveWorkstream,
+  type BriefWorkstream,
   type ConfirmWorkstreamAction,
   type CreateWorkstream,
   type GithubWrite,
@@ -13,8 +14,11 @@ import {
   type RefreshWorkstream,
   type RenameWorkstream,
   renderWorkstreamAnswer,
+  renderWorkstreamBrief,
   renderWorkstreamEvent,
   type SaveWorkstreamTask,
+  type VisitWorkstream,
+  WORKSTREAM_LIMITS,
   type WorkstreamFile,
   type WorkstreamFileEntry,
   type WorkstreamFilesRequest,
@@ -35,6 +39,7 @@ import {
   writeCapabilityText,
 } from "../../../platform/index.js";
 import type { PluginHostPorts } from "../ports.js";
+import { AWAY_MS, newsSince } from "./brief.js";
 import { WorkstreamDeliveries, type WorkstreamDelivery } from "./delivery.js";
 import {
   applyChanges,
@@ -67,6 +72,13 @@ export interface WorkstreamChats {
   limitsChanged(project: string): void;
   /** Sends the Work Owner an automatic message at its next free turn. */
   notify(project: string, id: string, key: string, text: string): void;
+  /**
+   * Asks the Work Owner for a brief, at its next free turn and past the daily limit. False when
+   * its chat is not open. One that is already asked for is kept.
+   */
+  brief(project: string, id: string, text: string): boolean;
+  /** Whether a brief is asked for and not written yet. */
+  briefing(project: string, id: string): boolean;
 }
 
 /** A workstream another agent can message. */
@@ -239,6 +251,83 @@ export class HostWorkstreams {
     return null;
   }
 
+  /**
+   * The person is in the workstream now. After hours away, when something changed meanwhile, its
+   * Work Owner is asked for a brief (REQ-6.1); with nothing new no turn starts (REQ-6.4).
+   */
+  async visit(request: VisitWorkstream): Promise<null> {
+    const record = this.read(request);
+    const at = this.ports.now();
+    const { visitedAt, brief, archived } = record;
+    if (visitedAt && !archived && Date.parse(at) - Date.parse(visitedAt) >= AWAY_MS) {
+      // What the last brief told is not new, also when it was written after the person left.
+      const since = brief && brief.at > visitedAt ? brief.at : visitedAt;
+      const { changed, data } = await this.news(record, request.databaseEpoch, since);
+      // Without an open chat nobody was asked, so the next visit still finds the person back.
+      if (changed && !this.askBrief(record, data)) return null;
+    }
+    await this.ports.write(request.databaseEpoch, async () => {
+      this.store().visited(request.id, at);
+    });
+    return null;
+  }
+
+  /** Catch Me Up: a new brief on what changed since the last one (REQ-6.3). */
+  async brief(request: BriefWorkstream): Promise<null> {
+    const record = this.read(request);
+    if (record.archived) throw new Error("This workstream is archived.");
+    const since = record.brief?.at ?? record.createdAt;
+    const { data } = await this.news(record, request.databaseEpoch, since);
+    if (!this.askBrief(record, data))
+      throw new Error("The Work Owner's chat is not open. Open the workstream and try again.");
+    return null;
+  }
+
+  /** The Work Owner wrote the brief it was asked for. */
+  briefed(id: string, epoch: number, text: string): Promise<void> {
+    return this.ports.write(epoch, async () => {
+      this.store().saveBrief(id, text.slice(0, WORKSTREAM_LIMITS.brief), this.ports.now());
+      this.ports.changed();
+    });
+  }
+
+  private askBrief({ project, id }: WorkstreamRecord, data: unknown): boolean {
+    const asked = this.#chats?.brief(project, id, renderWorkstreamBrief(data)) ?? false;
+    if (asked) this.ports.changed();
+    return asked;
+  }
+
+  private async news(record: WorkstreamRecord, epoch: number, since: string) {
+    try {
+      await this.deliveries.refresh({ record, epoch });
+    } catch {
+      // Offline or signed out: the brief goes by what was read last.
+    }
+    const now = this.ports.now();
+    const files: WorkstreamFileEntry[] = [];
+    try {
+      for (const file of this.walk(this.root(record))) {
+        if (files.length >= SEARCH_FILES) break;
+        if (!file.path.startsWith("tasks/")) files.push(file);
+      }
+    } catch {
+      // A missing workspace is shown as the workstream's problem.
+    }
+    return newsSince(
+      {
+        files,
+        tasks: this.tasks(record),
+        pulls: this.deliveries.pulls(record),
+        actions: this.deliveries.recent(record, 200),
+        questions: this.store().waiting(record.id),
+        confirmations: this.deliveries.confirmations(record),
+        agentMs: this.spent(record, Date.parse(since)),
+      },
+      since,
+      now,
+    );
+  }
+
   async confirm(request: ConfirmWorkstreamAction): Promise<{ message: string }> {
     const record = this.read(request);
     const message = await this.deliveries.confirm(
@@ -261,7 +350,10 @@ export class HostWorkstreams {
   writeFile(request: WriteWorkstreamFile): Promise<WorkstreamFile> {
     return this.write(request, (project, at) => {
       const record = this.record(project, request.id);
-      return this.saveFile(record, request.path, request.text, request.expected, at);
+      const saved = this.saveFile(record, request.path, request.text, request.expected, at);
+      // After the file is written: the person's own change is not news to them.
+      this.store().visited(record.id, this.ports.now());
+      return saved;
     });
   }
 
@@ -275,6 +367,7 @@ export class HostWorkstreams {
           ? updateTask(root, taskId, expected, applyChanges(changes))
           : createTask(root, { ...changes, title: changes.title ?? "" }, project);
       this.store().touch(record.id, at);
+      this.store().visited(record.id, this.ports.now());
       return saved;
     });
   }
@@ -304,7 +397,9 @@ export class HostWorkstreams {
    * action. An answer given on a card is about that card's file only.
    */
   replied(id: string, text: string, at: string): void {
-    if (!this.answers.delete(text)) this.store().replied(id, at, this.ports.now());
+    const now = this.ports.now();
+    if (!this.answers.delete(text)) this.store().replied(id, at, now);
+    this.store().visited(id, now);
   }
 
   /** Whether a chat may be started or kept as this workstream's Work Owner. */
@@ -463,31 +558,31 @@ export class HostWorkstreams {
     const results: { path: string; excerpt?: string }[] = [];
     let read = 0;
     let more = false;
-    const visit = (folder: string) => {
-      for (const entry of this.entries(root, folder)) {
-        if (results.length >= SEARCH_RESULTS || read >= SEARCH_FILES) {
-          more = true;
-          return;
-        }
-        if (entry.directory) {
-          visit(entry.path);
-          continue;
-        }
-        read++;
-        let excerpt: string | undefined;
-        try {
-          const text = readCapabilityText(root, entry.path)?.text ?? "";
-          const at = text.toLowerCase().indexOf(needle);
-          if (at >= 0) excerpt = text.slice(Math.max(0, at - 80), at + needle.length + 120);
-        } catch {
-          // Large and binary files can still be found by name.
-        }
-        if (excerpt !== undefined) results.push({ path: entry.path, excerpt });
-        else if (entry.path.toLowerCase().includes(needle)) results.push({ path: entry.path });
+    for (const { path } of this.walk(root)) {
+      if (results.length >= SEARCH_RESULTS || read >= SEARCH_FILES) {
+        more = true;
+        break;
       }
-    };
-    visit("");
+      read++;
+      let excerpt: string | undefined;
+      try {
+        const text = readCapabilityText(root, path)?.text ?? "";
+        const at = text.toLowerCase().indexOf(needle);
+        if (at >= 0) excerpt = text.slice(Math.max(0, at - 80), at + needle.length + 120);
+      } catch {
+        // Large and binary files can still be found by name.
+      }
+      if (excerpt !== undefined) results.push({ path, excerpt });
+      else if (path.toLowerCase().includes(needle)) results.push({ path });
+    }
     return { results, more };
+  }
+
+  /** Every file in the workspace, folder by folder. */
+  private *walk(root: string, folder = ""): Generator<WorkstreamFileEntry> {
+    for (const entry of this.entries(root, folder))
+      if (entry.directory) yield* this.walk(root, entry.path);
+      else yield entry;
   }
 
   private saveFile(
@@ -535,9 +630,12 @@ export class HostWorkstreams {
   }
 
   private summary(record: WorkstreamRecord, projectId: string): WorkstreamSummary {
-    const { id, title, archived, limits, createdAt, updatedAt } = record;
+    const { id, title, archived, limits, createdAt, updatedAt, brief } = record;
     const base = {
       ...{ id, projectId, title, archived, createdAt, updatedAt, limits },
+      ...(brief ? { brief } : {}),
+      briefing: !archived && (this.#chats?.briefing(record.project, id) ?? false),
+      reviewing: this.deliveries.underReview(record),
       ...(limits.dailyMinutes === null
         ? {}
         : { minutesToday: Math.floor(this.spent(record) / 60_000) }),
@@ -554,11 +652,11 @@ export class HostWorkstreams {
     }
   }
 
-  /** Milliseconds of agent turns today: finished, running, and reviews. */
-  private spent(record: WorkstreamRecord): number {
+  /** Milliseconds of agent turns since `start`, today's if absent: ended, running, and reviews. */
+  private spent(record: WorkstreamRecord, since?: number): number {
     const at = this.ports.now();
     const now = Date.parse(at);
-    const { start } = dayOf(at);
+    const start = since ?? dayOf(at).start;
     const turns = this.#chats?.turns(record.project, record.id);
     if (!turns) return 0;
     const running = turns.running.reduce((sum, from) => sum + now - Math.max(start, from), 0);

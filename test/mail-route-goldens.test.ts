@@ -20,12 +20,14 @@ import {
   renderPrompt,
   renderRelayFeedbackPrefix,
   renderScheduleRun,
+  renderWorkstreamBrief,
   renderWorkstreamEvent,
   systemActor,
 } from "../src/contracts/index.js";
 import {
   agentMessageSender,
   briefSender,
+  personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
@@ -251,6 +253,13 @@ function todaysRoutes(): Golden[] {
       to: "chat:run-1",
       text: renderWorkstreamEvent("Independent review of code60/a at commit 1: approve"),
       sender: workstreamEventSender(),
+    },
+    {
+      // HostWorkstreams.askBrief -> workstreamChats.brief, for a workstream's Work Owner.
+      route: "workstream.brief",
+      to: "chat:run-1",
+      text: renderWorkstreamBrief({ since: "2026-12-18T02:00:00.000Z", changedTasks: [] }),
+      sender: personActionSender("context.workstream-brief"),
     },
   ];
 }

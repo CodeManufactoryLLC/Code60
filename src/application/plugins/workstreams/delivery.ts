@@ -414,6 +414,13 @@ export class WorkstreamDeliveries {
     }));
   }
 
+  /** Whether this process runs an independent review for the workstream now. */
+  underReview(record: WorkstreamRecord): boolean {
+    return this.store(record)
+      .open()
+      .some(({ id, request }) => request.kind === "review" && this.running.has(id));
+  }
+
   /** Milliseconds this process has spent on reviews that still run. */
   reviewing(record: WorkstreamRecord, since: number, now: number): number {
     let time = 0;
@@ -422,6 +429,20 @@ export class WorkstreamDeliveries {
       if (running) time += now - Math.max(since, running);
     }
     return time;
+  }
+
+  /** Its latest actions with how each ended, newest first. */
+  recent(record: WorkstreamRecord, limit: number) {
+    return this.store(record)
+      .recent(limit)
+      .filter(({ status }) => status !== "waiting" && status !== "replaced")
+      .map(({ request, status, detail, updatedAt }) => ({
+        action: actionTitle(request),
+        ...("commit" in request ? { commit: request.commit } : {}),
+        status: status === "started" ? "running" : status,
+        ...(detail ? { detail } : {}),
+        at: updatedAt,
+      }));
   }
 
   private async status(context: DeliveryContext, branch?: string): Promise<unknown> {
@@ -440,16 +461,7 @@ export class WorkstreamDeliveries {
           };
         }),
       waitingForPerson: this.confirmations(record).map(({ title }) => title),
-      recent: this.store(record)
-        .recent(20)
-        .filter(({ status }) => status !== "waiting" && status !== "replaced")
-        .map(({ request, status, detail, updatedAt }) => ({
-          action: actionTitle(request),
-          ...("commit" in request ? { commit: request.commit } : {}),
-          status: status === "started" ? "running" : status,
-          ...(detail ? { detail } : {}),
-          at: updatedAt,
-        })),
+      recent: this.recent(record, 20),
     };
   }
 

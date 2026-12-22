@@ -58,7 +58,12 @@ import type { HostMailbox } from "./host-mailbox.js";
 import { chatContextOf } from "./host-messages.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
-import { reopenOwner, takeDirectNotes, workstreamChats } from "./host-workstreams.js";
+import {
+  reopenOwner,
+  takeDirectNotes,
+  withdrawBrief,
+  workstreamChats,
+} from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
@@ -710,6 +715,7 @@ export class HostChats {
           }
           session.activity.event(event);
           session.replies.event(event);
+          this.keepBrief(session, event);
           this.ports.changed();
           const entry = { revision: this.ports.revision(), event };
           session.chatEvents.push(entry);
@@ -744,6 +750,19 @@ export class HostChats {
         }),
       ),
     ];
+  }
+
+  /** Keeps the brief a Work Owner wrote, to show at the top of its workstream (REQ-6.1). */
+  private keepBrief(session: ChatSession, event: RunEvent): void {
+    const brief = session.brief.event(event);
+    if (!brief || !session.workstream) return;
+    void this.ports
+      .workstreams()
+      .briefed(session.workstream.id, this.ports.projects.current.epoch, brief)
+      .catch((cause) => {
+        // It is still in the chat, and Catch Me Up asks for another one.
+        process.emitWarning(`Could not keep a workstream brief: ${diagnosticMessage(cause)}`);
+      });
   }
 
   async continueChat(
@@ -1399,6 +1418,7 @@ export class HostChats {
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {
         this.messages.hold(session);
+        withdrawBrief(session, this.ports.projects.current.state.conversations);
         session.browserTurn = undefined;
         if (!session.chat.cancelTurn(run.id)) throw new Error("No turn is in progress");
         this.ports.projects.current.state.conversations.pause(session);

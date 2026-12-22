@@ -8,6 +8,7 @@ import type {
 } from "../../bridge/index.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
 import {
+  isQuiet,
   matchingViews,
   parseRow,
   provisionalTitle,
@@ -112,6 +113,30 @@ describe("the workstream tree", () => {
     const tasks = items[0]?.children?.find((item) => item.label === "Tasks");
     expect(tasks?.children?.map((item) => item.label)).toEqual(["t", "Add task"]);
     expect(tasks?.children?.[0]?.spoken).toBe("1 of 2 steps done, next: Write");
+  });
+
+  it("puts a workstream with nothing going on in Quiet, and none that needs a look", () => {
+    const done = task("t", { status: "done" });
+    const views = (change: Partial<WorkstreamSummary>) =>
+      workstreamViews([summary("one", { tasks: [done], ...change })], [], []);
+    const labels = (change: Partial<WorkstreamSummary>) =>
+      workstreamItems(views(change), new Map(), isQuiet).map((item) => item.label);
+    expect(labels({})).toEqual(["Quiet"]);
+    for (const busy of [
+      { tasks: [done, task("u")] },
+      { questions: [asked] },
+      { unreadable: [{ id: "x", problem: "bad" }] },
+      { problem: "gone" },
+      { briefing: true },
+      { reviewing: true },
+    ])
+      expect(labels(busy)).toEqual(["one"]);
+    const [view] = views({});
+    if (!view) throw new Error("no view");
+    const agents = [{ id: "a", label: "Work Owner", state: "working" as const }];
+    expect(isQuiet({ ...view, agents })).toBe(false);
+    // A search shows what it found, not a closed group.
+    expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
   });
 
   it("leaves the tasks folder out of the workspace", () => {

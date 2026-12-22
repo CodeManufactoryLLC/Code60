@@ -14,6 +14,7 @@ import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type Orchestrator, type RunEvent, type RunView } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
+import { BriefReader } from "./brief-reader.js";
 import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
@@ -72,6 +73,8 @@ export interface MailTurn {
 export interface ChatMail {
   /** Whether mail waits for the chat that could be sent now. */
   due(session: ChatSession): boolean;
+  /** Whether that mail holds something the person asked for, which no limit or pause holds back. */
+  asked(session: ChatSession): boolean;
   /** Has the chat's mailbox looked at again: it sends its batch if the chat is free. */
   kick(session: ChatSession): void;
   /** The chat ended for good: its waiting mail is passed on instead of being discarded. */
@@ -129,6 +132,7 @@ export class ChatSession {
   rewinding = false;
   readonly writableReviews = new Set<string>();
   readonly replies = new ConversationReplies();
+  readonly brief = new BriefReader();
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
@@ -988,14 +992,14 @@ export class ConversationCoordinator {
     // Workers whose results the mailbox delivered since may be released now.
     this.releaseEnded();
     if (this.deps.hasPendingFeedback?.(session)) return;
+    const mail = this.deps.mail?.();
     if (
       this.deps.closing() ||
       (session.queue.length > 0 && !session.queueHeld) ||
       session.deliveryPending ||
       session.mailDelivering ||
-      session.updatesPaused ||
-      !this.deps.mail?.()?.due(session) ||
-      this.held(session)
+      !mail?.due(session) ||
+      (!mail.asked(session) && (session.updatesPaused || this.held(session)))
     )
       return;
     const chat = session.chat;
@@ -1068,9 +1072,10 @@ export class ConversationCoordinator {
     if (session.deliveryPending || session.mailDelivering) return false;
     if (session.queueDraining || session.interrupting) return false;
     if (session.queue.length > 0 && !session.queueHeld) return false;
-    if (this.held(session)) return false;
+    const asked = this.deps.mail?.()?.asked(session) ?? false;
+    if (!asked && this.held(session)) return false;
     if (!session.chat || session.restored) return true;
-    if (session.updatesPaused || this.deps.hasPendingFeedback?.(session)) return false;
+    if ((session.updatesPaused && !asked) || this.deps.hasPendingFeedback?.(session)) return false;
     const run = session.chat.runs()[0];
     // A session that ended is tried, so the failed try is counted and the mail moves on in time.
     if (run && !ACTIVE_STATUSES.has(run.status)) return true;

@@ -77,8 +77,20 @@ export function agentMailOf(
 /**
  * Whether mail is withdrawn, never passed to the person, when its conversation cannot take it: a
  * message or reply another agent sent a Work Owner, whose record is offered again
- * (`AgentMessages.requeue`), and anything an earlier Code60 left for a spec's chat.
+ * (`AgentMessages.requeue`), a brief, which is of no use later, and anything an earlier Code60 left
+ * for a spec's chat.
  */
 export function withdrawnWhenSpent(row: Pick<MailRecord, "from" | "to" | "key">): boolean {
-  return row.to.startsWith("spec:") || (row.to.startsWith("chat:") && !!agentMailOf(row));
+  if (row.to.startsWith("spec:")) return true;
+  return row.to.startsWith("chat:") && (!!agentMailOf(row) || isBriefMail(row));
 }
+
+/** How the sender key of a brief starts. Each request has its own: a delivered key is not sent again. */
+export const BRIEF_MAIL = "brief:";
+
+/**
+ * A brief the person asked a Work Owner for. They asked, so it goes past the workstream's daily
+ * limit and a chat they stopped earlier.
+ */
+export const isBriefMail = (row: Pick<MailRecord, "from" | "key">): boolean =>
+  row.from === "code60" && !!row.key?.startsWith(BRIEF_MAIL);

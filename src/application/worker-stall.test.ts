@@ -147,6 +147,7 @@ describe("stalled workers in a project chat", () => {
         deliver: vi.fn(() => Promise.resolve(true)),
         timerClock: clock,
         mail: () => ({
+          asked: () => false,
           due: () => false,
           kick: () => {},
           closed: () => {},

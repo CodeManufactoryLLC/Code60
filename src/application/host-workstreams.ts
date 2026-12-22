@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
-import { postAutomatic } from "./mail/post.js";
+import { BRIEF_MAIL, isBriefMail, postAutomatic } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { WorkstreamChats } from "./plugins/index.js";
 
@@ -68,7 +69,7 @@ function openOwner(projects: OpenProjects, { project, id }: { project: string; i
 export function postToOwner<T>(
   projects: OpenProjects,
   workstream: { project: string; id: string },
-  operation: (to: OwnerAddress, mail: Pick<ChatMail, "post">, free: boolean) => T,
+  operation: (to: OwnerAddress, mail: Pick<ChatMail, "post" | "list">, free: boolean) => T,
 ): T | undefined {
   const { owner, session } = openOwner(projects, workstream);
   const to = session && chatMailAddresses(session).find(isOwnerAddress);
@@ -84,6 +85,17 @@ export function postToOwner<T>(
     conversations.scheduleUpdates();
     return result;
   });
+}
+
+/** Stop also takes back a brief that is asked for or being written, so it is not tried again. */
+export function withdrawBrief(session: ChatSession, conversations: ConversationCoordinator): void {
+  if (!session.workstream) return;
+  try {
+    const mail = conversations.chatMail();
+    for (const row of mail.open(session).filter(isBriefMail)) mail.settle(row.id);
+  } catch {
+    // A mailbox that cannot be used holds no brief, and must not keep the person from stopping.
+  }
 }
 
 /** Archiving a workstream closes its Work Owner and stops everything it started (REQ-1.6). */
@@ -115,6 +127,30 @@ export function workstreamChats(
       postToOwner(ports.projects, { project, id }, (to, mail) =>
         postAutomatic("workstream.event", to, { text, key: `workstream:${key}` }, mail),
       );
+    },
+    brief: (project, id, text) =>
+      postToOwner(ports.projects, { project, id }, (to, mail) => {
+        const asked = mail.list(to, ["waiting", "in_turn"]).some(isBriefMail);
+        if (!asked)
+          postAutomatic(
+            "workstream.brief",
+            to,
+            { text, key: `${BRIEF_MAIL}${randomUUID()}` },
+            mail,
+          );
+        return true;
+      }) ?? false,
+    briefing: (project, id) => {
+      const { owner, session } = openOwner(ports.projects, { project, id });
+      if (!owner || !session) return false;
+      try {
+        return ports.projects.run(owner, () =>
+          owner.state.conversations.chatMail().open(session).some(isBriefMail),
+        );
+      } catch {
+        // The mailbox reports its own failure; the workstream is still listed.
+        return false;
+      }
     },
     archived: (projectId, id) =>
       ports.withProject(projectId, () =>
