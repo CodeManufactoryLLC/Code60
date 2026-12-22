@@ -28,8 +28,10 @@ export function WorkstreamBrief({
     <section className="workstream-brief" aria-label="Brief">
       {briefing && (
         <p className="workstream-brief-writing" role="status">
-          <ActivityLoading />
-          Writing a brief
+          {briefing === "writing" && <ActivityLoading />}
+          {briefing === "writing"
+            ? "Writing a brief"
+            : "The brief starts when the Work Owner finishes its current turn"}
         </p>
       )}
       {brief && (

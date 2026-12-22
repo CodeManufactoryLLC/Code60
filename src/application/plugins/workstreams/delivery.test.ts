@@ -142,7 +142,7 @@ async function started(autonomy: WorkstreamAutonomy = "pull_request") {
       limitsChanged,
       notify,
       brief: () => true,
-      briefing: () => false,
+      briefing: () => null,
     });
     return { plugins, state };
   };

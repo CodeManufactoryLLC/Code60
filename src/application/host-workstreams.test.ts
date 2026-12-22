@@ -116,7 +116,7 @@ describe("a workstream's Work Owner", () => {
     const { conversations, session } = owner();
     session.chat = { runs: () => [{ id: "claude-0", status: "idle", pending: [] }] } as never;
     const rows: { id: string; key?: string; from: string; state: string; text: string }[] = [];
-    const open = () => rows.filter(({ state }) => state === "waiting");
+    const open = () => rows.filter(({ state }) => state !== "delivered");
     vi.spyOn(conversations, "chatMail").mockReturnValue({
       open,
       list: open,
@@ -134,13 +134,15 @@ describe("a workstream's Work Owner", () => {
       {} as never,
     );
     expect(chats.brief("/other", id, "Brief")).toBe(false);
-    expect(chats.briefing("/other", id)).toBe(false);
+    expect(chats.briefing("/other", id)).toBe(null);
     expect(chats.brief("/project", id, "Brief")).toBe(true);
     expect(chats.brief("/project", id, "Brief")).toBe(true);
     expect(rows).toHaveLength(1);
-    expect(chats.briefing("/project", id)).toBe(true);
+    expect(chats.briefing("/project", id)).toBe("waiting");
+    for (const row of rows) row.state = "in_turn";
+    expect(chats.briefing("/project", id)).toBe("writing");
     withdrawBrief(session, conversations);
-    expect(chats.briefing("/project", id)).toBe(false);
+    expect(chats.briefing("/project", id)).toBe(null);
     chats.brief("/project", id, "Brief");
     expect(new Set(rows.map(({ key }) => key)).size).toBe(2);
     // A mailbox that cannot be used never keeps the person from stopping.
@@ -148,7 +150,7 @@ describe("a workstream's Work Owner", () => {
       throw new Error("closed");
     });
     expect(() => withdrawBrief(session, conversations)).not.toThrow();
-    expect(chats.briefing("/project", id)).toBe(false);
+    expect(chats.briefing("/project", id)).toBe(null);
     conversations.stop();
   });
 

@@ -142,14 +142,16 @@ export function workstreamChats(
       }) ?? false,
     briefing: (project, id) => {
       const { owner, session } = openOwner(ports.projects, { project, id });
-      if (!owner || !session) return false;
+      if (!owner || !session) return null;
       try {
-        return ports.projects.run(owner, () =>
-          owner.state.conversations.chatMail().open(session).some(isBriefMail),
+        const row = ports.projects.run(owner, () =>
+          owner.state.conversations.chatMail().open(session).find(isBriefMail),
         );
+        // It waits while the Work Owner is in another turn, which can take many minutes.
+        return row ? (row.state === "in_turn" ? "writing" : "waiting") : null;
       } catch {
         // The mailbox reports its own failure; the workstream is still listed.
-        return false;
+        return null;
       }
     },
     archived: (projectId, id) =>

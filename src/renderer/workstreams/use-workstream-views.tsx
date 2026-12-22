@@ -290,7 +290,7 @@ export function useWorkstreamViews({
         <>
           <WorkstreamHeader
             key={summary.id}
-            briefing={summary.briefing}
+            briefing={!!summary.briefing}
             onCatchUp={() =>
               attempt(async () => {
                 await api.brief(identity(summary));

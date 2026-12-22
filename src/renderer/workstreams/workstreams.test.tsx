@@ -127,7 +127,7 @@ describe("the workstream tree", () => {
       { questions: [asked] },
       { unreadable: [{ id: "x", problem: "bad" }] },
       { problem: "gone" },
-      { briefing: true },
+      { briefing: "waiting" as const },
       { reviewing: true },
     ])
       expect(labels(busy)).toEqual(["one"]);

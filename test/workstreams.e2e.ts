@@ -167,6 +167,19 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
     await expect(turns).toHaveCount(before + 1);
 
+    // During a long turn the page says that the brief waits, and Stop takes it back.
+    await again
+      .getByRole("textbox", { name: "Message", exact: true })
+      .fill("Work until I stop you");
+    await again.getByRole("button", { name: "Send", exact: true }).click();
+    const stop = again.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
+    await expect(brief.getByRole("status")).toContainText("when the Work Owner finishes");
+    await shot(again, "7-brief-waits");
+    await stop.click();
+    await expect(brief.getByRole("status")).toHaveCount(0);
+
     // With every task finished and nothing waiting it goes to Quiet once the person leaves it.
     for (const name of await readdir(tasks)) {
       const file = join(tasks, name, "task.json");
@@ -181,7 +194,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await newProjectSession(again, "shop");
     await expect(quiet).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: "Orders export" })).toHaveCount(0);
-    await shot(again, "7-quiet");
+    await shot(again, "8-quiet");
     await quiet.click();
     await tree.getByText("Orders export", { exact: true }).click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();

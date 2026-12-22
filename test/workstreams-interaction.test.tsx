@@ -612,7 +612,7 @@ describe("coming back to a workstream", () => {
   });
 
   it("says that a brief is being written, and shows nothing before there is one", () => {
-    const show = (briefing: boolean) =>
+    const show = (briefing: WorkstreamSummary["briefing"]) =>
       renderToStaticMarkup(
         <WorkstreamBrief
           brief={undefined}
@@ -622,8 +622,10 @@ describe("coming back to a workstream", () => {
           openLink={vi.fn()}
         />,
       );
-    expect(show(true)).toContain("Writing a brief");
-    expect(show(false)).toBe("");
+    expect(show("writing")).toContain("Writing a brief");
+    expect(show("waiting")).toContain("starts when the Work Owner finishes");
+    expect(show("waiting")).not.toContain("Writing a brief");
+    expect(show(null)).toBe("");
   });
 });
 

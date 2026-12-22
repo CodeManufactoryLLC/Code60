@@ -90,6 +90,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 - After four hours or more away, Code60 looks for changes since the last visit or the last brief, whichever is later: tasks, workspace files, pull requests, deliveries and agent time. What the person saved themself is not a change.
 - If something changed, the Work Owner is asked for a brief. If nothing did, the last brief is shown with its date and no turn starts.
 - Catch Me Up asks for a new brief at any time. One brief is asked for at a time.
+- The brief goes ahead of all other waiting messages, but never interrupts a turn. Until the current turn ends the page says that the brief waits for it.
 - The Work Owner's last message of that turn is the brief. It stays in the chat and is shown at the top of the workstream. Questions and confirmations are shown, and messages are accepted, while it is written.
 - A brief is written past the daily limit and after an earlier Stop, because the person asked for it by coming back. Stop takes back one that is being written.
 - If the Work Owner's chat is not open, nothing is asked and the visit is not recorded, so the next visit asks again.

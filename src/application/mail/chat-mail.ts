@@ -15,14 +15,13 @@ import { agentMailOf, BRIEF_MAIL } from "./post.js";
 import { type ActiveTemplate, mailSender } from "./senders.js";
 
 /**
- * A project chat's automatic mail (`chat:<runId>`) as the routes posted it: read from each row's sender key, ranked and grouped into the next turn, and
- * rendered as that route rendered its turn before the mailbox, with the route's own sender
+ * A project chat's automatic mail (`chat:<runId>`) as the routes posted it: read from each row's
+ * sender key, ranked and grouped into the next turn, and rendered as that route rendered its turn before the mailbox, with the route's own sender
  * (REQ-2.1 to REQ-3.2). Mail other conversations sent goes as the mailbox's own batch.
  *
  * Order after the person's queued messages: a brief they asked for, review feedback, messages from
- * other agents and
- * workstream events, mail from other conversations, worker results (together, by originating
- * task), then schedule runs.
+ * other agents and workstream events, mail from other conversations, worker results (together, by
+ * originating task), then schedule runs.
  */
 
 /**

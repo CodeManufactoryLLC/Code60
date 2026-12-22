@@ -112,7 +112,7 @@ describe("workstreams", () => {
       limitsChanged: vi.fn(),
       notify: vi.fn(),
       brief: () => true,
-      briefing: () => false,
+      briefing: () => null,
     });
     await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
     expect(archived).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
@@ -347,7 +347,7 @@ describe("coming back", () => {
       limitsChanged: vi.fn(),
       notify: vi.fn(),
       brief: (_project, _id, text) => open.value && asked.push(text) > 0,
-      briefing: () => asked.length > 0,
+      briefing: () => (asked.length ? "waiting" : null),
     });
     const age = async (path: string, at: Date) => utimes(join(now.root, path), at, at);
     await age("workstream.md", new Date(0));
@@ -372,7 +372,7 @@ describe("coming back", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain("--- Re-orientation brief ---");
     expect(data(asked[0])).toMatchObject({ changedFiles: ["notes.md"], changedTasks: [] });
-    expect((await list())?.briefing).toBe(true);
+    expect((await list())?.briefing).toBe("waiting");
     // The visit itself is on record, so staying does not ask again.
     await visit();
     expect(asked).toHaveLength(1);

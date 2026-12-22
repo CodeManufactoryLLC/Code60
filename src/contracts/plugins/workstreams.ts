@@ -220,7 +220,7 @@ export const workstreamSummarySchema = z.strictObject({
   /** The Work Owner's last re-orientation brief (REQ-6.1). */
   brief: z.strictObject({ text: z.string(), at: z.string() }).optional(),
   /** A new brief is asked for and not written yet. */
-  briefing: z.boolean(),
+  briefing: z.enum(["waiting", "writing"]).nullable(),
   /** An independent review runs now. */
   reviewing: z.boolean(),
   /** The workspace folder is missing or could not be read. */

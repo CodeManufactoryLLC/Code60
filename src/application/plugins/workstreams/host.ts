@@ -78,7 +78,7 @@ export interface WorkstreamChats {
    */
   brief(project: string, id: string, text: string): boolean;
   /** Whether a brief is asked for and not written yet. */
-  briefing(project: string, id: string): boolean;
+  briefing(project: string, id: string): WorkstreamSummary["briefing"];
 }
 
 /** A workstream another agent can message. */
@@ -634,7 +634,7 @@ export class HostWorkstreams {
     const base = {
       ...{ id, projectId, title, archived, createdAt, updatedAt, limits },
       ...(brief ? { brief } : {}),
-      briefing: !archived && (this.#chats?.briefing(record.project, id) ?? false),
+      briefing: archived ? null : (this.#chats?.briefing(record.project, id) ?? null),
       reviewing: this.deliveries.underReview(record),
       ...(limits.dailyMinutes === null
         ? {}
