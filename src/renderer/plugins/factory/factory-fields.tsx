@@ -141,8 +141,9 @@ export function FactoryFields({
         <p className="factory-gate-note">
           Every active agent draws from the same build allowance, including parallel work, reviews
           and repairs. Pauses and waits for you are free. Leave optional counts blank to use the
-          allowance alone. Each build at once has its own worktree. Approved pull requests merge one
-          at a time, and each is brought up to the base branch first.
+          allowance alone. Each build at once has its own worktree. Each approved pull request
+          merges as soon as it is ready; GitHub's branch rules decide whether it must be up to date
+          first.
         </p>
         <Checkbox
           id="factory-auto-approve"

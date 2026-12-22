@@ -224,14 +224,41 @@ describe("a Factory build's stop question in the workflow player", () => {
     },
   );
 
-  it("shows each choice as a button labelled with what it does (REQ-1.1)", () => {
+  it("asks nothing in Delivery: the stop is the Work Owner's to settle in its chat", () => {
     const html = render(stopped("choice", { choices }));
-    expect(html).toContain("Your decision: the review limit was reached.");
-    expect(html).toContain(">Repair the findings</button>");
-    expect(html).toContain('title="Starts a repair and a review."');
-    expect(html).toContain(">Leave it in Needs attention</button>");
-    expect(html).toContain("Note (optional)");
-    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Repair the findings/);
+    expect(html).toContain("Waiting on its Work Owner");
+    expect(html).not.toContain("Your decision: the review limit was reached.");
+    expect(html).not.toContain("Repair the findings");
+    expect(html).not.toContain("Leave it in Needs attention");
+    expect(html).not.toContain("Note (optional)");
+  });
+
+  it("shows the Work Owner's question and recommendation without buttons", () => {
+    const html = render(
+      record({
+        status: "paused",
+        budget: { spent: { worker: 100 }, remainingMs: 60000 },
+        decisions: [
+          {
+            id: questionId,
+            text: "Your decision: a check failed on the merge commit.",
+            taskIndex: 0,
+            kind: "choice",
+            choices,
+            ownerReview: {
+              status: "person",
+              question: "Secret scanning failed on main. Take the step again?",
+              recommendation: "Leave it: the failure is outside this build.",
+            },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain("Reply to the Work Owner in the capability chat");
+    expect(html).toContain("Secret scanning failed on main. Take the step again?");
+    expect(html).toContain("Leave it: the failure is outside this build.");
+    expect(html).not.toContain("Repair the findings");
+    expect(html).not.toContain("Note (optional)");
   });
 
   it("still names its Work Owner and links to it (#889)", () => {

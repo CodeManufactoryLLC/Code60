@@ -222,6 +222,19 @@ const ownerReply = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/**
+ * What a build's Work Owner may answer when a delivery step stopped: one of the offered choices
+ * with what it found, or the question it brings to the person in its own chat.
+ */
+const deliveryReply = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("delivery"), choice: z.string(), note: coordinatorText }),
+  z.object({
+    kind: z.literal("escalate"),
+    question: coordinatorText,
+    recommendation: coordinatorText,
+  }),
+]);
+
 const coordinatorReplies = {
   stage_start: z.object({
     kind: z.literal("briefing"),
@@ -263,7 +276,7 @@ export type WorkflowChatPoint = Exclude<CoordinatorPoint, "merge_conflict">;
 export interface WorkflowChatDecision {
   /** The engine's id of the run. */
   runId: string;
-  point: WorkflowChatPoint | "verification";
+  point: WorkflowChatPoint | "verification" | "delivery";
   /** What the decision is made on, as JSON: the point, the plan, the accepted work, the point's data. */
   data: string;
   /** Checks a reply: what to fix, or undefined when the point accepts it. */
@@ -330,6 +343,8 @@ function reviewRoundQuestion(
 const STOP_CHOICES = 32;
 /** Characters a stop question's choice id or label may have; a button's label stays short. */
 const CHOICE_LENGTH = 256;
+/** Most characters of a stopped step's reason and findings that its Work Owner is sent. */
+const OWNER_STOP_LENGTH = 12_000;
 
 /** One thing the caller can do with a stopped delivery step, as a stop question offers it. */
 interface DeliveryChoice {
@@ -1077,6 +1092,8 @@ export class WorkflowEngine {
       pause: { at: this.now(), ...pausedAfterRestart("running") },
       notice: INSPECT_FIRST,
     });
+    // A stopped delivery step saved with the run goes back to its Work Owner.
+    this.reviewDelivery(r);
     if (outcome === "paused") {
       this.note(r, "paused", { turnCutShort: true });
       return;
@@ -1291,6 +1308,10 @@ export class WorkflowEngine {
       });
     } finally {
       this.permit(r);
+      // A stopped step that was answered, or whose run ended, no longer waits on the Work Owner.
+      const review = this.deliveryReviews.get(r.id);
+      if (review && (r.hold?.kind !== "delivery" || r.hold.question.id !== review.id))
+        this.endDeliveryReview(r.id);
     }
   }
 
@@ -1824,6 +1845,8 @@ export class WorkflowEngine {
           ].join("\n\n"),
           choices: offered.choices,
           ...(offered.findings === undefined ? {} : { findings: offered.findings }),
+          // A Factory build's stop goes to its Work Owner, never to the person directly.
+          ...(r.agentTime ? { ownerReview: { status: "reviewing" as const } } : {}),
         }
       : {
           id: randomUUID(),
@@ -1834,8 +1857,113 @@ export class WorkflowEngine {
           ].join(" "),
         };
     this.apply(r, { type: "delivery_held", question });
-    await this.save(r, "needs_input", question);
+    if (await this.save(r, "needs_input", question)) this.reviewDelivery(r);
     return "asked";
+  }
+
+  /** The Work Owner consultation of each run's stopped step, so one runs per question. */
+  private readonly deliveryReviews = new Map<string, { id: string; stop: AbortController }>();
+
+  /** Ends the Work Owner's consultation on a stopped step that no longer waits. */
+  private endDeliveryReview(id: string): void {
+    this.deliveryReviews.get(id)?.stop.abort(new WorkflowHalted());
+    this.deliveryReviews.delete(id);
+  }
+
+  private setDeliveryReview(r: StoredRun, ownerReview: OwnerReview): void {
+    const id = r.hold?.question.id;
+    this.apply(r, { type: "delivery_review", ownerReview });
+    this.note(r, "owner_review", { id, ...ownerReview });
+  }
+
+  /**
+   * A Factory build's stopped delivery step belongs to its Work Owner: it takes one of the
+   * offered choices, or brings a question and its recommendation to the person in its own chat,
+   * whose reply it passes back with one of the choices. Also takes up a stop saved before this
+   * existed. No elapsed time decides, and a Work Owner that cannot be reached is shown as such.
+   */
+  private reviewDelivery(r: StoredRun): void {
+    const q = r.hold?.kind === "delivery" ? r.hold.question : undefined;
+    if (!r.agentTime || !q?.choices?.length || r.status !== "paused" || this.closing) return;
+    if (q.ownerReview && q.ownerReview.status !== "reviewing") return;
+    if (this.deliveryReviews.get(r.id)?.id === q.id) return;
+    if (!q.ownerReview) this.setDeliveryReview(r, { status: "reviewing" });
+    this.endDeliveryReview(r.id);
+    const attempt = { id: q.id, stop: new AbortController() };
+    this.deliveryReviews.set(r.id, attempt);
+    const choices = q.choices;
+    // More reviews are the person's to allow, whatever the Work Owner finds.
+    const personOnly = choices.filter((choice) => choice.id === "repair").map((c) => c.id);
+    const parse = (value: unknown) => {
+      const reply = deliveryReply.safeParse(value, { jitless: true });
+      if (!reply.success || reply.data.kind !== "delivery") return reply;
+      const { choice } = reply.data;
+      return choices.some((offered) => offered.id === choice) && !personOnly.includes(choice)
+        ? reply
+        : undefined;
+    };
+    const review = async () => {
+      let result: unknown;
+      try {
+        result = await this.chatFor(r)?.({
+          runId: r.id,
+          point: "delivery",
+          timeoutMs: 0,
+          signal: attempt.stop.signal,
+          data: JSON.stringify({
+            questionId: q.id,
+            // Bounded, so the decision always fits one message to the Work Owner.
+            stopped: q.text.slice(0, OWNER_STOP_LENGTH),
+            choices: choices.map(({ id, label, detail }) => ({
+              id,
+              label,
+              ...(detail ? { detail: detail.slice(0, CHOICE_LENGTH) } : {}),
+            })),
+            ...(personOnly.length ? { personOnly } : {}),
+            ...(r.delivery?.length ? { steps: r.delivery.slice(-5) } : {}),
+            checkout: r.checkout,
+          }),
+          check: (value) => {
+            const reply = parse(value);
+            if (reply?.success) return undefined;
+            return reply
+              ? "Take one of the choices with a note, or provide a question and recommendation for the person"
+              : "Take a choice this stop offers you, or escalate a choice only the person can make";
+          },
+        });
+      } catch {
+        // The stop stays with the Work Owner even when its provider is offline.
+      }
+      if (this.deliveryReviews.get(r.id) !== attempt) return;
+      this.deliveryReviews.delete(r.id);
+      const hold = r.hold;
+      if (
+        attempt.stop.signal.aborted ||
+        this.closing ||
+        hold?.kind !== "delivery" ||
+        hold.question.id !== q.id ||
+        hold.question.ownerReview?.status !== "reviewing"
+      )
+        return;
+      const reply = parse(result);
+      if (!reply?.success) this.setDeliveryReview(r, { status: "unavailable" });
+      else if (reply.data.kind === "delivery")
+        try {
+          this.answer(r.id, q.id, reply.data.note, undefined, reply.data.choice, true);
+        } catch {
+          // The choice could not be taken now (an amendment waits): the stop can be retried.
+          this.setDeliveryReview(r, { status: "unavailable" });
+        }
+      else
+        this.setDeliveryReview(r, {
+          status: "person",
+          question: reply.data.question,
+          recommendation: reply.data.recommendation,
+        });
+    };
+    void review().catch((error) =>
+      this.warn(`Could not resolve the Work Owner's delivery decision: ${diagnostic(error)}`),
+    );
   }
 
   /**
@@ -2072,6 +2200,7 @@ export class WorkflowEngine {
   }
 
   private forget(id: string): void {
+    this.endDeliveryReview(id);
     this.budgets.get(id)?.clear();
     this.budgets.delete(id);
     this.clocks.delete(id);
@@ -2297,6 +2426,17 @@ export class WorkflowEngine {
     }
     if (!isTerminal(r.status) && r.hold?.question.id === questionId) {
       if (r.status !== "paused") throw new Error("Workflow is still pausing.");
+      if (
+        !actor &&
+        !workOwner &&
+        choice === "retry_owner" &&
+        r.hold.kind === "delivery" &&
+        r.hold.question.ownerReview?.status === "unavailable"
+      ) {
+        this.setDeliveryReview(r, { status: "reviewing" });
+        this.reviewDelivery(r);
+        return this.status(id);
+      }
       const choices = r.hold.question.choices;
       if (choice !== undefined && !choices?.some((offered) => offered.id === choice))
         throw new Error(
@@ -2571,6 +2711,7 @@ export class WorkflowEngine {
     this.shutdown.abort();
     // Every workflow loses its permit to work.
     for (const r of this.runs.values()) this.permit(r);
+    for (const id of [...this.deliveryReviews.keys()]) this.endDeliveryReview(id);
     // A store that could not be read was reported by `load`; closing goes on without it.
     await this.ready.catch(() => {});
     for (const turn of this.turns.values()) turn.deadline?.clear();

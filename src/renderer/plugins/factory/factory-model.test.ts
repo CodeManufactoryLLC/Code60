@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { FACTORY_DEFAULT_SETTINGS, type Factory } from "../../../bridge/index.js";
 import { factoryApi } from "./factory-api.js";
-import { draftSettings, SETTINGS_GROUPS, settingsDraft, settingsGroup } from "./factory-model.js";
+import {
+  draftSettings,
+  SETTINGS_GROUPS,
+  settingsDraft,
+  settingsGroup,
+  suggestedDraft,
+} from "./factory-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const factory = (fields: Partial<Factory> = {}): Factory => ({
@@ -95,6 +101,26 @@ describe("factory settings draft", () => {
       [{ protectedPaths: "p".repeat(2001) }, "protectedPaths", "Use at most 2000 characters."],
     ] as const)
       expect(draftSettings({ ...draft, ...fields })).toEqual({ field, message });
+  });
+});
+
+describe("a new Factory's draft from the repository", () => {
+  const draft = settingsDraft(FACTORY_DEFAULT_SETTINGS);
+  const suggested = { baseBranch: "develop", mergeMethod: "rebase" } as const;
+  it("takes the base branch and merge method GitHub reports", () => {
+    expect(suggestedDraft(draft, suggested)).toEqual({
+      ...draft,
+      baseBranch: "develop",
+      mergeMethod: "rebase",
+    });
+  });
+  it("leaves a field the person already changed", () => {
+    const typed = { ...draft, baseBranch: "release", mergeMethod: "merge" };
+    expect(suggestedDraft(typed, suggested)).toEqual(typed);
+    expect(suggestedDraft({ ...draft, baseBranch: "release" }, suggested)).toMatchObject({
+      baseBranch: "release",
+      mergeMethod: "rebase",
+    });
   });
 });
 

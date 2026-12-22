@@ -153,6 +153,35 @@ describe("octokitGithub", () => {
     ]);
   });
 
+  it("reads a repository's default branch and the merge methods it allows", async () => {
+    let body: Record<string, unknown> = {
+      default_branch: "develop",
+      allow_squash_merge: false,
+      allow_merge_commit: true,
+      allow_rebase_merge: true,
+      description: "ignored",
+    };
+    const github = fakeGithub(TOKEN, { "/repos/acme/widgets": () => json(body) });
+    const client = octokitGithub(github.network);
+    expect(await client.repositoryDefaults(TOKEN, repository)).toEqual({
+      defaultBranch: "develop",
+      mergeMethods: ["merge", "rebase"],
+    });
+    // Without enough permission GitHub leaves the merge switches out.
+    body = { default_branch: "master" };
+    expect(await client.repositoryDefaults(TOKEN, repository)).toEqual({ defaultBranch: "master" });
+    body = { default_branch: "" };
+    const invalid = await client
+      .repositoryDefaults(TOKEN, repository)
+      .catch((cause: unknown) => cause);
+    expect((invalid as GithubError).problem).toBe("invalid-response");
+    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /repos/acme/widgets",
+      "GET /repos/acme/widgets",
+      "GET /repos/acme/widgets",
+    ]);
+  });
+
   it("classifies every failure shape GitHub emits as a fixed problem without response text", async () => {
     const cases: [Response | Error, string][] = [
       [json({ message: "Bad credentials SECRET-TEXT" }, 401), "unauthorized"],

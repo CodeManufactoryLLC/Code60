@@ -415,6 +415,35 @@ describe("GithubService push credential for the Factory (SEC-4.5.11)", () => {
   });
 });
 
+describe("GithubService repository defaults for a new Factory (KB-SUB-002)", () => {
+  it("reads the default branch and allowed merge methods of the project's own repository", async () => {
+    const { service, github } = fixture({ signedIn: true });
+    github.state.routes["/repos/acme/widgets"] = () =>
+      json({ default_branch: "develop", allow_squash_merge: false, allow_merge_commit: true });
+    expect(await service.factoryRepository("/repo")).toEqual({
+      defaultBranch: "develop",
+      mergeMethods: ["merge"],
+    });
+    const read = github.requests.filter(({ url }) => url.pathname === "/repos/acme/widgets");
+    expect(read.map(({ method }) => method)).toEqual(["GET"]);
+  });
+
+  it("fails without a sign-in or a github.com origin, before any request", async () => {
+    const signedOut = fixture();
+    await expect(signedOut.service.factoryRepository("/repo")).rejects.toThrow(
+      "GitHub is not connected",
+    );
+    expect(signedOut.github.requests).toEqual([]);
+    const elsewhere = fixture({ signedIn: true, origin: "https://gitlab.com/acme/widgets.git" });
+    await expect(elsewhere.service.factoryRepository("/repo")).rejects.toThrow(
+      "This project's origin remote is not a github.com repository.",
+    );
+    expect(
+      elsewhere.github.requests.filter(({ url }) => url.pathname.startsWith("/repos/")),
+    ).toEqual([]);
+  });
+});
+
 describe("GithubService overview", () => {
   it("reads open pull requests with check summaries and open issues", async () => {
     const { service, github, signIn } = fixture();

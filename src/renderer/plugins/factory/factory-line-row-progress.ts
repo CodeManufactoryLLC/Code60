@@ -86,7 +86,7 @@ function stageProgress(row: LineRow, context: RowProgressContext): LineProgress 
         ? buildingProgress(row.item, row.settings, context.now, row.run)
         : undefined;
     case "factory-deploying":
-      return row.item ? deployProgress(row.item, row.settings, context.now) : undefined;
+      return row.item ? deployProgress(row.item, context.now) : undefined;
     case "factory-review":
       return row.item && row.settings
         ? reviewProgress(row.item, row.settings, asking(row))

@@ -19,6 +19,7 @@ import {
   type FactoryReviewInput,
   type GithubCommitChecks,
   type GithubFactoryPullState,
+  type GithubRepositoryDefaults,
   type WorkflowProviderOption,
 } from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
@@ -68,6 +69,8 @@ export interface FactoryDelivery {
   review: FactoryReviewRun;
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
   factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks>;
+  /** Absent, a Factory nobody saved yet keeps the built-in base branch and merge method. */
+  factoryRepository?(directory: string, signal?: AbortSignal): Promise<GithubRepositoryDefaults>;
   factoryStageLabel: FactoryBuilds["label"];
   factoryMerge(
     directory: string,
@@ -78,6 +81,9 @@ export interface FactoryDelivery {
     pull: Parameters<FactoryBuilds["openPullRequest"]>[1],
   ): Promise<{ repository: string; number: number }>;
 }
+
+/** How long a page's read of a Factory waits for GitHub to describe the repository. */
+const REPOSITORY_READ_MS = 5_000;
 
 /** Repairs and retries of a Factory build: the defaults of a workflow a person starts. */
 const ATTEMPTS = 2;
@@ -120,6 +126,7 @@ export function factoryBuilds(
   specChats: FactorySpecChats = () => new Map(),
   workingSpecAgents: () => Map<string, number> = () => new Map(),
 ): FactoryBuilds {
+  const describe = delivery.factoryRepository?.bind(delivery);
   return {
     providers,
     defaultProvider,
@@ -193,6 +200,10 @@ export function factoryBuilds(
       return { base: commit, conflicts: merged.conflicts };
     },
     base: (repository, base) => delivery.fetchFactoryBase(repository, base),
+    // Bounded, so a page never waits long on a GitHub that does not answer.
+    ...(describe
+      ? { repository: (project) => describe(project, AbortSignal.timeout(REPOSITORY_READ_MS)) }
+      : {}),
     review: (input, onText, workflowId, commit) => {
       const last = workflows.workflowSnapshot?.(workflowId)?.accepted.at(-1);
       const evidence = last && { revision: last.revision, reason: last.verdict.reason };
@@ -215,6 +226,17 @@ export function factoryBuilds(
         inQueue: pull.inQueue,
         mergeCommit: pull.mergeCommit,
         checks: pull.checks.state,
+        ...(pull.required
+          ? {
+              required: {
+                state: pull.required.state,
+                passed: pull.required.passed,
+                optionalFailed: pull.required.optionalFailed.map((name) =>
+                  name.slice(0, FACTORY_LIMITS.checkRunName),
+                ),
+              },
+            }
+          : {}),
       };
     },
     label: async (repository, number, label) => {

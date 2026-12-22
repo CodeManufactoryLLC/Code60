@@ -139,6 +139,8 @@ type ControlEvent =
   | { type: "released"; answer: string; choice?: string; note?: string }
   /** A step taken with a completed workflow's work stopped, and the person is asked. */
   | { type: "delivery_held"; question: Question }
+  /** Where a stopped step's question stands with the build's Work Owner. */
+  | { type: "delivery_review"; ownerReview: NonNullable<Question["ownerReview"]> }
   /** A completed workflow is given more tasks. */
   | { type: "extended"; tasks: readonly PlanTask[]; rotate?: boolean }
   /** The person lets a stage pass whose check did not. */
@@ -643,6 +645,15 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       delete draft.endedAt;
       draft.pause = { at: ctx.now, turnCutShort: false };
       setStatus(run, "paused", ctx);
+      return undefined;
+    }
+    case "delivery_review": {
+      const hold = run.hold;
+      if (hold?.kind !== "delivery") refuse(event, "no stopped step waits");
+      draft.hold = {
+        kind: "delivery",
+        question: { ...hold.question, ownerReview: event.ownerReview },
+      };
       return undefined;
     }
     case "extended": {

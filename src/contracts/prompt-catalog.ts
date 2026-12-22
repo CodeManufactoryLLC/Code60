@@ -1040,7 +1040,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "spec.chat-decision",
     "spec",
     "Work Owner build decision",
-    "Sent to a spec's Work Owner when its Factory build reaches a decision point (a stage start, a question, a stage check, a task out of tries, a limit), with the decision id, the reply that point accepts, and the build's state as data.",
+    "Sent to a spec's Work Owner when its Factory build reaches a decision point (a stage start, a question, a stage check, a task out of tries, a limit, a stopped delivery step), with the decision id, the reply that point accepts, and the build's state as data.",
     "Work Owners",
     SCHEMA_REASON,
     `${SPEC_CHAT_DECISION_TEMPLATE}\n\n{{reply}} is one of:\n${Object.entries(

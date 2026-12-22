@@ -22,14 +22,17 @@ import {
   type FactoryLine,
   type FactoryLineStage,
   type FactoryModelRequest,
+  type FactoryRepositorySettings,
   type FactoryReview,
   type FactoryReviewStream,
   type FactorySpecTokens,
   type FactoryTaskRequest,
   type FactoryTokens,
   factoryProtectedPath,
+  factoryRepositorySettings,
   factoryStageLabel,
   factoryStageTokens,
+  githubMergeChecks,
   isFactoryStatus,
   lineDueAt,
   lineFull,
@@ -262,6 +265,18 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   missing: "The record of the repair's workflow is missing.",
 };
 
+/** How long one answer about a repository's default branch and merge methods stands. */
+const DISCOVERY_MS = 60_000;
+
+/** One read of a repository's defaults for a Factory nobody saved yet. */
+interface Discovery {
+  /** When GitHub was asked. */
+  at: number;
+  done: Promise<void>;
+  /** Absent until GitHub answers, and when it could not be read. */
+  settings: FactoryRepositorySettings | undefined;
+}
+
 /**
  * A build or repair that says it is running and cannot be: Code60 lost track of its run, or
  * nothing about it changed for longer than the workflow's own time limit, which would have asked
@@ -316,6 +331,8 @@ export class HostFactory {
   private openings = 0;
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
+  /** What GitHub reported for each project whose Factory nobody saved yet. Memory only. */
+  private readonly discovered = new Map<string, Discovery>();
   /** The reviewer's text while a review runs, to watch; memory only. */
   private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
   /** When the Factory last read each spec's pull request, by project and task; memory only. */
@@ -576,6 +593,57 @@ export class HostFactory {
   }
 
   /**
+   * The Factory for its page. For a Factory nobody saved yet it first asks GitHub what the
+   * project's repository uses, so the form shows that base branch and merge method (KB-SUB-002).
+   */
+  async show(request: FactoryIdentity): Promise<Factory> {
+    this.ports.assertDatabase(request.databaseEpoch);
+    await this.discover(this.ports.project(request));
+    return this.get(request);
+  }
+
+  /**
+   * Reads the repository's default branch and allowed merge methods from GitHub for a Factory
+   * nobody saved yet, at most once every `DISCOVERY_MS`. The backend reads the project's own
+   * `origin` repository; nothing here comes from the browser or an agent (SEC-2.4.2). Memory
+   * only: the values are saved when a person saves the form or turns the Factory on. While
+   * GitHub cannot be read the built-in defaults stand. Never throws.
+   */
+  private async discover(project: string): Promise<void> {
+    if (this.factory().state(project).revision !== 0) {
+      this.discovered.delete(project);
+      return;
+    }
+    const read = this.builds()?.repository;
+    if (!read) return;
+    const now = Date.parse(this.ports.now());
+    const last = this.discovered.get(project);
+    if (last && now - last.at < DISCOVERY_MS) return last.done;
+    // The last answer stands while GitHub is asked again, and goes when GitHub cannot be read.
+    const entry: Discovery = { at: now, done: Promise.resolve(), settings: last?.settings };
+    entry.done = read(project).then(
+      (repository) => {
+        entry.settings = factoryRepositorySettings(repository);
+      },
+      () => {
+        entry.settings = undefined;
+      },
+    );
+    this.discovered.set(project, entry);
+    return entry.done;
+  }
+
+  /**
+   * The saved state, or for a Factory nobody saved yet the built-in settings with the base branch
+   * and merge method GitHub last reported for the repository. A saved value always wins.
+   */
+  private shown(project: string): ReturnType<FactoryStore["state"]> {
+    const state = this.factory().state(project);
+    const found = state.revision === 0 ? this.discovered.get(project)?.settings : undefined;
+    return found ? { ...state, settings: { ...state.settings, ...found } } : state;
+  }
+
+  /**
    * Every known project's saved Factory, by stored ID. A Factory that is on also counts the tasks
    * in each of its columns; one that is off holds no columns of its own.
    */
@@ -722,7 +790,8 @@ export class HostFactory {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const factory = this.factory();
-      const saved = factory.state(project);
+      // A first turn-on saves the settings the page showed, with what GitHub reported.
+      const saved = this.shown(project);
       if (saved.revision !== request.revision)
         throw new Error("The Factory changed. Reload and try again.");
       const at = this.ports.now();
@@ -958,50 +1027,6 @@ export class HostFactory {
       }
       this.ports.changed();
     });
-  }
-
-  /**
-   * The title of the spec ahead of task `taskId` in its project's merge lane, or undefined when it
-   * is at the head: the lane holds specs past Deploying's gate that have not merged yet, in the
-   * order they joined it.
-   */
-  private laneAhead(project: string, taskId: string, laneAt: string): string | undefined {
-    const tasks = this.tasks().projectTasks(project);
-    const status = new Map(tasks.map((task) => [task.id, task.status]));
-    // Specs that joined at the same moment go in the order of the board.
-    const place = new Map(tasks.map((task, index) => [task.id, index]));
-    const order = (entry: FactoryItem) =>
-      [entry.laneAt ?? "", place.get(entry.taskId) ?? 0] as const;
-    const before = (a: FactoryItem, b: FactoryItem) => {
-      const [at, index] = order(a);
-      const [otherAt, otherIndex] = order(b);
-      return at < otherAt || (at === otherAt && index < otherIndex);
-    };
-    const self = { taskId, laneAt } as FactoryItem;
-    const first = this.factory()
-      .items(project)
-      .filter(
-        (entry) =>
-          entry.taskId !== taskId &&
-          entry.laneAt !== undefined &&
-          status.get(entry.taskId) === "factory-review" &&
-          before(entry, self),
-      )
-      .sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0))[0];
-    if (!first) return undefined;
-    return (this.specOf(project, first.specId)?.title ?? "another spec").slice(0, 200);
-  }
-
-  /** Whether another spec of the project merged after this build's branch last took its base. */
-  private baseMoved(project: string, item: FactoryItem): boolean {
-    const { baseAt } = item;
-    if (!baseAt) return false;
-    return this.factory()
-      .items(project)
-      .some(
-        (entry) =>
-          entry.taskId !== item.taskId && entry.mergedAt !== undefined && entry.mergedAt > baseAt,
-      );
   }
 
   /**
@@ -1448,8 +1473,6 @@ export class HostFactory {
       repairing: false,
       commenting: false,
       merging: false,
-      // A spec that needs a person leaves the merge lane, and joins at its end once it goes on.
-      laneAt: undefined,
       // A person's guidance goes only with the repair they chose.
       guidance: undefined,
       ...patch,
@@ -1482,7 +1505,7 @@ export class HostFactory {
         ...prepared,
         stoppedAt: held.stoppedAt,
         asked: true,
-        note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
+        note: `Waiting for an answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
       });
       return;
     }
@@ -1600,7 +1623,6 @@ export class HostFactory {
           repairing: false,
           commenting: false,
           merging: false,
-          laneAt: undefined,
           asked: false,
           stoppedAt: stopped,
           note: atReview
@@ -2069,7 +2091,6 @@ export class HostFactory {
       repairing: findings === "",
       findings: findings || undefined,
       baseCommit: updated.base,
-      baseAt: this.ports.now(),
       ...(findings === "" ? { cleanUpdates: clean + 1 } : { updates: done + 1 }),
       // The reviewer reads the new commit, on top of the reviews a person allowed.
       extraReviews: (item.extraReviews ?? 0) + 1,
@@ -2085,7 +2106,8 @@ export class HostFactory {
   /**
    * One step toward the merge of an approved pull request. The Factory merges only
    * when its setting says so, the pull request is still at the commit the reviewer approved, no
-   * protected path changed (KB-SUB-002) and every check on that commit passed. It asks GitHub at
+   * protected path changed (KB-SUB-002) and every check the base branch requires on that commit
+   * passed; a failed check that is not required is named in the note. It asks GitHub at
    * most once, and whatever it cannot tell ends in Needs attention. A merge a person makes is
    * followed in the same way.
    */
@@ -2123,6 +2145,13 @@ export class HostFactory {
       );
       return;
     }
+    // Checks the base branch does not require never block; the ones that failed are named.
+    const optional = state.required?.optionalFailed ?? [];
+    const noted = (note: string) =>
+      (optional.length
+        ? `${note} Not required, failed and did not block: ${optional.map((name) => name.slice(0, 60)).join(", ")}.`
+        : note
+      ).slice(0, FACTORY_LIMITS.note);
     if (state.state === "merged") {
       if (!state.mergeCommit) return;
       await this.change(project, taskId, "factory-deploying", {
@@ -2131,7 +2160,9 @@ export class HostFactory {
         mergedAt: at,
         mergeCommit: state.mergeCommit,
         pullState: "merged",
-        note: `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
+        note: noted(
+          `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
+        ),
       });
       return;
     }
@@ -2183,21 +2214,13 @@ export class HostFactory {
       ))
     )
       return;
-    // Past the gate, the spec joins its project's merge lane: one merges at a time, first come
-    // first, so builds that ran side by side land one after another.
-    const laneAt = item.laneAt ?? at;
-    if (!item.laneAt) await this.change(project, taskId, null, { laneAt });
-    const ahead = this.laneAhead(project, taskId, laneAt);
-    if (ahead) {
-      const notice = stale || this.baseMoved(project, item) ? " It needs a base update first." : "";
-      await wait(`Waiting to merge: ${ahead} merges first.${notice}`);
-      return;
-    }
-    // At the head of the lane, and only there, a pull request is brought up to its base: when it
-    // no longer merges, or when another spec merged since its branch took the base, so the
-    // reviewer and the checks see the combined code (KB-SUB-002).
-    if (stale || this.baseMoved(project, item)) {
-      await this.updateBase(project, { ...item, laneAt }, builds, state);
+    // Past the gate each pull request goes on by its own conditions: the Factory keeps no merge
+    // order between the specs of a project. It is brought up to its base only when GitHub says it
+    // has to be (a conflict, or a branch that must be up to date before it merges). Whether two
+    // changes that each passed alone also work together is for the repository's own rules to
+    // check: required up-to-date branches or a merge queue (KB-SUB-002).
+    if (stale) {
+      await this.updateBase(project, item, builds, state);
       return;
     }
     let held: string | undefined;
@@ -2227,7 +2250,9 @@ export class HostFactory {
     }
     const limit = settings.maxMinutes;
     const late = Date.parse(at) - Date.parse(item.startedAt ?? at) > limit * 60_000;
-    if (state.checks === "failure") {
+    // Only the checks the base branch requires decide; every check does where GitHub did not say.
+    const checks = githubMergeChecks(state.checks, state.required, settings.requireChecks);
+    if (checks === "failure") {
       await this.attention(
         project,
         taskId,
@@ -2235,14 +2260,16 @@ export class HostFactory {
       );
       return;
     }
-    if (state.checks === "pending" || (state.checks === "none" && settings.requireChecks)) {
+    if (checks === "pending" || (checks === "none" && settings.requireChecks)) {
       if (late)
         await this.attention(
           project,
           taskId,
-          `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
+          noted(
+            `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
+          ),
         );
-      else await wait(`Approved. Waiting for the checks of pull request ${pull}.`);
+      else await wait(noted(`Approved. Waiting for the checks of pull request ${pull}.`));
       return;
     }
     if (state.mergeable === "unknown" && !late) {
@@ -2275,10 +2302,11 @@ export class HostFactory {
         mergeAsked: true,
         startedAt: at,
         sent: sent({ ...record, outcome: "done" }),
-        note:
+        note: noted(
           answer.outcome === "queued"
             ? `Pull request ${pull} was added to the merge queue.`
             : `Pull request ${pull} was merged.`,
+        ),
       });
       return;
     }
@@ -2293,8 +2321,9 @@ export class HostFactory {
   }
 
   /**
-   * Reads the checks of the merge commit until they end. The Factory only reads
-   * here: a failed build moves the task to Needs attention and nothing is reverted or pushed.
+   * Reads the checks of the merge commit until they end, or until none has reported for the quiet
+   * minutes. The Factory only reads here: a failed build moves the task to Needs attention and
+   * nothing is reverted or pushed.
    */
   private async followBuild(
     project: string,
@@ -2330,15 +2359,15 @@ export class HostFactory {
       // A read is safe to repeat at the next step, within the limit below; the last runs stay shown.
       checks = "pending";
     }
-    const quiet =
-      checks === "none" &&
-      !settings.requireChecks &&
-      elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
+    // Checks required is about the approved commit before the merge. Many repositories run their
+    // checks on pull requests only, so a merge commit on which nothing reported is built once the
+    // quiet minutes have passed; checks can take a moment to appear after a merge.
+    const quiet = checks === "none" && elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
     if (checks === "success" || quiet) {
       const merged =
         checks === "success"
           ? `Merged as ${short}, and its checks passed.`
-          : `Merged as ${short}. No check ran on it.`;
+          : `Merged as ${short}. No checks ran on the merge commit.`;
       if (!(await this.gate(project, item, "done", merged))) return;
       // The Factory's own Done ends the line's total time; a person's move to Done is stamped at
       // the next step, by stampDone.
@@ -2511,8 +2540,6 @@ export class HostFactory {
         updating: undefined,
         updates: undefined,
         cleanUpdates: undefined,
-        baseAt: now,
-        laneAt: undefined,
         mergedAt: undefined,
         baseCommit: undefined,
         merging: undefined,
@@ -3222,7 +3249,7 @@ export class HostFactory {
     const items = factory.items(project);
     this.forgetMergeChecks(project, items);
     return {
-      ...factory.state(project),
+      ...this.shown(project),
       ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       ...(this.pullNowAsked.has(project) ? { pullAsked: true as const } : {}),
       items: items.map((item) => {

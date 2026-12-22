@@ -16,6 +16,7 @@ import type {
   GithubProjects,
   GithubProjectsRequest,
   GithubRepositories,
+  GithubRepositoryDefaults,
   GithubWriteRequest,
   GithubWriteResult,
 } from "../bridge/index.js";
@@ -248,6 +249,16 @@ export class HostGithub {
     const owner = this.openProject(directory);
     return this.ports.projects.run(owner, () =>
       this.ports.githubService.factoryPull(directory, number),
+    );
+  }
+
+  async factoryRepository(
+    directory: string,
+    signal?: AbortSignal,
+  ): Promise<GithubRepositoryDefaults> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryRepository(directory, signal),
     );
   }
 
