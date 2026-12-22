@@ -14,6 +14,7 @@ import {
   imagesFit,
   MAX_CHAT_ATTACHMENTS,
 } from "../bridge/index.js";
+import { type PickedFile, readChatFiles } from "./chat-files.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 export { MAX_CHAT_ATTACHMENTS };
@@ -111,6 +112,8 @@ interface DraftContents {
   attachments: readonly ChatAttachment[];
 }
 interface DraftSnapshot extends DraftContents {
+  reading?: boolean;
+  fileNotices?: readonly string[];
   unsent?: readonly RecoverableDraft[];
   storageError: string;
 }
@@ -204,7 +207,7 @@ export class ChatDraft extends ScopeLifetime {
   });
   clear = (sent: SentDraft) => {
     if (!sent.current() || this.revision !== sent.revision || this.state.text !== sent.text) return;
-    this.publish({ ...this.state, text: "", storageError: "", attachments: [] });
+    this.publish({ ...this.state, text: "", storageError: "", attachments: [], fileNotices: [] });
     try {
       if (this.key && this.storage?.getItem(this.key) === sent.text)
         this.storage.removeItem(this.key);
@@ -232,16 +235,53 @@ export class ChatDraft extends ScopeLifetime {
       this.warn();
     }
   }
+  /** The paste belongs to this draft, even if the Ask drawer closes during decoding. */
+  reading = () => !!this.state.reading;
+  readFiles = async (files: readonly PickedFile[]) => {
+    const sent = this.sent();
+    if (!sent.current() || this.reading()) return;
+    this.publish({ ...this.state, reading: true, fileNotices: [] });
+    const notices: string[] = [];
+    try {
+      const { added, refused } = await readChatFiles(files, this.room());
+      if (!sent.current()) return;
+      notices.push(...refused.map((item) => item.message));
+      const attachments = added.map(
+        (file): ChatAttachment =>
+          "data" in file ? { kind: "image", ...file } : { kind: "file", ...file },
+      );
+      if (sent.revision !== this.revision && attachments.length) {
+        this.keepDraft({ text: sent.text, attachments, transferId: `read-${sent.revision}` });
+        this.saveRecoverableDrafts();
+        return;
+      }
+      for (const file of attachments) {
+        const result = this.attach(file);
+        const name = attachmentLabel(file);
+        if (!result.ok && result.reason === "too-large")
+          notices.push(
+            `Could not attach ${name}. Keep images within 672 KiB combined or remove another attachment.`,
+          );
+        if (result.ok && result.duplicate && file.kind === "image")
+          notices.push(`${name} is already attached.`);
+        if (!result.ok && result.reason === "limit-reached")
+          notices.push(`Attachment limit reached (${result.limit} max). ${name} was not attached.`);
+      }
+    } finally {
+      if (sent.current())
+        this.publish({ ...this.state, reading: false, fileNotices: [...new Set(notices)] });
+    }
+  };
   /** Give the next message its own draft before awaiting an image receipt. */
   submitImages = (sent: SentDraft) => {
     this.pending.add(sent);
     this.clear(sent);
     const revision = ++this.revision;
     this.saveRecoverableDrafts();
-    return (accepted: boolean) => {
+    return (accepted: boolean | "unknown") => {
       if (!sent.current() || !this.pending.delete(sent)) return;
-      if (!accepted) {
-        if (this.revision === revision) {
+      if (accepted !== true) {
+        if (accepted === false && this.revision === revision) {
           this.replaceDraft(sent);
         } else {
           // Never silently attach a refused screenshot to a newer message.
@@ -417,6 +457,9 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
   const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   return {
     draft: state.text,
+    reading: store.reading,
+    readFiles: store.readFiles,
+    fileNotices: state.fileNotices ?? [],
     storageError: state.storageError,
     attachments: state.attachments,
     attach: store.attach,

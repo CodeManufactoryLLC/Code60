@@ -4,6 +4,7 @@ import type {
   OrchestrationChatAction,
   OrchestrationChatResult,
 } from "../bridge/index.js";
+import { UnknownChatOutcome } from "./browser-client.js";
 import { errorMessage } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
@@ -53,7 +54,7 @@ export class OrchestratorActions extends ScopeLifetime {
   /** A shared draft can outlive this view. Only view effects depend on current(). */
   dispatch = async (request: OrchestrationChatAction, queuedImage = false) => {
     const current = this.capture();
-    const refused = { accepted: false, current, result: undefined };
+    const refused = { accepted: false, unknown: false, current, result: undefined };
     if (!this.enabled || !current() || this.state.pending !== null) return refused;
     // Image receipts can take a whole turn. Leave Stop and subsequent messages
     // available, including when the image came from the queue.
@@ -63,10 +64,10 @@ export class OrchestratorActions extends ScopeLifetime {
     this.publish({ pending: detached ? null : request.type, error: "" });
     try {
       const result = await this.api.orchestrationChatAction(request);
-      return { accepted: true, current, result };
+      return { accepted: true, unknown: false, current, result };
     } catch (cause) {
       if (current()) this.setError(errorMessage(cause));
-      return refused;
+      return { ...refused, unknown: cause instanceof UnknownChatOutcome };
     } finally {
       if (!detached && current()) this.publish({ ...this.state, pending: null });
     }

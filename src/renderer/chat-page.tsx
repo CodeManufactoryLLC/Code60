@@ -28,7 +28,6 @@ import {
   imageOf,
   useChatDraft,
 } from "./chat-draft.js";
-import { readChatFiles } from "./chat-files.js";
 import { ImagePreview } from "./chat-image.js";
 import {
   chatFailureReason,
@@ -169,8 +168,7 @@ export function ChatPage({
     dispatch,
   } = useOrchestratorActions(api, database, key, relay);
   const [opening, setOpening] = useState(false);
-  const [reading, setReading] = useState(false);
-  const busy = opening || pending !== null || reading;
+  const busy = opening || pending !== null || draftState.reading();
   const hasImages = draftState.attachments.some((item) => item.kind === "image");
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
@@ -181,7 +179,7 @@ export function ChatPage({
   } | null>(null);
   const [composerFocus, setComposerFocus] = useState(0);
   const [follow, setFollow] = useState(0);
-  const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
+  const { fileNotices } = draftState;
   // The page the person removed from this chat's messages, until they open another page.
   const [removedPage, setRemovedPage] = useState<string>();
   const shownPage = relay ? sentPage(page, removedPage) : undefined;
@@ -324,7 +322,6 @@ export function ChatPage({
     setError("");
     setVisible(300);
     setQueuedSend(null);
-    setFileNotices([]);
   }, [setError, key]);
   useEffect(() => {
     if (!shown || selectionPending || !available || !run || ended) return;
@@ -347,32 +344,15 @@ export function ChatPage({
       setError("Could not attach images. Wait for the current action to finish and try again.");
       return;
     }
-    setReading(true);
-    const current = draftState.sent().current;
-    const { added, refused } = await readChatFiles(files, draftState.room()).finally(() =>
-      setReading(false),
-    );
-    if (!current()) return;
-    const notices = refused.map((item) => item.message);
-    for (const file of added) {
-      const result = draftState.attach(
-        "data" in file ? { kind: "image", ...file } : { kind: "file", ...file },
-      );
-      if (!result.ok && result.reason === "too-large")
-        notices.push(
-          `Could not attach ${file.name}. Keep images within 672 KiB combined or remove another attachment.`,
-        );
-      if (result.ok && result.duplicate && "data" in file)
-        notices.push(`${file.name} is already attached.`);
-      if (!result.ok && result.reason === "limit-reached")
-        notices.push(
-          `Attachment limit reached (${result.limit} max). ${file.name} was not attached.`,
-        );
-    }
-    setFileNotices([...new Set(notices)]);
+    await draftState.readFiles(files);
   }
   async function send(submitted: string, delivery?: ChatDelivery) {
-    if (busy || (!run && !startOnSend) || (!submitted.trim() && !draftState.attachments.length))
+    if (
+      busy ||
+      draftState.reading() ||
+      (!run && !startOnSend) ||
+      (!submitted.trim() && !draftState.attachments.length)
+    )
       return false;
     if (!startOnSend && !ready && !turnRunning) {
       if (connecting && run && !chat?.restored)
@@ -414,7 +394,7 @@ export function ChatPage({
     }
     if (!targetId) return false;
     const finishImages = hasImages ? draftState.submitImages(sent) : undefined;
-    const { accepted, current } = await dispatch({
+    const { accepted, current, unknown } = await dispatch({
       type: "send",
       id: targetId,
       text,
@@ -423,13 +403,10 @@ export function ChatPage({
       ...(command ? { command: command.name } : {}),
       ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
-    finishImages?.(accepted);
+    finishImages?.(unknown ? "unknown" : accepted);
     if (!current()) return accepted;
     if (!queueing) echo.settle(accepted, echoId);
-    if (accepted) {
-      if (!finishImages) draftState.clear(sent);
-      setFileNotices([]);
-    }
+    if (accepted && !finishImages) draftState.clear(sent);
     return accepted;
   }
   const sendRef = useRef(send);
@@ -865,7 +842,7 @@ export function ChatPage({
           onEdit={draftState.edit}
           onSend={send}
           stop={
-            working && available && !busy && !run?.stopping
+            working && available && !opening && !pending && !run?.stopping
               ? () => action({ type: "cancel", ...chatTarget(run?.id, chat) })
               : undefined
           }

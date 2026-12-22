@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -37,10 +37,14 @@ async function setup(kind: "relay" | "project", workstream?: { id: string }) {
   const path = code60Paths(env).configFile;
   await mkdir(dirname(path), { recursive: true });
   const disableImages = join(home, "text-only");
+  const promptLog = join(home, "prompts");
+  await mkdir(promptLog);
   const command = [
     process.execPath,
     resolve("test/fixtures/fake-agent.mjs"),
     "--images",
+    "--prompt-log",
+    promptLog,
     "--disable-images-if",
     disableImages,
   ];
@@ -96,8 +100,8 @@ async function setup(kind: "relay" | "project", workstream?: { id: string }) {
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
   const open = () => act({ type: "open", projectId, id });
-  const restart = async (whileClosed?: () => Promise<void>) => {
-    await host.shutdown(true);
+  const restart = async (whileClosed?: () => Promise<void>, force = true) => {
+    await host.shutdown(force);
     await whileClosed?.();
     host = createHost();
     await host.restore();
@@ -107,6 +111,7 @@ async function setup(kind: "relay" | "project", workstream?: { id: string }) {
   };
   return {
     restart,
+    promptLog,
     open,
     host,
     home,
@@ -124,6 +129,84 @@ async function setup(kind: "relay" | "project", workstream?: { id: string }) {
     receipts,
   };
 }
+
+it.each(["live", "recovered"] as const)(
+  "keeps the accepted Undo target when shutdown interrupts a %s project image before acceptance",
+  async (mode) => {
+    const { act, id, send, idle, chat, prompts, restart, promptLog, open } = await setup(
+      "project",
+      {
+        id: randomUUID(),
+      },
+    );
+    await act({ ...send, text: "Accepted layout" });
+    await idle();
+    await open();
+    const checkpointId = chat()?.checkpoint?.id;
+    const directory = chat()?.directory;
+    if (!checkpointId || !directory) throw new Error("Missing accepted checkpoint");
+    const store = new ChatStore(dirname(directory));
+    const saved = async () => {
+      const { chats, errors } = await store.load(true);
+      expect(errors).toEqual([]);
+      const record = chats.find((entry) => entry.runId === id);
+      if (!record) throw new Error("Missing saved chat");
+      return record;
+    };
+    const accepted = await saved();
+    expect(accepted.tasks).toHaveLength(1);
+    const directNotes =
+      mode === "recovered" ? [{ runId: "worker-1", text: "Keep blue" }] : undefined;
+    if (directNotes) await restart(() => store.save({ ...accepted, directNotes }));
+    const pending = act({ ...send, text: "silent image" }).catch((cause) => cause);
+    // Wait for the provider itself, excluding title helpers and other conversations.
+    await vi.waitFor(
+      async () => {
+        const logs = await Promise.all(
+          (await readdir(promptLog)).map(async (file) =>
+            JSON.parse(await readFile(join(promptLog, file), "utf8")),
+          ),
+        );
+        expect(logs.filter((entry) => entry.cwd === directory)).toHaveLength(2);
+      },
+      { timeout: PROCESS_CONDITION_WAIT_MS },
+    );
+    expect(chat()?.run?.status).toBe("running");
+    expect(chat()?.checkpoint).toBeFalsy();
+    expect(prompts()).toHaveLength(1);
+    // Persist the provisional task and any notes marked heard while preparing its prompt.
+    await act({ type: "rename", id, title: "During delivery" });
+    const reopening = restart(undefined, mode === "recovered");
+    await expect(act({ type: "rename", id, title: "Too late" })).rejects.toThrow("stopping");
+    const reopened = await reopening;
+    expect(await pending).toEqual(
+      new Error("Could not send images. Check the provider and model and try again."),
+    );
+    const record = await saved();
+    expect(record.title).toBe("During delivery");
+    expect.soft(record.tasks).toEqual(accepted.tasks);
+    expect.soft(record.taskId).toBe(accepted.taskId);
+    expect.soft(record.directNotes).toEqual(directNotes);
+    expect(prompts()).toHaveLength(1);
+    expect(chat()?.checkpoint?.id).toBe(checkpointId);
+    expect(
+      await act({ type: "undo-request", id, checkpointId, replacesDraft: false }),
+    ).toMatchObject({
+      type: "rewound",
+      text: "Accepted layout",
+      images: send.images,
+    });
+    expect(prompts()).toHaveLength(0);
+    await act(send);
+    await idle();
+    expect(prompts()).toHaveLength(1);
+    const event = prompts()[0]?.event;
+    if (event?.type !== "prompt" || !event.message) throw new Error("Missing follow-up prompt");
+    const delivered = await reopened.deliveredText(event.message.delivered.sha256);
+    expect(delivered?.includes("Keep blue")).toBe(mode === "recovered");
+  },
+  PROCESS_CONDITION_WAIT_MS,
+);
 
 it(
   "leaves a Work Owner question open on refusal and answers it on an accepted image",

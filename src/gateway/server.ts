@@ -1487,7 +1487,8 @@ export async function startGateway(options: GatewayOptions = {}) {
             );
             return;
           }
-          if (path !== "/api/operation") {
+          const lookup = path === "/api/chat-receipt";
+          if (!lookup && path !== "/api/operation") {
             respond(response, { error: "Unknown operation." }, 404);
             return;
           }
@@ -1501,6 +1502,21 @@ export async function startGateway(options: GatewayOptions = {}) {
           const privateProgress = !OPERATIONS[value.operation].replay;
           const replays = !privateProgress;
           const prior = receipts.replay(receiptKey, fingerprint, replays);
+          // A lost response is not permission to run the action again. Only the same
+          // controlling page and exact request can read its bounded, in-memory result.
+          if (lookup) {
+            if (value.operation !== "orchestration-chat" || !prior) {
+              respond(response, { state: "unknown" });
+              return;
+            }
+            const receipt = await prior.then(
+              (result) => ({ state: "accepted", result }),
+              (error: unknown) => ({ state: "refused", error: publicErrorMessage(error) }),
+            );
+            assertPage();
+            respond(response, receipt);
+            return;
+          }
           if (prior) {
             respond(response, await prior);
             return;

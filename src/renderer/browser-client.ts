@@ -9,6 +9,7 @@ import {
   type OperationInput,
   type OperationName,
   type OperationResult,
+  type OrchestrationChatAction,
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
@@ -50,6 +51,13 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 export const isConnectionLoss = (message: string) =>
   message === backendConnectionMessage || message === stoppingMessage;
 
+class LostResponse extends Error {}
+export class UnknownChatOutcome extends Error {
+  constructor() {
+    super("Could not confirm the action. Check the conversation and queue before trying again.");
+  }
+}
+
 export async function browserRequest<T>(
   path: string,
   session: BrowserSession | null,
@@ -87,14 +95,16 @@ export async function browserRequest<T>(
   }).catch(() => {
     // fetch rejects only when the backend cannot be reached; its own text ("Failed to fetch",
     // "Load failed") differs by browser and says nothing useful.
-    throw new Error(backendConnectionMessage);
+    throw new LostResponse(backendConnectionMessage);
   });
   const unreadable = Symbol("unreadable");
   const result = await response.json().catch(() => unreadable);
-  if (!response.ok)
-    throw new Error(typeof result?.error === "string" ? result.error : genericErrorMessage);
+  if (!response.ok) {
+    if (typeof result?.error === "string") throw new Error(result.error);
+    throw new LostResponse(genericErrorMessage);
+  }
   // A body that is not JSON comes from something other than the backend, such as a proxy page.
-  if (result === unreadable) throw new Error(backendConnectionMessage);
+  if (result === unreadable) throw new LostResponse(backendConnectionMessage);
   return result as T;
 }
 /** Arguments after the operation name: omittable when the operation accepts no value. */
@@ -107,12 +117,29 @@ export const operationRequest = <K extends OperationName>(
   session: BrowserSession | null,
   operation: K,
   ...[value]: OperationArgs<K>
-): Promise<OperationResult<K>> =>
-  browserRequest<OperationResult<K>>("/api/operation", session, {
-    id: randomId(),
-    operation,
-    value,
-  });
+): Promise<OperationResult<K>> => {
+  const request = { id: randomId(), operation, value };
+  const chat = operation === "orchestration-chat" ? (value as OrchestrationChatAction) : undefined;
+  if (!(chat?.type === "edit-queued" || (chat?.type === "send" && chat.images?.length)))
+    return browserRequest("/api/operation", session, request);
+
+  // Pin the original page identity even if the browser reconnects during the action.
+  const owner = session && { ...session };
+  return browserRequest<OperationResult<K>>("/api/operation", owner, request).catch(
+    async (cause) => {
+      if (!(cause instanceof LostResponse)) throw cause;
+      // This endpoint only looks up the original fingerprint. A cache miss never dispatches.
+      const receipt = await browserRequest<
+        | { state: "accepted"; result: OperationResult<K> }
+        | { state: "refused"; error: string }
+        | { state: "unknown" }
+      >("/api/chat-receipt", owner, request).catch(() => undefined);
+      if (receipt?.state === "accepted") return receipt.result;
+      if (receipt?.state === "refused") throw new Error(receipt.error);
+      throw new UnknownChatOutcome();
+    },
+  );
+};
 export function normalizePairingInput(raw: string, lan: boolean): string {
   const compact = raw.replace(/\s+/g, "");
   if (!lan) return compact.toLowerCase();

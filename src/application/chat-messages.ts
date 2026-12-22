@@ -49,6 +49,8 @@ type QueueAction = Extract<
 export interface ChatMessagesPorts {
   /** Serializes with every other lifecycle action. */
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
+  /** Finish a previously dispatched image and save its final state, even during shutdown. */
+  settleImage(session: ChatSession, operation: () => Promise<void>): Promise<void>;
   conversations(): ConversationCoordinator;
   /** The current project's chat with this run ID; throws when it is no longer current. */
   session(id: string): ChatSession;
@@ -375,8 +377,10 @@ export class ChatMessages {
         for (const note of session.directNotes) if (note.turn === task.turn) delete note.turn;
       // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
       if (message.images?.length || session.chatEvents.length === before)
-        await checkpoints.abandon(checkpointId).catch(() => {});
-      this.ports.persistChatSoon(session);
+        await checkpoints.abandon(checkpointId).catch((cause) => {
+          if (this.ports.closing() && message.images?.length) throw cause;
+        });
+      if (!session.imageDelivery) this.ports.persistChatSoon(session);
     };
     const finish = () => {
       session.deliveryPending = false;
@@ -397,7 +401,7 @@ export class ChatMessages {
         return trackImage(
           session,
           receipt,
-          (operation) => this.ports.exclusive(operation),
+          (operation) => this.ports.settleImage(session, operation),
           async (accepted) => {
             if (session.chat !== chat) return;
             if (!accepted) {
@@ -419,7 +423,6 @@ export class ChatMessages {
           },
           () => {
             finish();
-            this.ports.persistChatSoon(session);
             this.ports.changed();
           },
         );

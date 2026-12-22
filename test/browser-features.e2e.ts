@@ -3099,3 +3099,178 @@ test("browser: unsupported agents keep image drafts and oversized screenshots di
     await fixture.close();
   }
 });
+
+test("browser: Chats waits for a paste decoding in Ask and keeps later edits separate", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    await openSearch(page);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const drawer = page.getByRole("complementary", { name: "Ask", exact: true });
+    const message = drawer.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Original caption");
+    const file = await screenshotFile();
+    await message.evaluate((el, png) => {
+      const decode = window.createImageBitmap.bind(window);
+      const gate = new Promise<void>((resolve) =>
+        window.addEventListener("release-decode", () => resolve(), { once: true }),
+      );
+      window.createImageBitmap = async (source: ImageBitmapSource) => {
+        await gate;
+        return decode(source);
+      };
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], "screen.png", {
+          type: "image/png",
+        }),
+      );
+      el.dispatchEvent(
+        new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }),
+      );
+    }, file.buffer.toString("base64"));
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await openChat(page);
+    const chat = page.locator("#panel-chat .orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toHaveValue("Original caption");
+    await composer.press("Enter");
+    await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await composer.fill("New message");
+    await page.evaluate(() => window.dispatchEvent(new Event("release-decode")));
+    const restore = chat.getByRole("button", { name: "Restore draft" });
+    await expect(restore).toBeDisabled();
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    await expect(composer).toHaveValue("New message");
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    await expect(preview).toHaveCount(0);
+    await composer.fill("");
+    await restore.click();
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("Original caption");
+    await composer.press("Enter");
+    await expect(chat).toContainText("Received 1 image(s)");
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: lost image replies recover one queue edit and one accepted send", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator("#panel-chat .orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    await composer.fill(JSON.stringify([{ message: "Queue ready" }, { hang: "cancellable" }]));
+    await composer.press("Enter");
+    await expect(chat).toContainText("Queue ready");
+    const file = await screenshotFile();
+    await chat.locator('input[type="file"]').setInputFiles(file);
+    await expect(preview).toBeVisible();
+    await chat.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(chat.locator(".queued-message")).toContainText(file.name);
+    const effects: string[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { operation, value } = route.request().postDataJSON();
+      if (
+        operation !== "orchestration-chat" ||
+        !(value.type === "edit-queued" || value.images?.length)
+      )
+        return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      effects.push(value.type);
+      if (value.type === "edit-queued") await composer.fill("Newer draft");
+      await route.abort();
+    });
+    await chat.getByRole("button", { name: "Edit queued message 1" }).click();
+    await expect(chat.locator(".queued-message")).toHaveCount(0);
+    await expect(composer).toHaveValue("Newer draft");
+    const restore = chat.getByRole("button", { name: "Restore draft" });
+    await expect(restore).toBeDisabled();
+    await composer.fill("");
+    await restore.click();
+    await expect(preview).toBeVisible();
+    await chat.getByRole("button", { name: "Send now", exact: true }).click();
+    await expect(chat).toContainText("Received 1 image(s)");
+    await expect.poll(() => effects).toEqual(["edit-queued", "send"]);
+    await expect
+      .poll(() =>
+        page.evaluate(() => sessionStorage.getItem("code60.orchestrationDraft:relay:imageSends")),
+      )
+      .toBeNull();
+    await expect(preview).toHaveCount(0);
+    await expect(restore).toHaveCount(0);
+    await expect(chat.locator(".event.prompt")).toHaveCount(2);
+    await expect(composer).toHaveValue("");
+    expect(JSON.stringify(await page.evaluate(() => window.code60.snapshot()))).not.toContain(
+      file.buffer.toString("base64"),
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: unconfirmed image send stays separate until explicit recovery and a refused retry remains editable", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator("#panel-chat .orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    const sends: string[] = [];
+    await page.route("**/api/operation", async (route) => {
+      const { id, operation, value } = route.request().postDataJSON();
+      if (operation !== "orchestration-chat" || !value.images?.length) return route.continue();
+      sends.push(id);
+      if (sends.length === 1) return route.abort();
+      if (sends.length === 2) return route.continue();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      return route.abort();
+    });
+    await chat.locator('input[type="file"]').setInputFiles(await screenshotFile());
+    await expect(preview).toBeVisible();
+    await composer.fill("refuse this image");
+    await composer.press("Enter");
+    const restore = chat.getByRole("button", { name: "Restore draft" });
+    await expect(restore).toBeEnabled();
+    await expect(preview).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    expect(sends).toHaveLength(1);
+    await restore.click();
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("refuse this image");
+    await composer.press("Enter");
+    await expect(chat).toContainText("Could not send images.");
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("refuse this image");
+    await composer.fill("Try again");
+    await composer.press("Enter");
+    await expect(chat).toContainText("Received 1 image(s)");
+    await expect
+      .poll(() =>
+        page.evaluate(() => sessionStorage.getItem("code60.orchestrationDraft:relay:imageSends")),
+      )
+      .toBeNull();
+    await expect(preview).toHaveCount(0);
+    await expect(restore).toHaveCount(0);
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    expect(sends).toHaveLength(3);
+    expect(new Set(sends).size).toBe(3);
+  } finally {
+    await fixture.close();
+  }
+});
