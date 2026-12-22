@@ -13,6 +13,11 @@ updates:
       include: scope
     # Keep major upgrades separate so breaking changes receive focused review.
     groups:
+      # Carbon packages need matching releases, across production and development dependencies.
+      # Dependabot uses the first group that matches, so this one stays first.
+      carbon-minor-and-patch:
+        patterns: ["@carbon/*"]
+        update-types: [minor, patch]
       production-minor-and-patch:
         dependency-type: production
         update-types: [minor, patch]

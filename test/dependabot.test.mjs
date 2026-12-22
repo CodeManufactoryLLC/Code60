@@ -41,11 +41,14 @@ describe("dependency update automation", () => {
 
   it("groups routine updates but leaves major upgrades and security fixes independent", () => {
     const npm = config.updates.find((update) => update["package-ecosystem"] === "npm");
-    expect(
-      Object.values(npm.groups)
-        .map((group) => group["dependency-type"])
-        .sort(),
-    ).toEqual(["development", "production"]);
+    // The first matching group wins, so Carbon must precede the groups split by dependency type.
+    const [carbon, ...byType] = Object.values(npm.groups);
+    expect(carbon.patterns).toEqual(["@carbon/*"]);
+    expect(carbon["dependency-type"]).toBeUndefined();
+    expect(byType.map((group) => group["dependency-type"]).sort()).toEqual([
+      "development",
+      "production",
+    ]);
 
     const actions = config.updates.find(
       (update) => update["package-ecosystem"] === "github-actions",
