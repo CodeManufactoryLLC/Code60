@@ -131,21 +131,27 @@ import { MemoryToolHost } from "./memory-tool-host.js";
 import {
   beginInterrupt,
   busy,
+  claimQueued,
   clearQueue,
+  completeChatAction,
   contentOf,
   emptyQueue,
   enqueue,
   failQueued,
   holdQueue,
+  type ImageDelivery,
   MAX_QUEUE_FILE_BYTES,
   type MessageQueueState,
   type QueuedContent,
   QueueFile,
   queueView,
+  requireDelivery,
   requireQueued,
   restoreQueue,
+  resumeAfterSend,
   resumeQueue,
   takeQueued,
+  trackImage,
   turnSettled,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
@@ -780,6 +786,7 @@ export class RelayService {
       this.messages.queue.length > 0 &&
       !this.messages.queueHeld &&
       !this.messages.interrupting &&
+      !this.messages.imageDelivery &&
       this.checkpoints?.latest?.phase !== "undoing" &&
       !this.checkpoints?.pendingRewind
     );
@@ -795,8 +802,9 @@ export class RelayService {
       const run = chat?.runs()[0];
       if (!chat || !run || this.closing || this.storageFailed || busy(run) || run.stopping) return;
       if (run.modeChanging || !this.humanReady()) return;
-      const item = this.messages.queue.shift();
-      if (!item) return;
+      const head = this.messages.queue[0];
+      if (!head) return;
+      const item = claimQueued(this.messages, head.id);
       try {
         await this.sendHuman(chat, run as RunView, item);
       } catch (cause) {
@@ -833,7 +841,7 @@ export class RelayService {
     const run = this.chat?.runs()[0];
     if (this.closing || this.storageFailed || !run || !ACTIVE_STATUSES.has(run.status))
       return { unreachable: MAIL_NOT_CONNECTED };
-    const earlier = this.humanReady() || this.messages.interrupting;
+    const earlier = this.humanReady() || this.messages.interrupting || this.messages.imageDelivery;
     return run.status === "idle" && !run.stopping && !run.modeChanging && !earlier
       ? "free"
       : "busy";
@@ -1733,6 +1741,7 @@ export class RelayService {
     });
     this.turns = started.catch(() => {});
     const { chat, paused, runId } = await started;
+    let delivery: ImageDelivery | undefined;
     try {
       if (runId !== undefined)
         await turnSettled(
@@ -1741,24 +1750,26 @@ export class RelayService {
           undefined,
           () => this.chat !== chat,
         );
+      await this.messages.imageDelivery?.settled;
       const sent = this.turns.then(async () => {
         this.messages.interrupting = false;
         const current = this.chat;
         const run = current?.runs()[0];
         if (!current || !run) throw new Error("Relay is not connected. Retry the connection.");
-        const item = itemId === undefined ? undefined : takeQueued(this.messages, itemId);
+        const item = itemId === undefined ? undefined : claimQueued(this.messages, itemId);
         const message = item ?? (request && contentOf(request));
         if (!message) throw new Error("The message is empty");
         try {
-          await this.sendHuman(current, run, message);
+          const pending = await this.sendHuman(current, run, message);
+          if (!item && !pending) resumeAfterSend(this.messages);
+          return pending;
         } catch (cause) {
           if (item) failQueued(this.messages, item, cause);
           throw cause;
         }
-        if (!item) resumeQueue(this.messages);
       });
       this.turns = sent.catch(() => {});
-      await sent;
+      delivery = await sent;
     } catch (cause) {
       this.paused = paused;
       throw cause;
@@ -1767,7 +1778,7 @@ export class RelayService {
       this.saveQueue();
       this.wakeMail();
     }
-    return undefined;
+    return requireDelivery(delivery);
   }
 
   async stopFolder(cwd: string): Promise<void> {
@@ -2219,7 +2230,7 @@ export class RelayService {
   }
 
   snapshot(summary = false): OrchestrationChat {
-    const checkpoint = this.checkpoints?.undoTarget;
+    const checkpoint = this.messages.imageDelivery ? null : this.checkpoints?.undoTarget;
     return {
       rewindRevision: this.checkpoints?.revision ?? 0,
       ...(checkpoint
@@ -2331,7 +2342,7 @@ export class RelayService {
     request: Extract<OrchestrationChatAction, { type: "undo-request" }>,
   ): Promise<ChatUndoResult | undefined> {
     const checkpoints = this.checkpoints;
-    const checkpoint = checkpoints?.undoTarget;
+    const checkpoint = this.messages.imageDelivery ? null : checkpoints?.undoTarget;
     if (!checkpoints || !checkpoint || checkpoint.id !== request.checkpointId || !this.store)
       throw new Error("This request is no longer the latest checkpoint");
     const detail = undoDetail(
@@ -2464,7 +2475,7 @@ export class RelayService {
         if (this.storageFailed)
           throw new Error("Relay history could not be saved. Retry the connection before sending.");
         if (request.command) throw new Error("Relay does not use database command overrides.");
-        if (busy(run)) {
+        if (busy(run) || this.messages.imageDelivery || this.messages.interrupting) {
           if (request.images?.length) await validateImages(request.images, run);
           const item = enqueue(this.messages, contentOf(request));
           if (request.images?.length) {
@@ -2479,9 +2490,10 @@ export class RelayService {
         } else if (run.stopping || run.modeChanging)
           throw new Error("Wait for Relay to be idle before sending.");
         else {
-          await this.sendHuman(chat, run, request);
-          resumeQueue(this.messages);
+          const pending = await this.sendHuman(chat, run, request);
+          if (!pending) resumeAfterSend(this.messages);
           this.saveQueue();
+          return pending;
         }
       } else {
         throw new Error("This action is not available for the singleton Relay conversation.");
@@ -2489,14 +2501,18 @@ export class RelayService {
       this.changed();
     });
     this.turns = result.catch(() => {});
-    return result.then((value) => value ?? undefined);
+    return result.then((value) => completeChatAction(value ?? undefined));
   }
 
   /**
    * Records the Undo checkpoint and task for a human request, then sends it to an idle Relay. Call
    * inside the conversation queue (`this.turns`).
    */
-  private async sendHuman(chat: Orchestrator, run: RunView, message: QueuedContent): Promise<void> {
+  private async sendHuman(
+    chat: Orchestrator,
+    run: RunView,
+    message: QueuedContent,
+  ): Promise<ImageDelivery | undefined> {
     if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
     if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
     if (message.images?.length) await validateImages(message.images, run);
@@ -2590,6 +2606,17 @@ export class RelayService {
           : message.text + attachments;
     const carriedHistory = this.historyPending ? this.initialHistory : "";
     const epoch = this.connectionEpoch;
+    const taskId = this.task.taskId;
+    const checkpoints = this.checkpoints;
+    const rollback = async () => {
+      if (this.task?.taskId === taskId) {
+        this.tasks.delete(taskId);
+        this.knownTasks.delete(taskId);
+        this.task = previous;
+        this.scope = previousScope;
+      }
+      await checkpoints.abandon(checkpointId).catch(() => {});
+    };
     let replied = false;
     try {
       const dispatched = chat.reply(
@@ -2599,12 +2626,37 @@ export class RelayService {
         delivered,
         ...(message.images?.length ? ([message.images] as const) : []),
       );
-      if (message.images?.length && !(await dispatched))
-        throw new Error("Could not send images. Check the provider and model and try again.");
+      if (message.images?.length) {
+        this.paused = false;
+        this.systemHeld = false;
+        return trackImage(
+          this.messages,
+          dispatched,
+          (work) => this.serial(work),
+          async (accepted) => {
+            if (!accepted) await rollback();
+            else {
+              if (notices) void schedules?.delivered(notices).catch(() => {});
+              if (this.connectionEpoch === epoch && this.chat === chat) {
+                this.historyPending = false;
+                this.initialHistory = "";
+              }
+              if (checkpoints.rewound)
+                await checkpoints.continued().catch(() => {
+                  this.error = "Images sent. The continuation could not be saved.";
+                });
+            }
+            if (this.connectionEpoch === epoch) this.previousTask = undefined;
+          },
+          () => {
+            this.saveQueue();
+            this.wakeMail();
+          },
+        );
+      }
       replied = true;
       this.historyPending = false;
       this.initialHistory = "";
-      // Text sends return immediately. Image sends wait for the provider receipt above.
       // A refused dispatch never delivered the reconnected history, so keep it for the next
       // request instead of losing it.
       void dispatched.then((sent) => {
@@ -2625,15 +2677,10 @@ export class RelayService {
       this.systemHeld = false;
       if (this.checkpoints.rewound) await this.checkpoints.continued();
     } catch (cause) {
-      this.tasks.delete(this.task.taskId);
-      this.knownTasks.delete(this.task.taskId);
-      this.task = previous;
-      this.scope = previousScope;
-      // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
-      if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
+      if (!replied) await rollback();
       throw cause;
     } finally {
-      this.previousTask = undefined;
+      if (!this.messages.imageDelivery) this.previousTask = undefined;
     }
   }
 

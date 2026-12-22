@@ -165,6 +165,11 @@ function fakeAgent(
     stream,
     seen,
     received,
+    async finishPrompt(stopReason: "refusal" | "end_turn") {
+      const id = received.findLast((request) => request.method === "session/prompt")?.id;
+      if (id === undefined) throw new Error("Missing prompt");
+      await writer.write({ jsonrpc: "2.0", id, result: { stopReason } });
+    },
     async toolUpdate(update: SessionUpdate) {
       await writer.write({
         jsonrpc: "2.0",
@@ -1170,6 +1175,41 @@ it("delivers native image-only and mixed prompts exactly once and suppresses ech
     expect(
       rawUpdate({ sessionUpdate: "user_message_chunk", content: block }).payload,
     ).not.toContain(image.data);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("does not acknowledge a refused image on the agent's explanation, thoughts or plan", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } }, undefined, false, 1, "unknown", {
+    "session/prompt": "hang",
+  });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    const accepted = vi.fn();
+    const send = session.prompt("Read this", [image], accepted);
+    await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+    await agent.toolUpdate({
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "Checking input" },
+    });
+    await agent.toolUpdate({ sessionUpdate: "plan", entries: [] });
+    await agent.toolUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "I cannot process this image." },
+    });
+    await agent.finishPrompt("refusal");
+    expect(await send).toBe("refusal");
+    expect(accepted).not.toHaveBeenCalled();
+    const retry = session.prompt("Retry", [image], accepted);
+    await vi.waitFor(() =>
+      expect(agent.seen.filter((method) => method === "session/prompt")).toHaveLength(2),
+    );
+    await agent.finishPrompt("end_turn");
+    expect(await retry).toBe("end_turn");
+    expect(accepted).toHaveBeenCalledOnce();
   } finally {
     session.close();
     agent.close();

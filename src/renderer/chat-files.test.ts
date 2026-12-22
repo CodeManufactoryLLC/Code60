@@ -39,6 +39,21 @@ describe("reading chosen chat files", () => {
     expect(huge.arrayBuffer).not.toHaveBeenCalled();
     expect(empty.arrayBuffer).not.toHaveBeenCalled();
   });
+  it("keeps UTF-8 SVG as quoted file text and rejects binary SVG", async () => {
+    const text = "<svg><text>Résumé</text></svg>";
+    const type = "image/svg+xml";
+    const result = await readChatFiles(
+      [
+        { ...picked("diagram.svg", text), type },
+        { ...picked("bad.svg", new Uint8Array([255])), type },
+      ],
+      2,
+    );
+    expect(result.added).toEqual([{ name: "diagram.svg", text }]);
+    expect(result.refused).toEqual([
+      { name: "bad.svg", message: "bad.svg is not a text file and was not attached." },
+    ]);
+  });
   it("counts characters after decoding and keeps exactly 8,000", async () => {
     const result = await readChatFiles([picked("wide.txt", "é".repeat(8000))], 1);
     expect(result.added[0]).toMatchObject({ text: "é".repeat(8000) });

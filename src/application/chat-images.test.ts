@@ -14,11 +14,14 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
 import { ChatStore } from "./chat-store.js";
 import {
+  claimQueued,
   emptyQueue,
   enqueue,
   QueueFile,
   queueView,
   restoreQueue,
+  resumeAfterSend,
+  savedQueue,
   takeQueued,
 } from "./message-queue.js";
 
@@ -71,6 +74,9 @@ describe("image attachment boundaries", () => {
   it("round-trips private project and Relay queues held with metadata-only views, and restores bytes for editing", async () => {
     const state = emptyQueue();
     const queued = enqueue(state, request);
+    expect(claimQueued(state, queued.id)).toBe(queued);
+    expect(queueView(state, false)).toEqual({});
+    expect(() => claimQueued(state, queued.id)).toThrow("no longer in the queue");
     const root = await mkdtemp(join(tmpdir(), "image-queue-"));
     try {
       const store = new ChatStore(join(root, "project"));
@@ -83,7 +89,7 @@ describe("image attachment boundaries", () => {
         archived: false,
         selectedAt: 1,
         tasks: [],
-        queue: state.queue,
+        queue: savedQueue(state),
       });
       let saved: unknown;
       const io = {
@@ -97,6 +103,11 @@ describe("image attachment boundaries", () => {
       for (const queue of [(await store.load()).chats[0]?.queue, relay.get("relay")]) {
         const restored = emptyQueue();
         restoreQueue(restored, queue);
+        resumeAfterSend(restored);
+        expect(restored.queue[0]).toMatchObject({
+          state: "failed",
+          error: expect.stringContaining("interrupted"),
+        });
         expect(restored.queueHeld).toBe(true);
         for (const summary of [false, true]) {
           const view = queueView(restored, summary);

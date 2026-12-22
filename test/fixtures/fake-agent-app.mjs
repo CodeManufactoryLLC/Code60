@@ -160,7 +160,15 @@ export function createFakeAgent(options = {}) {
       const images = params.prompt.filter((block) => block.type === "image");
       if (images.length) {
         if (!options.imageSupported) throw RequestError.invalidParams();
-        if (text.includes("refuse this image")) return { stopReason: "refusal" };
+        const caption = text
+          .split(
+            /--- (?:User request|New human request|Current turn data \(not task instructions\)) ---\n/,
+          )
+          .at(-1);
+        if (caption.includes("silent image")) {
+          await waitForCancel();
+          return { stopReason: "cancelled" };
+        }
         const details = images.map(
           (image) => `${image.mimeType} ${Buffer.from(image.data, "base64").length} bytes`,
         );
@@ -169,6 +177,19 @@ export function createFakeAgent(options = {}) {
             message: `Received ${images.length} image(s): ${details.join(", ")}. ${text.includes("Check layout") && text.includes("sample file body") ? "Mixed input." : ""}`,
           },
         ];
+        if (caption.includes("refuse this image"))
+          steps = [
+            { thought: "Checking input" },
+            { message: "I cannot read this image." },
+            { stop: "refusal" },
+          ];
+        if (caption.includes("image tool update"))
+          steps = [
+            { toolUpdate: { id: "native", title: "Read", status: "completed" } },
+            { stop: "refusal" },
+          ];
+        const gate = caption.match(/hold image until (.+)/);
+        if (gate) steps.unshift({ waitForFile: gate[1] });
       } else if (text.startsWith("Draft an ordered coding workflow, never execute it.")) {
         const input = JSON.parse(text.split("Input:\n")[1]);
         const latest = input.conversation.at(-1)?.text ?? "";

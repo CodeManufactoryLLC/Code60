@@ -209,6 +209,12 @@ export function ChatComposer({
   const submit = async (delivery?: ChatDelivery) => {
     const text = value.trim();
     if (!canSend || (!text && !hasImages) || sending !== null) return;
+    // The chat owner moves images and their caption out of the draft synchronously.
+    // Its receipt must not lock Queue or Send now for the next message.
+    if (hasImages) {
+      await onSend(text, delivery);
+      return;
+    }
     setSending(draft);
     try {
       await (delivery ? onSend(text, delivery) : onSend(text));

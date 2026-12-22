@@ -25,6 +25,7 @@ import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
+import { type ImageDelivery, savedQueue } from "./message-queue.js";
 import type { PlanStore } from "./plans.js";
 import type { SpecChats } from "./spec-chats.js";
 import {
@@ -218,6 +219,8 @@ export class ChatSession {
   mailAsked: number | undefined;
   /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
   queue: QueuedMessage[] = [];
+  sendingImage: QueuedMessage | undefined;
+  imageDelivery: ImageDelivery | undefined;
   /** Set by Stop, a failed send or a restart: the queue waits for the user. */
   queueHeld = false;
   queueDraining = false;
@@ -349,7 +352,7 @@ export class ConversationCoordinator {
       // The replaced chat is gone for good: mail still waiting for it is passed on.
       this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
-      session.queue = previous.queue.map((item) => ({
+      session.queue = savedQueue(previous).map((item) => ({
         ...item,
         state: item.state === "failed" ? item.state : "held",
       }));

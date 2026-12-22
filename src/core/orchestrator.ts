@@ -160,7 +160,7 @@ export interface Orchestrator {
     deliveredText?: string,
     origin?: "automatic" | PromptSender,
     images?: readonly PromptImage[],
-  ): Promise<void>;
+  ): Promise<undefined | { dispatched: Promise<boolean> }>;
   setMode(runId: string, change: ModeChange): Promise<void>;
   /** Starts and verifies a new provider session before retiring the previous one. */
   switchProvider(runId: string, options: SwitchProviderOptions): Promise<void>;
@@ -383,7 +383,9 @@ export async function createOrchestrator(
     },
     handoff(runId, summary, text, reason, deliveredText, origin, images) {
       const run = find(runId);
-      return delivered(run, run.handoff(summary, text, reason, deliveredText, origin, images));
+      return delivered(run, run.handoff(summary, text, reason, deliveredText, origin, images)).then(
+        (receipt) => receipt && { dispatched: delivered(run, receipt.dispatched) },
+      );
     },
     setMode(runId, change) {
       const run = find(runId);

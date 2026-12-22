@@ -262,6 +262,7 @@ export class Run {
   private ending = false;
   private readonly startAbort = new AbortController();
   private preparationAbort: AbortController | undefined;
+  private provisionalImage: { accept(): void; output: AgentUpdate[] } | undefined;
   private dispatchSettle: ((sent: boolean) => void) | undefined;
 
   constructor(
@@ -562,7 +563,7 @@ export class Run {
     deliveredText = text,
     origin?: "automatic" | PromptSender,
     images?: readonly PromptImage[],
-  ): Promise<void> {
+  ): Promise<undefined | { dispatched: Promise<boolean> }> {
     await this.assertRecoverableAndSafe();
     if (summary.trim() === "") throw new Error("the recovery handoff is empty");
     if (summary.length > HANDOFF_PROMPT_LIMIT)
@@ -594,11 +595,10 @@ export class Run {
       });
       await this.setStatus("running", "Started a fresh session with a handoff summary.");
       if (images?.length) {
-        const dispatched = await this.dispatchTurn(() =>
+        const dispatched = this.dispatchTurn(() =>
           this.runTurn(text, true, true, sent, sender, false, undefined, draft, images),
         );
-        if (!dispatched)
-          throw new Error("Could not send images. Check the restored provider and model.");
+        return { dispatched };
       } else void this.runTurn(text, true, true, sent, sender, false, undefined, draft);
     } finally {
       this.recovering = false;
@@ -1363,8 +1363,12 @@ export class Run {
         if (
           this.session === session &&
           (update.type !== "sessionState" || (!this.sessionExited && !this.ending))
-        )
-          this.emit(update.type === "toolCall" ? this.scriptCalls.observe(update) : update);
+        ) {
+          if (update.type === "toolCall") this.provisionalImage?.accept();
+          if (this.provisionalImage && (update.type === "message" || update.type === "thought"))
+            this.provisionalImage.output.push(update);
+          else this.emit(update.type === "toolCall" ? this.scriptCalls.observe(update) : update);
+        }
       }),
     );
     this.gate.bind(session);
@@ -1720,6 +1724,9 @@ export class Run {
             void this.save();
           }
         }
+        const provisional = this.provisionalImage;
+        this.provisionalImage = undefined;
+        for (const update of provisional?.output ?? []) this.emit(update);
         this.settleDispatch(true);
         if (memoryUsed.length)
           this.emit({
@@ -1728,9 +1735,10 @@ export class Run {
             detail: JSON.stringify(memoryUsed),
           });
       };
-      // ACP has no separate receipt. For images wait for a response, tool call
-      // or permission request. A refusal before that leaves no sent bubble.
-      if (!images?.length) accept();
+      // Only work or a successful completion commits an image prompt. Keep typed
+      // output behind it in transcript order. Raw ACP evidence is always recorded.
+      if (images?.length) this.provisionalImage = { accept, output: [] };
+      else accept();
       try {
         const args: Parameters<AgentSession["prompt"]> = images?.length
           ? [sent, images, accept]
@@ -1740,6 +1748,8 @@ export class Run {
       } catch (cause) {
         if (!images?.length) throw cause;
         if (accepted) throw new Error("The agent stopped during the image turn.");
+      } finally {
+        this.provisionalImage = undefined;
       }
       if (!accepted)
         return await this.notSent(
@@ -1874,6 +1884,8 @@ export class Run {
 
   /** Records a Code60 tool call this run's agent made, as the gateway saw it. */
   toolCalled(call: Omit<Extract<RunEventBody, { type: "code60Tool" }>, "type">): void {
+    // Gateway tools can execute without any corresponding ACP tool notification.
+    this.provisionalImage?.accept();
     this.emit({ type: "code60Tool", ...call });
   }
 

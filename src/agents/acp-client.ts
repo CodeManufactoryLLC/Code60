@@ -599,10 +599,11 @@ async function connectSession(
         return;
       }
       if (params.sessionId !== sessionId) return;
+      // A message, thought or plan may just explain a subsequent refusal.
+      // Some adapters report a native tool only through its update.
       if (
-        ["agent_message_chunk", "agent_thought_chunk", "tool_call", "plan"].includes(
-          params.update.sessionUpdate,
-        )
+        params.update.sessionUpdate === "tool_call" ||
+        params.update.sessionUpdate === "tool_call_update"
       )
         acknowledge?.();
       trackState(params.update);

@@ -95,15 +95,27 @@ export function prefillChatDraft(key: string, text: string): boolean {
   return false;
 }
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+function readAttachments(values: unknown): ChatAttachment[] {
+  if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
+    throw new Error("Invalid saved references");
+  const attachments = values.map(savedAttachment);
+  if (!imagesFit(attachments.filter((item) => item.kind === "image")))
+    throw new Error("Saved images exceed their limit");
+  return attachments;
+}
+
 interface DraftSnapshot {
+  unsent?: readonly ImageDraft[];
   text: string;
   storageError: string;
   attachments: readonly ChatAttachment[];
 }
-interface SentDraft {
+interface ImageDraft {
   text: string;
   attachments: readonly ChatAttachment[];
   revision: number;
+}
+interface SentDraft extends ImageDraft {
   current: () => boolean;
 }
 
@@ -111,6 +123,7 @@ interface SentDraft {
 export class ChatDraft extends ScopeLifetime {
   private state: DraftSnapshot = { text: "", storageError: "", attachments: [] };
   private revision = 0;
+  private pending = new Set<ImageDraft>();
   private listeners = new Set<() => void>();
   constructor(
     private key: string,
@@ -123,13 +136,22 @@ export class ChatDraft extends ScopeLifetime {
       if (saved) {
         if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH)
           throw new Error("Saved references exceed their limit");
-        const values: unknown = JSON.parse(saved);
-        if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
-          throw new Error("Invalid saved references");
-        const attachments = values.map(savedAttachment);
-        if (!imagesFit(attachments.filter((item) => item.kind === "image")))
-          throw new Error("Saved images exceed their limit");
-        this.state = { ...this.state, attachments };
+        this.state = { ...this.state, attachments: readAttachments(JSON.parse(saved)) };
+      }
+      // The outcome of a send interrupted by reload is unknown. Only offer manual recovery.
+      const backup = key ? storage?.getItem(`${key}:imageSends`) : null;
+      if (backup) {
+        const items: unknown = JSON.parse(backup);
+        if (!Array.isArray(items)) throw new Error("Invalid saved drafts");
+        const unsent = items.map(({ text, attachments }) => {
+          if (
+            typeof text !== "string" ||
+            JSON.stringify(attachments).length > MAX_SAVED_ATTACHMENTS_LENGTH
+          )
+            throw new Error("Invalid saved draft");
+          return { revision: ++this.revision, text, attachments: readAttachments(attachments) };
+        });
+        this.state = { ...this.state, unsent };
       }
     } catch {
       this.warn();
@@ -181,7 +203,7 @@ export class ChatDraft extends ScopeLifetime {
   });
   clear = (sent: SentDraft) => {
     if (!sent.current() || this.revision !== sent.revision || this.state.text !== sent.text) return;
-    this.publish({ text: "", storageError: "", attachments: [] });
+    this.publish({ ...this.state, text: "", storageError: "", attachments: [] });
     try {
       if (this.key && this.storage?.getItem(this.key) === sent.text)
         this.storage.removeItem(this.key);
@@ -193,6 +215,52 @@ export class ChatDraft extends ScopeLifetime {
     } catch {
       this.warn();
     }
+  };
+  private saveImageDrafts() {
+    if (!this.key || !this.storage) return;
+    try {
+      const drafts = [...this.pending, ...(this.state.unsent ?? [])];
+      const key = `${this.key}:imageSends`;
+      if (drafts.length)
+        this.storage.setItem(
+          key,
+          JSON.stringify(drafts.map(({ text, attachments }) => ({ text, attachments }))),
+        );
+      else this.storage.removeItem(key);
+    } catch {
+      this.warn();
+    }
+  }
+  /** Give the next message its own draft before awaiting an image receipt. */
+  submitImages = (sent: SentDraft) => {
+    this.pending.add(sent);
+    this.clear(sent);
+    const revision = ++this.revision;
+    this.saveImageDrafts();
+    return (accepted: boolean) => {
+      if (!sent.current() || !this.pending.delete(sent)) return;
+      if (!accepted) {
+        if (this.revision === revision) {
+          this.replaceDraft(sent);
+        } else {
+          // Never silently attach a refused screenshot to a newer message.
+          this.publish({ ...this.state, unsent: [...(this.state.unsent ?? []), sent] });
+        }
+      }
+      this.saveImageDrafts();
+    };
+  };
+  private replaceDraft({ text, attachments }: ImageDraft) {
+    this.revision++;
+    this.publish({ ...this.state, text, attachments });
+    this.persist();
+  }
+  recoverImages = (sent: ImageDraft, discard = false) => {
+    if (!this.capture()() || !this.state.unsent?.includes(sent)) return;
+    if (!discard && (this.state.text || this.state.attachments.length)) return;
+    this.publish({ ...this.state, unsent: this.state.unsent.filter((item) => item !== sent) });
+    if (!discard) this.replaceDraft(sent);
+    this.saveImageDrafts();
   };
   attach = (attachment: ChatAttachment): AttachResult => {
     if (!this.capture()()) return { ok: false, reason: "not-open" };
@@ -343,5 +411,8 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     edit: store.edit,
     sent: store.sent,
     clear: store.clear,
+    submitImages: store.submitImages,
+    unsent: state.unsent,
+    recoverImages: store.recoverImages,
   };
 }

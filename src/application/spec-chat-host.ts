@@ -26,7 +26,7 @@ export interface SpecChatHost {
     origin: PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
-  ): Promise<void>;
+  ): Promise<unknown>;
 }
 
 type Ports = Pick<

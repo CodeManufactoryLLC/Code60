@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 // Runs the scriptable fake agent over stdio. Set FAKE_AGENT_AUTH=1 to require authentication.
 import { Readable, Writable } from "node:stream";
@@ -22,10 +22,13 @@ if (processLogIndex >= 0)
 if (process.env.FAKE_AGENT_STDERR) process.stderr.write(process.env.FAKE_AGENT_STDERR);
 const promptLogIndex = process.argv.indexOf("--prompt-log");
 const workflowGatesIndex = process.argv.indexOf("--workflow-gates");
+const disableImages = process.argv.indexOf("--disable-images-if");
 let promptSequence = 0;
 createFakeAgent({
   restoreSupported: process.argv.includes("--restore"),
-  imageSupported: process.argv.includes("--images"),
+  imageSupported:
+    process.argv.includes("--images") &&
+    (disableImages < 0 || !existsSync(process.argv[disableImages + 1])),
   workflowGatesDir: workflowGatesIndex >= 0 ? process.argv[workflowGatesIndex + 1] : undefined,
   onPrompt: () => {
     if (promptLogIndex >= 0)

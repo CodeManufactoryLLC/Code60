@@ -391,8 +391,9 @@ export function ChatPage({
     const command = relay ? undefined : invokedCommand(commands, text);
     // A queued message is not a prompt yet: it shows in the queue tray, never as a sent bubble.
     const queueing = turnRunning && delivery !== "interrupt";
+    let echoId: number | undefined;
     if (!queueing) {
-      echo.begin(text || sent.attachments.map(attachmentLabel).join(", "));
+      echoId = echo.begin(text || sent.attachments.map(attachmentLabel).join(", "));
       setFollow((count) => count + 1);
     }
     // Use the returned run, even if a snapshot arrives before the open request resolves.
@@ -405,19 +406,20 @@ export function ChatPage({
         targetId = await startOnSend.open();
         // A newly opened Work Owner cannot advertise image support until ACP connects.
         if (hasImages) {
-          echo.settle(false);
+          echo.settle(false, echoId);
           if (sent.current()) setQueuedSend({ text: submitted, revision: sent.revision, targetId });
           return false;
         }
       } catch (cause) {
         setError(errorMessage(cause, "Could not start the Work Owner."));
-        echo.settle(false);
+        echo.settle(false, echoId);
         return false;
       } finally {
         setOpening(false);
       }
     }
     if (!targetId) return false;
+    const finishImages = hasImages ? draftState.submitImages(sent) : undefined;
     const accepted = await action({
       type: "send",
       id: targetId,
@@ -427,9 +429,10 @@ export function ChatPage({
       ...(command ? { command: command.name } : {}),
       ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
-    if (!queueing) echo.settle(accepted);
+    if (!queueing) echo.settle(accepted, echoId);
+    finishImages?.(accepted);
     if (accepted) {
-      draftState.clear(sent);
+      if (!finishImages) draftState.clear(sent);
       setFileNotices([]);
     }
     return accepted;
@@ -553,6 +556,7 @@ export function ChatPage({
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
     (relay && page) ||
+    draftState.unsent?.length ||
     queued.length ||
     queuedSend !== null ||
     draftState.attachments.length > 0 ||
@@ -576,7 +580,11 @@ export function ChatPage({
             onEdit={editQueued}
             onRemove={(item) => void action({ type: "remove-queued", id: run.id, itemId: item.id })}
             onSendNow={(item) =>
-              void action({ type: "send-queued-now", id: run.id, itemId: item.id })
+              void action(
+                { type: "send-queued-now", id: run.id, itemId: item.id },
+                undefined,
+                !!item.images?.length,
+              )
             }
             onClear={() => void action({ type: "clear-queue", id: run.id })}
             onResume={() => void action({ type: "resume-queue", id: run.id })}
@@ -595,6 +603,26 @@ export function ChatPage({
             </Button>
           </p>
         )}
+        {draftState.unsent?.map((sent) => (
+          <div className="chat-attachment-notice" key={sent.revision}>
+            Check delivery before retrying {sent.attachments.map(attachmentLabel).join(", ")}.
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={busy || !!draft || draftState.attachments.length > 0}
+              onClick={() => draftState.recoverImages(sent)}
+            >
+              Restore draft
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              onClick={() => draftState.recoverImages(sent, true)}
+            >
+              Discard
+            </Button>
+          </div>
+        ))}
         {fileNotices.map((notice) => (
           <p className="chat-attachment-notice" role="status" key={notice}>
             {notice}

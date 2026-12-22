@@ -46,7 +46,7 @@ export async function readChatFiles(
       full = true;
       break;
     }
-    if (file.type?.startsWith("image/") || /\.(png|jpe?g)$/i.test(name)) {
+    if (file.type === "image/png" || file.type === "image/jpeg" || /\.(png|jpe?g)$/i.test(name)) {
       try {
         added.push(await readChatImage(file));
       } catch {
