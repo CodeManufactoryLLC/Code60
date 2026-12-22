@@ -1,10 +1,4 @@
-import {
-  FACTORY_DEFAULT_SETTINGS,
-  FACTORY_LIMITS,
-  type FactoryCheckRun,
-  type FactoryItem,
-  type FactorySettings,
-} from "../../../bridge/index.js";
+import { FACTORY_LIMITS, type FactoryCheckRun, type FactoryItem } from "../../../bridge/index.js";
 import {
   conditionsLabel,
   type LineProgress,
@@ -30,15 +24,11 @@ function quietSince(item: FactoryItem): number | undefined {
 
 /**
  * A Deploying spec's conditions: Merged, then each check run on the merge commit passed. With no
- * check runs yet, one Checks condition waits for them when the Factory needs checks; otherwise a
- * Quiet window fills over its minutes and is met when they pass. The pie fills when the spec may
- * be called done.
+ * check run on it, a Quiet window fills over its minutes and is met when they pass, whether or
+ * not the Factory requires checks: that setting is about the approved commit before the merge.
+ * The pie fills when the spec may be called done.
  */
-export function deployProgress(
-  item: FactoryItem,
-  settings: Pick<FactorySettings, "requireChecks"> | undefined,
-  now: number,
-): LineProgress {
+export function deployProgress(item: FactoryItem, now: number): LineProgress {
   if (!item.mergeCommit) {
     const merging = item.merging || item.mergeAsked;
     const segments: LineSegment[] = [
@@ -74,15 +64,6 @@ export function deployProgress(
       caption: failed
         ? `${failed} of ${runs.length} checks failed`
         : `${passed} of ${runs.length} checks passed`,
-      label: conditionsLabel("Deploying", segments),
-    };
-  }
-  const requireChecks = settings?.requireChecks ?? FACTORY_DEFAULT_SETTINGS.requireChecks;
-  if (requireChecks) {
-    const segments = [merged, { key: "checks", name: "Checks", state: "working" as const }];
-    return {
-      segments,
-      caption: "Waiting for checks",
       label: conditionsLabel("Deploying", segments),
     };
   }
