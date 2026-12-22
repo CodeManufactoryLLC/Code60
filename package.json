@@ -55,6 +55,7 @@
     "measure:code-mode:live": "npm run build && node scripts/measure-code-mode.mjs",
     "benchmark:factory:live": "npm run build && node scripts/benchmark-factory.mjs",
     "benchmark:factory:report": "node scripts/benchmark-factory.mjs --report",
+    "factory:inspect": "tsx scripts/factory-inspect.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",
