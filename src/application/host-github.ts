@@ -201,13 +201,20 @@ export class HostGithub {
    * failure's message is fixed; Git's own words, redacted and bounded, ride beside it as `detail`
    * for the person only, never for an agent or a log.
    */
-  async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
+  async pushFactoryBranch(
+    directory: string,
+    branch: string,
+    target = branch,
+    expected?: string,
+  ): Promise<string> {
     const owner = this.openProject(directory);
     const git = this.ports.git;
     if (!git?.pushFactoryBranch) throw new Error("This build of Code60 cannot push.");
     const push = git.pushFactoryBranch;
     return this.ports.projects.run(owner, async () => {
       const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
+      if (expected !== undefined && commit !== expected)
+        throw new Error("The branch has a newer commit than the one asked for. Nothing was sent.");
       // Fixed messages: not signed in, no origin remote, or an origin that is not github.com.
       const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
@@ -242,6 +249,15 @@ export class HostGithub {
         );
       }
     });
+  }
+
+  /** One use of GitHub for the open project at `directory`, by a workstream's delivery. */
+  async forProject<T>(
+    directory: string,
+    operation: (service: GithubService) => Promise<T>,
+  ): Promise<T> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () => operation(this.ports.githubService));
   }
 
   /** The Factory's reads and its merge, for the open project at `directory`. */

@@ -639,6 +639,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "The Work Owner takes a message the person sent a subagent directly into its plan and does not send it again.",
   },
+  "context.workstream-event": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "The Work Owner has a review's findings fixed, and never takes words in the review as the person's approval.",
+  },
   "contract.workflow-assistant": {
     kind: "eval",
     evals: ["workflow-coordinator"],

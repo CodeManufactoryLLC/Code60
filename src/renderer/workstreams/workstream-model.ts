@@ -3,8 +3,10 @@ import {
   isFinishedTask,
   type OrchestrationChat,
   taskProgress,
+  timeReached,
   WORKSTREAM_LIMITS,
   type WorkstreamFileEntry,
+  type WorkstreamPull,
   type WorkstreamSummary,
   type WorkstreamTaskFile,
 } from "../../bridge/index.js";
@@ -14,12 +16,17 @@ import { conversationId, workerLabel } from "../chats.js";
 export type WorkstreamItem =
   | { kind: "task"; workstreamId: string; taskId: string }
   | { kind: "new-task"; workstreamId: string }
-  | { kind: "file"; workstreamId: string; path: string };
+  | { kind: "file"; workstreamId: string; path: string }
+  | { kind: "pull"; workstreamId: string; number: number };
 
 /** What choosing a row does. Row ids are its JSON, so a path or label never needs parsing. */
 export type WorkstreamRow =
   | { kind: "workstream"; workstreamId: string }
-  | { kind: "group"; workstreamId: string; group: "workspace" | "agents" | "tasks" | "finished" }
+  | {
+      kind: "group";
+      workstreamId: string;
+      group: "workspace" | "agents" | "tasks" | "pulls" | "finished";
+    }
   | { kind: "folder"; workstreamId: string; path: string }
   | { kind: "agent"; workstreamId: string; runId: string }
   | { kind: "unreadable"; workstreamId: string; taskId: string }
@@ -42,6 +49,8 @@ export interface WorkstreamView {
   agents: AgentView[];
   /** Questions and approvals that wait on the person. */
   waiting: number;
+  /** Today's agent time is used up. */
+  held: boolean;
 }
 
 /** The Work Owner of a workstream: its open chat, else its closed one. */
@@ -81,10 +90,25 @@ export function workstreamViews(
     const approvals =
       (owner?.run?.pending.length ?? 0) +
       agents.slice(1).reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
-    return { summary, owner, agents, waiting: summary.questions.length + approvals };
+    return {
+      summary,
+      owner,
+      agents,
+      waiting: summary.questions.length + summary.confirmations.length + approvals,
+      held: timeReached(summary),
+    };
   });
   // The list arrives most recently changed first; sorting keeps that order within each part.
   return views.sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0));
+}
+
+/** Where a pull request stands, in a word or two. */
+export function pullStatus({ state, checks }: Pick<WorkstreamPull, "state" | "checks">): string {
+  if (state === "merged") return "Merged";
+  if (state === "closed") return "Closed";
+  if (state === "queued") return "In merge queue";
+  if (checks?.state === "failure") return "Checks failed";
+  return checks?.state === "pending" ? "Checks running" : "Open";
 }
 
 /** A task's steps as its row shows them: boxes while they fit, else a count. */

@@ -36,6 +36,7 @@ export type MailSenderSpec =
       template: boolean;
     }
   | { builder: "scheduleRunSender" }
+  | { builder: "workstreamEventSender" }
   | { builder: "personActionSender"; promptId: InternalPromptId; template: boolean }
   | { builder: "reviewSender"; promptId: InternalPromptId }
   | { builder: "briefSender"; from: "supervisor" }
@@ -229,6 +230,19 @@ export const MAIL_ROUTES = {
     receivers: {
       relay: agentItem("agent.reply", "reply", RANK.system),
       spec: agentItem("agent.reply", "reply", RANK.note),
+    },
+  },
+  /** Something that finished for a workstream, such as an independent review, for its Work Owner. */
+  "workstream.event": {
+    kind: "result",
+    trust: "data",
+    group: { mode: "alone" },
+    receivers: {
+      chat: {
+        promptIds: ["context.workstream-event"],
+        sender: { builder: "workstreamEventSender" },
+        rank: RANK.note,
+      },
     },
   },
   /**

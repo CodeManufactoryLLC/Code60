@@ -1,29 +1,34 @@
 import { useState } from "react";
-import { WORKSTREAM_LIMITS } from "../../bridge/index.js";
+import { WORKSTREAM_LIMITS, type WorkstreamLimits } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { TextInput } from "../carbon/fields.js";
 import { ContentPageHeader } from "../content-page-header.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import { Modal } from "../modal.js";
+import { LimitsDialog } from "./workstream-limits.js";
 
 /** The name of the shown workstream, above its Work Owner's chat, with what a person may do. */
 export function WorkstreamHeader({
   ownerKey,
   title,
+  limits,
   onRename,
+  onLimits,
   onArchive,
 }: {
   ownerKey: string;
   title: string;
+  limits: WorkstreamLimits;
   onRename(title: string): Promise<void>;
+  onLimits(limits: WorkstreamLimits, asDefault: boolean): Promise<void>;
   onArchive(): Promise<void>;
 }) {
-  const [open, setOpen] = useState<"rename" | "archive">();
+  const [open, setOpen] = useState<"rename" | "limits" | "archive">();
   const [name, setName] = useState(title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const show = (dialog: "rename" | "archive") => {
+  const show = (dialog: "rename" | "limits" | "archive") => {
     setName(title);
     setError("");
     setOpen(dialog);
@@ -51,6 +56,7 @@ export function WorkstreamHeader({
         title={title}
         actions={[
           { id: "rename", label: "Rename", run: () => show("rename") },
+          { id: "limits", label: "Limits", run: () => show("limits") },
           { id: "archive", label: "Archive", danger: true, run: () => show("archive") },
         ]}
       />
@@ -78,6 +84,9 @@ export function WorkstreamHeader({
           />
           {error && <ErrorNotice message={error} />}
         </Modal>
+      )}
+      {open === "limits" && (
+        <LimitsDialog limits={limits} onSave={onLimits} onClose={() => setOpen(undefined)} />
       )}
       {open === "archive" && (
         <Modal

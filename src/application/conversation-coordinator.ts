@@ -272,7 +272,12 @@ interface CoordinationDeps {
    * with, just before the Work Owner's mail is taken into a turn. Without it, requests stay.
    */
   gateCurrent?(check: SpecGateCheck): boolean;
-  /** Time for the stall watch; tests pass a fake one. */
+  /**
+   * When the chat's next automatic turn may start: undefined for now, else the time its
+   * workstream's daily limit starts again. A person's message never waits for it.
+   */
+  heldUntil?(session: ChatSession): number | undefined;
+  /** Time for the stall watch and held turns; tests pass a fake one. */
   timerClock?: TimerClock;
 }
 
@@ -294,6 +299,8 @@ export class ConversationCoordinator {
    */
   private readonly resuming = new Map<string, number>();
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Looks at the chats again when the first held one may take automatic turns. */
+  private cancelHeld: (() => void) | undefined;
   /** Schedules whose due runs are being handed to the mailbox, so they are taken once. */
   private readonly posting = new WeakSet<ConversationSchedules>();
   /** The schedule message each chat's schedules have in a mailbox, until it is delivered. */
@@ -939,6 +946,7 @@ export class ConversationCoordinator {
     this.stalls.stop();
     if (this.updateTimer !== undefined) clearTimeout(this.updateTimer);
     this.updateTimer = undefined;
+    this.cancelHeld?.();
     // Mail stays in the mailboxes: what waits is delivered after the next start.
     for (const session of this.sessions) session.activity.invalidate();
   }
@@ -1037,13 +1045,40 @@ export class ConversationCoordinator {
       session.deliveryPending ||
       session.mailDelivering ||
       session.updatesPaused ||
-      !this.deps.mail?.()?.due(session)
+      !this.deps.mail?.()?.due(session) ||
+      this.held(session)
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
     this.askMail(session, run.turns);
+  }
+
+  /** Whether the chat's automatic turns wait for its daily limit; they are tried again after it. */
+  private held(session: ChatSession): boolean {
+    const until = this.deps.heldUntil?.(session);
+    if (until === undefined) return false;
+    const clock = this.deps.timerClock ?? systemTimerClock;
+    this.cancelHeld?.();
+    this.cancelHeld = clock.schedule(
+      () => {
+        this.cancelHeld = undefined;
+        this.scheduleUpdates();
+      },
+      Math.max(0, until - clock.now()) + 1_000,
+    );
+    return true;
+  }
+
+  /** When the turns of the chat and its workers that run now began. */
+  runningTurns(session: ChatSession): number[] {
+    const workers = [...this.registry]
+      .filter(([, worker]) => worker.generation === session.chatGeneration)
+      .map(([id]) => this.deps.view(id));
+    return [session.chat?.runs()[0], ...workers].flatMap((run) =>
+      run?.turnStartedAt ? [Date.parse(run.turnStartedAt)] : [],
+    );
   }
 
   /** The mailboxes of the project's chats, or throws when the project has none. */
@@ -1136,6 +1171,7 @@ export class ConversationCoordinator {
     if (session.deliveryPending || session.mailDelivering) return false;
     if (session.queueDraining || session.interrupting) return false;
     if (session.queue.length > 0 && !session.queueHeld) return false;
+    if (this.held(session)) return false;
     if (!session.chat || session.restored) return true;
     if (session.updatesPaused || this.deps.hasPendingFeedback?.(session)) return false;
     const run = session.chat.runs()[0];
@@ -1208,3 +1244,11 @@ function wanted(current: () => boolean): boolean {
     return false;
   }
 }
+
+/** The folder of the project whose chats these are, in whichever scope it is asked. */
+export const projectOfChats = (
+  owners: readonly {
+    state: { conversations: ConversationCoordinator; workspace?: { dir: string } | undefined };
+  }[],
+  chats: ConversationCoordinator,
+) => owners.find(({ state }) => state.conversations === chats)?.state.workspace?.dir;

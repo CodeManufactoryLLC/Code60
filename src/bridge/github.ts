@@ -1,5 +1,6 @@
 export type {
   GithubAccount,
+  GithubBranchPull,
   GithubChecks,
   GithubCommitCheckRun,
   GithubCommitChecks,
@@ -41,6 +42,7 @@ export {
   GITHUB_REQUIRED_CHECK_RUNS,
   GITHUB_REST_API_VERSION,
   githubAppInstallUrl,
+  githubBranchPullSchema,
   githubFactoryPullSchema,
   githubMergeChecks,
   isGithubTool,

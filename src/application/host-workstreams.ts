@@ -1,5 +1,9 @@
+import { basename } from "node:path";
+import { isOwnerAddress } from "../bridge/index.js";
 import type { ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
+import { postAutomatic } from "./mail/post.js";
+import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { WorkstreamChats } from "./plugins/index.js";
 
 /** The project's Work Owner of a workstream: its open one, else its closed one. */
@@ -54,7 +58,44 @@ export function workstreamChats(
     closeMcpGateway(s: ChatSession): Promise<void>;
   },
 ): WorkstreamChats {
+  const loaded = (project: string, id: string) => {
+    const owner = ports.projects
+      .all()
+      .find((entry) => !entry.closed && entry.state.workspace?.dir === project);
+    const session = owner && workstreamOwner(owner.state.conversations.sessions, id);
+    return { owner, session };
+  };
   return {
+    turns: (project, id) => {
+      const { owner, session } = loaded(project, id);
+      if (!owner || !session) return { conversationIds: [], running: [] };
+      const chatId = session.chatDirectory
+        ? basename(session.chatDirectory)
+        : session.saved?.directoryId;
+      return {
+        conversationIds: chatId ? [chatId] : [],
+        running: ports.projects.run(owner, () => owner.state.conversations.runningTurns(session)),
+      };
+    },
+    limitsChanged: (project) => {
+      for (const owner of ports.projects.all())
+        if (!owner.closed && owner.state.workspace?.dir === project)
+          ports.projects.run(owner, () => owner.state.conversations.scheduleUpdates());
+    },
+    notify: (project, id, key, text) => {
+      const { owner, session } = loaded(project, id);
+      const to = session && chatMailAddresses(session).find(isOwnerAddress);
+      if (!owner || !to) return;
+      ports.projects.run(owner, () => {
+        postAutomatic(
+          "workstream.event",
+          to,
+          { text, key: `workstream:${key}` },
+          owner.state.conversations.chatMail(),
+        );
+        owner.state.conversations.scheduleUpdates();
+      });
+    },
     archived: (projectId, id) =>
       ports.withProject(projectId, () =>
         // Loading a project does not enter it: a plugin's request arrives outside any project.

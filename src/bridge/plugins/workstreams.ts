@@ -5,6 +5,7 @@ import {
   WORKSTREAM_LIMITS,
   workstreamFileEntrySchema,
   workstreamFileSchema,
+  workstreamLimitsSchema,
   workstreamSummarySchema,
   workstreamTaskChangesSchema,
   workstreamTaskId,
@@ -30,7 +31,17 @@ const createSchema = z.strictObject({
   /** Chosen by the browser, so a repeated request makes one workstream. */
   id,
   title,
+  /** Absent, the person's defaults. */
+  limits: workstreamLimitsSchema.optional(),
 });
+const limitsSchema = z.strictObject({
+  ...one,
+  limits: workstreamLimitsSchema,
+  /** Also use them for new workstreams. */
+  asDefault: z.boolean(),
+});
+const refreshSchema = z.strictObject(one);
+const confirmSchema = z.strictObject({ ...one, actionId: id, confirmed: z.boolean() });
 const renameSchema = z.strictObject({ ...one, title });
 const archiveSchema = z.strictObject({ ...one, archived: z.boolean() });
 const filesSchema = z.strictObject({ ...one, path: z.string().max(1_024) });
@@ -66,6 +77,9 @@ const answerSchema = z.strictObject({
 
 export type AllWorkstreamsRequest = z.infer<typeof allSchema>;
 export type CreateWorkstream = z.infer<typeof createSchema>;
+export type LimitWorkstream = z.infer<typeof limitsSchema>;
+export type RefreshWorkstream = z.infer<typeof refreshSchema>;
+export type ConfirmWorkstreamAction = z.infer<typeof confirmSchema>;
 export type RenameWorkstream = z.infer<typeof renameSchema>;
 export type ArchiveWorkstream = z.infer<typeof archiveSchema>;
 export type WorkstreamFilesRequest = z.infer<typeof filesSchema>;
@@ -93,4 +107,14 @@ export const WORKSTREAMS_METHODS = {
   saveTask: method(saveTaskSchema, workstreamTaskSchema),
   /** Records the answer, and gives the message the browser sends to the Work Owner. */
   answer: method(answerSchema, z.strictObject({ message: z.string() })),
+  /** The limits a new workstream starts with. */
+  defaults: method(allSchema, workstreamLimitsSchema),
+  setLimits: method(limitsSchema, workstreamSummarySchema),
+  /** Reads the workstream's pull requests from GitHub again. */
+  refresh: method(refreshSchema, z.null()),
+  /**
+   * The person's answer to one action past the limit. Confirming does exactly that action. Gives
+   * the message the browser sends to the Work Owner.
+   */
+  confirm: method(confirmSchema, z.strictObject({ message: z.string() })),
 } as const;

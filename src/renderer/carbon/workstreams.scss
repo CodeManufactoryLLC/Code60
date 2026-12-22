@@ -98,6 +98,26 @@
     white-space: pre-wrap;
   }
 
+  .workstream-commit,
+  .workstream-facts dt {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .workstream-facts {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    margin: 0;
+
+    dd {
+      @include type.type-style('body-compact-01');
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .workstream-question-file {
     inline-size: 100%;
     padding: space.$spacing-05;

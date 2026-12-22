@@ -49,6 +49,7 @@ const PREFIXES: readonly [string, MailRouteId][] = [
   ["schedule:", "schedule.run"],
   ["plan:", "plan.accepted"],
   ["feedback:", "review.feedback"],
+  ["workstream:", "workstream.event"],
 ];
 
 /**

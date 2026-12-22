@@ -53,6 +53,8 @@ export type FactoryReviewRun = (
   onText: ((chunk: string) => void) | undefined,
   workflowId: string,
   files: FactoryReviewFiles,
+  /** For a workstream's review: the conversation it counts for, in place of a workflow. */
+  conversationId?: string | null,
 ) => Promise<FactoryReview>;
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
@@ -475,7 +477,7 @@ export function factoryReviewer(
   const stopped = new AbortController();
   return {
     reviewing,
-    review: async (input, onText, workflowId, files) => {
+    review: async (input, onText, workflowId, files, conversationId) => {
       stopped.signal.throwIfAborted();
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
@@ -501,13 +503,21 @@ export function factoryReviewer(
         });
         const spec = resolve(provider, cwd);
         if (expose) access = await exposeReviewFiles(expose, cwd, stopped.signal);
-        const charge = await beginReview?.(workflowId);
-        reviewing.add(workflowId);
+        const forWorkflow = conversationId === undefined;
+        const charge = forWorkflow ? await beginReview?.(workflowId) : undefined;
+        if (forWorkflow) reviewing.add(workflowId);
         try {
           const review = await reviewFactoryChange(
             agents,
             // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
-            { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } },
+            {
+              ...spec,
+              usage: {
+                ...spec.usage,
+                surface: "helper",
+                ...(forWorkflow ? { workflowId } : conversationId ? { conversationId } : {}),
+              },
+            },
             input,
             charge ? AbortSignal.any([stopped.signal, charge.signal]) : stopped.signal,
             charge ? null : undefined,

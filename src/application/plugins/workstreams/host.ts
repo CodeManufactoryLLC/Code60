@@ -3,16 +3,22 @@ import {
   type AllWorkstreamsRequest,
   type AnswerWorkstream,
   type ArchiveWorkstream,
+  type ConfirmWorkstreamAction,
   type CreateWorkstream,
+  type GithubWrite,
+  type LimitWorkstream,
   parseValue,
   parseWorkstreamToolArgs,
   type ReadWorkstreamFile,
+  type RefreshWorkstream,
   type RenameWorkstream,
   renderWorkstreamAnswer,
+  renderWorkstreamEvent,
   type SaveWorkstreamTask,
   type WorkstreamFile,
   type WorkstreamFileEntry,
   type WorkstreamFilesRequest,
+  type WorkstreamLimits,
   type WorkstreamSummary,
   type WorkstreamTask,
   type WorkstreamTool,
@@ -29,6 +35,7 @@ import {
 } from "../../../platform/index.js";
 import type { PluginHostPorts } from "../ports.js";
 import { readable } from "../specs/documents.js";
+import { WorkstreamDeliveries, type WorkstreamDelivery } from "./delivery.js";
 import {
   applyChanges,
   createTask,
@@ -49,9 +56,22 @@ export interface WorkstreamToolScope {
   workstreamId: string;
 }
 
-/** The Work Owners' chats, which stop when their workstream is archived. */
+/** The Work Owners' chats, as the open projects hold them. */
 export interface WorkstreamChats {
+  /** Stops them when their workstream is archived. */
   archived(projectId: string, id: string): Promise<void>;
+  /** The conversations a workstream's turns are recorded under, and when its running ones began. */
+  turns(project: string, id: string): { conversationIds: string[]; running: number[] };
+  /** Mail that waited for the daily limit is looked at again. */
+  limitsChanged(project: string): void;
+  /** Sends the Work Owner an automatic message at its next free turn. */
+  notify(project: string, id: string, key: string, text: string): void;
+}
+
+/** The start of the local day `at` is in, and of the next one. */
+function dayOf(at: string): { start: number; end: number } {
+  const start = new Date(at).setHours(0, 0, 0, 0);
+  return { start, end: new Date(start).setHours(24, 0, 0, 0) };
 }
 
 const SEARCH_FILES = 2_000;
@@ -62,8 +82,36 @@ export class HostWorkstreams {
   /** Answers given on a card and not yet sent on by the browser. */
   private readonly answers = new Set<string>();
   #chats: WorkstreamChats | undefined;
+  #delivery: WorkstreamDelivery | undefined;
+  private readonly deliveries: WorkstreamDeliveries;
 
-  constructor(private readonly ports: PluginHostPorts) {}
+  constructor(private readonly ports: PluginHostPorts) {
+    this.deliveries = new WorkstreamDeliveries({
+      ports,
+      delivery: () => {
+        if (!this.#delivery) throw new Error("This build of Code60 cannot reach GitHub.");
+        return this.#delivery;
+      },
+      current: ({ project, id }) => {
+        const record = this.record(project, id);
+        if (record.archived) throw new Error("This workstream is archived.");
+        return record;
+      },
+      branches: (record) =>
+        this.tasks(record).flatMap(({ task }) =>
+          (task.agents ?? []).map((agent) => `code60/${agent.id}`),
+        ),
+      link: (record, pull) => this.linkPull(record, pull),
+      notify: ({ project, id }, key, text) =>
+        this.#chats?.notify(project, id, key, renderWorkstreamEvent(text)),
+      conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
+    });
+  }
+
+  /** The gateway provides Git, GitHub, the reviewer and the usage records once they exist. */
+  attachDelivery(delivery: WorkstreamDelivery): void {
+    this.#delivery = delivery;
+  }
 
   attachChats(chats: WorkstreamChats): void {
     this.#chats = chats;
@@ -94,6 +142,7 @@ export class HostWorkstreams {
         title: request.title,
         folder: workstreamFolderName(request.title, request.id),
         archived: false,
+        limits: request.limits ?? store.defaults(),
         createdAt: at,
         updatedAt: at,
       };
@@ -132,6 +181,45 @@ export class HostWorkstreams {
     // After the write: closing the chat takes the queue the write held.
     if (request.archived) await this.#chats?.archived(request.projectId, request.id);
     return summary;
+  }
+
+  /** The limits a new workstream starts with. */
+  defaults(request: AllWorkstreamsRequest): WorkstreamLimits {
+    this.ports.assertDatabase(request.databaseEpoch);
+    return this.store().defaults();
+  }
+
+  /** Only the page reaches this: no agent tool changes a limit (REQ-9.4). */
+  async setLimits(request: LimitWorkstream): Promise<WorkstreamSummary> {
+    const summary = await this.write(request, (project, at) => {
+      this.record(project, request.id);
+      const store = this.store();
+      this.ports.storage().transaction(() => {
+        store.setLimits(request.id, request.limits, at);
+        if (request.asDefault) store.setDefaults(request.limits);
+      });
+      return this.summary(this.record(project, request.id), request.projectId);
+    });
+    this.#chats?.limitsChanged(this.ports.project(request));
+    return summary;
+  }
+
+  /** Reads the workstream's pull requests from GitHub again. */
+  async refresh(request: RefreshWorkstream): Promise<null> {
+    const record = this.read(request);
+    if (!record.archived) await this.deliveries.refresh({ record, epoch: request.databaseEpoch });
+    return null;
+  }
+
+  async confirm(request: ConfirmWorkstreamAction): Promise<{ message: string }> {
+    const record = this.read(request);
+    const message = await this.deliveries.confirm(
+      { record, epoch: request.databaseEpoch },
+      request.actionId,
+      request.confirmed,
+    );
+    this.answers.add(message);
+    return { message };
   }
 
   files(request: WorkstreamFilesRequest): WorkstreamFileEntry[] {
@@ -218,6 +306,37 @@ export class HostWorkstreams {
     });
   }
 
+  /**
+   * When the workstream's next automatic turn may start: undefined for now, else the time its
+   * daily limit starts again (REQ-9.3).
+   */
+  heldUntil(id: string | undefined): number | undefined {
+    if (id === undefined) return undefined;
+    let record: WorkstreamRecord | undefined;
+    try {
+      record = this.store().get(id);
+    } catch {
+      // Without its database the workstream has no limit to read, and its tools refuse anyway.
+      return undefined;
+    }
+    const limit = record?.limits.dailyMinutes;
+    if (!record || limit === null || limit === undefined) return undefined;
+    return this.spent(record) >= limit * 60_000 ? dayOf(this.ports.now()).end : undefined;
+  }
+
+  /** Throws when the workstream may start no further agent turns today. */
+  requireTime(scope: WorkstreamToolScope): void {
+    if (this.heldUntil(this.scoped(scope).id) !== undefined)
+      throw new Error(
+        "This workstream has used its agent time for today. Code60 starts no further turns until tomorrow, unless the person raises the limit. Tell them if work is waiting.",
+      );
+  }
+
+  /** A change asked for with a general GitHub tool; undefined when the chat should ask itself. */
+  github(write: GithubWrite, scope: WorkstreamToolScope): Promise<unknown | undefined> {
+    return this.deliveries.write(this.deliveryScope(scope), write);
+  }
+
   /** Throws when a dispatch names a task this workstream does not have. */
   requireTask(scope: WorkstreamToolScope, taskId: string): void {
     this.ports.assertDatabase(scope.epoch);
@@ -227,6 +346,16 @@ export class HostWorkstreams {
   async tool(name: WorkstreamTool, args: unknown, scope: WorkstreamToolScope): Promise<unknown> {
     if (name === "code60_tasks") return this.taskTool(args, scope);
     if (name === "code60_workspace") return this.workspaceTool(args, scope);
+    if (name === "code60_deliver") {
+      const parsed = parseWorkstreamToolArgs("code60_deliver", args);
+      if (parsed.action === "open" && parsed.task) this.requireTask(scope, parsed.task);
+      return this.deliveries.deliver(this.deliveryScope(scope), parsed);
+    }
+    if (name === "code60_review") {
+      const parsed = parseWorkstreamToolArgs("code60_review", args);
+      this.requireTime(scope);
+      return this.deliveries.review(this.deliveryScope(scope), parsed);
+    }
     const { question, path } = parseWorkstreamToolArgs("code60_ask_person", args);
     return this.toolWrite(scope, (record, at) => {
       const file = path === undefined ? undefined : this.file(this.root(record), path);
@@ -378,8 +507,15 @@ export class HostWorkstreams {
   }
 
   private summary(record: WorkstreamRecord, projectId: string): WorkstreamSummary {
-    const { id, title, archived, createdAt, updatedAt } = record;
-    const base = { id, projectId, title, archived, createdAt, updatedAt };
+    const { id, title, archived, limits, createdAt, updatedAt } = record;
+    const base = {
+      ...{ id, projectId, title, archived, createdAt, updatedAt, limits },
+      ...(limits.dailyMinutes === null
+        ? {}
+        : { minutesToday: Math.floor(this.spent(record) / 60_000) }),
+      confirmations: this.deliveries.confirmations(record),
+      pullRequests: this.deliveries.pulls(record),
+    };
     const questions = this.store()
       .waiting(id)
       .map(({ text: _text, ...question }) => question);
@@ -388,6 +524,51 @@ export class HostWorkstreams {
     } catch (error) {
       return { ...base, tasks: [], unreadable: [], questions, problem: diagnosticMessage(error) };
     }
+  }
+
+  /** Milliseconds of agent turns today: finished, running, and reviews. */
+  private spent(record: WorkstreamRecord): number {
+    const at = this.ports.now();
+    const now = Date.parse(at);
+    const { start } = dayOf(at);
+    const turns = this.#chats?.turns(record.project, record.id);
+    if (!turns) return 0;
+    const running = turns.running.reduce((sum, from) => sum + now - Math.max(start, from), 0);
+    return (
+      (this.#delivery?.turnTime(turns.conversationIds, start) ?? 0) +
+      running +
+      this.deliveries.reviewing(record, start, now)
+    );
+  }
+
+  private tasks(record: WorkstreamRecord): WorkstreamTask[] {
+    try {
+      return listTasks(this.root(record)).tasks;
+    } catch {
+      return [];
+    }
+  }
+
+  private linkPull(
+    record: WorkstreamRecord,
+    pull: { repository: string; number: number; branch: string; taskId?: string | undefined },
+  ): string | undefined {
+    const tasks = this.tasks(record);
+    const saved =
+      tasks.find(({ task }) => task.id === pull.taskId) ??
+      tasks.find(({ task }) => task.agents?.some(({ id }) => `code60/${id}` === pull.branch));
+    if (!saved) return undefined;
+    const { task, digest } = saved;
+    const { repository, number } = pull;
+    const links = task.pullRequests ?? [];
+    if (!links.some((link) => link.repository === repository && link.number === number))
+      updateTask(this.root(record), task.id, digest, (current) =>
+        parseValue(workstreamTaskFileSchema, {
+          ...current,
+          pullRequests: [...links, { repository, number }],
+        }),
+      );
+    return task.id;
   }
 
   private store() {
@@ -413,6 +594,12 @@ export class HostWorkstreams {
   private scoped(scope: WorkstreamToolScope): WorkstreamRecord {
     this.ports.assertDatabase(scope.epoch);
     return this.record(scope.project, scope.workstreamId);
+  }
+
+  private deliveryScope(scope: WorkstreamToolScope) {
+    const record = this.scoped(scope);
+    if (record.archived) throw new Error("This workstream is archived.");
+    return { record, epoch: scope.epoch };
   }
 
   private write<T>(

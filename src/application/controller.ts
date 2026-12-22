@@ -68,7 +68,7 @@ import {
 } from "./code60-provider.js";
 import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
-import { ConversationCoordinator } from "./conversation-coordinator.js";
+import { ConversationCoordinator, projectOfChats } from "./conversation-coordinator.js";
 import { ScheduleHub } from "./conversation-schedules.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
@@ -413,13 +413,12 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     const conversations: ConversationCoordinator = new ConversationCoordinator({
-      // The gate's project is the one whose chats these are, in whichever scope it is asked.
       gateCurrent: (check) => {
-        const owner = this.projectHost.all().find((p) => p.state.conversations === conversations);
-        const project = owner?.state.workspace?.dir;
+        const project = projectOfChats(this.projectHost.all(), conversations);
         return !!project && this.plugins.specGateCurrent({ ...check, project });
       },
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
+      heldUntil: ({ workstream }) => this.plugins.workstreams.heldUntil(workstream?.id),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,

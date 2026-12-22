@@ -16,6 +16,7 @@ import {
   scheduleRunSender,
   specChatSender,
   workerUpdatesSender,
+  workstreamEventSender,
 } from "../../core/index.js";
 
 /** The active template of a prompt, as the call sites read it today. */
@@ -72,6 +73,8 @@ function buildSender(
       );
     case "scheduleRunSender":
       return scheduleRunSender();
+    case "workstreamEventSender":
+      return workstreamEventSender();
     case "personActionSender":
       return personActionSender(
         spec.promptId,

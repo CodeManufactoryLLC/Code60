@@ -4,6 +4,7 @@ import {
   type DesktopRun,
   loadedProjects,
   type WorkstreamAnswer,
+  type WorkstreamLimits,
   type WorkstreamQuestion,
   type WorkstreamSummary,
   type WorkstreamTask,
@@ -15,12 +16,13 @@ import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
 import { provisionalTitle, type WorkstreamItem, workstreamViews } from "./workstream-model.js";
-import { FileViewPanel, TaskPanel } from "./workstream-panel.js";
+import { FileViewPanel, PullPanel, TaskPanel } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
 import { WorkstreamTree } from "./workstream-tree.js";
-import { useWorkstreams, workstreamsApi } from "./workstreams-api.js";
+import { usePullRefresh, useWorkstreams, workstreamsApi } from "./workstreams-api.js";
 
 interface Context {
   api: ApplicationClient;
@@ -68,7 +70,8 @@ export function useWorkstreamViews({
     () => workstreams && workstreamViews(workstreams, chats ?? [], runs),
     [workstreams, chats, runs],
   );
-  const [creating, setCreating] = useState(false);
+  // The limits the open Create dialog starts with.
+  const [creating, setCreating] = useState<WorkstreamLimits>();
   const [item, setItem] = useState<WorkstreamItem>();
   // An answer Code60 recorded but could not deliver; its card is gone, so it is offered here.
   const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
@@ -128,6 +131,12 @@ export function useWorkstreamViews({
   };
 
   const summary = view?.summary;
+  usePullRefresh(
+    api,
+    shown && summary && !summary.archived && epoch !== undefined
+      ? { projectId: summary.projectId, databaseEpoch: epoch, id: summary.id }
+      : undefined,
+  );
   const readFile = useCallback(
     (path: string) => {
       if (!summary || epoch === undefined)
@@ -208,7 +217,10 @@ export function useWorkstreamViews({
         onClose={close}
       />
     );
-  else if (summary && (openItem?.kind === "new-task" || task))
+  else if (openItem?.kind === "pull") {
+    const pull = summary?.pullRequests.find(({ number }) => number === openItem.number);
+    if (pull) panel = <PullPanel pull={pull} openLink={openLink} onClose={close} />;
+  } else if (summary && (openItem?.kind === "new-task" || task))
     panel = (
       <TaskPanel
         key={panelKey}
@@ -218,6 +230,7 @@ export function useWorkstreamViews({
         onSave={saveTask}
         onAgent={openAgent}
         onFile={(path) => open({ kind: "file", workstreamId: summary.id, path })}
+        onPull={(number) => open({ kind: "pull", workstreamId: summary.id, number })}
         onClose={close}
       />
     );
@@ -247,7 +260,9 @@ export function useWorkstreamViews({
               ? api.files({ ...identity(target), path })
               : Promise.reject(new Error("This workstream is not available."));
           }}
-          onCreate={() => setCreating(true)}
+          onCreate={() => {
+            if (epoch !== undefined) attempt(async () => setCreating(await api.defaults(epoch)));
+          }}
           onOpen={(id) => {
             setItem(undefined);
             const target = find(id);
@@ -272,6 +287,11 @@ export function useWorkstreamViews({
           key={summary.id}
           ownerKey={`workstream-${summary.id}`}
           title={summary.title}
+          limits={summary.limits}
+          onLimits={async (limits, asDefault) => {
+            await api.setLimits({ ...identity(summary), limits, asDefault });
+            await refresh();
+          }}
           onRename={async (title) => {
             await api.rename({ ...identity(summary), title });
             await refresh();
@@ -284,7 +304,11 @@ export function useWorkstreamViews({
         />
       ) : null,
     questions:
-      summary && ownerShown && (summary.questions.length > 0 || unsent?.id === summary.id) ? (
+      summary &&
+      ownerShown &&
+      (summary.questions.length > 0 ||
+        summary.confirmations.length > 0 ||
+        unsent?.id === summary.id) ? (
         <>
           {unsent?.id === summary.id && (
             <ErrorNotice
@@ -296,6 +320,19 @@ export function useWorkstreamViews({
               }}
             />
           )}
+          <WorkstreamConfirmations
+            confirmations={summary.confirmations}
+            openLink={openLink}
+            onConfirm={async (action, confirmed) => {
+              const { message } = await api.confirm({
+                ...identity(summary),
+                actionId: action.id,
+                confirmed,
+              });
+              await deliver(summary.id, message);
+              await refresh();
+            }}
+          />
           <WorkstreamQuestions
             questions={summary.questions}
             readFile={readFile}
@@ -323,13 +360,15 @@ export function useWorkstreamViews({
       <CreateWorkstreamDialog
         projects={projects}
         initialProject={projects.find((project) => project.instanceId === snapshot?.projectId)?.id}
-        onCreate={async (id, projectId, request) => {
+        defaults={creating}
+        onCreate={async (id, projectId, request, limits) => {
           if (epoch === undefined) throw new Error("Connect to a database first.");
           await api.create({
             projectId,
             databaseEpoch: epoch,
             id,
             title: provisionalTitle(request),
+            limits,
           });
           const owner = await ensureOwner({ id, projectId });
           await client.orchestrationChatAction({ type: "send", id: owner.id, text: request });
@@ -341,7 +380,7 @@ export function useWorkstreamViews({
           });
         }}
         onOpenProject={onOpenProject}
-        onClose={() => setCreating(false)}
+        onClose={() => setCreating(undefined)}
       />
     ) : null,
   };

@@ -79,7 +79,7 @@ function posts(mail: ChatMail, session: ChatSession) {
   }));
 }
 
-function harness() {
+function harness(more: { heldUntil?: () => number | undefined } = {}) {
   const m = storeMail();
   let directory = "/project";
   const chat = { id: "chat", status: "idle", stopping: false } as RunView;
@@ -92,6 +92,7 @@ function harness() {
   });
   const coordinator = new ConversationCoordinator({
     directory: () => directory,
+    ...more,
     view: (id) => (id === "worker" || id === "other" ? worker : undefined),
     closing: () => false,
     changed: vi.fn(),
@@ -741,6 +742,31 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
       release();
       expect(h.coordinator.mailFree(h.session)).toBe(true);
     }
+    h.coordinator.stop();
+  });
+
+  it("holds automatic turns at the daily limit and tries them again once it is over", () => {
+    vi.useFakeTimers({ now: 0 });
+    let until: number | undefined = 60_000;
+    const h = harness({ heldUntil: () => until });
+    const tried = vi.spyOn(h.coordinator, "scheduleUpdates");
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
+    until = undefined;
+    vi.advanceTimersByTime(60_500);
+    expect(tried).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(tried).toHaveBeenCalledOnce();
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    h.coordinator.stop();
+  });
+
+  it("knows when the turns of the chat and its own workers began", () => {
+    const h = harness();
+    expect(h.coordinator.runningTurns(h.session)).toEqual([]);
+    h.chat.turnStartedAt = "1970-01-01T00:00:01.000Z";
+    h.worker.turnStartedAt = "1970-01-01T00:00:02.000Z";
+    expect(h.coordinator.runningTurns(h.session)).toEqual([1_000, 2_000]);
     h.coordinator.stop();
   });
 

@@ -26,6 +26,7 @@ import {
   renderSpecChatFactoryNote,
   renderSpecGateRequest,
   renderSpecWriteStep,
+  renderWorkstreamEvent,
   systemActor,
 } from "../src/contracts/index.js";
 import {
@@ -36,6 +37,7 @@ import {
   scheduleRunSender,
   specChatSender,
   workerUpdatesSender,
+  workstreamEventSender,
 } from "../src/core/index.js";
 import { formatRelayBrief } from "../src/debugger/index.js";
 
@@ -314,6 +316,13 @@ function todaysRoutes(): Golden[] {
       to: "relay",
       text: formatRelayBrief([brief]),
       sender: briefSender(systemActor("supervisor")),
+    },
+    {
+      // WorkstreamDeliveries.review -> workstreamChats.notify, for a workstream's Work Owner.
+      route: "workstream.event",
+      to: "chat:run-1",
+      text: renderWorkstreamEvent("Independent review of code60/a at commit 1: approve"),
+      sender: workstreamEventSender(),
     },
   ];
 }

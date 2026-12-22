@@ -1,0 +1,515 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkstreamAutonomy, WorkstreamSummary } from "../../../bridge/index.js";
+import {
+  HostPlugins,
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  readProjectText,
+  sqliteStore,
+} from "../index.js";
+import type { FoundPull, WorkstreamDelivery } from "./delivery.js";
+
+const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+const identity = { projectId: randomUUID(), databaseEpoch: 1 };
+const BRANCH = "code60/claude-1";
+const commitOf = (n: number) => String(n).repeat(40);
+
+let home: string;
+let project: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "code60-delivery-")));
+  project = join(home, "shop");
+  await mkdir(project);
+  await mkdir(join(home, "data", ".code60_workspace"), { recursive: true, mode: 0o700 });
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+const lost = () => Object.assign(new Error("no answer"), { uncertain: true });
+
+/** GitHub and Git in memory. `fail` runs once, at one named step, before or after it happens. */
+function github() {
+  const pulls: (FoundPull & { inQueue?: boolean })[] = [];
+  const sent: string[] = [];
+  const tips = new Map([[BRANCH, commitOf(1)]]);
+  let trouble: { step: string; when: "before" | "after"; error(): Error } | undefined;
+  const step = async <T>(name: string, run: () => T): Promise<T> => {
+    const now = trouble?.step === name ? trouble : undefined;
+    if (now) trouble = undefined;
+    if (now?.when === "before") throw now.error();
+    const result = run();
+    if (now) throw now.error();
+    return result;
+  };
+  const get = (number: number) => {
+    const pull = pulls.find((entry) => entry.number === number);
+    if (!pull) throw new Error("Not found");
+    return pull;
+  };
+  const delivery: WorkstreamDelivery = {
+    tip: async (_project, branch, message) => {
+      if (message) tips.set(branch, commitOf(2));
+      return { commit: tips.get(branch) ?? commitOf(9), uncommitted: false };
+    },
+    push: (_project, branch, commit) =>
+      step("push", () => {
+        if (tips.get(branch) !== commit) throw new Error("The branch has a newer commit");
+        sent.push(`push ${branch}`);
+        for (const pull of pulls)
+          if (pull.branch === branch && pull.state === "open") pull.head = commit;
+      }),
+    repository: async () => ({ defaultBranch: "main", mergeMethods: ["squash"] }),
+    find: async (_project, branch) => pulls.filter((pull) => pull.branch === branch).reverse(),
+    branches: async () => pulls.map(({ branch }) => branch),
+    pull: (_project, number) =>
+      step("read", () => {
+        const { state, head, branch, base, inQueue = false } = get(number);
+        return {
+          ...{ id: "PR", state, head, branch, base, queue: false, inQueue },
+          mergeCommit: null,
+          mergeable: "yes" as const,
+          checks: { state: "success" as const, total: 1, failed: 0, pending: 0 },
+          required: null,
+        };
+      }),
+    open: (_project, { head, base, title }) =>
+      step("open", () => {
+        const number = 412 + pulls.length;
+        const commit = tips.get(head) ?? "";
+        const repository = "acme/shop";
+        pulls.push({ repository, number, title, branch: head, base, head: commit, state: "open" });
+        sent.push(`open ${number}`);
+        return { repository, number };
+      }),
+    edit: async (_project, number, { title }) => {
+      if (title) get(number).title = title;
+      sent.push(`edit ${number}`);
+    },
+    merge: (_project, { number, head }) =>
+      step("merge", () => {
+        const pull = get(number);
+        if (pull.head !== head || pull.state !== "open") throw new Error("conflict");
+        pull.state = "merged";
+        sent.push(`merge ${number}`);
+        return { queued: false };
+      }),
+    write: (_project, write) =>
+      step("write", () => {
+        sent.push(`${write.action} ${write.number}`);
+        if (write.action === "set-state") get(write.number).state = write.state;
+      }),
+    update: async () => ({ commit: commitOf(3), merged: true, conflicts: ["src/app.ts"] }),
+    review: async () => ({ decision: "approve", summary: "Good.", findings: [] }),
+    turnTime: () => 0,
+  };
+  const fail = (name: string, when: "before" | "after", error: () => Error = lost) => {
+    trouble = { step: name, when, error };
+  };
+  return { delivery, pulls, sent, tips, fail, get };
+}
+
+/** A workstream over a database that outlives the application: `restart` opens it again. */
+async function started(autonomy: WorkstreamAutonomy = "pull_request") {
+  const remote = github();
+  const db = new (sqlite().DatabaseSync)(":memory:");
+  db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const store = sqliteStore(db, join(home, "data", ".code60_workspace", "Capabilities"));
+  migratePlugins(store, PLUGIN_MIGRATIONS);
+  const id = randomUUID();
+  const notify = vi.fn();
+  const turns = { conversationIds: ["chat"], running: [] as number[] };
+  const limitsChanged = vi.fn();
+  const clock = { at: new Date(2026, 11, 21, 9).getTime() };
+  /** Set while Code60 is stopped: nothing it still does reaches the database. */
+  const open = () => {
+    const state = { stopped: false };
+    const plugins = new HostPlugins({
+      project: () => project,
+      knownProjects: () => [{ id: identity.projectId, path: project }],
+      assertDatabase: () => undefined,
+      write: (_epoch, operation) =>
+        state.stopped ? Promise.reject(new Error("closed")) : operation(),
+      storage: () => store,
+      confirm: async () => true,
+      now: () => new Date(clock.at++).toISOString(),
+      changed: vi.fn(),
+      readProjectText,
+    });
+    plugins.workstreams.attachDelivery(remote.delivery);
+    plugins.workstreams.attachChats({
+      archived: async () => undefined,
+      turns: () => turns,
+      limitsChanged,
+      notify,
+    });
+    return { plugins, state };
+  };
+  let app = open();
+  await app.plugins.invoke("workstreams", "create", {
+    ...{ ...identity, id, title: "Refunds" },
+    limits: { autonomy, dailyMinutes: null },
+  });
+  const scope = { project, epoch: 1, workstreamId: id };
+  const tool = (name: string, args: unknown): Promise<Record<string, unknown>> =>
+    app.plugins.workstreams.tool(name as never, args, scope) as never;
+  return {
+    ...{ remote, id, scope, notify, turns, limitsChanged, clock },
+    tool,
+    deliver: (args: Record<string, unknown>) => tool("code60_deliver", args),
+    open: (args = {}) =>
+      tool("code60_deliver", { action: "open", branch: BRANCH, title: "Add", body: "B", ...args }),
+    host: () => app.plugins.workstreams,
+    invoke: ((...input: unknown[]) =>
+      (app.plugins.invoke as (...args: unknown[]) => unknown)(...input)) as never as (
+      plugin: "workstreams",
+      method: string,
+      input: unknown,
+    ) => Promise<never>,
+    summary: async () =>
+      (
+        (await app.plugins.invoke("workstreams", "listAll", {
+          databaseEpoch: 1,
+        })) as WorkstreamSummary[]
+      )[0] as WorkstreamSummary,
+    confirm: async (confirmed = true) => {
+      const [listed] = (await app.plugins.invoke("workstreams", "listAll", {
+        databaseEpoch: 1,
+      })) as WorkstreamSummary[];
+      const waiting = listed?.confirmations[0];
+      const { message } = (await app.plugins.invoke("workstreams", "confirm", {
+        ...{ ...identity, id, confirmed },
+        actionId: waiting?.id ?? randomUUID(),
+      })) as { message: string };
+      return message;
+    },
+    /** Stops Code60 at once, as a crash would, and gives what the step in progress ends with. */
+    stop: () => {
+      app.state.stopped = true;
+      return new Error("stopped");
+    },
+    restart: () => {
+      app.state.stopped = true;
+      app = open();
+    },
+  };
+}
+
+describe("delivering a workstream's branch", () => {
+  it("goes from a branch to a merge, recorded with its task", async () => {
+    const work = await started("merge");
+    const { task } = (await work.tool("code60_tasks", {
+      action: "create",
+      task: { title: "Refund button" },
+    })) as { task: { id: string } };
+    await work.host().linkAgent(work.scope, task.id, { id: "claude-1" });
+    expect(await work.open({ commit: "Add the button" })).toMatchObject({
+      status: "done",
+      pullRequest: 412,
+      url: "https://github.com/acme/shop/pull/412",
+      commit: commitOf(2),
+    });
+    // Asked again, it gives back the one that is open.
+    expect(await work.open()).toMatchObject({ pullRequest: 412 });
+    await work.deliver({ action: "edit", number: 412, title: "Add refunds" });
+    const summary = await work.summary();
+    expect(summary.tasks[0]?.task.pullRequests).toEqual([{ repository: "acme/shop", number: 412 }]);
+    expect(summary.pullRequests).toMatchObject([
+      { number: 412, title: "Add refunds", taskId: task.id, openedOutside: false, review: "none" },
+    ]);
+    for (const [branch, count] of [
+      [BRANCH, 1],
+      ["code60/other", 0],
+    ])
+      expect(await work.deliver({ action: "status", branch })).toMatchObject({
+        pullRequests: { length: count },
+      });
+    expect(await work.deliver({ action: "merge", number: 412 })).toMatchObject({
+      status: "done",
+      note: "Merged without an independent review of this commit.",
+    });
+    expect((await work.summary()).pullRequests).toMatchObject([
+      { state: "merged", mergedOutside: false, review: "none" },
+    ]);
+    expect(work.remote.sent).toEqual([
+      ...[`push ${BRANCH}`, "open 412", `push ${BRANCH}`, "edit 412", "merge 412"],
+    ]);
+  });
+
+  it("updates a branch from its base and names the files in conflict", async () => {
+    const work = await started("report");
+    expect(await work.deliver({ action: "update", branch: BRANCH })).toMatchObject({
+      base: "main",
+      conflicts: ["src/app.ts"],
+    });
+    expect((await work.summary()).confirmations).toEqual([]);
+  });
+
+  it("refuses a branch Code60 did not make", async () => {
+    const work = await started("merge");
+    await expect(work.deliver({ action: "push", branch: "main" })).rejects.toThrow("code60/");
+    expect(work.remote.sent).toEqual([]);
+  });
+
+  it("shows a pull request and a merge that did not come through its tools", async () => {
+    const work = await started();
+    await work.deliver({ action: "push", branch: BRANCH });
+    work.remote.pulls.push({
+      ...{ repository: "acme/shop", number: 7, title: "By hand", branch: BRANCH },
+      ...{ base: "main", head: commitOf(1), state: "open" },
+    });
+    await work.invoke("workstreams", "refresh", { ...identity, id: work.id });
+    expect((await work.summary()).pullRequests).toMatchObject([
+      { number: 7, openedOutside: true, mergedOutside: false },
+    ]);
+    work.remote.get(7).state = "merged";
+    await work.deliver({ action: "status" });
+    expect((await work.summary()).pullRequests).toMatchObject([
+      { state: "merged", mergedOutside: true },
+    ]);
+  });
+});
+
+describe("an independent review", () => {
+  it("tells the Work Owner, and counts only for the commit it read", async () => {
+    const work = await started("merge");
+    await work.open();
+    const ask = { branch: BRANCH, title: "Refunds", brief: "Refunds work." };
+    expect(await work.tool("code60_review", ask)).toMatchObject({ status: "started" });
+    await vi.waitFor(() => expect(work.notify).toHaveBeenCalledOnce());
+    expect(work.notify.mock.calls[0]?.[3]).toContain("approve\nGood.");
+    expect((await work.summary()).pullRequests[0]?.review).toBe("approved");
+    work.remote.tips.set(BRANCH, commitOf(5));
+    await work.deliver({ action: "push", branch: BRANCH });
+    expect((await work.summary()).pullRequests[0]?.review).toBe("earlier");
+  });
+
+  it("is reported when it fails, and is not left running by a restart", async () => {
+    const work = await started();
+    const ask = { branch: BRANCH, title: "Refunds", brief: "Refunds work." };
+    work.remote.delivery.review = () => Promise.reject(new Error("No provider"));
+    await work.tool("code60_review", ask);
+    await vi.waitFor(() => expect(work.notify.mock.calls[0]?.[3]).toContain("No provider"));
+    work.remote.delivery.review = () => new Promise(() => {});
+    await work.tool("code60_review", ask);
+    expect(await work.tool("code60_review", ask)).toMatchObject({ status: "running" });
+    work.restart();
+    const status = JSON.stringify(await work.deliver({ action: "status" }));
+    expect(status).toContain("Ask for the review again");
+  });
+});
+
+describe("the limit on how far agents go", () => {
+  it("sends nothing past it until the person confirms that one action", async () => {
+    const work = await started("report");
+    expect(await work.open()).toMatchObject({ status: "waiting" });
+    // Asked twice, it is confirmed once.
+    await work.open({ title: "Add refunds" });
+    expect(work.remote.sent).toEqual([]);
+    const { confirmations } = await work.summary();
+    expect(confirmations).toMatchObject([
+      { title: `Open a pull request for ${BRANCH}`, about: "Add refunds\n\nB" },
+    ]);
+    expect(await work.confirm()).toBe(
+      `Confirmed: Open a pull request for ${BRANCH}\n\nOpened pull request 412.`,
+    );
+    expect(work.remote.sent).toEqual([`push ${BRANCH}`, "open 412"]);
+    // One yes covers one action.
+    expect(await work.deliver({ action: "push", branch: BRANCH })).toMatchObject({
+      status: "waiting",
+    });
+    expect(await work.confirm(false)).toBe(`Declined: Push ${BRANCH}`);
+    await expect(work.confirm()).rejects.toThrow("already answered");
+    expect(work.remote.sent).toHaveLength(2);
+  });
+
+  it("stops at a pull request by default, and a confirmed merge is of the commit shown", async () => {
+    const work = await started();
+    await work.open();
+    expect(await work.deliver({ action: "merge", number: 412 })).toMatchObject({
+      status: "waiting",
+    });
+    expect((await work.summary()).confirmations).toMatchObject([
+      { title: "Merge pull request 412", about: "Add", commit: commitOf(1) },
+    ]);
+    work.remote.get(412).head = commitOf(6);
+    expect(await work.confirm()).toContain("Not done: The pull request changed");
+    expect(work.remote.get(412).state).toBe("open");
+    await work.deliver({ action: "merge", number: 412 });
+    expect(await work.confirm()).toContain("Merged without an independent review");
+    expect(work.remote.sent.filter((entry) => entry.startsWith("merge"))).toHaveLength(1);
+  });
+
+  it("covers the general GitHub tools too", async () => {
+    const work = await started();
+    await work.open();
+    const send = (write: object) => work.host().github(write as never, work.scope);
+    const merge = { action: "merge", number: 412, method: "squash" };
+    await expect(send({ ...merge, head: commitOf(8) })).rejects.toThrow("newer commit");
+    expect(await send({ ...merge, head: commitOf(1) })).toMatchObject({ status: "waiting" });
+    const comment = { action: "comment", target: "pull", number: 412, body: "Done" };
+    expect(await send(comment)).toMatchObject({ status: "done" });
+    // Something that is not this workstream's is asked about as in any chat.
+    expect(await send({ ...comment, target: "issue" })).toBeUndefined();
+    expect(await send({ ...comment, number: 9 })).toBeUndefined();
+    await send({ action: "rerun-failed", number: 412, head: commitOf(1) });
+    await send({ action: "set-state", target: "pull", number: 412, state: "closed" });
+    expect((await work.summary()).pullRequests[0]?.state).toBe("closed");
+    const cautious = await started("report");
+    expect(await cautious.host().github(comment as never, cautious.scope)).toMatchObject({
+      status: "waiting",
+    });
+  });
+
+  it("always asks before merging a pull request the workstream did not make", async () => {
+    const work = await started("merge");
+    work.remote.pulls.push({
+      ...{ repository: "acme/shop", number: 7, title: "Other", branch: "feature" },
+      ...{ base: "main", head: commitOf(1), state: "open" },
+    });
+    expect(await work.deliver({ action: "merge", number: 7 })).toMatchObject({ status: "waiting" });
+    expect((await work.summary()).confirmations[0]?.about).toBe("Other");
+    expect((await work.summary()).confirmations[0]?.url).toBe(
+      "https://github.com/acme/shop/pull/7",
+    );
+    expect(await work.confirm()).toContain("Merged without an independent review");
+    expect((await work.summary()).pullRequests).toMatchObject([
+      { number: 7, state: "merged", openedOutside: true, mergedOutside: false },
+    ]);
+  });
+
+  it("is changed by the person, and can become the default", async () => {
+    const work = await started();
+    const limits = { autonomy: "merge", dailyMinutes: 90 };
+    await work.invoke("workstreams", "setLimits", {
+      ...{ ...identity, id: work.id, limits, asDefault: true },
+    });
+    expect((await work.summary()).limits).toEqual(limits);
+    expect(await work.invoke("workstreams", "defaults", { databaseEpoch: 1 })).toEqual(limits);
+    const next = await work.invoke("workstreams", "create", {
+      ...{ ...identity, id: randomUUID(), title: "Next" },
+    });
+    expect(next).toMatchObject({ limits });
+    expect(work.limitsChanged).toHaveBeenCalledWith(project);
+  });
+});
+
+describe("an interrupted delivery", () => {
+  const opened = (work: Awaited<ReturnType<typeof started>>) =>
+    work.remote.sent.filter((entry) => entry.startsWith("open"));
+  const merged = (work: Awaited<ReturnType<typeof started>>) =>
+    work.remote.sent.filter((entry) => entry.startsWith("merge"));
+
+  for (const step of ["push", "open"])
+    for (const when of ["before", "after"] as const)
+      it(`opens one pull request when Code60 stops ${when} the ${step}`, async () => {
+        const work = await started();
+        work.remote.fail(step, when, work.stop);
+        await expect(work.open()).rejects.toThrow("closed");
+        work.restart();
+        const pulls = (await work.deliver({ action: "status" })).pullRequests as object[];
+        expect(pulls).toHaveLength(opened(work).length);
+        expect(await work.open()).toMatchObject({ status: "done", pullRequest: 412 });
+        expect(opened(work)).toHaveLength(1);
+        expect((await work.summary()).pullRequests).toMatchObject([{ openedOutside: false }]);
+      });
+
+  for (const when of ["before", "after"] as const) {
+    it(`merges once when Code60 stops ${when} the merge`, async () => {
+      const work = await started("merge");
+      await work.open();
+      work.remote.fail("merge", when, work.stop);
+      await expect(work.deliver({ action: "merge", number: 412 })).rejects.toThrow("closed");
+      work.restart();
+      await work.deliver({ action: "merge", number: 412 });
+      expect(merged(work)).toHaveLength(1);
+      expect((await work.summary()).pullRequests).toMatchObject([
+        { state: "merged", mergedOutside: false },
+      ]);
+    });
+
+    it(`looks again when GitHub does not answer ${when} opening or merging`, async () => {
+      const work = await started("merge");
+      work.remote.fail("open", when);
+      const first = work.open();
+      if (when === "after") expect(await first).toMatchObject({ pullRequest: 412 });
+      else {
+        await expect(first).rejects.toThrow("may or may not have happened");
+        expect(await work.open()).toMatchObject({ pullRequest: 412 });
+      }
+      expect(opened(work)).toHaveLength(1);
+      work.remote.fail("merge", when);
+      const merge = work.deliver({ action: "merge", number: 412 });
+      if (when === "after") expect(await merge).toMatchObject({ status: "done" });
+      else {
+        await expect(merge).rejects.toThrow("may or may not have happened");
+        await work.deliver({ action: "merge", number: 412 });
+      }
+      expect(merged(work)).toHaveLength(1);
+    });
+  }
+
+  it("finds out after a restart that a confirmed merge happened", async () => {
+    const work = await started();
+    await work.open();
+    await work.deliver({ action: "merge", number: 412 });
+    const merge = work.remote.delivery.merge;
+    work.remote.delivery.merge = async (...input) => {
+      const result = await merge(...input);
+      work.stop();
+      return result;
+    };
+    await expect(work.confirm()).rejects.toThrow("closed");
+    work.restart();
+    await work.invoke("workstreams", "refresh", { ...identity, id: work.id });
+    const summary = await work.summary();
+    expect(summary.confirmations).toEqual([]);
+    expect(summary.pullRequests).toMatchObject([{ state: "merged", mergedOutside: false }]);
+    expect(merged(work)).toHaveLength(1);
+  });
+
+  it("does not repeat a comment nobody knows the fate of", async () => {
+    const work = await started();
+    await work.open();
+    work.remote.fail("write", "after");
+    const comment = { action: "comment", target: "pull", number: 412, body: "Done" };
+    await expect(work.host().github(comment as never, work.scope)).rejects.toThrow("may or may");
+    work.restart();
+    const status = JSON.stringify(await work.deliver({ action: "status" }));
+    expect(status).toContain('"status":"unknown"');
+    expect(work.remote.sent.filter((entry) => entry.startsWith("comment"))).toHaveLength(1);
+  });
+});
+
+describe("the daily limit on agent time", () => {
+  it("counts finished and running turns since midnight, and holds until the next one", async () => {
+    const work = await started();
+    const host = work.host();
+    const limit = (dailyMinutes: number | null) =>
+      work.invoke("workstreams", "setLimits", {
+        ...{ ...identity, id: work.id, asDefault: false },
+        limits: { autonomy: "pull_request", dailyMinutes },
+      });
+    expect(host.heldUntil(work.id)).toBeUndefined();
+    expect((await work.summary()).minutesToday).toBeUndefined();
+    const turnTime = vi.fn((_ids: readonly string[], _since: number) => 50 * 60_000);
+    work.remote.delivery.turnTime = turnTime;
+    await limit(60);
+    expect(host.heldUntil(work.id)).toBeUndefined();
+    work.turns.running = [work.clock.at - 11 * 60_000];
+    expect(host.heldUntil(work.id)).toBe(new Date(2026, 11, 22).getTime());
+    expect(turnTime.mock.calls[0]).toEqual([["chat"], new Date(2026, 11, 21).getTime()]);
+    expect((await work.summary()).minutesToday).toBe(61);
+    expect(() => host.requireTime(work.scope)).toThrow("agent time for today");
+    const ask = { branch: BRANCH, title: "A", brief: "B" };
+    await expect(work.tool("code60_review", ask)).rejects.toThrow("agent time for today");
+    // Delivering what is finished starts no turn.
+    expect(await work.open()).toMatchObject({ status: "done" });
+    await limit(120);
+    expect(host.heldUntil(work.id)).toBeUndefined();
+    await limit(null);
+    expect(host.heldUntil(undefined)).toBeUndefined();
+  });
+});

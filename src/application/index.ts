@@ -30,9 +30,11 @@ export {
   factoryEscalationSource,
   ownerDelivery,
 } from "./escalation-router.js";
-export { dropRetiredGithubToken } from "./github.js";
+export { dropRetiredGithubToken, type GithubService } from "./github.js";
+export { GithubError } from "./github-port.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
+export type { HostGithub } from "./host-github.js";
 export {
   collectFactoryIncidents,
   collectRunIncidents,
@@ -56,7 +58,7 @@ export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-stor
 export type { McpRuntimePorts } from "./mcp-runtime.js";
 export { MissionControlService } from "./mission-control.js";
 export { runOwnerResolver } from "./owner-migration.js";
-export type { FactoryBuildState, FactoryBuilds } from "./plugins/index.js";
+export type { FactoryBuildState, FactoryBuilds, WorkstreamDelivery } from "./plugins/index.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";

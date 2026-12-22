@@ -462,6 +462,7 @@ export class Run {
         ? { sessionApprovals: this.gate.sessionRules().map((rule) => ({ ...rule })) }
         : {}),
       stopping: this.ending && !this.isFinal(),
+      ...(this.turnActive ? { turnStartedAt: new Date(this.turnStarted).toISOString() } : {}),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
   }

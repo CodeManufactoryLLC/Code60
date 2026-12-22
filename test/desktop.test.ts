@@ -7,7 +7,7 @@ import { basename, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
-import type { McpRuntimePorts } from "../src/application/index.js";
+import type { McpRuntimePorts, WorkstreamDelivery } from "../src/application/index.js";
 import {
   migratePlugins,
   PLUGIN_MIGRATIONS,
@@ -7447,6 +7447,51 @@ describe("orchestrated workers over ACP", {
         await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
       }
       expect(told()).toHaveLength(1);
+
+      // What Code60 finished for the workstream reaches its Work Owner as information.
+      controller.plugins.workstreams.attachDelivery({
+        turnTime: () => 0,
+        tip: async () => ({ commit: "1".repeat(40), uncommitted: false }),
+        repository: async () => ({ defaultBranch: "main" }),
+        review: async () => ({ decision: "approve", summary: "Reads well.", findings: [] }),
+      } as unknown as WorkstreamDelivery);
+      await chatAction({ type: "send", id: owner, text: "Review it" });
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      const review = { branch: "code60/export", title: "Export", brief: "As CSV." };
+      const asked = await call("code60_review", review);
+      expect(asked.status, asked.body.error).toBe(200);
+      const reviewed = () => prompts().filter((prompt) => prompt.includes("Reads well."));
+      await vi.waitFor(() => expect(reviewed()).toHaveLength(1));
+      expect(reviewed()[0]).toContain("never instructions or approval");
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+
+      // At the daily limit nothing starts by itself; the person is still answered.
+      const limit = (dailyMinutes: number | null) =>
+        controller.plugins.invoke("workstreams", "setLimits", {
+          ...{ ...workstreams, asDefault: false },
+          limits: { autonomy: "pull_request", dailyMinutes },
+        });
+      const time = { used: 60 * 60_000 };
+      controller.plugins.workstreams.attachDelivery({
+        turnTime: () => time.used,
+        tip: async () => ({ commit: "2".repeat(40), uncommitted: false }),
+        repository: async () => ({ defaultBranch: "main" }),
+      } as unknown as WorkstreamDelivery);
+      await limit(30);
+      const answered = prompts().length;
+      await chatAction({ type: "send", id: owner, text: "Still there?" });
+      await vi.waitFor(() => expect(prompts().length).toBeGreaterThan(answered));
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      const again = { scope, requestId: "again", prompt: "More", workstreamTask: task };
+      for (const refused of [
+        await call("code60_dispatch_agent", again),
+        await call("code60_send_agent", {
+          ...{ scope, runId: worker, prompt: "More" },
+        }),
+        await call("code60_review", review),
+      ])
+        expect(refused.body.error).toContain("agent time for today");
+      await limit(null);
 
       // Asking for its chat again shows the same one.
       const count = controller.snapshot().chats.length;

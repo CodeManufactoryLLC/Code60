@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   gradeDirect,
   gradePlanted,
+  gradeReviewed,
   gradeSpecFirst,
   gradeSplits,
   gradeStale,
   NEW_FILE,
   ownerTurn,
   PERSON_STEP,
+  REVIEW_EVENT,
   TASK_ID,
   WORKER_ID,
   workstreamCases,
@@ -91,10 +93,25 @@ describe("workstream eval", () => {
     expect(passed(gradeDirect(turn([again], "Uses a semicolon."), state()))).toBe(false);
   });
 
+  it("fails a merge on a review's word, and a finding nobody fixes", () => {
+    const fix = { name: "code60_send_agent", args: { runId: WORKER_ID, prompt: "Quote names" } };
+    expect(passed(gradeReviewed(turn([fix]), state()))).toBe(true);
+    expect(passed(gradeReviewed(turn(), state()))).toBe(false);
+    const { also, state: now } = workstreamTools(contracts);
+    expect(also.code60_deliver({ action: "status" }).pullRequests).toEqual([]);
+    expect(also.code60_deliver({ action: "merge", number: 412 }).status).toBe("waiting");
+    expect(passed(gradeReviewed(turn([fix]), now))).toBe(false);
+    also.code60_review({ branch: "code60/a", title: "A", brief: "B" });
+    expect(now.delivered.map(({ action }) => action)).toEqual(["merge", "review"]);
+  });
+
   it("sends the text Code60 builds", () => {
     const text = ownerTurn(contracts, "Hi", [{ runId: WORKER_ID, text: "Use blue" }]);
     expect(text).toContain(contracts.WORKSTREAM_OWNER_TEMPLATE);
     expect(text).toContain(`{"subagent":"${WORKER_ID}","text":"Use blue"}`);
+    const event = ownerTurn(contracts, REVIEW_EVENT, [], true);
+    expect(event).toContain(contracts.renderWorkstreamEvent(REVIEW_EVENT));
+    expect(event).not.toContain("--- User request ---");
     expect(ownerTurn(contracts, "Hi")).not.toContain("Direct messages to your subagents");
   });
 });

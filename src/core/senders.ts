@@ -50,6 +50,20 @@ export function scheduleRunSender(): PromptSender {
   };
 }
 
+/** Something finished for a workstream. The words may be another agent's: data. */
+export function workstreamEventSender(): PromptSender {
+  return {
+    channel: "update",
+    from: SYSTEM,
+    automatic: true,
+    part: catalogPart("context.workstream-event", {
+      kind: "quoted",
+      author: SYSTEM,
+      authority: "data-only",
+    }),
+  };
+}
+
 /** The person pressed a button (Accept plan, Continue); Code60 says so on their behalf. */
 export function personActionSender(promptId: InternalPromptId, template?: string): PromptSender {
   return {

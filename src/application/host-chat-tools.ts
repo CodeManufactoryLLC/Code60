@@ -516,6 +516,13 @@ export class HostChatTools {
         args,
         this.ports.knowledgeModel.knowledgeCaller(session),
       );
+    if (session.workstream && isGithubWriteTool(name)) {
+      // The workstream's own limit decides first, so no other setting can go past it.
+      const sent = await this.ports
+        .workstreams()
+        .github(parseGithubWriteTool(name, args), this.workstreamScope(session));
+      if (sent !== undefined) return sent;
+    }
     if (isGithubTool(name) || isGithubWriteTool(name))
       return this.githubTool(name, args, session.chat, signal);
     if (isIncidentTool(name)) {
@@ -597,6 +604,11 @@ export class HostChatTools {
       epoch: this.ports.projects.databaseEpoch,
       workstreamId: session.workstream.id,
     };
+  }
+
+  /** Refuses a new agent turn once a workstream has used its time for today. */
+  private requireTime(session: ChatSession): void {
+    if (session.workstream) this.ports.workstreams().requireTime(this.workstreamScope(session));
   }
 
   /** Stops every live worker the chat started. */
@@ -1115,6 +1127,7 @@ export class HostChatTools {
         const reserved = 1;
         this.ports.requireScope(request.scope, session);
         if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
+        this.requireTime(session);
         if (request.workstreamTask !== undefined)
           this.ports
             .workstreams()
@@ -1318,6 +1331,7 @@ export class HostChatTools {
     session: ChatSession,
   ): Promise<unknown> {
     return this.ports.chatExclusive(session, async () => {
+      if (name === "code60_send_agent" || name === "code60_resume_agent") this.requireTime(session);
       const workspace = this.ports.requireScope(request.scope, session);
       let worker = this.ports.projects.current.state.conversations.ownedWorker(
         request.runId,

@@ -199,6 +199,16 @@ describe("git", () => {
         expect(shown).not.toContain(form);
     });
 
+    it("pushes any branch Code60 made, and shows what a commit changes since its base", async () => {
+      git(repo, "branch", "code60/claude-1", tip);
+      await pg.pushFactoryBranch?.(repo, "code60/claude-1", tip, "code60/claude-1", to);
+      expect(git(origin, "rev-parse", "refs/heads/code60/claude-1").trim()).toBe(tip);
+      const from = git(repo, "rev-parse", "main").trim();
+      expect(await g.commitDiff?.(repo, from, tip)).toContain("diff --git");
+      expect(await g.commitDiff?.(repo, tip, tip)).toBe("");
+      await expect(g.commitDiff?.(repo, "main", tip)).rejects.toThrow("full commit hash");
+    });
+
     it("pushes from a linked worktree, whose objects live in the main repository", async () => {
       const tree = join(dir, "tree");
       git(repo, "worktree", "add", "-q", tree, branch);
@@ -353,7 +363,7 @@ describe("git", () => {
         expect((await pg.mergeFactoryBase?.(repo, branch, landed))?.conflicts).toEqual([]);
       });
 
-      it("merges only into a Factory branch that is checked out, and only a full commit", async () => {
+      it("merges only into a branch Code60 made that is checked out, and only a full commit", async () => {
         const landed = await land("landed.txt", "landed\n");
         await pg.fetchFactoryBase?.(repo, "main", to);
         await expect(pg.mergeFactoryBase?.(repo, "main", landed)).rejects.toThrow("refusing");
@@ -367,8 +377,9 @@ describe("git", () => {
       const head = git(repo, "rev-parse", "main").trim();
       for (const other of [
         "main",
-        "code60/workflow-01900000-0000-4000-8000-000000000001",
-        "code60/factory-x",
+        "feature",
+        "code60/",
+        "code60/../main",
         `+${branch}`,
         `${branch}:main`,
       ])
@@ -408,7 +419,7 @@ describe("git", () => {
       git(repo, "commit", "-q", "--allow-empty", "-m", "Repair");
       const fixed = git(repo, "rev-parse", "HEAD").trim();
       git(repo, "checkout", "-q", "main");
-      for (const target of ["main", "code60/work", `+${branch}`])
+      for (const target of ["main", "feature", `+${branch}`])
         await expect(pg.pushFactoryBranch?.(repo, repair, fixed, target, to)).rejects.toThrow(
           /refusing to push/,
         );

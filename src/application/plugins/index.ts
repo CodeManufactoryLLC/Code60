@@ -50,6 +50,7 @@ export {
   sqliteStore,
 } from "./store.js";
 export { projectTaskStore } from "./tasks/store.js";
+export type { WorkstreamDelivery } from "./workstreams/delivery.js";
 export type { HostWorkstreams, WorkstreamChats } from "./workstreams/host.js";
 
 /** Every plugin's table migrations, applied when a database is opened. */
@@ -131,6 +132,10 @@ function workstreamsHandlers(host: HostWorkstreams): Handlers<"workstreams"> {
     writeFile: (input) => host.writeFile(input),
     saveTask: (input) => host.saveTask(input),
     answer: (input) => host.answer(input),
+    defaults: (input) => host.defaults(input),
+    setLimits: (input) => host.setLimits(input),
+    refresh: (input) => host.refresh(input),
+    confirm: (input) => host.confirm(input),
   };
 }
 

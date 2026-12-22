@@ -7,6 +7,7 @@ import {
   GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
+  type GithubBranchPull,
   type GithubCommitChecks,
   type GithubConnectionAction,
   type GithubConnectionState,
@@ -26,6 +27,7 @@ import {
   type GithubTool,
   type GithubWrite,
   type GithubWriteResult,
+  githubBranchPullSchema,
   githubFactoryPullSchema,
   githubMergeChecks,
   parseGithubTool,
@@ -856,7 +858,59 @@ export class GithubService {
     pull: GithubFactoryPull,
     signal?: AbortSignal,
   ): Promise<{ repository: string; number: number }> {
-    const checked = githubFactoryPullSchema.parse(pull);
+    return this.openPull(directory, githubFactoryPullSchema.parse(pull), signal);
+  }
+
+  /** Opens a workstream's pull request, from a branch Code60 made, as the Factory's is opened. */
+  async openBranchPull(
+    directory: string,
+    pull: GithubFactoryPull,
+  ): Promise<{ repository: string; number: number }> {
+    return this.openPull(directory, githubBranchPullSchema.parse(pull));
+  }
+
+  /** The pull requests from one branch of the project's own repository. */
+  async branchPulls(
+    directory: string,
+    branch: string,
+  ): Promise<(GithubBranchPull & { repository: string })[]> {
+    const { token, repository } = await this.target(directory);
+    const found = await this.call(token, () => this.client.branchPulls(token, repository, branch));
+    return found.map((pull) => ({ ...pull, repository: `${repository.owner}/${repository.name}` }));
+  }
+
+  /** Branch names of the repository's open and recently merged pull requests. */
+  async pullBranches(directory: string): Promise<string[]> {
+    const { token, repository } = await this.target(directory);
+    const [open, merged] = await this.call(token, () =>
+      Promise.all([
+        this.client.pullRequests(token, repository),
+        this.client.mergedPullRequests(token, repository),
+      ]),
+    );
+    return [...open, ...merged].map(({ branch }) => branch);
+  }
+
+  /** Changes a pull request's title or body, once. A failure may be marked `uncertain`. */
+  async editPull(
+    directory: string,
+    number: number,
+    change: { title?: string | undefined; body?: string | undefined },
+  ): Promise<void> {
+    const { token, repository } = await this.target(directory);
+    try {
+      await this.call(token, () => this.client.editPullRequest(token, repository, number, change));
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      throw await this.explain(error, token, repository);
+    }
+  }
+
+  private async openPull(
+    directory: string,
+    checked: GithubFactoryPull,
+    signal?: AbortSignal,
+  ): Promise<{ repository: string; number: number }> {
     const { token, repository } = await this.target(directory, signal);
     const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
     const changed = () => {
@@ -1002,6 +1056,31 @@ export class GithubService {
     const state = githubMergeChecks(pull.checks.state, pull.required, merge.requireChecks);
     if (state !== "success" && !(state === "none" && !merge.requireChecks))
       return refuse("Not every check on the approved commit has passed.");
+    return this.sendMerge(token, repository, pull, merge, signal);
+  }
+
+  /**
+   * A workstream's merge at exactly `head`, or its place in the merge queue, sent once. GitHub's
+   * own branch rules decide whether it may merge.
+   */
+  async mergePull(
+    directory: string,
+    merge: Omit<GithubFactoryMerge, "requireChecks">,
+  ): Promise<GithubFactoryMergeResult> {
+    const { token, repository } = await this.target(directory);
+    const pull = await this.call(token, () =>
+      this.client.factoryPull(token, repository, merge.number),
+    );
+    return this.sendMerge(token, repository, pull, merge);
+  }
+
+  private async sendMerge(
+    token: string,
+    repository: GithubRepository,
+    pull: GithubFactoryPullState,
+    merge: Omit<GithubFactoryMerge, "requireChecks">,
+    signal?: AbortSignal,
+  ): Promise<GithubFactoryMergeResult> {
     if (!pull.queue)
       return {
         ...(await this.send(

@@ -100,7 +100,12 @@ describe("workstreams", () => {
   it("stops its chats after archiving, refuses tools, and opens again", async () => {
     const { plugins, id, tool } = await started();
     const archived = vi.fn(async () => undefined);
-    plugins.workstreams.attachChats({ archived });
+    plugins.workstreams.attachChats({
+      archived,
+      turns: () => ({ conversationIds: [], running: [] }),
+      limitsChanged: vi.fn(),
+      notify: vi.fn(),
+    });
     await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
     expect(archived).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
     expect(plugins.workstreams.owns(project, id)).toBe(false);

@@ -1,5 +1,12 @@
-import type { WorkstreamAnswer, WorkstreamQuestion } from "../../../bridge/index.js";
+import {
+  DEFAULT_WORKSTREAM_LIMITS,
+  type WorkstreamAnswer,
+  type WorkstreamAutonomy,
+  type WorkstreamLimits,
+  type WorkstreamQuestion,
+} from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
+import { DELIVERY_TABLES } from "./delivery-store.js";
 
 export interface WorkstreamRecord {
   id: string;
@@ -8,6 +15,7 @@ export interface WorkstreamRecord {
   /** The folder's name inside the project's workstreams folder; it never changes. */
   folder: string;
   archived: boolean;
+  limits: WorkstreamLimits;
   createdAt: string;
   updatedAt: string;
 }
@@ -29,18 +37,33 @@ export const WORKSTREAMS_MIGRATIONS: PluginMigrations = {
       "digest TEXT, body TEXT, asked_at TEXT NOT NULL, answer TEXT, answered_at TEXT);" +
       "CREATE INDEX IF NOT EXISTS code60_workstream_questions_owner " +
       "ON code60_workstream_questions (workstream_id, answer)",
+    `${DELIVERY_TABLES};` +
+      "CREATE TABLE IF NOT EXISTS code60_workstream_defaults (" +
+      "id INTEGER PRIMARY KEY CHECK (id = 1), autonomy TEXT NOT NULL, daily_minutes INTEGER)",
+  ],
+  columns: [
+    { table: "code60_workstreams", name: "autonomy", type: "TEXT" },
+    { table: "code60_workstreams", name: "daily_minutes", type: "INTEGER" },
   ],
 };
 
 const COLUMNS =
-  "id, project_path AS project, title, folder, archived, created_at AS createdAt, " +
-  "updated_at AS updatedAt";
+  "id, project_path AS project, title, folder, archived, autonomy, daily_minutes, " +
+  "created_at AS createdAt, updated_at AS updatedAt";
+const readLimits = (row: Record<string, unknown>): WorkstreamLimits => ({
+  autonomy:
+    row.autonomy === null
+      ? DEFAULT_WORKSTREAM_LIMITS.autonomy
+      : (String(row.autonomy) as WorkstreamAutonomy),
+  dailyMinutes: row.daily_minutes === null ? null : Number(row.daily_minutes),
+});
 const readRecord = (row: Record<string, unknown>): WorkstreamRecord => ({
   id: String(row.id),
   project: String(row.project),
   title: String(row.title),
   folder: String(row.folder),
   archived: Number(row.archived) === 1,
+  limits: readLimits(row),
   createdAt: String(row.createdAt),
   updatedAt: String(row.updatedAt),
 });
@@ -67,14 +90,37 @@ export function workstreamStore(store: PluginStore) {
         .map(readRecord),
     insert: (record: WorkstreamRecord) =>
       store.run(
-        "INSERT INTO code60_workstreams (id, project_path, title, folder, archived, created_at, " +
-          "updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+        "INSERT INTO code60_workstreams (id, project_path, title, folder, archived, autonomy, " +
+          "daily_minutes, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)",
         record.id,
         record.project,
         record.title,
         record.folder,
+        record.limits.autonomy,
+        record.limits.dailyMinutes,
         record.createdAt,
         record.updatedAt,
+      ),
+    defaults: (): WorkstreamLimits => {
+      const row = store.get("SELECT * FROM code60_workstream_defaults WHERE id = 1");
+      return row ? readLimits(row) : DEFAULT_WORKSTREAM_LIMITS;
+    },
+    setDefaults: (limits: WorkstreamLimits) =>
+      store.run(
+        "INSERT INTO code60_workstream_defaults (id, autonomy, daily_minutes) VALUES (1, ?, ?) " +
+          "ON CONFLICT (id) DO UPDATE SET autonomy = excluded.autonomy, " +
+          "daily_minutes = excluded.daily_minutes",
+        limits.autonomy,
+        limits.dailyMinutes,
+      ),
+    setLimits: (id: string, limits: WorkstreamLimits, at: string) =>
+      store.run(
+        "UPDATE code60_workstreams SET autonomy = ?, daily_minutes = ?, updated_at = ? " +
+          "WHERE id = ?",
+        limits.autonomy,
+        limits.dailyMinutes,
+        at,
+        id,
       ),
     rename: (id: string, title: string, at: string) =>
       store.run(

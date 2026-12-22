@@ -1018,6 +1018,43 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
           if (!(error instanceof GithubError && error.problem === "not-found")) throw error;
         }
     },
+    async branchPulls(token, { owner, name }, branch, signal) {
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls",
+        // The owner before the branch leaves out forks, which may use the same branch name.
+        {
+          owner,
+          repo: name,
+          head: `${owner}:${branch}`,
+          state: "all",
+          sort: "created",
+          direction: "desc",
+          per_page: 10,
+        },
+        z.array(pullRequest.extend({ state: z.enum(["open", "closed"]) })),
+        signal,
+      );
+      return values
+        .filter((value) => value.head.ref === branch)
+        .map((value) => ({
+          number: value.number,
+          title: value.title,
+          branch,
+          base: value.base.ref,
+          head: value.head.sha,
+          state: value.merged_at ? ("merged" as const) : value.state,
+        }));
+    },
+    async editPullRequest(token, { owner, name }, number, { title, body }, signal) {
+      await change(token, signal)("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+        owner,
+        repo: name,
+        pull_number: number,
+        ...(title === undefined ? {} : { title }),
+        ...(body === undefined ? {} : { body }),
+      });
+    },
     async openPullRequest(token, { owner, name }, pull, signal) {
       const opened = z.object({ number: z.number().int().positive() }).safeParse(
         await change(token, signal)("POST /repos/{owner}/{repo}/pulls", {

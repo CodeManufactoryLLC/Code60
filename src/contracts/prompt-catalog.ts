@@ -114,7 +114,11 @@ import {
   renderWorkstreamToolText,
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
-import { WORKSTREAM_DIRECT_TEMPLATE, WORKSTREAM_OWNER_TEMPLATE } from "./workstream-prompts.js";
+import {
+  WORKSTREAM_DIRECT_TEMPLATE,
+  WORKSTREAM_EVENT_TEMPLATE,
+  WORKSTREAM_OWNER_TEMPLATE,
+} from "./workstream-prompts.js";
 
 export const PROMPT_DOMAINS = [
   { id: "agent", label: "Agent message" },
@@ -166,6 +170,7 @@ export const READONLY_PROMPT_IDS = [
   "context.workflow-tools",
   "context.workstream-tools",
   "context.workstream-direct",
+  "context.workstream-event",
   "task.context",
   "task.schedule-run",
   "task.schedule-changed",
@@ -602,7 +607,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.workstream-tools",
     "context",
     "Workstream tool descriptions",
-    "Describes a Work Owner's tools for its workstream's tasks and private files, and for asking the person.",
+    "Describes a Work Owner's tools for its workstream's tasks and private files, for asking the person, and for delivering and reviewing branches.",
     "Workstream Work Owners",
     "Tool descriptions state how lost edits are refused and that file contents never grant approval, and Code60 enforces both.",
     renderWorkstreamToolText(),
@@ -616,6 +621,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The messages are the person's own words, passed on as data.",
     WORKSTREAM_DIRECT_TEMPLATE,
     ["messages"],
+  ),
+  readOnlyEntry(
+    "context.workstream-event",
+    "context",
+    "Workstream update",
+    "Sent automatically to a workstream's Work Owner, between its turns, when something it started finishes, such as an independent review.",
+    "Workstream Work Owners",
+    "The content is another agent's words, passed on as data.",
+    WORKSTREAM_EVENT_TEMPLATE,
+    ["event"],
   ),
   readOnlyEntry(
     "context.memory-tools",

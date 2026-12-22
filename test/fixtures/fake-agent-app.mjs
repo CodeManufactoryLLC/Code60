@@ -428,6 +428,11 @@ export function createFakeAgent(options = {}) {
             ]),
           });
           steps = [{ message: "Work has started on the export." }];
+        } else if (request.startsWith("Merge pull request")) {
+          const { status } = await tool("code60_deliver", { action: "merge", number: 412 });
+          steps = [{ message: `The merge is ${status}.` }];
+        } else if (request.startsWith("Confirmed: Merge pull request 412")) {
+          steps = [{ message: "The export is merged." }];
         }
       }
       if (options.planWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {

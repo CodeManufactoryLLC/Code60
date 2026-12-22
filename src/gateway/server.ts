@@ -147,6 +147,7 @@ import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
 import { createWorkflowActionHandler } from "./workflow-automation.js";
+import { workstreamDelivery } from "./workstream-delivery.js";
 
 export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).gateway;
 type GatewayConnection = BackendConnection;
@@ -682,6 +683,14 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => application.specChatIds(),
       () => application.snapshots.workingSpecAgents(),
     ),
+  );
+  application.plugins.workstreams.attachDelivery(
+    workstreamDelivery({
+      github: application.githubPage,
+      git: workflowBaseDeps.git,
+      review: factoryReviewer.review,
+      usage,
+    }),
   );
   // The line's system gates have the spec's Work Owner write its next step, queued behind its
   // current turn and shown as automatic, not as a person's. Relay never writes gate steps.

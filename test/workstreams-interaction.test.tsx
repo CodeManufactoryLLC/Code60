@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ApplicationClient,
@@ -22,8 +23,14 @@ import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { CreateWorkstreamDialog } from "../src/renderer/workstreams/create-workstream.js";
 import { useWorkstreamViews } from "../src/renderer/workstreams/use-workstream-views.js";
+import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
 import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
-import { FileViewPanel, TaskPanel } from "../src/renderer/workstreams/workstream-panel.js";
+import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
+import {
+  FileViewPanel,
+  PullPanel,
+  TaskPanel,
+} from "../src/renderer/workstreams/workstream-panel.js";
 import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
 import { WorkstreamTree } from "../src/renderer/workstreams/workstream-tree.js";
 import { elements } from "./support/hook-harness.js";
@@ -99,6 +106,8 @@ const keeper = () => {
   };
 };
 
+const LIMITS = { autonomy: "pull_request" as const, dailyMinutes: null };
+
 beforeEach(() => {
   vi.stubGlobal("document", { visibilityState: "visible" });
 });
@@ -116,6 +125,7 @@ describe("creating a workstream", () => {
         CreateWorkstreamDialog({
           projects: [{ id: "p", path: "/shop" }],
           initialProject: "p",
+          defaults: LIMITS,
           onCreate,
           onOpenProject: vi.fn(),
           onClose,
@@ -133,20 +143,24 @@ describe("creating a workstream", () => {
     expect(onClose).toHaveBeenCalledOnce();
     const [first, second] = onCreate.mock.calls;
     expect(second).toEqual(first);
-    expect(first?.slice(1)).toEqual(["p", "Export orders"]);
+    expect(first?.slice(1)).toEqual(["p", "Export orders", LIMITS]);
   });
 });
 
 describe("the workstream's name", () => {
-  const view = (onRename: Fn, onArchive: Fn) => () =>
-    shown(() =>
-      WorkstreamHeader({
-        ownerKey: "w",
-        title: "Orders",
-        onRename: onRename as never,
-        onArchive: onArchive as never,
-      }),
-    );
+  const view =
+    (onRename: Fn, onArchive: Fn, onLimits: Fn = vi.fn()) =>
+    () =>
+      shown(() =>
+        WorkstreamHeader({
+          ownerKey: "w",
+          title: "Orders",
+          limits: LIMITS,
+          onRename: onRename as never,
+          onLimits: onLimits as never,
+          onArchive: onArchive as never,
+        }),
+      );
   const action = (node: unknown, id: string) => {
     const actions = all(node).find((each) => Array.isArray(each.props.actions))?.props.actions;
     (actions as { id: string; run(): void }[]).find((each) => each.id === id)?.run();
@@ -235,6 +249,7 @@ describe("a task beside the chat", () => {
         onSave: vi.fn(),
         onAgent: vi.fn(),
         onFile: vi.fn(),
+        onPull: vi.fn(),
         onClose: vi.fn(),
         ...props,
       }),
@@ -333,6 +348,9 @@ const summary = (change: Partial<WorkstreamSummary> = {}) =>
     tasks: [task("1")],
     unreadable: [],
     questions: [],
+    limits: { autonomy: "pull_request", dailyMinutes: null },
+    confirmations: [],
+    pullRequests: [],
     ...change,
   }) as unknown as WorkstreamSummary;
 
@@ -347,6 +365,8 @@ function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded
   };
   const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
     if (method === "listAll") return list as unknown;
+    if (method === "defaults") return { autonomy: "merge", dailyMinutes: 60 };
+    if (method === "confirm") return { message: "Confirmed: Merge pull request 412" };
     if (method === "answer") return { message: "Approved: a.md" };
     if (method === "saveTask") return task("2");
     return {};
@@ -401,11 +421,13 @@ describe("workstreams on the Chats page", () => {
   it("creates one, then sends the request to its Work Owner once", async () => {
     const { show, calls, chatAction, navigation } = page([], { shownOwner: false });
     call(tree(await show()), "onCreate");
+    await settle();
     const dialog = (await show()).dialog as Node;
     expect(dialog.props.initialProject).toBe("stored");
-    await call(dialog, "onCreate", "w", "stored", "Export orders\nas CSV");
+    expect(dialog.props.defaults).toEqual({ autonomy: "merge", dailyMinutes: 60 });
+    await call(dialog, "onCreate", "w", "stored", "Export orders\nas CSV", LIMITS);
     expect(calls("create")).toEqual([
-      { projectId: "stored", databaseEpoch: 3, id: "w", title: "Export orders" },
+      { projectId: "stored", databaseEpoch: 3, id: "w", title: "Export orders", limits: LIMITS },
     ]);
     expect(chatAction.mock.calls.map(([request]) => request)).toEqual([
       { type: "new", projectId: "live", workstream: { id: "w" } },
@@ -450,6 +472,40 @@ describe("workstreams on the Chats page", () => {
       text: "Approved: a.md",
     });
     expect(notices((await show()).questions)).toEqual([]);
+  });
+
+  it("does what the person confirms, tells the Work Owner, and shows the pull request", async () => {
+    const action = {
+      ...{ id: "a", kind: "merge", title: "Merge pull request 412", about: "Add refunds" },
+      ...{ commit: "1".repeat(40), url: "https://github.com/acme/shop/pull/412", askedAt: "" },
+    };
+    const pull = {
+      ...{ repository: "acme/shop", number: 412, title: "Add refunds", branch: "code60/a" },
+      ...{ base: "main", head: "1".repeat(40), state: "merged", review: "none", updatedAt: "" },
+      ...{ openedOutside: false, mergedOutside: true },
+      checks: { state: "success", total: 3, failed: 0, pending: 0 },
+    };
+    const { show, calls, chatAction } = page([
+      summary({ confirmations: [action], pullRequests: [pull] } as never),
+    ]);
+    const cards = all((await show()).questions).find((each) => each.props.onConfirm) as Node;
+    expect(calls("refresh")).toHaveLength(1);
+    await call(cards, "onConfirm", action, true);
+    expect(calls("confirm")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", actionId: "a", confirmed: true },
+    ]);
+    expect(chatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Confirmed: Merge pull request 412",
+    });
+    call(tree(await show()), "onItem", { kind: "pull", workstreamId: "w", number: 412 });
+    const panel = (await show()).panel as Node;
+    expect(panel.type).toBe(PullPanel);
+    const html = renderToStaticMarkup(panel as never);
+    expect(html).toContain("Merged without an independent review");
+    expect(html).toContain("Merged outside Code60");
+    expect(html).toContain("3 passed");
   });
 
   it("opens a task, saves it with its version, and opens a file from it", async () => {
@@ -527,8 +583,15 @@ describe("the tree", () => {
         owner: undefined,
         agents: [{ id: "owner", label: "Work Owner", state: "idle" as const }],
         waiting: 0,
+        held: false,
       },
-      { summary: summary({ id: "old", archived: true }), owner: undefined, agents: [], waiting: 0 },
+      {
+        summary: summary({ id: "old", archived: true }),
+        owner: undefined,
+        agents: [],
+        waiting: 0,
+        held: false,
+      },
     ];
     const show = () =>
       shown(() =>
@@ -558,9 +621,9 @@ describe("the tree", () => {
       if (!item) throw new Error(`No row ${label}`);
       call(carbon, "onSelect", item.id);
     };
-    // The shown workstream is open with its agents and tasks.
+    // The shown workstream is open with its agents, tasks and pull requests.
     const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
-    expect((carbon.props.expanded as Set<string>).size).toBe(3);
+    expect((carbon.props.expanded as Set<string>).size).toBe(4);
     await choose("Workspace");
     await show();
     expect(files).toHaveBeenCalledWith("w", "");
@@ -587,5 +650,73 @@ describe("the tree", () => {
     ]);
     expect(handlers.onOpen).toHaveBeenCalledWith("w");
     expect(handlers.onReopen).toHaveBeenCalledWith("old");
+  });
+});
+
+describe("a workstream's limits", () => {
+  it("changes both, and refuses hours that cannot be saved", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const show = () => shown(() => LimitsDialog({ limits: LIMITS, onSave: save, onClose }));
+    /** The two fields as they are now drawn. */
+    const fields = (view: unknown) => {
+      const drawn = all(view).find((each) => each.type === LimitFields) as Node;
+      return (LimitFields as unknown as Fn)(drawn.props);
+    };
+    call(field(fields(await show()), "Agents may go without asking"), "onChange", {
+      target: { value: "merge" },
+    });
+    type(fields(await show()), "Agent hours per day", "300");
+    expect(button(await show(), "Save").props.disabled).toBe(true);
+    expect(field(fields(await show()), "Agent hours per day").props.invalid).toBe(true);
+    type(fields(await show()), "Agent hours per day", "1.5");
+    call(field(await show(), "Use for new workstreams"), "onChange", {
+      target: { checked: true },
+    });
+    click(await show(), "Save");
+    expect(notices(await show())).toEqual(["Offline."]);
+    expect(save).toHaveBeenCalledWith({ autonomy: "merge", dailyMinutes: 90 }, true);
+    expect(onClose).not.toHaveBeenCalled();
+    click(await show(), "Save");
+    await show();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what an agent may not do by itself", () => {
+  const action = {
+    ...{ id: "a", kind: "merge" as const, title: "Merge pull request 412", about: "Add refunds" },
+    ...{ commit: "abcdef0".padEnd(40, "0"), url: "https://github.com/a/b/pull/412", askedAt: "" },
+  };
+  const show = (onConfirm: Fn, openLink: Fn = vi.fn()) =>
+    shown(() => {
+      const [card] = all(
+        WorkstreamConfirmations({
+          confirmations: [action],
+          openLink: openLink as never,
+          onConfirm: onConfirm as never,
+        }),
+      ).filter((each) => each.props.action);
+      return ((card as Node).type as Fn)((card as Node).props);
+    });
+
+  it("names the one action on its button and keeps it when sending fails", async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValue(undefined);
+    const link = vi.fn();
+    const view = await show(confirm, link);
+    expect(words(view)).toContain("Commit abcdef0");
+    click(view, "Open on GitHub");
+    expect(link).toHaveBeenCalledWith({ url: action.url });
+    click(view, "Merge pull request 412");
+    const failed = await show(confirm);
+    expect(notices(failed)).toEqual(["Offline."]);
+    click(failed, "Decline");
+    expect(confirm.mock.calls).toEqual([
+      [action, true],
+      [action, false],
+    ]);
   });
 });

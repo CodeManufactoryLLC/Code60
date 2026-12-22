@@ -1196,6 +1196,21 @@ export class UsageStore {
       .slice(-limit);
   }
 
+  /** Milliseconds the turns of these conversations took since `since`, their workers' included. */
+  turnTime(conversationIds: readonly string[], since: number): number {
+    let time = 0;
+    for (const ids of chunks(conversationIds)) {
+      const row = this.db
+        ?.prepare(
+          `SELECT SUM(MIN(duration_ms, at_ms - ?)) AS time FROM usage_turns
+           WHERE at_ms > ? AND conversation_id IN (${ids.map(() => "?").join(", ")})`,
+        )
+        .get(since, since, ...ids) as { time: number | null } | undefined;
+      time += Number(row?.time ?? 0);
+    }
+    return time;
+  }
+
   /**
    * Rows whose workflow is in `workflowIds` or whose conversation is in `conversationIds`, one
    * statement per batch of ids, each row once by rowid. `columns` must select the rowid as `id`.

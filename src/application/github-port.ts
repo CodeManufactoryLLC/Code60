@@ -2,6 +2,7 @@ import {
   type FactoryStageLabel,
   GITHUB_APP,
   type GithubAccount,
+  type GithubBranchPull,
   type GithubChecks,
   type GithubCommitChecks,
   type GithubFactoryPull,
@@ -177,6 +178,21 @@ export interface GithubPort {
     pull: GithubFactoryPull,
     signal?: AbortSignal,
   ): Promise<{ number: number }>;
+  /** Pull requests from one branch of the repository itself, open or not, newest first. */
+  branchPulls(
+    token: string,
+    repository: GithubRepository,
+    branch: string,
+    signal?: AbortSignal,
+  ): Promise<GithubBranchPull[]>;
+  /** Changes a pull request's title or body, sent once and never retried. */
+  editPullRequest(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    change: { title?: string | undefined; body?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<void>;
   /**
    * Puts the Factory's stage label `label` on issue or pull request `number` and removes the other
    * labels of the fixed set, or removes them all when `label` is null (KB-SUB-002). Labels outside

@@ -120,6 +120,7 @@ export {
   scheduleRunSender,
   specChatSender,
   workerUpdatesSender,
+  workstreamEventSender,
 } from "./senders.js";
 export type {
   ScriptCallReport,

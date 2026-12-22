@@ -4,6 +4,7 @@ import {
   CheckmarkOutline,
   Document,
   Folder,
+  PullRequest,
   Task,
   UserMultiple,
   WarningAlt,
@@ -18,6 +19,7 @@ import {
   fileName,
   matchingViews,
   parseRow,
+  pullStatus,
   rowKey,
   splitTasks,
   stepMarks,
@@ -89,16 +91,16 @@ export function workstreamItems(
   const active = views.filter(({ summary }) => !summary.archived);
   const archived = views.filter(({ summary }) => summary.archived);
   return [
-    ...active.map(({ summary, agents, waiting }): TreeItem => {
+    ...active.map(({ summary, agents, waiting, held }): TreeItem => {
       const workstreamId = summary.id;
-      const group = (name: "workspace" | "agents" | "tasks" | "finished") =>
+      const group = (name: "workspace" | "agents" | "tasks" | "pulls" | "finished") =>
         rowKey({ kind: "group", workstreamId, group: name });
       const { open, finished } = splitTasks(summary);
       return {
         id: rowKey({ kind: "workstream", workstreamId }),
         label: summary.title,
         branch: true,
-        detail: waiting ? STATE.waiting : undefined,
+        detail: waiting ? STATE.waiting : held ? "Daily limit reached" : undefined,
         children: [
           {
             id: group("workspace"),
@@ -161,6 +163,23 @@ export function workstreamItems(
                 : []),
             ],
           },
+          ...(summary.pullRequests.length
+            ? [
+                {
+                  id: group("pulls"),
+                  label: "Pull requests",
+                  branch: true,
+                  icon: PullRequest,
+                  children: summary.pullRequests.map((pull) => ({
+                    id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
+                    label: `${pull.number} ${pull.title}`,
+                    branch: false,
+                    icon: PullRequest,
+                    detail: pullStatus(pull),
+                  })),
+                },
+              ]
+            : []),
         ],
       };
     }),
@@ -258,7 +277,7 @@ export function WorkstreamTree({
           new Set([
             ...now,
             rowKey({ kind: "workstream", workstreamId }),
-            ...(["agents", "tasks"] as const).map((group) =>
+            ...(["agents", "tasks", "pulls"] as const).map((group) =>
               rowKey({ kind: "group", workstreamId, group }),
             ),
           ]),

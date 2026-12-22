@@ -5,6 +5,7 @@ import {
   WORKSTREAM_LIMITS,
   WORKSTREAM_TASK_STATUSES,
   type WorkstreamFile,
+  type WorkstreamPull,
   type WorkstreamTask,
   type WorkstreamTaskChanges,
   type WorkstreamTaskStatus,
@@ -16,7 +17,7 @@ import { Textarea } from "../carbon/textarea.js";
 import { ChatMarkdown } from "../chat-markdown.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
-import { type AgentView, fileName } from "./workstream-model.js";
+import { type AgentView, fileName, pullStatus } from "./workstream-model.js";
 
 const STATUS: Record<WorkstreamTaskStatus, string> = {
   open: "Open",
@@ -107,6 +108,7 @@ export function TaskPanel({
   onSave,
   onAgent,
   onFile,
+  onPull,
   onClose,
 }: {
   /** The task as last read; undefined for a new one. */
@@ -116,6 +118,7 @@ export function TaskPanel({
   onSave(changes: WorkstreamTaskChanges, base: WorkstreamTask | undefined): Promise<WorkstreamTask>;
   onAgent(id: string): void;
   onFile(path: string): void;
+  onPull(number: number): void;
   onClose(): void;
 }) {
   // The version this edit was made from. It follows the saved task until the person types.
@@ -163,6 +166,7 @@ export function TaskPanel({
   };
   const links = base?.task.agents ?? [];
   const files = base?.task.files ?? [];
+  const pulls = base?.task.pullRequests ?? [];
   return (
     <PanelFrame title={base ? "Task" : "Add Task"} onClose={onClose}>
       <form
@@ -270,6 +274,20 @@ export function TaskPanel({
             ))}
           </div>
         )}
+        {pulls.length > 0 && (
+          <div className="workstream-task-links">
+            <h3>Pull requests</h3>
+            {pulls.map(({ repository, number }) => (
+              <Button
+                key={`${repository}#${number}`}
+                className="small"
+                onClick={() => onPull(number)}
+              >
+                Pull request {number}
+              </Button>
+            ))}
+          </div>
+        )}
         {(error || stale) && (
           <ErrorNotice
             message={stale ? "This task changed while you were editing it." : error}
@@ -293,6 +311,76 @@ export function TaskPanel({
           )}
         </div>
       </form>
+    </PanelFrame>
+  );
+}
+
+const REVIEW: Record<WorkstreamPull["review"], string> = {
+  approved: "Approved",
+  changes: "Changes requested",
+  earlier: "Of an earlier commit",
+  none: "None",
+};
+
+/** What was done with one of the workstream's pull requests (REQ-3.5). */
+export function PullPanel({
+  pull,
+  openLink,
+  onClose,
+}: {
+  pull: WorkstreamPull;
+  openLink(link: { url: string }): Promise<boolean>;
+  onClose(): void;
+}) {
+  const { checks } = pull;
+  const unreviewed = pull.state === "merged" && ["none", "earlier"].includes(pull.review);
+  const facts: [string, string][] = [
+    ["Status", pullStatus(pull)],
+    ["Branch", `${pull.branch} into ${pull.base}`],
+    [
+      "Checks",
+      !checks || checks.state === "none"
+        ? "None"
+        : checks.failed
+          ? `${checks.failed} of ${checks.total} failed`
+          : checks.pending
+            ? `${checks.pending} of ${checks.total} running`
+            : `${checks.total} passed`,
+    ],
+    ["Independent review", REVIEW[pull.review]],
+  ];
+  return (
+    <PanelFrame title={`Pull request ${pull.number}`} onClose={onClose}>
+      <p>{pull.title}</p>
+      {unreviewed && <p>Merged without an independent review of this commit.</p>}
+      {(pull.openedOutside || pull.mergedOutside) && (
+        <p>
+          {pull.openedOutside && pull.mergedOutside
+            ? "Opened and merged"
+            : pull.openedOutside
+              ? "Opened"
+              : "Merged"}{" "}
+          outside Code60's tools.
+        </p>
+      )}
+      <dl className="workstream-facts">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="workstream-panel-actions">
+        <Button
+          variant="secondary"
+          onClick={() =>
+            void openLink({ url: `https://github.com/${pull.repository}/pull/${pull.number}` })
+          }
+        >
+          Open on GitHub
+        </Button>
+      </div>
     </PanelFrame>
   );
 }

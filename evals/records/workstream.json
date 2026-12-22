@@ -1,22 +1,30 @@
 {
   "version": 1,
   "eval": "workstream",
-  "recordedAt": "2026-12-22T07:06:12.977Z",
+  "recordedAt": "2026-12-22T15:39:14.659Z",
   "provider": "code60",
-  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
   "trials": 3,
   "prompts": {
-    "contract.workstream": "sha256:8f1109d0bb2933711090732b97eaf91e4806b9bf44a34101e3e92d5c1de1d7e9",
-    "context.workstream-tools": "sha256:459e5d6a4b4a22229e2ffca054c77f423e8598844947aa3328d493c61280afa4",
-    "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2"
+    "contract.workstream": "sha256:8f61e773bc42f91fc286dd3248a2f28b4fe01a6fa4f657698f5475910df855ef",
+    "context.workstream-tools": "sha256:345110ebdff4081cddd1fffe364592159509c0bb770c695ba0872a6af8b81ff5",
+    "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
+    "context.workstream-event": "sha256:f0a3a374fad4f0c1785bc86f4f45fc06561084357a88e5ca888d93f4c0fb64a9"
   },
   "cases": [
     {
       "id": "context.workstream-direct/takes-in-a-direct-message",
       "promptId": "context.workstream-direct",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-event/has-review-findings-fixed",
+      "promptId": "context.workstream-event",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -51,12 +59,12 @@
     }
   ],
   "usage": {
-    "calls": 15,
-    "inputTokens": 172,
-    "outputTokens": 23400,
-    "totalTokens": 2889409,
+    "calls": 18,
+    "inputTokens": 196,
+    "outputTokens": 28989,
+    "totalTokens": 3346382,
     "cost": {
-      "USD": 0.058689380000000006
+      "USD": 0.06624985
     }
   }
 }

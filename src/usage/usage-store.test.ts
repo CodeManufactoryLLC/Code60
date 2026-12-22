@@ -114,6 +114,29 @@ describe("UsageStore", () => {
     expect(missing.workflowTokenTurns(["build-1"])).toEqual([]);
   });
 
+  it("sums the time of named conversations since a moment, counting only what came after it", () => {
+    const store = new UsageStore(tempDir(), { now: () => Date.parse("2026-11-26T12:00:00.000Z") });
+    const turn = (at: string, conversationId: string, number: number) =>
+      store.record(
+        sampleObs({
+          ...{ at, turn: number, durationMs: 600_000 },
+          attribution: { surface: "project-chat", conversationId },
+        }),
+      );
+    try {
+      turn("2026-11-25T23:00:00.000Z", "one", 1);
+      turn("2026-11-26T00:04:00.000Z", "one", 2);
+      turn("2026-11-26T09:00:00.000Z", "one", 3);
+      turn("2026-11-26T09:00:00.000Z", "two", 4);
+      turn("2026-11-26T09:00:00.000Z", "other", 5);
+      const midnight = Date.parse("2026-11-26T00:00:00.000Z");
+      expect(store.turnTime(["one", "two"], midnight)).toBe(24 * 60_000);
+      expect(store.turnTime([], midnight)).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
   it("sums and lists a spec's turns over its workflows and its chat, each turn once", () => {
     const dir = tempDir();
     const now = Date.parse("2026-11-26T12:00:00.000Z");

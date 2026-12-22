@@ -115,9 +115,9 @@ export interface Git {
   /** Whether Git's ignore rules keep `path`, relative to `repoDir`, out of `git add -A`. */
   ignored?(repoDir: string, path: string): Promise<boolean>;
   /**
-   * The Factory's push: sends `commit`, which must be the tip of the local branch
+   * The Factory's and a workstream's push: sends `commit`, which must be the tip of the local branch
    * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
-   * is sent to its task's branch). Both are `code60/factory-*` branches; never a force push, a
+   * is sent to its task's branch). Both are `code60/*` branches Code60 made; never a force push, a
    * deletion or a tag. Git signs in with the GitHub App sign-in's token and never prompts.
    */
   pushFactoryBranch?(
@@ -140,7 +140,7 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<string>;
   /**
-   * The Factory's base update: merges the commit `base` into the `code60/factory-*`
+   * A base update: merges the commit `base` into the `code60/*`
    * branch checked out in `worktree`. Where Git cannot combine a file, the merge is committed as
    * Git left it, with conflict markers, and those files are listed for a repair to resolve.
    */
@@ -178,6 +178,8 @@ export interface Git {
     captured?: string,
   ): Promise<ReviewSnapshot>;
   changedFiles(worktree: string, base: string): Promise<ChangedFile[]>;
+  /** What `commit` changes since it left `base`, both full commits, without any working tree. */
+  commitDiff?(repoDir: string, base: string, commit: string, signal?: AbortSignal): Promise<string>;
   /**
    * Writes the committed text files of `commit` under `dest`, read as raw blobs, for the Factory's
    * reviewer to read. Leaves the repository, its index and its worktrees unchanged.
@@ -212,7 +214,7 @@ const FACTORY_BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const FACTORY_CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
 const FACTORY_MERGE_SUBJECT = "Merge the base branch";
 
-/** The only branches Code60 ever pushes: those a Factory created. */
+/** The branches a Factory created, the only ones whose tip Code60 moves to GitHub's. */
 const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
 const COMMIT_RE = /^[0-9a-f]{40,64}$/;
 const PUSH_TIMEOUT_MS = 120_000;
@@ -733,7 +735,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
 
     async pushFactoryBranch(repoDir, branch, commit, target, to, signal) {
       for (const name of [branch, target])
-        if (!FACTORY_BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
+        if (!BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
       if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
       const { owner, name } = to.repository;
       if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_NAME_RE.test(name) || /^\.\.?$/.test(name))
@@ -867,7 +869,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
     },
 
     async mergeFactoryBase(worktree, branch, base) {
-      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to merge into '${branch}'`);
+      if (!BRANCH_RE.test(branch)) throw new Error(`refusing to merge into '${branch}'`);
       if (!COMMIT_RE.test(base)) throw new Error("refusing to merge: not a full commit hash");
       await assertCheckedOut(worktree, branch);
       // A merge that a restart cut short is started again from the branch as it was.
@@ -1007,6 +1009,16 @@ export function createGit(options: CreateGitOptions = {}): Git {
             },
           ),
         signal,
+      );
+    },
+
+    async commitDiff(repoDir, base, commit, signal) {
+      if (!COMMIT_RE.test(base) || !COMMIT_RE.test(commit))
+        throw new Error("A full commit hash is required");
+      return runGit(
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", `${base}...${commit}`, "--"],
+        repoDir,
+        { timeoutMs: 120_000, signal },
       );
     },
 

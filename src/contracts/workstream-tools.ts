@@ -14,7 +14,13 @@ z.config({ jitless: true });
  * The tools of a workstream's Work Owner. The workstream always comes from the session Code60
  * keeps, never from the call, so no argument names one.
  */
-export const WORKSTREAM_TOOLS = ["code60_tasks", "code60_workspace", "code60_ask_person"] as const;
+export const WORKSTREAM_TOOLS = [
+  "code60_tasks",
+  "code60_workspace",
+  "code60_ask_person",
+  "code60_deliver",
+  "code60_review",
+] as const;
 export type WorkstreamTool = (typeof WORKSTREAM_TOOLS)[number];
 export const isWorkstreamTool = (name: string): name is WorkstreamTool =>
   (WORKSTREAM_TOOLS as readonly string[]).includes(name);
@@ -25,6 +31,16 @@ export const isReplacedInWorkstream = (name: string) =>
 
 const path = z.string().min(1).max(1_024);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** The only branches Code60 pushes: those it made for an agent. Never the project's own. */
+const branch = z
+  .string()
+  .regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/, "name a branch that starts with code60/");
+const base = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/, "name a branch");
+const pullNumber = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const pullTitle = z.string().trim().min(1).max(256);
+/** Commits what is not committed yet in the branch's worktree first. */
+const commitMessage = z.string().trim().min(1).max(2_000);
 
 const schemas = {
   code60_tasks: z.discriminatedUnion("action", [
@@ -65,6 +81,42 @@ const schemas = {
   code60_ask_person: z.strictObject({
     question: z.string().trim().min(1).max(WORKSTREAM_LIMITS.question),
     path: path.optional(),
+  }),
+  code60_deliver: z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("status"), branch: branch.optional() }),
+    z.strictObject({ action: z.literal("push"), branch, commit: commitMessage.optional() }),
+    z.strictObject({
+      action: z.literal("open"),
+      branch,
+      title: pullTitle,
+      body: z.string().max(WORKSTREAM_LIMITS.pullText),
+      base: base.optional(),
+      commit: commitMessage.optional(),
+      task: workstreamTaskId.optional(),
+    }),
+    z
+      .strictObject({
+        action: z.literal("edit"),
+        number: pullNumber,
+        title: pullTitle.optional(),
+        body: z.string().max(WORKSTREAM_LIMITS.pullText).optional(),
+      })
+      .refine(
+        (value) => value.title !== undefined || value.body !== undefined,
+        "give a new title or body",
+      ),
+    z.strictObject({ action: z.literal("update"), branch, base: base.optional() }),
+    z.strictObject({
+      action: z.literal("merge"),
+      number: pullNumber,
+      method: z.enum(["merge", "squash", "rebase"]).optional(),
+    }),
+  ]),
+  code60_review: z.strictObject({
+    branch,
+    base: base.optional(),
+    title: pullTitle,
+    brief: z.string().trim().min(1).max(WORKSTREAM_LIMITS.reviewBrief),
   }),
 } satisfies Record<WorkstreamTool, z.ZodType>;
 export type WorkstreamToolArgs<T extends WorkstreamTool> = z.output<(typeof schemas)[T]>;
@@ -176,5 +228,48 @@ export const MCP_WORKSTREAM_TOOL_DEFINITIONS = [
       path: { type: "string", description: "A workspace file to show with the question." },
     }),
     ["question"],
+  ),
+  definition(
+    "code60_deliver",
+    "Deliver a branch",
+    "Only for a workstream's Work Owner. Send a subagent's code60/ branch to the project's GitHub repository. status reads this workstream's pull requests from GitHub with their checks, reviews and what is waiting: call it before you repeat anything that was interrupted. push sends the branch. open pushes it and opens its pull request, or gives back the one that is already open. edit changes a pull request's title or body. update merges the base branch into the branch here, without pushing, and lists files left with conflict markers for you to have resolved. merge merges the pull request at its current head commit, or adds it to the merge queue. When the person's limit does not cover an action, it returns waiting and does nothing. Code60 then shows the person a Confirm button, and their answer arrives as their next message, so carry on with other work and do not ask again or try another way.",
+    properties({
+      action: { type: "string", enum: ["status", "push", "open", "edit", "update", "merge"] },
+      branch: {
+        type: "string",
+        description: "The branch, for push, open and update. For status, only its pull requests.",
+      },
+      base: {
+        type: "string",
+        description: "Branch to merge into or update from. Omit for the repository's default.",
+      },
+      title: { type: "string", description: "Pull request title, for open and edit." },
+      body: { type: "string", description: "Pull request description, for open and edit." },
+      commit: {
+        type: "string",
+        description:
+          "For push and open: commit the uncommitted files of the branch's worktree first, with this message. Without it, uncommitted files are refused.",
+      },
+      task: { type: "string", description: "Task id the pull request is for, for open." },
+      number: { type: "integer", minimum: 1, description: "Pull request, for edit and merge." },
+      method: { type: "string", enum: ["merge", "squash", "rebase"], description: "For merge." },
+    }),
+    ["action"],
+  ),
+  definition(
+    "code60_review",
+    "Independent review",
+    "Only for a workstream's Work Owner. Have an independent reviewer read the committed changes of one code60/ branch against its base, and return approve, changes or blocked with findings. The reviewer has not seen this conversation and can only read, so put everything it must judge by in brief. It takes some minutes. Code60 records the commit reviewed. Whether to ask for a review, and what to do about its findings, is your decision.",
+    properties({
+      branch: { type: "string", description: "The branch to review." },
+      base: { type: "string", description: "Omit for the repository's default branch." },
+      title: { type: "string", description: "What the change is, in a few words." },
+      brief: {
+        type: "string",
+        maxLength: WORKSTREAM_LIMITS.reviewBrief,
+        description: "What the change must do, and what to look at closely.",
+      },
+    }),
+    ["branch", "title", "brief"],
   ),
 ];

@@ -326,6 +326,19 @@ export const githubFactoryPullSchema = z.strictObject({
   body: z.string().max(GITHUB_LIMITS.comment),
 });
 export type GithubFactoryPull = z.infer<typeof githubFactoryPullSchema>;
+/** The same for a workstream, from any branch Code60 made for an agent. */
+export const githubBranchPullSchema = githubFactoryPullSchema.extend({
+  head: z.string().regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/),
+});
+/** A pull request found by the branch of the project's own repository it comes from. */
+export interface GithubBranchPull {
+  number: number;
+  title: string;
+  branch: string;
+  base: string;
+  head: string;
+  state: "open" | "merged" | "closed";
+}
 
 /** Where a Factory pull request stands on GitHub, read before a merge and after one. */
 export interface GithubFactoryPullState {

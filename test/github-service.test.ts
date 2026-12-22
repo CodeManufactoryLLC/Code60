@@ -970,6 +970,92 @@ describe("GithubService writes", () => {
     });
   });
 
+  describe("a workstream's pull requests", () => {
+    const HEAD = "0123456789abcdef0123456789abcdef01234567";
+    const pull = { head: "code60/claude-1", base: "main", title: "Refunds", body: "Why" };
+    const changes = (github: ReturnType<typeof fakeGithub>) =>
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      );
+    const state = (change = {}) =>
+      json({
+        data: {
+          repository: {
+            pullRequest: {
+              ...{ id: "PR_1", state: "OPEN", headRefOid: HEAD, headRefName: pull.head },
+              ...{ baseRefName: "main", isInMergeQueue: false, isMergeQueueEnabled: false },
+              ...{ mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: null },
+              ...{ statusCheckRollup: null, ...change },
+            },
+          },
+        },
+      });
+
+    it("opens one from a branch Code60 made, and from no other", async () => {
+      const { github, service } = writable();
+      github.state.routes["/repos/acme/widgets/pulls"] = () => json({ number: 12 }, 201);
+      expect(await service.openBranchPull("/repo", pull)).toEqual({
+        repository: "acme/widgets",
+        number: 12,
+      });
+      for (const head of ["main", "someone:code60/claude-1", "code60/../main"])
+        await expect(service.openBranchPull("/repo", { ...pull, head })).rejects.toThrow();
+      expect(changes(github)).toHaveLength(1);
+    });
+
+    it("finds those of one branch, open or not, and leaves out other branches", async () => {
+      const { github, service } = writable();
+      const found = (number: number, ref: string, change = {}) =>
+        pullFixture(number, { head: { ref, sha: HEAD }, state: "closed", ...change });
+      github.state.routes["/repos/acme/widgets/pulls"] = ({ url }) =>
+        url.searchParams.get("head") === "acme:code60/claude-1"
+          ? json([
+              found(3, pull.head, { state: "open" }),
+              found(2, pull.head, { merged_at: "2026-12-01T00:00:00Z" }),
+              found(1, pull.head),
+              found(9, "other"),
+            ])
+          : json([pullFixture(3)]);
+      const pulls = await service.branchPulls("/repo", pull.head);
+      expect(pulls.map(({ number, state: now }) => [number, now])).toEqual([
+        [3, "open"],
+        [2, "merged"],
+        [1, "closed"],
+      ]);
+      expect(pulls[0]).toMatchObject({ repository: "acme/widgets", base: "main", head: HEAD });
+      expect(await service.pullBranches("/repo")).toContain("feature-3");
+    });
+
+    it("changes only the title or body it was given, once", async () => {
+      const { github, service } = writable();
+      await service.editPull("/repo", 2, { title: "Refunds and returns" });
+      expect(changes(github).map(({ method, body }) => [method, body])).toEqual([
+        ["PATCH", '{"title":"Refunds and returns"}'],
+      ]);
+      github.state.offline = true;
+      await expect(service.editPull("/repo", 2, { body: "B" })).rejects.toMatchObject({
+        uncertain: true,
+      });
+      expect(changes(github)).toHaveLength(2);
+    });
+
+    it("merges at the given commit, or joins the queue, whatever its checks say", async () => {
+      const { github, service } = writable();
+      github.state.routes["/graphql"] = () => state();
+      github.state.routes["/repos/acme/widgets/pulls/2/merge"] = () => json({ merged: true });
+      const merge = { number: 2, head: HEAD, method: "squash" } as const;
+      expect(await service.mergePull("/repo", merge)).toMatchObject({ done: true, queued: false });
+      expect(JSON.parse(changes(github)[0]?.body ?? "")).toMatchObject({ sha: HEAD });
+      github.state.routes["/graphql"] = () => state({ isMergeQueueEnabled: true });
+      // The queue's answer names no entry, so nobody knows whether it was added.
+      expect(await service.mergePull("/repo", merge)).toMatchObject({
+        done: false,
+        uncertain: true,
+      });
+      expect(changes(github)).toHaveLength(1);
+    });
+  });
+
   describe("the Factory's stage labels (KB-SUB-002)", () => {
     const changes = (github: ReturnType<typeof fakeGithub>) =>
       github.requests.filter(

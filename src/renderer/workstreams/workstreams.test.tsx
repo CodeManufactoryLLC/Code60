@@ -34,6 +34,9 @@ const summary = (id: string, change: Partial<WorkstreamSummary> = {}) =>
     tasks: [],
     unreadable: [],
     questions: [],
+    limits: { autonomy: "pull_request", dailyMinutes: null },
+    confirmations: [],
+    pullRequests: [],
     ...change,
   }) as unknown as WorkstreamSummary;
 const asked = { id: "q", question: "Right?", path: "specs/a.md", digest: "d", askedAt: "" };
@@ -175,6 +178,7 @@ describe("a task's editor", () => {
         onSave={vi.fn()}
         onAgent={noop}
         onFile={noop}
+        onPull={noop}
         onClose={noop}
       />,
     );
@@ -202,6 +206,7 @@ it("asks for a project folder when none is open", () => {
     <CreateWorkstreamDialog
       projects={[]}
       initialProject={undefined}
+      defaults={{ autonomy: "pull_request", dailyMinutes: null }}
       onCreate={vi.fn()}
       onOpenProject={noop}
       onClose={noop}
