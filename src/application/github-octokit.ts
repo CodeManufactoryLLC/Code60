@@ -6,6 +6,8 @@ import {
   GITHUB_COMMIT_CHECK_NAME,
   GITHUB_COMMIT_CHECK_RUNS,
   GITHUB_LIMITS,
+  GITHUB_OPTIONAL_FAILED_CHECKS,
+  GITHUB_REQUIRED_CHECK_RUNS,
   GITHUB_REST_API_VERSION,
   type GithubChecks,
   type GithubCommitCheckRun,
@@ -13,6 +15,7 @@ import {
   type GithubMergedPullRequest,
   type GithubProblem,
   type GithubPullRequest,
+  type GithubRequiredChecks,
 } from "../bridge/index.js";
 import { userErrorMessage } from "../platform/index.js";
 import { GithubError, type GithubPort, summarizeChecks } from "./github-port.js";
@@ -327,9 +330,37 @@ const ROLLUP_FIELDS = `statusCheckRollup {
             statusContextCountsByState { state count }
           }
         }`;
+/** The same counts, and each check with whether this pull request's base branch requires it. */
+const REQUIRED_ROLLUP_FIELDS = `statusCheckRollup {
+          contexts(first: ${GITHUB_REQUIRED_CHECK_RUNS}) {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+            nodes {
+              ... on CheckRun { name status conclusion isRequired(pullRequestNumber: $number) }
+              ... on StatusContext { context state isRequired(pullRequestNumber: $number) }
+            }
+          }
+        }`;
 
-/** A read of one Factory pull request before and after its merge (SEC-4.5.4). No mutation. */
-export const GITHUB_FACTORY_PULL_QUERY = `query Code60FactoryPull($owner: String!, $name: String!, $number: Int!) {
+/**
+ * A read of one Factory pull request before and after its merge (SEC-4.5.4), with each check of
+ * its head and whether the base branch requires it. No mutation.
+ */
+export const GITHUB_FACTORY_PULL_QUERY = factoryPullQuery(
+  "Code60FactoryPull",
+  REQUIRED_ROLLUP_FIELDS,
+);
+/**
+ * The same read without the checks one by one, sent only when GitHub does not answer the read
+ * above: which checks are required stays unknown, and a merge then counts every check.
+ */
+export const GITHUB_FACTORY_PULL_COUNTS_QUERY = factoryPullQuery(
+  "Code60FactoryPullCounts",
+  ROLLUP_FIELDS,
+);
+function factoryPullQuery(name: string, checks: string): string {
+  return `query ${name}($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
@@ -342,11 +373,11 @@ export const GITHUB_FACTORY_PULL_QUERY = `query Code60FactoryPull($owner: String
       mergeable
       mergeStateStatus
       mergeCommit { oid }
-      ${ROLLUP_FIELDS}
+      ${checks}
     }
   }
 }`;
-
+}
 /**
  * A read of the checks of one commit, for the build that follows a merge, with the first runs GitHub
  * lists, each by name, so the Factory line can show each. No mutation.
@@ -396,7 +427,14 @@ const factoryPullData = z.object({
       mergeable: z.string().max(40),
       mergeStateStatus: z.string().max(40),
       mergeCommit: z.object({ oid }).nullable(),
-      statusCheckRollup: rollup,
+      statusCheckRollup: rollup
+        .unwrap()
+        .extend({
+          contexts: rollup.unwrap().shape.contexts.extend({
+            nodes: z.array(z.unknown()).max(GITHUB_REQUIRED_CHECK_RUNS).nullable().optional(),
+          }),
+        })
+        .nullable(),
     }),
   }),
 });
@@ -425,6 +463,50 @@ const commitCheckRun = z.union([
   }),
   z.object({ context: clip(GITHUB_COMMIT_CHECK_NAME), state: z.string().max(40) }),
 ]);
+const requirable = z.object({ isRequired: z.boolean() });
+
+/**
+ * Which checks of a pull request's head its base branch requires. Null, so that every check
+ * counts, unless GitHub listed every check, said for each whether it is required, and the list
+ * agrees with the counts in `summary`.
+ */
+function requiredChecks(
+  summary: GithubChecks,
+  nodes: readonly unknown[] | null | undefined,
+): GithubRequiredChecks | null {
+  if (!nodes || nodes.length !== summary.total) return null;
+  const runs = commitCheckRuns(nodes);
+  if (runs.length !== nodes.length) return null;
+  const count = { failed: 0, pending: 0, requiredFailed: 0, requiredPending: 0, required: 0 };
+  const optionalFailed: string[] = [];
+  for (const [index, run] of runs.entries()) {
+    const parsed = requirable.safeParse(nodes[index]);
+    if (!parsed.success) return null;
+    const required = parsed.data.isRequired;
+    if (required) count.required += 1;
+    if (run.state === "failed") {
+      count.failed += 1;
+      if (required) count.requiredFailed += 1;
+      else if (optionalFailed.length < GITHUB_OPTIONAL_FAILED_CHECKS) optionalFailed.push(run.name);
+    } else if (run.state === "running") {
+      count.pending += 1;
+      if (required) count.requiredPending += 1;
+    }
+  }
+  // The list and the counts are two readings of the same checks; when they differ, neither is trusted.
+  if (count.failed !== summary.failed || count.pending !== summary.pending) return null;
+  return {
+    state: count.requiredFailed
+      ? "failure"
+      : count.requiredPending
+        ? "pending"
+        : count.required
+          ? "success"
+          : "none",
+    passed: summary.total - summary.failed - summary.pending > 0,
+    optionalFailed,
+  };
+}
 
 /** Each run or status of a commit that GitHub listed, by name; a node Code60 cannot read is left out. */
 function commitCheckRuns(nodes: readonly unknown[] | null | undefined): GithubCommitCheckRun[] {
@@ -806,11 +888,19 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
       remembered.clear();
     },
     async factoryPull(token, { owner, name }, number, signal) {
-      const parsed = factoryPullData.safeParse(
-        await graphql(token, GITHUB_FACTORY_PULL_QUERY, { owner, name, number }, signal),
-      );
+      const read = async (query: string) =>
+        factoryPullData.safeParse(
+          await graphql(token, query, { owner, name, number }, signal, false, "nodes"),
+        );
+      // An answer GitHub would not give with each check's requirement is asked for without it.
+      const parsed = await read(GITHUB_FACTORY_PULL_QUERY).catch((error: unknown) => {
+        if (error instanceof GithubError && error.problem === "invalid-response")
+          return read(GITHUB_FACTORY_PULL_COUNTS_QUERY);
+        throw error;
+      });
       if (!parsed.success) throw new GithubError("invalid-response");
       const pull = parsed.data.repository.pullRequest;
+      const checks = summarizeRollup(pull.statusCheckRollup);
       return {
         id: pull.id,
         state: pull.state === "OPEN" ? "open" : pull.state === "MERGED" ? "merged" : "closed",
@@ -828,7 +918,8 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
               : pull.mergeStateStatus === "BEHIND"
                 ? "behind"
                 : "yes",
-        checks: summarizeRollup(pull.statusCheckRollup),
+        checks,
+        required: requiredChecks(checks, pull.statusCheckRollup?.contexts.nodes),
       };
     },
     async commitChecks(token, { owner, name }, commit, signal) {

@@ -22,6 +22,7 @@ const STATE = {
   mergeCommit: null,
   mergeable: "yes",
   checks: CHECKS,
+  required: null,
 } as const;
 /** The merge half of the delivery, for tests about the other half. */
 const merging = {

@@ -26,6 +26,7 @@ import {
   type GithubWrite,
   type GithubWriteResult,
   githubFactoryPullSchema,
+  githubMergeChecks,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -945,7 +946,8 @@ export class GithubService {
   /**
    * The Factory's merge, without a confirmation in the page. It reads the pull
    * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
-   * at exactly `head`, with every check on that commit complete and successful. It then merges
+   * at exactly `head`, with every check the base branch requires on that commit complete and
+   * successful (every check at all where GitHub did not say which are required). It then merges
    * once, or adds the pull request to its merge queue once where the base branch has one; GitHub
    * refuses either if the head moved meanwhile. Branch protection is never bypassed.
    */
@@ -970,7 +972,7 @@ export class GithubService {
     if (pull.state !== "open") return refuse("The pull request is not open.");
     if (pull.head !== merge.head)
       return refuse("The pull request changed after the reviewer approved it.");
-    const { state } = pull.checks;
+    const state = githubMergeChecks(pull.checks.state, pull.required, merge.requireChecks);
     if (state !== "success" && !(state === "none" && !merge.requireChecks))
       return refuse("Not every check on the approved commit has passed.");
     if (!pull.queue)
