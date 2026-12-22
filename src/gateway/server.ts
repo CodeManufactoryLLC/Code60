@@ -668,6 +668,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         review: factoryReviewer.review,
         factoryPull: (...input) => application.githubPage.factoryPull(...input),
         factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
+        factoryRepository: (...input) => application.githubPage.factoryRepository(...input),
         factoryStageLabel: (...input) => application.githubPage.factoryStageLabel(...input),
         factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
       },

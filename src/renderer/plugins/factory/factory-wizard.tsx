@@ -1,8 +1,9 @@
 import { ProgressIndicator, ProgressStep } from "@carbon/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
+  type FactoryRepositorySettings,
   type FactorySettings,
 } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, Modal, TextInput } from "../../kit.js";
@@ -16,6 +17,7 @@ import {
   type SettingsProblem,
   settingsDraft,
   settingsGroup,
+  suggestedDraft,
 } from "./factory-model.js";
 
 /** The wizard's steps, in the order a person always takes them. */
@@ -31,6 +33,7 @@ export const WIZARD_STEPS: readonly string[] = [
 export function FactoryWizard({
   models,
   providers,
+  suggested,
   project,
   busy,
   error,
@@ -39,6 +42,8 @@ export function FactoryWizard({
 }: {
   models?: ModelSource | undefined;
   providers?: Factory["providers"];
+  /** The base branch and merge method GitHub reports for the repository, once it was read. */
+  suggested?: FactoryRepositorySettings | undefined;
   project: PluginProject;
   busy: boolean;
   /** Why the last attempt to create the Factory failed, if it did. */
@@ -49,6 +54,9 @@ export function FactoryWizard({
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(() => settingsDraft(FACTORY_DEFAULT_SETTINGS));
   const [problem, setProblem] = useState<SettingsProblem>();
+  useEffect(() => {
+    if (suggested) setDraft((current) => suggestedDraft(current, suggested));
+  }, [suggested]);
   const change = (patch: Partial<SettingsDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
   const last = step === WIZARD_STEPS.length - 1;

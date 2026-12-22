@@ -13,6 +13,7 @@ import {
   FACTORY_TOOL_ACTIONS,
   FACTORY_TOOLS,
   factoryProtectedPath,
+  factoryRepositorySettings,
   factorySettingsSchema,
   factoryStageLabel,
   findPromptCatalogEntry,
@@ -184,6 +185,32 @@ describe("Project Factory rules", () => {
     expect(() =>
       parseFactoryToolArgs("code60_approve_spec", { specId, revision: 1, step: "plan" }),
     ).toThrow();
+  });
+
+  it("takes a never-saved Factory's base branch and merge method from the repository (KB-SUB-002)", () => {
+    expect(
+      factoryRepositorySettings({
+        defaultBranch: "master",
+        mergeMethods: ["squash", "merge", "rebase"],
+      }),
+    ).toEqual({ baseBranch: "master", mergeMethod: "squash" });
+    // Squash where it is allowed, else the first allowed of merge and rebase.
+    expect(
+      factoryRepositorySettings({ defaultBranch: "develop", mergeMethods: ["rebase", "merge"] }),
+    ).toEqual({ baseBranch: "develop", mergeMethod: "merge" });
+    expect(
+      factoryRepositorySettings({ defaultBranch: "develop", mergeMethods: ["rebase"] }).mergeMethod,
+    ).toBe("rebase");
+    // What GitHub does not report, or reports as nothing, keeps squash.
+    expect(factoryRepositorySettings({ defaultBranch: "develop" }).mergeMethod).toBe("squash");
+    expect(
+      factoryRepositorySettings({ defaultBranch: "develop", mergeMethods: [] }).mergeMethod,
+    ).toBe("squash");
+    // A name the settings would refuse keeps the built-in branch.
+    for (const defaultBranch of ["", "  ", "x".repeat(FACTORY_LIMITS.branch + 1)])
+      expect(factoryRepositorySettings({ defaultBranch }).baseBranch).toBe(
+        FACTORY_DEFAULT_SETTINGS.baseBranch,
+      );
   });
 
   it("defaults to one build and accepts positive whole counts above five", () => {
