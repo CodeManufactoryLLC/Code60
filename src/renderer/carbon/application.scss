@@ -18,7 +18,7 @@
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
 // The product navigation's width, docked or opened over the page.
-$product-navigation-width: 24rem;
+$product-navigation-width: 12rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -1222,8 +1222,10 @@ $product-navigation-width: 24rem;
     }
     .chat-history-rail {
       position: relative;
-      flex: 0 0 var(--chat-history-width, 16rem);
-      inline-size: var(--chat-history-width, 16rem);
+      // Never so wide that the conversation loses its 360px (chat-history-width.ts).
+      --history-inline-size: min(var(--chat-history-width, 32rem), max(12rem, 100% - 22.5rem));
+      flex: 0 0 var(--history-inline-size);
+      inline-size: var(--history-inline-size);
       block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;

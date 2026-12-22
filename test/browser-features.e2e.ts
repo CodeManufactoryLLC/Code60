@@ -562,7 +562,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const navigation = page.getByRole("navigation", { name: "Product navigation" });
     const dock = page.locator("#navigation-dock-button");
     await expect(navigation).toBeVisible();
-    await expect(navigation).toHaveCSS("width", "384px");
+    await expect(navigation).toHaveCSS("width", "192px");
     await expect(navigation.getByRole("tab", { name: "System", exact: true })).toHaveCSS(
       "padding-inline-start",
       "48px",

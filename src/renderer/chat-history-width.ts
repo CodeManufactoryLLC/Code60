@@ -1,7 +1,7 @@
 /** Where the chat history column's chosen width is remembered between launches. */
 export const chatHistoryWidthKey = "code60.chatHistoryWidth";
-/** The column's width before anyone resizes it: 16rem. */
-export const defaultChatHistoryWidth = 256;
+/** The column's width before anyone resizes it: 32rem. */
+export const defaultChatHistoryWidth = 512;
 export const minChatHistoryWidth = 192;
 export const maxChatHistoryWidth = 560;
 /** Room the conversation keeps beside the column, so a wide column never hides it. */
