@@ -73,6 +73,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 - After its pull request merges, by the Factory or by a person, the Factory only reads the checks of the merge commit.
 - The task moves to Done when they have all ended and none failed, and to Needs attention when one fails or they do not complete within the saved limit.
+- A merge commit on which no check or status has reported for 5 minutes after the merge also moves to Done, recorded as merged with no checks, whether or not checks are required: that setting is about the approved commit before the merge, and many repositories run their checks on pull requests only.
 - It does not revert, deploy, push or comment for that task after the merge.
 
 ## 8. Stage labels

@@ -38,7 +38,7 @@ export const FACTORY_LIMITS = {
   maxReviews: 10,
   reviewNotes: 2_000,
   protectedPaths: 2_000,
-  /** Minutes without any check on a merge commit before a Factory that needs none calls it built. */
+  /** Minutes without any check on a merge commit before the Factory calls it built. */
   quietMinutes: 5,
   /** Check runs of a merge commit shown on a Factory read; the first ones GitHub lists. */
   checkRuns: 50,

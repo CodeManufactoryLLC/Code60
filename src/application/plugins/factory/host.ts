@@ -2293,8 +2293,9 @@ export class HostFactory {
   }
 
   /**
-   * Reads the checks of the merge commit until they end. The Factory only reads
-   * here: a failed build moves the task to Needs attention and nothing is reverted or pushed.
+   * Reads the checks of the merge commit until they end, or until none has reported for the quiet
+   * minutes. The Factory only reads here: a failed build moves the task to Needs attention and
+   * nothing is reverted or pushed.
    */
   private async followBuild(
     project: string,
@@ -2330,15 +2331,15 @@ export class HostFactory {
       // A read is safe to repeat at the next step, within the limit below; the last runs stay shown.
       checks = "pending";
     }
-    const quiet =
-      checks === "none" &&
-      !settings.requireChecks &&
-      elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
+    // Checks required is about the approved commit before the merge. Many repositories run their
+    // checks on pull requests only, so a merge commit on which nothing reported is built once the
+    // quiet minutes have passed; checks can take a moment to appear after a merge.
+    const quiet = checks === "none" && elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
     if (checks === "success" || quiet) {
       const merged =
         checks === "success"
           ? `Merged as ${short}, and its checks passed.`
-          : `Merged as ${short}. No check ran on it.`;
+          : `Merged as ${short}. No checks ran on the merge commit.`;
       if (!(await this.gate(project, item, "done", merged))) return;
       // The Factory's own Done ends the line's total time; a person's move to Done is stamped at
       // the next step, by stampDone.

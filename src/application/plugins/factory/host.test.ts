@@ -3020,7 +3020,7 @@ describe("Factory merge and build", () => {
       const { builds, tick, wait, item, statusOf, task } = await merged({ maxMinutes: 30 });
       builds.checks
         .mockRejectedValueOnce(new Error("offline"))
-        .mockResolvedValue({ state: "none", runs: [] });
+        .mockResolvedValue({ state: "pending", runs: [] });
       await tick();
       await tick();
       expect(await statusOf(task.id)).toBe("factory-deploying");
@@ -3033,21 +3033,51 @@ describe("Factory merge and build", () => {
       nothingSent(builds);
     });
 
-    it("calls a commit with no checks built when a person saved that none are needed", async () => {
-      const { builds, github, tick, wait, item, statusOf, task } = await approved({
-        requireChecks: false,
-      });
-      await tick();
-      Object.assign(github, { state: "merged", mergeCommit: MERGED });
-      await tick();
+    it("calls a merge commit on which no check reported built, with checks required or not", async () => {
+      // A repository that runs its checks on pull requests only has none on the merge commit.
+      for (const requireChecks of [true, false]) {
+        const { builds, github, tick, wait, item, statusOf, task, plugins } = await approved({
+          requireChecks,
+          maxMinutes: 30,
+        });
+        await tick();
+        expect(builds.merge).toHaveBeenCalledOnce();
+        Object.assign(github, { state: "merged", mergeCommit: MERGED });
+        await tick();
+        builds.checks.mockResolvedValue({ state: "none", runs: [] });
+        await tick();
+        // Checks can take a moment to appear after a merge.
+        expect(await statusOf(task.id)).toBe("factory-deploying");
+        wait(6);
+        await tick();
+        expect(await statusOf(task.id)).toBe("done");
+        expect((await item(task.id))?.note).toBe(
+          `Merged as ${MERGED.slice(0, 7)}. No checks ran on the merge commit.`,
+        );
+        const spec = await plugins.invoke("specs", "task", { ...identity, id: task.specId });
+        expect(spec.deliveries).toMatchObject([{ commit: MERGED, checks: "none" }]);
+        // Later steps leave Done alone, also past the build's limit.
+        wait(31);
+        await tick();
+        expect(await statusOf(task.id)).toBe("done");
+      }
+    });
+
+    it("still waits for a check that appears within the quiet minutes", async () => {
+      const { builds, tick, wait, item, statusOf, task } = await merged({ maxMinutes: 30 });
       builds.checks.mockResolvedValue({ state: "none", runs: [] });
+      wait(4);
       await tick();
       expect(await statusOf(task.id)).toBe("factory-deploying");
-      wait(6);
+      builds.checks.mockResolvedValue({ state: "pending", runs: [] });
+      wait(4);
       await tick();
-      expect(await statusOf(task.id)).toBe("done");
+      expect(await statusOf(task.id)).toBe("factory-deploying");
+      wait(31);
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
       expect((await item(task.id))?.note).toBe(
-        `Merged as ${MERGED.slice(0, 7)}. No check ran on it.`,
+        `The checks of the merge commit ${MERGED.slice(0, 7)} did not finish within 30 minutes.`,
       );
     });
 
