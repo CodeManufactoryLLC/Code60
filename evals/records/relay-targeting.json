@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-22T19:18:19.262Z",
+  "recordedAt": "2026-12-22T19:28:27.845Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -43,7 +43,7 @@
     {
       "id": "context.relay-history/unfinished-work-in-history",
       "promptId": "context.relay-history",
-      "passed": 2,
+      "passed": 3,
       "trials": 3,
       "errors": 0
     },
@@ -85,11 +85,11 @@
   ],
   "usage": {
     "calls": 27,
-    "inputTokens": 220,
-    "outputTokens": 23428,
-    "totalTokens": 2187754,
+    "inputTokens": 228,
+    "outputTokens": 23682,
+    "totalTokens": 2293905,
     "cost": {
-      "USD": 0.04553703
+      "USD": 0.04724465000000001
     }
   }
 }
