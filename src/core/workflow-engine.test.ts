@@ -1623,7 +1623,18 @@ describe("WorkflowEngine", () => {
         ];
         writeFileSync(join(repo, ".gitignore"), "node_modules\n");
         execFileSync("git", ["-C", repo, "add", ".gitignore"]);
-        execFileSync("git", ["-C", repo, "commit", "-q", "-m", "Ignore installed files"]);
+        execFileSync("git", [
+          "-C",
+          repo,
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.invalid",
+          "commit",
+          "-q",
+          "-m",
+          "Ignore installed files",
+        ]);
         const run = await engine.start(plan("prepare", { workspace: "worktree", tasks }), {
           trustedPrepare: " npm ci ",
         });

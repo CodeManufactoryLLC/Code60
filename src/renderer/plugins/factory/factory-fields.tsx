@@ -125,11 +125,14 @@ export function FactoryFields({
         <TextInput
           className="field-command"
           labelText="Setup command"
-          helperText="Runs once in each new build worktree, before an agent starts there. For example, the command that installs dependencies."
           value={draft.prepareCommand}
           onChange={(event) => onChange({ prepareCommand: event.target.value })}
           {...invalid("prepareCommand")}
         />
+        <p className="factory-gate-note">
+          The setup command runs once in each new build worktree, before an agent starts there. Use
+          it to install dependencies.
+        </p>
         <p className="factory-gate-note">
           Building's gate on the Factory line decides when builds start.
         </p>
