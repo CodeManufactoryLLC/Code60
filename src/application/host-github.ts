@@ -262,6 +262,13 @@ export class HostGithub {
     );
   }
 
+  async factoryRerun(directory: string, rerun: { number: number; head: string }): Promise<number> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryRerun(directory, rerun),
+    );
+  }
+
   async factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks> {
     const owner = this.openProject(directory);
     return this.ports.projects.run(owner, () =>

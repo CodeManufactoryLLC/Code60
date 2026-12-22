@@ -911,7 +911,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Built by the Factory from a review's findings.",
     [
       `Instructions, to the worker: ${FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE}`,
-      `After them, when the person added a note to their choice: ${FACTORY_REPAIR_GUIDANCE_TEMPLATE.trim()}`,
+      `After them, when whoever chose the repair added a note: ${FACTORY_REPAIR_GUIDANCE_TEMPLATE.trim()}`,
       `Verification, to the verifier: ${FACTORY_REPAIR_VERIFY}`,
     ].join("\n\n"),
     ["findings", "guidance"],

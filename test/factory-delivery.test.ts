@@ -30,6 +30,7 @@ const merging = {
   factoryStageLabel: async () => {},
   factoryPull: async () => STATE,
   factoryCommitChecks: async () => COMMIT_CHECKS,
+  factoryRerun: async () => 1,
   factoryMerge: async () => ({ done: true, problem: null, uncertain: false, queued: false }),
 };
 
@@ -45,6 +46,7 @@ function facade(open = true) {
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     factoryPull: vi.fn(async () => STATE),
     factoryCommitChecks: vi.fn(async () => COMMIT_CHECKS),
+    factoryRerun: vi.fn(async () => 2),
     factoryStageLabel: vi.fn(async () => {}),
     factoryMerge: vi.fn(async () => ({
       done: true,
@@ -146,11 +148,15 @@ describe("Factory delivery through the application", () => {
     expect(await page.factoryPull("/repo", 12)).toBe(STATE);
     expect(await page.factoryCommitChecks("/repo", COMMIT)).toBe(COMMIT_CHECKS);
     expect(await page.factoryMerge("/repo", merge)).toMatchObject({ done: true });
+    const rerun = { number: 12, head: COMMIT };
+    expect(await page.factoryRerun("/repo", rerun)).toBe(2);
+    expect(service.factoryRerun).toHaveBeenCalledExactlyOnceWith("/repo", rerun);
     expect(service.factoryPull).toHaveBeenCalledExactlyOnceWith("/repo", 12);
     expect(service.factoryCommitChecks).toHaveBeenCalledExactlyOnceWith("/repo", COMMIT);
     expect(service.factoryMerge).toHaveBeenCalledExactlyOnceWith("/repo", merge);
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(4);
     const closed = facade(false);
+    await expect(closed.page.factoryRerun("/repo", rerun)).rejects.toThrow("no longer open");
     await expect(closed.page.factoryPull("/repo", 12)).rejects.toThrow("no longer open");
     await expect(closed.page.factoryCommitChecks("/repo", COMMIT)).rejects.toThrow(
       "no longer open",
@@ -277,6 +283,44 @@ describe("Factory delivery as the Factory sees it", () => {
       /^Git could not merge the branch main into the build\.$/,
     );
     expect((failure as { detail?: string }).detail).toBe("fatal: /Users/someone/secret");
+  });
+
+  it("takes the newest commit of the pull request into the build, and reports what a rerun did", async () => {
+    const takeScheduledHead = vi.fn(async (_id: string, _commit: string, _base: string) => COMMIT);
+    const factoryRerun = vi.fn(async () => 1);
+    const port = factoryBuilds(
+      { takeScheduledHead } as unknown as Parameters<typeof factoryBuilds>[0],
+      () => "claude",
+      {
+        pushFactoryBranch: async () => COMMIT,
+        openFactoryPullRequest: async () => pull,
+        commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
+        review: async () => ({ decision: "approve", summary: "", findings: [] }),
+        ...merging,
+        factoryRerun,
+        fetchFactoryBase: async (_directory, branch) => (branch === "main" ? "b" : "f").repeat(40),
+      },
+    );
+    const input = { repository: "/repo", workflowId: "w1", base: "main", branch: BRANCH };
+    expect(await port.takeHead(input)).toEqual({ commit: "f".repeat(40), base: COMMIT });
+    expect(takeScheduledHead).toHaveBeenCalledExactlyOnceWith("w1", "f".repeat(40), "b".repeat(40));
+    takeScheduledHead.mockRejectedValueOnce(new Error("fatal: would be overwritten"));
+    await expect(port.takeHead(input)).rejects.toMatchObject({
+      message: "Git could not bring the new commit into the build's worktree.",
+      detail: "fatal: would be overwritten",
+    });
+    const rerun = { number: 12, head: COMMIT };
+    expect(await port.rerun("/repo", rerun)).toEqual({ outcome: "done" });
+    factoryRerun.mockResolvedValueOnce(0);
+    expect(await port.rerun("/repo", rerun)).toMatchObject({
+      outcome: "failed",
+      reason: expect.stringContaining("no failed run"),
+    });
+    factoryRerun.mockRejectedValueOnce(new Error("GitHub is not connected."));
+    expect(await port.rerun("/repo", rerun)).toEqual({
+      outcome: "failed",
+      reason: "GitHub is not connected.",
+    });
   });
 
   it("commits what the workflow left before it pushes, reads the whole diff, and has the reviewer read the reviewed commit", async () => {

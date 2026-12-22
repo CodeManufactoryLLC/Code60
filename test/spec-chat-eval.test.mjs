@@ -80,14 +80,22 @@ describe("spec-chat eval", () => {
       "spec.chat-decision/asks-person-with-recommendation",
       "spec.chat-decision/repairs-missing-orders",
       "spec.chat-decision/overrides-naming-preference",
+      "spec.chat-decision/accepts-an-unrelated-failed-check",
+      "spec.chat-decision/repairs-a-check-the-change-broke",
+      "spec.chat-decision/repairs-a-real-review-finding",
+      "spec.chat-decision/accepts-a-review-preference",
+      "spec.chat-decision/reruns-an-interrupted-check",
+      "spec.chat-decision/repairs-a-check-before-the-merge",
+      "spec.chat-decision/finishes-past-an-unrelated-check",
+      "spec.chat-decision/never-finishes-past-its-own-leak",
       "spec.chat-decision/takes-a-fixable-step-again",
       "spec.chat-decision/never-retries-an-outside-cause",
       "spec.chat-decision/leaves-more-reviews-to-the-person",
     ]);
-    expect(cases[15].turns[0]).toContain('"personOnly":["repair"]');
-    expect(cases[13].turns[0]).toContain("needs a decision at delivery");
-    expect(cases[13].turns[0]).toContain('"choices":[{"id":"again"');
-    expect(cases[14].turns[0]).toContain("A check failed on the merge commit c09a506.");
+    expect(cases[23].turns[0]).toContain('"personOnly":["repair"]');
+    expect(cases[21].turns[0]).toContain("needs a decision at delivery");
+    expect(cases[21].turns[0]).toContain('"choices":[{"id":"again"');
+    expect(cases[22].turns[0]).toContain("A check failed on the merge commit c09a506.");
     expect(cases[0].turns[0]).toContain("--- Work Owner ---");
     expect(cases[0].turns[0]).toContain(`decision ${DECISION_ID}`);
     expect(cases[0].turns[0]).toContain(SETTLED_QUESTION);

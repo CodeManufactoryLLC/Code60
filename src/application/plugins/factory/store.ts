@@ -55,6 +55,9 @@ interface FactoryState {
   lastStartedAt?: string;
 }
 
+/** How a merge commit's checks ended: `accepted` when some failed and were judged unrelated. */
+export type FactoryMergeEvidence = "passed" | "none" | "accepted";
+
 /** Factory state in the connected database, keyed by project path. */
 export interface FactoryStore {
   state(project: string): FactoryState;
@@ -74,7 +77,7 @@ export interface FactoryStore {
   items(project: string): FactoryItem[];
   itemOfTask(project: string, taskId: string): FactoryItem | undefined;
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
-  saveItem(project: string, item: FactoryItem, at: string, checks?: "passed" | "none"): void;
+  saveItem(project: string, item: FactoryItem, at: string, checks?: FactoryMergeEvidence): void;
   deliveries(project: string, specId: string): NonNullable<SpecTask["deliveries"]>;
   deleteItem(project: string, taskId: string): void;
   /**
@@ -117,6 +120,8 @@ type Build = Pick<
   | "headBranch"
   | "reviews"
   | "approvedCommit"
+  | "accepted"
+  | "rerun"
   | "findings"
   | "guidance"
   | "commenting"
@@ -190,6 +195,8 @@ const buildOf = ({
   headBranch,
   reviews,
   approvedCommit,
+  accepted,
+  rerun,
   findings,
   guidance,
   commenting,
@@ -230,6 +237,8 @@ const buildOf = ({
   ...(headBranch ? { headBranch } : {}),
   ...(reviews ? { reviews } : {}),
   ...(approvedCommit ? { approvedCommit } : {}),
+  ...(accepted ? { accepted } : {}),
+  ...(rerun ? { rerun } : {}),
   ...(findings ? { findings } : {}),
   ...(guidance ? { guidance } : {}),
   ...(commenting ? { commenting } : {}),
@@ -352,7 +361,7 @@ export function factoryStore(store: PluginStore): FactoryStore {
           commit: String(row.merge_commit),
           pull: Number(row.pull),
           mergedAt: String(row.merged_at),
-          checks: row.checks === "passed" ? "passed" : "none",
+          checks: row.checks === "passed" || row.checks === "accepted" ? row.checks : "none",
         })),
     saveItem: (project, entry, at, checks) => {
       const save = () => {

@@ -189,7 +189,11 @@ export function SpecActivity({
               <li key={d.commit}>
                 <time dateTime={d.mergedAt}>{formatDateTime(d.mergedAt)}</time> Pull request #
                 {d.pull} · <code>{d.commit.slice(0, 7)}</code> ·{" "}
-                {d.checks === "passed" ? "Checks passed" : "No checks ran"}
+                {d.checks === "passed"
+                  ? "Checks passed"
+                  : d.checks === "accepted"
+                    ? "Failed checks accepted"
+                    : "No checks ran"}
               </li>
             ))}
           </ol>

@@ -21,16 +21,23 @@ export type FactoryBuildState =
   "running" | "waiting" | "paused" | "budget" | "completed" | "failed" | "cancelled" | "missing";
 
 /**
- * What a stop question offers a person: the Factory's choices for the stopped step, by stable id
- * (`repair`, `again`, `leave`, `ready`), and the findings it holds.
+ * What a stop question offers: the Factory's choices for the stopped step, by stable id, the
+ * findings it holds, and the choice taken when the build's Work Owner gives no usable decision.
  */
 export interface FactoryStopOffer {
   readonly choices: readonly { readonly id: FactoryStopChoice; readonly label: string }[];
   readonly findings?: string;
+  readonly fallback?: FactoryStopChoice;
 }
 
-/** The choices the Factory offers on a stopped step. */
-type FactoryStopChoice = "repair" | "again" | "leave" | "ready";
+/**
+ * The choices the Factory offers on a stopped step. `repair` also allows more reviews, which only a
+ * person may. `accept` takes a review's findings as they are, `fix` sends findings or a failed
+ * check to a repair, `rerun` has GitHub run failed checks again, and `finish` ends a merged spec
+ * whose failed checks are not its own.
+ */
+type FactoryStopChoice =
+  "repair" | "again" | "leave" | "ready" | "accept" | "fix" | "rerun" | "finish";
 
 /** What a person answered to a stop question: the choice's id and their note, if any. */
 export interface FactoryStopAnswer {
@@ -204,6 +211,20 @@ export interface FactoryBuilds {
    */
   update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
   /**
+   * Brings the completed build's branch to the head its pull request has on GitHub, after someone
+   * pushed to it. Returns that commit and the commit of `base` it holds. Throws with words for the
+   * person.
+   */
+  takeHead(input: FactoryHeadTake): Promise<{ commit: string; base: string }>;
+  /**
+   * Asks GitHub Actions to run the failed jobs of the commit `head` of pull request `number`
+   * again. Never throws.
+   */
+  rerun(
+    repository: string,
+    rerun: { number: number; head: string },
+  ): Promise<{ outcome: "done" } | { outcome: "failed"; reason: string }>;
+  /**
    * One review by the reviewer Code60 runs, which reads `input.diff` and the files of
    * `commit`, the commit the workflow `workflowId` is at, in a folder of its own; it may only read.
    * Throws with words for the person. `onText` sees the reviewer's reply as it streams, for a
@@ -273,6 +294,15 @@ export interface FactoryBaseUpdate {
   base: string;
   /** Written again after the merge, so a conflict in it never reaches a repair. */
   specFile?: FactorySpecFile;
+}
+
+export interface FactoryHeadTake {
+  repository: string;
+  workflowId: string;
+  /** The base branch a person saved for the Factory. */
+  base: string;
+  /** The task's branch on `origin`. */
+  branch: string;
 }
 
 export interface FactoryBaseUpdated {

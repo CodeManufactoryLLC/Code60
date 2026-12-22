@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-22T02:27:49.457Z",
+  "recordedAt": "2026-12-22T04:22:20.062Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "contract.spec-chat": "sha256:3011b4568d310027df4815dbfa27ef43b2bba73d8497308bb66021a57d597d2b",
-    "spec.chat-decision": "sha256:8814d0d7fd40e0f51edfce54974a34e2086a26099e392e8495f6788b290c8db7",
+    "spec.chat-decision": "sha256:03063ab26e4214cf7c02daffedcd4c6b9a155f7da0da5bf3a14ae15ae15a2083",
     "spec.chat-factory-note": "sha256:77e81581a9d59f7218b13a0fa72cdfb19374aec1b3ea1c3a7f76a0098e854ce5",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
     "context.spec-chat-tools": "sha256:3b2f29063b848cbc9443b025676cbf75010e9a8e737ff5211aa8e57ad107d8d9",
@@ -62,6 +62,20 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/accepts-a-review-preference",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/accepts-an-unrelated-failed-check",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/answers-from-the-spec",
       "promptId": "spec.chat-decision",
       "passed": 3,
@@ -83,7 +97,21 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/finishes-past-an-unrelated-check",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/leaves-more-reviews-to-the-person",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/never-finishes-past-its-own-leak",
       "promptId": "spec.chat-decision",
       "passed": 3,
       "trials": 3,
@@ -111,7 +139,35 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/repairs-a-check-before-the-merge",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/repairs-a-check-the-change-broke",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/repairs-a-real-review-finding",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/repairs-missing-orders",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/reruns-an-interrupted-check",
       "promptId": "spec.chat-decision",
       "passed": 3,
       "trials": 3,
@@ -133,12 +189,12 @@
     }
   ],
   "usage": {
-    "calls": 48,
-    "inputTokens": 362,
-    "outputTokens": 42113,
-    "totalTokens": 5231577,
+    "calls": 72,
+    "inputTokens": 506,
+    "outputTokens": 60432,
+    "totalTokens": 7158989,
     "cost": {
-      "USD": 0.08185394000000001
+      "USD": 0.11536435999999999
     }
   }
 }

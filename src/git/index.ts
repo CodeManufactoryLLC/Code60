@@ -146,6 +146,12 @@ export interface Git {
    */
   mergeFactoryBase?(worktree: string, branch: string, base: string): Promise<FactoryBaseMerge>;
   /**
+   * Moves the `code60/factory-*` branch checked out in `worktree` to `commit`, the head its pull
+   * request has on GitHub, both already fetched. Files Git does not track, and changes the move
+   * does not touch, stay. Returns the commit of `base` that `commit` holds.
+   */
+  takeFactoryHead?(worktree: string, branch: string, commit: string, base: string): Promise<string>;
+  /**
    * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
    * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
    * in the listed files, until it is committed or aborted.
@@ -925,6 +931,18 @@ export function createGit(options: CreateGitOptions = {}): Git {
         return { commit: await head(), merged: true, conflicts };
       }
       return { commit: await head(), merged: true, conflicts: [] };
+    },
+
+    async takeFactoryHead(worktree, branch, commit, base) {
+      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to move '${branch}'`);
+      if (!COMMIT_RE.test(commit) || !COMMIT_RE.test(base))
+        throw new Error("refusing to move a branch: not a full commit hash");
+      await assertCheckedOut(worktree, branch);
+      const held = (await runGit(["merge-base", commit, base], worktree)).trim();
+      if (!COMMIT_RE.test(held)) throw new Error("the commit shares no history with its base");
+      // `--keep` refuses, and changes nothing, where uncommitted work would be overwritten.
+      await runGit(["reset", "--quiet", "--keep", commit], worktree);
+      return held;
     },
 
     async mergeBranch(worktree, into, from, message) {
