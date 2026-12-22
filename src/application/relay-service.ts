@@ -253,7 +253,6 @@ const MAIL_STOPPED = "The person stopped it; it takes mail again once they write
 const MAIL_NOT_CONNECTED = "The conversation is not connected";
 const MAIL_NOT_STARTED = "The conversation did not start the turn";
 const MAIL_NOT_FREE = "The conversation is not free";
-const MAIL_TURN_CANCELLED = "The turn was cancelled";
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
 const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
@@ -2685,9 +2684,7 @@ export class RelayService {
           });
       }
       if (event.type === "turnEnd")
-        this.batchOver(
-          event.stopReason === "cancelled" ? { failed: MAIL_TURN_CANCELLED } : "ended",
-        );
+        this.batchOver(event.stopReason === "cancelled" ? "interrupted" : "ended");
       else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
         this.refuseBatch(MAIL_NOT_CONNECTED);
     }

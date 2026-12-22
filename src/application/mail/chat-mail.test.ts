@@ -68,7 +68,7 @@ describe("chat mail routes", () => {
     expect(chatMail(row(undefined))).toBeUndefined();
   });
 
-  it("picks a Work Owner's items one a turn, by rank, whatever order they came in", () => {
+  it("picks one item a turn, by rank, whatever order they came in", () => {
     const event = row("workstream:review:1");
     const message = row("agent-message:m-1:relay");
     const schedule = row(`schedule:${"a".repeat(64)}`);
@@ -110,6 +110,28 @@ describe("chat mail routes", () => {
       row(`worker:r${index}:1:idle`),
     );
     expect(pickChatMail(many, CHAT, () => undefined)).toHaveLength(MAILBOX_LIMITS.batch);
+  });
+
+  it("gives a Work Owner everything that reports in one turn, and requests one a turn", () => {
+    const tasks: Record<string, string> = { a: "task-1", b: "task-2" };
+    const pick = (due: Parameters<typeof pickChatMail>[0]) =>
+      pickChatMail(due, CHAT, (runId) => tasks[runId], true);
+    const a = row("worker:a:1:idle");
+    const b = row("worker:b:1:stall-permission");
+    const event = row("workstream:review:1");
+    const relay = row("r-1", "relay");
+    const reports = [event.id, relay.id, a.id, b.id];
+    const schedule = row(`schedule:${"c".repeat(64)}`);
+    expect(pick([a, schedule, b, relay, event])).toEqual(reports);
+    const message = row("agent-message:m-1:relay");
+    expect(pick([message, a])).toEqual([message.id]);
+    expect(pick([schedule])).toEqual([schedule.id]);
+    // More than one route in a turn goes as the mailbox's batch, which names each message.
+    expect(chatTurn([event, a], CHAT)).toBeUndefined();
+    const many = Array.from({ length: MAILBOX_LIMITS.batch + 2 }, (_, index) =>
+      row(`worker:r${index}:1:idle`),
+    );
+    expect(pick(many)).toHaveLength(MAILBOX_LIMITS.batch);
   });
 
   it("renders a route's turn with its own text and sender, and leaves other batches alone", () => {
