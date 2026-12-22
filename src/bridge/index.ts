@@ -147,10 +147,7 @@ export interface ChatOpenedResult {
   id: string;
 }
 export type OrchestrationChatResult =
-  | ChatUndoResult
-  | ChatQueueEditResult
-  | ChatOpenedResult
-  | undefined;
+  ChatUndoResult | ChatQueueEditResult | ChatOpenedResult | undefined;
 export {
   type ChatPage,
   chatFileSchema,
@@ -658,11 +655,7 @@ export const parseDiffRequest = (value: unknown) => parseValue(diffRequestSchema
 export type RecoveryActionResult = { type: "restored" } | { type: "handoff-started" };
 
 export type ActionResult =
-  | string
-  | RunEvent[]
-  | RecoveryActionResult
-  | ChatQueueEditResult
-  | undefined;
+  string | RunEvent[] | RecoveryActionResult | ChatQueueEditResult | undefined;
 
 export interface ApplicationClient {
   mcpRecovery(

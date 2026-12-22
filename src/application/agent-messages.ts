@@ -28,9 +28,7 @@ import type { SpecChats } from "./spec-chats.js";
  * Owner. Never built from a tool's arguments or from message text.
  */
 export type AgentCaller =
-  | { type: "relay" }
-  | { type: "assistant" }
-  | { type: "chat"; specId?: string | undefined };
+  { type: "relay" } | { type: "assistant" } | { type: "chat"; specId?: string | undefined };
 
 /** The caller's address. A conversation without one can send nothing and is sent nothing. */
 function addressOf(caller: AgentCaller): AgentAddress | undefined {

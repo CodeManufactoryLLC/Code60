@@ -14,13 +14,7 @@
  * `empty`: not met yet. `outdated`: met once, but what it was met for has since changed.
  */
 export type SegmentState =
-  | "done"
-  | "working"
-  | "waiting"
-  | "held"
-  | "failed"
-  | "empty"
-  | "outdated";
+  "done" | "working" | "waiting" | "held" | "failed" | "empty" | "outdated";
 
 /** One condition of a spec's stage. */
 export interface LineSegment {

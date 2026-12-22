@@ -103,11 +103,7 @@ const fingerprint = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const AUTH_REQUIRED = Symbol("authentication-required");
 type AuthenticationObservation =
-  | "not-checked"
-  | "not-required"
-  | "required"
-  | "authenticated"
-  | "failed";
+  "not-checked" | "not-required" | "required" | "authenticated" | "failed";
 function pendingCleanup(error: unknown): (() => Promise<void>) | undefined {
   if (
     error &&

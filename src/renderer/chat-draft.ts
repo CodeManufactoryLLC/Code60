@@ -15,8 +15,7 @@ export const MAX_SAVED_ATTACHMENTS_LENGTH = MAX_CHAT_ATTACHMENTS * 128 * 1024;
 
 /** Saved code references and attached text files share one draft list and one limit. */
 export type ChatAttachment =
-  | { kind?: "reference"; reference: ChatReference; label: string }
-  | ({ kind: "file" } & ChatFile);
+  { kind?: "reference"; reference: ChatReference; label: string } | ({ kind: "file" } & ChatFile);
 
 export function attachmentLabel(attachment: ChatAttachment): string {
   return attachment.kind === "file" ? attachment.name : attachment.label;

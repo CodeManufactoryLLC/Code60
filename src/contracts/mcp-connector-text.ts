@@ -2,13 +2,7 @@ import { type McpConnectorDocument, mcpConnectorDocumentSchema } from "./mcp-con
 
 export const MCP_TEXT_LIMITS = { bytes: 1_048_576, depth: 32, nodes: 32_768, issues: 32 } as const;
 type IssueCode =
-  | "syntax"
-  | "duplicate-key"
-  | "too-large"
-  | "too-deep"
-  | "too-complex"
-  | "schema"
-  | "encoding";
+  "syntax" | "duplicate-key" | "too-large" | "too-deep" | "too-complex" | "schema" | "encoding";
 export interface McpTextIssue {
   code: IssueCode;
   message: string;

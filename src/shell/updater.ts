@@ -14,8 +14,7 @@ export function updateRequested(argv: readonly string[]): boolean {
 
 /** Where releases are read from. Compiled into the package; never taken from a setting. */
 export type UpdateFeed =
-  | { provider: "github"; owner: string; repo: string }
-  | { provider: "generic"; url: string };
+  { provider: "github"; owner: string; repo: string } | { provider: "generic"; url: string };
 
 /**
  * What a package was built to trust. It lives inside the application archive, whose integrity
