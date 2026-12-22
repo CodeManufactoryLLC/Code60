@@ -1,6 +1,6 @@
 import { Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type ApplicationClient,
   type ChatPage,
@@ -156,6 +156,7 @@ function SpecConversation({
   const snapshot = state?.snapshot;
   const chats = snapshot?.chats ?? [];
   const chat = specId ? askSpecChat(chats, specId) : undefined;
+  const [timerTarget, setTimerTarget] = useState<HTMLSpanElement | null>(null);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   const history = active ? askHistoryRequest(chat) : undefined;
   const projectId = history?.projectId;
@@ -172,7 +173,10 @@ function SpecConversation({
   return (
     <>
       <div className="ask-drawer-header">
-        <h2 className="ask-drawer-title ask-drawer-heading">Work Owner</h2>
+        <div className="ask-drawer-title">
+          <h2 className="ask-drawer-heading">Work Owner</h2>
+          <span ref={setTimerTarget} />
+        </div>
         {runId && !chat?.archived && openConversation && (
           <Button
             type="button"
@@ -189,6 +193,7 @@ function SpecConversation({
       <Conversation
         api={api}
         compact
+        timerTarget={timerTarget}
         chat={chat && { ...chat, title: conversationTitle(chats, chat) }}
         startOnSend={
           !chat

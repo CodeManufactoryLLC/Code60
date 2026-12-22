@@ -2,9 +2,16 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduleSummary } from "../bridge/index.js";
-import { ChatScheduleList, scheduleDetail, scheduleStatus } from "./chat-schedule-list.js";
+import {
+  ChatScheduleList,
+  ChatTimersDialog,
+  scheduleDetail,
+  scheduleStatus,
+  timerCountdown,
+} from "./chat-schedule-list.js";
 import { ownerLabel, scheduleKind } from "./schedules.js";
 
+const now = Date.parse("2026-12-17T12:00:00.000Z");
 const at = (value: string) => `at ${value}`;
 const schedule = (overrides: Partial<ScheduleSummary> = {}): ScheduleSummary => ({
   scheduleId: "sched-0000000a",
@@ -70,10 +77,51 @@ describe("chat schedule list", () => {
     ]);
   });
 
+  it("counts down to the next run without showing zero early or counting past due", () => {
+    expect(timerCountdown(schedule(), now + 1)).toBe("1h 0m 0s");
+    expect(timerCountdown(schedule(), now + 1000)).toBe("59m 59s");
+    expect(timerCountdown(schedule(), now + 3599999)).toBe("1s");
+    expect(timerCountdown(schedule(), now + 3600000)).toBe("Due");
+    expect(timerCountdown(schedule({ paused: true }), now)).toBe("Paused");
+    expect(
+      timerCountdown(schedule({ pending: { dueAt: "2026-12-17T12:00:00.000Z", merged: 0 } }), now),
+    ).toBe("Waiting");
+    expect(timerCountdown(finished(), now)).toBe("No more runs");
+  });
+
+  it("opens a named dialog with the current countdown and a one-time reminder", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(now);
+      const html = renderToStaticMarkup(
+        <ChatTimersDialog
+          schedules={[schedule({ when: "once, at 2026-12-17T13:00:00.000Z" })]}
+          busy={false}
+          disabled={false}
+          onClose={vi.fn()}
+          onPause={vi.fn()}
+          onEnd={vi.fn()}
+        />,
+      );
+      expect(html).toContain("Close Timers");
+      expect(html).toContain(">Once<");
+      expect(html).toContain(">1h 0m 0s<");
+      expect(html).toContain("Look at the shop deploy");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("renders nothing without schedules", () => {
     expect(
       renderToStaticMarkup(
-        <ChatScheduleList schedules={[]} disabled={false} onPause={vi.fn()} onEnd={vi.fn()} />,
+        <ChatScheduleList
+          now={now}
+          schedules={[]}
+          disabled={false}
+          onPause={vi.fn()}
+          onEnd={vi.fn()}
+        />,
       ),
     ).toBe("");
   });
@@ -81,18 +129,27 @@ describe("chat schedule list", () => {
   it("gives each schedule its own Pause or Resume and End", () => {
     const schedules = [schedule(), schedule({ scheduleId: "sched-0000000b", paused: true })];
     const html = renderToStaticMarkup(
-      <ChatScheduleList schedules={schedules} disabled={false} onPause={vi.fn()} onEnd={vi.fn()} />,
+      <ChatScheduleList
+        now={now}
+        schedules={schedules}
+        disabled={false}
+        onPause={vi.fn()}
+        onEnd={vi.fn()}
+      />,
     );
-    expect(html).toContain('aria-label="Schedules"');
+    expect(html).toContain('aria-label="Timers"');
+    expect(html).toContain("Every 1 hour");
+    expect(html).toContain(">1h 0m 0s<");
+    expect(html).toContain(">Paused<");
     expect(html.match(/Actions for Check the deploy/g)?.length).toBeGreaterThanOrEqual(2);
 
     const onPause = vi.fn();
     const onEnd = vi.fn();
-    const items = elements(ChatScheduleList({ schedules, disabled: false, onPause, onEnd }));
-    const labelled = (text: string) => items.filter((item) => item.props.itemText === text);
+    const items = elements(ChatScheduleList({ now, schedules, disabled: false, onPause, onEnd }));
+    const labelled = (text: string) => items.filter((item) => item.props.label === text);
     expect(labelled("Pause")).toHaveLength(1);
     expect(labelled("Resume")).toHaveLength(1);
-    expect(labelled("End").every((item) => item.props.isDelete === true)).toBe(true);
+    expect(labelled("End").every((item) => item.props.kind === "danger")).toBe(true);
     const click = (text: string) => {
       const item = labelled(text)[0];
       if (!item) throw new Error(`Missing ${text}`);
@@ -107,13 +164,14 @@ describe("chat schedule list", () => {
   it("cannot pause a schedule with no runs left", () => {
     const items = elements(
       ChatScheduleList({
+        now,
         schedules: [finished()],
         disabled: false,
         onPause: vi.fn(),
         onEnd: vi.fn(),
       }),
     );
-    expect(items.find((item) => item.props.itemText === "Pause")?.props.disabled).toBe(true);
+    expect(items.find((item) => item.props.label === "Pause")?.props.disabled).toBe(true);
   });
 
   it("names each schedule's owner and kind on the Schedules page", () => {

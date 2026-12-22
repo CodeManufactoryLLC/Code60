@@ -422,6 +422,35 @@ describe("orchestration chat contract", () => {
     expect(html).not.toContain("$ for commands");
   });
 
+  it("puts timers beside the chat title only for the visible owner, leaving the composer clear", () => {
+    const chat = {
+      title: "Release",
+      schedules: [
+        {
+          scheduleId: "sched-0000000a",
+          owner: { kind: "chat", id: "orchestrator" },
+          name: "Check deployment",
+          brief: "Review deployment logs",
+          when: "every 1 hour",
+          paused: true,
+          onlyIfChanged: false,
+          projects: [],
+          setAt: "2026-12-17T12:00:00.000Z",
+          setBy: "agent",
+          quietSkips: 0,
+        },
+      ],
+    } satisfies Partial<OrchestrationChat>;
+    const html = render("idle", [], [], [], [], "/db", 1, {}, chat);
+    const header = html.slice(0, html.indexOf("</header>"));
+    expect(header).toContain(">Release</h1>");
+    expect(header).toContain('aria-label="Timers (1)"');
+    expect(header).toContain('aria-haspopup="dialog"');
+    expect(html).not.toContain("Check deployment");
+    expect(html).not.toContain("chat-composer-tray");
+    expect(render("idle", [], [], [], [], "/db", 1, {}, chat, true)).not.toContain("Timers (1)");
+  });
+
   it("reads project requirements inside the transcript, after the conversation", () => {
     const html = render("idle", [], [], [event({ type: "prompt", turn: 1, text: "Hello" })]);
     expect(html.indexOf("Project readiness")).toBeGreaterThan(html.indexOf(">Hello</pre>"));

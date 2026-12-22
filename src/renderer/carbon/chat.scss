@@ -616,8 +616,7 @@
     color: var(--cds-text-secondary);
   }
 
-  // Messages waiting for the running turn and timers the agent set: one quiet line each, with
-  // icon actions at its trailing edge.
+  // Messages waiting for the running turn, with actions at the trailing edge.
   .queued-messages {
     display: flex;
     flex-direction: column;
@@ -643,8 +642,7 @@
     padding-inline: space.$spacing-03;
   }
 
-  .queued-messages ol,
-  .chat-schedules {
+  .queued-messages ol {
     display: flex;
     flex-direction: column;
     gap: space.$spacing-01;
@@ -653,8 +651,7 @@
     list-style: none;
   }
 
-  .queued-message,
-  .chat-schedule {
+  .queued-message {
     @include type.type-style('label-01');
     display: flex;
     flex-wrap: wrap;
@@ -692,7 +689,7 @@
     flex: none;
   }
 
-  :is(.queued-message-actions, .chat-schedule-meta) .cds--btn.icon-button {
+  .queued-message-actions .cds--btn.icon-button {
     inline-size: 1.25rem;
     min-inline-size: 1.25rem;
     block-size: 1.25rem;
@@ -708,34 +705,96 @@
     color: var(--cds-text-error);
   }
 
-  .chat-schedule-icon {
-    flex: none;
-    fill: var(--cds-icon-secondary);
+  .chat-timer-header,
+  .ask-drawer-title:has(.chat-timer-button),
+  .chat-timer-title,
+  .cds--btn.chat-timer-button {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
   }
 
+  .chat-timer-header {
+    flex: none;
+    padding: space.$spacing-03 3rem space.$spacing-03 space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    h1 {
+      @include type.type-style('heading-compact-01');
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .mission-control-chat-drawer .chat-timer-header {
+    padding-inline: 2.75rem 4.75rem;
+  }
+
+  .cds--btn.chat-timer-button {
+    flex: none;
+    padding-inline: space.$spacing-03;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-schedules {
+    display: grid;
+    grid-template-columns: max-content fit-content(40%) minmax(0, 1fr) auto;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    container-type: inline-size;
+  }
+
+  .chat-schedule {
+    @include type.type-style('body-compact-01');
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-block-size: 3rem;
+    padding-inline: space.$spacing-04 space.$spacing-02;
+    border: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-02);
+  }
+
+  .chat-schedule-countdown {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-schedule-when,
   .chat-schedule-name {
-    flex: 1 1 4rem;
-    min-inline-size: 0;
     overflow: hidden;
-    color: var(--cds-text-primary);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .chat-schedule-meta {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: space.$spacing-03;
-    min-inline-size: 0;
-    margin-inline-start: auto;
+  .chat-schedule-when {
+    padding-inline: space.$spacing-03;
+    border-inline: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-secondary);
   }
 
-  .chat-schedule-when {
-    min-inline-size: 0;
-    white-space: nowrap;
-    color: var(--cds-text-secondary);
-    text-align: end;
+  @container (width < 24rem) {
+    .chat-schedule {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      column-gap: space.$spacing-03;
+      padding-block: space.$spacing-03;
+    }
+
+    .chat-schedule-when {
+      border-inline-end: none;
+    }
+
+    .chat-schedule-name {
+      grid-area: 2 / 1 / 3 / 3;
+    }
+
+    .chat-schedule .cds--overflow-menu__container {
+      grid-area: 1 / 3 / 3 / 4;
+    }
   }
 
   .worker-chat-location {
