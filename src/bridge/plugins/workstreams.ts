@@ -75,6 +75,8 @@ const answerSchema = z.strictObject({
   note: z.string().max(4_000).optional(),
 });
 
+export type VisitWorkstream = z.infer<typeof refreshSchema>;
+export type BriefWorkstream = z.infer<typeof refreshSchema>;
 export type AllWorkstreamsRequest = z.infer<typeof allSchema>;
 export type CreateWorkstream = z.infer<typeof createSchema>;
 export type LimitWorkstream = z.infer<typeof limitsSchema>;
@@ -112,6 +114,10 @@ export const WORKSTREAMS_METHODS = {
   setLimits: method(limitsSchema, workstreamSummarySchema),
   /** Reads the workstream's pull requests from GitHub again. */
   refresh: method(refreshSchema, z.null()),
+  /** The person is in the workstream now; asks for a brief when they were away and it changed. */
+  visit: method(refreshSchema, z.null()),
+  /** Asks the Work Owner for a new brief. */
+  brief: method(refreshSchema, z.null()),
   /**
    * The person's answer to one action past the limit. Confirming does exactly that action. Gives
    * the message the browser sends to the Work Owner.

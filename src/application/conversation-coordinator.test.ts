@@ -11,7 +11,7 @@ import {
   type Worker,
 } from "./conversation-coordinator.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
-import { agentMailKey, withdrawnWhenSpent } from "./mail/post.js";
+import { agentMailKey, BRIEF_MAIL, withdrawnWhenSpent } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "./mailbox-store.js";
 import { sqliteAvailable } from "./projects.js";
@@ -36,6 +36,7 @@ function storeMail() {
   const store = openMailboxStore(join(root, `${randomUUID()}.sqlite`), { exists: () => true });
   stores.push(store);
   const mail: ChatMail = {
+    asked: () => false,
     due: () => false,
     kick: () => {},
     closed: () => {},
@@ -743,6 +744,17 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
     h.coordinator.stop();
   });
 
+  it("writes a brief the person asked for past the daily limit and an earlier Stop", () => {
+    vi.useFakeTimers({ now: 0 });
+    const h = harness({ heldUntil: () => 60_000 });
+    h.mail.asked = () => true;
+    h.coordinator.pause(h.session);
+    expect(h.coordinator.mailFree(h.session)).toBe(true);
+    h.mail.asked = () => false;
+    expect(h.coordinator.mailFree(h.session)).toBe(false);
+    h.coordinator.stop();
+  });
+
   it("knows when the turns of the chat and its own workers began", () => {
     const h = harness();
     expect(h.coordinator.runningTurns(h.session)).toEqual([]);
@@ -773,6 +785,8 @@ describe("mail withdrawn when its conversation cannot take it", () => {
       expect(withdrawnWhenSpent({ from: "code60", to: "relay", key })).toBe(false);
       expect(withdrawnWhenSpent({ from: "relay", to: "chat:run-1", key })).toBe(false);
     }
+    const brief = { from: "code60", to: "chat:run-1", key: `${BRIEF_MAIL}1` } as const;
+    expect(withdrawnWhenSpent(brief)).toBe(true);
     for (const key of ["worker:run-1:1:idle", "feedback:r:b", undefined])
       expect(
         withdrawnWhenSpent({ from: "code60", to: "chat:run-1", ...(key ? { key } : {}) }),

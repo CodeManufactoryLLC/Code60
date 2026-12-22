@@ -58,6 +58,8 @@ function workstreamsHandlers(host: HostWorkstreams): Handlers<"workstreams"> {
     defaults: (input) => host.defaults(input),
     setLimits: (input) => host.setLimits(input),
     refresh: (input) => host.refresh(input),
+    visit: (input) => host.visit(input),
+    brief: (input) => host.brief(input),
     confirm: (input) => host.confirm(input),
   };
 }

@@ -274,6 +274,7 @@ describe("restarting a released chat worker", () => {
     // What the coordinator posts to the chat's mailbox, kept open until the test clears it.
     const mailed: MailPost[] = [];
     const mail = {
+      asked: () => false,
       due: () => false,
       kick: () => {},
       closed: () => {},

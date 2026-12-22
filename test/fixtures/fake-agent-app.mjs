@@ -364,7 +364,18 @@ export function createFakeAgent(options = {}) {
         text.includes("You are the Work Owner of one workstream")
       ) {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
-        if (request.startsWith("Export orders")) {
+        if (request.startsWith("Work until I stop you")) {
+          await waitForCancel();
+          return { stopReason: "cancelled" };
+        }
+        if (request.includes("--- Re-orientation brief ---")) {
+          await tool("code60_tasks", { action: "list" });
+          steps = [
+            {
+              message: "**Needs you:** tell Dana the export is ready.\n\n- The export is written.",
+            },
+          ];
+        } else if (request.startsWith("Export orders")) {
           const home = await tool("code60_workspace", { action: "read", path: "workstream.md" });
           await tool("code60_workspace", {
             action: "write",

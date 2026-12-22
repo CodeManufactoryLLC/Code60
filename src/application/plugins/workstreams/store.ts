@@ -18,6 +18,10 @@ export interface WorkstreamRecord {
   limits: WorkstreamLimits;
   createdAt: string;
   updatedAt: string;
+  /** When the person was last in it; absent before their first visit. */
+  visitedAt?: string;
+  /** The Work Owner's last re-orientation brief. */
+  brief?: { text: string; at: string };
 }
 
 /** A question with the exact file text it was asked about. */
@@ -44,12 +48,15 @@ export const WORKSTREAMS_MIGRATIONS: PluginMigrations = {
   columns: [
     { table: "code60_workstreams", name: "autonomy", type: "TEXT" },
     { table: "code60_workstreams", name: "daily_minutes", type: "INTEGER" },
+    { table: "code60_workstreams", name: "visited_at", type: "TEXT" },
+    { table: "code60_workstreams", name: "brief", type: "TEXT" },
+    { table: "code60_workstreams", name: "brief_at", type: "TEXT" },
   ],
 };
 
 const COLUMNS =
   "id, project_path AS project, title, folder, archived, autonomy, daily_minutes, " +
-  "created_at AS createdAt, updated_at AS updatedAt";
+  "visited_at, brief, brief_at, created_at AS createdAt, updated_at AS updatedAt";
 const readLimits = (row: Record<string, unknown>): WorkstreamLimits => ({
   autonomy:
     row.autonomy === null
@@ -66,6 +73,10 @@ const readRecord = (row: Record<string, unknown>): WorkstreamRecord => ({
   limits: readLimits(row),
   createdAt: String(row.createdAt),
   updatedAt: String(row.updatedAt),
+  ...(row.visited_at === null ? {} : { visitedAt: String(row.visited_at) }),
+  ...(row.brief === null || row.brief_at === null
+    ? {}
+    : { brief: { text: String(row.brief), at: String(row.brief_at) } }),
 });
 const readQuestion = (row: Record<string, unknown>): AskedQuestion => ({
   id: String(row.id),
@@ -138,6 +149,17 @@ export function workstreamStore(store: PluginStore) {
       ),
     touch: (id: string, at: string) =>
       store.run("UPDATE code60_workstreams SET updated_at = ? WHERE id = ?", at, id),
+    /** The person was here at `at`. Never moves back. */
+    visited: (id: string, at: string) =>
+      store.run(
+        "UPDATE code60_workstreams SET visited_at = ? " +
+          "WHERE id = ? AND (visited_at IS NULL OR visited_at < ?)",
+        at,
+        id,
+        at,
+      ),
+    saveBrief: (id: string, text: string, at: string) =>
+      store.run("UPDATE code60_workstreams SET brief = ?, brief_at = ? WHERE id = ?", text, at, id),
     ask: (workstream: string, question: AskedQuestion) =>
       store.run(
         "INSERT INTO code60_workstream_questions (id, workstream_id, question, path, digest, " +

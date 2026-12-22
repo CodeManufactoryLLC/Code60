@@ -11,17 +11,17 @@ import {
 import type { PromptSender } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
 import { projectWorkerFrame } from "./frames.js";
-import { agentMailOf } from "./post.js";
+import { agentMailOf, BRIEF_MAIL } from "./post.js";
 import { type ActiveTemplate, mailSender } from "./senders.js";
 
 /**
- * A project chat's automatic mail (`chat:<runId>`) as the routes posted it: read from each row's sender key, ranked and grouped into the next turn, and
- * rendered as that route rendered its turn before the mailbox, with the route's own sender
+ * A project chat's automatic mail (`chat:<runId>`) as the routes posted it: read from each row's
+ * sender key, ranked and grouped into the next turn, and rendered as that route rendered its turn before the mailbox, with the route's own sender
  * (REQ-2.1 to REQ-3.2). Mail other conversations sent goes as the mailbox's own batch.
  *
- * Order after the person's queued messages: review feedback, messages from other agents and
- * workstream events, mail from other conversations, worker results (together, by originating
- * task), then schedule runs.
+ * Order after the person's queued messages: a brief they asked for, review feedback, messages from
+ * other agents and workstream events, mail from other conversations, worker results (together, by
+ * originating task), then schedule runs.
  */
 
 /**
@@ -45,6 +45,7 @@ const PREFIXES: readonly [string, MailRouteId][] = [
   ["schedule:", "schedule.run"],
   ["feedback:", "review.feedback"],
   ["workstream:", "workstream.event"],
+  [BRIEF_MAIL, "workstream.brief"],
 ];
 
 /**
@@ -148,8 +149,8 @@ export function chatTurn(
   const head = mails[0];
   if (!head || mails.some((mail) => !mail)) return undefined;
   // Mail a turn may already have carried before a restart goes as the mailbox's batch, which
-  // marks it as a possible repeat.
-  if (rows.some((row) => row.repeat)) return undefined;
+  // marks it as a possible repeat. A brief only reads, so it is simply written again.
+  if (head.route !== "workstream.brief" && rows.some((row) => row.repeat)) return undefined;
   const group: MailGroup = MAIL_ROUTES[head.route].group;
   if (group.mode === "alone" && rows.length !== 1) return undefined;
   if (

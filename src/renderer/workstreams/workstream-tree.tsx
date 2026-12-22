@@ -17,6 +17,7 @@ import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import {
   fileName,
+  isQuiet,
   matchingViews,
   parseRow,
   pullStatus,
@@ -52,10 +53,14 @@ function StepBoxes({ task }: { task: Pick<WorkstreamTaskFile, "steps"> }) {
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
-/** @param folders listed folders by `<workstream>:<path>`; one not listed yet shows Loading */
+/**
+ * @param folders listed folders by `<workstream>:<path>`; one not listed yet shows Loading
+ * @param quiet whether a workstream goes in the Quiet group; none does while searching
+ */
 export function workstreamItems(
   views: readonly WorkstreamView[],
   folders: ReadonlyMap<string, readonly WorkstreamFileEntry[]>,
+  quiet: (view: WorkstreamView) => boolean = () => false,
 ): TreeItem[] {
   const files = (workstreamId: string, path: string): TreeItem[] | undefined => {
     const entries = folders.get(`${workstreamId}:${path}`);
@@ -88,101 +93,113 @@ export function workstreamItems(
     mark: task.steps?.length ? <StepBoxes task={task} /> : undefined,
     spoken: stepMarks(task).spoken,
   });
-  const active = views.filter(({ summary }) => !summary.archived);
+  const active = views.filter((view) => !view.summary.archived && !quiet(view));
+  const resting = views.filter((view) => !view.summary.archived && quiet(view));
   const archived = views.filter(({ summary }) => summary.archived);
-  return [
-    ...active.map(({ summary, agents, waiting, held }): TreeItem => {
-      const workstreamId = summary.id;
-      const group = (name: "workspace" | "agents" | "tasks" | "pulls" | "finished") =>
-        rowKey({ kind: "group", workstreamId, group: name });
-      const { open, finished } = splitTasks(summary);
-      return {
-        id: rowKey({ kind: "workstream", workstreamId }),
-        label: summary.title,
-        branch: true,
-        detail: waiting ? STATE.waiting : held ? "Daily limit reached" : undefined,
-        children: [
-          {
-            id: group("workspace"),
-            label: "Workspace",
-            branch: true,
-            icon: Folder,
-            children: summary.problem ? [] : files(workstreamId, ""),
-          },
-          // An empty group is left out: a workstream not opened yet has no agents.
-          ...(agents.length
-            ? [
-                {
-                  id: group("agents"),
-                  label: "Agents",
-                  branch: true,
-                  icon: UserMultiple,
-                  children: agents.map((agent) => ({
-                    id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
-                    label: agent.label,
-                    branch: false,
-                    icon: Bot,
-                    detail: STATE[agent.state],
-                  })),
-                },
-              ]
-            : []),
-          {
-            id: group("tasks"),
-            label: "Tasks",
-            branch: true,
-            icon: Task,
-            children: [
-              ...open.map((task) => taskItem(workstreamId, task)),
-              ...summary.unreadable.map(({ id, problem }) => ({
-                id: rowKey({ kind: "unreadable", workstreamId, taskId: id }),
-                label: id,
-                branch: false,
-                disabled: true,
-                icon: WarningAlt,
-                detail: "Unreadable",
-                title: problem,
-              })),
+  const workstreamItem = ({ summary, agents, waiting, held }: WorkstreamView): TreeItem => {
+    const workstreamId = summary.id;
+    const group = (name: "workspace" | "agents" | "tasks" | "pulls" | "finished") =>
+      rowKey({ kind: "group", workstreamId, group: name });
+    const { open, finished } = splitTasks(summary);
+    return {
+      id: rowKey({ kind: "workstream", workstreamId }),
+      label: summary.title,
+      branch: true,
+      detail: waiting ? STATE.waiting : held ? "Daily limit reached" : undefined,
+      children: [
+        {
+          id: group("workspace"),
+          label: "Workspace",
+          branch: true,
+          icon: Folder,
+          children: summary.problem ? [] : files(workstreamId, ""),
+        },
+        // An empty group is left out: a workstream not opened yet has no agents.
+        ...(agents.length
+          ? [
               {
-                id: rowKey({ kind: "new-task", workstreamId }),
-                label: "Add task",
-                branch: false,
-                icon: Add,
+                id: group("agents"),
+                label: "Agents",
+                branch: true,
+                icon: UserMultiple,
+                children: agents.map((agent) => ({
+                  id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
+                  label: agent.label,
+                  branch: false,
+                  icon: Bot,
+                  detail: STATE[agent.state],
+                })),
               },
-              ...(finished.length
-                ? [
-                    {
-                      id: group("finished"),
-                      label: "Finished",
-                      branch: true,
-                      icon: CheckmarkOutline,
-                      detail: String(finished.length),
-                      children: finished.map((task) => taskItem(workstreamId, task)),
-                    },
-                  ]
-                : []),
-            ],
-          },
-          ...(summary.pullRequests.length
-            ? [
-                {
-                  id: group("pulls"),
-                  label: "Pull requests",
-                  branch: true,
+            ]
+          : []),
+        {
+          id: group("tasks"),
+          label: "Tasks",
+          branch: true,
+          icon: Task,
+          children: [
+            ...open.map((task) => taskItem(workstreamId, task)),
+            ...summary.unreadable.map(({ id, problem }) => ({
+              id: rowKey({ kind: "unreadable", workstreamId, taskId: id }),
+              label: id,
+              branch: false,
+              disabled: true,
+              icon: WarningAlt,
+              detail: "Unreadable",
+              title: problem,
+            })),
+            {
+              id: rowKey({ kind: "new-task", workstreamId }),
+              label: "Add task",
+              branch: false,
+              icon: Add,
+            },
+            ...(finished.length
+              ? [
+                  {
+                    id: group("finished"),
+                    label: "Finished",
+                    branch: true,
+                    icon: CheckmarkOutline,
+                    detail: String(finished.length),
+                    children: finished.map((task) => taskItem(workstreamId, task)),
+                  },
+                ]
+              : []),
+          ],
+        },
+        ...(summary.pullRequests.length
+          ? [
+              {
+                id: group("pulls"),
+                label: "Pull requests",
+                branch: true,
+                icon: PullRequest,
+                children: summary.pullRequests.map((pull) => ({
+                  id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
+                  label: `${pull.number} ${pull.title}`,
+                  branch: false,
                   icon: PullRequest,
-                  children: summary.pullRequests.map((pull) => ({
-                    id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
-                    label: `${pull.number} ${pull.title}`,
-                    branch: false,
-                    icon: PullRequest,
-                    detail: pullStatus(pull),
-                  })),
-                },
-              ]
-            : []),
-        ],
-      };
-    }),
+                  detail: pullStatus(pull),
+                })),
+              },
+            ]
+          : []),
+      ],
+    };
+  };
+  return [
+    ...active.map(workstreamItem),
+    ...(resting.length
+      ? [
+          {
+            id: rowKey({ kind: "quiet" }),
+            label: "Quiet",
+            branch: true,
+            children: resting.map(workstreamItem),
+          },
+        ]
+      : []),
     ...(archived.length
       ? [
           {
@@ -262,7 +279,23 @@ export function WorkstreamTree({
   }, [read, openedKey, version]);
 
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
-  const items = useMemo(() => workstreamItems(shown, folders), [shown, folders]);
+  const shownId = selected && "workstreamId" in selected ? selected.workstreamId : undefined;
+  const open = views?.find(({ summary }) => summary.id === shownId);
+  const openQuiet = !!open && isQuiet(open);
+  // One that falls quiet while it is open keeps its place until the person leaves it.
+  const [kept, setKept] = useState<string>();
+  const keep = shownId && (!openQuiet || kept === shownId) ? shownId : undefined;
+  if (open && kept !== keep) setKept(keep);
+  const searching = query.trim() !== "";
+  const items = useMemo(
+    () =>
+      workstreamItems(
+        shown,
+        folders,
+        (view) => !searching && view.summary.id !== keep && isQuiet(view),
+      ),
+    [shown, folders, searching, keep],
+  );
   const toggle = (id: string) =>
     setExpanded((now) => {
       const next = new Set(now);
@@ -284,15 +317,20 @@ export function WorkstreamTree({
       ),
     [],
   );
-  const shownId = selected && "workstreamId" in selected ? selected.workstreamId : undefined;
   useEffect(() => {
     if (shownId) unfold(shownId);
   }, [shownId, unfold]);
+  // Its group opens too, so the shown workstream is always in sight.
+  const inQuiet = openQuiet && !keep;
+  useEffect(() => {
+    if (inQuiet) setExpanded((now) => new Set([...now, rowKey({ kind: "quiet" })]));
+  }, [inQuiet]);
   const select = (id: string) => {
     const row = parseRow(id);
     switch (row.kind) {
       case "group":
       case "folder":
+      case "quiet":
       case "archive":
         return toggle(id);
       case "workstream":

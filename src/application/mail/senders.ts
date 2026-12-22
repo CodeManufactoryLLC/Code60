@@ -11,6 +11,7 @@ import {
   agentMessageSender,
   briefSender,
   type PromptSender,
+  personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
@@ -73,6 +74,8 @@ function buildSender(
       return scheduleRunSender();
     case "workstreamEventSender":
       return workstreamEventSender();
+    case "workstreamBriefSender":
+      return personActionSender("context.workstream-brief");
     case "reviewSender":
       return reviewSender(spec.promptId);
     case "briefSender":

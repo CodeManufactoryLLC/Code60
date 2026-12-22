@@ -356,6 +356,7 @@ describe("schedule runs saved as waiting (REQ-4.2)", () => {
     cleanups.push(() => box.close());
     const chat = { id: "chat", status: "idle", stopping: false } as RunView;
     const mail: ChatMail = {
+      asked: () => false,
       due: () => false,
       kick: () => {},
       closed: () => {},

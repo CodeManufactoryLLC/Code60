@@ -30,6 +30,7 @@ export type WorkstreamRow =
   | { kind: "folder"; workstreamId: string; path: string }
   | { kind: "agent"; workstreamId: string; runId: string }
   | { kind: "unreadable"; workstreamId: string; taskId: string }
+  | { kind: "quiet" }
   | { kind: "archive" }
   | { kind: "archived"; workstreamId: string }
   | WorkstreamItem;
@@ -137,6 +138,22 @@ export function splitTasks(summary: Pick<WorkstreamSummary, "tasks">) {
     open: sorted.filter((task) => !isFinishedTask(task.status)),
     finished: sorted.filter((task) => isFinishedTask(task.status)),
   };
+}
+
+/**
+ * Whether nothing in a workstream goes on or waits (REQ-1.5): no unfinished tasks, no agent at
+ * work and nothing for the person. What cannot be read is not taken for finished.
+ */
+export function isQuiet({ summary, agents, waiting }: WorkstreamView): boolean {
+  return (
+    waiting === 0 &&
+    !summary.problem &&
+    !summary.briefing &&
+    !summary.reviewing &&
+    summary.unreadable.length === 0 &&
+    summary.tasks.every(({ task }) => isFinishedTask(task.status)) &&
+    agents.every(({ state }) => state === "idle")
+  );
 }
 
 /** Workstreams whose name or a task's title holds the search text. */

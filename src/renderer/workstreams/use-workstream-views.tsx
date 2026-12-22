@@ -16,13 +16,14 @@ import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { WorkstreamBrief } from "./workstream-brief.js";
 import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
 import { provisionalTitle, type WorkstreamItem, workstreamViews } from "./workstream-model.js";
 import { FileViewPanel, PullPanel, TaskPanel } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
 import { WorkstreamTree } from "./workstream-tree.js";
-import { usePullRefresh, useWorkstreams, workstreamsApi } from "./workstreams-api.js";
+import { usePullRefresh, useVisits, useWorkstreams, workstreamsApi } from "./workstreams-api.js";
 
 interface Context {
   api: ApplicationClient;
@@ -131,12 +132,15 @@ export function useWorkstreamViews({
   };
 
   const summary = view?.summary;
-  usePullRefresh(
-    api,
+  const present =
     shown && summary && !summary.archived && epoch !== undefined
       ? { projectId: summary.projectId, databaseEpoch: epoch, id: summary.id }
-      : undefined,
-  );
+      : undefined;
+  usePullRefresh(api, present);
+  useVisits(api, present);
+  // A brief the person closed stays closed; a newer one opens.
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const briefKey = `${summary?.id}:${summary?.brief?.at}`;
   const readFile = useCallback(
     (path: string) => {
       if (!summary || epoch === undefined)
@@ -283,25 +287,48 @@ export function useWorkstreamViews({
       ) : null,
     header:
       summary && ownerShown && !summary.archived ? (
-        <WorkstreamHeader
-          key={summary.id}
-          ownerKey={`workstream-${summary.id}`}
-          title={summary.title}
-          limits={summary.limits}
-          onLimits={async (limits, asDefault) => {
-            await api.setLimits({ ...identity(summary), limits, asDefault });
-            await refresh();
-          }}
-          onRename={async (title) => {
-            await api.rename({ ...identity(summary), title });
-            await refresh();
-          }}
-          onArchive={async () => {
-            await api.archive({ ...identity(summary), archived: true });
-            setItem(undefined);
-            await refresh();
-          }}
-        />
+        <>
+          <WorkstreamHeader
+            key={summary.id}
+            briefing={!!summary.briefing}
+            onCatchUp={() =>
+              attempt(async () => {
+                await api.brief(identity(summary));
+                await refresh();
+              })
+            }
+            ownerKey={`workstream-${summary.id}`}
+            title={summary.title}
+            limits={summary.limits}
+            onLimits={async (limits, asDefault) => {
+              await api.setLimits({ ...identity(summary), limits, asDefault });
+              await refresh();
+            }}
+            onRename={async (title) => {
+              await api.rename({ ...identity(summary), title });
+              await refresh();
+            }}
+            onArchive={async () => {
+              await api.archive({ ...identity(summary), archived: true });
+              setItem(undefined);
+              await refresh();
+            }}
+          />
+          <WorkstreamBrief
+            brief={summary.brief}
+            briefing={summary.briefing}
+            open={!closed.has(briefKey)}
+            onToggle={(open) =>
+              setClosed((now) => {
+                const next = new Set(now);
+                if (open) next.delete(briefKey);
+                else next.add(briefKey);
+                return next;
+              })
+            }
+            openLink={openLink}
+          />
+        </>
       ) : null,
     questions:
       summary &&

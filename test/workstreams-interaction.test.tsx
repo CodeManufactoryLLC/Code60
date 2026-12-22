@@ -23,6 +23,7 @@ import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { CreateWorkstreamDialog } from "../src/renderer/workstreams/create-workstream.js";
 import { useWorkstreamViews } from "../src/renderer/workstreams/use-workstream-views.js";
+import { WorkstreamBrief } from "../src/renderer/workstreams/workstream-brief.js";
 import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
 import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
@@ -110,6 +111,7 @@ const LIMITS = { autonomy: "pull_request" as const, dailyMinutes: null };
 
 beforeEach(() => {
   vi.stubGlobal("document", { visibilityState: "visible" });
+  vi.stubGlobal("window", new EventTarget());
 });
 afterEach(() => {
   harness().unmount();
@@ -156,6 +158,8 @@ describe("the workstream's name", () => {
           ownerKey: "w",
           title: "Orders",
           limits: LIMITS,
+          briefing: false,
+          onCatchUp: vi.fn(),
           onRename: onRename as never,
           onLimits: onLimits as never,
           onArchive: onArchive as never,
@@ -416,6 +420,11 @@ function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded
   return { show, calls, pluginCall, chatAction, openProject, navigation, notify };
 }
 const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
+const part = (parts: { header: unknown }, type: unknown) => {
+  const found = all(parts.header).find((each) => each.type === type);
+  if (!found) throw new Error("Not shown");
+  return found;
+};
 
 describe("workstreams on the Chats page", () => {
   it("creates one, then sends the request to its Work Owner once", async () => {
@@ -539,7 +548,7 @@ describe("workstreams on the Chats page", () => {
 
   it("renames, archives and reopens, and says why opening failed", async () => {
     const { show, calls, navigation, notify, chatAction } = page([summary()]);
-    const header = (await show()).header as Node;
+    const header = part(await show(), WorkstreamHeader);
     await call(header, "onRename", "Export");
     await call(header, "onArchive");
     navigation.open.mockResolvedValue(false);
@@ -555,12 +564,68 @@ describe("workstreams on the Chats page", () => {
 
   it("keeps showing the last list, with the reason, when reading it fails", async () => {
     const { show, pluginCall } = page([summary()]);
-    const header = (await show()).header as Node;
+    const header = part(await show(), WorkstreamHeader);
     pluginCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Disconnected"));
     await call(header, "onRename", "X");
     const props = tree(await show()).props;
     expect(props.error).toBe("Disconnected.");
     expect(props.views).toHaveLength(1);
+  });
+});
+
+describe("coming back to a workstream", () => {
+  it("says the person is there while they use the page, not while it is left open", async () => {
+    vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+    try {
+      const { show, calls } = page([summary()]);
+      await show();
+      const use = () => window.dispatchEvent(new Event("pointermove"));
+      expect(calls("visit")).toEqual([{ projectId: "stored", databaseEpoch: 3, id: "w" }]);
+      vi.setSystemTime(30_000);
+      use();
+      expect(calls("visit")).toHaveLength(1);
+      vi.setSystemTime(9 * 3_600_000);
+      expect(calls("visit")).toHaveLength(1);
+      use();
+      expect(calls("visit")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the last brief with its date, closed only for that one", async () => {
+    const list = [summary({ brief: { text: "All **quiet**.", at: "2026-12-21T09:05:00.000Z" } })];
+    const { show, calls } = page(list);
+    const brief = part(await show(), WorkstreamBrief);
+    const html = renderToStaticMarkup(brief as never);
+    expect(html).toContain("Brief from Dec 21");
+    expect(html).toContain("<strong>quiet</strong>");
+    expect(html).not.toContain("Writing a brief");
+    expect(brief.props.open).toBe(true);
+    call(brief, "onToggle", false);
+    expect(part(await show(), WorkstreamBrief).props.open).toBe(false);
+    call(brief, "onToggle", true);
+    expect(part(await show(), WorkstreamBrief).props.open).toBe(true);
+    call(part(await show(), WorkstreamHeader), "onCatchUp");
+    await settle();
+    expect(calls("brief")).toEqual([{ projectId: "stored", databaseEpoch: 3, id: "w" }]);
+  });
+
+  it("says that a brief is being written, and shows nothing before there is one", () => {
+    const show = (briefing: WorkstreamSummary["briefing"]) =>
+      renderToStaticMarkup(
+        <WorkstreamBrief
+          brief={undefined}
+          briefing={briefing}
+          open
+          onToggle={vi.fn()}
+          openLink={vi.fn()}
+        />,
+      );
+    expect(show("writing")).toContain("Writing a brief");
+    expect(show("waiting")).toContain("starts when the Work Owner finishes");
+    expect(show("waiting")).not.toContain("Writing a brief");
+    expect(show(null)).toBe("");
   });
 });
 
