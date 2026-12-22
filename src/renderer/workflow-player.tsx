@@ -49,8 +49,7 @@ const statusLabel = (value: string) =>
 
 type Activity = { events: WorkflowEvent[]; trimmed: boolean; clock: typeof emptyWorkflowClock };
 type WorkflowModal =
-  | { kind: "configuration" | "results"; task: number }
-  | { kind: "stop" | "steer" };
+  { kind: "configuration" | "results"; task: number } | { kind: "stop" | "steer" };
 type DiffPage = { content: string; nextOffset: number | null; revision?: string };
 
 function eventDescription(event: WorkflowEvent) {

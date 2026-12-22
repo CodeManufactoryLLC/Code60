@@ -15,9 +15,7 @@ import {
 export const FACTORY_SETTINGS_FORM_ID = "factory-settings-form";
 
 export type FactoryRead =
-  | { state: "loading" }
-  | { state: "failed"; error: string }
-  | { state: "ready"; factory: Factory };
+  { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; factory: Factory };
 
 /**
  * One project's Factory: its switch and its settings. It keeps its

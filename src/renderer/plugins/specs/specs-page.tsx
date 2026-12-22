@@ -102,9 +102,7 @@ import {
 } from "./specs-model.js";
 
 type Loaded<T> =
-  | { state: "loading" }
-  | { state: "failed"; error: string }
-  | { state: "ready"; value: T };
+  { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; value: T };
 
 /** Loads `load()` whenever `key` changes, dropping answers that arrive after a newer request. */
 function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: string) {

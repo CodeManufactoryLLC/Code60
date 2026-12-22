@@ -11,12 +11,7 @@ import {
 } from "./workflow-activity.js";
 
 export type WorkflowStageStatus =
-  | "accepted"
-  | "active"
-  | "paused"
-  | "failed"
-  | "cancelled"
-  | "pending";
+  "accepted" | "active" | "paused" | "failed" | "cancelled" | "pending";
 
 export interface WorkflowStageSegment {
   index: number;

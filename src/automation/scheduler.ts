@@ -38,8 +38,7 @@ type Active = {
 };
 
 export type DispatchTrigger =
-  | { type: "schedule"; scheduledFor: string; missed: boolean }
-  | { type: "manual" };
+  { type: "schedule"; scheduledFor: string; missed: boolean } | { type: "manual" };
 
 // Stored execution history is capped at EXECUTION_LIMIT (the state schema's bound). Reaching it
 // trims history down to EXECUTION_TRIM_TARGET, oldest finished first.

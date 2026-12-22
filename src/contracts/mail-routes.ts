@@ -65,8 +65,7 @@ export interface MailReceiver {
  * `task`, `limit` at most (REQ-3.1).
  */
 export type MailGroup =
-  | { mode: "alone" }
-  | { mode: "together"; batch: string; by?: "task"; limit: number };
+  { mode: "alone" } | { mode: "together"; batch: string; by?: "task"; limit: number };
 
 export interface MailRoute {
   kind: MailRouteKind;

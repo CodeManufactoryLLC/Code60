@@ -681,8 +681,7 @@ const MAIL_ESCALATION_REASON_LIMIT = 240;
 
 /** Why mail is passed on: its tries are spent, or its receiver's conversation has ended. */
 export type MailEscalationCause =
-  | { kind: "undelivered"; tries: number; reason: string }
-  | { kind: "closed" };
+  { kind: "undelivered"; tries: number; reason: string } | { kind: "closed" };
 
 export function renderMailEscalation(
   message: Pick<MailMessage, "id" | "from" | "to" | "kind" | "text">,

@@ -208,8 +208,7 @@ export function parseMcpConnectorDocument(value: unknown): McpConnectorDocument 
 
 /** Opaque identity/revision metadata, never paths, credentials or launch definitions. */
 export type McpConnectorSource =
-  | { scope: "user"; revision: string }
-  | { scope: "project"; projectId: string; revision: string };
+  { scope: "user"; revision: string } | { scope: "project"; projectId: string; revision: string };
 
 export interface McpConnectorConfigurationStatus {
   id: string;
