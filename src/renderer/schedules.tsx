@@ -194,7 +194,7 @@ export function SchedulesPage({
           </TableBody>
         </Table>
       </TableContainer>
-      <TableContainer title="Background Jobs" description="Prompts and workflows that run alone.">
+      <TableContainer title="Background Jobs" description="Prompts that run alone.">
         <Table size="md" aria-label="Background jobs">
           <TableHead>
             <TableRow>

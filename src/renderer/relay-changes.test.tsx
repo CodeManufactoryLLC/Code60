@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ApplicationClient, DesktopRun, Snapshot } from "../bridge/index.js";
+import type { ApplicationClient, DesktopRun } from "../bridge/index.js";
 import { RelayChanges } from "./relay-changes.js";
 import type { ShownSnapshot } from "./shown-view.js";
 

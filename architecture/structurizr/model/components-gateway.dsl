@@ -6,14 +6,14 @@ gatewayTransport = component "Gateway Transport" "HTTP/SSE, auth, LAN, MCP broke
     }
 }
 
-applicationHost = component "Application Host" "Projects, Relay, MCP, workflows, terminals." "src/application" {
+applicationHost = component "Application Host" "Projects, Relay, MCP, workstreams, terminals." "src/application" {
     properties {
         src_module "application"
         code_path "src/application"
     }
 }
 
-coreDomain = component "Core Domain" "Execution kernel, runs, policy, WorkflowEngine." "src/core" {
+coreDomain = component "Core Domain" "Execution kernel, runs, policy, records." "src/core" {
     properties {
         src_module "core"
         code_path "src/core"
@@ -100,7 +100,7 @@ gatewayTransport -> bridgeContract "Validates RPCs"
 gatewayTransport -> sharedContracts "Uses schemas"
 gatewayTransport -> platformLayer "Locks, LAN, status"
 
-applicationHost -> coreDomain "Runs and workflows"
+applicationHost -> coreDomain "Runs and records"
 applicationHost -> scheduler "Manages schedules"
 applicationHost -> searchIndexing "Chunks and ranks"
 applicationHost -> usageAccounting "Reads usage"
@@ -135,6 +135,6 @@ bridgeContract -> searchIndexing "Source types"
 
 # Automatic messages (KB-ARCH-009): every route source posts to the mailbox, and only the mailbox's
 # deliverer turns mail into a conversation turn. No route source sends to a conversation itself.
-applicationHost -> conversationMailbox "Posts worker results, stall notices, schedule runs, plans, feedback, Work Owner items, workflow questions, Debugger briefs"
+applicationHost -> conversationMailbox "Posts worker results, stall notices, schedule runs, review feedback, workstream events, agent messages, Debugger briefs"
 conversationMailbox -> sharedContracts "Reads MAIL_ROUTES"
 conversationMailbox -> coreDomain "Delivers each batch as one automatic turn"

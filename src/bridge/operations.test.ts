@@ -61,7 +61,7 @@ describe("operation table", () => {
     expect(parse("snapshot", { anything: true })).toBeUndefined();
     expect(parse("codebase-index-add", "folder")).toBeUndefined();
     const request = { action: "list" };
-    expect(parse("workflow", request)).toBe(request);
+    expect(parse("automation", request)).toBe(request);
   });
 
   it("checks a database-scoped envelope before the request inside it", () => {

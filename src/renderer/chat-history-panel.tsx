@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   lazy,
+  type ReactNode,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -52,6 +53,8 @@ export interface ChatHistoryPanelProps {
   onNewChatStarted?: () => void;
   /** Custom Assistants are created and changed in this history. */
   assistants?: AssistantManager | undefined;
+  /** Workstreams above the other chats, for the search text. Their chats show only there. */
+  workstreams?: ((query: string) => ReactNode) | undefined;
 }
 
 export function ChatHistoryPanel({
@@ -74,6 +77,7 @@ export function ChatHistoryPanel({
   onConversationActivated,
   onNewChatStarted,
   assistants,
+  workstreams,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
   const markers = useRef(new Map<string, number>());
@@ -178,33 +182,35 @@ export function ChatHistoryPanel({
     return result;
   }, [chats, chatOpen, selectedId, replies, summaries, database, relayChats]);
 
-  const sections = useMemo(
-    () =>
-      buildChatHistorySections({
-        chats,
-        runs,
-        loadedProjects,
-        customAgents,
-        selectedId,
-        chatOpen,
-        database,
-        pending: navigation.pending,
-        unreadById,
-        manageAssistants: assistants !== undefined,
-      }),
-    [
-      chats,
-      runs,
+  const apart = workstreams !== undefined;
+  const sections = useMemo(() => {
+    const owners = apart ? chats.filter((chat) => chat.workstream) : [];
+    const theirs = new Set(owners.flatMap((chat) => chat.workers ?? []));
+    return buildChatHistorySections({
+      chats: owners.length ? chats.filter((chat) => !chat.workstream) : chats,
+      runs: theirs.size ? runs.filter((run) => !theirs.has(run.record.id)) : runs,
       loadedProjects,
       customAgents,
       selectedId,
       chatOpen,
       database,
-      navigation.pending,
+      pending: navigation.pending,
       unreadById,
-      assistants,
-    ],
-  );
+      manageAssistants: assistants !== undefined,
+    });
+  }, [
+    apart,
+    chats,
+    runs,
+    loadedProjects,
+    customAgents,
+    selectedId,
+    chatOpen,
+    database,
+    navigation.pending,
+    unreadById,
+    assistants,
+  ]);
 
   if (!open) return null;
   return (
@@ -231,6 +237,7 @@ export function ChatHistoryPanel({
           onConversationActivated={onConversationActivated}
           onNewChatStarted={onNewChatStarted}
           assistants={assistants}
+          workstreams={workstreams}
         />
       </Suspense>
       {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}

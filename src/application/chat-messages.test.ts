@@ -39,7 +39,6 @@ function harness() {
     saveChat: async () => {},
     persistChatSoon: vi.fn(),
     continueChat: async () => {},
-    pausePlan: async () => {},
     closing: () => false,
     changed: vi.fn(),
   });

@@ -1,0 +1,340 @@
+import {
+  Add,
+  Bot,
+  CheckmarkOutline,
+  Document,
+  Folder,
+  PullRequest,
+  Task,
+  UserMultiple,
+  WarningAlt,
+} from "@carbon/icons-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { WorkstreamFileEntry, WorkstreamTaskFile } from "../../bridge/index.js";
+import { Button } from "../carbon/button.js";
+import { CarbonTree, type TreeItem } from "../carbon/tree.js";
+import { errorMessage } from "../error-message.js";
+import { ErrorNotice } from "../error-notice.js";
+import {
+  fileName,
+  matchingViews,
+  parseRow,
+  pullStatus,
+  rowKey,
+  splitTasks,
+  stepMarks,
+  type WorkstreamItem,
+  type WorkstreamRow,
+  type WorkstreamView,
+  workspaceEntries,
+} from "./workstream-model.js";
+
+/** One box per step; its words show on hover, and the next step's while the row has focus. */
+function StepBoxes({ task }: { task: Pick<WorkstreamTaskFile, "steps"> }) {
+  const { boxes, count, next } = stepMarks(task);
+  if (!boxes.length && !count) return null;
+  return (
+    <span className="workstream-steps" aria-hidden="true">
+      {count ??
+        boxes.map((step, index) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: steps have no id and may repeat.
+            key={index}
+            className="workstream-step"
+            data-done={step.done === true ? "" : undefined}
+            title={step.text}
+          />
+        ))}
+      {next && <span className="workstream-step-next">{next}</span>}
+    </span>
+  );
+}
+
+const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
+
+/** @param folders listed folders by `<workstream>:<path>`; one not listed yet shows Loading */
+export function workstreamItems(
+  views: readonly WorkstreamView[],
+  folders: ReadonlyMap<string, readonly WorkstreamFileEntry[]>,
+): TreeItem[] {
+  const files = (workstreamId: string, path: string): TreeItem[] | undefined => {
+    const entries = folders.get(`${workstreamId}:${path}`);
+    return entries
+      ? workspaceEntries(path, entries).map((entry) =>
+          entry.directory
+            ? {
+                id: rowKey({ kind: "folder", workstreamId, path: entry.path }),
+                label: fileName(entry.path),
+                branch: true,
+                icon: Folder,
+                children: files(workstreamId, entry.path),
+              }
+            : {
+                id: rowKey({ kind: "file", workstreamId, path: entry.path }),
+                label: fileName(entry.path),
+                branch: false,
+                icon: Document,
+              },
+        )
+      : undefined;
+  };
+  const taskItem = (workstreamId: string, task: WorkstreamTaskFile): TreeItem => ({
+    id: rowKey({ kind: "task", workstreamId, taskId: task.id }),
+    label: task.title,
+    branch: false,
+    icon: task.status === "blocked" ? WarningAlt : Task,
+    detail:
+      task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined,
+    mark: task.steps?.length ? <StepBoxes task={task} /> : undefined,
+    spoken: stepMarks(task).spoken,
+  });
+  const active = views.filter(({ summary }) => !summary.archived);
+  const archived = views.filter(({ summary }) => summary.archived);
+  return [
+    ...active.map(({ summary, agents, waiting, held }): TreeItem => {
+      const workstreamId = summary.id;
+      const group = (name: "workspace" | "agents" | "tasks" | "pulls" | "finished") =>
+        rowKey({ kind: "group", workstreamId, group: name });
+      const { open, finished } = splitTasks(summary);
+      return {
+        id: rowKey({ kind: "workstream", workstreamId }),
+        label: summary.title,
+        branch: true,
+        detail: waiting ? STATE.waiting : held ? "Daily limit reached" : undefined,
+        children: [
+          {
+            id: group("workspace"),
+            label: "Workspace",
+            branch: true,
+            icon: Folder,
+            children: summary.problem ? [] : files(workstreamId, ""),
+          },
+          // An empty group is left out: a workstream not opened yet has no agents.
+          ...(agents.length
+            ? [
+                {
+                  id: group("agents"),
+                  label: "Agents",
+                  branch: true,
+                  icon: UserMultiple,
+                  children: agents.map((agent) => ({
+                    id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
+                    label: agent.label,
+                    branch: false,
+                    icon: Bot,
+                    detail: STATE[agent.state],
+                  })),
+                },
+              ]
+            : []),
+          {
+            id: group("tasks"),
+            label: "Tasks",
+            branch: true,
+            icon: Task,
+            children: [
+              ...open.map((task) => taskItem(workstreamId, task)),
+              ...summary.unreadable.map(({ id, problem }) => ({
+                id: rowKey({ kind: "unreadable", workstreamId, taskId: id }),
+                label: id,
+                branch: false,
+                disabled: true,
+                icon: WarningAlt,
+                detail: "Unreadable",
+                title: problem,
+              })),
+              {
+                id: rowKey({ kind: "new-task", workstreamId }),
+                label: "Add task",
+                branch: false,
+                icon: Add,
+              },
+              ...(finished.length
+                ? [
+                    {
+                      id: group("finished"),
+                      label: "Finished",
+                      branch: true,
+                      icon: CheckmarkOutline,
+                      detail: String(finished.length),
+                      children: finished.map((task) => taskItem(workstreamId, task)),
+                    },
+                  ]
+                : []),
+            ],
+          },
+          ...(summary.pullRequests.length
+            ? [
+                {
+                  id: group("pulls"),
+                  label: "Pull requests",
+                  branch: true,
+                  icon: PullRequest,
+                  children: summary.pullRequests.map((pull) => ({
+                    id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
+                    label: `${pull.number} ${pull.title}`,
+                    branch: false,
+                    icon: PullRequest,
+                    detail: pullStatus(pull),
+                  })),
+                },
+              ]
+            : []),
+        ],
+      };
+    }),
+    ...(archived.length
+      ? [
+          {
+            id: rowKey({ kind: "archive" }),
+            label: "Archived",
+            branch: true,
+            children: archived.map(({ summary }) => ({
+              id: rowKey({ kind: "archived", workstreamId: summary.id }),
+              label: summary.title,
+              branch: false,
+              title: "Reopen",
+            })),
+          },
+        ]
+      : []),
+  ];
+}
+
+export interface WorkstreamTreeProps {
+  views: readonly WorkstreamView[] | undefined;
+  error: string;
+  /** Read listed folders again when this goes up. */
+  version: number;
+  query: string;
+  selected: WorkstreamRow | undefined;
+  disabled: boolean;
+  files(workstreamId: string, path: string): Promise<WorkstreamFileEntry[]>;
+  onCreate(): void;
+  onOpen(workstreamId: string): void;
+  onReopen(workstreamId: string): void;
+  onAgent(runId: string): void;
+  onItem(item: WorkstreamItem): void;
+}
+
+export function WorkstreamTree({
+  views,
+  error,
+  version,
+  query,
+  selected,
+  disabled,
+  files,
+  onCreate,
+  onOpen,
+  onReopen,
+  onAgent,
+  onItem,
+}: WorkstreamTreeProps) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [folders, setFolders] = useState<ReadonlyMap<string, readonly WorkstreamFileEntry[]>>(
+    () => new Map(),
+  );
+  const [failure, setFailure] = useState("");
+  const list = useRef(files);
+  list.current = files;
+  // Listed when opened, and again when anything in a workstream changed.
+  const read = useCallback(async (key: string) => {
+    const at = key.indexOf(":");
+    try {
+      const entries = await list.current(key.slice(0, at), key.slice(at + 1));
+      setFolders((now) => new Map(now).set(key, entries));
+      setFailure("");
+    } catch (cause) {
+      setFolders((now) => new Map(now).set(key, []));
+      setFailure(errorMessage(cause));
+    }
+  }, []);
+  const opened = [...expanded].flatMap((id) => {
+    const row = parseRow(id);
+    if (row.kind === "folder") return [`${row.workstreamId}:${row.path}`];
+    return row.kind === "group" && row.group === "workspace" ? [`${row.workstreamId}:`] : [];
+  });
+  const openedKey = JSON.stringify(opened);
+  useEffect(() => {
+    void version;
+    for (const key of JSON.parse(openedKey) as string[]) void read(key);
+  }, [read, openedKey, version]);
+
+  const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
+  const items = useMemo(() => workstreamItems(shown, folders), [shown, folders]);
+  const toggle = (id: string) =>
+    setExpanded((now) => {
+      const next = new Set(now);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  // Opening a workstream shows what is in it: its agents and its tasks.
+  const unfold = useCallback(
+    (workstreamId: string) =>
+      setExpanded(
+        (now) =>
+          new Set([
+            ...now,
+            rowKey({ kind: "workstream", workstreamId }),
+            ...(["agents", "tasks", "pulls"] as const).map((group) =>
+              rowKey({ kind: "group", workstreamId, group }),
+            ),
+          ]),
+      ),
+    [],
+  );
+  const shownId = selected && "workstreamId" in selected ? selected.workstreamId : undefined;
+  useEffect(() => {
+    if (shownId) unfold(shownId);
+  }, [shownId, unfold]);
+  const select = (id: string) => {
+    const row = parseRow(id);
+    switch (row.kind) {
+      case "group":
+      case "folder":
+      case "archive":
+        return toggle(id);
+      case "workstream":
+        if (disabled) return;
+        unfold(row.workstreamId);
+        return onOpen(row.workstreamId);
+      case "archived":
+        return disabled ? undefined : onReopen(row.workstreamId);
+      case "agent":
+        return onAgent(row.runId);
+      case "unreadable":
+        return;
+      default:
+        return onItem(row);
+    }
+  };
+  if (query.trim() && !shown.length) return null;
+  return (
+    <section className="workstream-list" aria-label="Workstreams">
+      <Button
+        type="button"
+        variant="quiet"
+        className="small"
+        disabled={disabled}
+        onClick={onCreate}
+      >
+        <Add />
+        Create Workstream
+      </Button>
+      {(error || failure) && <ErrorNotice message={error || failure} />}
+      {items.length > 0 && (
+        <CarbonTree
+          label="Workstreams"
+          size="sm"
+          items={items}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          selected={selected && rowKey(selected)}
+          onSelect={select}
+          emptyLabel="No files"
+        />
+      )}
+    </section>
+  );
+}

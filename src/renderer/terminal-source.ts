@@ -2,7 +2,6 @@ import type { TerminalTarget } from "../bridge/index.js";
 import { loadedProjects } from "../bridge/index.js";
 import { workerLabel } from "./chats.js";
 import type { ShownState } from "./shown-view.js";
-import type { DesktopState } from "./snapshot-state.js";
 
 export interface TerminalSource {
   target: TerminalTarget | null;

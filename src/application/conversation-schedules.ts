@@ -9,9 +9,7 @@ import {
   type ScheduleOwner,
   type ScheduleSummary,
   type ScheduleTool,
-  sameOwner,
   scheduleDraftFromTool,
-  type WatchedLine,
 } from "../bridge/index.js";
 
 /** The scheduler as the application reaches it; the gateway attaches it once it starts. */
@@ -34,10 +32,6 @@ export class ScheduleHub implements ScheduleSignals {
   private readonly waiting: (() => void)[] = [];
   /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
   onWake: ((owner: ScheduleOwner) => void) | undefined;
-  private lineReader:
-    | ((projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>)
-    | undefined;
-
   /** Supply the scheduler with the occurrence the mailbox is actually carrying. */
   inFlight(owner: ScheduleOwner, id: string) {
     return this.owners
@@ -77,13 +71,6 @@ export class ScheduleHub implements ScheduleSignals {
     this.unavailable = reason;
   }
 
-  /** How Relay reads a project's Factory line; only Relay's schedules watch one. */
-  attachLineReader(
-    reader: (projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>,
-  ): void {
-    this.lineReader = reader;
-  }
-
   async request<T>(request: AutomationRequest): Promise<T> {
     if (!this.service) throw new Error(this.unavailable);
     return (await this.service.request(request)) as T;
@@ -111,15 +98,6 @@ export class ScheduleHub implements ScheduleSignals {
   /** The owner is gone, such as an archived assistant: its schedules end. */
   endAll(owner: ScheduleOwner): Promise<unknown> {
     return this.request({ action: "scheduleRetain", owner }).catch(() => undefined);
-  }
-
-  async readLines(
-    owner: ScheduleOwner,
-    projects: readonly string[],
-  ): Promise<Record<string, WatchedLine | null>> {
-    if (!sameOwner(owner, { kind: "relay" }) || !this.lineReader)
-      return Object.fromEntries(projects.map((project) => [project, null]));
-    return this.lineReader(projects);
   }
 
   /** Every schedule, for the Schedules page. */

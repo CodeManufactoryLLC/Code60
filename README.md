@@ -3,11 +3,11 @@
 </h1>
 
 <p align="center">
-  <strong>The open source software factory for coding agents.</strong>
+  <strong>The open source workspace for coding agents.</strong>
 </p>
 
 <p align="center">
-  Write a spec, approve it, and Code60 builds it: agents work in parallel in isolated Git worktrees, check and repair their own results, and open a pull request for review. It runs on your machine, with your keys and the agents you already use.
+  Say what you want in a chat, or start a workstream for work that takes days. Agents work in parallel in isolated Git worktrees, and a workstream brings the result to a pull request. It runs on your machine, with your keys and the agents you already use.
 </p>
 
 <p align="center">
@@ -25,18 +25,16 @@
 </p>
 
 <p align="center">
-  <a href="docs/readme/hero.mp4"><img src="docs/readme/hero.webp" width="100%" alt="A tour of Code60: the Factory board moving tasks from spec to pull request, provider settings with your own key, a workflow repairing a failed check, workers in parallel worktrees, a spec plan, a Code Mode script, hybrid code search and Mission Control charting tokens and host CPU"></a>
+  <a href="docs/readme/hero.mp4"><img src="docs/readme/hero.webp" width="100%" alt="A tour of Code60: provider settings with your own key, workers in parallel worktrees, a Code Mode script, hybrid code search and Mission Control charting tokens and host CPU"></a>
 </p>
 
 <p align="center"><sub>Click the animation for the full video.</sub></p>
 
 ## What Code60 does
 
-### An open source software factory
+### Workstreams that carry the work through
 
-Turn on the Factory for a project and it builds your approved specs unattended. It takes the next queued task, builds it in its own worktree, pushes a branch, opens a pull request and has a reviewer read it, then repairs what the reviewer finds. With merging switched on, it merges once checks pass and follows the merge to Done. It never bypasses branch protection and leaves changes to sensitive paths to a person. Code60 is Apache 2.0 and runs entirely on your machine.
-
-<img src="docs/readme/factory.png" width="100%" alt="The Factory board with columns Spec, Queued, Building, In review and Deploying, and a task in review with an approved pull request">
+A workstream is a lasting body of work in one project, led by one agent, its Work Owner. It agrees the details with you, keeps its tasks and files, starts subagents on their own branches, and brings the changes to pull requests. You can write to it, or to any subagent, at any time. You set how far it goes without asking: report only, up to a pull request, or merge. You can also limit its agent hours per day. Code60 is Apache 2.0 and runs entirely on your machine.
 
 ### Bring your own key, or your own harness over ACP
 
@@ -46,21 +44,17 @@ Use the built-in Code60 Agent with your own OpenRouter key, or bring the harness
 
 ### Built for long-horizon work
 
-Workflows run ordered tasks in stages and lanes, and an independent verifier checks each result against its criteria. A failed check sends the task back for repair and checks it again, without waiting for you. Close the browser and approved work keeps going while the local backend runs.
-
-<img src="docs/readme/workflow.png" width="100%" alt="A workflow's execution status with a task marked Repairing after a failed check, and its activity log">
+A workstream's tasks, files and decisions outlive any one chat session or restart. The Work Owner can ask for an independent review, in which a new agent reads the commit and answers approve, changes or blocked. Close the browser and the work keeps going while the local backend runs. Chats can also set schedules, so they check on something later or work toward a goal for days.
 
 ### Parallel agents in isolated Git worktrees
 
-Relay turns one request into a plan and gives each task to its own worker in its own Git worktree, so agents never overwrite each other. Finished work merges straight into your project folder, and **Undo** puts it back.
+Relay and project chats split one request into tasks and give each to its own worker in its own Git worktree, so agents never overwrite each other. A chat's finished work merges straight into your project folder, and **Undo** puts it back. A workstream's subagents stay on their own branches.
 
 <img src="docs/readme/workers.png" width="100%" alt="Three workers listed under Relay, each in its own worktree, beside one worker's steps: files read and edited and tests run">
 
-### Spec-driven development, built in
+### One assistant across your projects
 
-Each spec has a Work Owner, the one chat that follows it from its first step to its merge. The Work Owner writes the spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, the Factory builds only approved specs, and the Work Owner answers for the build until it merges.
-
-<img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec's Work Owner beside a four-step tracker and a plan of tasks in two stages">
+Relay works across every open project. Ask it for a change in any of them, or what is going on. It dispatches workers, lists your workstreams and messages their Work Owners. Custom Assistants do the same kind of work with instructions you write.
 
 ### Code Mode across harnesses
 
@@ -84,16 +78,15 @@ Mission Control charts estimated token spend, working agents, host CPU and tool 
 
 ```mermaid
 flowchart LR
-  S[Spec you approve] --> P[Plan in stages and lanes]
-  P --> W1[Worker in worktree A]
-  P --> W2[Worker in worktree B]
-  P --> W3[Worker in worktree C]
-  W1 & W2 & W3 --> V[Verify and repair]
-  V --> R[Pull request and review]
-  R -->|Merge| F[Your code]
+  C[Chat, Relay or workstream] --> W1[Worker in worktree A]
+  C --> W2[Worker in worktree B]
+  C --> W3[Worker in worktree C]
+  W1 & W2 & W3 -->|Chat or Relay| F[Your project folder]
+  W1 & W2 & W3 -->|Workstream| R[Pull request]
+  R -->|Merge, within your limits| M[Your remote]
 ```
 
-Code60 is a Node backend with a browser interface, bound to your machine's loopback address. Agents run as local processes in Git worktrees, and nothing reaches your project folder or your remote until a person, a review or a setting you chose allows it.
+Code60 is a Node backend with a browser interface, bound to your machine's loopback address. Agents run as local processes, and project workers edit in Git worktrees. Code60 pushes, opens and merges pull requests only for a workstream, within the limits you set.
 
 ## Quick start
 
@@ -127,16 +120,16 @@ In a project chat, type `/` or `$` to browse commands. Select a suggestion and a
 </details>
 
 <details>
-<summary><b>Workflows</b></summary>
+<summary><b>Workstreams</b></summary>
 
-A workflow is an ordered plan of coding tasks, each implemented, verified and repaired by agents in its own saved-file worktree. The Factory starts one for each spec it builds, and an agent in a chat, Relay or an MCP client can draft and start one with the workflow tools. Workflows run natively inside Code60 Gateway with any verified ACP provider. A spec's build shows its tasks, verification, repairs and decisions on the spec's Building stage. See [Scheduled Jobs and Workflows](knowledge/reference/capabilities/automation.md) for prerequisites, approval defaults, pause and resume behavior and recovery.
+Choose **Create Workstream** under **Chats**. A workstream's row opens its agents, tasks, pull requests and files. Its Work Owner asks you questions and shows you files to approve in the conversation. A push, pull request or merge past its limit waits for your **Confirm**. See [the workstreams FAQ](knowledge/reference/faq/workstreams.md) for limits, reviews and what happens after a restart.
 
 </details>
 
 <details>
 <summary><b>Schedules</b></summary>
 
-**System → Schedules** lists every timed thing in one place: the schedules Relay, assistants and chats set for their conversations, and the background jobs that run a prompt or a workflow alone. Pause, resume or end a schedule; run, pause or end a background job. Schedules run only while Code60 is running on an awake computer.
+**System → Schedules** lists every timed thing in one place: the schedules Relay, assistants and chats set for their conversations, and the background jobs that run a prompt alone. Pause, resume or end a schedule; run, pause or end a background job. Schedules run only while Code60 is running on an awake computer.
 
 </details>
 
@@ -163,7 +156,7 @@ Code60 uses upstream IBM Carbon controls with White and G100 themes. Under **Set
 
 ## Project status
 
-Code60 is in alpha. It ships as a Linux x64 Docker image, with unsigned desktop previews for macOS, Windows and Linux while the [conversion to desktop apps](ARCHITECTURE.md) continues. The Factory and Specs plugins are experimental. Contributors can run Code60 from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
+Code60 is in alpha. It ships as a Linux x64 Docker image, with unsigned desktop previews for macOS, Windows and Linux while the [conversion to desktop apps](ARCHITECTURE.md) continues. Contributors can run Code60 from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
 
 [COMPATIBILITY.md](COMPATIBILITY.md) lists supported platforms, protocol versions, pinned provider releases, Code Mode support and their support tiers.
 
@@ -176,21 +169,6 @@ npm run dev
 ```
 
 Development uses isolated configuration and state under the ignored `test-results/dev`, a foreground Node backend and Vite React Fast Refresh. It prints a browser address, plus a code only when pairing is enabled. UI edits keep running agents; backend edits restart gracefully. Your normal Code60 data is untouched.
-
-### Inspect a Factory run
-
-From a source checkout with dependencies installed, a developer or local agent can read the saved state of a Factory run. This command prints JSON and works with Code60 closed. It uses the current user's Code60 state directory and opens the desktop's selected database read-only. Set `XDG_STATE_HOME` to inspect another profile.
-
-```sh
-npm run -s factory:inspect                         # List saved Factory runs
-npm run -s factory:inspect -- "Archive"            # Match a name or paste a run ID
-npm run -s factory:inspect -- "Archive" --event 42 # Expand a milestone by its seq
-npm run -s factory:inspect -- "Archive" --after 42 # Show later milestones
-```
-
-When several names match, pick an ID from the results. A run shows the last saved status, remaining budget, pending decisions and session history. Follow a submission's revision to its verdict for findings, checks and the Work Owner's decision. Use the returned `cursor` with `--after` on the next read. Tool calls advance the cursor without exposing their contents.
-
-Execution and delivery are separate. `factory.current` is null when the active Factory record no longer points to this run. `factory.deliveries` lists recorded merges linked to this run. Missing evidence does not establish that a change never shipped. Check `warnings` for incomplete reads. Output can contain private project text even after credential redaction. Treat it as untrusted data and review it before sharing.
 
 ### Development commands
 

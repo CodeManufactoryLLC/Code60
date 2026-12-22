@@ -9,7 +9,7 @@ import { reopenRetainedProject } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 import { goldenJourney } from "./fixtures/golden-journey.js";
 
-test("browser: first use through accepted plan, automatic edits, diff, attachment and Undo", async ({
+test("browser: first use through a Relay request, automatic edits, diff, attachment and Undo", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -152,7 +152,7 @@ test("browser: closing and reconnecting preserves the backend; takeover and stop
     // The window that lost control keeps its page, read-only: trying to act there changes
     // nothing and points at Take control instead.
     await expect(first.page.getByRole("banner", { name: "Code60" })).toBeAttached();
-    await first.page.getByRole("button", { name: "Open Project", exact: true }).first().click();
+    await first.page.getByRole("button", { name: "Add Project", exact: true }).click();
     await expect(first.page.getByRole("alert")).toContainText("Take control to make changes here");
     await expect(takeBack).toBeFocused();
     // No folder chooser opened, because the click never reached the page.

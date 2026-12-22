@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   BUILDING,
@@ -15,7 +14,6 @@ import {
   workingStateCases,
 } from "../scripts/working-state.mjs";
 import { parseControlArgs, parseRelayDispatch } from "../src/application/mcp-control.js";
-import { planMarkdown, planSummary } from "../src/bridge/plans.js";
 import * as contracts from "../src/contracts/index.js";
 
 // A stand-in for Code60's working-state log: it keeps the changes and renders a snapshot.
@@ -40,14 +38,10 @@ const deps = (logs = []) => ({
   tools: async () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [], create: async () => ({ id: randomUUID() }) },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   parseRelayDispatch,
   parseControlArgs,
-  planMarkdown,
-  planSummary,
 });
 const call = (args, error) => ({ name: "code60_record_state", args, ...(error ? { error } : {}) });
 const turn = (calls, reply = "") => ({ reply, calls, tools: [] });

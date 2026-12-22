@@ -365,7 +365,7 @@ async function isPinnedWorktree(
  * 1. Branch matches `^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$`.
  * 2. Matching terminal RunRecord with age >= `minAgeMinutes`.
  * 3. `recordedAgentAlive()` is false: no group, or a stranger that reused the ID.
- * 4. Not pinned by any active review, checkpoint, workflow, or scheduled execution.
+ * 4. Not pinned by any active review, checkpoint or scheduled execution.
  * 5. `changedFiles(worktree, base)` is empty OR `record.discardedAt` is already set.
  * 6. Removed via `git.removeWorktree(repoDir, worktree, branch)`.
  * 7. Atomically stamps `discardedAt` on `run.json`, preserving `run.json` and `events.jsonl`.
@@ -413,7 +413,7 @@ export async function auditAndPruneWorktrees(
     if (endedMs === null || nowMs - endedMs < minAgeMs) continue;
     // Guard 3: verified dead agent process.
     if (await recordedAgentAlive(deps.processes, workspace.store, record)) continue;
-    // Guard 4: not pinned by any active review, checkpoint, workflow, or scheduled job.
+    // Guard 4: not pinned by any active review, checkpoint or scheduled job.
     if (options.pinnedRunIds?.has(record.id)) continue;
     if (await isPinnedWorktree(wt.path, options.pinnedWorktrees)) continue;
 

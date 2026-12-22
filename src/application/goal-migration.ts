@@ -22,7 +22,7 @@ const savedGoalsSchema = z.object({
         statement: z.string().min(1).max(SCHEDULE_LIMITS.statement),
         doneWhen: z.string().min(1).max(SCHEDULE_LIMITS.doneWhen),
         checkEverySeconds: z.number().int().positive(),
-        projects: z.array(z.string().min(1).max(4096)).max(SCHEDULE_LIMITS.projects),
+        projects: z.array(z.string().max(4096)).optional(),
         nextCheckAt: z.number().int().nonnegative(),
       }),
     )
@@ -32,17 +32,15 @@ const savedGoalsSchema = z.object({
 const GOAL_BRIEF =
   "Work toward this goal: check it against its done-when, then take the next step it needs, or tell the user what you need from them.";
 
-/** The schedule a saved goal becomes: the same goal, pace and watched projects. */
+/** The schedule a saved goal becomes: the same goal and pace. */
 export function goalDraft(
   goal: z.infer<typeof savedGoalsSchema>["goals"][number],
-  owner: ScheduleOwner,
   now: Date,
 ): ScheduleDraft {
   const everyMinutes = Math.min(
     SCHEDULE_LIMITS.maxEveryMinutes,
     Math.max(SCHEDULE_LIMITS.minGoalEveryMinutes, Math.round(goal.checkEverySeconds / 60)),
   );
-  const projects = owner.kind === "relay" ? goal.projects : [];
   const name = goal.statement.replace(/\s+/g, " ").trim();
   return {
     name: name.length > SCHEDULE_LIMITS.name ? `${name.slice(0, SCHEDULE_LIMITS.name - 1)}…` : name,
@@ -54,7 +52,6 @@ export function goalDraft(
       anchor: new Date(Math.max(goal.nextCheckAt, now.getTime())).toISOString(),
     },
     onlyIfChanged: true,
-    ...(projects.length ? { projects } : {}),
   };
 }
 
@@ -80,23 +77,11 @@ export async function migrateSavedGoals(
   if (!parsed.success) return "Saved goals could not be read. The file was preserved.";
   const failed: string[] = [];
   for (const goal of parsed.data.goals) {
-    const draft = goalDraft(goal, owner, now());
-    const create = (next: ScheduleDraft) =>
-      hub.request({ action: "scheduleCreate", owner, draft: next, setBy: "agent" });
+    const draft = goalDraft(goal, now());
     try {
-      await create(draft);
+      await hub.request({ action: "scheduleCreate", owner, draft, setBy: "agent" });
     } catch (cause) {
-      // A project Code60 can no longer read: keep the goal, without watching that Factory.
-      const { projects: _, ...unwatched } = draft;
-      const kept = draft.projects
-        ? await create(unwatched).then(
-            () => true,
-            () => false,
-          )
-        : false;
-      failed.push(
-        `${goal.statement.slice(0, 60)}: ${(cause as Error).message}${kept ? " It was kept without watching a project." : ""}`,
-      );
+      failed.push(`${goal.statement.slice(0, 60)}: ${(cause as Error).message}`);
     }
   }
   await rename(path, `${path}.migrated`);

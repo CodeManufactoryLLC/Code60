@@ -3,16 +3,12 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMail } from "./conversation-coordinator.js";
 import { hostAgentMessages } from "./host-agent-messages.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
-import { specStore } from "./plugins/index.js";
+import { agentMessageStore } from "./plugins/index.js";
 import { openProjectDatabase, type ProjectDatabase } from "./projects.js";
-import type { SpecChats } from "./spec-chats.js";
 
-type Ports = ReturnType<Parameters<typeof hostAgentMessages>[1]>;
-
-const AT = "2026-12-18T00:00:00.000Z";
+type Ports = ReturnType<Parameters<typeof hostAgentMessages>[0]>;
 
 describe("hostAgentMessages", () => {
   let root: string;
@@ -28,31 +24,12 @@ describe("hostAgentMessages", () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  /** A database that knows one project with one spec, open or not, a fake mailbox and Relay. */
-  function harness(open: boolean) {
-    database.record(root, AT);
-    const specId = randomUUID();
-    specStore(database.pluginStore()).create(root, {
-      id: specId,
-      title: "Spec",
-      intent: "Do it.",
-      requirements: [],
-      design: null,
-      plan: null,
-      steps: {
-        intent: { status: "draft" },
-        requirements: { status: "empty" },
-        design: { status: "empty" },
-        plan: { status: "empty" },
-      },
-      context: [],
-      revision: 1,
-      createdAt: AT,
-      updatedAt: AT,
-    });
-    const owner = { state: { workspace: open ? { dir: root } : undefined } };
-    const scopes: unknown[] = [];
-    const session = {};
+  /**
+   * A database and one workstream, whose project a send opens unless it cannot be; its Work Owner
+   * has started. The mailbox and Relay are fakes.
+   */
+  function harness(options: { connected?: boolean; opens?: boolean } = {}) {
+    const id = randomUUID();
     const posts: MailPost[] = [];
     const rows: MailRecord[] = [];
     const mailbox = {
@@ -64,72 +41,95 @@ describe("hostAgentMessages", () => {
       }),
       list: vi.fn((address: string) => rows.filter((row) => row.to === address)),
     };
-    const specChats = {
-      open: vi.fn(async () => session),
-      // The Work Owner posts the message to its own mailbox, as `SpecChats.agentMessage` does.
-      agentMessage: vi.fn(async (_session: unknown, send: (mail: ChatMail) => unknown) => {
-        send(mailbox as unknown as ChatMail);
-        return "queued" as const;
-      }),
+    const session = {
+      workstream: { id },
+      archived: false,
+      restored: false,
+      run: { id: "run-owner" },
+      chat: { runs: () => [{ id: "run-owner", status: "running" }] },
     };
-    const relay = { incidentRelayReady: vi.fn(() => true) };
+    const owner = {
+      closed: true,
+      state: {
+        workspace: { dir: root },
+        conversations: {
+          sessions: [{ archived: false, run: { id: "run-chat" } }, session],
+          chatMail: () => ({ ...mailbox, open: () => rows }),
+          scheduleUpdates: vi.fn(),
+        },
+      },
+    };
+    const scopes: unknown[] = [];
+    const withProject = vi.fn(async (_id: string, operation: () => Promise<unknown>) => {
+      if (options.opens === false) throw new Error("The project could not be opened");
+      owner.closed = false;
+      return operation();
+    });
     const ports = {
-      database,
+      database: options.connected === false ? undefined : database,
       projects: {
-        find: (path: string) => (path === root ? owner : undefined),
+        all: () => [owner],
         run: (runtime: unknown, operation: () => unknown) => {
           scopes.push(runtime);
           return operation();
         },
       },
-      relay,
+      workstreams: () => ({
+        active: () => [
+          { id, title: "Checkout", project: root, projectId: "p1", working: true, pulls: [] },
+        ],
+      }),
+      withProject,
+      relay: { incidentRelayReady: () => true },
       mailbox,
       closing: () => false,
       changed: vi.fn(),
     } as unknown as Ports;
-    const messages = hostAgentMessages(specChats as unknown as SpecChats, () => ports);
-    return { messages, specId, specChats, relay, mailbox, owner, scopes, posts };
+    return { messages: hostAgentMessages(() => ports), id, owner, scopes, posts, withProject };
   }
 
   it("records in the connected database and reaches a Work Owner in its own project's scope", async () => {
-    const h = harness(true);
-    const result = await h.messages.send({ type: "relay" }, join(root, "."), {
-      address: { type: "spec", specId: h.specId },
+    const h = harness();
+    const result = await h.messages.send({ type: "relay" }, base, {
+      address: { type: "workstream", id: h.id },
       kind: "request",
-      text: "Write the Design step.",
+      text: "Write the parser.",
     });
     expect(result.delivered).toBe("queued");
-    expect(h.specChats.open).toHaveBeenCalledWith(h.specId);
+    expect(h.withProject).toHaveBeenCalledExactlyOnceWith("p1", expect.any(Function));
     expect(h.scopes.every((scope) => scope === h.owner)).toBe(true);
     expect(h.scopes.length).toBeGreaterThan(0);
     // Posted to the Work Owner's mailbox by its route, keyed by the record and its sender.
     expect(h.posts).toEqual([
       expect.objectContaining({
         from: "code60",
-        to: `spec:${h.specId}`,
+        to: "chat:run-owner",
         kind: "request",
         trust: "data",
         text: expect.stringContaining(result.messageId),
         key: `agent-message:${result.messageId}:relay`,
       }),
     ]);
-    // The record names the project by the folder the database knows it by.
-    expect(h.messages.openFor({ type: "relay" }, root)).toMatchObject([
-      { id: result.messageId, project: root, to: `spec:${h.specId}` },
+    // The record names the workstream's own project.
+    expect(agentMessageStore(database.pluginStore()).openFor("relay")).toMatchObject([
+      { id: result.messageId, project: root, to: `workstream:${h.id}` },
     ]);
-    // A spec the project does not have is refused before any Work Owner is opened.
-    h.specChats.open.mockClear();
+    expect(h.messages.listWorkstreams().workstreams).toMatchObject([
+      { address: `workstream:${h.id}`, open: [{ messageId: result.messageId, kind: "request" }] },
+    ]);
+    // A workstream this database does not have is refused before any project is opened.
+    h.withProject.mockClear();
     await expect(
       h.messages.send({ type: "relay" }, root, {
-        address: { type: "spec", specId: randomUUID() },
+        address: { type: "workstream", id: randomUUID() },
         kind: "notice",
         text: "Hello.",
       }),
-    ).rejects.toThrow("exists in this project");
-    expect(h.specChats.open).not.toHaveBeenCalled();
+    ).rejects.toThrow("No open workstream");
+    expect(h.withProject).not.toHaveBeenCalled();
     // The Work Owner's reply goes to the built-in Relay's mailbox.
     const reply = await h.messages.reply(
-      { type: "chat", specId: h.specId },
+      { type: "chat", workstreamId: h.id },
       { messageId: result.messageId, text: "Done." },
     );
     expect(reply.delivered).toBe("now");
@@ -138,21 +138,34 @@ describe("hostAgentMessages", () => {
       to: "relay",
       kind: "result",
       trust: "data",
-      key: `agent-reply:${reply.messageId}:spec:${h.specId}`,
+      key: `agent-reply:${reply.messageId}:workstream:${h.id}`,
     });
-    expect(h.posts.at(-1)?.text).toContain(`--- Reply from spec:${h.specId} ---`);
+    expect(h.posts.at(-1)?.text).toContain(`--- Reply from workstream:${h.id} ---`);
   });
 
-  it("refuses a send to a project that is not open, and records nothing", async () => {
-    const h = harness(false);
+  it("refuses a send when the project cannot be opened, and records nothing", async () => {
+    const h = harness({ opens: false });
     await expect(
       h.messages.send({ type: "relay" }, root, {
-        address: { type: "spec", specId: h.specId },
+        address: { type: "workstream", id: h.id },
         kind: "request",
         text: "Write it.",
       }),
-    ).rejects.toThrow("That project is not open");
-    expect(h.messages.openFor({ type: "relay" })).toEqual([]);
-    expect(h.specChats.open).not.toHaveBeenCalled();
+    ).rejects.toThrow("The project could not be opened");
+    expect(agentMessageStore(database.pluginStore()).openFor("relay")).toEqual([]);
+    expect(h.posts).toEqual([]);
+  });
+
+  it("refuses a send while no database is connected", async () => {
+    const h = harness({ connected: false });
+    await expect(
+      h.messages.send({ type: "relay" }, root, {
+        address: { type: "workstream", id: h.id },
+        kind: "request",
+        text: "Write it.",
+      }),
+    ).rejects.toThrow("Connect to a database first");
+    expect(h.withProject).not.toHaveBeenCalled();
+    expect(h.posts).toEqual([]);
   });
 });

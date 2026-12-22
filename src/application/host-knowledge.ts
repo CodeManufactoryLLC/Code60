@@ -5,7 +5,6 @@ import {
   availableCommands,
   DEFAULT_PROMPT_TEMPLATES,
   type KnowledgeOwner,
-  planMarkdown,
 } from "../bridge/index.js";
 import { CODE60_VERSION, type Config } from "../core/index.js";
 import type { AgentSetup } from "./agent-setup.js";
@@ -50,8 +49,6 @@ export class HostKnowledge {
     validOwner: (owner) => this.validKnowledgeOwner(owner),
     readView: async (caller, panel, tab) => {
       if (caller.kind === "relay") {
-        if (tab.kind === "plan")
-          return this.ports.relay.owner(caller.conversationId)?.knowledgePlan(tab.planId);
         if (tab.kind === "file" && !tab.savedRevision)
           return panel.active && panel.open
             ? this.ports.relayFiles.knowledgePreview(
@@ -68,10 +65,6 @@ export class HostKnowledge {
           (s) => s.run?.id === caller.chatId,
         );
         if (!session) throw new Error("Conversation unavailable");
-        if (tab.kind === "plan") {
-          const plan = session.plans?.get(tab.planId);
-          return plan && { ...plan, markdown: planMarkdown(plan) };
-        }
         if (tab.kind === "revision") {
           const review = this.ports.projects.current.state.reviews?.get(tab.reviewId);
           if (review?.chatId !== caller.chatId)

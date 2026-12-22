@@ -67,8 +67,7 @@ export interface TimelineInput {
 /** Steps are collapsed into their turn's summary; everything else is read in place. */
 function isStep(block: Block): boolean {
   // A note with a tone, such as a message not sent, is read where it happened.
-  if (block.type === "note")
-    return block.kind !== "handoff" && block.kind !== "workflow" && block.tone === undefined;
+  if (block.type === "note") return block.kind !== "handoff" && block.tone === undefined;
   return (
     block.automatic === true ||
     ["thought", "toolCall", "scriptCall", "permission"].includes(block.type)

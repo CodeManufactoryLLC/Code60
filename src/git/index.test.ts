@@ -1,17 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +37,7 @@ afterEach(async () => {
 describe("git", () => {
   const g = createGit();
 
-  it("lists every path between two commits, with both names of a renamed file (KB-SUB-002)", async () => {
+  it("lists every path between two commits, with both names of a renamed file", async () => {
     const base = git(repo, "rev-parse", "HEAD").trim();
     await mkdir(join(repo, ".github"));
     git(repo, "mv", "a.txt", ".github/a.txt");
@@ -70,7 +59,7 @@ describe("git", () => {
       );
   });
 
-  describe("the Factory's push", () => {
+  describe("a workstream's push", () => {
     const branch = "code60/factory-01900000-0000-4000-8000-000000000001";
     let origin: string;
     let tip: string;
@@ -97,14 +86,14 @@ describe("git", () => {
 
     it("pushes the built commit to the same branch and nothing else", async () => {
       git(repo, "tag", "v1");
-      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
         `refs/heads/${branch}`,
         "refs/heads/main",
       ]);
       // Pushing the same commit again changes nothing and is not an error.
-      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
     });
 
     it("pushes to the repository on github.com over HTTPS by default", async () => {
@@ -117,13 +106,13 @@ describe("git", () => {
               ? `${tip}\n`
               : "",
         );
-      await g.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await g.pushBranch?.(repo, branch, tip, branch, to);
       expect(run.mock.calls.at(-1)?.[0]).toContain("https://github.com/acme/widgets.git");
     });
 
     it("gives the token only to the push, as a header for github.com, and never on its command line", async () => {
       const run = vi.spyOn(gitExec, "runGit");
-      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
       const push = run.mock.calls.at(-1);
       expect(push?.[0]).toEqual([
         "-c",
@@ -171,7 +160,7 @@ describe("git", () => {
       await writeFile(global, `[url "${join(dir, "elsewhere.git")}"]\n\tinsteadOf = ${origin}\n`);
       vi.stubEnv("GIT_CONFIG_GLOBAL", global);
       try {
-        await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+        await pg.pushBranch?.(repo, branch, tip, branch, to);
       } finally {
         vi.unstubAllEnvs();
       }
@@ -189,7 +178,7 @@ describe("git", () => {
       git(repo, "push", "-q", origin, `HEAD:refs/heads/${branch}`);
       git(repo, "checkout", "-q", "main");
       const failure = await pg
-        .pushFactoryBranch?.(repo, branch, tip, branch, to)
+        .pushBranch?.(repo, branch, tip, branch, to)
         .catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(gitExec.GitError);
       const shown = userErrorMessage(failure) ?? "";
@@ -199,14 +188,41 @@ describe("git", () => {
         expect(shown).not.toContain(form);
     });
 
+    it("pushes any branch Code60 made, and shows what a commit changes since its base", async () => {
+      git(repo, "branch", "code60/claude-1", tip);
+      await pg.pushBranch?.(repo, "code60/claude-1", tip, "code60/claude-1", to);
+      expect(git(origin, "rev-parse", "refs/heads/code60/claude-1").trim()).toBe(tip);
+      const from = git(repo, "rev-parse", "main").trim();
+      expect(await g.commitDiff?.(repo, from, tip)).toContain("diff --git");
+      expect(await g.commitDiff?.(repo, tip, tip)).toBe("");
+      await expect(g.commitDiff?.(repo, "main", tip)).rejects.toThrow("full commit hash");
+    });
+
+    it("replaces the branch on GitHub only when forced", async () => {
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
+      git(repo, "checkout", "-q", branch);
+      git(repo, "commit", "-q", "--amend", "-m", "Rewritten");
+      const rewritten = git(repo, "rev-parse", "HEAD").trim();
+      git(repo, "checkout", "-q", "main");
+      const push = (force?: boolean) =>
+        pg.pushBranch?.(repo, branch, rewritten, branch, to, undefined, force);
+      await expect(push()).rejects.toThrow();
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
+      await push(true);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(rewritten);
+      await expect(
+        pg.pushBranch?.(repo, "main", rewritten, "main", to, undefined, true),
+      ).rejects.toThrow(/refusing to push/);
+    });
+
     it("pushes from a linked worktree, whose objects live in the main repository", async () => {
       const tree = join(dir, "tree");
       git(repo, "worktree", "add", "-q", tree, branch);
-      await pg.pushFactoryBranch?.(tree, branch, tip, branch, to);
+      await pg.pushBranch?.(tree, branch, tip, branch, to);
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
-    describe("the Factory's base update", () => {
+    describe("a workstream's base update", () => {
       /** Someone else's work lands on `main` of the remote after the build started. */
       const land = async (file: string, text: string) => {
         const other = join(dir, "other");
@@ -231,7 +247,7 @@ describe("git", () => {
       it("fetches the tip of the base branch into the project's objects and changes no branch", async () => {
         const landed = await land("landed.txt", "landed\n");
         const before = git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
-        expect(await pg.fetchFactoryBase?.(repo, "main", to)).toBe(landed);
+        expect(await pg.fetchBase?.(repo, "main", to)).toBe(landed);
         expect(git(repo, "cat-file", "-t", landed).trim()).toBe("commit");
         expect(git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")).toBe(
           before,
@@ -248,7 +264,7 @@ describe("git", () => {
           { mode: 0o755 },
         );
         const run = vi.spyOn(gitExec, "runGit");
-        await pg.fetchFactoryBase?.(repo, "main", to);
+        await pg.fetchBase?.(repo, "main", to);
         const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
         const signed = run.mock.calls.filter(([, , options]) =>
           JSON.stringify(options?.env ?? {}).includes(basic),
@@ -273,15 +289,15 @@ describe("git", () => {
           "refs/heads/main:refs/heads/x",
           "",
         ])
-          await expect(pg.fetchFactoryBase?.(repo, base, to)).rejects.toThrow("not a branch name");
-        await expect(pg.fetchFactoryBase?.(repo, "gone", to)).rejects.toThrow();
+          await expect(pg.fetchBase?.(repo, base, to)).rejects.toThrow("not a branch name");
+        await expect(pg.fetchBase?.(repo, "gone", to)).rejects.toThrow();
       });
 
       it("merges a base branch that does not conflict, once", async () => {
         const landed = await land("landed.txt", "landed\n");
-        await pg.fetchFactoryBase?.(repo, "main", to);
+        await pg.fetchBase?.(repo, "main", to);
         git(repo, "checkout", "-q", branch);
-        const merged = await pg.mergeFactoryBase?.(repo, branch, landed);
+        const merged = await pg.mergeBase?.(repo, branch, landed);
         expect(merged).toEqual({
           commit: git(repo, "rev-parse", "HEAD").trim(),
           merged: true,
@@ -293,56 +309,29 @@ describe("git", () => {
           landed,
         ]);
         expect(existsSync(join(repo, "landed.txt"))).toBe(true);
-        expect(await pg.mergeFactoryBase?.(repo, branch, landed)).toEqual({
+        expect(await pg.mergeBase?.(repo, branch, landed)).toEqual({
           commit: merged?.commit,
           merged: false,
           conflicts: [],
         });
         // A merge, never a rewrite: the push is a plain fast-forward of the task's branch.
         git(repo, "push", "-q", "origin", `${tip}:refs/heads/${branch}`);
-        await pg.pushFactoryBranch?.(repo, branch, merged?.commit ?? "", branch, to);
+        await pg.pushBranch?.(repo, branch, merged?.commit ?? "", branch, to);
         expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(merged?.commit);
-      });
-
-      it("takes a commit someone pushed to the task's branch, and names the base it holds", async () => {
-        const landed = await land("landed.txt", "landed\n");
-        await pg.fetchFactoryBase?.(repo, "main", to);
-        // Someone merged the base branch in on GitHub and added a commit.
-        git(repo, "checkout", "-q", "-b", "elsewhere", branch);
-        git(repo, "merge", "-q", "--no-edit", landed);
-        await writeFile(join(repo, "added.txt"), "added\n");
-        git(repo, "add", "added.txt");
-        git(repo, "commit", "-q", "-m", "Added by a person");
-        const pushed = git(repo, "rev-parse", "HEAD").trim();
-        git(repo, "checkout", "-q", branch);
-        expect(await pg.takeFactoryHead?.(repo, branch, pushed, landed)).toBe(landed);
-        expect(git(repo, "rev-parse", branch).trim()).toBe(pushed);
-        expect(existsSync(join(repo, "added.txt"))).toBe(true);
-        // Uncommitted work the move would overwrite stops it, and nothing changes.
-        await writeFile(join(repo, "added.txt"), "local\n");
-        await expect(pg.takeFactoryHead?.(repo, branch, tip, landed)).rejects.toThrow();
-        expect(git(repo, "rev-parse", branch).trim()).toBe(pushed);
-        expect(await readFile(join(repo, "added.txt"), "utf8")).toBe("local\n");
-        await expect(pg.takeFactoryHead?.(repo, "main", pushed, landed)).rejects.toThrow(
-          "refusing",
-        );
-        await expect(pg.takeFactoryHead?.(repo, branch, "HEAD", landed)).rejects.toThrow(
-          "refusing",
-        );
       });
 
       it("commits a conflict as Git left it and lists the files, also when it is asked again", async () => {
         const landed = await land("built.txt", "theirs\n");
-        await pg.fetchFactoryBase?.(repo, "main", to);
+        await pg.fetchBase?.(repo, "main", to);
         git(repo, "checkout", "-q", branch);
-        const merged = await pg.mergeFactoryBase?.(repo, branch, landed);
+        const merged = await pg.mergeBase?.(repo, branch, landed);
         expect(merged?.conflicts).toEqual(["built.txt"]);
         expect(git(repo, "status", "--porcelain")).toBe("");
         const text = await readFile(join(repo, "built.txt"), "utf8");
         expect(text).toContain("<<<<<<< HEAD\nbuilt\n");
         expect(text).toContain(">>>>>>> ");
         // Code60 stopped before it saved the answer: the same files are named again.
-        expect(await pg.mergeFactoryBase?.(repo, branch, landed)).toEqual({
+        expect(await pg.mergeBase?.(repo, branch, landed)).toEqual({
           commit: merged?.commit,
           merged: false,
           conflicts: ["built.txt"],
@@ -350,16 +339,16 @@ describe("git", () => {
         // Once a repair resolved them, nothing is open.
         await writeFile(join(repo, "built.txt"), "built and theirs\n");
         git(repo, "commit", "-q", "-am", "Resolved");
-        expect((await pg.mergeFactoryBase?.(repo, branch, landed))?.conflicts).toEqual([]);
+        expect((await pg.mergeBase?.(repo, branch, landed))?.conflicts).toEqual([]);
       });
 
-      it("merges only into a Factory branch that is checked out, and only a full commit", async () => {
+      it("merges only into a branch Code60 made that is checked out, and only a full commit", async () => {
         const landed = await land("landed.txt", "landed\n");
-        await pg.fetchFactoryBase?.(repo, "main", to);
-        await expect(pg.mergeFactoryBase?.(repo, "main", landed)).rejects.toThrow("refusing");
-        await expect(pg.mergeFactoryBase?.(repo, branch, landed)).rejects.toThrow("refusing");
+        await pg.fetchBase?.(repo, "main", to);
+        await expect(pg.mergeBase?.(repo, "main", landed)).rejects.toThrow("refusing");
+        await expect(pg.mergeBase?.(repo, branch, landed)).rejects.toThrow("refusing");
         git(repo, "checkout", "-q", branch);
-        await expect(pg.mergeFactoryBase?.(repo, branch, "main")).rejects.toThrow("refusing");
+        await expect(pg.mergeBase?.(repo, branch, "main")).rejects.toThrow("refusing");
       });
     });
 
@@ -367,18 +356,19 @@ describe("git", () => {
       const head = git(repo, "rev-parse", "main").trim();
       for (const other of [
         "main",
-        "code60/workflow-01900000-0000-4000-8000-000000000001",
-        "code60/factory-x",
+        "feature",
+        "code60/",
+        "code60/../main",
         `+${branch}`,
         `${branch}:main`,
       ])
-        await expect(pg.pushFactoryBranch?.(repo, other, head, other, to)).rejects.toThrow(
+        await expect(pg.pushBranch?.(repo, other, head, other, to)).rejects.toThrow(
           /refusing to push/,
         );
-      await expect(pg.pushFactoryBranch?.(repo, branch, "main", branch, to)).rejects.toThrow(
+      await expect(pg.pushBranch?.(repo, branch, "main", branch, to)).rejects.toThrow(
         /not a full commit hash/,
       );
-      await expect(pg.pushFactoryBranch?.(repo, branch, head, branch, to)).rejects.toThrow(
+      await expect(pg.pushBranch?.(repo, branch, head, branch, to)).rejects.toThrow(
         /is not at that commit/,
       );
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
@@ -392,27 +382,27 @@ describe("git", () => {
         { owner: "acme", name: "a b" },
       ])
         await expect(
-          pg.pushFactoryBranch?.(repo, branch, tip, branch, { repository, token }),
+          pg.pushBranch?.(repo, branch, tip, branch, { repository, token }),
         ).rejects.toThrow(/not a GitHub repository/);
       for (const bad of ["", "has space", "x".repeat(256), "line\nbreak"])
         await expect(
-          pg.pushFactoryBranch?.(repo, branch, tip, branch, { ...to, token: bad }),
+          pg.pushBranch?.(repo, branch, tip, branch, { ...to, token: bad }),
         ).rejects.toThrow(/not a GitHub token/);
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
     });
 
     it("sends a repair branch to its task's branch, only forward and only under the prefix", async () => {
-      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
       const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
       git(repo, "checkout", "-q", "-b", repair, branch);
       git(repo, "commit", "-q", "--allow-empty", "-m", "Repair");
       const fixed = git(repo, "rev-parse", "HEAD").trim();
       git(repo, "checkout", "-q", "main");
-      for (const target of ["main", "code60/work", `+${branch}`])
-        await expect(pg.pushFactoryBranch?.(repo, repair, fixed, target, to)).rejects.toThrow(
+      for (const target of ["main", "feature", `+${branch}`])
+        await expect(pg.pushBranch?.(repo, repair, fixed, target, to)).rejects.toThrow(
           /refusing to push/,
         );
-      await pg.pushFactoryBranch?.(repo, repair, fixed, branch, to);
+      await pg.pushBranch?.(repo, repair, fixed, branch, to);
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(fixed);
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
         `refs/heads/${branch}`,
@@ -421,7 +411,7 @@ describe("git", () => {
     });
 
     it("does not overwrite a remote branch that moved: there is no force push", async () => {
-      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      await pg.pushBranch?.(repo, branch, tip, branch, to);
       // Someone else pushed to the branch; the local branch is rebuilt from main.
       const other = join(dir, "other");
       execFileSync("git", ["clone", "-q", "-b", branch, origin, other]);
@@ -432,7 +422,7 @@ describe("git", () => {
       const theirs = git(other, "rev-parse", "HEAD").trim();
       git(repo, "branch", "-f", branch, "main");
       const rebuilt = git(repo, "rev-parse", "main").trim();
-      await expect(pg.pushFactoryBranch?.(repo, branch, rebuilt, branch, to)).rejects.toThrow();
+      await expect(pg.pushBranch?.(repo, branch, rebuilt, branch, to)).rejects.toThrow();
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(theirs);
     });
   });
@@ -612,15 +602,15 @@ describe("git", () => {
     expect(git(repo, "branch", "--list", "code60/r2").trim()).toBe("");
   });
 
-  describe("staged workflow commits and merges", () => {
+  describe("worktree commits", () => {
     const lane = async (name: string) => {
       const path = join(dir, name);
       await g.addWorktree({ repoDir: repo, path, branch: `code60/${name}`, base: "HEAD" });
       return path;
     };
 
-    it("commits a worktree to its own branch and merges it into another", async () => {
-      const [target, work] = [await lane("target"), await lane("work")];
+    it("commits a worktree to its own branch", async () => {
+      const work = await lane("work");
       const before = git(work, "rev-parse", "HEAD").trim();
       expect(await g.commitWorktree?.(work, "code60/work", "nothing")).toBe(before);
       await writeFile(join(work, "new.txt"), "new\n");
@@ -629,100 +619,29 @@ describe("git", () => {
       expect(tip).not.toBe(before);
       expect(git(work, "status", "--porcelain")).toBe("");
 
-      const merged = await g.mergeBranch?.(target, "code60/target", "code60/work", "Merge T1");
-      expect(merged).toEqual({ commit: git(target, "rev-parse", "HEAD").trim() });
-      expect(await readFile(join(target, "new.txt"), "utf8")).toBe("new\n");
-      expect(git(target, "log", "-1", "--format=%s").trim()).toBe("Merge T1");
+      expect(tip).toBe(git(repo, "rev-parse", "code60/work").trim());
+      expect(git(work, "log", "-1", "--format=%s").trim()).toBe("Task T1");
+      expect(git(work, "show", "--format=", "--name-only", "HEAD").trim().split("\n")).toEqual([
+        "a.txt",
+        "new.txt",
+      ]);
       // The project's own branch is untouched.
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("one\n");
     });
 
-    it("writes Code60's own file in place of the build's before it commits (KB-SUB-002)", async () => {
-      const work = await lane("work");
-      const file = { path: ".code60/specs/s.md", text: "# Spec\n" };
-      await mkdir(join(work, ".code60", "specs"), { recursive: true });
-      await writeFile(join(work, ".code60", "specs", "s.md"), "an agent's edit\n");
-      const tip = await g.commitWorktree?.(work, "code60/work", "Build", file);
-      expect(git(work, "show", `${tip}:.code60/specs/s.md`)).toBe("# Spec\n");
-      expect(git(work, "status", "--porcelain")).toBe("");
-      expect(await readdir(join(work, ".code60", "specs"))).toEqual(["s.md"]);
-      // The same file again changes nothing, and the tip stays.
-      expect(await g.commitWorktree?.(work, "code60/work", "Again", file)).toBe(tip);
-    });
-
-    it("replaces a link at the file's path instead of writing through it (KB-SUB-002)", async () => {
-      const work = await lane("work");
-      const outside = join(dir, "outside.md");
-      await writeFile(outside, "outside\n");
-      await symlink(outside, join(work, "spec.md"));
-      const tip = await g.commitWorktree?.(work, "code60/work", "Build", {
-        path: "spec.md",
-        text: "# Spec\n",
-      });
-      expect(await readFile(outside, "utf8")).toBe("outside\n");
-      expect((await lstat(join(work, "spec.md"))).isFile()).toBe(true);
-      expect(git(work, "show", `${tip}:spec.md`)).toBe("# Spec\n");
-    });
-
-    it("refuses a file Git ignores, a folder that is a link and a path that leaves the worktree (KB-SUB-002)", async () => {
-      const work = await lane("work");
-      expect(await g.ignored?.(repo, "ignored.txt")).toBe(true);
-      expect(await g.ignored?.(repo, ".code60/specs/s.md")).toBe(false);
-      await expect(
-        g.commitWorktree?.(work, "code60/work", "Build", { path: "ignored.txt", text: "x" }),
-      ).rejects.toThrow("Git ignores ignored.txt");
-      const outside = join(dir, "outside");
-      await mkdir(outside);
-      await symlink(outside, join(work, ".code60"));
-      await expect(
-        g.commitWorktree?.(work, "code60/work", "Build", { path: ".code60/specs/s.md", text: "x" }),
-      ).rejects.toThrow(".code60 is not a folder");
-      expect(await readdir(outside)).toEqual([]);
-      for (const path of ["../x.md", ".git/x", "a//b.md", "a\\b.md", "", "a/"])
-        await expect(
-          g.commitWorktree?.(work, "code60/work", "Build", { path, text: "x" }),
-        ).rejects.toThrow("not a plain path");
-      await mkdir(join(work, "folder.md"));
-      await expect(
-        g.commitWorktree?.(work, "code60/work", "Build", { path: "folder.md", text: "x" }),
-      ).rejects.toThrow("a folder is in its place");
-    });
-
-    it("leaves the paths it is given out of a diff", async () => {
-      const work = await lane("work");
-      const base = git(work, "rev-parse", "HEAD").trim();
-      await writeFile(join(work, "a.txt"), "changed\n");
-      await mkdir(join(work, ".code60", "specs"), { recursive: true });
-      await writeFile(join(work, ".code60", "specs", "s.md"), "# Spec\n");
-      const left = await g.diff(work, base, undefined, [".code60/specs/s.md"]);
-      expect(left).toContain("a.txt");
-      expect(left).not.toContain("s.md");
-      expect(await g.diff(work, base)).toContain("s.md");
-    });
-
-    it("leaves a conflict in place, then commits its resolution or aborts it", async () => {
+    it("commits the resolution of a merge left in the worktree as a merge", async () => {
       const [target, work] = [await lane("target"), await lane("work")];
       await writeFile(join(target, "a.txt"), "theirs\n");
       await g.commitWorktree?.(target, "code60/target", "theirs");
       await writeFile(join(work, "a.txt"), "ours\n");
       await g.commitWorktree?.(work, "code60/work", "ours");
-
-      expect(await g.mergeBranch?.(work, "code60/work", "code60/target", "sync")).toEqual({
-        conflicts: ["a.txt"],
-      });
+      expect(() => git(work, "merge", "-q", "code60/target")).toThrow();
       expect(await readFile(join(work, "a.txt"), "utf8")).toContain("<<<<<<<");
-      await g.abortMerge?.(work, "code60/work");
-      expect(await readFile(join(work, "a.txt"), "utf8")).toBe("ours\n");
-      await g.abortMerge?.(work, "code60/work");
-
-      await g.mergeBranch?.(work, "code60/work", "code60/target", "sync");
       await writeFile(join(work, "a.txt"), "both\n");
-      await g.commitWorktree?.(work, "code60/work", "resolved");
+      const tip = await g.commitWorktree?.(work, "code60/work", "resolved");
       expect(git(work, "log", "-1", "--format=%P").trim().split(" ")).toHaveLength(2);
-      expect(await g.mergeBranch?.(target, "code60/target", "code60/work", "Merge")).toHaveProperty(
-        "commit",
-      );
-      expect(await readFile(join(target, "a.txt"), "utf8")).toBe("both\n");
+      expect(git(work, "show", `${tip}:a.txt`)).toBe("both\n");
+      expect(git(work, "status", "--porcelain")).toBe("");
     });
 
     it("refuses the project's branches and uses a Code60 author when none is set", async () => {
@@ -731,17 +650,13 @@ describe("git", () => {
       await expect(g.commitWorktree?.(work, "code60/other", "no")).rejects.toThrow(
         "refusing to touch branch 'code60/work'",
       );
-      await expect(g.mergeBranch?.(work, "code60/work", "main", "no")).rejects.toThrow(
-        "refusing to touch branch 'main'",
-      );
-      await expect(g.abortMerge?.(repo, "main")).rejects.toThrow("refusing to touch");
 
       git(repo, "config", "--unset", "user.email");
       git(repo, "config", "--unset", "user.name");
       await writeFile(join(work, "new.txt"), "new\n");
       await g.commitWorktree?.(work, "code60/work", "anonymous");
       expect(git(work, "log", "-1", "--format=%an <%ae>").trim()).toMatch(
-        /^(Code60 <workflow@code60\.invalid>|.+ <.+>)$/,
+        /^(Code60 <workstream@code60\.invalid>|.+ <.+>)$/,
       );
     });
   });

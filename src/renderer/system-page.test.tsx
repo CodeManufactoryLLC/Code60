@@ -7,7 +7,7 @@ describe("System page", () => {
     const html = renderToStaticMarkup(<SystemPage database="/db" onOpen={() => {}} />);
     expect(html).toContain('id="system-title" class="content-page-title"');
     expect(html).toContain('<span class="page-title-text">System</span>');
-    expect(html.match(/class="navigation-list-row"/g)).toHaveLength(10);
+    expect(html.match(/class="navigation-list-row"/g)).toHaveLength(9);
     expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
       "Codebase Index",
       "Data Viewer",
@@ -17,7 +17,6 @@ describe("System page", () => {
       "Memory",
       "Schedules",
       "Services",
-      "Specs",
       "Usage",
     ]);
     expect(html).not.toContain("task-index-label");
@@ -25,14 +24,14 @@ describe("System page", () => {
     expect(html).not.toContain("cds--tile");
   });
 
-  it("opens pages and the Memory settings section, and gates database pages", () => {
+  it("opens pages and the Memory settings section, all without a database", () => {
     const onOpen = vi.fn();
     const page = SystemPage({ database: null, onOpen });
     const cards = page.props.cards as { id: string; available: boolean }[];
     for (const card of cards) page.props.onOpen(card);
     expect(onOpen.mock.calls.map(([id]) => id)).toEqual(cards.map(({ id }) => id));
-    expect(cards.filter(({ available }) => !available).map(({ id }) => id)).toEqual(["specs"]);
+    expect(cards.every(({ available }) => available)).toBe(true);
     const html = renderToStaticMarkup(<SystemPage database={null} onOpen={() => {}} />);
-    expect(html.match(/<button[^>]*data-feature="specs"[^>]*>/)?.[0]).toContain("disabled");
+    expect(html.match(/<button[^>]* disabled=""/g)).toBeNull();
   });
 });

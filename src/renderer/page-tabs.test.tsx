@@ -1,9 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { emptyUserKeymap, type HeaderMetrics, PLUGINS, type UserKeymap } from "../bridge/index.js";
+import { emptyUserKeymap, type HeaderMetrics, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
-import { hubChildren } from "./navigation-tree.js";
 import { hubPages } from "./page-icons.js";
 import {
   BackendStatus,
@@ -81,17 +80,16 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows seven rows: Inbox, Factory, Projects, Chats, Search, System and Settings", () => {
+  it("shows six rows: Inbox, Projects, Chats, Search, System and Settings", () => {
     const html = navigation(null);
     const items = [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items).toEqual(["inbox", "factory", "projects", "chat", "search", "system", "settings"]);
+    expect(items).toEqual(["inbox", "projects", "chat", "search", "system", "settings"]);
     expect(html).not.toContain("data-sidebar-child");
     for (const id of items) expect(html).toContain(`id="tab-${id}"`);
-    // Home, Workflows, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
+    // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
     // pages System and Settings list have no rows of their own, and nothing expands as a group.
     for (const id of [
       "home",
-      "workflows",
       "automations",
       "custom-agents",
       ...hubPages.system,
@@ -102,37 +100,9 @@ describe("database connection navigation", () => {
     expect(html).not.toContain('id="nav-group-');
     expect(html).not.toContain('aria-expanded="true"');
     const labels = [...html.matchAll(/class="page-tab-label">([^<]+)</g)].map((match) => match[1]);
-    expect(labels).toEqual([
-      "Inbox",
-      "Factory",
-      "Projects",
-      "Chats",
-      "Search",
-      "System",
-      "Settings",
-    ]);
+    expect(labels).toEqual(["Inbox", "Projects", "Chats", "Search", "System", "Settings"]);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
-  });
-  it("selects the Factory row for its Templates and Schedules tabs", () => {
-    for (const requested of ["workflows", "automations"] as const) {
-      const html = renderToStaticMarkup(
-        <PageTabBar
-          theme="system"
-          onThemeChange={() => {}}
-          tabs={{ ...initialTabs, active: "factory", requested }}
-          settingsSection={null}
-          database="/db"
-          onSelect={() => {}}
-          onOpenChat={() => {}}
-          onSettingsSectionSelect={() => {}}
-          navigation={{ busy: false }}
-        />,
-      );
-      expect(html.match(/<button[^>]*id="tab-factory"[^>]*>/)?.[0]).toContain(
-        'aria-selected="true"',
-      );
-    }
   });
   it.each([
     ["system", null],
@@ -146,18 +116,6 @@ describe("database connection navigation", () => {
       (match) => match[0].match(/id="([^"]+)"/)?.[1],
     );
     expect(selected).toEqual(["tab-system"]);
-  });
-  it("lists every plugin's page", () => {
-    const rows = (html: string) =>
-      [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    // A plugin's page is a sidebar row or a destination the System or Settings page lists.
-    const destinations = (html: string) => [
-      ...rows(html),
-      ...hubChildren("system", "/db").map((node) => node.id),
-      ...hubChildren("settings", "/db").map((node) => node.id),
-    ];
-    const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
-    expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
   });
   it.each([true, false])(
     "marks the sidebar busy only while navigation is in flight (%s)",
@@ -227,7 +185,7 @@ describe("database connection navigation", () => {
     ]);
     expect(html).toContain('title="Working agents / active agents"');
     expect(html).toContain('title="Disk space used"');
-    expect(html).toContain('title="Number of projects in this factory"');
+    expect(html).toContain('title="Number of projects"');
   });
 
   it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
@@ -427,7 +385,7 @@ describe("database connection navigation", () => {
     const html = navigation(null);
     expect(html).not.toContain("page-tab-icon");
     expect(html.match(/<button[^>]*role="tab"[^>]*><span class="page-tab-label">/g)).toHaveLength(
-      7,
+      6,
     );
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
@@ -473,7 +431,7 @@ describe("database connection navigation", () => {
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
     // System and Settings stay open without a database; their lists gate their own pages.
-    for (const id of ["inbox", "factory", "chat", "system", "settings"]) {
+    for (const id of ["inbox", "chat", "system", "settings"]) {
       const tab = html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0];
       expect(tab).toBeDefined();
       expect(tab).not.toContain("disabled");

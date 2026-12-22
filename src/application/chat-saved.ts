@@ -1,0 +1,53 @@
+import type { SavedChat } from "../bridge/index.js";
+import type { ChatSession } from "./conversation-coordinator.js";
+import { restoreQueue } from "./message-queue.js";
+
+type Identity = Pick<SavedChat, "directoryId" | "runId" | "provider" | "commandHash">;
+
+/** What a project chat's file keeps of its session. */
+export function savedChatOf(session: ChatSession, identity: Identity): SavedChat {
+  return {
+    format: 1,
+    ...identity,
+    ...(session.title === undefined ? {} : { title: session.title }),
+    ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
+    archived: session.archived,
+    selectedAt: session.selectedAt,
+    tasks: session.tasks,
+    ...(session.taskId ? { taskId: session.taskId } : {}),
+    ...(session.retiredWorkers.size
+      ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
+      : {}),
+    ...(session.integration ? { integration: session.integration } : {}),
+    ...(session.workstream ? { workstream: session.workstream } : {}),
+    ...(session.directNotes.length ? { directNotes: session.directNotes } : {}),
+    ...(session.queue.length ? { queue: session.queue } : {}),
+  };
+}
+
+/**
+ * Whether a saved chat is closed. A chat of a spec or workflow an earlier Code60 had starts
+ * closed, so those do not fill the chat list; opened again, it is saved as an ordinary chat.
+ */
+export const savedArchived = (saved: SavedChat): boolean =>
+  saved.archived || saved.spec !== undefined || saved.workflow !== undefined;
+
+/** Takes a saved chat's file into its new session. */
+export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
+  session.saved = saved;
+  session.title = saved.title;
+  // A title saved before sources were recorded may be a person's rename, so protect it.
+  session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
+  session.archived = savedArchived(saved);
+  // Drop what chats saved with a tactic still carry.
+  session.tasks = saved.tasks.map(({ tactic: _tactic, cleared: _cleared, ...task }) => task);
+  for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
+  session.taskId = saved.taskId;
+  session.workstream = saved.workstream;
+  session.directNotes = saved.directNotes ?? [];
+  session.integration = saved.integration;
+  session.selectedAt = saved.selectedAt;
+  session.restored = true;
+  session.updatesPaused = true;
+  restoreQueue(session, saved.queue);
+}

@@ -39,7 +39,7 @@ export type SessionResourceFactory = (
 
 /**
  * Decorates `agents` so every session it starts or restores gets fresh resources. `openSession`
- * applies it for runs and for workflow sessions. The hook is explicit and per-run; helpers and
+ * applies it for runs. The hook is explicit and per-run; helpers and
  * scheduler dependencies stay undecorated.
  */
 export function sessionResourceAgents(

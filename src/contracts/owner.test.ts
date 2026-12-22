@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatOwner,
-  nextStep,
-  type OwnerAddress,
-  ownerAddressSchema,
-  parseOwner,
-} from "./owner.js";
+import { formatOwner, ownerAddressSchema, parseOwner } from "./owner.js";
 
 const SPEC = "3f2a8c1e-5b4d-4e6f-9a7b-1c2d3e4f5a6b";
 
@@ -40,11 +34,5 @@ describe("owner addresses", () => {
   it("rejects non-strings and ids that do not fit", () => {
     expect(ownerAddressSchema.safeParse(7).success).toBe(false);
     expect(() => formatOwner({ kind: "chat", runId: "a b" })).toThrow(/Owner must be/);
-  });
-
-  it("takes Relay as the owner's owner of a Work Owner and the person after everyone else", () => {
-    expect(nextStep(`spec:${SPEC}`)).toBe("relay");
-    const last: OwnerAddress[] = ["relay", "assistant:a", "chat:r1"];
-    for (const address of last) expect(nextStep(address)).toBeNull();
   });
 });

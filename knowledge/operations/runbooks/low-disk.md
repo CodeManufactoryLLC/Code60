@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose volume exhaustion affecting the 2 GiB scheduler floor, transcripts, databases, or diagnostics.
-updated: 2026-11-30
+updated: 2026-12-22
 code_refs:
   - src/automation/executor.ts
   - src/application/health-check.ts
@@ -35,7 +35,7 @@ Scheduled Jobs history or **System → Health Check** reports `low_disk`, schedu
 ## 3. Supported recovery (only after explicit consent)
 
 1. Stop starting new agents, image builds, model downloads, and packaging jobs.
-2. Ask permission before pausing future schedules or cancelling active work. Closing the browser leaves both interactive and scheduled work running; **Stop all** stops interactive work only; **Stop Code60 Backend** stops interactive agents, scheduled jobs, and active workflows together.
+2. Ask permission before pausing future schedules or cancelling active work. Closing the browser leaves both interactive and scheduled work running; **Stop all** stops interactive work only; **Stop Code60 Backend** stops interactive agents and scheduled jobs together.
 3. Remove only identified disposable output owned by the current task and no longer needed. Obtain explicit authorization before deleting any other user data, and retain evidence needed to diagnose failed or uncertain runs.
 4. Never delete `node_modules`, package/BuildKit caches, other worktrees, SQLite databases, transcripts, Relay history, or lock files as a quick repair. Never run global Docker prune; `npm run devcontainer -- down` removes only its own container and exported image while preserving host artifacts and caches.
 5. After restoring headroom on every affected volume, clear any persistence latch via supported stop/start or recheck procedures, then obtain explicit approval before resuming future schedules.

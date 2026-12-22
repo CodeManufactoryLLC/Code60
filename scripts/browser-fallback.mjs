@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the browser eval (E9): the requests, a
 // canned `code60_browser`, and the graders. No provider calls and no browser, so the routine

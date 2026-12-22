@@ -24,8 +24,8 @@ export type ActorRole = (typeof ACTOR_ROLES)[number];
 
 /**
  * One vocabulary for who acted. `person` is the user, `system` is Code60 itself (optionally one
- * named part of it, such as the Factory `line` or the Debugger `supervisor`), and `agent` is a
- * model session in a role. `id` names the chat, run or workflow the actor is, when there is one.
+ * named part of it, such as the Debugger `supervisor`), and `agent` is a
+ * model session in a role. `id` names the chat or run the actor is, when there is one.
  */
 export const actorSchema = z.strictObject({
   kind: z.enum(["person", "system", "agent"]),
@@ -71,15 +71,15 @@ export const MESSAGE_CHANNELS = [
   "dispatch",
   /** Worker results delivered to their orchestrator. */
   "worker-update",
-  /** Code60's own updates: accepted plan, review feedback, conflicts, continue. */
+  /** Code60's own updates: review feedback, conflicts, continue. */
   "update",
   /** A timer the agent set waking it. */
   "timer",
-  /** A Debugger incident brief or a Factory line request to Relay. */
+  /** A Debugger incident brief to Relay. */
   "brief",
   /** A fresh session's first turn after the earlier session was lost. */
   "handoff",
-  /** A workflow worker, verifier or coordinator turn. */
+  /** A turn of a workflow an earlier version ran. */
   "workflow",
   /** A one-turn helper: title, overview, review, draft, memory. */
   "helper",
@@ -92,7 +92,7 @@ export const MESSAGE_INTENTS = ["instruct", "report", "ask", "answer", "control"
 
 /**
  * The ids that tie a message to the work it belongs to. `traceId` is the outermost one that
- * exists: the spec, else the workflow, else the chat's first run. It is derived, never minted.
+ * exists: the chat's first run, or the spec or workflow in an earlier version's record. It is derived, never minted.
  */
 export const messageTraceSchema = z.strictObject({
   traceId: z.string().min(1).max(128),

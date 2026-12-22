@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { systemActor } from "../../bridge/index.js";
 import {
   briefSender,
-  personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
@@ -52,16 +51,6 @@ describe("Relay's routes in the lasting mailbox", () => {
       caseIds: ["a", "b"],
     });
     expect(relayMail(row(relayKeys.brief([], "p")))).toEqual({ route: "relay.brief", caseIds: [] });
-    expect(relayMail(row(relayKeys.question("w", "q")))).toEqual({
-      route: "spec.build-question",
-      workflowId: "w",
-      questionId: "q",
-    });
-    expect(relayMail(row(relayKeys.plan("plan-1", 3, "p")))).toEqual({
-      route: "plan.accepted",
-      planId: "plan-1",
-      revision: 3,
-    });
     expect(relayMail(row(relayKeys.feedback("rev", "batch", "p")))).toEqual({
       route: "review.feedback",
       reviewId: "rev",
@@ -71,17 +60,19 @@ describe("Relay's routes in the lasting mailbox", () => {
     expect(relayMail(row(relayKeys.worker("t1", "r1", 2), "x", "workflow:w"))).toBeUndefined();
     expect(relayMail(row("escalated:mail-1"))).toBeUndefined();
     expect(relayMail(row(undefined))).toBeUndefined();
-    expect(relayMail(row("plan:plan-1:three:p"))).toBeUndefined();
+    expect(relayMail(row("feedback:rev:batch"))).toBeUndefined();
+    // Plans and workflow questions an earlier Code60 saved: no route's, so the mailbox sends them.
+    expect(relayMail(row("plan:plan-1:3:p"))).toBeUndefined();
+    expect(relayMail(row("question:w:q"))).toBeUndefined();
   });
 
-  it("sends a brief first, then Relay's plan and feedback, other mail, worker results, schedule runs and questions", () => {
+  it("sends a brief first, then feedback, other mail, worker results, schedule runs and agents' messages", () => {
     const rows = [
-      row(relayKeys.question("w", "q"), "question"),
+      row("agent-message:m-1:relay", "message"),
       row(relayKeys.schedule("p"), "schedule"),
       row(relayKeys.worker("t1", "r1", 1), "worker"),
       row("note", "other", "workflow:w"),
       row(relayKeys.feedback("rev", "b", "p"), "feedback"),
-      row(relayKeys.plan("plan", 1, "p"), "plan"),
       row(relayKeys.brief(["c"], "p"), "brief"),
     ];
     const order: (string | undefined)[] = [];
@@ -91,7 +82,7 @@ describe("Relay's routes in the lasting mailbox", () => {
       order.push(...ids.map((id) => waiting.find((entry) => entry.id === id)?.text));
       waiting = waiting.filter((entry) => !ids.includes(entry.id));
     }
-    expect(order).toEqual(["brief", "plan", "feedback", "other", "worker", "schedule", "question"]);
+    expect(order).toEqual(["brief", "feedback", "other", "worker", "schedule", "message"]);
   });
 
   it("joins worker results of one task, up to 20, and other conversations' mail into one batch", () => {
@@ -141,16 +132,16 @@ describe("Relay's routes in the lasting mailbox", () => {
       text: "Brief",
       sender: briefSender(systemActor("supervisor")),
     });
-    expect(relayTurn([row(relayKeys.plan("plan", 1, "p"), "Plan")], "assistant:a1")).toMatchObject({
-      sender: personActionSender("plan.accepted.relay"),
-    });
-    expect(relayTurn([row(relayKeys.feedback("r", "b", "p"), "Fix")], "relay")).toMatchObject({
+    expect(
+      relayTurn([row(relayKeys.feedback("r", "b", "p"), "Fix")], "assistant:a1"),
+    ).toMatchObject({
       sender: reviewSender("review.feedback-prefix.relay"),
     });
     expect(relayTurn([row(relayKeys.schedule("p"), "Run")], "relay")).toMatchObject({
       sender: scheduleRunSender(),
     });
     expect(relayTurn([row("note", "Mail", "workflow:w")], "relay")).toBeUndefined();
+    expect(relayTurn([row("plan:plan-1:3:p", "Old plan")], "relay")).toBeUndefined();
     expect(relayTurn([], "relay")).toBeUndefined();
   });
 });

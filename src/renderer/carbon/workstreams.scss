@@ -1,0 +1,228 @@
+// Workstreams on the Chats page: the tree above the chat history, what the Work Owner asks, and
+// the task or file open beside the chat.
+@use '@carbon/react/scss/spacing' as space;
+@use '@carbon/react/scss/type' as type;
+
+@layer carbon-app {
+  .workstream-list {
+    padding-block-end: space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  // One line above the Work Owner's chat, beside the button that opens the files panel.
+  .carbon-app .workstream-heading .content-page-heading {
+    min-block-size: 3rem;
+    padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;
+    margin: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    .content-page-title {
+      @include type.type-style('heading-02');
+    }
+  }
+
+  .code60-tree__marked {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+
+    .code60-tree__name {
+      flex: 0 1 auto;
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .workstream-steps {
+    @include type.type-style('helper-text-01');
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: space.$spacing-01;
+    color: var(--cds-text-secondary);
+  }
+
+  .workstream-step {
+    inline-size: space.$spacing-03;
+    block-size: space.$spacing-03;
+    border: 1px solid var(--cds-icon-secondary);
+
+    &[data-done] {
+      background: var(--cds-icon-secondary);
+    }
+  }
+
+  // Hover names each box; keyboard focus on the row shows the words of the next step instead.
+  .workstream-step-next {
+    display: none;
+  }
+
+  .cds--tree-node:focus-visible > .cds--tree-node__label .workstream-step-next {
+    display: inline;
+    max-inline-size: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .workstream-create,
+  .workstream-task {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-06;
+  }
+
+  .workstream-question {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-04;
+    padding: space.$spacing-05;
+    background: var(--cds-layer-01);
+    border-inline-start: 3px solid var(--cds-border-interactive);
+
+    & + & {
+      margin-block-start: space.$spacing-05;
+    }
+
+    > .cds--form-item {
+      inline-size: 100%;
+    }
+  }
+
+  .workstream-question-text {
+    @include type.type-style('body-01');
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  .workstream-commit,
+  .workstream-facts dt {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .workstream-facts {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    margin: 0;
+
+    dd {
+      @include type.type-style('body-compact-01');
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .workstream-question-file {
+    inline-size: 100%;
+    padding: space.$spacing-05;
+    background: var(--cds-background);
+  }
+
+  .workstream-question-actions,
+  .workstream-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03;
+  }
+
+  .workstream-panel {
+    display: flex;
+    flex: 0 1 26rem;
+    flex-direction: column;
+    min-inline-size: 18rem;
+    min-block-size: 0;
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-background);
+  }
+
+  .workstream-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    padding: space.$spacing-03 space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    h2 {
+      @include type.type-style('heading-compact-01');
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .workstream-panel-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    min-block-size: 0;
+    padding: space.$spacing-05;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .workstream-task-steps {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-03;
+    padding: 0;
+    border: 0;
+
+    legend {
+      @include type.type-style('label-01');
+      margin-block-end: space.$spacing-03;
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  .workstream-task-step {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-02;
+    inline-size: 100%;
+
+    > .cds--checkbox-wrapper {
+      flex: none;
+      margin: space.$spacing-03 0 0;
+    }
+
+    > .cds--text-input-wrapper {
+      flex: 1;
+    }
+  }
+
+  .workstream-task-links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+
+    h3 {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  .workstream-file-text {
+    @include type.type-style('code-01');
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  // Below this width the open task or file takes the chat's place until it is closed.
+  @media (max-width: 66rem) {
+    .chat-workspace-body:has(> .workstream-panel) > .chat-conversations {
+      display: none;
+    }
+
+    .workstream-panel {
+      flex: 1 1 auto;
+    }
+  }
+}

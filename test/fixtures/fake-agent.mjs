@@ -42,7 +42,7 @@ createFakeAgent({
       );
   },
   sessionInfo: process.argv.includes("--session-info"),
-  planWorkflow: process.argv.includes("--plan"),
+  workstream: process.argv.includes("--workstream"),
   reviewWorkflow: process.argv.includes("--review"),
   relayWorkflow: process.argv.includes("--relay"),
   browserWorkflow: process.argv.includes("--browser"),

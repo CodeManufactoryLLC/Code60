@@ -6,7 +6,6 @@ export type {
   ScheduleOwner,
   ScheduleSummary,
   ScheduleTool,
-  WatchedLine,
 } from "../contracts/index.js";
 export {
   isScheduleTool,
@@ -15,6 +14,5 @@ export {
   renderScheduleRun,
   SCHEDULE_ID_PATTERN,
   SCHEDULE_LIMITS,
-  sameOwner,
   scheduleDraftFromTool,
 } from "../contracts/index.js";

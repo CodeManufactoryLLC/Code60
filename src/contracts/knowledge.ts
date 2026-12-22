@@ -2,7 +2,6 @@ import { z } from "zod";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { pinnedAdapterCommand } from "./compatibility.js";
 import { pages, settingsSections } from "./navigation.js";
-import { PLUGINS } from "./plugins/index.js";
 
 z.config({ jitless: true });
 
@@ -36,7 +35,6 @@ const tab = z.discriminatedUnion("kind", [
     path: relative,
     savedRevision: z.boolean(),
   }),
-  z.strictObject({ id: sequence, kind: z.literal("plan"), planId: uuid }),
   z.strictObject({ id: sequence, kind: z.literal("revision"), reviewId: uuid, revisionId: uuid }),
   z.strictObject({
     id: sequence,
@@ -174,7 +172,7 @@ export const MCP_KNOWLEDGE_TOOL_DEFINITIONS = [
   {
     name: "code60_read_view",
     description:
-      "Read bounded supported open-view content using panelId, tabId and revision from the tabs section. Only caller-owned plans/reviews and main-owned cached file previews are readable. Other chats and arbitrary files are not. Returns explicit unavailable/incomplete states. Pass the returned contentRevision when continuing at nextOffset.",
+      "Read bounded supported open-view content using panelId, tabId and revision from the tabs section. Only caller-owned reviews and main-owned cached file previews are readable. Other chats and arbitrary files are not. Returns explicit unavailable/incomplete states. Pass the returned contentRevision when continuing at nextOffset.",
     properties: {
       panelId: { type: "string", format: "uuid" },
       tabId: { type: "integer", minimum: 0 },
@@ -255,7 +253,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Navigation sidebar, docked in a desktop-sized window (Hide sidebar beside Back / Forward) or opened from the header menu button in a narrow one, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
+    "Inbox, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -291,11 +289,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "relay",
     "Relay",
-    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. Relay alone answers for each Factory's result: it approves written specs, queues, continues, moves back to Ready, pulls now and answers waiting builds, with the page's checks. The Ask drawer always shows Relay. On a spec or workflow page, each message carries that page as a tag above the message field that you can remove; what only you may do (a Factory's switch and settings, a permission request's choices) stays on the page.",
+    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for GitHub and table tools. It lists the workstreams of every project and messages their Work Owners, but cannot create or archive a workstream or change its limits. The Ask drawer always shows Relay. On a project page, each message carries that project as a tag above the message field that you can remove.",
     "Sidebar → Chats, or header → Ask (Mod+K)",
     "provider",
     "existing-tools",
-    "Requires explicit target and direct/worktree mode; selection and history grant no authority. Every automatic message (worker results, schedule runs, briefs, questions, plans, feedback) reaches it through its mailbox, after the person's queued messages. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.",
+    "Requires explicit target and direct/worktree mode; selection and history grant no authority. Every automatic message (worker results, schedule runs, briefs, Work Owner messages, feedback) reaches it through its mailbox, after the person's queued messages. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.",
   ),
   feature(
     "custom-agents",
@@ -317,7 +315,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Opening a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Stop project work stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Forget stops the project's project-owned work, closes its terminals and removes the project from Code60; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Stored projects appear in Commands, most recently opened first, as Open project and Forget project, with Forget all projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.",
     "Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Codebase Index's repository chooser uses the same tree but chooses only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Stop project work requires the Stop project work confirmation; cancelling leaves work running. Forget asks for its own Forget project confirmation naming the folder; cancelling keeps the project open and listed.",
   ),
-  ...PLUGINS.map((plugin) => plugin.capability),
+  feature(
+    "project-pages",
+    "Projects page",
+    "Read one project's open and merged pull requests with their checks, its open issues, and its chats.",
+    "Sidebar → Projects → choose a project → Pull requests, Issues or Chats",
+    "database",
+    "human-only",
+    "Shows one project, the first known project until Project chooses another; the tab stays as the project changes. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat. It changes nothing.",
+  ),
   feature(
     "workers",
     "Workers",
@@ -336,16 +342,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "existing-tools",
     "Default Headless. Each live conversation owns its mode and browser connection; no saved setting. status/set-mode never launch processes. list-tools/call lazily run pinned Playwright MCP through Node.js/npm; Chrome must be installed. Existing Browser requires the Playwright Chrome extension and connection approval. Switching modes closes the old connection and loses isolated state; errors never fall back. Calls are serialized, bounded to 100 seconds, and cancellation/Stop/Undo/provider replacement/shutdown close owned processes. External website changes are not undone by message Undo. Browser tools are unavailable to workers, setup probes, helpers and the scheduler. User-configured MCP servers stay independent. Only product-allowed browser tools; no host-code, install, upload or WebMCP tools. Private npm context; 32 MiB temporary automatic artifacts, explicit outputs directly in the owning conversation workspace. Only dispatched turns have browser authority. No native desktop control.",
     "Existing Browser uses the extension's connection approval; Code60 does not bypass it or provide an extension token.",
-  ),
-  feature(
-    "plans",
-    "Plans",
-    "Propose and track structured, revisioned plans (goal/scope, exclusions, assumptions, ordered tasks with details and verification criteria, rounded completion percentages, and cumulative running time); use View Plan in a blank Files tab to reopen the current conversation’s latest saved plan.",
-    "Chat → right sidebar → + New Tab → View Plan → existing plan tab",
-    "runtime",
-    "existing-tools",
-    "No agent tool can accept a plan.",
-    "View Plan appears beside Open Files and Open Memory Recall on blank/empty tabs only. It reopens the current session's latest existing plan without generating or accepting one. Human Accept authorizes only that revision and targets; the accepted plan reaches its conversation through that conversation's mailbox, at its next free turn. Execution time counts running intervals only; Resume adds to the saved total. Restart keeps recorded time without restoring authority or counting downtime; older executed plans may lack historical timing.",
   ),
   feature(
     "reviews",
@@ -409,7 +405,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Rules",
     "none",
     "human-only",
-    "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
+    "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, and Scheduled Jobs. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
     "message-envelopes",
@@ -418,7 +414,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "A chat, Relay or a worker's conversation → Sent by, under a prompt",
     "none",
     "read",
-    "Only for prompts recorded since this was added. The text is kept with the run's records. Workflow and helper turns record the same envelope, not yet shown in the Workflow player. A spec's Ready tab says who approved it. Code60 tool calls are recorded by name, input digest and outcome.",
+    "Only for prompts recorded since this was added. The text is kept with the run's records. Helper turns record the same envelope. Code60 tool calls are recorded by name, input digest and outcome.",
   ),
   feature(
     "orchestration-permissions",
@@ -453,7 +449,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "token-vision",
     "TokenVision",
-    "Show AI-generated text (assistant messages, thoughts, plans, workflow text and memories) in the Oxanium font, in a color you choose for light and dark mode.",
+    "Show AI-generated text (assistant messages, thoughts and memories) in the Oxanium font, in a color you choose for light and dark mode.",
     "Settings → TokenVision",
     "none",
     "human-only",
@@ -463,11 +459,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "mission-control",
     "Mission Control",
-    "Inspect live telemetry (estimated token spend, CPU, disk, running and working agents, open Debugger cases, ACP/turn event counts) in a VS Code-style workbench of tabbed panel groups: Trends, Workflows, Events, Terminal, Heartbeat, Snapshot JSON and Event log, which can be resized, split, re-docked by dragging tabs, added, closed and maximized, with a Chat History sidebar opening chats in a docked drawer.",
+    "Inspect live telemetry (estimated token spend, CPU, disk, running and working agents, open Debugger cases, ACP/turn event counts) in a VS Code-style workbench of tabbed panel groups: Trends, Events, Terminal, Heartbeat, Snapshot JSON and Event log, which can be resized, split, re-docked by dragging tabs, added, closed and maximized, with a Chat History sidebar opening chats in a docked drawer.",
     "Settings → Mission Control",
     "none",
     "read",
-    "Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps; each Trends panel has its own window, metrics and curve/smoothing settings, and each window in use is fetched once. The layout persists in browser storage with Default, Monitoring and Terminal focus presets and Reset; every drag action has a keyboard path (group menu, Alt+Left/Right, Delete, focusable sashes). Terminal, Workflows and Heartbeat are single-instance. Includes a collapsible left Chat History sidebar opening chats in a narrow drawer. Telemetry RPC is read-only; no agent or MCP access.",
+    "Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps; each Trends panel has its own window, metrics and curve/smoothing settings, and each window in use is fetched once. The layout persists in browser storage with Default, Monitoring and Terminal focus presets and Reset; every drag action has a keyboard path (group menu, Alt+Left/Right, Delete, focusable sashes). Terminal and Heartbeat are single-instance. Includes a collapsible left Chat History sidebar opening chats in a narrow drawer. Telemetry RPC is read-only; no agent or MCP access.",
     "Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.",
   ),
   feature(
@@ -477,7 +473,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → GitHub → Sign In with GitHub; Repository (when several repositories are open); a row's actions menu → Comment, Merge, Rerun Failed Checks or Close; Actions → Disconnect; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks, code60_github_comment, code60_github_merge, code60_github_set_state, code60_github_rerun_failed",
     "none",
     "existing-tools",
-    "Database- and provider-independent. Changes from the page: comment; merge only at the head commit shown; close; rerun the head commit's failed GitHub Actions runs. Each is sent once; an unanswered change is reported as unknown and the list is read again. Agents can make the same changes; Code60 asks in the chat first unless GitHub auto-approval is on in Settings → Auto-Approve (default off). Only a Factory pushes, creates or merges unasked, and it pushes with the same sign-in, to the project's github.com repository; no review, labels or logs. Supports github.com only; each repository is a project's origin remote, read locally. It shows one repository at a time: the first open one until you pick another. While shown and not paused, the page rereads about every minute and on becoming visible, in one GitHub request; reads of a repository are shared for 15 seconds; a failed background read keeps what is shown. The browser names a project only by an opaque ID, never a path. Agent tools go to every orchestrator, never workers; Relay and Custom Assistants name a known project. Sign In with GitHub shows a code to enter on GitHub. The sign-in is verified with GitHub, then stored write-only in the OS keychain (or, with consent when no keychain is usable, in backend memory until restart, or in a Code60 container in a private file in its persistent home that survives restarts); its token is sent only to api.github.com and to the Factory's push, and never reaches agents, providers, terminals or MCP connectors. Code60 reaches only repositories with its app installed. Code60 renews the token itself; the page shows when the sign-in ends and warns a week ahead. Personal access tokens are not supported; one an earlier release stored is shown as rejected until you sign in. GitHub refuses an app's push that changes .github/workflows, so such a Factory build stops in Needs attention. One read returns at most 30 open pull requests and 30 open issues; each pull request's check summary counts check runs and commit statuses. When GitHub rate-limits the token, Code60 sends nothing with it until the reset time (at most an hour); unchanged REST reads use GitHub's 304 Not Modified, which does not count. The backend also reads up to 32 known projects, open or not: each one's open pull requests, issues and 20 latest merges; a failing project leaves the rest. A failed read or refused change shows its fixed reason with GitHub's own words after it, credentials redacted and cut to 2 KiB; agent tools get the fixed reason only. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. No GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
+    "Database- and provider-independent. Changes from the page: comment; merge only at the head commit shown; close; rerun the head commit's failed GitHub Actions runs. Each is sent once; an unanswered change is reported as unknown and the list is read again. Agents can make the same changes; Code60 asks in the chat first unless GitHub auto-approval is on in Settings → Auto-Approve (default off). Only a workstream pushes, creates or merges, within its limits and with the same sign-in, to the project's github.com repository; no labels or logs. Supports github.com only; each repository is a project's origin remote, read locally. It shows one repository at a time: the first open one until you pick another. While shown and not paused, the page rereads about every minute and on becoming visible, in one GitHub request; reads of a repository are shared for 15 seconds; a failed background read keeps what is shown. The browser names a project only by an opaque ID, never a path. Agent tools go to every orchestrator, never workers; Relay and Custom Assistants name a known project. Sign In with GitHub shows a code to enter on GitHub. The sign-in is verified with GitHub, then stored write-only in the OS keychain (or, with consent when no keychain is usable, in backend memory until restart, or in a Code60 container in a private file in its persistent home that survives restarts); its token is sent only to api.github.com and to a workstream's push, and never reaches agents, providers, terminals or MCP connectors. Code60 reaches only repositories with its app installed. Code60 renews the token itself; the page shows when the sign-in ends and warns a week ahead. Personal access tokens are not supported; one an earlier release stored is shown as rejected until you sign in. GitHub refuses an app's push that changes .github/workflows, so such a push fails with that reason. One read returns at most 30 open pull requests and 30 open issues; each pull request's check summary counts check runs and commit statuses. When GitHub rate-limits the token, Code60 sends nothing with it until the reset time (at most an hour); unchanged REST reads use GitHub's 304 Not Modified, which does not count. The backend also reads up to 32 known projects, open or not: each one's open pull requests, issues and 20 latest merges; a failing project leaves the rest. A failed read or refused change shows its fixed reason with GitHub's own words after it, credentials redacted and cut to 2 KiB; agent tools get the fixed reason only. Agent tools return at most 8000 characters of a body and 100 check runs, and mark GitHub text as untrusted. No GitHub Enterprise Server, multiple accounts, webhooks or background polling.",
     "Connecting and disconnecting are human-only; Disconnect asks for confirmation. Merge and Close ask in the page. An agent change asks in the chat unless GitHub auto-approval is on.",
   ),
   feature(
@@ -497,14 +493,14 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Providers → Code Mode beside a provider",
     "provider",
     "human-only",
-    "On by default for each provider marked On in COMPATIBILITY.md; other providers keep direct connector tools and show no switch. Chats and workers only, never workflows or scheduled jobs. A change applies to sessions that start after it. Scripts run in a sandbox with no network, files or environment and reach only the tools their session already held. Code60's own state-changing tools stay direct.",
+    "On by default for each provider marked On in COMPATIBILITY.md; other providers keep direct connector tools and show no switch. Chats and workers only, never scheduled jobs. A change applies to sessions that start after it. Scripts run in a sandbox with no network, files or environment and reach only the tools their session already held. Code60's own state-changing tools stay direct.",
     "Approving a script approves every tool call in it. Only a person can change the switch.",
   ),
   feature(
     "model-settings",
     "Model and reasoning",
-    "Set Factory model and reasoning defaults per role or override either when queueing a spec. In chats, switch between turns and save confirmed role defaults for new sessions.",
-    "Projects → Settings → Factory → Build or Review. Add to Factory queue or Approve and queue → Build or Verify → Provider. Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default",
+    "Switch model and reasoning between turns in a chat, and save confirmed role defaults for new sessions.",
+    "Chat or worker composer → Model. Settings → Providers → Clear beside a saved model default",
     "provider",
     "human-only",
     "Only settings advertised by the provider are available. Each build keeps its settings through repairs. If a choice is unavailable, the build waits. Chat changes require an idle connected session. Busy: Available after this turn; ended: Last reported; timeout: Model unconfirmed. Defaults apply only to new sessions, model first; unavailable values produce notes, never substitutes. Orchestrator covers Relay, project chats and Custom Assistants. Workers do not follow parent changes. No changes to helpers, automation or resumed sessions.",
@@ -532,11 +528,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "automations",
     "Background Jobs",
-    "Background jobs run recurring single-prompt and workflow jobs on their own, outside any conversation. A person can no longer create or edit one; jobs saved earlier keep running, and System → Schedules lists them with Run Now, Pause, Resume and End.",
+    "Background jobs run recurring single-prompt jobs on their own, outside any conversation. A person can no longer create or edit one; jobs saved earlier keep running, and System → Schedules lists them with Run Now, Pause, Resume and End.",
     "System → Schedules → Background Jobs; the old Scheduled Jobs link and command open Schedules.",
     "none",
     "human-only",
-    "Jobs keep their schedule and run in the backend, with the same lanes (1 single-prompt job and 2 workflow jobs at a time), per-repository exclusivity and deny-by-default prompt tools; their workflows show on the Workflow tab of a spec only when they build one. Closing the browser leaves scheduled work running; stopping the backend stops it.",
+    "Jobs keep their schedule and run in the backend, one at a time, with deny-by-default prompt tools. Saved workflow jobs were removed with workflows; the Inbox names them once. Closing the browser leaves scheduled work running; stopping the backend stops it.",
     "End asks for confirmation: Cancel active work first. Saved run evidence and worktrees are kept.",
   ),
   feature(
@@ -546,26 +542,27 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Relay, Custom Assistant and project chat agents → code60_set_schedule, code60_list_schedules, code60_report_run and code60_end_schedule; chat header → Timers → a timer’s options → Pause, Resume or End; System → Schedules",
     "runtime",
     "existing-tools",
-    "Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or background jobs; a turn an incident brief started may only list them. At most 10 schedules per conversation, 3 of them with a goal, and 1,000 in all. A single run is 10 seconds to 7 days away; a repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time, and stops after its number of runs (at most 1,000) or when it is ended. Only Relay and Custom Assistants set goals, and only Relay watches a project's Factory. With only if changed, Code60 compares in code, before each run, the Factory lines of the named projects and the conversation's ended worker turns; when nothing changed Relay's run is skipped with no model turn, however long that lasts. A Custom Assistant's or project chat's run is skipped only while one of its workers is in a turn; otherwise it is sent, because Code60 could not see a change. A run that comes due again before it was sent is merged into it, never queued. A conversation can record the outcome during its scheduled turn. A project chat stops retrying an escalated update until a new run comes due. Schedules are saved with the scheduler's state and resume after a restart; a run missed while Code60 was stopped is not caught up (a missed single run is sent once), and a run that waited is sent after the restart. A Custom Assistant that is not open is opened in the background for its run. Stop or Cancel holds runs, across restarts too, until the person writes again. Undo of a request ends the schedules it set; archiving an assistant ends its schedules. The chat header shows a timer count. Timers shows the countdown, recurrence and name for each schedule. System → Schedules lists the next run, last outcome and skipped quiet runs; one the person pauses, resumes or ends is named in a notice before the conversation's next message.",
+    "Every orchestrator (Relay, Custom Assistants and project chats), never workers or background jobs; a turn an incident brief started may only list them. At most 10 schedules per conversation, 3 of them with a goal, and 1,000 in all. A single run is 10 seconds to 7 days away; a repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time, and stops after its number of runs (at most 1,000) or when it is ended. Only Relay and Custom Assistants set goals. With only if changed, a run is skipped with no model turn while no worker turn of the conversation has ended since the last run and one is still under way; otherwise it is sent. A run that comes due again before it was sent is merged into it, never queued. A conversation can record the outcome during its scheduled turn. A project chat stops retrying an escalated update until a new run comes due. Schedules are saved with the scheduler's state and resume after a restart; a run missed while Code60 was stopped is not caught up (a missed single run is sent once), and a run that waited is sent after the restart. A Custom Assistant that is not open is opened in the background for its run. Stop or Cancel holds runs, across restarts too, until the person writes again. Undo of a request ends the schedules it set; archiving an assistant ends its schedules. The chat header shows a timer count. Timers shows the countdown, recurrence and name for each schedule. System → Schedules lists the next run, last outcome and skipped quiet runs; one the person pauses, resumes or ends is named in a notice before the conversation's next message.",
     "No confirmation in the chat: a run only sends the conversation a message, and its turn runs under the conversation's usual permissions. End on System → Schedules asks first.",
   ),
   feature(
-    "workflows",
-    "Workflows",
-    "Run ordered coding tasks in dedicated worktrees of committed files, with repairs, decisions and accepted diffs tracked. Each task gets an independent verifier unless the project enables Skip independent verification in Factory settings. The Factory starts a workflow to build each spec, and a chat starts one with its Workflow tools; a person no longer creates, templates, schedules or runs workflows by hand. A capability's Delivery tab shows tasks, activity and questions. Factory workers and verifiers can exchange notes, consult the Work Owner and ask private advisers using code60_collaborate. Work Owners can send advice directly to their active build, Relay and other Work Owners in the project. Messages do not force a repair. Advice grants no authority. Active agent time shares one budget. By default, each Factory task gets a fresh verifier per round and medium and low findings pass automatically. High and critical findings and unrated rejections go to the Work Owner for focused repair or acceptance with a recorded reason. Under Projects → Settings → Factory → Review, Verify with follows the developer or uses its own provider and model settings. Override either role when queueing a spec. Review can reuse the task verifier, enforce a round limit and require resolution at or above Critical, High, Medium or Low. Enable Monotonic Scope to block only on defects the latest round introduced. Earlier defects stay in the report. At the limit the Work Owner panel lists remaining issues by priority. Only you can authorize another batch. Required checks and pull request review still apply. The Work Owner resolves blocked tasks and asks you in the capability chat only when it needs your decision.",
-    "A capability → Delivery (an Inbox workflow alert and a chat's Open workflow open it there); project chat agents → code60_list_workflows, code60_read_workflow, code60_read_workflow_events, code60_save_workflow_draft, code60_delete_workflow_draft, code60_start_workflow, code60_control_workflow, code60_steer_workflow and code60_answer_workflow",
-    "runtime",
+    "workstreams",
+    "Workstreams",
+    "A lasting body of work in one project, run by one Work Owner agent. The Work Owner decides how work is split, starts subagents, and keeps tasks and files in a private workspace folder. The person can edit a task or a file directly, message any subagent, and approve, disagree with or ask for changes to a file the Work Owner shows. The Work Owner can have a branch reviewed independently, push it, open and update its pull request, and merge it. The person sets how far agents go without asking and how many hours they may work per day.",
+    "Chats → Create Workstream; a workstream's row in Chat History opens its agents, tasks, pull requests and workspace; Actions → Limits; its Work Owner → code60_tasks, code60_workspace, code60_ask_person, code60_deliver, code60_review and code60_dispatch_agent with workstreamTask; Relay → code60_list_workstreams, code60_send and code60_reply",
+    "git",
     "existing-tools",
-    "Every orchestrator can list and read a project's Workflows and their activity, save unstarted drafts, start a draft, and pause (now or after the running turn), resume, stop, steer or answer a question of a started Workflow. It never answers a permission request, never edits or deletes a started Workflow, never applies, merges, commits or pushes its work, A project chat reaches only its own project's Workflows, and Relay and Custom Assistants those of a known project whose folder they name; workers, Scheduled Job runs and agents inside a Workflow get none of these tools. Drafts follow the rules, limits and defaults of any workflow, start from the project folder's current branch unless the chat names one, and are replaced only at their current revision; at most 100 drafts are kept. A Workflow a chat starts runs from committed files on that branch, so uncommitted edits are not included, and its activity records the chat behind each change. The player shows run activity with tool calls collapsed until expanded, recorded execution time, accepted-task progress, scheduled provenance when triggered by a schedule and ordered task configuration/results. Pause and resume are available for all active workflows. Choose Stop workflow to stop permanently. Cancel has initial focus. Execution runs directly inside Code60 Gateway using your verified Code60 providers over ACP, with each workflow saved as run records and its accepted work as commits on its own code60 branches—no separate engine daemon, bundled runtime or separate workflow login is required. Automatic permission approvals default on; a permission request they and the workflow rules do not allow is denied, never put to you. Work continues after closing the browser while the Code60 backend stays running; stopping the backend pauses or ends active workflows. Source files, HEAD and index stay unchanged; worktrees/evidence remain. No automatic apply or Undo integration. Read-only views never start execution. One active or uncertain workflow per source checkout, except Factory builds of one project, which run side by side up to its Builds at once (1 by default) while no other workflow is active there. An existing Factory build can resume for repairs alongside another workflow in a separate worktree, within the same build limit. Each workflow needs 2 GB of free disk more for every other live workflow of its project. A workflow whose tasks carry stages and lanes works on the tasks of one stage at the same time, up to four (Tasks at once, 1 to 4), each lane in its own worktree, merges each accepted task into the workflow's branch, and lists every open question with its task. A coordinating agent takes part in such a workflow: it briefs the workers of each stage, answers a worker's question when the plan settles it, may resolve a merge conflict (a verifier then checks the result), checks each merged stage before the next one starts and may send one task back for repair, and proposes a plan change when a task fails. It never accepts a task, changes the plan or answers a permission request, and when it fails or is late the workflow goes on without it: questions in standalone workflows go to the recorded owner, or to you when no one owns it or no one takes it in time, the conflict goes back to its task as a repair, and an unchecked stage waits for your answer. A Factory worker or verifier can request advice without handing over control. Other project chats have read access only. A workflow's settings can give the verifier another verified provider than the one that does the work, give the coordinator another provider, or turn the coordinator off; every provider a workflow names must be ready before it starts, and the player's details show who verifies and coordinates; at most 100 ordered tasks with 30 checks each (when enabled, the verifier must report each check as passed. Code60 itself runs only the check command saved in a Factory's settings, in the task's folder for up to 30 minutes even if verification is skipped, and accepts the task only when it exits with 0, otherwise the task goes back to its worker with the end of the command's output; checks written in a plan are never run by Code60), repair/retry allowances 0–30 (default two), optional time limits (an agent turn timeout of up to 1,440 minutes that cancels the turn and retries in a fresh session, and a workflow time limit of up to 10,080 minutes of active running time that pauses the run and asks you for more; 0 means no limit, and time paused or waiting for input never counts), and 1,000 retained workflows within 16 MiB. A reply that is not in the required form is asked for again without using up a repair. A task that uses up its retries asks you whether to allow more instead of failing the workflow, and each answer allows as many again as the plan's retries (at least one); a workflow at its time limit is paused, and an answer or Resume allows as much time again; a workflow whose provider needs sign-in or cannot be used is paused too, uses none of its retries, and an answer or Resume tries again; a Factory build waits at these questions as well, and is never asked for a permission. Worker and verifier questions go to the Work Owner without a timed handoff or Relay incident. When the Work Owner needs input, its question and recommendation appear in Delivery. Reply in the capability chat. If the Work Owner was unavailable, choose Retry Work Owner. Standalone workflows send questions to their recorded owner first. By default the workflow decides a reached retry or time limit itself: its coordinator allows more or passes it to you with its reason, and with no coordinator answer the limit is raised once and you are asked the next time. However the coordinator answers, one task's retries and the time limit are raised at most twice before you are asked; a workflow set to ask before raising a limit asks you every time. A start is refused before anything is created when less than 2 GB of disk space is free. After Code60 restarts, running workflows go on by themselves, and a start the last process left unconfirmed is sent again (Recover remains for one that is refused). While a workflow is open, the Ask drawer (header → Ask) tells Relay which workflow you are looking at, so it can read it and its events, answer its questions (which allows more retries or time), steer its tasks, and pause, resume or stop it. Workflow details lists each limit in use: running time and each task's retries, with what is used, what is allowed and what you added. Activity is paginated with labelled excerpts above 32,768 characters per detail and a display window of 1,000 events within one million characters.",
+    "Only a workstream's own Work Owner has these tools. Relay, Custom Assistants, workers and other chats are refused. Relay can list the workstreams and message their Work Owners, and Work Owners can message Relay and each other; a message grants no authority, and Relay cannot create, archive or change the limits of a workstream. Subagents work on their own branches and Code60 never merges them into the project folder. Delivery needs the GitHub sign-in and a github.com origin, sends only code60/ branches, and can force a push of one. By default agents may merge without asking; when the person sets a lower limit, actions past it wait for them, one confirmation each. After a restart or a missing answer Code60 reads GitHub before it sends anything again. The daily limit counts turns and reviews since local midnight, for the Work Owner and its subagents together; at the limit no turn starts by itself, and the person is still answered. An agent with a shell could still use the person's own GitHub sign-in, so branch protection on GitHub is the firm way to stop a merge. The workspace is outside the project's repository, beside the Code60 database, so the database must be outside the project. An edit based on an older version of a task or file is refused. At most 1,000 tasks of a workstream are read, and a task has at most 100 steps.",
+    "Creating, renaming and editing need no confirmation. Delivery past the limit asks first. Archive closes the Work Owner and stops its subagents; files, tasks and branches are kept, and the workstream can be opened again.",
   ),
   feature(
     "working-state",
     "Working State",
-    "Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request, branch or plan. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.",
+    "Relay, a Custom Assistant or a project chat records where its work stands: the goal, the phase and why it changed, the next step, approaches it tried and rejected, and what it produced, such as a pull request or branch. Code60 saves the record and shows it to the chat at the start of every turn, so the chat keeps its place when it gets long, restarts or continues in a fresh session.",
     "Relay, Custom Assistant and project chat agents → code60_record_state",
     "project",
     "existing-tools",
-    "Every orchestrator (Relay, Custom Assistants and project chats), never workers, workflows or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) and why (400), next step (400), one rejected approach and why (300 each), or one artifact as a label (120) and where it is (400). Done, with a reason, clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder beside its plans as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable. At 200,000 tokens of context, or half the model's window if smaller, Relay starts a fresh session on the same provider and model after its turn: the record carries over, its next request carries the recent conversation, and a note says the conversation was compacted.",
+    "Every orchestrator (Relay, Custom Assistants and project chats), never workers or scheduled jobs; a chat reaches only its own record. A call gives only what changed: goal (600 characters), phase (80) and why (400), next step (400), one rejected approach and why (300 each), or one artifact as a label (120) and where it is (400). Done, with a reason, clears the record. The record keeps the newest 20 tried approaches and 20 artifacts, one per label. Each turn starts with a snapshot of at most 2,400 characters that keeps the newest entries; with nothing recorded it says how to start one. The record is saved in the chat's folder as an append-only log of at most 4 MiB, kept across restarts; Undo of a request removes what was recorded since it. A record Code60 cannot read is never changed, and the chat is told it is unavailable. At 200,000 tokens of context, or half the model's window if smaller, Relay starts a fresh session on the same provider and model after its turn: the record carries over, its next request carries the recent conversation, and a note says the conversation was compacted.",
     "No confirmation: the record only changes what the chat is shown at the start of its own turns.",
   ),
   feature(
@@ -591,11 +588,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "debugger",
     "Debugger",
-    "The Problems table shows what each check detected, who has the case, its outcome, the next step and the repair and Relay history. Filter by status or expand a case for its fix, runbook and timeline. Diagnose everything runs passive Health Check probes. Code60 tries enabled local repairs and leaves unrepaired cases with you by default. Choose Ask Relay on an eligible case to send one report, Check again to repeat a probe, or Repair now for an available repair. Cases come from Health Check, Maintenance, failed jobs, workflows, agent runs and Factory specs. A spec in Needs attention or waiting on a build question gets one case after its Work Owner's step ends. A waiting case has no repair. It settles when answered, moved Back to Ready, removed from the line or deleted, or when the Factory is turned off or the project closed or forgotten. A stopped build keeps the case as Needs attention with the new fix and repair.",
+    "The Problems table shows what each check detected, who has the case, its outcome, the next step and the repair and Relay history. Filter by status or expand a case for its fix, runbook and timeline. Diagnose everything runs passive Health Check probes. Code60 tries enabled local repairs and leaves unrepaired cases with you by default. Choose Ask Relay on an eligible case to send one report, Check again to repeat a probe, or Repair now for an available repair. Cases come from Health Check, Maintenance, failed jobs and agent runs.",
     "System → Debugger",
     "none",
     "existing-tools",
-    "Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, queue a stopped Factory spec again, or install a connected provider whose executable is missing (only the release pinned in Code60, never a sign-in), once per failure. Automatically send Debugger reports to Relay starts off, including on upgrade. Turning it on allows up to 2 briefs per case (20 minutes each). Send workflow questions to Relay and Custom Assistants is separate and keeps its previous setting. Both share a limit of 12 turns a day. A brief starts a turn only when Relay is idle, connected and not stopped. A case waits 20 minutes for an unreachable Relay or 2 hours for a busy one. Sign-ins go to a person. A brief about a spec also carries its stored spec and project ids. A turn a brief starts gets no worker, plan, schedule or project authority, refused by Code60 itself; the one exception is a factory_waiting case, where it may read that project's Factory, the spec and its build's workflow, and answer the question that build waits on with code60_answer_workflow while it still waits, and no other workflow. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.",
+    "Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job, or install a connected provider whose executable is missing (only the release pinned in Code60, never a sign-in), once per failure. Automatically send Debugger reports to Relay starts off, including on upgrade. Turning it on allows up to 2 briefs per case (20 minutes each). At most 12 turns a day. A brief starts a turn only when Relay is idle, connected and not stopped. A case waits 20 minutes for an unreachable Relay or 2 hours for a busy one. Sign-ins go to a person. A turn a brief starts gets no worker, schedule or project authority, refused by Code60 itself. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.",
     "Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.",
   ),
   feature(
@@ -611,11 +608,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "usage",
     "Usage",
-    "Monitor estimated token burn rates by provider, model and surface, inspect heavy chats and workflows, audit individual turns, and export JSON, CSV or Markdown reports.",
+    "Monitor estimated token burn rates by provider, model and surface, inspect heavy chats, audit individual turns, and export JSON, CSV or Markdown reports.",
     "System → Usage and local terminal → code60 usage",
     "none",
     "human-only",
-    "No database is required. Captures quantitative per-turn telemetry across Relay, Custom Assistants, project chats, workers, Scheduled Jobs, Workflows and background helpers using a three-tier ladder (exact ACP PromptResponse.usage, derived usage_update/tool-wave estimates, and wire-text lower bounds). Local storage under $XDG_STATE_HOME/code60/usage/usage.sqlite retains up to 90 days or 500,000 turns of counts and opaque IDs only, never prompts, replies, file paths or credentials. Read-only monitoring without spend limits or guessed dollar rate tables; never exposed to agents, MCP or awareness.",
+    "No database is required. Captures quantitative per-turn telemetry across Relay, Custom Assistants, project chats, workers, Scheduled Jobs and background helpers using a three-tier ladder (exact ACP PromptResponse.usage, derived usage_update/tool-wave estimates, and wire-text lower bounds). Local storage under $XDG_STATE_HOME/code60/usage/usage.sqlite retains up to 90 days or 500,000 turns of counts and opaque IDs only, never prompts, replies, file paths or credentials. Read-only monitoring without spend limits or guessed dollar rate tables; never exposed to agents, MCP or awareness.",
     "Choose Clear usage history to remove retained usage rows while keeping transcripts, databases and worktrees. Cancel keeps history.",
   ),
   feature(
@@ -634,7 +631,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → About, Appearance, Auto-Approve, Auto-Refresh, Keyboard Shortcuts, Table Defaults or Text, Workspace → Color theme; Mod+/ or ? lists every shortcut",
     "none",
     "human-only",
-    "Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Appearance's Factory page card chooses, replaces or removes a wallpaper image (20 MB at most) shown behind the Factory page, sets its Background transparency (0 to 100%, fading it into the theme's background, never the grid; off without a wallpaper), and adjusts Glass blur (0 to 20 px, 3 by default) and Glass opacity (0 to 100%, 42 by default) for stage backgrounds and spec cards. These choices stay local to this browser. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.",
+    "Project and conversation disclosures retain their own state. System follows the operating system. Appearance's Accent color picker changes or resets the default verdigris. This browser keeps one accent for both themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any shortcut (Change, then press keys; a clash offers Replace) and imports or exports JSON; the keymap is saved in desktop preferences for browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and Mod+Shift+P Commands, custom keys kept; pages open with G then a letter within a second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, need the desktop app; Enter, arrows and Escape cannot be rebound.",
   ),
   feature(
     "updates",
@@ -699,10 +696,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "codebase-search",
     "Codebase Index",
     "Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under System → Codebase Index, and run hybrid semantic and lexical code search.",
-    "System → Codebase Index; Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status",
+    "System → Codebase Index; Relay, Custom Assistants, project chats, subagents, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status",
     "git",
     "read",
-    "No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.",
+    "No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.",
     "Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from System → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.",
   ),
   feature(
@@ -725,10 +722,8 @@ export const PAGE_CAPABILITIES = {
   providers: "providers",
   github: "github",
   chat: "projects",
-  projects: "project-tasks",
-  openspec: "specs",
-  specs: "specs",
-  factory: "factory",
+  projects: "project-pages",
+  openspec: "settings",
   tables: "data",
   advanced: "settings",
   "web-server": "web-server",
@@ -737,7 +732,6 @@ export const PAGE_CAPABILITIES = {
   "token-vision": "token-vision",
   "decision-model": "settings",
   experiments: "settings",
-  workflows: "workflows",
   "system-manager": "system-manager",
   "health-check": "health-check",
   heartbeat: "heartbeat",
@@ -806,29 +800,14 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_update_memory: "memory",
   code60_promote_memory: "memory",
   code60_forget_memory: "memory",
-  code60_capability_files: "specs",
-  code60_create_spec: "specs",
-  code60_list_specs: "specs",
-  code60_read_spec: "specs",
-  code60_update_spec: "specs",
-  code60_write_full_spec: "specs",
-  code60_factory_status: "factory",
-  code60_approve_spec: "factory",
-  code60_factory_control: "factory",
-  code60_list_spec_chats: "specs",
-  code60_propose_amendment: "specs",
-  code60_decide_workflow: "specs",
-  code60_send: "specs",
-  code60_reply: "specs",
-  code60_list_workflows: "workflows",
-  code60_read_workflow: "workflows",
-  code60_read_workflow_events: "workflows",
-  code60_save_workflow_draft: "workflows",
-  code60_delete_workflow_draft: "workflows",
-  code60_start_workflow: "workflows",
-  code60_control_workflow: "workflows",
-  code60_steer_workflow: "workflows",
-  code60_answer_workflow: "workflows",
+  code60_send: "workstreams",
+  code60_reply: "workstreams",
+  code60_list_workstreams: "workstreams",
+  code60_tasks: "workstreams",
+  code60_workspace: "workstreams",
+  code60_ask_person: "workstreams",
+  code60_deliver: "workstreams",
+  code60_review: "workstreams",
   code60_set_schedule: "schedules",
   code60_list_schedules: "schedules",
   code60_report_run: "schedules",
@@ -843,9 +822,6 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_get_activity_context: "activity",
   code60_report_activity: "activity",
   code60_create_command: "commands",
-  code60_create_plan: "plans",
-  code60_read_plan: "plans",
-  code60_update_plan: "plans",
   code60_get_context: "workers",
   code60_setup_git: "workers",
   code60_dispatch_agent: "workers",
@@ -896,7 +872,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. The Projects page of specs is under Plugins (KB-REF-020).",
+      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. Workstreams and the Projects page are in KB-REF-020.",
     tags: ["capabilities", "orchestration", "chat", "reference"],
     capabilities: ["relay", "custom-agents", "projects", "workers", "activity", "chat-attachments"],
   },
@@ -905,7 +881,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-002",
     title: "Capabilities: Workspace Navigation and Panels",
     summary:
-      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
+      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Reviews, and Undo.",
     tags: ["capabilities", "workspace", "panels", "reference"],
     capabilities: [
       "page-navigation",
@@ -913,7 +889,6 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "files",
       "terminal",
       "memory-recall",
-      "plans",
       "reviews",
       "apply-undo",
     ],
@@ -941,7 +916,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-004",
     title: "Capabilities: Schedules, Background Jobs, Debugger and Working State",
     summary:
-      "Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases and Working State. Heartbeat is in KB-REF-007; Workflows in KB-REF-023.",
+      "Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases and Working State. Heartbeat is in KB-REF-007.",
     tags: [
       "capabilities",
       "automation",
@@ -1014,38 +989,10 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "plugins",
     kbId: "KB-REF-020",
-    title: "Capabilities: Plugins",
-    summary:
-      "Projects and New spec, including pending context. Specs are in KB-REF-021 and Factory in KB-REF-024.",
-    tags: ["capabilities", "plugins", "reference"],
-    capabilities: ["project-tasks"],
-  },
-  {
-    id: "specs",
-    kbId: "KB-REF-021",
-    title: "Capabilities: Specs",
-    summary:
-      "Open specs in a dialog and search project files and Intent attachments. The Work Owner can propose active build amendments for a person to decide in chat. See KB-REF-024 for Factory.",
-    tags: ["capabilities", "plugins", "specs", "reference"],
-    capabilities: ["specs"],
-  },
-  {
-    id: "factory",
-    kbId: "KB-REF-024",
-    title: "Capabilities: Factory",
-    summary:
-      "Generated capability spec for the Factory plugin, which builds approved specs under a shared agent-minute budget. Specs are in KB-REF-021.",
-    tags: ["capabilities", "plugins", "factory", "reference"],
-    capabilities: ["factory"],
-  },
-  {
-    id: "workflows",
-    kbId: "KB-REF-023",
-    title: "Capabilities: Workflows",
-    summary:
-      "Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Active tab.",
-    tags: ["capabilities", "automation", "workflows", "reference"],
-    capabilities: ["workflows"],
+    title: "Capabilities: Workstreams and Projects",
+    summary: "Workstreams with their Work Owner, tasks and files, and the Projects page.",
+    tags: ["capabilities", "workstreams", "projects", "reference"],
+    capabilities: ["workstreams", "project-pages"],
   },
 ];
 

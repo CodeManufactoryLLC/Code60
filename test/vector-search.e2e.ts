@@ -52,7 +52,6 @@ test("browser: System → Codebase Index lists indexed repos, sizes, expandable 
       "Memory",
       "Schedules",
       "Services",
-      "Specs",
       "Usage",
     ]);
     await systemPage.getByRole("button", { name: "Open Codebase Index", exact: true }).click();

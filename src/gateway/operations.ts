@@ -6,7 +6,6 @@ import type {
   DebuggerService,
   DesktopAutomations,
   DesktopLogStore,
-  DesktopWorkflows,
   HealthCheckService,
   HeartbeatService,
   MissionControlService,
@@ -72,7 +71,6 @@ export function applicationOperations(
   automations: DesktopAutomations,
   interactions: Interactions,
   emit: (event: string, value?: unknown) => void,
-  workflows: DesktopWorkflows,
   healthCheck?: HealthCheckService,
   usage?: UsageStore,
   alerts?: AlertService,
@@ -177,7 +175,6 @@ export function applicationOperations(
     "mcp-preview-move": (request) => controller.mcpOperations.previewMove(request),
     "mcp-move": (request) => controller.mcpOperations.move(request),
 
-    workflow: (value) => workflows.request(value),
     automation: (value) => automations.request(value),
 
     "terminal-open": (request) => controller.openTerminal(request),
@@ -193,7 +190,6 @@ export function applicationOperations(
     "github-overview": (request) => controller.githubPage.githubOverview(request),
     "github-repositories": () => controller.githubPage.githubRepositories(),
     "github-write": (request) => controller.githubPage.githubWrite(request),
-    "github-issue": (request) => controller.githubPage.githubIssue(request),
     "github-projects": (request) => controller.githubPage.githubProjects(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
 
@@ -368,11 +364,7 @@ export function applicationOperations(
       controller.library.saveCommand(request, databaseEpoch),
     "command-delete": ({ request, databaseEpoch }) =>
       controller.library.deleteCommand(request, databaseEpoch),
-    "plugin-call": (request, context) => {
-      if (context.remote && request.plugin === "specs" && request.method === "reveal")
-        throw new Error("Open the folder from the local computer.");
-      return controller.plugins.call(request);
-    },
+    "plugin-call": (request) => controller.plugins.call(request),
     action: (action) => controller.runs.action(action),
     "stop-all": async () => {
       if (
@@ -392,8 +384,6 @@ export function applicationOperations(
     "git-cancel": (project) => controller.git.cancelGitSetup(project),
     "diff-read": (request) => controller.runs.readDiff(request),
     "diff-cancel": (identity) => controller.runs.cancelDiff(identity),
-    "plan-read": (request) => controller.planning.readPlan(request),
-    "plan-action": (action) => controller.planning.planAction(action),
     "relay-message": (value) => controller.readRelayMessage(value),
     "relay-history": (value) => controller.readRelayHistory(value),
     "relay-review": (value) => controller.relayReview(value),

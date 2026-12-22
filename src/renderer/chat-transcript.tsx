@@ -7,7 +7,6 @@ import { ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
 import { Icon } from "./icons.js";
-import { useOpenWorkflow } from "./open-page.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
@@ -258,14 +257,6 @@ export function ChatTranscript({
               tabIndex={matched(item.index) ? -1 : undefined}
             />
           )
-        ) : item.block.kind === "workflow" ? (
-          <WorkflowNotice
-            name={item.block.text}
-            target={item.block.workflow}
-            eventIndex={item.index}
-            className={matched(item.index) ? "search-match" : ""}
-            tabIndex={matched(item.index) ? -1 : undefined}
-          />
         ) : (
           <ChatNotice
             tone={item.block.tone ?? "info"}
@@ -376,43 +367,5 @@ export function ChatTranscript({
         )}
       </div>
     </DeliveredTextContext.Provider>
-  );
-}
-
-/**
- * The Workflow or draft a chat's Workflow tool acted on, with a way to open a workflow on the
- * Building tab of the spec it builds (REQ-7.2). Failed calls write no note, so nothing shows for
- * them.
- */
-export function WorkflowNotice({
-  name,
-  target,
-  eventIndex,
-  className,
-  tabIndex,
-}: {
-  name: string;
-  target: { workflowId?: string; draftId?: string } | undefined;
-  eventIndex?: number;
-  className?: string;
-  tabIndex?: number | undefined;
-}) {
-  const openWorkflow = useOpenWorkflow();
-  const workflowId = target?.workflowId;
-  return (
-    <ChatNotice
-      tone="info"
-      label={target?.draftId ? "Workflow draft" : "Workflow"}
-      text={`${target?.draftId ? "Workflow draft" : "Workflow"}: ${name}`}
-      eventIndex={eventIndex}
-      className={className ?? ""}
-      tabIndex={tabIndex}
-    >
-      {openWorkflow && workflowId && (
-        <Button type="button" onClick={() => openWorkflow({ workflowId })}>
-          Open workflow
-        </Button>
-      )}
-    </ChatNotice>
   );
 }

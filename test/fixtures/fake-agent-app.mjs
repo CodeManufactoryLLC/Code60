@@ -7,12 +7,16 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+<<<<<<< HEAD
 /** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+||||||| c06978c2
+/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+=======
+/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, workstream?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+>>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
-  let planId;
-  let timingGateRoot;
   const tool = async (name, args = {}) => {
     const response = await fetch(gateway.CODE60_MCP_GATEWAY_URL, {
       method: "POST",
@@ -338,7 +342,7 @@ export function createFakeAgent(options = {}) {
       if (options.relayWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
         const request = text.split("--- User request ---\n").at(-1);
         const readable =
-          /^Plan a change in (.+)\nCreate result\.txt containing "human accepted target" followed by a newline\. Use an isolated worktree and wait for my approval\.$/.exec(
+          /^Change (.+)\nCreate result\.txt containing "requested target" followed by a newline\. Use an isolated worktree\.$/.exec(
             request,
           );
         if (request === "Set chat timers") {
@@ -353,43 +357,22 @@ export function createFakeAgent(options = {}) {
             inSeconds: 3600,
           });
           steps = [{ message: "Timers set." }];
-        } else if (request.startsWith("Relay plan: ") || readable) {
-          const target = readable
-            ? { cwd: readable[1], workspaceMode: "worktree" }
-            : JSON.parse(request.slice("Relay plan: ".length));
-          const plan = await tool("code60_create_plan", {
-            requestId: "relay-fixture-plan",
-            title: "Relay target plan",
-            description: "Accept only the displayed target and execution mode.",
-            tasks: [{ text: "Create a target result", target }],
-          });
-          planId = plan.id;
-          steps = readable
-            ? [
-                { message: "Relay plan awaits human acceptance." },
-                { thought: "Verify the target and wait for human acceptance." },
-                { message: "Review the displayed target before accepting." },
-              ]
-            : [{ message: "Relay plan awaits human acceptance." }];
-        } else if (planId && text.includes("Human accepted plan ")) {
-          const plan = await tool("code60_read_plan", { planId });
-          const context = await tool("code60_get_context");
-          const task = plan.tasks[0];
+        } else if (readable) {
+          const { scope } = await tool("code60_get_context");
           await tool("code60_dispatch_agent", {
-            scope: context.scope,
-            requestId: "relay-planned-worker",
-            planTaskId: task.id,
-            label: "Relay planned worker",
-            cwd: task.target.cwd,
-            workspaceMode: task.target.workspaceMode,
+            scope,
+            requestId: "relay-readable-worker",
+            label: "Relay target worker",
+            cwd: readable[1],
+            workspaceMode: "worktree",
             prompt: JSON.stringify([
               { message: "Preparing target result." },
-              { thought: "Write the accepted file in this isolated worktree." },
-              { write: { path: "result.txt", content: "human accepted target\n" } },
+              { thought: "Write the requested file in this isolated worktree." },
+              { write: { path: "result.txt", content: "requested target\n" } },
               { message: "Target result created." },
             ]),
           });
-          steps = [{ message: "Dispatched accepted target work." }];
+          steps = [{ message: "Dispatched the requested target work." }];
         } else if (request === "Start a memory recall worker") {
           const context = await tool("code60_get_context");
           await tool("code60_dispatch_agent", {
@@ -417,132 +400,58 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: `Dispatched ${worker.runId} in ${worker.cwd}` }];
         }
       }
-      if (options.planWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
-        const request = text.split("--- User request ---\n").at(-1);
-        if (request.startsWith("Plan a timed change\n")) {
-          timingGateRoot = request.split("\n")[1];
-          const plan = await tool("code60_create_plan", {
-            requestId: "fixture-timed-plan",
-            title: "Timed plan",
-            description: "Controlled execution timing.",
-            tasks: [{ text: "First segment" }, { text: "Second segment" }],
+      if (
+        options.workstream &&
+        gateway.CODE60_MCP_GATEWAY_URL &&
+        text.includes("You are the Work Owner of one workstream")
+      ) {
+        const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        if (request.startsWith("Export orders")) {
+          const home = await tool("code60_workspace", { action: "read", path: "workstream.md" });
+          await tool("code60_workspace", {
+            action: "write",
+            path: "workstream.md",
+            text: "# Orders export\n\nOwners download their orders.\n",
+            expected: home.digest,
           });
-          planId = plan.id;
-          steps = [{ message: "Timed plan ready for acceptance." }];
-        } else if (request === "Plan a change" || request === "Plan a second change") {
-          const plan = await tool("code60_create_plan", {
-            requestId: request === "Plan a change" ? "fixture-plan" : "fixture-second-plan",
-            title: request === "Plan a change" ? "Planned change" : "Second planned change",
-            description: "Create and verify a file.",
-            tasks: [{ text: "Create result" }, { text: "Verify result" }],
+          await tool("code60_workspace", { action: "name", title: "Orders export" });
+          await tool("code60_workspace", {
+            action: "write",
+            path: "specs/export.md",
+            text: "# Export spec\n\n- Every order is one row.\n- The first row names the columns.\n",
+            expected: null,
           });
-          planId = plan.id;
-          steps = [{ message: "Plan ready for acceptance." }];
-        } else if (request === "Plan a layout check") {
-          const plan = await tool("code60_create_plan", {
-            requestId: "fixture-layout-plan",
-            title: "Layout check",
-            description: "Exercise task rows with short, wrapped, and multiline text.",
-            tasks: [
-              { text: "Short task" },
-              {
-                text: "A long task whose description wraps across several lines in a narrow plan panel so that the checkbox alignment can be checked against the first line of text",
-              },
-              { text: "Multiline task\nSecond line of the task\nThird line" },
-              { text: "Pending task" },
-            ],
+          await tool("code60_ask_person", {
+            question: "Is this what the export should do?",
+            path: "specs/export.md",
           });
-          planId = plan.id;
-          steps = [{ message: "Layout plan ready for acceptance." }];
-        } else if (request === "Revise the plan") {
-          const plan = await tool("code60_read_plan", { planId });
-          await tool("code60_update_plan", {
-            operation: "revise",
-            planId,
-            revision: plan.revision,
-            draft: {
-              title: "Revised change",
-              description: "Create and verify the revised result.",
-              tasks: plan.tasks.map(({ id, text }) => ({ id, text })),
+          steps = [{ message: "I wrote a spec for you to agree on." }];
+        } else if (request.startsWith("Approved: specs/export.md")) {
+          const { task } = await tool("code60_tasks", {
+            action: "create",
+            task: {
+              title: "Write the export",
+              status: "in_progress",
+              steps: [{ text: "Read the orders", done: true }, { text: "Write the file" }],
             },
           });
-          steps = [{ message: "Plan revised." }];
-        } else if (text.includes("Code60: the user accepted plan")) {
-          let plan = await tool("code60_read_plan", { planId });
-          if (plan.title === "Timed plan") {
-            const resume = plan.tasks[0].state === "blocked";
-            if (!resume)
-              plan = await tool("code60_update_plan", {
-                operation: "progress",
-                planId,
-                revision: plan.revision,
-                taskId: plan.tasks[0].id,
-                state: "in_progress",
-                note: "Timing gate active.",
-              });
-            steps = [
-              {
-                message: resume ? "Second timing segment active." : "First timing segment active.",
-              },
-              { waitForFile: join(timingGateRoot, resume ? "complete-timing" : "pause-timing") },
-              { planTiming: resume ? "complete" : "pause" },
-            ];
-          } else if (plan.title === "Layout check") {
-            const updates = [
-              ["completed", "Verified the short task."],
-              [
-                "in_progress",
-                "Working through the long task; this evidence note is also long enough to wrap onto more than one line in the panel.",
-              ],
-              ["blocked", "Waiting for a decision\nabout the third line."],
-            ];
-            for (const [index, [state, note]] of updates.entries())
-              plan = await tool("code60_update_plan", {
-                operation: "progress",
-                planId,
-                revision: plan.revision,
-                taskId: plan.tasks[index].id,
-                state,
-                note,
-              });
-            steps = [{ message: "Layout progress reported." }];
-          } else {
-            const { scope } = await tool("code60_get_context");
-            await tool("code60_dispatch_agent", {
-              scope,
-              requestId: `planned-worker-${plan.id}`,
-              planTaskId: plan.tasks[0].id,
-              prompt: JSON.stringify([
-                { write: { path: "result.txt", content: "planned result\n" } },
-                { message: "Created and verified result.txt" },
-              ]),
-            });
-            steps = [{ message: "Executing the accepted plan." }];
-          }
-        } else if (planId && text.includes("Code60 generated this message automatically")) {
-          let plan = await tool("code60_read_plan", { planId });
-          const { workers } = await tool("code60_list_agents");
-          const worker = workers.find((worker) => worker.status === "idle");
-          if (worker && plan.state === "running") {
-            const result = await tool("code60_read_agent", { runId: worker.runId });
-            if (!JSON.stringify(result).includes("Created and verified result.txt"))
-              throw new Error("Worker result missing");
-            for (const task of plan.tasks) {
-              plan = await tool("code60_update_plan", {
-                operation: "progress",
-                planId,
-                revision: plan.revision,
-                taskId: task.id,
-                state: "completed",
-                note: "Inspected worker result: created and verified result.txt",
-                workerIds: [worker.runId],
-              });
-              await sleep(200);
-            }
-            const { scope } = await tool("code60_get_context");
-            await tool("code60_finish_agent", { scope, runId: worker.runId });
-          }
-          steps = [{ message: "Plan complete." }];
+          const { scope } = await tool("code60_get_context");
+          await tool("code60_dispatch_agent", {
+            scope,
+            requestId: "export-worker",
+            label: "Export writer",
+            workstreamTask: task.id,
+            prompt: JSON.stringify([
+              { write: { path: "export.txt", content: "id,total" } },
+              { message: "The export is written." },
+            ]),
+          });
+          steps = [{ message: "Work has started on the export." }];
+        } else if (request.startsWith("Merge pull request")) {
+          const { status } = await tool("code60_deliver", { action: "merge", number: 412 });
+          steps = [{ message: `The merge is ${status}.` }];
+        } else if (request.startsWith("Confirmed: Merge pull request 412")) {
+          steps = [{ message: "The export is merged." }];
         }
       }
       if (options.reviewWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
@@ -744,21 +653,6 @@ export function createFakeAgent(options = {}) {
             sessionUpdate: "agent_message_chunk",
             content: { type: "text", text: `permission ${id}: ${outcome}` },
           });
-        } else if (options.planWorkflow && step.planTiming !== undefined) {
-          let plan = await tool("code60_read_plan", { planId });
-          const tasks = step.planTiming === "pause" ? plan.tasks.slice(0, 1) : plan.tasks;
-          for (const task of tasks)
-            plan = await tool("code60_update_plan", {
-              operation: "progress",
-              planId,
-              revision: plan.revision,
-              taskId: task.id,
-              state: step.planTiming === "pause" ? "blocked" : "completed",
-              note:
-                step.planTiming === "pause"
-                  ? "Waiting at the timing checkpoint."
-                  : "Verified timing segment.",
-            });
         } else if (step.write !== undefined) {
           writeFileSync(join(cwd, step.write.path), step.write.content);
         } else if (step.stderr !== undefined) {

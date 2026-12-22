@@ -147,12 +147,12 @@ it("puts a breadcrumb above the title and the shown item's state beside it", () 
       as="h1"
       ownerKey="a"
       portal={undefined}
-      breadcrumb={<nav aria-label="Spec location">Projects</nav>}
+      breadcrumb={<nav aria-label="Page location">Projects</nav>}
       state="Intent needs approval"
     />,
   );
   expect(html).toContain(
-    '<div class="content-page-breadcrumb"><nav aria-label="Spec location">Projects</nav></div>',
+    '<div class="content-page-breadcrumb"><nav aria-label="Page location">Projects</nav></div>',
   );
   expect(html).toContain(
     '<div class="content-page-title-group"><h1 class="content-page-title"><span class="page-title-text">Inbox alerts</span></h1><p class="content-page-state">Intent needs approval</p></div>',
@@ -160,7 +160,7 @@ it("puts a breadcrumb above the title and the shown item's state beside it", () 
   expect(html.indexOf("Projects")).toBeLessThan(html.indexOf("Inbox alerts"));
   // A page without them keeps its plain title.
   const plain = renderToStaticMarkup(
-    <ContentPageHeader title="Specs" ownerKey="a" portal={undefined} />,
+    <ContentPageHeader title="Projects" ownerKey="a" portal={undefined} />,
   );
   expect(plain).not.toContain("content-page-title-group");
   expect(plain).not.toContain("content-page-breadcrumb");

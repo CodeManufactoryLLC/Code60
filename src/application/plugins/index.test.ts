@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
-import { ALL_PROJECT_TASKS_LIMIT, PROJECT_TASK_LIMIT } from "../../bridge/index.js";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HostPlugins,
   migratePlugins,
@@ -12,10 +14,10 @@ import {
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 
-function memoryStore() {
+function memoryStore(capabilityRoot?: string) {
   const db = new (sqlite().DatabaseSync)(":memory:");
   db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-  return sqliteStore(db);
+  return sqliteStore(db, capabilityRoot);
 }
 
 const version = (store: ReturnType<typeof memoryStore>, plugin: string) =>
@@ -96,215 +98,112 @@ describe("plugin migrations", () => {
 });
 
 describe("HostPlugins", () => {
+  let home: string;
+  let project: string;
+  beforeEach(async () => {
+    home = await realpath(await mkdtemp(join(tmpdir(), "code60-plugins-")));
+    project = join(home, "shop");
+    await mkdir(project);
+    await mkdir(join(home, "data", ".code60_workspace"), { recursive: true, mode: 0o700 });
+  });
+  afterEach(() => rm(home, { recursive: true, force: true }));
+
+  const identity = { projectId: randomUUID(), databaseEpoch: 1 };
   function host(overrides: Partial<PluginHostPorts> = {}) {
-    const store = memoryStore();
+    const store = memoryStore(join(home, "data", ".code60_workspace", "Capabilities"));
     migratePlugins(store, PLUGIN_MIGRATIONS);
     const changed = vi.fn();
     const plugins = new HostPlugins({
-      project: () => "/repo",
-      knownProjects: () => [],
+      project: () => project,
+      knownProjects: () => [{ id: identity.projectId, path: project }],
       assertDatabase: () => undefined,
       write: (_epoch, operation) => operation(),
       storage: () => store,
       confirm: async () => true,
       now: () => "2026-12-05T00:00:00.000Z",
-      readProjectText: () => Promise.reject(new Error("Not used here")),
       changed,
       ...overrides,
     });
     return { plugins, changed, store };
   }
-  const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 
   it("parses input, counts revisions per plugin and publishes each write", async () => {
     const { plugins, changed } = host();
     expect(plugins.revisions()).toEqual({});
-    const {
-      tasks: [task],
-    } = await plugins.invoke("tasks", "save", { ...identity, name: "Write docs" });
-    expect(task).toMatchObject({
-      name: "Write docs",
-      specId: expect.any(String),
-      status: "spec",
-      tags: [],
-      revision: 1,
+    const id = randomUUID();
+    const created = await plugins.invoke("workstreams", "create", {
+      ...identity,
+      id,
+      title: "  Refunds  ",
     });
-    expect(task).not.toHaveProperty("description");
-    // A new task makes its spec too, so both plugins publish.
-    expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
-    // Once for each notice of the write.
+    // The host sees the parsed input: the title is trimmed.
+    expect(created).toMatchObject({
+      id,
+      projectId: identity.projectId,
+      title: "Refunds",
+      archived: false,
+      createdAt: "2026-12-05T00:00:00.000Z",
+    });
+    expect(plugins.revisions()).toEqual({ workstreams: 1 });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toEqual([created]);
+    expect(plugins.revisions()).toEqual({ workstreams: 1 });
+    await plugins.invoke("workstreams", "rename", { ...identity, id, title: "Returns" });
+    expect(plugins.revisions()).toEqual({ workstreams: 2 });
     expect(changed).toHaveBeenCalledTimes(2);
-    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [task] });
-    expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
   });
 
   it("refuses unknown methods, invalid input and results that break the method's schema", async () => {
-    const { plugins, store } = host();
+    const { plugins, changed, store } = host();
     await expect(
-      plugins.call({ plugin: "tasks", method: "rename", input: identity }),
+      plugins.call({ plugin: "workstreams", method: "delete", input: identity }),
     ).rejects.toThrow("Unknown method");
     await expect(
-      plugins.invoke("tasks", "save", { ...identity, status: "spec" }),
+      plugins.invoke("workstreams", "create", { ...identity, id: randomUUID(), title: " " }),
     ).rejects.toThrow();
+    await expect(plugins.invoke("workstreams", "listAll", identity)).rejects.toThrow();
+    expect(changed).not.toHaveBeenCalled();
+    const id = randomUUID();
+    await plugins.invoke("workstreams", "create", { ...identity, id, title: "Refunds" });
     // A row the result schema rejects never leaves the backend.
-    store.run(
-      "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
-        "VALUES (?, '/repo', ?, '', '', 'backlog', '[]', 0, 1, 'a', 'a')",
-      randomUUID(),
-      randomUUID(),
-    );
-    await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow();
+    store.run("UPDATE code60_workstreams SET autonomy = 'boundless' WHERE id = ?", id);
+    await expect(plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).rejects.toThrow();
   });
 
-  it("lists every known project's board, newest first, and leaves out boards past the limit", async () => {
-    const ids = { "/a": randomUUID(), "/b": randomUUID() } as Record<string, string>;
+  it("lists every known project's workstreams, newest first, and leaves out unknown projects", async () => {
+    const other = join(home, "blog");
+    await mkdir(other);
+    const paths: Record<string, string> = {
+      [identity.projectId]: project,
+      [randomUUID()]: other,
+      [randomUUID()]: join(home, "gone"),
+    };
+    const [shop = "", blog = "", gone = ""] = Object.keys(paths);
     const assertDatabase = vi.fn();
-    const { plugins, store } = host({
+    let day = 0;
+    const { plugins } = host({
       assertDatabase,
-      knownProjects: () => Object.entries(ids).map(([path, id]) => ({ id, path })),
+      project: (request) => paths[request.projectId ?? ""] ?? "",
+      knownProjects: () => [shop, blog].map((id) => ({ id, path: paths[id] ?? "" })),
+      now: () => `2026-12-0${++day}T00:00:00.000Z`,
     });
-    const add = (path: string, name: string, updatedAt: string) =>
-      store.run(
-        "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
-          "VALUES (?, ?, ?, ?, '', 'spec', '[]', 0, 1, ?, ?)",
-        randomUUID(),
-        path,
-        randomUUID(),
-        name,
-        updatedAt,
-        updatedAt,
-      );
-    add("/a", "Older", "2026-12-01T00:00:00.000Z");
-    add("/b", "Newer", "2026-12-02T00:00:00.000Z");
-    // A project the database no longer knows is left out.
-    add("/gone", "Gone", "2026-12-03T00:00:00.000Z");
-    const all = await plugins.invoke("tasks", "listAll", { databaseEpoch: 1 });
-    expect(all.omitted).toBe(0);
-    expect(
-      all.boards.map((board) => [board.projectId, board.tasks.map((task) => task.name)]),
-    ).toEqual([
-      [ids["/b"], ["Newer"]],
-      [ids["/a"], ["Older"]],
+    for (const [projectId, title] of [
+      [shop, "Older"],
+      [blog, "Newer"],
+      [gone, "Gone"],
+    ] as const)
+      await plugins.invoke("workstreams", "create", {
+        projectId,
+        databaseEpoch: 1,
+        id: randomUUID(),
+        title,
+      });
+    assertDatabase.mockClear();
+    const all = await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 });
+    expect(all.map((entry) => [entry.projectId, entry.title])).toEqual([
+      [blog, "Newer"],
+      [shop, "Older"],
     ]);
     expect(assertDatabase).toHaveBeenCalledWith(1);
-    await expect(plugins.invoke("tasks", "listAll", identity)).rejects.toThrow();
-
-    // Full boards of ten more projects reach the limit; the oldest board no longer fits.
-    for (let n = 0; n < 10; n++) {
-      const path = `/full-${n}`;
-      ids[path] = randomUUID();
-      for (let task = 0; task < PROJECT_TASK_LIMIT; task++)
-        add(path, `Task ${task}`, `2026-12-1${n % 10}T00:00:00.000Z`);
-    }
-    const capped = await plugins.invoke("tasks", "listAll", { databaseEpoch: 1 });
-    expect(capped.boards.reduce((sum, board) => sum + board.tasks.length, 0)).toBe(
-      ALL_PROJECT_TASKS_LIMIT,
-    );
-    expect(capped.boards.some((board) => board.projectId === ids["/a"])).toBe(false);
-    expect(capped.omitted).toBe(2);
-  });
-
-  it("starts every new task in Spec and changes its status only by a move", async () => {
-    const { plugins, store } = host();
-    const created = await plugins.invoke("tasks", "save", {
-      ...identity,
-      name: "Check",
-      description: "Check the docs build.",
-    });
-    const task = created.tasks[0];
-    if (!task) throw new Error("Task was not created");
-    expect(task).toMatchObject({ status: "spec", position: 0 });
-    // The description became the intent of the task's spec.
-    expect(await plugins.invoke("specs", "get", { ...identity, id: task.specId })).toMatchObject({
-      title: "Check",
-      intent: "Check the docs build.",
-    });
-    // A task whose spec waits for approval cannot be marked done.
-    await expect(
-      plugins.invoke("tasks", "move", { ...identity, id: task.id, revision: 1, to: "done" }),
-    ).rejects.toThrow("Mark done does not apply to a spec in Draft.");
-    store.run(
-      "UPDATE code60_project_tasks SET status = 'ready', revision = 2 WHERE id = ?",
-      task.id,
-    );
-    const moved = await plugins.invoke("tasks", "move", {
-      ...identity,
-      id: task.id,
-      revision: 2,
-      to: "done",
-    });
-    const done = moved.tasks[0];
-    if (!done) throw new Error("Task was not moved");
-    expect(done.status).toBe("done");
-    const edited = await plugins.invoke("tasks", "save", {
-      ...identity,
-      id: done.id,
-      revision: done.revision,
-      name: "Checked",
-      tags: ["ui"],
-    });
-    expect(edited.tasks).toMatchObject([{ name: "Checked", status: "done", tags: ["ui"] }]);
-    // Renaming the task renames its spec.
-    expect((await plugins.invoke("specs", "get", { ...identity, id: task.specId })).title).toBe(
-      "Checked",
-    );
-    // Statuses are fixed: no method sets one, and a save cannot pick one.
-    for (const method of ["saveColumn", "placeColumn", "deleteColumn", "place"])
-      await expect(
-        plugins.call({ plugin: "tasks", method, input: { ...identity, name: "Review" } }),
-      ).rejects.toThrow();
-    await expect(
-      plugins.invoke("tasks", "save", { ...identity, name: "Elsewhere", status: "done" } as never),
-    ).rejects.toThrow();
-    await expect(
-      plugins.invoke("tasks", "move", {
-        ...identity,
-        id: task.id,
-        revision: 4,
-        to: "factory-building",
-      } as never),
-    ).rejects.toThrow();
-  });
-
-  it("follows manual runs on each Factory tick", async () => {
-    const { plugins, store } = host();
-    const {
-      tasks: [task],
-    } = await plugins.invoke("tasks", "save", { ...identity, name: "Run me" });
-    if (!task) throw new Error("Task was not created");
-    const workflowId = randomUUID();
-    const spec = await plugins.invoke("specs", "get", { ...identity, id: task.specId });
-    store.run(
-      "UPDATE code60_specs SET content = ? WHERE id = ?",
-      JSON.stringify({
-        intent: spec.intent,
-        requirements: spec.requirements,
-        design: spec.design,
-        plan: spec.plan,
-        steps: spec.steps,
-        run: { workflowId, revision: 1, startedAt: "2026-12-05T00:00:00.000Z" },
-      }),
-      spec.id,
-    );
-    store.run("UPDATE code60_project_tasks SET status = 'running' WHERE id = ?", task.id);
-    const state = vi.fn(async () => "completed" as const);
-    // Without the gateway's workflows there is nothing to follow.
-    await plugins.factoryTick(["/repo"], 1);
-    expect((await plugins.invoke("tasks", "list", identity)).tasks[0]?.status).toBe("running");
-    plugins.attachFactoryBuilds({ state } as never);
-    await plugins.factoryTick(["/repo"], 1);
-    expect(state).toHaveBeenCalledWith(workflowId);
-    expect((await plugins.invoke("tasks", "list", identity)).tasks[0]?.status).toBe("done");
-  });
-
-  it("returns null without publishing when a deletion is declined", async () => {
-    const { plugins, changed } = host({ confirm: async () => false });
-    const {
-      tasks: [task],
-    } = await plugins.invoke("tasks", "save", { ...identity, name: "Keep" });
-    if (!task) throw new Error("Task was not created");
-    changed.mockClear();
-    expect(await plugins.invoke("tasks", "delete", { ...identity, id: task.id })).toBeNull();
-    expect(changed).not.toHaveBeenCalled();
   });
 });

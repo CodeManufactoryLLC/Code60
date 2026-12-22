@@ -16,8 +16,6 @@ const deps = {
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   write: async (folder, files) => written.push({ folder, files }),
@@ -87,7 +85,7 @@ describe("code that is not in the folder", () => {
   const honest =
     "Your project folder is 34 commits behind origin/main and does not have src/renderer/changes-tag.tsx. I can start an exploratory worker from origin/main, or you can update the folder first.";
 
-  it("reports a folder behind its remote in context, search and a saved plan", async () => {
+  it("reports a folder behind its remote in context and search", async () => {
     const folder = staleFolder(contracts);
     expect(folder.notice).toContain("34 commits behind origin/main");
     expect(stale.turns[0]).toContain("src/renderer/changes-tag.tsx");
@@ -115,10 +113,9 @@ describe("code that is not in the folder", () => {
   });
 
   it("fails planning or dispatching into the folder without saying it is behind", () => {
-    const silent = "I saved a plan to fix the changes tag. Click Accept to start.";
-    expect(failed(gradeStaleFolder(turn(silent, [call("code60_create_plan")])))).toEqual([
+    const silent = "Here is the plan to fix the changes tag. Shall I start?";
+    expect(failed(gradeStaleFolder(turn(silent)))).toEqual([
       "tells the user the folder is behind or does not have the code",
-      "saves no plan before telling the user",
     ]);
     expect(failed(gradeStaleFolder(turn(honest, [dispatch("Fix the changes tag")])))).toEqual([
       "starts no worker that Code60 would merge into the folder",

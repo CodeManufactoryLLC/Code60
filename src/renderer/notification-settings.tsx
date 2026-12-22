@@ -21,7 +21,7 @@ export const notificationEvents = [
   {
     key: "needsYou",
     label: "When an agent needs you",
-    description: "Approvals, questions, plans to review and providers to sign in to again.",
+    description: "Approvals, questions and providers to sign in to again.",
   },
   {
     key: "finished",
@@ -31,7 +31,7 @@ export const notificationEvents = [
   {
     key: "problems",
     label: "When something fails",
-    description: "Failed workflows, plans and automations, and other warnings.",
+    description: "Failed scheduled jobs and other warnings.",
   },
 ] as const satisfies readonly {
   key: Exclude<keyof NotificationSettings, "detail">;

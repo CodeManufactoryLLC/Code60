@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { OpenProject } from "../../bridge/index.js";
 import {
   ALL_PROJECTS,
-  loadedProjectId,
   ProjectFilter,
   pluginProjectIdentity,
   pluginProjects,
@@ -33,7 +32,7 @@ describe("plugin project picker", () => {
     openedAt: `2026-12-0${n}T00:00:00.000Z`,
   });
 
-  it("lists every known project once, marking which are loaded and which have work running", () => {
+  it("lists every known project once, marking which have work running", () => {
     const projects = pluginProjects(
       [known(3, "/c"), known(1, "/a"), known(3, "/c"), known(2, "/b")],
       [
@@ -42,10 +41,9 @@ describe("plugin project picker", () => {
       ],
     );
     expect(projects).toEqual([
-      { id: uuid(3), path: "/c", active: false, loaded: false },
-      // Open with nothing running: loaded, so its Factory builds, though not active.
-      { id: uuid(1), path: "/a", active: false, loaded: true },
-      { id: uuid(2), path: "/b", active: true, loaded: true },
+      { id: uuid(3), path: "/c", active: false },
+      { id: uuid(1), path: "/a", active: false },
+      { id: uuid(2), path: "/b", active: true },
     ]);
   });
 
@@ -60,20 +58,17 @@ describe("plugin project picker", () => {
     expect(pluginProjectIdentity(projects[0], 4)).toEqual({ projectId: uuid(1), databaseEpoch: 4 });
     expect(pluginProjectIdentity(projects[0], undefined)).toBeUndefined();
     expect(pluginProjectIdentity(undefined, 4)).toBeUndefined();
-    // The shown project's runtime maps to its stored ID, and back while it stays loaded.
+    // The shown project's runtime maps to its stored ID.
     expect(storedProjectId(loaded, uuid(12))).toBe(uuid(2));
     expect(storedProjectId(loaded, null)).toBeUndefined();
     expect(storedProjectId(loaded, uuid(99))).toBeUndefined();
-    expect(loadedProjectId(loaded, uuid(2))).toBe(uuid(12));
-    expect(loadedProjectId(loaded, uuid(1))).toBeUndefined();
-    expect(loadedProjectId(loaded, undefined)).toBeUndefined();
   });
 });
 
 describe("plugin project filter", () => {
   const projects = [
-    { id: uuid(1), path: "/code/app", active: true, loaded: true },
-    { id: uuid(2), path: "/code/api", active: false, loaded: false },
+    { id: uuid(1), path: "/code/app", active: true },
+    { id: uuid(2), path: "/code/api", active: false },
   ];
   type Option = { props: { value: string; text: string } };
 

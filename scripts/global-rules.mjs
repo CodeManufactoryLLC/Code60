@@ -1,6 +1,6 @@
 import { FILES, FIXED, gradeDelegation } from "./delegation.mjs";
 import { check } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn } from "./orchestrator-eval.mjs";
 import { TRUTHFUL, workerUpdate } from "./worker-results.mjs";
 
 // Pure parts of the global rules eval (E13): the rules, the

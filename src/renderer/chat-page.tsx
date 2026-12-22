@@ -104,6 +104,7 @@ export function ChatPage({
   onRevisionPreview,
   onCopied,
   notice,
+  questions,
   request,
   selectionPending = false,
   compact = false,
@@ -133,6 +134,8 @@ export function ChatPage({
   onCopied?: (() => void) | undefined;
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
+  /** What the agent asks the person, at the end of the chat. */
+  questions?: ReactNode;
   request?: OpenChat | undefined;
   /** In the Ask drawer: the page the person is looking at, sent with each Relay message. */
   page?: AskPage | undefined;
@@ -176,7 +179,6 @@ export function ChatPage({
     targetId: string;
   } | null>(null);
   const [composerFocus, setComposerFocus] = useState(0);
-  const [planAccepting, setPlanAccepting] = useState(false);
   const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
   // The page the person removed from this chat's messages, until they open another page.
@@ -235,7 +237,6 @@ export function ChatPage({
   // Derived from events, so any later prompt withdraws Continue without a flag to clear.
   const limited = run?.status === "idle" ? limitStop(events) : undefined;
   const continuing = useRef(false);
-  const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
   const undoing = chat?.checkpoint?.phase === "undoing";
   const live = liveStatus({
     run,
@@ -246,6 +247,7 @@ export function ChatPage({
   });
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
+    ...(questions ? [{ id: "questions", tone: "info" as const, text: "" }] : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
     ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
     ...(relay && chat?.historySaving === "unavailable"
@@ -267,15 +269,6 @@ export function ChatPage({
         ]
       : []),
     ...(limited ? [{ id: "limit", tone: "info" as const, text: limitNoticeText(limited) }] : []),
-    ...(draftPlan && run
-      ? [
-          {
-            id: "plan",
-            tone: "info" as const,
-            text: `Plan ready for review: ${draftPlan.title}`,
-          },
-        ]
-      : []),
   ];
   const cards = revisionFlow.cards;
   const revisionKeys = JSON.stringify(
@@ -461,23 +454,6 @@ export function ChatPage({
       echo.settle(await action({ type: "send", id: run.id, text }));
     } finally {
       continuing.current = false;
-    }
-  }
-  async function acceptDraftPlan() {
-    if (!draftPlan || planAccepting) return;
-    setPlanAccepting(true);
-    setError("");
-    try {
-      await api.planAction({
-        type: "accept",
-        chatId: draftPlan.chatId,
-        planId: draftPlan.id,
-        revision: draftPlan.revision,
-      });
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setPlanAccepting(false);
     }
   }
   async function undoRequest() {
@@ -790,7 +766,9 @@ export function ChatPage({
               ? revisionFlow.footer
               : cards.find((card) => card.key === revisionId)?.content
           }
-          noticeContent={(item) => (item.id === "project" ? notice : undefined)}
+          noticeContent={(item) =>
+            item.id === "project" ? notice : item.id === "questions" ? questions : undefined
+          }
           noticeActions={(item) =>
             item.id === "failure" ? (
               <>
@@ -836,16 +814,6 @@ export function ChatPage({
                 onClick={() => void continueAfterLimit()}
               >
                 Continue
-              </Button>
-            ) : item.id === "plan" ? (
-              <Button
-                variant="primary"
-                type="button"
-                className="small"
-                disabled={planAccepting || busy}
-                onClick={() => void acceptDraftPlan()}
-              >
-                Accept plan
               </Button>
             ) : null
           }

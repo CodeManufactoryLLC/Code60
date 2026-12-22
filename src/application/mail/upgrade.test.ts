@@ -11,26 +11,17 @@ import {
   ConversationCoordinator,
 } from "../conversation-coordinator.js";
 import type { ConversationSchedules } from "../conversation-schedules.js";
-import { HostPlans, type HostPlansPorts } from "../host-plans.js";
 import { HostReviews, type HostReviewsPorts } from "../host-reviews.js";
 import { chatMailAddresses } from "../mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "../mailbox-store.js";
-import { PlanStore } from "../plans.js";
 import { ReviewStore } from "../reviews.js";
 import { MAIL_UPGRADE_FORMAT, MailUpgrade, migratedKey } from "./upgrade.js";
 
 /**
- * The one-time upgrade of saved waiting work (REQ-4.2) and the plan and feedback routes over the
- * lasting mailbox (REQ-3.4): a real mailbox file, real plan and review stores, and chats as the
- * routes see them. A restart closes and reopens all of them.
+ * The one-time upgrade of saved waiting work (REQ-4.2) and the feedback route over the
+ * lasting mailbox (REQ-3.4): a real mailbox file, a real review store, and chats as the route
+ * sees them. A restart closes and reopens all of them.
  */
-
-const draft = {
-  requestId: "first",
-  title: "Build",
-  description: "A small change",
-  tasks: [{ text: "Implement" }, { text: "Verify" }],
-};
 
 const roots: string[] = [];
 const cleanups: (() => void)[] = [];
@@ -46,7 +37,7 @@ async function folder() {
     root,
     mailbox: join(root, "mailbox.sqlite"),
     upgrade: join(root, "mail-upgrade.json"),
-    plans: join(root, "chat"),
+    chat: join(root, "chat"),
     reviews: join(root, "reviews"),
   };
 }
@@ -71,26 +62,17 @@ async function pendingFeedback(store: ReviewStore, chatId: string) {
   return review;
 }
 
-/** One start of Code60: the mailbox, a chat's plans and the project's reviews, opened again. */
-async function start(
-  paths: Paths,
-  chatId: string,
-  options: { upgrade?: MailUpgrade; plansLater?: boolean } = {},
-) {
+/** One start of Code60: the mailbox and the project's reviews, opened again. */
+async function start(paths: Paths, chatId: string, options: { upgrade?: MailUpgrade } = {}) {
   const box: MailboxStore = openMailboxStore(paths.mailbox, { exists: () => true });
   box.recover();
   cleanups.push(() => box.close());
-  const plans = await PlanStore.open(paths.plans, chatId);
-  cleanups.push(() => plans.stopTiming());
   const reviews = await ReviewStore.open(paths.reviews, "/project", { keepWaiting: true });
   const session = {
     run: { id: chatId },
-    spec: undefined,
-    plans: options.plansLater ? undefined : plans,
-    chatDirectory: paths.plans,
-    restored: options.plansLater === true,
+    chatDirectory: paths.chat,
+    restored: false,
     revoked: false,
-    planScope: undefined,
     workerScope: 1,
     tasks: [],
     chat: undefined,
@@ -142,17 +124,9 @@ async function start(
     activePrompts: () => DEFAULT_PROMPT_TEMPLATES,
     changed: () => {},
   };
-  const planning = new HostPlans({
-    ...common,
-    relay: { owns: () => false },
-    chatOwner: () => owner,
-    openPlanStore: (root: string, id: string) => PlanStore.open(root, id),
-    scheduleFeedback: () => {},
-  } as unknown as HostPlansPorts);
   const reviewing = new HostReviews(common as unknown as HostReviewsPorts);
-  /** Runs both routes' passes and waits until nothing more is queued. */
+  /** Runs the route's pass and waits until nothing more is queued. */
   const pass = async () => {
-    planning.schedulePlans();
     reviewing.scheduleFeedback();
     for (let previous: unknown; previous !== tail; ) {
       previous = tail;
@@ -162,7 +136,7 @@ async function start(
   const address = `chat:${chatId}` as const;
   /** Takes the chat's waiting mail into a turn, as the mailbox does when the chat is free. */
   const take = () => box.takeBatch(address);
-  return { box, plans, reviews, session, state, planning, reviewing, pass, take, address };
+  return { box, reviews, session, state, reviewing, pass, take, address };
 }
 
 /** Every message Code60 posted to the chat, in any state. */
@@ -173,15 +147,15 @@ describe("MailUpgrade", () => {
   it("records each upgraded store once in a stamped file and reads it back", async () => {
     const paths = await folder();
     const first = new MailUpgrade(paths.upgrade);
-    expect(await first.done("plans:a")).toBe(false);
-    await first.record("plans:a");
-    await first.record("plans:a");
+    expect(await first.done("reviews:a")).toBe(false);
+    await first.record("reviews:a");
+    await first.record("reviews:a");
     const saved = JSON.parse(await readFile(paths.upgrade, "utf8"));
     expect(saved.format).toBe(MAIL_UPGRADE_FORMAT);
-    expect(Object.keys(saved.stores)).toEqual(["plans:a"]);
+    expect(Object.keys(saved.stores)).toEqual(["reviews:a"]);
     const second = new MailUpgrade(paths.upgrade);
-    expect(await second.done("plans:a")).toBe(true);
-    expect(await second.done("plans:b")).toBe(false);
+    expect(await second.done("reviews:a")).toBe(true);
+    expect(await second.done("reviews:b")).toBe(false);
   });
 
   it("upgrades nothing and leaves a record a newer Code60 wrote unchanged (VER-4.2.1)", async () => {
@@ -190,8 +164,8 @@ describe("MailUpgrade", () => {
     await writeFile(paths.upgrade, newer, { mode: 0o600 });
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     const upgrade = new MailUpgrade(paths.upgrade);
-    expect(await upgrade.done("plans:a")).toBe(true);
-    await upgrade.record("plans:a");
+    expect(await upgrade.done("reviews:a")).toBe(true);
+    await upgrade.record("reviews:a");
     expect(await readFile(paths.upgrade, "utf8")).toBe(newer);
     expect(String(warn.mock.calls[0]?.[0])).toContain("newer version of Code60");
     warn.mockRestore();
@@ -199,45 +173,6 @@ describe("MailUpgrade", () => {
 });
 
 describe("the one-time upgrade of saved waiting work (REQ-4.2)", () => {
-  it("posts an accepted plan an older Code60 saved, once, under its migrated key", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const older = await PlanStore.open(paths.plans, chatId);
-    const plan = await older.create(draft, null);
-    await older.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    const revision = older.get(plan.id).revision;
-    older.stopTiming();
-
-    const first = await start(paths, chatId);
-    expect(first.plans.get(plan.id).state).toBe("queued");
-    await first.pass();
-    const rows = posted(first.box, first.address);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      key: migratedKey("plan.accepted", `${plan.id}:${revision}`),
-      kind: "request",
-      state: "waiting",
-    });
-    expect(rows[0]?.text).toContain(plan.id);
-    // More passes in the same start post nothing new.
-    await first.pass();
-    expect(posted(first.box, first.address)).toHaveLength(1);
-
-    // The mailbox carries it into a turn: the plan runs, and stays running once delivered.
-    const batch = first.take();
-    await first.pass();
-    expect(first.plans.get(plan.id).state).toBe("running");
-    first.box.markDelivered(batch?.id ?? "");
-    await first.pass();
-    expect(first.plans.get(plan.id).state).toBe("running");
-    for (const cleanup of cleanups.splice(0)) cleanup();
-
-    // A second start posts nothing: the store is recorded, and the plan is no longer queued.
-    const second = await start(paths, chatId);
-    await second.pass();
-    expect(posted(second.box, second.address)).toHaveLength(1);
-  });
-
   it("posts queued review feedback once and follows it to delivered", async () => {
     const paths = await folder();
     const chatId = randomUUID();
@@ -272,10 +207,8 @@ describe("the one-time upgrade of saved waiting work (REQ-4.2)", () => {
   it("sends nothing twice when the upgrade record was lost: the key gives the open message back", async () => {
     const paths = await folder();
     const chatId = randomUUID();
-    const older = await PlanStore.open(paths.plans, chatId);
-    const plan = await older.create(draft, null);
-    await older.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    older.stopTiming();
+    const older = await ReviewStore.open(paths.reviews, "/project");
+    await pendingFeedback(older, chatId);
     const first = await start(paths, chatId, { upgrade: new MailUpgrade(undefined) });
     await first.pass();
     for (const cleanup of cleanups.splice(0)) cleanup();
@@ -284,58 +217,60 @@ describe("the one-time upgrade of saved waiting work (REQ-4.2)", () => {
     await second.pass();
     const rows = posted(second.box, second.address);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.state).toBe("waiting");
+    expect(rows[0]).toMatchObject({
+      key: expect.stringContaining("migrated:review.feedback:"),
+      state: "waiting",
+    });
   });
 });
 
-describe("plans and feedback in the lasting mailbox (REQ-3.4)", () => {
-  it("delivers an accepted plan that waited across a restart, without posting it again", async () => {
+describe("feedback in the lasting mailbox (REQ-3.4)", () => {
+  /** A start whose store is upgraded already, with feedback the person then submitted. */
+  async function submitted() {
     const paths = await folder();
     const chatId = randomUUID();
     const first = await start(paths, chatId);
     await first.pass();
-    const plan = await first.plans.create(draft, null);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
+    const review = await pendingFeedback(first.reviews, chatId);
     await first.pass();
+    const batch = (reviews = first.reviews) => reviews.get(review.id).submissions.at(-1);
+    return { paths, chatId, first, review, batch };
+  }
+
+  it("delivers feedback that waited across a restart, without posting it again", async () => {
+    const { paths, chatId, first, review, batch } = await submitted();
     const rows = posted(first.box, first.address);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.key).toMatch(/^plan:/);
+    expect(rows[0]?.key).toBe(`feedback:${review.id}:${batch()?.id}`);
     // The turn that carried it was cut short by the restart.
     first.take();
     for (const cleanup of cleanups.splice(0)) cleanup();
 
     const second = await start(paths, chatId);
-    expect(second.plans.get(plan.id).state).toBe("queued");
+    expect(batch(second.reviews)?.state).toBe("pending");
     await second.pass();
     const waiting = posted(second.box, second.address);
     expect(waiting).toHaveLength(1);
     expect(waiting[0]).toMatchObject({ state: "waiting", repeat: true });
-    second.take();
+    const taken = second.take();
     await second.pass();
-    expect(second.plans.get(plan.id).state).toBe("running");
-    expect(second.session.planScope).toBe(second.session.workerScope);
+    expect(batch(second.reviews)?.state).toBe("delivering");
+    second.box.markDelivered(taken?.id ?? "");
+    await second.pass();
+    expect(batch(second.reviews)?.state).toBe("delivered");
   });
 
-  it("fails the plan when the mailbox passed its acceptance on, and posts afresh on resume", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const first = await start(paths, chatId);
-    await first.pass();
-    const plan = await first.plans.create(draft, null);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    await first.pass();
+  it("fails feedback the mailbox passed on, and posts afresh when the person retries", async () => {
+    const { first, review, batch } = await submitted();
     const [row] = posted(first.box, first.address);
     first.box.escalate(row?.id ?? "", "person");
     await first.pass();
-    const failed = first.plans.get(plan.id);
-    expect(failed.state).toBe("failed");
-    expect(failed.error).toContain("could not be delivered");
+    expect(batch()?.state).toBe("failed");
+    expect(batch()?.error).toContain("could not be delivered");
     expect(first.box.get(row?.id ?? "")?.state).toBe("settled");
-    await first.plans.action({
-      type: "resume",
-      chatId,
-      planId: plan.id,
-      revision: failed.revision,
+    await first.reviews.mutate(review.id, (current) => {
+      const failed = current.submissions.at(-1);
+      if (failed) failed.state = "pending";
     });
     await first.pass();
     expect(
@@ -343,77 +278,36 @@ describe("plans and feedback in the lasting mailbox (REQ-3.4)", () => {
     ).toHaveLength(1);
   });
 
-  it("runs the turn that carries an accepted plan under the plan's task", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const first = await start(paths, chatId);
-    await first.pass();
-    const plan = await first.plans.create(draft, null);
-    first.session.tasks.push({ id: "task-1", planIds: [plan.id] } as never);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    await first.pass();
+  it("runs the turn that carries feedback under the review's task", async () => {
+    const { first, review } = await submitted();
+    first.session.tasks.push({ id: "task-1", planIds: [], reviewId: review.id } as never);
     first.take();
-    // The mailbox is sending the batch: the pass names the plan's task for that turn.
+    // The mailbox is sending the batch: the pass names the review's task for that turn.
     first.session.mailDelivering = true;
     await first.pass();
     expect(first.session.mailTask).toBe("task-1");
   });
 
-  it("keeps a running plan's acceptance when its turn did not go, so it is sent again", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const first = await start(paths, chatId);
+  it("keeps feedback whose turn did not go waiting, so it is sent again", async () => {
+    const { first, batch } = await submitted();
+    const taken = first.take();
     await first.pass();
-    const plan = await first.plans.create(draft, null);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    await first.pass();
-    const batch = first.take();
-    await first.pass();
-    expect(first.plans.get(plan.id).state).toBe("running");
-    first.box.returnBatch(batch?.id ?? "", "The receiver did not start the turn");
+    expect(batch()?.state).toBe("delivering");
+    first.box.returnBatch(taken?.id ?? "", "The receiver did not start the turn");
     await first.pass();
     expect(posted(first.box, first.address).map((row) => row.state)).toEqual(["waiting"]);
-    expect(first.plans.get(plan.id).state).toBe("running");
+    expect(batch()?.state).toBe("pending");
+    expect(first.session.reviewTask).toBeUndefined();
   });
 
-  it("withdraws the acceptance as soon as the person dismisses a paused plan", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const first = await start(paths, chatId);
-    await first.pass();
-    const plan = await first.plans.create(draft, null);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    await first.pass();
-    const paused = await first.plans.mutate(plan.id, (current) => {
-      current.state = "paused";
-    });
-    await first.plans.action({
-      type: "dismiss",
-      chatId,
-      planId: plan.id,
-      revision: paused.revision,
+  it("withdraws waiting feedback once its batch no longer waits", async () => {
+    const { first, review } = await submitted();
+    await first.reviews.mutate(review.id, (current) => {
+      const waiting = current.submissions.at(-1);
+      if (waiting) waiting.state = "failed";
     });
     await first.pass();
     expect(posted(first.box, first.address).map((row) => row.state)).toEqual(["settled"]);
-  });
-
-  it("loads a saved chat's plans to upgrade them before its history is read", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const older = await PlanStore.open(paths.plans, chatId);
-    const plan = await older.create(draft, null);
-    await older.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    older.stopTiming();
-    const first = await start(paths, chatId, { plansLater: true });
-    await first.pass();
-    expect(first.session.plans).toBeUndefined();
-    expect(posted(first.box, first.address)).toHaveLength(1);
-    // The mailbox takes the chat up for it, and its history loads the plans for that turn.
-    first.take();
-    first.session.plans = first.plans;
-    expect(() => first.planning.assertPlanWork(first.session)).not.toThrow();
-    await first.pass();
-    expect(first.plans.get(plan.id).state).toBe("running");
   });
 
   it("fails feedback the mailbox will never take, with the reason", async () => {
@@ -427,21 +321,6 @@ describe("plans and feedback in the lasting mailbox (REQ-3.4)", () => {
     expect(batch?.state).toBe("failed");
     expect(batch?.error).toContain("too large");
     expect(posted(first.box, first.address)).toHaveLength(0);
-  });
-
-  it("withdraws a plan's waiting acceptance once the plan is dismissed", async () => {
-    const paths = await folder();
-    const chatId = randomUUID();
-    const first = await start(paths, chatId);
-    await first.pass();
-    const plan = await first.plans.create(draft, null);
-    await first.plans.action({ type: "accept", chatId, planId: plan.id, revision: 1 });
-    await first.pass();
-    await first.plans.mutate(plan.id, (current) => {
-      current.state = "paused";
-    });
-    await first.pass();
-    expect(posted(first.box, first.address).map((row) => row.state)).toEqual(["settled"]);
   });
 });
 

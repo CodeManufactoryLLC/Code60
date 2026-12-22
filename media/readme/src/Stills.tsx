@@ -21,29 +21,18 @@ type StillSpec = {
 
 /** The framed stills, one per point the README makes. render.mjs keeps the same list. */
 export const STILL_NAMES = [
-  "factory",
   "providers",
-  "workflow",
   "workers",
-  "specs",
   "code-mode",
   "search",
   "mission-control",
 ] as const;
 
 export function stillSpecs(timeline: Timeline): Record<string, StillSpec> {
-  const board = box(timeline, "factory", "board");
-  const review = box(timeline, "factory", "review");
   const agent = box(timeline, "providers-page", "agent");
   const key = box(timeline, "providers-page", "key");
-  const dialog = box(timeline, "providers", "dialog");
-  const repair = box(timeline, "workflow-repair", "tasks");
-  const activity = box(timeline, "workflow-repair", "activity");
   const workers = box(timeline, "workers", "workers");
   const testRun = box(timeline, "worker-steps", "test");
-  const requirements = box(timeline, "spec-requirements", "requirements");
-  const specPlan = box(timeline, "spec-plan", "plan");
-  const specChat = box(timeline, "spec-plan", "chat");
   const script = box(timeline, "code-mode", "script");
   const calls = box(timeline, "code-mode", "calls");
   const worker = box(timeline, "worker-steps", "worker");
@@ -52,30 +41,15 @@ export function stillSpecs(timeline: Timeline): Record<string, StillSpec> {
   const trends = box(timeline, "mission-control-host", "trends");
   const events = box(timeline, "mission-control-host", "events");
   return {
-    factory: {
-      still: "stills/factory.png",
-      focus: pad(crop(board, { height: 420 }), 12),
-      callouts: [{ box: review, label: "A reviewed pull request", side: "below" }],
-    },
     providers: {
       still: "stills/providers-page.png",
       focus: pad(union(agent, key, { x: 96, y: 120, width: 960, height: 200 }), 24),
       callouts: [{ box: key, label: "Your own OpenRouter key", side: "below" }],
     },
-    workflow: {
-      still: "stills/workflow-repair.png",
-      focus: pad({ x: 96, y: 150, width: 736, height: 600 }, 8),
-      callouts: [{ box: crop(repair, { height: 52 }), label: "Repaired, then re-checked", side: "above" }],
-    },
     workers: {
       still: "stills/worker.png",
       focus: pad(union(workers, { ...testRun, x: testRun.x + 420 }), 40),
       callouts: [{ box: workers, label: "One isolated worktree per task", side: "below" }],
-    },
-    specs: {
-      still: "stills/spec-plan.png",
-      focus: pad(union(specPlan, { ...specChat, height: 1, y: specPlan.y }), 24),
-      callouts: [{ box: specPlan, label: "A plan in stages and lanes", side: "below" }],
     },
     "code-mode": {
       still: "stills/code-mode.png",

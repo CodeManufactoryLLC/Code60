@@ -56,15 +56,71 @@ describe("automation store", () => {
     delete format2.schedules;
     delete format2.held;
     delete format2.notices;
+    delete format2.removedJobs;
     await writeFile(join(root, "state.json"), JSON.stringify(format2), { mode: 0o600 });
     const migrated = await AutomationStore.open(root);
-    expect(migrated.state.format).toBe(3);
+    expect(migrated.state.format).toBe(4);
     expect(migrated.state.schedules).toEqual([]);
     await migrated.close();
     expect(JSON.parse(await readFile(join(root, "state.format-2.json"), "utf8"))).toEqual(format2);
-    await writeFile(join(root, "state.json"), JSON.stringify({ ...emptyState(), format: 4 }), {
+    await writeFile(join(root, "state.json"), JSON.stringify({ ...emptyState(), format: 5 }), {
       mode: 0o600,
     });
     await expect(AutomationStore.open(root)).rejects.toThrow("A newer version of Code60");
   });
+  it.each([2, 3])(
+    "opens format %i with workflow jobs, keeps their names and a copy of the file",
+    async (format) => {
+      const root = await temporary();
+      await (await AutomationStore.open(root)).close();
+      const { removedJobs: _removed, schedules, held, notices, ...common } = emptyState();
+      const job = (id: string, name: string, action: object) => ({
+        id: `00000000-0000-4000-8000-00000000000${id}`,
+        revision: 1,
+        name,
+        enabled: true,
+        trigger: {
+          type: "schedule",
+          schedule: { type: "interval", everyMinutes: 5, anchor: "2026-12-01T00:00:00.000Z" },
+        },
+        action,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        nextRunAt: null,
+      });
+      const prompt = job("1", "Checks", {
+        type: "prompt",
+        prompt: "Check",
+        agent: "claude",
+        providerHash: "a".repeat(64),
+        repository: { path: join(root, "repo"), dev: "1", ino: "2" },
+        baseBranch: "main",
+        allow: ["read"],
+        turnTimeout: "1m",
+      });
+      const old = {
+        ...common,
+        format,
+        ...(format === 3 ? { schedules, held, notices } : {}),
+        automations: [
+          job("2", "Nightly build", { type: "workflow", tasks: [{ name: "Build" }] }),
+          prompt,
+          job("3", "Weekly audit", { type: "workflow", tasks: [] }),
+        ],
+      };
+      await writeFile(join(root, "state.json"), JSON.stringify(old), { mode: 0o600 });
+      const migrated = await AutomationStore.open(root);
+      expect(migrated.state.automations).toEqual([prompt]);
+      expect(migrated.state.removedJobs).toEqual(["Nightly build", "Weekly audit"]);
+      await migrated.save({ ...migrated.state, revision: migrated.state.revision + 1 });
+      await migrated.close();
+      expect(JSON.parse(await readFile(join(root, `state.format-${format}.json`), "utf8"))).toEqual(
+        old,
+      );
+      const reopened = await AutomationStore.open(root);
+      expect(reopened.state.removedJobs).toEqual(["Nightly build", "Weekly audit"]);
+      expect(reopened.state.automations).toEqual([prompt]);
+      await reopened.close();
+    },
+  );
 });

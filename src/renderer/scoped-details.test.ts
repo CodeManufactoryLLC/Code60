@@ -50,7 +50,6 @@ const chat = {
   generation: 1,
   run: { id: "chat" },
   events: [],
-  plans: [],
   directory: "/a",
   updates: { paused: false, pending: 0 },
   error: null,
@@ -181,7 +180,7 @@ it("watches the Ask drawer's Relay chat on every page, once", () => {
   expect(
     both.filter((scope) => detailScopeKey(scope) === detailScopeKey(relayScope as never)),
   ).toHaveLength(1);
-  // The spec can stream alongside Relay even when neither is selected in Chats.
+  // A project chat can stream alongside Relay even when neither is selected in Chats.
   expect(
     requestedDetails(state, undefined, false, undefined, undefined, false, relay, chat, chat),
   ).toEqual([relayScope, detail().scope]);
@@ -488,50 +487,28 @@ it("retains inactive conversation details without changing selection and drops c
   expect(applyDetails(closed, frames)?.chatEventsByRun.chat).toBeUndefined();
 });
 
-it("does not replace newer pushed background plan progress with a pre-navigation detail cache", () => {
-  const currentPlan = {
-    id: "plan",
-    chatId: "chat",
-    project: "/a",
-    title: "Revised plan",
-    revision: 3,
-    proposalRevision: 2,
-    state: "completed" as const,
-    completed: 2,
-    total: 2,
-  };
+it("does not replace a newer pushed background title with a pre-navigation detail cache", () => {
   const other = { ...chat, run: { ...chat.run, id: "other-chat" } } as OrchestrationChat;
   const state = apply(undefined, {
     ...snapshot,
     chat: other,
-    chats: [{ ...chat, plans: [currentPlan] }, other],
+    chats: [{ ...chat, title: "Revised title" }, other],
   });
   const frame = detail();
   const merged = applyDetails(state, { [detailScopeKey(frame.scope)]: frame });
-  expect(merged?.snapshot.chats[0]?.plans).toEqual([currentPlan]);
+  expect(merged?.snapshot.chats[0]?.title).toBe("Revised title");
   expect(merged?.chatEventsByRun.chat).toMatchObject([{ text: "A reply" }]);
 });
 
-it("does not publish plan revisions ahead of the app's atomic selection/summary frame", () => {
+it("does not publish chat details ahead of the app's atomic selection/summary frame", () => {
   const state = apply(undefined, snapshot);
+  const before = state?.snapshot.chats.find((entry) => entry.run?.id === "chat")?.title;
   const frame = detail();
   if (frame.closed || frame.payload.kind !== "conversation") throw new Error("fixture");
   frame.revision = 101;
-  frame.payload.chat.plans = [
-    {
-      id: "background-plan",
-      chatId: "chat",
-      project: "/a",
-      title: "Background revision",
-      revision: 2,
-      proposalRevision: 2,
-      state: "draft",
-      completed: 0,
-      total: 2,
-    },
-  ];
+  frame.payload.chat.title = "Background title";
   const merged = applyDetails(state, { [detailScopeKey(frame.scope)]: frame });
-  expect(merged?.snapshot.chats.find((entry) => entry.run?.id === "chat")?.plans).toEqual([]);
+  expect(merged?.snapshot.chats.find((entry) => entry.run?.id === "chat")?.title).toBe(before);
   expect(eventsOf(merged)).toMatchObject([{ text: "A reply" }]);
 });
 

@@ -1,8 +1,8 @@
 # Level 3 Components inside Browser SPA (src/renderer/)
 appShell = component "App Shell" "Carbon header, sidebar, Chat History." "React / Carbon"
 chatSurface = component "Chat Surface" "AI Chat, activity, commands, Undo." "Carbon AI Chat"
-workspacePanels = component "Workspace Panels" "Files, Monaco diffs, Plans, xterm.js." "Monaco / Tree / xterm"
-opsAndConfigViews = component "Ops & Config Views" "Jobs, Workflows, MCP, Providers, Usage." "React / Carbon"
+workspacePanels = component "Workspace Panels" "Files, Monaco diffs, xterm.js." "Monaco / Tree / xterm"
+opsAndConfigViews = component "Ops & Config Views" "Schedules, MCP, Providers, Usage." "React / Carbon"
 browserClient = component "Browser Client" "HTTP/SSE RPCs, auth, controller lease." "Fetch / SSE"
 
 appShell -> browserClient "Workspace state"

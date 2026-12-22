@@ -16,7 +16,7 @@ Use the existing harness, not a new QA plugin or a live agent.
    Configuration, HTTP, fixtures and packaging can break complete journeys without
    changing renderer source. Do not automatically classify them as “no UI impact.”
 3. Read the matching [workflow cards](references/workflows.md). Start with the
-   golden path: request → plan → human acceptance → automatic working changes →
+   golden path: request → worker dispatch → automatic working changes →
    read-only diff → code attachment → declined Undo → confirmed message Undo. Add affected
    first-use, navigation, restart, cancellation, scheduler or memory scenarios.
 4. Write the selected starting states, checkpoints, independent expected outcomes
@@ -36,10 +36,10 @@ Use the existing harness, not a new QA plugin or a live agent.
   scriptable fake-agent subprocess, ACP, MCP gateway, filesystem and Git worktree.
   Assert chooser scope and both decline/confirm behavior.
 - Do not call mutating `window.code60` methods, inject controller state, or
-  invoke internal plan/dispatch/apply APIs to bypass steps being tested. Such
+  invoke internal dispatch/apply APIs to bypass steps being tested. Such
   tests may be useful **supporting integration tests**, not full user journeys.
 - Assert intermediate invariants, not just final screenshots. Observe that no
-  worker exists before acceptance; pin ownership through navigation/reload;
+  worker exists before the request; pin ownership through navigation/reload;
   compare exact files and Git index before/after automatic integration and Undo.
   Read-only snapshots may supplement UI evidence but cannot replace user actions.
 - Use bounded condition-based assertions. Do not add arbitrary sleeps or retries

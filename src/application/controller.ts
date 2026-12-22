@@ -17,7 +17,6 @@ import type {
   PromptTemplates,
   SequencedEvent,
   Snapshot,
-  SpecChatBuildQuestion,
   StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
@@ -27,6 +26,7 @@ import {
   type GitReadiness,
   type ProjectAction,
   type ProjectRequestIdentity,
+  parseCommsToolArgs,
   parseDetailIdentity,
   parseDetailRequest,
   parseProjectAction,
@@ -44,8 +44,6 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
-  type WorkflowChatDecision,
-  WorkflowProviderError,
   type Workspace,
 } from "../core/index.js";
 import {
@@ -59,7 +57,6 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
-import { type BuildFiles, buildResources } from "./capability-resources.js";
 import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
@@ -88,7 +85,6 @@ import { HostLibrary } from "./host-library.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { deliveredTextOf, keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
-import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import { HostProviders } from "./host-providers.js";
@@ -97,7 +93,6 @@ import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
 import { MailUpgrade, mailUpgradePath } from "./mail/upgrade.js";
-import { mailWorkflowQuestion, type QuestionHolder } from "./mailbox-questions.js";
 import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
@@ -112,7 +107,7 @@ import {
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
 import { ownerDirectory } from "./owner-migration.js";
-import { HostPlugins, type PluginProjectIdentity, readProjectText } from "./plugins/index.js";
+import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
@@ -124,7 +119,6 @@ import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
-import type { SpecChats } from "./spec-chats.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -174,11 +168,8 @@ export class ApplicationHost {
   private readonly githubService: GithubService;
   /** Settings → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
-  codebaseSessionResources = (path: string, files?: BuildFiles) => {
-    const expose = this.storage.mcpRuntime?.expose;
-    const code = this.codebase.sessionResources(path, expose);
-    return buildResources(code, expose, this.plugins, this.projectHost, files);
-  };
+  codebaseSessionResources = (path: string) =>
+    this.codebase.sessionResources(path, this.storage.mcpRuntime?.expose);
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;
@@ -261,10 +252,11 @@ export class ApplicationHost {
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
+    attachBriefs: (briefs: Parameters<ApplicationAgents["attachBriefs"]>[0]): void =>
+      this.relay.attachBriefs(briefs),
     brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
-    conversations: () => this.relay.questionPorts(),
   };
-  /** Human-only per-project tasks in the connected database. */
+  /** First-party plugins, such as workstreams, and their saved data. */
   readonly plugins: HostPlugins;
   /** Repeated external reads and file contexts. */
   readonly polling: HostPolling;
@@ -280,8 +272,6 @@ export class ApplicationHost {
   readonly knowledgeModel: HostKnowledge;
   /** Git readiness checks and guided Git setup. */
   readonly git: HostGit;
-  /** Plan reads, human plan actions and queued plan delivery. */
-  readonly planning: HostPlans;
   /** Task acceptance, structured review capture and review feedback delivery. */
   readonly reviewing: HostReviews;
   /** The project folder's change journals, which every project chat merges into. */
@@ -413,13 +403,8 @@ export class ApplicationHost {
 
   private createConversations(): ConversationCoordinator {
     const conversations: ConversationCoordinator = new ConversationCoordinator({
-      // The gate's project is the one whose chats these are, in whichever scope it is asked.
-      gateCurrent: (check) => {
-        const owner = this.projectHost.all().find((p) => p.state.conversations === conversations);
-        const project = owner?.state.workspace?.dir;
-        return !!project && this.plugins.specGateCurrent({ ...check, project });
-      },
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
+      heldUntil: ({ workstream }) => this.plugins.workstreams.heldUntil(workstream?.id),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
@@ -427,8 +412,16 @@ export class ApplicationHost {
       formatUpdates: (updates) => updates.map(formatWorkerUpdate).join("\n"),
       drainQueue: (session) => this.chats.messages.drain(session),
       mail: () => this.mailbox.chats,
+<<<<<<< HEAD
       specChats: () => this.chats.specChats,
       deliver: (session, text, origin, deliveredText, images) => {
+||||||| c06978c2
+      specChats: () => this.chats.specChats,
+      deliver: (session, text, origin, deliveredText) => {
+=======
+      sendMail: (session, label, batch) => this.chats.sendMail(session, label, batch),
+      deliver: (session, text, origin, deliveredText) => {
+>>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
         return session.chat.reply(run.id, text, origin, deliveredText, images);
@@ -649,7 +642,6 @@ export class ApplicationHost {
       this.memory,
       this.modelDefaults,
       this.orchestrationAutoApproval,
-      () => this.chats.reportPlanTimingFailure(),
       (role, root, warning) => {
         let projectPin: string | undefined;
         return this.connectors.factory(async () => {
@@ -663,8 +655,7 @@ export class ApplicationHost {
       this.schedules,
     );
     this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => {
-      // Plans and feedback follow their messages: taken into a turn, delivered or passed on.
-      this.planning.mailChanged();
+      // Feedback follows its messages: taken into a turn, delivered or passed on.
       this.reviewing.mailChanged();
       this.changed();
     });
@@ -748,7 +739,6 @@ export class ApplicationHost {
       confirm: (id, message) => this.dialogs.confirm(id, message),
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
-      readProjectText,
     });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
@@ -814,7 +804,6 @@ export class ApplicationHost {
       config: () => this.config,
       savedPrompts: () => this.savedPrompts,
       projectSessionWarnings: () => this.projectSessionWarnings,
-      planTimingFailure: () => this.chats.planTimingFailure,
     });
     this.knowledgeModel = new HostKnowledge({
       projects: this.projectHost,
@@ -872,19 +861,6 @@ export class ApplicationHost {
       mail: () => this.mailbox.chats,
       upgrade,
       activePrompts: () => this.activePrompts(),
-      changed: () => this.changed(),
-    });
-    this.planning = new HostPlans({
-      projects: this.projectHost,
-      relay: this.relay,
-      closing: () => this.closing,
-      chatOwner: (id) => this.snapshots.chatOwner(id),
-      openPlanStore: (root, chatId) => this.chats.openPlanStore(root, chatId),
-      exclusive: (operation) => this.exclusive(operation),
-      mail: () => this.mailbox.chats,
-      upgrade,
-      activePrompts: () => this.activePrompts(),
-      scheduleFeedback: () => this.reviewing.scheduleFeedback(),
       changed: () => this.changed(),
     });
     this.library = new HostLibrary({
@@ -956,7 +932,6 @@ export class ApplicationHost {
       env: this.env,
       projects: this.projectHost,
       git: this.git,
-      planning: this.planning,
       reviewing: this.reviewing,
       library: this.library,
       knowledgeModel: this.knowledgeModel,
@@ -979,11 +954,8 @@ export class ApplicationHost {
         this.chats.assertCapacity(session, ownReservation),
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
-      specChats: () => this.chats.specChats,
       agentMessages: () => this.chats.agentMessages,
-      proposeAmendment: (...args) => this.plugins.proposeAmendment(...args),
-      specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
-      factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
+      workstreams: () => this.plugins.workstreams,
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (...a) => this.runs.startBatch(...a),
@@ -1001,7 +973,16 @@ export class ApplicationHost {
     };
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
-      projectId: async (folder) => (await knownAt(folder))?.id,
+      message: async (name, args, type) => {
+        const messages = this.chats.agentMessages;
+        if (name === "code60_reply")
+          return messages.reply({ type }, parseCommsToolArgs(name, args));
+        if (name === "code60_send")
+          return messages.send({ type }, "", parseCommsToolArgs(name, args));
+        if (type !== "relay") throw new Error("Only Relay lists workstreams.");
+        parseCommsToolArgs(name, args);
+        return messages.listWorkstreams();
+      },
       call: async (name, args, { project, chat, owner: caller, signal }) => {
         const known = await knownAt(project);
         if (!known)
@@ -1034,7 +1015,6 @@ export class ApplicationHost {
         context: (active, visibility) => this.poller.context(active, visibility),
       },
       git: this.git,
-      planning: this.planning,
       reviewing: this.reviewing,
       chatTools: this.chatTools,
       closing: () => this.closing,
@@ -1070,10 +1050,10 @@ export class ApplicationHost {
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
       diffReads: this.diffReads,
-      planning: this.planning,
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
+      workstreams: () => this.plugins.workstreams,
       schedules: this.schedules,
       changes: this.changes,
       closing: () => this.closing,
@@ -1190,97 +1170,13 @@ export class ApplicationHost {
     };
   }
 
-  /**
-   * Runs `operation` on the Work Owners of the open project at `folder`, in that project's scope.
-   * Undefined when no open project is there: its Work Owners cannot take anything now.
-   */
-  private async inSpecChats<T>(
-    folder: string,
-    operation: (chats: SpecChats) => Promise<T>,
-  ): Promise<T | undefined> {
-    let known: ProjectEntry | undefined;
-    for (const entry of this.knownProjects)
-      if (await samePath(entry.path, folder).catch(() => false)) known = entry;
-    const owner = known ? this.projectHost.find(known.path) : undefined;
-    if (!owner?.state.workspace) return undefined;
-    return this.projectHost.run(owner, () => operation(this.chats.specChats));
-  }
-
-  /**
-   * Hands one decision of a Factory build to the Work Owner of the spec it builds;
-   * the engine applies the point's default when the Work Owner gives no answer.
-   */
-  specChatDecision(
-    target: { repository: string; specId: string; workflowId: string },
-    decision: WorkflowChatDecision,
-  ): Promise<unknown> {
-    return this.inSpecChats(target.repository, (chats) =>
-      chats.decide(target.specId, decision, target.workflowId),
-    ).catch(() => undefined);
-  }
-
-  /** A workflow's question for the chat holding it, posted to its mailbox (KB-ARCH-009). */
-  workflowQuestion(
-    target: { repository: string; owner: QuestionHolder },
-    question: SpecChatBuildQuestion,
-    current?: () => boolean,
-  ) {
-    const open = this.inSpecChats(target.repository, (c) => c.takesQuestion(target.owner));
-    return mailWorkflowQuestion(open, this.mailbox, target.owner, question, current);
-  }
-
-  /** A line gate's step request for a spec's Work Owner, never Relay; false: ask again later. */
-  readonly specChatGateRequest: Parameters<HostPlugins["attachSpecWriter"]>[0] = (r) =>
-    this.inSpecChats(r.project, (c) => c.gateRequest(r.specId, r.text, r))
-      .then((taken) => taken === true)
-      .catch(() => false);
-
   /** The text one prompt delivered, by the hash its envelope names. */
   deliveredText(sha256: string): Promise<string | null> {
     return deliveredTextOf(this.deps.fs, sha256);
   }
 
-  /** The Factory moved a spec on its line: its chat stays available across deliveries. */
-  specChatMoved(project: string, ...move: Parameters<SpecChats["moved"]>) {
-    return this.inSpecChats(project, (chats) => chats.moved(...move)).catch((cause: unknown) =>
-      process.emitWarning(`Could not tell the spec's Work Owner: ${diagnosticMessage(cause)}`, {
-        code: "CODE60_SPEC_CHAT",
-      }),
-    );
-  }
-
   /** Who the conversations are, for older records' owners (REQ-2.1). */
   ownerDirectory = () => ownerDirectory(this.relay.ownerConversations(), this.projectHost.all());
-  /**
-   * The chat ids of each spec's chats, open or closed, over every project: the loaded projects'
-   * chats, and the saved chats of every other known project. A chat's id is its directory's
-   * name, the conversation id its turns and its workers' turns are recorded under.
-   */
-  specChatIds(): Map<string, string[]> {
-    const ids = new Map<string, Set<string>>();
-    const add = (specId: string, chatId: string) => {
-      const chats = ids.get(specId) ?? new Set<string>();
-      chats.add(chatId);
-      ids.set(specId, chats);
-    };
-    // Known projects startup did not index are read once, in the background, for the next refresh.
-    if (this.database) {
-      const loaded = new Set(this.projectHost.all().map((owner) => owner.state.workspace?.dir));
-      void this.chatIndex.indexSpecChats(
-        this.database.path,
-        this.knownProjects.map((entry) => entry.path).filter((path) => !loaded.has(path)),
-      );
-    }
-    for (const { specId, chatId } of this.chatIndex.specChats()) add(specId, chatId);
-    for (const owner of this.projectHost.all())
-      for (const session of owner.state.conversations.sessions) {
-        const chatId = session.chatDirectory
-          ? basename(session.chatDirectory)
-          : session.saved?.directoryId;
-        if (session.spec?.id && chatId) add(session.spec.id, chatId);
-      }
-    return new Map([...ids].map(([specId, chats]) => [specId, [...chats]]));
-  }
 
   get hasActiveWork(): boolean {
     return (
@@ -1576,42 +1472,23 @@ export class ApplicationHost {
     });
   }
 
-  workflowProviders(): {
-    providers: import("../bridge/index.js").WorkflowProviderOption[];
-    defaultProvider: string | null;
-  } {
+  /** The primary provider when it is ready, else the first ready one. */
+  defaultProvider(): string | null {
     const setup = this.agentSetup.record;
     const enabled = new Set(setup?.enabled ?? []);
+    const ready = PROVIDERS.map(({ id }) => id).filter(
+      (id) => enabled.has(id) && this.config?.agents[id],
+    );
     const primary = setup?.primary ?? null;
-    const providers = PROVIDERS.map((p) => ({
-      id: p.id,
-      name: p.name,
-      ready: enabled.has(p.id) && Boolean(this.config?.agents[p.id]),
-    }));
-    const defaultProvider =
-      primary && providers.some((p) => p.id === primary && p.ready)
-        ? primary
-        : (providers.find((p) => p.ready)?.id ?? null);
-    return { providers, defaultProvider };
+    return primary && ready.some((id) => id === primary) ? primary : (ready[0] ?? null);
   }
 
-  resolveWorkflowProvider(providerId: string, cwd: string): import("../core/index.js").AgentSpec {
-    const target = providerId || this.agentSetup.record?.primary || "";
-    if (!target) {
-      throw new WorkflowProviderError("Connect a verified provider first.");
-    }
-    try {
-      this.requireEnabled(target);
-    } catch (error) {
-      throw new WorkflowProviderError(
-        error instanceof Error ? error.message : `Provider '${target}' is not verified.`,
-      );
-    }
-    const agent = this.config?.agents[target];
-    if (!agent) {
-      throw new WorkflowProviderError(`Provider '${target}' is unavailable.`);
-    }
-    return { name: target, command: agent.command, cwd };
+  /** How to start a connected provider in `cwd`. */
+  resolveProvider(provider: string, cwd: string): import("../core/index.js").AgentSpec {
+    this.requireEnabled(provider);
+    const agent = this.config?.agents[provider];
+    if (!agent) throw new Error(`Provider '${provider}' is unavailable.`);
+    return { name: provider, command: agent.command, cwd };
   }
 
   async initialDatabaseStatus(): Promise<{ state: "ready" | "not-selected" | "unavailable" }> {
@@ -1913,11 +1790,10 @@ export class ApplicationHost {
         this.warnings.push(`Reviews unavailable: ${message(cause)}`);
       }
       await this.chats.syncProjectChat(false, !restoring);
-      // Accepted plans and queued feedback saved before this start go to their mailboxes.
-      this.planning.schedulePlans();
+      // Queued feedback saved before this start goes to its mailbox.
       this.reviewing.scheduleFeedback();
     });
-    void this.chats.agentMessages.requeue();
+    this.chats.agentMessages.requeue();
     return owner;
   }
 
@@ -2083,9 +1959,6 @@ export class ApplicationHost {
       this.runs.cancelProjectDiffReads(),
       this.shutdownBatches(force),
       ...this.conversations.sessions.map((session) => session.titleTask?.done),
-      ...this.conversations.sessions.map((session) =>
-        this.planning.pausePlan(session, "Project work stopped."),
-      ),
       ...this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
     ]);
     if (results.some((result) => result.status === "rejected"))

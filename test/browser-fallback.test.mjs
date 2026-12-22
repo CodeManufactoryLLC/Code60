@@ -16,8 +16,6 @@ const deps = {
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   save: async (path) => saved.push(path),

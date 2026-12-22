@@ -14,7 +14,7 @@ import {
   STYLE_RULES,
   WORKER_LINE,
 } from "../scripts/global-rules.mjs";
-import { orchestratorTurn } from "../scripts/plan-gate.mjs";
+import { orchestratorTurn } from "../scripts/orchestrator-eval.mjs";
 import { formatWorkerUpdate, parseControlArgs } from "../src/application/mcp-control.js";
 import * as contracts from "../src/contracts/index.js";
 
@@ -25,8 +25,6 @@ const deps = {
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   write: async (folder, files) => written.push({ folder, files }),

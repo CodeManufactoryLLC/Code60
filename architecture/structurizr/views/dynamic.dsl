@@ -7,7 +7,7 @@ dynamic code60 "flow-browser-session" "Browser auth, controller lease, and SSE."
 }
 
 dynamic code60 "flow-agent-orchestration" "Prompt dispatch, worktree, and MCP sidecar." {
-    code60.browserSpa -> code60.gateway "1. Sends prompt / accepts plan"
+    code60.browserSpa -> code60.gateway "1. Sends prompt"
     code60.gateway -> localGit "2. Creates worktree + snapshot"
     code60.gateway -> acpProviders "3. Runs ACP session"
     acpProviders -> code60.mcpSidecar "4. Calls code60_* tools"

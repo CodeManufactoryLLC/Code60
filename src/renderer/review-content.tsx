@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, ProjectRequestIdentity, ReviewContent } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import type { PreviewViewState } from "./monaco-preview.js";

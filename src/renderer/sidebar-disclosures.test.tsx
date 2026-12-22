@@ -147,10 +147,10 @@ it("activates Chat through the top-level Chat button", () => {
   expect(onOpenChat).toHaveBeenCalledExactlyOnceWith();
 });
 
-it("selects the Factory for Workflows, and Chats for Custom Assistants", () => {
-  const view = tabList({ tabs: { ...initialTabs, active: "factory", requested: "workflows" } });
+it("selects Projects for itself, and Chats for Custom Assistants", () => {
+  const view = tabList({ tabs: { ...initialTabs, active: "projects" } });
   const selected = (id: string) => byId(view.tree(), id).props["aria-selected"];
-  expect(selected("tab-factory")).toBe(true);
+  expect(selected("tab-projects")).toBe(true);
   // No row expands as a group.
   expect(() =>
     find(
@@ -192,10 +192,10 @@ it("opens the Settings page on its list from its row", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Inbox, Factory, Projects and Search from their rows", () => {
+it("opens Inbox, Projects and Search from their rows", () => {
   const onSelect = vi.fn();
   const view = tabList({ onSelect });
-  const ids = ["inbox", "factory", "projects", "search"];
+  const ids = ["inbox", "projects", "search"];
   for (const id of ids) click(view.tree(), `tab-${id}`);
   expect(onSelect.mock.calls.map(([id]) => id)).toEqual(ids);
 });

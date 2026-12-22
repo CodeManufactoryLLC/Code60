@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-17
+updated: 2026-12-22
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -43,14 +43,13 @@ Yes, through any agent that supports local models. Code60 does not run local lan
 
 - **Through a harness:** A user can run local models when an ACP harness, such as **OpenCode**, points to a local model server. Code60's **Model** picker shows the models that active harness reports.
 - **External setup:** Code60's in-app setup flows cover official cloud sign-ins only. Configuring a harness to call a local model server happens outside Code60 in that harness's own configuration.
-- **Workflows:** **Workflows** support any active **Agent Provider** from **Settings → Providers**, including harnesses that call local model servers.
 - **Local embeddings:** Separately from coding agents, Code60 runs its own embedding model offline on the CPU without a graphics card or external service.
 
 ### Does Code60 use my Agent Provider's existing repository skills?
 
-Yes in the worker layer, **Scheduled Jobs**, and **Workflows**, where each **Agent Provider** discovers skills from the repository working directory.
+Yes in the worker layer and **Scheduled Jobs**, where each **Agent Provider** discovers skills from the repository working directory.
 
-- **Worker layer, Scheduled Jobs, and Workflows:** Code60 starts project workers, **Scheduled Jobs**, and **Workflows** inside the repository's Git worktree (or direct target folder). Each **Agent Provider** discovers repository skills and instruction files there according to its own rules.
+- **Worker layer and Scheduled Jobs:** Code60 starts project workers and **Scheduled Jobs** inside the repository's Git worktree (or direct target folder). Each **Agent Provider** discovers repository skills and instruction files there according to its own rules.
 - **Orchestration layer:** In Code60's Two-Layer Architecture, **Relay**, **Custom Assistants**, and project orchestrators run in private Code60 workspace folders outside the Git checkout. Provider harnesses generally do not auto-discover repository skills for the orchestrator.
 
 ### Does Code60 use my Agent Provider's existing user-level skills?
@@ -59,7 +58,7 @@ Yes, through each **Agent Provider**, with one exception for **Code60 Agent**. C
 
 - **Host environment:** Code60 launches **Agent Providers** with the backend user's normal home directory (`HOME`). Both orchestrators and workers receive whatever user-level skills and configuration that provider normally loads from the user's home directory.
 - **Code60 Agent exception:** **Code60 Agent** skips the shared `~/.agents/skills` folder, which several coding tools use for user skills. It still loads skills from pi's own agent folder and from a project the user trusts.
-- **Containers and custom paths:** The optional Linux development container gives each worktree its own private provider home volume separate from the host home directory. **Workflows** use the same provider environment as interactive sessions.
+- **Containers and custom paths:** The optional Linux development container gives each worktree its own private provider home volume separate from the host home directory. **Scheduled Jobs** use the same provider environment as interactive sessions.
 
 ### Can a user switch Agent Providers mid-chat?
 

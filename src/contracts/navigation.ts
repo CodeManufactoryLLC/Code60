@@ -1,5 +1,3 @@
-import { pluginPages } from "./plugins/index.js";
-
 type Group =
   "chat" | "primary" | "apps" | "tables" | "settings" | "advanced" | "experiments" | "legacy";
 export interface PageDefinition {
@@ -15,7 +13,7 @@ export interface PageDefinition {
   parent?: ParentPageId;
   /**
    * No command of its own: Chat has its own commands, and a retired page (Apps, Advanced,
-   * Experiments, Contributor Tools, Assistants, Workflows, Scheduled Jobs) only opens the page that
+   * Experiments, Contributor Tools, Assistants, Scheduled Jobs) only opens the page that
    * took it over.
    */
   internal?: boolean;
@@ -137,16 +135,6 @@ export const pages = [
     order: -1,
     database: false,
     icon: "app-robotic-arm",
-    internal: true,
-  },
-  {
-    id: "workflows",
-    initialOrder: 27,
-    label: "Workflows",
-    group: "legacy",
-    order: 3,
-    database: false,
-    icon: "app-steering-wheel",
     internal: true,
   },
   {
@@ -402,7 +390,15 @@ export const pages = [
     database: false,
     icon: "app-table",
   },
-  ...pluginPages,
+  {
+    id: "projects",
+    initialOrder: 37,
+    label: "Projects",
+    group: "primary",
+    order: 3,
+    database: true,
+    icon: "app-folder",
+  },
   {
     id: "search",
     initialOrder: 7,

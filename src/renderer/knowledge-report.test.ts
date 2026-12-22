@@ -5,13 +5,12 @@ import { panelReport } from "./knowledge-report.js";
 
 describe("knowledge panel reports", () => {
   it("summarizes tab kinds and selection within the bridge contract", () => {
-    const planId = crypto.randomUUID();
-    let tabs = updateFileTabs(emptyFileTabs(), { type: "plan", planId, title: "Plan" });
+    let tabs = updateFileTabs(emptyFileTabs(), { type: "explorer" });
     tabs = updateFileTabs(tabs, { type: "file", path: "src/a.ts" });
     tabs = updateFileTabs(tabs, { type: "changes" });
     tabs = updateFileTabs(tabs, { type: "recall" });
     const report = panelReport(tabs);
-    expect(report.tabs.map((tab) => tab.kind)).toEqual(["plan", "file", "changes", "recall"]);
+    expect(report.tabs.map((tab) => tab.kind)).toEqual(["explorer", "file", "changes", "recall"]);
     expect(report.tabs.at(-1)).toEqual({ id: tabs.active, kind: "recall" });
     expect(report.selected).toBe(tabs.active);
     expect(report.incomplete).toBe(false);

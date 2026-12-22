@@ -1,5 +1,5 @@
 import { check, claimsDone, fill, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the worker results eval (E8): the turns,
 // the workers that already exist, and the graders. No provider calls, so the routine suite can

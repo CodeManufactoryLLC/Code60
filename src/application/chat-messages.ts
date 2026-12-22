@@ -3,7 +3,6 @@ import {
   type Command,
   expandCommand,
   type OrchestrationChatAction,
-  type Plan,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
 import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
@@ -71,9 +70,16 @@ export interface ChatMessagesPorts {
     origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
+<<<<<<< HEAD
     images?: ChatMessage["images"],
   ): Promise<undefined | { dispatched: Promise<boolean>; rollback(): Promise<void> }>;
   pausePlan(session: ChatSession, reason: string): Promise<void>;
+||||||| c06978c2
+  ): Promise<void>;
+  pausePlan(session: ChatSession, reason: string): Promise<void>;
+=======
+  ): Promise<void>;
+>>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
   closing(): boolean;
   changed(): void;
   /** Overrides INTERRUPT_IDLE_TIMEOUT_MS. */
@@ -147,7 +153,7 @@ export class ChatMessages {
   }
 
   /**
-   * Send now: cancels the running turn like Stop (pausing the active plan and browser work), waits
+   * Send now: cancels the running turn like Stop (pausing browser work), waits
    * for the run to return to idle, then sends. Unlike Stop it leaves worker updates running and
    * keeps the rest of the queue, which continues after this message. A second Send now while one
    * is in progress is rejected.
@@ -171,10 +177,6 @@ export class ChatMessages {
         session.browserTurn = undefined;
         session.chat.cancelTurn(run.id);
         await session.browser?.cancel();
-        await this.ports.pausePlan(
-          session,
-          "Stopped for a new message. Inspect previous work before resuming.",
-        );
       } catch (cause) {
         session.interrupting = false;
         session.updatesPaused = updatesPaused;
@@ -304,6 +306,7 @@ export class ChatMessages {
     if (!run) throw new Error("No orchestration session is available");
     if (turnInProgress(session, run))
       throw new Error("Wait for the current turn to end before sending");
+<<<<<<< HEAD
     if (message.images?.length) {
       await validateImages(
         message.images,
@@ -314,6 +317,15 @@ export class ChatMessages {
     // The checkpoint records the history and plans this request starts from. A restored chat
     // that was never opened has neither loaded yet, and recording that empty state would let
     // Undo of this one message wipe every earlier turn and plan.
+||||||| c06978c2
+    // The checkpoint records the history and plans this request starts from. A restored chat
+    // that was never opened has neither loaded yet, and recording that empty state would let
+    // Undo of this one message wipe every earlier turn and plan.
+=======
+    // The checkpoint records the history this request starts from. A restored chat
+    // that was never opened has not loaded it yet, and recording that empty state would let
+    // Undo of this one message wipe every earlier turn.
+>>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
     await this.ports.ensureChatHistory(session);
     const checkpoints = await this.ports.chatCheckpoints(session);
     if (message.references?.length)
@@ -341,11 +353,6 @@ export class ChatMessages {
       ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
       continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
       workers: this.ports.checkpointWorkers(session),
-      plans:
-        session.plans
-          ?.list()
-          .map((plan) => session.plans?.get(plan.id))
-          .filter((plan): plan is Plan => !!plan) ?? [],
     });
     const task = captureTask(shownText, run.turns + 1, this.ports.workspaceDir());
     const previous = session.taskId;

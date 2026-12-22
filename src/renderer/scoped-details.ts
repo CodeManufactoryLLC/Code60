@@ -94,9 +94,7 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
   ];
 }
 
-/**
- * Watch each visible conversation once, including the embedded Work Owner and Relay drawer.
- */
+/** Watch each visible conversation once, including the Relay drawer. */
 export function requestedDetails(
   state: DesktopState | undefined,
   workerId?: string,

@@ -8,16 +8,7 @@ import type { useUpdateNotice } from "./updates.js";
 
 type DialogProps = Pick<
   AppPagesProps,
-  | "api"
-  | "state"
-  | "project"
-  | "busy"
-  | "error"
-  | "setError"
-  | "attempt"
-  | "notify"
-  | "updates"
-  | "orchestratorConfigured"
+  "api" | "state" | "project" | "busy" | "error" | "attempt" | "notify" | "updates"
 > & {
   updateNotice: ReturnType<typeof useUpdateNotice>;
   openUpdates(): void;
@@ -28,17 +19,13 @@ export function AppDialogs({
   project,
   busy,
   error,
-  setError,
   attempt,
   notify,
   updates,
-  orchestratorConfigured,
   updateNotice,
   openUpdates,
 }: DialogProps) {
   const snapshot = state?.snapshot;
-  const database = snapshot?.database ?? null;
-  const directory = snapshot?.directory;
   const { setup, setSetup, setSelected } = project;
   return (
     <>

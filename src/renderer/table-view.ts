@@ -11,9 +11,7 @@ export type TableId =
   | "messages"
   | "events"
   | "worktrees"
-  | "polling"
-  | "projects"
-  | "factory";
+  | "polling";
 export interface TableView {
   lines: TableLines;
   density: RowDensity;

@@ -1,10 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  KnowledgeOwner,
-  PlanSummary,
-  ReviewSummary,
-} from "../bridge/index.js";
+import type { ApplicationClient, KnowledgeOwner, ReviewSummary } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { ChangedFilesStore } from "./changed-files.js";
 import { ChangedFiles } from "./changed-files-view.js";
@@ -14,7 +9,6 @@ import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 import { type PanelPage, PanelShell } from "./panel-shell.js";
-import { PlanPanelLoader } from "./plan-panel.js";
 import { ReviewFilePreview } from "./review-content.js";
 import { ReviewPanelLoader } from "./review-panel.js";
 import { ReviewPreviewPanel } from "./review-preview.js";
@@ -33,11 +27,7 @@ export function FilePanel({
   api,
   reviews = [],
   changeReviews = reviews,
-  plans = [],
   project = "",
-  currentChat,
-  viewPlan,
-  onViewPlan,
   panelId = "chat-file-panel",
   targetLabel,
   emptyContent,
@@ -59,11 +49,7 @@ export function FilePanel({
   reviews?: ReviewSummary[];
   /** The reviews the Changes tab lists: the shown conversation's. Defaults to every review. */
   changeReviews?: readonly ReviewSummary[];
-  plans?: PlanSummary[];
   project?: string;
-  currentChat?: string | undefined;
-  viewPlan?: PlanSummary | undefined;
-  onViewPlan?: (() => void) | undefined;
   panelId?: string;
   targetLabel?: string | undefined;
   emptyContent?: ReactNode;
@@ -91,7 +77,6 @@ export function FilePanel({
   const [hiddenFiles, setHiddenFiles] = useState(false);
   const views = useRef(new Map<number, { current: PreviewViewState | null }>());
   const selected = tabs.entries.find((tab) => tab.id === tabs.active);
-  const currentPlan = viewPlan ?? plans.filter((plan) => plan.chatId === currentChat).at(-1);
   const selectedReview =
     selected?.kind === "revision"
       ? reviews.find((review) => review.id === selected.reviewId)
@@ -117,7 +102,6 @@ export function FilePanel({
         title: tab.kind === "file" ? tab.path : fileTabLabel(tab, tabs.entries),
         closeButton:
           tab.kind === "file" ||
-          tab.kind === "plan" ||
           tab.kind === "revision" ||
           tab.kind === "application" ||
           tab.kind === "terminal",
@@ -210,21 +194,6 @@ export function FilePanel({
             <div className="file-panel-empty">
               <div className="file-panel-empty-actions">
                 {emptyContent}
-                {currentPlan && (
-                  <AppButton
-                    type="button"
-                    className="file-open-link"
-                    onClick={() => {
-                      if (onViewPlan) onViewPlan();
-                      else {
-                        focusActiveTab();
-                        act({ type: "plan", planId: currentPlan.id, title: currentPlan.title });
-                      }
-                    }}
-                  >
-                    View Plan
-                  </AppButton>
-                )}
                 <AppButton
                   type="button"
                   className="file-open-link"
@@ -274,18 +243,6 @@ export function FilePanel({
                 <p role="status">Recall source history is unavailable.</p>
               )
             ) : null
-          ) : selected.kind === "plan" ? (
-            api && active && open && plans.some((plan) => plan.id === selected.planId) ? (
-              <PlanPanelLoader
-                key={selected.planId}
-                api={api}
-                summary={plans.find((plan) => plan.id === selected.planId) as PlanSummary}
-                currentChat={currentChat}
-                project={project || null}
-              />
-            ) : (
-              <p role="status">Plan conversation unavailable.</p>
-            )
           ) : selected.kind === "changes" ? (
             changesContent ? null : api && changedFiles ? (
               <ChangedFiles

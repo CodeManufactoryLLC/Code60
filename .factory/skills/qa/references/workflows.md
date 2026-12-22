@@ -6,9 +6,9 @@
   fake verified provider and synthetic Git work. Complete the shared golden
   journey before removal; capture data, Git/index/HEAD/worktrees and process IDs.
 - Decline service removal and verify no backend interruption or installation
-  changes. With explicit consent, inspect active/uncertain workflow ownership
+  changes. With explicit consent, inspect active/uncertain run ownership
   before quiescence, unregister only the owned service and verify exact process
-  exit before removing application files. Inspecting engines must not start them.
+  exit before removing application files. Inspection must not start them.
 - Interrupt cleanup and resume using durable support after temporary caches are
   gone. Modified files/directories/links and foreign launchers remain intact with
   recovery guidance. Repeated uninstall and reinstall preserve and validate data;
@@ -45,17 +45,19 @@
   process/container/image/volume identities. Verify cleanup without touching other
   agents' state. Real login/reboot certification remains separate Phase 9 work.
 
-## Native workflows
+## Workstreams
 
 - **Start:** isolated HOME, config/data/state, verified fake ACP provider, and a
-  synthetic Git repository with staged, unstaged, and untracked edits.
-- **Actions:** create workflows manually and via Create with prompt, select a
-  verified provider, review and start, pause and resume across reload, steer,
-  answer permission decisions, inspect accepted diffs, and cancel with confirmation.
-- **Invariants:** reads/review never start execution. Source files, index, and
-  HEAD stay unchanged; workers write only the dedicated worktree.
-- **Evidence:** `npm run test:browser -- --grep 'workflow:'`, with traces,
-  screenshots, persisted SQLite/registry assertions, and independent Git checks.
+  synthetic Git repository with staged, unstaged, and untracked edits. Use a fake
+  GitHub boundary; never a real remote.
+- **Actions:** create a workstream, write to its Work Owner, answer a question and
+  approve a file, open a task and the workspace, message a subagent, change the
+  limits, confirm and decline a waiting delivery, reload, archive and reopen.
+- **Invariants:** the project folder, its index and HEAD stay unchanged; subagents
+  write only their own worktrees. Nothing past a limit is sent before the person
+  confirms. No push, open or merge happens twice after a reload or restart.
+- **Evidence:** `test/workstreams.e2e.ts` with traces and screenshots, the task files
+  on disk, saved actions, and independent Git checks.
 
 Use synthetic projects and isolated private state. Each card is a user journey,
 not a claim that all of its steps are already automated. Check current selectors
@@ -69,13 +71,13 @@ and supported controls before extending tests. Retain evidence under ignored
 - **Starting state:** empty HOME/config/state, provider command configured but no
   verified setup; repository has unrelated staged and unstaged edits.
 - **Actions:** choose/connect provider in setup, close setup, create database,
-  Start, open project, select Relay; send a readable target request, inspect plan,
-  Accept; wait for automatic checkout changes and one quiet files-changed link.
+  Start, open project, select Relay; send a readable target request;
+  wait for automatic checkout changes and one quiet files-changed link.
   Open the pinned read-only diff, select code and Add to chat with an existing
   draft. Reload, verify retained draft/reference, decline Undo on the latest
   user message, then confirm it. Verify returned unsent request and chat rewind.
-- **Intermediate invariants:** no worker worktree/process before Accept; one
-  accepted plan owns worker dispatch; isolated work integrates automatically
+- **Intermediate invariants:** no worker worktree/process before the request;
+  one request owns worker dispatch; isolated work integrates automatically
   without Apply; incoming results do not open panels or steal focus. Attachment
   preserves the draft and sends nothing. Reload does not redispatch; declined
   Undo leaves changes/context/draft untouched. Confirmed Undo never resends.
@@ -85,7 +87,7 @@ and supported controls before extending tests. Retain evidence under ignored
   Undo, unrelated conversations remain active, and discarded provider context
   cannot return on the next Send or restart. Direct-folder snapshots explicitly
   warn and test that manual edits since their checkpoint rewind too.
-- **Evidence:** selected plan/revision and dialog assertions, worker/result paths
+- **Evidence:** request and dialog assertions, worker/result paths
   in synthetic artifacts, Git/index comparisons, retained failure trace.
 - **Cleanup:** close the isolated backend, verify owned processes gone, remove isolated fixture
   only after checks; retain artifacts/cache; no native service is installed.
@@ -110,7 +112,7 @@ and supported controls before extending tests. Retain evidence under ignored
   a real request, stop/restart the isolated backend using the same isolated state.
 - **Invariants:** setup verification comes from connection, database picker
   cancellation does not fake a connection, reopening retains evidence but does
-  not grant saved workers or pending plans authority.
+  not grant saved workers authority.
 - **Independent checks/evidence:** private settings and SQLite existence, no
   duplicate worker worktrees/process launches; UI checkpoint/trace.
 - **Cleanup:** close browser contexts and the isolated backend and verify no children remain.
@@ -119,7 +121,7 @@ and supported controls before extending tests. Retain evidence under ignored
 
 - **Prerequisites/start:** two synthetic committed projects, one active worker
   in A; Relay work in a separate known target when relevant.
-- **Actions:** A → B → A during work, select worker and plan, switch database,
+- **Actions:** A → B → A during work, select a worker, switch database,
   close/reopen A at the same path using visible controls.
 - **Invariants:** selection changes presentation only; late A replies cannot
   overwrite B, replacement runtime, database epoch or file views; closing A
@@ -132,7 +134,7 @@ and supported controls before extending tests. Retain evidence under ignored
 ## Cancellation, reload and restart
 
 - **Prerequisites/start:** fake slow worker at a condition-controlled checkpoint,
-  plus completed worker evidence and an accepted plan.
+  plus completed worker evidence.
 - **Actions:** navigate/reload during progress, cancel via UI, stop/restart the backend after
   completion; try historical review and supported explicit continuation only.
 - **Invariants:** cancellation settles owned cleanup; reload does not dispatch
@@ -147,8 +149,8 @@ and supported controls before extending tests. Retain evidence under ignored
 - **Prerequisites/start:** isolated injected service/native-service environment,
   fake agents, saved schedule and pinned repository/provider; never a real
   per-user installation without explicit permission.
-- **Actions:** use Automations to review disabled schedule, run once with consent,
-  pause/cancel; close the browser while backend-owned work is active; reopen and
+- **Actions:** use System → Schedules to review a job, choose Run Now with consent,
+  pause or end it; close the browser while backend-owned work is active; reopen and
   inspect history/block, following the [scheduler runbook](../../../../knowledge/operations/runbooks/scheduler.md).
 - **Invariants:** interactive Stop all/browser close do not stop service-owned automation;
   no catch-up/retry, automatic apply or restored uncertain work; service remains

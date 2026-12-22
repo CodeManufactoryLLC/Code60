@@ -2,9 +2,7 @@ import { createHash } from "node:crypto";
 import { Octokit } from "@octokit/core";
 import { z } from "zod";
 import {
-  FACTORY_STAGE_LABEL_SET,
   GITHUB_COMMIT_CHECK_NAME,
-  GITHUB_COMMIT_CHECK_RUNS,
   GITHUB_LIMITS,
   GITHUB_OPTIONAL_FAILED_CHECKS,
   GITHUB_REQUIRED_CHECK_RUNS,
@@ -84,10 +82,6 @@ const installationRepositories = z.object({
   total_count: z.number().int().nonnegative(),
   repositories: z.array(z.object({ full_name: z.string().max(200) })).max(100),
 });
-/** An item's labels as GitHub lists them after a change or a read. */
-const labelList = z.array(z.object({ name: z.string().max(100) })).max(1_000);
-/** The Factory's stage labels, compared as GitHub compares label names (KB-SUB-002). */
-const STAGE_LABELS = new Set<string>(FACTORY_STAGE_LABEL_SET);
 /** Pages of an installation's repositories read before giving up: 1000 repositories. */
 const INSTALLATION_PAGES = 10;
 
@@ -351,22 +345,19 @@ const REQUIRED_ROLLUP_FIELDS = `statusCheckRollup {
         }`;
 
 /**
- * A read of one Factory pull request before and after its merge, with each check of
+ * A read of one pull request before and after its merge, with each check of
  * its head and whether the base branch requires it. No mutation.
  */
-export const GITHUB_FACTORY_PULL_QUERY = factoryPullQuery(
-  "Code60FactoryPull",
-  REQUIRED_ROLLUP_FIELDS,
-);
+export const GITHUB_PULL_STATE_QUERY = pullStateQuery("Code60PullState", REQUIRED_ROLLUP_FIELDS);
 /**
  * The same read without the checks one by one, sent only when GitHub does not answer the read
  * above: which checks are required stays unknown, and a merge then counts every check.
  */
-export const GITHUB_FACTORY_PULL_COUNTS_QUERY = factoryPullQuery(
-  "Code60FactoryPullCounts",
+export const GITHUB_PULL_STATE_COUNTS_QUERY = pullStateQuery(
+  "Code60PullStateCounts",
   ROLLUP_FIELDS,
 );
-function factoryPullQuery(name: string, checks: string): string {
+function pullStateQuery(name: string, checks: string): string {
   return `query ${name}($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -386,42 +377,17 @@ function factoryPullQuery(name: string, checks: string): string {
 }`;
 }
 /**
- * A read of the checks of one commit, for the build that follows a merge, with the first runs GitHub
- * lists, each by name, so the Factory line can show each. No mutation.
- */
-export const GITHUB_FACTORY_COMMIT_QUERY = `query Code60FactoryCommit($owner: String!, $name: String!, $oid: GitObjectID!) {
-  repository(owner: $owner, name: $name) {
-    object(oid: $oid) {
-      ... on Commit {
-        oid
-        statusCheckRollup {
-          contexts(first: ${GITHUB_COMMIT_CHECK_RUNS}) {
-            totalCount
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-            nodes {
-              ... on CheckRun { name status conclusion }
-              ... on StatusContext { context state }
-            }
-          }
-        }
-      }
-    }
-  }
-}`;
-
-/**
- * The only GraphQL mutation Code60 sends: it adds a pull request the Factory opened
+ * The only GraphQL mutation Code60 sends: it adds a pull request
  * to the merge queue, and GitHub refuses it unless the head is still the commit named.
  */
-export const GITHUB_FACTORY_ENQUEUE_MUTATION = `mutation Code60FactoryEnqueue($pull: ID!, $head: GitObjectID!) {
+export const GITHUB_ENQUEUE_MUTATION = `mutation Code60Enqueue($pull: ID!, $head: GitObjectID!) {
   enqueuePullRequest(input: {pullRequestId: $pull, expectedHeadOid: $head}) {
     mergeQueueEntry { id }
   }
 }`;
 
 const oid = z.string().regex(/^[0-9a-f]{40,64}$/);
-const factoryPullData = z.object({
+const pullStateData = z.object({
   repository: z.object({
     pullRequest: z.object({
       id: z.string().min(1).max(200),
@@ -439,23 +405,6 @@ const factoryPullData = z.object({
         .extend({
           contexts: rollup.unwrap().shape.contexts.extend({
             nodes: z.array(z.unknown()).max(GITHUB_REQUIRED_CHECK_RUNS).nullable().optional(),
-          }),
-        })
-        .nullable(),
-    }),
-  }),
-});
-const factoryCommitData = z.object({
-  repository: z.object({
-    object: z.object({
-      oid,
-      statusCheckRollup: z
-        .object({
-          contexts: z.object({
-            totalCount: z.number().int().nonnegative(),
-            checkRunCountsByState: stateCounts,
-            statusContextCountsByState: stateCounts,
-            nodes: z.array(z.unknown()).max(GITHUB_COMMIT_CHECK_RUNS).nullable().optional(),
           }),
         })
         .nullable(),
@@ -919,15 +868,15 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     forget() {
       remembered.clear();
     },
-    async factoryPull(token, { owner, name }, number, signal) {
+    async pullState(token, { owner, name }, number, signal) {
       const read = async (query: string) =>
-        factoryPullData.safeParse(
+        pullStateData.safeParse(
           await graphql(token, query, { owner, name, number }, signal, false, "nodes"),
         );
       // An answer GitHub would not give with each check's requirement is asked for without it.
-      const parsed = await read(GITHUB_FACTORY_PULL_QUERY).catch((error: unknown) => {
+      const parsed = await read(GITHUB_PULL_STATE_QUERY).catch((error: unknown) => {
         if (error instanceof GithubError && error.problem === "invalid-response")
-          return read(GITHUB_FACTORY_PULL_COUNTS_QUERY);
+          return read(GITHUB_PULL_STATE_COUNTS_QUERY);
         throw error;
       });
       if (!parsed.success) throw new GithubError("invalid-response");
@@ -954,69 +903,49 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         required: requiredChecks(checks, pull.statusCheckRollup?.contexts.nodes),
       };
     },
-    async commitChecks(token, { owner, name }, commit, signal) {
-      const parsed = factoryCommitData.safeParse(
-        await graphql(
-          token,
-          GITHUB_FACTORY_COMMIT_QUERY,
-          { owner, name, oid: commit },
-          signal,
-          false,
-          "nodes",
-        ),
-      );
-      if (!parsed.success || parsed.data.repository.object.oid !== commit)
-        throw new GithubError("invalid-response");
-      const checks = parsed.data.repository.object.statusCheckRollup;
-      return { ...summarizeRollup(checks), runs: commitCheckRuns(checks?.contexts.nodes) };
-    },
     async enqueue(token, pull, head, signal) {
       const parsed = enqueueData.safeParse(
-        await graphql(token, GITHUB_FACTORY_ENQUEUE_MUTATION, { pull, head }, signal, true),
+        await graphql(token, GITHUB_ENQUEUE_MUTATION, { pull, head }, signal, true),
       );
       // GitHub answered without a queue entry: whether the pull request is queued is unknown.
       if (!parsed.success) throw new GithubError("invalid-response", null, true);
     },
-    async stageLabel(token, { owner, name }, number, label, signal) {
-      const send = change(token, signal);
-      const item = { owner, repo: name, issue_number: number };
-      // Adding answers with every label now on the item, so only a removal of them all reads first.
-      let names: string[];
-      if (label) {
-        const added = labelList.safeParse(
-          await send("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
-            ...item,
-            labels: [label],
-          }),
-        );
-        // GitHub answered, but not with the labels: whether the label is on the item is unknown.
-        if (!added.success) throw new GithubError("invalid-response", null, true);
-        names = added.data.map((entry) => entry.name);
-      } else {
-        const listed = await get(
-          token,
-          "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
-          { ...item, per_page: 100 },
-          labelList,
-          signal,
-        );
-        names = listed.map((entry) => entry.name);
-      }
-      // GitHub compares label names without regard to case; so does the fixed set.
-      const stale = names.filter((entry) => {
-        const key = entry.toLowerCase();
-        return STAGE_LABELS.has(key) && key !== label;
+    async branchPulls(token, { owner, name }, branch, signal) {
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls",
+        // The owner before the branch leaves out forks, which may use the same branch name.
+        {
+          owner,
+          repo: name,
+          head: `${owner}:${branch}`,
+          state: "all",
+          sort: "created",
+          direction: "desc",
+          per_page: 10,
+        },
+        z.array(pullRequest.extend({ state: z.enum(["open", "closed"]) })),
+        signal,
+      );
+      return values
+        .filter((value) => value.head.ref === branch)
+        .map((value) => ({
+          number: value.number,
+          title: value.title,
+          branch,
+          base: value.base.ref,
+          head: value.head.sha,
+          state: value.merged_at ? ("merged" as const) : value.state,
+        }));
+    },
+    async editPullRequest(token, { owner, name }, number, { title, body }, signal) {
+      await change(token, signal)("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+        owner,
+        repo: name,
+        pull_number: number,
+        ...(title === undefined ? {} : { title }),
+        ...(body === undefined ? {} : { body }),
       });
-      for (const stage of stale)
-        try {
-          await send("DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}", {
-            ...item,
-            name: stage,
-          });
-        } catch (error) {
-          // Someone else removed it first.
-          if (!(error instanceof GithubError && error.problem === "not-found")) throw error;
-        }
     },
     async openPullRequest(token, { owner, name }, pull, signal) {
       const opened = z.object({ number: z.number().int().positive() }).safeParse(

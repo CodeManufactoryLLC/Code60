@@ -6,22 +6,19 @@ export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";
 export * from "./comms-tools.js";
 export * from "./dev-telemetry.js";
-export * from "./factory-prompts.js";
-export * from "./factory-tools.js";
 export * from "./logs.js";
 export * from "./mailbox.js";
 export * from "./memory.js";
 export * from "./memory-tools.js";
 export * from "./mission-control.js";
+export * from "./page-prompts.js";
+export * from "./review-prompts.js";
 export * from "./schedule-prompts.js";
 export * from "./schedule-tools.js";
-export * from "./spec-chat-tools.js";
-export * from "./spec-prompts.js";
-export { projectRequirements, renderRequirements } from "./spec-requirements.js";
-export * from "./spec-tools.js";
-export * from "./spec-workflow.js";
 export * from "./usage.js";
 export * from "./worker-stall-prompts.js";
+export * from "./workstream-prompts.js";
+export * from "./workstream-tools.js";
 
 import { type OperatingContractClauses, type PromptId, validatePromptTemplate } from "./prompts.js";
 
@@ -46,12 +43,12 @@ export * from "./agent-message.js";
 export * from "./alerts.js";
 export * from "./automation.js";
 export * from "./browser.js";
+export * from "./change-review.js";
 export * from "./code-mode.js";
 export * from "./codebase-search.js";
 export * from "./commands.js";
 export * from "./compatibility.js";
 export * from "./debugger.js";
-export * from "./escalation.js";
 export * from "./health-check.js";
 export * from "./heartbeat.js";
 export * from "./incidents.js";
@@ -89,7 +86,6 @@ export const promptTemplatesSchema = z.strictObject({
   "handoff.summary": promptTemplateSchema("handoff.summary").optional(),
   "handoff.first-turn": promptTemplateSchema("handoff.first-turn").optional(),
   "worker.updates.project": promptTemplateSchema("worker.updates.project").optional(),
-  "plan.accepted.project": promptTemplateSchema("plan.accepted.project").optional(),
   "task.continue": promptTemplateSchema("task.continue").optional(),
   "task.continue-after-limit": promptTemplateSchema("task.continue-after-limit").optional(),
   "review.conflict-revision.project": promptTemplateSchema(
@@ -99,6 +95,8 @@ export const promptTemplatesSchema = z.strictObject({
   "utility.search-overview": promptTemplateSchema("utility.search-overview").optional(),
   /** Retired with the Memory Tester: still accepted so an older config loads, then ignored. */
   "memory.episodic-instructions": z.string().optional(),
+  /** Retired with saved plans, in the same way. */
+  "plan.accepted.project": z.string().optional(),
 });
 
 /** IPC limits historically count UTF-16 code units, including surrogate pairs. */
@@ -108,7 +106,6 @@ export function boundedString(label: string, max: number) {
     .refine((value) => value.length <= max, `Invalid ${label}`);
 }
 
-export * from "./capability-files.js";
 export * from "./mcp-authentication.js";
 export * from "./mcp-editing.js";
 export * from "./mcp-management.js";
@@ -120,9 +117,3 @@ export type {
 export { mcpRuntimeRequestSchema } from "./mcp-runtime.js";
 export * from "./mcp-troubleshooting.js";
 export * from "./messages.js";
-export * from "./workflow-actions.js";
-export * from "./workflow-roles.js";
-export * from "./workflow-stages.js";
-export * from "./workflow-templates.js";
-export * from "./workflow-tools.js";
-export * from "./workflows.js";

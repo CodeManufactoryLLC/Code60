@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver.
-updated: 2026-12-04
+updated: 2026-12-22
 code_refs:
   - src/contracts/prompt-evals.ts
   - src/contracts/prompt-catalog.ts
@@ -42,7 +42,7 @@ The rules are in [Prompt Evaluation Standards](../governance/prompt-eval-standar
 1. Put the text in `src/contracts/prompts.ts` (or the command list) and export a render function. Send it from the feature through that function.
 2. Add a catalog entry. A one-turn helper passes the entry's ID as `promptId` to `oneShot`. Any other new `.prompt(` call needs a reviewed `SEND_SITES` entry.
 3. Add coverage. Pick the eval that already exercises the same surface (see `PROMPT_EVALS`), or add one:
-   - cases and graders in a pure `scripts/<eval>.mjs` with a unit test in `test/<eval>.test.mjs` that makes no model calls (see `scripts/plan-gate.mjs` and `test/plan-gate.test.mjs`); each case has an `id` and a `promptId`;
+   - cases and graders in a pure `scripts/<eval>.mjs` with a unit test in `test/<eval>.test.mjs` that makes no model calls (see `scripts/schedule-run.mjs` and `test/schedule-run.test.mjs`); each case has an `id` and a `promptId`;
    - a thin `scripts/evaluate-<eval>.mjs` that calls `runCheckedEval("<eval>", cases)`;
    - a `test:<eval>:live` script in `package.json` and a `PROMPT_EVALS` entry with its tier.
 4. Run it live and record (below), then commit the prompt, the coverage and the record together.

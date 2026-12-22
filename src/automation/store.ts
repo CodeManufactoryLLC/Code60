@@ -24,6 +24,7 @@ export const emptyState = (): AutomationState => ({
   schedules: [],
   held: [],
   notices: [],
+  removedJobs: [],
 });
 
 export interface StateWriter {

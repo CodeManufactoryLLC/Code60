@@ -174,6 +174,9 @@ async function run(task, trial) {
   try {
     await controller.restore();
     await controller.connect(join(directory, "evaluation.sqlite"), true);
+    // As the gateway does: without these no worker result ever reaches the chat.
+    controller.mailbox.attachReceivers(controller.runs);
+    controller.mailbox.start();
     // The backend keeps no selected project or chat: name the project, start its chat, and read
     // both by ID from then on, as a window does.
     const projectId = await controller.open(project);

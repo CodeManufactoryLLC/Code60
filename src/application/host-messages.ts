@@ -123,9 +123,9 @@ export function keepingHelperTurns<T extends { agents: Agents }>(
 }
 
 /**
- * The text one prompt delivered, by the hash its envelope names. Chats, Relay, workflows and
+ * The text one prompt delivered, by the hash its envelope names. Chats, Relay and
  * helpers each keep their own record store, so every store this backend opened is asked; the
- * helper ledger and the workflow store use the private filesystem, so it is asked as well.
+ * helper ledger uses the private filesystem, so it is asked as well.
  */
 export async function deliveredTextOf(fs: RecordFs, sha256: string): Promise<string | null> {
   return (

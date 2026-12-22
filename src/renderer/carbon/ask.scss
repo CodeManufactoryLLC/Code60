@@ -7,7 +7,7 @@
   .app[data-product-screen] .app-workspace[data-ask-open] {
     display: flex;
     // The page meets the drawer's edge: no strip of the workspace between them, which showed as
-    // a dark band beside the Factory's wallpaper.
+    // a dark band beside the page.
     column-gap: 0;
 
     > .product-page-grid {

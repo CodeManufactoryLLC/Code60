@@ -38,7 +38,6 @@ const projectChat = (projectId: string, id: string, directory: string) =>
     generation: 1,
     run: { id },
     events: [],
-    plans: [],
     directory,
     updates: { paused: false, pending: 0 },
     error: null,

@@ -56,11 +56,11 @@ if (only !== "stills") {
       if (tenth > shown) console.log(`  ${(shown = tenth) * 10}%`);
     },
   });
-  // The Factory scene with its pull request callout showing: the frame to show before the video plays.
+  // The providers scene with its second callout showing: the frame to show before the video plays.
   await renderStill({
     serveUrl,
     composition: hero,
-    frame: Math.round(hero.fps * 10.6),
+    frame: Math.round(hero.fps * 11.6),
     output: join(output, "hero-poster.png"),
   });
   await rm(join(output, "hero.gif"), { force: true });
@@ -68,7 +68,7 @@ if (only !== "stills") {
 }
 
 // The same list as STILL_NAMES in src/Stills.tsx.
-const STILLS = ["factory", "providers", "workflow", "workers", "specs", "code-mode", "search", "mission-control"];
+const STILLS = ["providers", "workers", "code-mode", "search", "mission-control"];
 for (const name of STILLS) {
   const composition = await selectComposition({ serveUrl, id: `still-${name}` });
   await renderStill({ serveUrl, composition, output: join(output, `${name}.png`) });

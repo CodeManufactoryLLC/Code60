@@ -43,7 +43,6 @@ const empty = (): DebugPersistedState => ({
   revision: 0,
   lastHeartbeatRunId: null,
   relayEscalation: true,
-  workflowQuestions: true,
   relayBriefs: [],
   cases: [],
 });
@@ -317,18 +316,13 @@ describe("applying observations", () => {
     expect(debugPersistedStateSchema.parse(relapse.state)).toEqual(relapse.state);
   });
 
-  it("keeps a case's fix through a newer symptom without one, except a Factory spec's case", () => {
+  it("keeps a case's fix through a newer symptom without one", () => {
     const newId = ids();
-    const seen = (
-      kind: "job" | "spec",
-      code: "job_failed" | "job_timed_out" | "factory_attention" | "factory_waiting",
-      summary: string,
-      howToFix?: string,
-    ) => ({
+    const seen = (code: "job_failed" | "job_timed_out", summary: string, howToFix?: string) => ({
       failing: [
         {
-          signature: debugSignature([kind, "subject-1"]),
-          subject: { kind, id: "subject-1" },
+          signature: debugSignature(["job", "subject-1"]),
+          subject: { kind: "job" as const, id: "subject-1" },
           title: summary,
           remedy: "guided" as const,
           ...(howToFix ? { howToFix } : {}),
@@ -347,10 +341,10 @@ describe("applying observations", () => {
 
     const job = applyDebugObservations(
       empty(),
-      seen("job", "job_failed", "Failed.", "Run the job again."),
+      seen("job_failed", "Failed.", "Run the job again."),
       { now: T0, newId },
     );
-    const later = applyDebugObservations(job.state, seen("job", "job_timed_out", "Timed out."), {
+    const later = applyDebugObservations(job.state, seen("job_timed_out", "Timed out."), {
       now: at(1),
       newId,
     });
@@ -360,24 +354,10 @@ describe("applying observations", () => {
     });
     const fixed = applyDebugObservations(
       later.state,
-      seen("job", "job_failed", "Failed again.", "Check the job's settings."),
+      seen("job_failed", "Failed again.", "Check the job's settings."),
       { now: at(2), newId },
     );
     expect(fixed.state.cases[0]).toMatchObject({ howToFix: "Check the job's settings." });
-
-    // A spec's case reads as its newest symptom: a waiting build has no fix to show.
-    const spec = applyDebugObservations(
-      empty(),
-      seen("spec", "factory_attention", "Needs attention.", "Choose Continue."),
-      { now: T0, newId },
-    );
-    const waiting = applyDebugObservations(
-      spec.state,
-      seen("spec", "factory_waiting", "Waits for an answer."),
-      { now: at(1), newId },
-    );
-    expect(waiting.state.cases[0]).toMatchObject({ title: "Waits for an answer." });
-    expect(waiting.state.cases[0]).not.toHaveProperty("howToFix");
   });
 
   it("marks only the case a person asked about as opened by a person", () => {
@@ -726,47 +706,42 @@ describe("repairs", () => {
     });
   });
 
-  it("offers to queue a stopped Factory spec again, once per stop, behind the same switch", () => {
-    const stopped: DebugCase = {
-      ...relayCase(),
-      subject: { kind: "spec", id: "01900000-0000-4000-8000-000000000002" },
-      symptoms: [
-        {
-          source: "event",
-          origin: "factory",
-          code: "factory_attention",
-          summary: "The Factory stopped on this spec and moved it to Needs attention.",
-          observedAt: T0.toISOString(),
-        },
-      ],
-    };
-    expect(debugRepairFor(stopped)).toBe("requeue-spec");
-    expect(DEBUG_REPAIRS["requeue-spec"]).toEqual({
-      label: "Queue the spec again",
-      domain: "retries",
-      rung: "relay",
-    });
+  it("does not count a refused retry as the one try for a failure", () => {
     const on = { ...allOn, retries: true };
-    expect(debugRepairAvailability(stopped, allOn, T0)).toMatchObject({
-      available: false,
-      reason: "Turn on Retry failed work to let Code60 repair this.",
-    });
-    expect(debugRepairAvailability(stopped, null, T0).available).toBe(false);
     const attempt = (outcome: "refused" | "failed") => ({
-      repairId: "requeue-spec" as const,
+      repairId: "rerun-job" as const,
       trigger: "relay" as const,
       startedAt: at(-60).toISOString(),
       endedAt: at(-60).toISOString(),
       outcome,
-      summary: "Queue the spec again.",
+      summary: "Run the job again.",
+    });
+    const failed: DebugCase = {
+      ...relayCase(),
+      subject: { kind: "job", id: "job-1" },
+      symptoms: [
+        {
+          source: "event",
+          origin: "scheduler",
+          code: "job_failed",
+          summary: "The last run of this scheduled job failed.",
+          observedAt: T0.toISOString(),
+        },
+      ],
+    };
+    expect(DEBUG_REPAIRS["rerun-job"]).toEqual({
+      label: "Run the job again",
+      domain: "retries",
+      rung: "relay",
     });
     // A refusal changed nothing, so the one try is still there; any other attempt uses it.
-    expect(debugRepairAvailability({ ...stopped, attempts: [attempt("refused")] }, on, T0)).toEqual(
-      { available: true, repairId: "requeue-spec" },
-    );
+    expect(debugRepairAvailability({ ...failed, attempts: [attempt("refused")] }, on, T0)).toEqual({
+      available: true,
+      repairId: "rerun-job",
+    });
     expect(
       debugRepairAvailability(
-        { ...stopped, attempts: [attempt("failed"), attempt("refused")] },
+        { ...failed, attempts: [attempt("failed"), attempt("refused")] },
         on,
         T0,
       ),

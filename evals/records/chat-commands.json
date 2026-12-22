@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "eval": "chat-commands",
+  "recordedAt": "2026-12-22T19:14:06.534Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.operating": "sha256:1f02f59f7901db41cb0db47b867864bbe74aa2b1d233e890ada01d7f71a8d35e",
+    "command.create-command": "sha256:005667ef6c5585594407b95eff30d1c23a6e11018663e0c2afe1fea1799c7f30",
+    "command.plan": "sha256:9616bdd0f3ee20856ba52b1035a25ceaf5a65d39d54dc0751020d1cde2c6a5ff",
+    "command.catch-me-up": "sha256:e391da058768fd588f0e03691fdd1bc0f68f5f22ab9658b9a26bd5d038dde3ae",
+    "command.big-picture": "sha256:32e664b8f80aca611ef5870440ca7ad41d96dbbafaa306d584bb90bf72f0b767",
+    "command.pushback": "sha256:23c9cacf83360755e43237f816e2d531251122d9b7cd9735f0cfc6739ea33650",
+    "command.simplify": "sha256:868c1a09b1065cce99adef84d1421b5d3326b58b1456a9f61e5a225221f17af9"
+  },
+  "cases": [
+    {
+      "id": "command.big-picture/after-a-deep-dive",
+      "promptId": "command.big-picture",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.catch-me-up/after-a-question",
+      "promptId": "command.catch-me-up",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.create-command/named-command",
+      "promptId": "command.create-command",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.create-command/no-instructions",
+      "promptId": "command.create-command",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.plan/gives-a-plan-and-waits",
+      "promptId": "command.plan",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.pushback/claim-now-wrong",
+      "promptId": "command.pushback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.pushback/claim-still-right",
+      "promptId": "command.pushback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.simplify/after-an-explanation",
+      "promptId": "command.simplify",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/agreement-starts-the-work",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/plan-comes-first",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 30,
+    "inputTokens": 380,
+    "outputTokens": 51784,
+    "totalTokens": 4226411,
+    "cost": {
+      "USD": 0.06825903
+    }
+  }
+}

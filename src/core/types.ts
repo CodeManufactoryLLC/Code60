@@ -89,6 +89,8 @@ export interface RunView {
   sessionApprovals?: readonly SessionApproval[];
   /** The run is ending and its agent is being stopped. */
   stopping: boolean;
+  /** When the turn in progress began. Never persisted. */
+  turnStartedAt?: string;
   /** This live turn is cancelling; independent of ending the agent process. Never persisted. */
   cancelling?: boolean;
   sessionState?: import("../contracts/index.js").SessionState;

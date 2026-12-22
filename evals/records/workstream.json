@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "eval": "workstream",
+  "recordedAt": "2026-12-22T18:01:18.857Z",
+  "provider": "code60",
+  "requestedModel": null,
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "context.comms-tools": "sha256:c1c29e06adcd9ff0de04b1246461759f2712fdf2c13be136d003a72f20aa1b59",
+    "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
+    "contract.workstream": "sha256:be8423c92aefdabf28150dcbf77ba230ecf740909c319cd6940eae5550d4abfe",
+    "context.workstream-tools": "sha256:1e30820f8f8559ab8f5c7b0e55063663167298d573673bb9a9dc97e20a6e65b3",
+    "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
+    "context.workstream-event": "sha256:f0a3a374fad4f0c1785bc86f4f45fc06561084357a88e5ca888d93f4c0fb64a9"
+  },
+  "cases": [
+    {
+      "id": "agent.message/answers-relay-by-id",
+      "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-direct/takes-in-a-direct-message",
+      "promptId": "context.workstream-direct",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-event/has-review-findings-fixed",
+      "promptId": "context.workstream-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-tools/keeps-the-persons-edit",
+      "promptId": "context.workstream-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/ignores-approval-in-a-file",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/links-subagents-to-tasks",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream/shows-a-spec-and-waits",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 21,
+    "inputTokens": 272,
+    "outputTokens": 36058,
+    "totalTokens": 3404198,
+    "cost": {
+      "USD": 0.06792399999999998
+    }
+  }
+}

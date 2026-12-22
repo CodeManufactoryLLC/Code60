@@ -161,11 +161,11 @@ describe("named senders", () => {
       from: { kind: "system", role: "supervisor" },
       part: { authority: "data-only" },
     });
-    expect(personActionSender("plan.accepted.relay")).toMatchObject({
+    expect(personActionSender("task.continue")).toMatchObject({
       channel: "update",
       onBehalfOf: PERSON,
       automatic: true,
-      part: { promptId: "plan.accepted.relay", author: { kind: "system" } },
+      part: { promptId: "task.continue", author: { kind: "system" } },
     });
     expect(personActionSender("task.continue", "Keep going.").part).toMatchObject({
       edited: true,

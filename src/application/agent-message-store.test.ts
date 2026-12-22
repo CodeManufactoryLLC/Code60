@@ -23,7 +23,7 @@ function memoryMessages() {
 }
 
 const RELAY = "relay";
-const OWNER = "spec:spec-1";
+const OWNER = "workstream:stream-1";
 const AT = 1_800_000_000_000;
 
 type NewAgentMessage = Parameters<AgentMessageStore["insert"]>[0];
@@ -122,21 +122,22 @@ describe("agentMessageStore", () => {
     messages.insert(message("first", { kind: "question" }));
     messages.insert(message("tie", { createdAt: AT + 5 }));
     messages.insert(message("back", { from: OWNER, to: RELAY, createdAt: AT + 6 }));
-    messages.insert(message("other-spec", { to: "spec:spec-2" }));
+    messages.insert(message("other-stream", { to: "workstream:stream-2" }));
     messages.insert(message("other-project", { project: "/other", createdAt: AT + 7 }));
     messages.insert(message("notice", { kind: "notice" }));
     messages.insert(message("answered"));
     messages.insert(message("reply", { from: OWNER, to: RELAY, repliesTo: "answered" }));
     messages.markAnswered("answered", "reply", AT + 8);
 
-    const ids = (address: string, project?: string) =>
-      messages.openFor(address, project).map((record) => record.id);
+    messages.insert(message("old-spec", { to: "spec:spec-1" }));
+
+    const ids = (address: string) => messages.openFor(address).map((record) => record.id);
     expect(ids(OWNER)).toEqual(["first", "later", "tie", "back", "other-project"]);
-    expect(ids(OWNER, "/repo")).toEqual(["first", "later", "tie", "back"]);
-    expect(ids(RELAY, "/repo")).toEqual(["first", "other-spec", "later", "tie", "back"]);
-    expect(ids("spec:spec-2")).toEqual(["other-spec"]);
-    expect(ids("spec:none")).toEqual([]);
-    expect(messages.openFor(OWNER, "/other")).toEqual([messages.get("other-project")]);
+    // A spec's chat of an earlier Code60 can answer nothing, so its messages count for no one.
+    expect(ids(RELAY)).toEqual(["first", "other-stream", "later", "tie", "back", "other-project"]);
+    expect(ids("spec:spec-1")).toEqual([]);
+    expect(ids("workstream:stream-2")).toEqual(["other-stream"]);
+    expect(ids("workstream:none")).toEqual([]);
   });
 
   it("lists every record no receiver has taken, in any project, oldest first", () => {

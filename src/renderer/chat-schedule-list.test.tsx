@@ -22,7 +22,6 @@ const schedule = (overrides: Partial<ScheduleSummary> = {}): ScheduleSummary => 
   nextRunAt: "2026-12-17T13:00:00.000Z",
   paused: false,
   onlyIfChanged: false,
-  projects: [],
   setAt: "2026-12-17T12:00:00.000Z",
   setBy: "agent",
   quietSkips: 0,

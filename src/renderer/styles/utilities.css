@@ -1,11 +1,7 @@
 /* Shared disabled treatment, including controls disabled by a parent fieldset. Keep this after
    component background shorthands so primary buttons and composer fields lose their fill. */
-.app
-  :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(
-    .icon-button,
-    .plan-task input
-  ),
-.app [aria-disabled="true"]:not(.icon-button, .plan-task input) {
+.app :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(.icon-button),
+.app [aria-disabled="true"]:not(.icon-button) {
   background-color: var(--disabled-fill);
   background-image: none;
   color: var(--muted);
@@ -33,7 +29,7 @@
   color: var(--muted);
 }
 
-.app input[type="checkbox"]:disabled:checked:not(.plan-task input)::before {
+.app input[type="checkbox"]:disabled:checked::before {
   background-color: var(--muted);
 }
 

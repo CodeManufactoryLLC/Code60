@@ -15,14 +15,13 @@ import { agentMailOf } from "./post.js";
 import { type ActiveTemplate, mailSender } from "./senders.js";
 
 /**
- * A project chat's and a Work Owner's automatic mail (`chat:<runId>`, `spec:<specId>`) as the
- * routes posted it: read from each row's sender key, ranked and grouped into the next turn, and
+ * A project chat's automatic mail (`chat:<runId>`) as the routes posted it: read from each row's sender key, ranked and grouped into the next turn, and
  * rendered as that route rendered its turn before the mailbox, with the route's own sender
  * (REQ-2.1 to REQ-3.2). Mail other conversations sent goes as the mailbox's own batch.
  *
- * Order after the person's queued messages: an accepted plan, review feedback, a build decision,
- * a workflow question, a gate request, Factory notes and messages from other agents, mail from other
- * conversations, worker results (together, by originating task), then schedule runs.
+ * Order after the person's queued messages: review feedback, messages from other agents and
+ * workstream events, mail from other conversations, worker results (together, by originating
+ * task), then schedule runs.
  */
 
 /**
@@ -38,29 +37,23 @@ export interface ChatMail {
 /** How each worker result line starts (`formatWorkerUpdate`); a framed one does not. */
 const WORKER_LINE = "- Worker ";
 
-/** Mail other conversations sent: after the Work Owner's own items, before worker results. */
+/** Mail other conversations sent: after messages between agents, before worker results. */
 const OTHER_MAIL_RANK = 55;
 
 /** The route of a mail row from Code60 by its key's first part, for keys of one part only. */
 const PREFIXES: readonly [string, MailRouteId][] = [
-  ["decision:", "spec.decision"],
-  ["gate:", "spec.gate-request"],
-  ["note:", "spec.factory-note"],
   ["schedule:", "schedule.run"],
-  ["plan:", "plan.accepted"],
   ["feedback:", "review.feedback"],
+  ["workstream:", "workstream.event"],
 ];
 
 /**
  * Which route a chat's mail row is, from its sender and key; undefined for mail other
- * conversations sent and for escalation notices. A workflow's question is ranked as
- * `spec.build-question` but is the workflow's own mail, so it goes as the mailbox's batch.
+ * conversations sent and for escalation notices.
  */
 export function chatMail(row: Pick<MailRecord, "from" | "key">): ChatMail | undefined {
   const key = row.key;
   if (!key) return undefined;
-  if (row.from.startsWith("workflow:"))
-    return key.startsWith("question:") ? { route: "spec.build-question" } : undefined;
   if (row.from !== "code60") return undefined;
   if (key.startsWith("worker:")) {
     const [, runId, , what] = key.split(":");
@@ -71,7 +64,7 @@ export function chatMail(row: Pick<MailRecord, "from" | "key">): ChatMail | unde
   if (agent) return { route: agent.route, from: agent.from };
   if (key.startsWith("migrated:")) {
     const route = key.split(":")[1];
-    return route === "plan.accepted" || route === "review.feedback" ? { route } : undefined;
+    return route === "review.feedback" ? { route } : undefined;
   }
   const found = PREFIXES.find(([prefix]) => key.startsWith(prefix));
   return found ? { route: found[1] } : undefined;
@@ -82,14 +75,10 @@ const rankOf = (mail: ChatMail | undefined, to: OwnerAddress): number =>
     ? (mailReceiver(mail.route, parseOwner(to).kind)?.rank ?? Number.MAX_SAFE_INTEGER)
     : OTHER_MAIL_RANK;
 
-/** Whether the row is a route's own turn: Code60's mail, not a workflow's question. */
-const own = (row: Pick<MailRecord, "from">, mail: ChatMail | undefined): mail is ChatMail =>
-  !!mail && row.from === "code60";
-
 /**
  * The messages of a chat's next turn, from its due mail: the highest ranked one, and when its
  * route goes together (worker results) the others of its batch and task, up to the route's limit;
- * a workflow's question goes alone, and mail from other conversations as one batch. `taskOf` names a
+ * mail from other conversations goes as one batch. `taskOf` names a
  * worker run's originating task, while the chat still knows it.
  */
 export function pickChatMail(
@@ -102,8 +91,6 @@ export function pickChatMail(
     .sort((x, y) => rankOf(x.mail, to) - rankOf(y.mail, to) || x.row.seq - y.row.seq);
   const head = candidates[0];
   if (!head) return [];
-  // A workflow's question goes alone, as a route's item would.
-  if (head.mail && !own(head.row, head.mail)) return [head.row.id];
   if (!head.mail)
     return candidates
       .filter(({ mail }) => !mail)
@@ -113,8 +100,8 @@ export function pickChatMail(
   if (group.mode === "alone") return [head.row.id];
   const task = head.mail.runId ? taskOf(head.mail.runId) : undefined;
   return candidates
-    .filter(({ row, mail }) => {
-      if (!own(row, mail)) return false;
+    .filter(({ mail }) => {
+      if (!mail) return false;
       const other: MailGroup = MAIL_ROUTES[mail.route].group;
       return (
         other.mode === "together" &&
@@ -135,7 +122,7 @@ export interface ChatTurn {
 
 /**
  * The route turn for a batch the mailbox took into a chat's turn, or undefined when it is mail
- * other conversations sent or a workflow's question (the mailbox's batch text then goes, labelled
+ * other conversations sent (the mailbox's batch text then goes, labelled
  * with its senders). Worker results are framed together as `worker.updates.project`; every other
  * route goes alone with its own text. `taskId` is the originating task of the worker results.
  */
@@ -146,7 +133,7 @@ export function chatTurn(
 ): ChatTurn | undefined {
   const mails = rows.map((row) => chatMail(row));
   const head = mails[0];
-  if (!head || rows.some((row, index) => !own(row, mails[index]))) return undefined;
+  if (!head || mails.some((mail) => !mail)) return undefined;
   // Mail a turn may already have carried before a restart goes as the mailbox's batch, which
   // marks it as a possible repeat.
   if (rows.some((row) => row.repeat)) return undefined;

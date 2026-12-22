@@ -58,12 +58,12 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
  * opens a page from the System page that lists it.
  */
 const journey = [
-  { step: "factory", tab: "Factory", panel: "panel-factory" },
+  { step: "projects", tab: "Projects", panel: "panel-projects" },
   { step: "search", tab: "Search", panel: "panel-search" },
   { step: "search-again", tab: "Search", panel: "panel-search" },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
   { step: "chat", tab: "Chats", panel: "panel-chat" },
-  { step: "factory-return", tab: "Factory", panel: "panel-factory" },
+  { step: "projects-return", tab: "Projects", panel: "panel-projects" },
 ] as const;
 
 /**

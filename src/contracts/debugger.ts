@@ -14,12 +14,11 @@ z.config({ jitless: true });
 
 /**
  * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
- * Check, Heartbeat, failures of runs, scheduled jobs and workflows, and Factory specs in Needs
- * attention) or by a person. Each open case climbs a fixed ladder: the Supervisor repairs it
+ * Check, Heartbeat, failures of runs and scheduled jobs) or by a person. Each open case climbs a fixed ladder: the Supervisor repairs it
  * from the catalog within a budget, optionally briefs Relay, then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 8;
+export const DEBUG_STATE_FORMAT = 9;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -61,9 +60,7 @@ const DEBUG_SUBJECT_KINDS = [
   "mcp",
   "run",
   "worktree",
-  "workflow",
   "job",
-  "spec",
 ] as const;
 export type DebugSubjectKind = (typeof DEBUG_SUBJECT_KINDS)[number];
 
@@ -80,9 +77,7 @@ export const DEBUG_SUBJECT_LABELS: Readonly<Record<DebugSubjectKind, string>> = 
   mcp: "MCP servers",
   run: "Agent run",
   worktree: "Worktree",
-  workflow: "Workflow",
   job: "Scheduled job",
-  spec: "Factory spec",
 };
 
 /** How a problem is expected to go away: Code60 handles it, or a person follows a next step. */
@@ -231,7 +226,6 @@ const DEBUG_REPAIR_IDS = [
   "clean-temporary-files",
   "prune-clean-worktrees",
   "rerun-job",
-  "requeue-spec",
   "install-provider",
 ] as const;
 export type DebugRepairId = (typeof DEBUG_REPAIR_IDS)[number];
@@ -254,12 +248,8 @@ interface DebugRepairDefinition {
 
 /**
  * Grade A repairs (design section 4): each loses nothing and is what Maintenance already does on
- * its schedule, run now for one case and followed by a check. The exceptions are `rerun-job` and
- * `requeue-spec`, which start work again and so wait for Relay and for their switch.
- * `requeue-spec` does what a person's Back to Ready and Add to Factory queue do for a spec in
- * Needs attention: it queues the spec again at the revision a person approved, with no new
- * approval, and the build counts toward the spec's limit (KB-SUB-001). `install-provider` does
- * what a person's Install in Providers does for a connected provider whose executable is missing:
+ * its schedule, run now for one case and followed by a check. The exception is `rerun-job`, which
+ * starts work again and so waits for Relay and for its switch. `install-provider` does what a person's Install in Providers does for a connected provider whose executable is missing:
  * it installs the catalog release pinned in policy, and never signs in.
  */
 export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition>> = {
@@ -288,7 +278,6 @@ export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition
     domain: "worktrees",
   },
   "rerun-job": { label: "Run the job again", domain: "retries", rung: "relay" },
-  "requeue-spec": { label: "Queue the spec again", domain: "retries", rung: "relay" },
   "install-provider": { label: "Install the provider", domain: "retries", rung: "relay" },
 };
 
@@ -345,15 +334,11 @@ const debugSubjectSchema = z.strictObject({
 export type DebugSubject = z.infer<typeof debugSubjectSchema>;
 
 const linkLabel = z.string().min(1).max(80);
-const debugDeepLinkSchema = z.union([
-  z.strictObject({
-    kind: z.enum(["page", "settings", "relay"]),
-    id: z.string().min(1).max(64),
-    label: linkLabel,
-  }),
-  /** A spec on the Specs page, in its project named by stored ID. */
-  z.strictObject({ kind: z.literal("spec"), id: z.uuid(), projectId: z.uuid(), label: linkLabel }),
-]);
+const debugDeepLinkSchema = z.strictObject({
+  kind: z.enum(["page", "settings", "relay"]),
+  id: z.string().min(1).max(64),
+  label: linkLabel,
+});
 export type DebugDeepLink = z.infer<typeof debugDeepLinkSchema>;
 
 /**
@@ -368,17 +353,8 @@ export const DEBUG_EVENT_CODES = [
   "job_timed_out",
   "job_interrupted",
   "job_blocked",
-  "workflow_failed",
-  "workflow_sign_in",
-  /** A Factory spec in Needs attention; settles when the spec leaves that column. */
-  "factory_attention",
-  /** A Factory build waiting on a question; settles when the question ends. */
-  "factory_waiting",
 ] as const;
 export type DebugEventCode = (typeof DEBUG_EVENT_CODES)[number];
-
-/** Event codes only a person can clear, because they need a sign-in. */
-export const DEBUG_FLOOR_EVENTS: ReadonlySet<DebugEventCode> = new Set(["workflow_sign_in"]);
 
 /** Who holds an open case now. A case always has exactly one owner. */
 const DEBUG_OWNERS = ["supervisor", "relay", "person"] as const;
@@ -387,8 +363,8 @@ export type DebugOwner = (typeof DEBUG_OWNERS)[number];
 /**
  * Why a case reached a person. Every case a person owns names one, which is how "people last"
  * is checked: a floor item, Relay asking, Relay out of budget for the case or for the day,
- * Relay switched off or unreachable, or the end of the owner chain of a Factory spec's question
- * or stop (its Work Owner, then Relay, then the person).
+ * Relay switched off or unreachable, or (in cases an earlier version saved) the end of a
+ * removed spec's owner chain.
  */
 export const DEBUG_PERSON_REASONS = [
   "floor",
@@ -418,7 +394,7 @@ export type DebugNextAction = (typeof DEBUG_NEXT_ACTIONS)[number];
 const debugSymptomSchema = z.discriminatedUnion("source", [
   z.strictObject({
     source: z.literal("event"),
-    /** The reporter, e.g. `scheduler` or `workflow:<id>`; it alone can clear the case. */
+    /** The reporter, e.g. `scheduler`; it alone can clear the case. */
     origin: z.string().regex(/^[a-z][a-z0-9:-]{0,79}$/),
     code: z.enum(DEBUG_EVENT_CODES),
     summary,
@@ -449,7 +425,7 @@ const debugRepairAttemptSchema = z.strictObject({
   endedAt: isoInstant,
   /**
    * `refused`: policy switched the action off, or the owner of the work refused it with its
-   * reason (a spec that changed after approval). `failed`: the repair itself errored. `started`:
+   * reason. `failed`: the repair itself errored. `started`:
    * the work is running again, and the case clears if it succeeds.
    */
   outcome: z.enum(["resolved", "unresolved", "refused", "failed", "started"]),
@@ -507,17 +483,19 @@ export const debugPersistedStateSchema = z.strictObject({
   lastHeartbeatRunId: z.uuid().nullable(),
   /** Whether the Supervisor may start a Relay turn for a case it could not repair. */
   relayEscalation: z.boolean(),
-  /** Workflow questions can start assistant turns independently of Debugger reports. */
-  workflowQuestions: z.boolean(),
   /** When system-started Relay turns were delivered, newest first, for the daily limit. */
   relayBriefs: z.array(isoInstant).max(DEBUG_LIMITS.relayDailyBriefs),
   cases: z.array(debugCaseSchema).max(DEBUG_LIMITS.openCases + DEBUG_LIMITS.history),
 });
 export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
 
+/** What an earlier version recorded about workflows and the Factory, which were removed. */
+const REMOVED_SUBJECTS: ReadonlySet<unknown> = new Set(["workflow", "spec"]);
+
 /**
- * Through format 7 one default-on switch covered both reports and workflow questions.
- * Keep the workflow preference, but never infer consent to reports from that old default.
+ * Reads the current format, or upgrades an older one. Format 9 dropped workflows and the Factory:
+ * their cases and the switch for their questions are left out. Through format 7 one default-on
+ * switch covered both reports and those questions, so consent to reports is never inferred from it.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
@@ -525,24 +503,22 @@ export function parseDebugState(raw: unknown): DebugPersistedState {
     throw new Error(
       `A newer version of Code60 wrote Debugger state format ${format}. This version reads up to format ${DEBUG_STATE_FORMAT}. Update Code60 to read it.`,
     );
-  if (format === 1) {
-    return debugPersistedStateSchema.parse({
-      ...(raw as object),
-      format: DEBUG_STATE_FORMAT,
-      relayEscalation: false,
-      workflowQuestions: true,
-      relayBriefs: [],
-    });
-  }
-  if (typeof format === "number" && Number.isInteger(format) && format >= 2 && format <= 7) {
-    return debugPersistedStateSchema.parse({
-      ...(raw as object),
-      format: DEBUG_STATE_FORMAT,
-      workflowQuestions: (raw as { relayEscalation?: unknown }).relayEscalation,
-      relayEscalation: false,
-    });
-  }
-  return debugPersistedStateSchema.parse(raw);
+  if (typeof format !== "number" || !Number.isInteger(format) || format < 1 || format > 8)
+    return debugPersistedStateSchema.parse(raw);
+  const {
+    workflowQuestions: _questions,
+    cases,
+    ...state
+  } = raw as Record<string, unknown> & { cases?: unknown };
+  return debugPersistedStateSchema.parse({
+    ...(format === 1 ? { relayBriefs: [] } : {}),
+    ...state,
+    format: DEBUG_STATE_FORMAT,
+    ...(format < 8 ? { relayEscalation: false } : {}),
+    cases: Array.isArray(cases)
+      ? cases.filter((item) => !REMOVED_SUBJECTS.has(item?.subject?.kind))
+      : cases,
+  });
 }
 
 /** The repair that fits a case's latest symptom, if any. */
@@ -550,7 +526,6 @@ export function debugRepairFor(item: Pick<DebugCase, "symptoms">): DebugRepairId
   const latest = item.symptoms[0];
   if (!latest) return undefined;
   if (latest.source === "event") {
-    if (latest.code === "factory_attention") return "requeue-spec";
     return RERUN_EVENTS.has(latest.code) ? "rerun-job" : undefined;
   }
   if (latest.source === "health-check") return healthRepair(latest.checkId, latest.status);
@@ -640,7 +615,6 @@ export interface DebugSnapshot {
   repairing: string[];
   /** Whether cases Code60 cannot repair are handed to Relay. */
   relayEscalation: boolean;
-  workflowQuestions: boolean;
   /** Whether Relay can take a brief right now. */
   relayReady: boolean;
   /** Set by `open`: the case the Debug action should show. */
@@ -656,7 +630,6 @@ export const debugRequestSchema = z.discriminatedUnion("action", [
   /** Ask Relay: hand an open case to Relay now, whatever rung it is on. */
   z.strictObject({ action: z.literal("escalate"), caseId: z.uuid() }),
   z.strictObject({ action: z.literal("escalation"), enabled: z.boolean() }),
-  z.strictObject({ action: z.literal("workflowQuestions"), enabled: z.boolean() }),
   z.strictObject({
     action: z.literal("autonomy"),
     domain: z.enum(DEBUG_AUTONOMY_DOMAINS),

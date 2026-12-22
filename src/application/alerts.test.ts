@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,17 +42,17 @@ describe("AlertService", () => {
     });
     const second = await service.publish({
       dedupeKey: "event:job:2",
-      source: "workflow",
+      source: "approval",
       severity: "warning",
-      title: "Workflow needs input: Release",
-      target: { kind: "workflow", id: "550e8400-e29b-41d4-a716-446655440000" },
+      title: "Approval needed: Release",
+      target: { kind: "conversation", id: "550e8400-e29b-41d4-a716-446655440000" },
     });
     expect(first).not.toBeNull();
     expect(second).not.toBeNull();
     if (!first || !second) throw new Error("Expected alerts to be created");
     expect(service.snapshot().unreadCount).toBe(2);
     expect(service.snapshot().alerts.map((a) => a.title)).toEqual([
-      "Workflow needs input: Release",
+      "Approval needed: Release",
       "Scheduled job failed: Nightly check",
     ]);
 
@@ -79,16 +79,63 @@ describe("AlertService", () => {
     expect(updates.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("leaves out saved alerts about specs and workflows, keeps the rest and saves the next change", async () => {
+    const root = await tempRoot();
+    const id = "550e8400-e29b-41d4-a716-446655440000";
+    const time = "2026-11-27T10:00:00.000Z";
+    const saved = (title: string, target: object, index: number) => ({
+      id: `550e8400-e29b-41d4-a716-44665544001${index}`,
+      dedupeKey: `event:saved:${index}`,
+      source: "system",
+      severity: "warning",
+      title,
+      target,
+      read: false,
+      createdAt: time,
+      updatedAt: time,
+    });
+    const state = {
+      format: 2,
+      dismissedKeys: ["live:workflow:old"],
+      alerts: [
+        saved("Workflow", { kind: "workflow", id }, 0),
+        saved("Spec", { kind: "spec", projectId: id, specId: id }, 1),
+        saved("Workflows page", { kind: "page", id: "workflows" }, 2),
+        saved("Specs page", { kind: "page", id: "specs" }, 3),
+        saved("Factory page", { kind: "page", id: "factory" }, 4),
+        saved("Chat", { kind: "conversation", id: "run-1" }, 5),
+      ],
+    };
+    await mkdir(root, { mode: 0o700 });
+    await writeFile(join(root, "state.json"), JSON.stringify(state), { mode: 0o600 });
+
+    const service = new AlertService(root);
+    await service.load();
+    expect(service.snapshot().alerts.map((alert) => alert.title)).toEqual(["Chat"]);
+    expect(service.snapshot().unreadCount).toBe(1);
+    await service.publish({
+      source: "system",
+      severity: "info",
+      title: "New",
+      target: { kind: "page", id: "home" },
+    });
+    await service.close();
+
+    const reloaded = new AlertService(root);
+    await reloaded.load();
+    expect(reloaded.snapshot().alerts.map((alert) => alert.title)).toEqual(["New", "Chat"]);
+  });
+
   it("deduplicates unchanged alerts without resetting read status and suppresses dismissed keys", async () => {
     const root = await tempRoot();
     const service = new AlertService(root, () => new Date("2026-11-27T10:00:00.000Z"));
     await service.load();
 
     const created = await service.publish({
-      dedupeKey: "event:plan-failed:1",
-      source: "plan",
+      dedupeKey: "event:job-failed:1",
+      source: "automation",
       severity: "error",
-      title: "Plan failed: Refactor",
+      title: "Job failed: Refactor",
       target: { kind: "conversation", id: "chat-1" },
     });
     if (!created) throw new Error("Expected alert to be created");
@@ -97,10 +144,10 @@ describe("AlertService", () => {
     // Re-publishing identical content preserves read state and does not bump revision.
     const revisionBefore = service.snapshot().revision;
     const again = await service.publish({
-      dedupeKey: "event:plan-failed:1",
-      source: "plan",
+      dedupeKey: "event:job-failed:1",
+      source: "automation",
       severity: "error",
-      title: "Plan failed: Refactor",
+      title: "Job failed: Refactor",
       target: { kind: "conversation", id: "chat-1" },
     });
     expect(again?.id).toBe(created.id);
@@ -111,10 +158,10 @@ describe("AlertService", () => {
     await service.handle({ action: "clear-read" });
     expect(service.snapshot().alerts).toHaveLength(0);
     const suppressed = await service.publish({
-      dedupeKey: "event:plan-failed:1",
-      source: "plan",
+      dedupeKey: "event:job-failed:1",
+      source: "automation",
       severity: "error",
-      title: "Plan failed: Refactor",
+      title: "Job failed: Refactor",
       target: { kind: "conversation", id: "chat-1" },
     });
     expect(suppressed).toBeNull();

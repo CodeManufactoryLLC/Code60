@@ -5,9 +5,9 @@ import type { PermissionAnswer, PermissionRequest } from "../../src/agents/index
 import {
   bindPermissions,
   createPermissionGate,
-  denyAll,
   type PermissionPolicyLink,
 } from "../../src/core/kernel/index.js";
+import { denyAll } from "../../src/core/kernel/permissions.js";
 import { createOrchestrator } from "../../src/core/orchestrator.js";
 import type { FakeSession } from "../fakes.js";
 import { kernelHarness } from "../support/kernel-harness.js";

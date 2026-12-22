@@ -211,7 +211,7 @@ async function tool(
   if (!response.ok) throw new Error(body.error);
   return body.result;
 }
-it("routes plans, worker transcripts, reviews and Undo to their owner while another agent is selected", async () => {
+it("routes worker transcripts, reviews and Undo to their owner while another agent is selected", async () => {
   const target = join(root, "target");
   await mkdir(target);
   const a = await define("A"),
@@ -220,35 +220,15 @@ it("routes plans, worker transcripts, reviews and Undo to their owner while anot
   await host.action({ type: "send", id: aId, text: "Propose work" });
   await vi.waitFor(() => expect(host.snapshot().run?.status).toBe("idle"));
   const aChat = host.snapshot(true);
-  const plan = (await tool(1, "code60_create_plan", {
-    requestId: "plan-a",
-    title: "A plan",
-    description: "",
-    tasks: [{ text: "Inspect", target: { cwd: target, workspaceMode: "direct" } }],
-  })) as unknown as import("../src/bridge/index.js").Plan;
-  const aContext = await tool(1, "code60_get_context");
-  const dispatch = {
-    scope: aContext.scope,
+  await open(b);
+  const context = await tool(1, "code60_get_context");
+  const worker = await tool(1, "code60_dispatch_agent", {
+    scope: context.scope,
     requestId: "worker-a",
     cwd: target,
     workspaceMode: "direct",
     prompt: "Inspect target",
-    planTaskId: plan.tasks[0]!.id,
-  };
-  await expect(tool(1, "code60_dispatch_agent", dispatch)).rejects.toThrow("Accept");
-  await open(b);
-  expect((await host.readPlan({ chatId: plan.chatId, planId: plan.id })).title).toBe("A plan");
-  await host.planAction({
-    type: "accept",
-    chatId: plan.chatId,
-    planId: plan.id,
-    revision: plan.revision,
   });
-  await vi.waitFor(() =>
-    expect(host.owner(aChat.conversationId!)!.snapshot().plans?.[0]?.state).toBe("running"),
-  );
-  const context = await tool(1, "code60_get_context");
-  const worker = await tool(1, "code60_dispatch_agent", { ...dispatch, scope: context.scope });
   expect(host.snapshot().customAgentId).toBe(b.id);
   expect(host.handlesWorkerAction({ type: "stop", id: worker.runId as string })).toBe(true);
   await expect(tool(2, "code60_read_agent", { runId: worker.runId })).rejects.toThrow();

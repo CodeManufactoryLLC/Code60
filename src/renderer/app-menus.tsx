@@ -13,7 +13,7 @@ import { findWorktree } from "./worktrees.js";
 
 type MenusProps = Pick<
   AppPagesProps,
-  "state" | "project" | "api" | "busy" | "attempt" | "setError" | "setTabs"
+  "state" | "project" | "api" | "busy" | "attempt" | "setTabs"
 > & {
   browseFiles(): Promise<void>;
   setSettingsSection(section: import("./tabs.js").SettingsSectionId): void;
@@ -25,7 +25,6 @@ export function AppMenus({
   api,
   busy,
   attempt,
-  setError,
   setTabs,
   browseFiles,
   setSettingsSection,
@@ -33,7 +32,6 @@ export function AppMenus({
 }: MenusProps) {
   const snapshot = state?.snapshot;
   const { scope, menu, worktreeMenu, pollMenu, setWorktreeMenu, setPollMenu, setMenu } = project;
-  const workspace = scope.workspace;
   // Sessions lists every project's runs, so its menu finds the run in any of them.
   const menuRun = findSessionRun(state, menu?.id);
   // Worktrees lists every loaded project's worktrees, so its menu finds one in any of them.

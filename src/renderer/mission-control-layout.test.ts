@@ -78,7 +78,6 @@ describe("presets", () => {
     const layout = presetLayout("default", { curve: "monotone", smoothing: "ema" });
     expect(groupPanels(layout)).toEqual([
       ["trends-1"],
-      ["workflows-1"],
       ["events-1"],
       ["terminal-1"],
       ["heartbeat-1"],
@@ -91,13 +90,12 @@ describe("presets", () => {
     expect(groupPanels(presetLayout("monitoring"))).toEqual([
       ["trends-1"],
       ["events-1", "event-log-1"],
-      ["workflows-1"],
       ["heartbeat-1"],
     ]);
     expect(groupPanels(presetLayout("terminal"))).toEqual([
       ["terminal-1"],
       ["trends-1"],
-      ["event-log-1", "workflows-1"],
+      ["event-log-1"],
     ]);
   });
 });
@@ -110,7 +108,7 @@ describe("queries", () => {
     expect(panelTitle(layout, "trends-1")).toBe("Trends 1");
     expect(panelTitle(layout, "trends-2")).toBe("Trends 2, 1h");
     expect(panelTitle(layout, "missing")).toBe("Panel");
-    expect(groupLabel(layout, "group-2")).toBe("Group 2 (Workflows)");
+    expect(groupLabel(layout, "group-2")).toBe("Group 2 (Events)");
     expect(groupLabel(layout, "missing")).toBe("Group");
   });
 
@@ -135,7 +133,7 @@ describe("operations", () => {
     expect(layout.activeGroup).toBe("group-2");
     const focused = addPanel(layout, "heartbeat");
     expect(Object.keys(focused.panels)).toHaveLength(Object.keys(layout.panels).length);
-    expect(focused.activeGroup).toBe("group-4");
+    expect(focused.activeGroup).toBe("group-3");
     expect(addPanel(layout, "terminal", { groupId: "missing" }).activeGroup).toBe("group-2");
     expect(activateGroup(layout, "missing")).toBe(layout);
   });
@@ -146,15 +144,7 @@ describe("operations", () => {
     expect(layout.root).toMatchObject({ type: "group", panels: [] });
     for (const kind of PANEL_KINDS) layout = addPanel(layout, kind);
     expect(groupPanels(layout)).toEqual([
-      [
-        "trends-1",
-        "workflows-1",
-        "events-1",
-        "terminal-1",
-        "heartbeat-1",
-        "snapshot-json-1",
-        "event-log-1",
-      ],
+      ["trends-1", "events-1", "terminal-1", "heartbeat-1", "snapshot-json-1", "event-log-1"],
     ]);
   });
 
@@ -185,60 +175,60 @@ describe("operations", () => {
 
   it("moves tabs between groups and within a group", () => {
     let layout = presetLayout("monitoring");
-    layout = movePanel(layout, "workflows-1", "group-2", 1);
+    layout = movePanel(layout, "heartbeat-1", "group-2", 1);
     expect(findGroup(layout, "group-2")).toMatchObject({
-      panels: ["events-1", "workflows-1", "event-log-1"],
-      active: "workflows-1",
+      panels: ["events-1", "heartbeat-1", "event-log-1"],
+      active: "heartbeat-1",
     });
     expect(findGroup(layout, "group-3")).toBeNull();
     layout = movePanel(layout, "events-1", "group-2", 3);
     expect(findGroup(layout, "group-2")?.panels).toEqual([
-      "workflows-1",
+      "heartbeat-1",
       "event-log-1",
       "events-1",
     ]);
     layout = movePanel(layout, "events-1", "group-2", 0);
     expect(findGroup(layout, "group-2")?.panels).toEqual([
       "events-1",
-      "workflows-1",
+      "heartbeat-1",
       "event-log-1",
     ]);
     expect(movePanel(layout, "missing", "group-2")).toBe(layout);
     layout = reorderPanel(layout, "events-1", 1);
     expect(findGroup(layout, "group-2")?.panels).toEqual([
-      "workflows-1",
+      "heartbeat-1",
       "events-1",
       "event-log-1",
     ]);
-    expect(reorderPanel(layout, "workflows-1", -1)).toBe(layout);
+    expect(reorderPanel(layout, "heartbeat-1", -1)).toBe(layout);
     expect(reorderPanel(layout, "missing", 1)).toBe(layout);
   });
 
   it("docks a tab against each edge, reusing a matching split and wrapping otherwise", () => {
-    const base = presetLayout("terminal");
-    const right = dockPanel(base, "workflows-1", "group-1", "right");
+    const base = addPanel(presetLayout("terminal"), "heartbeat", { groupId: "group-3" });
+    const right = dockPanel(base, "heartbeat-1", "group-1", "right");
     // group-1 sits in a row: the new group joins that row beside it.
     expect(right.root).toMatchObject({ type: "split", orientation: "row" });
     expect(groupPanels(right)).toEqual([
       ["terminal-1"],
-      ["workflows-1"],
+      ["heartbeat-1"],
       ["trends-1"],
       ["event-log-1"],
     ]);
     expect(right.activeGroup).toBe("group-4");
 
-    const below = dockPanel(base, "workflows-1", "group-1", "bottom");
+    const below = dockPanel(base, "heartbeat-1", "group-1", "bottom");
     const first = (below.root as { children: LayoutNode[] }).children[0];
     expect(first).toMatchObject({ type: "split", orientation: "column" });
     expect(groupPanels(below)[0]).toEqual(["terminal-1"]);
-    expect(groupPanels(below)[1]).toEqual(["workflows-1"]);
+    expect(groupPanels(below)[1]).toEqual(["heartbeat-1"]);
 
     const top = dockPanel(base, "event-log-1", "group-2", "top");
     expect(groupPanels(top)).toEqual([
       ["terminal-1"],
       ["event-log-1"],
       ["trends-1"],
-      ["workflows-1"],
+      ["heartbeat-1"],
     ]);
     const left = dockPanel(base, "trends-1", "group-1", "left");
     expect(groupPanels(left)[0]).toEqual(["trends-1"]);
@@ -249,10 +239,10 @@ describe("operations", () => {
   });
 
   it("docks into a lone root group", () => {
-    let layout = presetLayout("terminal");
+    let layout = addPanel(presetLayout("terminal"), "heartbeat", { groupId: "group-3" });
     layout = movePanel(layout, "trends-1", "group-1");
     layout = movePanel(layout, "event-log-1", "group-1");
-    layout = movePanel(layout, "workflows-1", "group-1");
+    layout = movePanel(layout, "heartbeat-1", "group-1");
     expect(layout.root.type).toBe("group");
     layout = dockPanel(layout, "trends-1", "group-1", "right");
     expect(layout.root).toMatchObject({
@@ -272,7 +262,7 @@ describe("operations", () => {
     const trends = Object.values(layout.panels).filter((panel) => panel.kind === "trends");
     expect(trends.map((panel) => panel.config?.window)).toEqual(["5m", "5m"]);
     expect(groupOfPanel(layout, "trends-2")?.id).not.toBe("group-1");
-    expect(splitGroup(layout, "group-4", "right")).toBe(layout);
+    expect(splitGroup(layout, "group-3", "right")).toBe(layout);
     expect(splitGroup(layout, "missing", "right")).toBe(layout);
   });
 
@@ -374,6 +364,44 @@ describe("parseLayout and storage", () => {
     expect(loadLayout(fallback, throwing)).toEqual(fallback());
     expect(() => saveLayout(fallback(), throwing)).not.toThrow();
     expect(() => saveLayout(fallback(), undefined)).not.toThrow();
+  });
+
+  it("loads a saved layout that names the removed Workflows panel, without it", () => {
+    const saved = {
+      version: 1,
+      activeGroup: "group-2",
+      maximizedGroup: null,
+      root: {
+        type: "split",
+        id: "split-1",
+        orientation: "row",
+        proportions: [0.5, 0.25, 0.25],
+        children: [
+          { type: "group", id: "group-1", panels: ["trends-1"], active: "trends-1" },
+          { type: "group", id: "group-2", panels: ["workflows-1"], active: "workflows-1" },
+          { type: "group", id: "group-3", panels: ["workflows-2", "events-1"], active: "events-1" },
+        ],
+      },
+      panels: {
+        "trends-1": { id: "trends-1", kind: "trends" },
+        "workflows-1": { id: "workflows-1", kind: "workflows" },
+        "workflows-2": { id: "workflows-2", kind: "workflows" },
+        "events-1": { id: "events-1", kind: "events" },
+      },
+    };
+    const storage = memoryStorage({ [LAYOUT_STORAGE_KEY]: JSON.stringify(saved) });
+    const layout = loadLayout(() => presetLayout("terminal"), storage);
+    expect(groupPanels(layout)).toEqual([["trends-1"], ["events-1"]]);
+    expect(findGroup(layout, layout.activeGroup)).not.toBeNull();
+    expect(sumsToOne(layout.root)).toBe(true);
+    // A layout of nothing else opens the default instead.
+    const only = { ...saved, root: saved.root.children[1] };
+    expect(
+      loadLayout(
+        () => presetLayout("terminal"),
+        memoryStorage({ [LAYOUT_STORAGE_KEY]: JSON.stringify(only) }),
+      ),
+    ).toEqual(presetLayout("terminal"));
   });
 
   it("rejects malformed trees and drops unknown panels and config values", () => {

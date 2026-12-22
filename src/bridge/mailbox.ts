@@ -40,22 +40,20 @@ export interface MailboxSummary {
 
 /**
  * The mailboxes of one conversation as the snapshot lists it: Relay's, a Custom Assistant's, or a
- * project chat's own, with its spec's when it is a Work Owner.
+ * project chat's own.
  */
 export function chatMailAddresses(chat: {
   customAgentId?: string | undefined;
   kind?: "relay" | "project" | undefined;
-  spec?: { id?: string | undefined } | undefined;
   run: { id: string } | null;
 }): MailAddress[] {
   const addresses = chat.customAgentId
     ? [`assistant:${chat.customAgentId}`]
     : chat.kind === "relay"
       ? ["relay"]
-      : [
-          ...(chat.spec?.id ? [`spec:${chat.spec.id}`] : []),
-          ...(chat.run ? [`chat:${chat.run.id}`] : []),
-        ];
+      : chat.run
+        ? [`chat:${chat.run.id}`]
+        : [];
   return addresses.filter(isMailAddress);
 }
 

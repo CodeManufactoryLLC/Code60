@@ -102,7 +102,7 @@ export function HeaderCounts({
       "Disk space used",
       metrics?.diskUsedPercent == null ? null : `${Math.round(metrics.diskUsedPercent)}%`,
     ],
-    ["folder", "Number of projects in this factory", projects],
+    ["folder", "Number of projects", projects],
   ] as const;
   return (
     <div className="header-counts">
@@ -654,8 +654,7 @@ function PageTabList({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  // A tab page, such as Workflows, selects the row of the page it is a tab of; a page a hub lists,
-  // such as Usage on System or a Settings section, selects the hub's row.
+  // A page a hub lists, such as Usage on System or a Settings section, selects the hub's row.
   const selectedRow = sidebarRowOf(
     tabs.active === "settings" ? (settingsSection ?? "settings") : tabs.active,
   );

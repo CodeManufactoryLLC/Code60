@@ -44,7 +44,6 @@ describe("navigation registry", () => {
             ![
               "files",
               "custom-agents",
-              "workflows",
               "automations",
               "clone-code60",
               "configurations",
@@ -60,10 +59,8 @@ describe("navigation registry", () => {
     expect(resolvePage("files")).toBe("chat");
     // Custom Assistants are managed in the Chats history.
     expect(resolvePage("custom-agents")).toBe("chat");
-    // Workflows and Scheduled Jobs are gone: the Factory and agents start workflows now.
-    expect(resolvePage("workflows")).toBe("factory");
     expect(resolvePage("automations")).toBe("schedules");
-    expect(resolvePage("specs")).toBe("specs");
+    expect(resolvePage("openspec")).toBe("chat");
     // The retired hubs open Settings, and Assistants opens Chats, at its assistants.
     expect(retired.map(resolvePage)).toEqual([
       "chat",
@@ -84,9 +81,10 @@ describe("navigation registry", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
       const commands = pageCommands("chat", database, navigate);
-      // Workflows and Scheduled Jobs are retired: no command opens them.
+      // Scheduled Jobs is retired, and Specs, Factory and Workflows are gone: no command opens them.
       expect(commands.find((command) => command.id === "page.automations")).toBeUndefined();
-      expect(commands.find((command) => command.id === "page.workflows")).toBeUndefined();
+      for (const id of ["specs", "factory", "workflows"])
+        expect(commands.find((command) => command.id === `page.${id}`)).toBeUndefined();
       for (const command of commands) {
         const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
@@ -95,9 +93,9 @@ describe("navigation registry", () => {
         else expect(navigate).toHaveBeenCalledWith(id);
       }
     }
-    // The wordmark opens the Factory line once a database can show it, Home before that.
+    // The wordmark opens Chats once a database is connected, Home before that.
     expect(startPage(null)).toBe("home");
-    expect(startPage("/data/projects.sqlite")).toBe("factory");
+    expect(startPage("/data/projects.sqlite")).toBe("chat");
     expect(pageAvailable("logs", null)).toBe(true);
     expect(pageAvailable("automations", null)).toBe(true);
     expect(pageAvailable("system-manager", null)).toBe(true);
@@ -112,24 +110,17 @@ describe("navigation registry", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
     // Chat has its own commands, so Chats' row is not a page command here.
-    expect(labels.slice(0, 6)).toEqual([
-      "Inbox",
-      "Factory",
-      "Projects",
-      "Search",
-      "System",
-      "Settings",
-    ]);
+    expect(labels.slice(0, 5)).toEqual(["Inbox", "Projects", "Search", "System", "Settings"]);
     // Custom Assistants has no row, but its command still opens Chats at its assistants.
     expect(labels).toContain("Custom Assistants");
     // The retired pages have no commands: each only opens the page that took it over.
     for (const id of retired)
       expect(commands.map((command) => command.id)).not.toContain(pageCommandId(id));
-    const rest = labels.slice(6);
+    const rest = labels.slice(5);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");
-    expect(icon("factory")).toBe("industry");
+    expect(icon("projects")).toBe("folder");
     expect(icon("mcp-servers")).toBe("settings");
     expect(icon("debugger")).toBe("chip");
     expect(icon("system")).toBe("chip");

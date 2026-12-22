@@ -66,17 +66,15 @@ it("ships unique valid built-ins and preserves saved overrides for each name", (
   }
 });
 
-it("requires Code60 plan creation and human acceptance in the planning command", () => {
+it("asks for a plan in the reply and waits for the person in the planning command", () => {
   for (const name of ["plan"]) {
     const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === name);
     if (!builtin) throw new Error(`Missing $${name}`);
     for (const instruction of [
-      "code60_create_plan",
-      "code60_update_plan",
-      "requestId",
-      "Accept",
-      "No tool can accept",
-      "end your turn",
+      "a concrete plan for their request in your reply",
+      "Do not make edits, begin implementation",
+      "End your turn with the plan and wait",
+      "only when a later message from the user agrees to it",
     ]) {
       expect(builtin.prompt.toLowerCase()).toContain(instruction.toLowerCase());
     }
