@@ -19,6 +19,7 @@ code_refs:
 related:
   - KB-SUB-003
   - KB-SUB-004
+  - KB-SUB-006
   - KB-ARCH-009
   - KB-REF-026
 tags:
@@ -40,7 +41,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 ## 2. Workspace and tasks
 
 - The workspace is `.code60_workspace/Workstreams/<project>/<title> <id>/`, beside the database and outside the repository. A database inside the project is refused.
-- It starts with `workstream.md`, `inbox/`, `inbox/handled/` and `tasks/`. No file in it wakes an agent.
+- It starts with `workstream.md`, `inbox/`, `inbox/handled/` and `tasks/`. A new file in `inbox/` wakes the Work Owner. Other changes are named at its next turn ([Waking a Work Owner](workstream-waking.md), `KB-SUB-006`).
 - Each task is one file, `tasks/<id>/task.json`, with a title, a status, notes and up to 100 steps. Code60 reads the files each time, so there is no index. An unreadable task is named and hides no other.
 - The person and the Work Owner can both change tasks and files. A change that names an older version is refused. Fields Code60 does not know are kept.
 - The record of workstreams, limits, questions, actions and pull requests is in the database.

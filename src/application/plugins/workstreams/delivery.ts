@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ChangeReview,
+  type GithubPullRemark,
   type GithubPullState,
   type GithubRepositoryDefaults,
   type GithubWrite,
@@ -20,6 +21,7 @@ import {
   deliveryStore,
   type PullRecord,
 } from "./delivery-store.js";
+import { type PullTold, pullNews } from "./pull-news.js";
 import type { WorkstreamRecord } from "./store.js";
 
 /** A pull request found by its branch in the project's own repository. */
@@ -55,6 +57,8 @@ export interface WorkstreamDelivery {
   /** Branch names of the repository's open and recently merged pull requests. */
   branches(project: string): Promise<string[]>;
   pull(project: string, number: number): Promise<GithubPullState>;
+  /** Its latest comments and submitted reviews, oldest first. */
+  remarks(project: string, number: number): Promise<GithubPullRemark[]>;
   open(
     project: string,
     pull: { head: string; base: string; title: string; body: string },
@@ -103,6 +107,8 @@ interface DeliveryHooks {
   ): string | undefined;
   /** Sends the Work Owner what finished, at its next free turn. */
   notify(record: WorkstreamRecord, key: string, text: string): void;
+  /** Saves an update for the Work Owner, inside a write. It is sent after the write. */
+  wake(record: WorkstreamRecord, text: string): void;
   conversationId(record: WorkstreamRecord): string | undefined;
 }
 
@@ -359,10 +365,7 @@ export class WorkstreamDeliveries {
       const { project } = record;
       const delivery = this.hooks.delivery();
       const store = this.store(record);
-      for (const action of store.open()) {
-        if (this.running.has(action.id)) continue;
-        await this.reconcile(context, action);
-      }
+      await this.reconcileAll(context);
       const branches = new Set(this.hooks.branches(record));
       for (const { request, status } of store.recent(200))
         if ("branch" in request && status !== "waiting") branches.add(request.branch);
@@ -381,6 +384,88 @@ export class WorkstreamDeliveries {
       }
       return states;
     });
+  }
+
+  /**
+   * Reads the pull requests that are not finished, and saves an update for the Work Owner on each
+   * where something happened: a comment, a review, checks that failed or passed, a merge or a
+   * close (REQ-7.1).
+   * What it did itself is not news.
+   */
+  watch(context: DeliveryContext): Promise<void> {
+    return this.exclusive(context.record.id, async () => {
+      const store = this.store(context.record);
+      await this.reconcileAll(context);
+      for (const { number, state } of store.pulls()) {
+        const finished = state === "merged" || state === "closed";
+        if (finished) {
+          const told = this.toldOf(context, number);
+          if (!told || told.state === state) continue;
+        }
+        try {
+          await this.watchPull(context, number, finished);
+        } catch {
+          // Offline, signed out or refused: it is read again, and what happened is told then.
+        }
+      }
+    });
+  }
+
+  private async watchPull(
+    context: DeliveryContext,
+    number: number,
+    finished: boolean,
+  ): Promise<void> {
+    const { record } = context;
+    const delivery = this.hooks.delivery();
+    const store = this.store(record);
+    if (!finished) await this.read(context, number);
+    const remarks = await delivery.remarks(record.project, number).catch(() => undefined);
+    const { ports } = this.hooks;
+    await ports.write(context.epoch, async () => {
+      this.hooks.current(record);
+      const pull = store.pull(number);
+      if (!pull) return;
+      const before = store.told(pull);
+      // What was written before Code60 kept this is not news, so it is noted first.
+      if (!before && !remarks) return;
+      const { events, told } = pullNews(before ?? {}, pull, remarks, store.comments(number));
+      if (JSON.stringify(told) === JSON.stringify(before)) return;
+      ports.storage().transaction(() => {
+        store.tell(pull, told);
+        if (before && events.length)
+          this.hooks.wake(
+            record,
+            `Pull request ${number} on GitHub: ${JSON.stringify({
+              title: pull.title,
+              url: pullUrl(pull.repository, number),
+              branch: pull.branch,
+              events,
+            })}`,
+          );
+      });
+    });
+  }
+
+  private toldOf(context: DeliveryContext, number: number): PullTold | undefined {
+    const store = this.store(context.record);
+    const pull = store.pull(number);
+    return pull && store.told(pull);
+  }
+
+  /** The Work Owner did this itself and gets its result, so it is not told of it again. */
+  private knows(context: DeliveryContext, number: number, change: PullTold): Promise<void> {
+    return this.hooks.ports.write(context.epoch, async () => {
+      const store = this.store(context.record);
+      const pull = store.pull(number);
+      const told = pull && store.told(pull);
+      if (told) store.tell(pull, { ...told, ...change });
+    });
+  }
+
+  private async reconcileAll(context: DeliveryContext): Promise<void> {
+    for (const action of this.store(context.record).open())
+      if (!this.running.has(action.id)) await this.reconcile(context, action);
   }
 
   confirmations(record: WorkstreamRecord): WorkstreamConfirmation[] {
@@ -639,6 +724,7 @@ export class WorkstreamDeliveries {
         const { state } = await this.read(context, number, true).catch(() => ({
           state: "open" as const,
         }));
+        if (state === "merged") await this.knows(context, number, { state });
         const pull = store.pull(number);
         const unreviewed = pull && ["none", "earlier"].includes(reviewed(store, pull));
         return {
@@ -666,7 +752,10 @@ export class WorkstreamDeliveries {
       case "state": {
         const { number, target, state } = request;
         await delivery.write(project, { action: "set-state", target, number, state });
-        if (store.pull(number)) await this.read(context, number).catch(() => undefined);
+        if (target === "pull" && store.pull(number)) {
+          await this.read(context, number).catch(() => undefined);
+          await this.knows(context, number, { state });
+        }
         return { number, detail: state === "closed" ? "Closed." : "Reopened." };
       }
       case "rerun":
@@ -675,6 +764,8 @@ export class WorkstreamDeliveries {
           number: request.number,
           head: request.commit,
         });
+        // The same checks failing again is news.
+        await this.knows(context, request.number, { failed: undefined });
         return { number: request.number, detail: "Failed checks started again." };
       case "review":
         throw new Error("A review is not sent to GitHub.");

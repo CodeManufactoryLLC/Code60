@@ -172,7 +172,7 @@ export const MAIL_ROUTES = {
       chat: agentItem("agent.reply", "reply", RANK.note),
     },
   },
-  /** Something that finished for a workstream, such as an independent review, for its Work Owner. */
+  /** Something its Work Owner should know of: a finished review, an inbox file, a pull request event. */
   "workstream.event": {
     kind: "result",
     trust: "data",

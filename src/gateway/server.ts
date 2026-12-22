@@ -120,6 +120,7 @@ import { RunDeltaStreams } from "./run-deltas.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
+import { workstreamChecks } from "./workstream-checks.js";
 import { workstreamDelivery } from "./workstream-delivery.js";
 
 export const gatewayRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(env).gateway;
@@ -489,6 +490,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage,
     }),
   );
+  const workstreams = workstreamChecks(application);
   // Scheduler dependencies intentionally have no application diagnostic sink.
   let scheduler: Awaited<ReturnType<typeof startSchedulerRuntime>> | undefined;
   let schedulerError: string | null = null;
@@ -1566,6 +1568,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   async function quiesce() {
     lifecycle.quiesce();
+    workstreams.stop();
     // Heartbeat sweeps change worktrees, memory and scheduled jobs, so they stop before the
     // owners they act on are released.
     await heartbeat.stop();
@@ -1581,7 +1584,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     ];
     if (results.some((result) => result.status === "rejected")) {
       lifecycle.resume();
-      if (!lifecycle.closing) await heartbeat.resume();
+      if (!lifecycle.closing) {
+        workstreams.start();
+        await heartbeat.resume();
+      }
       throw new Error("Some work could not be stopped. Ownership and evidence were retained.");
     }
   }
@@ -1702,6 +1708,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     application.mailbox.start();
     // Messages between agents the mailbox refused before it started are posted now.
     void application.chats.agentMessages.requeue();
+    workstreams.start();
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
@@ -1720,6 +1727,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       },
     };
   } catch (error) {
+    workstreams.stop();
     for (const dispose of disposers) dispose();
     await heartbeat.stop().catch(() => {});
     await debuggerService.stop().catch(() => {});

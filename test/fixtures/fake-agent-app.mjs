@@ -375,6 +375,10 @@ export function createFakeAgent(options = {}) {
               message: "**Needs you:** tell Dana the export is ready.\n\n- The export is written.",
             },
           ];
+        } else if (request.includes('"path":"inbox/')) {
+          const paths = [...request.matchAll(/"path":"(inbox\/[^"]+)"/g)].map(([, path]) => path);
+          const { handled } = await tool("code60_workspace", { action: "handled", paths });
+          steps = [{ message: `Taken in: ${handled.join(", ")}` }];
         } else if (request.startsWith("Export orders")) {
           const home = await tool("code60_workspace", { action: "read", path: "workstream.md" });
           await tool("code60_workspace", {

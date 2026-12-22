@@ -33,9 +33,9 @@ describe("prompt editor model", () => {
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(56);
+    expect(items).toHaveLength(57);
     expect(filterPromptCatalog(items, "", "editable")).toHaveLength(9);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(47);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(48);
     const limit = items.find((entry) => entry.id === "task.continue-after-limit");
     expect(limit?.editable && limit.source).toBe("database");
     expect(limit?.editable && limit.template).toBe("Custom limit {{limit}}");

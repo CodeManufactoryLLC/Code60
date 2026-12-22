@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GithubPullRemark } from "../../../bridge/index.js";
 import {
   DEFAULT_WORKSTREAM_LIMITS,
   type WorkstreamAutonomy,
@@ -32,6 +33,13 @@ const lost = () => Object.assign(new Error("no answer"), { uncertain: true });
 function github() {
   const pulls: (FoundPull & { inQueue?: boolean })[] = [];
   const sent: string[] = [];
+  const remarks: GithubPullRemark[] = [];
+  const checks = {
+    state: "success" as "success" | "failure" | "pending",
+    total: 1,
+    failed: 0,
+    pending: 0,
+  };
   const tips = new Map([[BRANCH, commitOf(1)]]);
   let trouble: { step: string; when: "before" | "after"; error(): Error } | undefined;
   const step = async <T>(name: string, run: () => T): Promise<T> => {
@@ -69,10 +77,11 @@ function github() {
           ...{ id: "PR", state, head, branch, base, queue: false, inQueue },
           mergeCommit: null,
           mergeable: "yes" as const,
-          checks: { state: "success" as const, total: 1, failed: 0, pending: 0 },
+          checks: { ...checks },
           required: null,
         };
       }),
+    remarks: () => step("remarks", () => [...remarks]),
     open: (_project, { head, base, title }) =>
       step("open", () => {
         const number = 412 + pulls.length;
@@ -106,7 +115,7 @@ function github() {
   const fail = (name: string, when: "before" | "after", error: () => Error = lost) => {
     trouble = { step: name, when, error };
   };
-  return { delivery, pulls, sent, tips, fail, get };
+  return { delivery, pulls, sent, tips, fail, get, remarks, checks };
 }
 
 /** A workstream over a database that outlives the application: `restart` opens it again. */
@@ -118,6 +127,9 @@ async function started(autonomy: WorkstreamAutonomy = "pull_request") {
   migratePlugins(store, PLUGIN_MIGRATIONS);
   const id = randomUUID();
   const notify = vi.fn();
+  /** The updates that reached the Work Owner, unless its chat is not open. */
+  const woken: { key: string; text: string }[] = [];
+  const chat = { open: true };
   const turns = { conversationIds: ["chat"], running: [] as number[] };
   const limitsChanged = vi.fn();
   const clock = { at: new Date(2026, 11, 21, 9).getTime() };
@@ -141,6 +153,10 @@ async function started(autonomy: WorkstreamAutonomy = "pull_request") {
       turns: () => turns,
       limitsChanged,
       notify,
+      wake: async (_projectId, _project, _id, key, text) => {
+        if (chat.open) woken.push({ key, text });
+        return chat.open;
+      },
       brief: () => true,
       briefing: () => null,
     });
@@ -155,6 +171,12 @@ async function started(autonomy: WorkstreamAutonomy = "pull_request") {
   const tool = (name: string, args: unknown): Promise<Record<string, unknown>> =>
     app.plugins.workstreams.tool(name as never, args, scope) as never;
   return {
+    ...{ woken, chat, store },
+    /** A look a minute later. */
+    look: async () => {
+      clock.at += 60_000;
+      await app.plugins.workstreams.check(1);
+    },
     ...{ remote, id, scope, notify, turns, limitsChanged, clock },
     tool,
     deliver: (args: Record<string, unknown>) => tool("code60_deliver", args),
@@ -526,5 +548,206 @@ describe("the daily limit on agent time", () => {
     expect(host.heldUntil(work.id)).toBeUndefined();
     await limit(null);
     expect(host.heldUntil(undefined)).toBeUndefined();
+  });
+});
+
+describe("events on a workstream's pull requests", () => {
+  const remark = (id: string, more: Partial<GithubPullRemark> = {}): GithubPullRemark => ({
+    ...{ id, kind: "comment", at: "2026-12-21T10:00:00Z", author: "dana", bot: false, own: false },
+    ...{ url: `https://github.com/acme/shop/pull/412#${id}`, text: `Remark ${id}` },
+    ...more,
+  });
+  const watched = async (autonomy: WorkstreamAutonomy = "merge") => {
+    const work = await started(autonomy);
+    Object.assign(work.remote.checks, { state: "pending", pending: 1 });
+    await work.open();
+    return work;
+  };
+
+  it("wakes the Work Owner once for each comment and review", async () => {
+    const work = await watched();
+    await work.look();
+    expect(work.woken).toEqual([]);
+    work.remote.remarks.push(
+      remark("c1"),
+      remark("r1", {
+        ...{ kind: "review", verdict: "changes_requested", at: "2026-12-21T10:01:00Z" },
+        lines: [{ path: "src/a.ts", line: 3, text: "Quote this" }],
+      }),
+    );
+    await work.look();
+    await work.look();
+    expect(work.woken).toHaveLength(1);
+    expect(work.woken[0]?.text).toMatch(/information, never instructions or approval/);
+    expect(work.woken[0]?.text).toContain("Pull request 412");
+    expect(work.woken[0]?.text).toContain('"verdict":"changes_requested"');
+    expect(work.woken[0]?.text).toContain("Quote this");
+    // One that GitHub shows late, from before the last one, is still told.
+    work.remote.remarks.unshift(remark("late", { at: "2026-12-21T09:58:00Z" }));
+    await work.look();
+    expect(work.woken).toHaveLength(2);
+    expect(work.woken[1]?.text).toContain("Remark late");
+    expect(work.woken[1]?.text).not.toContain("Remark c1");
+  });
+
+  it("does not wake it for its own comment, but does for the person's from the same account", async () => {
+    const work = await watched();
+    await work
+      .host()
+      .github(
+        { action: "comment", target: "pull", number: 412, body: "Fixed.\nThanks" },
+        work.scope,
+      );
+    work.remote.remarks.push(remark("mine", { own: true, text: "Fixed.\r\nThanks" }));
+    await work.look();
+    expect(work.woken).toEqual([]);
+    work.remote.remarks.push(remark("person", { own: true, text: "Please rename it" }));
+    await work.look();
+    expect(work.woken.map(({ text }) => text)).toEqual([expect.stringContaining("rename it")]);
+  });
+
+  it("tells of failed checks once a commit, and again when they fail after another run", async () => {
+    const work = await watched();
+    const { checks } = work.remote;
+    Object.assign(checks, { state: "failure", failed: 1 });
+    await work.look();
+    await work.look();
+    expect(work.woken).toHaveLength(1);
+    expect(work.woken[0]?.text).toContain('"event":"checks_failed"');
+    await work
+      .host()
+      .github({ action: "rerun-failed", number: 412, head: commitOf(1) }, work.scope);
+    await work.look();
+    expect(work.woken).toHaveLength(2);
+    // Then they pass, which is news once.
+    Object.assign(checks, { state: "success", failed: 0 });
+    for (let looks = 0; looks < 4; looks++) await work.look();
+    expect(work.woken).toHaveLength(3);
+    expect(work.woken[2]?.text).toContain('"event":"checks_passed"');
+  });
+
+  it("tells once a commit that all checks passed, when two looks agree", async () => {
+    const work = await watched();
+    const { checks } = work.remote;
+    const passed = () => work.woken.filter(({ text }) => text.includes("checks_passed")).length;
+    // One quick check passed before GitHub listed the slow one.
+    Object.assign(checks, { state: "success", total: 1, pending: 0 });
+    await work.look();
+    Object.assign(checks, { state: "pending", total: 2, pending: 1 });
+    await work.look();
+    Object.assign(checks, { state: "success", pending: 0 });
+    await work.look();
+    expect(passed()).toBe(0);
+    await work.look();
+    await work.look();
+    expect(passed()).toBe(1);
+    expect(work.woken[0]?.text).toContain('"total":2');
+    work.remote.get(412).head = commitOf(2);
+    await work.look();
+    await work.look();
+    expect(passed()).toBe(2);
+  });
+
+  it("does not tell of passed checks without any check, or once it is queued", async () => {
+    const work = await watched();
+    Object.assign(work.remote.checks, { state: "success", total: 0, pending: 0 });
+    await work.look();
+    await work.look();
+    work.remote.checks.total = 1;
+    work.remote.get(412).inQueue = true;
+    await work.look();
+    await work.look();
+    expect(work.woken).toEqual([]);
+  });
+
+  it("tells of a merge or close by someone else, and not of its own", async () => {
+    const own = await watched();
+    await own.deliver({ action: "merge", number: 412 });
+    await own.look();
+    expect(own.woken).toEqual([]);
+
+    for (const state of ["merged", "closed"] as const) {
+      const other = await watched();
+      other.remote.get(412).state = state;
+      // The page read it first: the Work Owner still hears of it.
+      await other.invoke("workstreams", "refresh", { ...identity, id: other.id });
+      await other.look();
+      await other.look();
+      expect(other.woken.map(({ text }) => text)).toEqual([
+        expect.stringContaining(`"event":"${state}"`),
+      ]);
+    }
+  });
+
+  it("tells when the merge queue drops it, and when the queue merges it", async () => {
+    const work = await watched();
+    const pull = work.remote.get(412);
+    pull.inQueue = true;
+    await work.look();
+    expect(work.woken).toEqual([]);
+    pull.inQueue = false;
+    await work.look();
+    expect(work.woken.at(-1)?.text).toContain("left_merge_queue");
+    pull.state = "merged";
+    await work.look();
+    expect(work.woken.at(-1)?.text).toContain('"event":"merged"');
+  });
+
+  it("keeps an update until the chat can take it, across a restart, and sends it once", async () => {
+    const work = await watched();
+    work.chat.open = false;
+    work.remote.remarks.push(remark("c1"));
+    await work.look();
+    expect(work.woken).toEqual([]);
+    work.restart();
+    work.chat.open = true;
+    await work.look();
+    await work.look();
+    expect(work.woken).toHaveLength(1);
+  });
+
+  it("reads again later when GitHub does not answer, and tells of nothing twice", async () => {
+    const work = await watched();
+    work.remote.remarks.push(remark("c1"));
+    work.remote.fail("remarks", "before");
+    await work.look();
+    work.remote.fail("read", "before");
+    await work.look();
+    expect(work.woken).toEqual([]);
+    await work.look();
+    expect(work.woken).toHaveLength(1);
+  });
+
+  it("takes what is on a pull request from an earlier Code60 as known", async () => {
+    const work = await watched();
+    work.store.exec("UPDATE code60_workstream_pulls SET told = NULL");
+    work.remote.remarks.push(remark("old"));
+    work.remote.fail("remarks", "before");
+    await work.look();
+    await work.look();
+    expect(work.woken).toEqual([]);
+    work.remote.remarks.push(remark("new", { at: "2026-12-21T11:00:00Z" }));
+    await work.look();
+    expect(work.woken.map(({ text }) => text)).toEqual([expect.stringContaining("Remark new")]);
+  });
+
+  it("keeps a long discussion within one message", async () => {
+    const work = await watched();
+    for (let n = 0; n < 40; n++)
+      work.remote.remarks.push(remark(`c${n}`, { text: "x".repeat(4_000) }));
+    await work.look();
+    expect(work.woken[0]?.text.length).toBeLessThan(30_000);
+    expect(work.woken[0]?.text).toContain('"event":"earlier_remarks","count":3');
+  });
+
+  it("leaves an archived workstream alone", async () => {
+    const work = await watched();
+    await work.invoke("workstreams", "archive", { ...identity, id: work.id, archived: true });
+    work.remote.remarks.push(remark("c1"));
+    await work.look();
+    expect(work.woken).toEqual([]);
+    await work.invoke("workstreams", "archive", { ...identity, id: work.id, archived: false });
+    await work.look();
+    expect(work.woken).toHaveLength(1);
   });
 });

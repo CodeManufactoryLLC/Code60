@@ -3,6 +3,7 @@ import { GithubService } from "../src/application/github.js";
 import {
   GITHUB_ENQUEUE_MUTATION,
   GITHUB_OVERVIEW_QUERY,
+  GITHUB_PULL_REMARKS_QUERY,
   GITHUB_PULL_STATE_COUNTS_QUERY,
   GITHUB_PULL_STATE_QUERY,
   octokitGithub,
@@ -74,7 +75,8 @@ function github(overrides: Record<string, unknown> = {}) {
     });
   fake.state.routes["/graphql"] = () => {
     const { query } = sent().at(-1) ?? {};
-    if (query === GITHUB_PULL_STATE_QUERY) return state.pull();
+    if (query === GITHUB_PULL_STATE_QUERY || query === GITHUB_PULL_REMARKS_QUERY)
+      return state.pull();
     if (query === GITHUB_PULL_STATE_COUNTS_QUERY)
       return json({ data: { repository: { pullRequest: pull } } });
     if (query === GITHUB_ENQUEUE_MUTATION) return state.enqueue();
@@ -96,6 +98,7 @@ describe("the fixed GraphQL documents of pull requests", () => {
       GITHUB_OVERVIEW_QUERY,
       GITHUB_PULL_STATE_QUERY,
       GITHUB_PULL_STATE_COUNTS_QUERY,
+      GITHUB_PULL_REMARKS_QUERY,
     ]) {
       expect(query.trimStart().startsWith("query ")).toBe(true);
       expect(query).not.toMatch(/\bmutation\b/);
@@ -122,6 +125,48 @@ describe("the fixed GraphQL documents of pull requests", () => {
       const { client } = github({ mergeable, mergeStateStatus });
       expect((await client.pullState(TOKEN, repository, 12)).mergeable).toBe(read);
     }
+  });
+
+  it("reads comments and submitted reviews in the order they were written", async () => {
+    const written = { url: "https://github.com/x", viewerDidAuthor: false };
+    const { service, state } = github();
+    const comments = {
+      nodes: [
+        {
+          ...{ ...written, id: "C1", createdAt: "2026-12-21T10:05:00Z", body: "x".repeat(5_000) },
+          author: { __typename: "Bot", login: "ci" },
+        },
+      ],
+    };
+    const review = { ...written, body: "", author: null, comments: { nodes: [] } };
+    const reviews = {
+      nodes: [
+        {
+          ...{ ...review, id: "R1", submittedAt: "2026-12-21T10:00:00Z" },
+          ...{ state: "CHANGES_REQUESTED", viewerDidAuthor: true },
+          comments: { nodes: [{ path: "a.ts", line: null, body: "Rename" }] },
+        },
+        { ...review, id: "R2", submittedAt: null, state: "PENDING" },
+        { ...review, id: "R3", submittedAt: "2026-12-21T10:09:00Z", state: "NEW_STATE" },
+      ],
+    };
+    state.pull = () => json({ data: { repository: { pullRequest: { comments, reviews } } } });
+    expect(await service.pullRemarks("/repo", 12)).toEqual([
+      {
+        ...{ id: "R1", kind: "review", at: "2026-12-21T10:00:00Z", author: null, bot: false },
+        ...{ own: true, url: written.url, text: "", verdict: "changes_requested" },
+        lines: [{ path: "a.ts", line: null, text: "Rename" }],
+      },
+      {
+        ...{ id: "C1", kind: "comment", at: "2026-12-21T10:05:00Z", author: "ci", bot: true },
+        ...{ own: false, url: written.url, text: "x".repeat(4_000) },
+      },
+      expect.objectContaining({ id: "R3", verdict: "commented", lines: [] }),
+    ]);
+    state.pull = () => json({ data: { repository: { pullRequest: null } } });
+    await expect(service.pullRemarks("/repo", 12)).rejects.toMatchObject({
+      problem: "invalid-response",
+    });
   });
 
   it("reads one pull request", async () => {

@@ -38,7 +38,7 @@ This page covers schedule runs, workstream updates and Debugger incidents. These
 
 ## 2. Workstream updates
 
-- A finished independent review is posted to the workstream's Work Owner, as data, at its next free turn (`KB-SUB-005`).
+- A finished independent review is posted to the workstream's Work Owner, as data, at its next free turn (`KB-SUB-005`). So are new inbox files and events on its pull requests (`KB-SUB-006`).
 - At a workstream's daily limit no automatic turn starts until local midnight or until the person raises the limit. The mail waits (`KB-SUB-004`).
 
 ## 3. Incident turns

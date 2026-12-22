@@ -198,6 +198,7 @@ export function listCapabilityFiles(root: string, relative: string) {
           path: [relative, entry.name].filter(Boolean).join("/"),
           directory: st.isDirectory(),
           modified: st.mtime.toISOString(),
+          size: st.size,
         },
       ];
     } catch {
@@ -262,6 +263,15 @@ export function moveCapabilityFile(
     next = target(to, destination);
   if (readCapabilityText(from, name)?.digest !== expected)
     throw new Error("This file changed. Reopen it before moving.");
+  relink(source, next);
+}
+
+/** Moves a file of any kind or size inside one folder, without reading it. */
+export function moveCapabilityEntry(root: string, name: string, destination: string) {
+  relink(checkedCapabilityFile(root, name), target(root, destination));
+}
+
+function relink(source: string, next: string) {
   // Exclusive link creation prevents clobbering another writer's destination.
   linkSync(source, next);
   try {

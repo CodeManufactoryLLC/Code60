@@ -5,6 +5,7 @@ export {
   checkedCapabilityFile,
   ensureCapabilityRoot,
   listCapabilityFiles,
+  moveCapabilityEntry,
   moveCapabilityFile,
   readCapabilityText,
   revealCapability,

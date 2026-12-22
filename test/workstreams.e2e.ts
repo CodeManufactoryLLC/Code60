@@ -130,7 +130,14 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     database.close();
 
     // Another conversation, then back: the row opens the same Work Owner.
+    // A file that arrives around the restart is taken in with no page and no project open.
+    await writeFile(join(tasks, "..", "inbox", "while-away.md"), "Ship on Friday.");
     await fixture.restart();
+    await expect
+      .poll(() => readdir(join(tasks, "..", "inbox", "handled")), {
+        timeout: 2 * PROCESS_CONDITION_WAIT_MS,
+      })
+      .toEqual(["while-away.md"]);
     const again = (await fixture.open()).page;
     await openChat(again);
     const tree = again.getByRole("region", { name: "Workstreams", exact: true });
@@ -149,6 +156,14 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     const before = await turns.count();
     await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
     await expect(turns).toHaveCount(before + 1);
+
+    // A file put in the inbox wakes the Work Owner by itself.
+    await writeFile(join(tasks, "..", "inbox", "from-dana.md"), "Put the date first.");
+    await expect(again.getByText("Taken in: inbox/handled/from-dana.md")).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    expect(await readdir(join(tasks, "..", "inbox"))).toEqual(["handled"]);
+    await shot(again, "6b-inbox");
 
     // During a long turn the page says that the brief waits, and Stop takes it back.
     await again

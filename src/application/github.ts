@@ -15,6 +15,7 @@ import {
   type GithubPullDraft,
   type GithubPullMerge,
   type GithubPullMergeResult,
+  type GithubPullRemark,
   type GithubPullState,
   type GithubRepository,
   type GithubRepositoryDefaults,
@@ -910,6 +911,12 @@ export class GithubService {
   ): Promise<GithubPullState> {
     const { token, repository } = await this.target(directory, signal);
     return this.call(token, () => this.client.pullState(token, repository, number, signal));
+  }
+
+  /** What people and bots wrote on a pull request; never answered from memory. */
+  async pullRemarks(directory: string, number: number): Promise<GithubPullRemark[]> {
+    const { token, repository } = await this.target(directory);
+    return this.call(token, () => this.client.pullRemarks(token, repository, number));
   }
 
   /**

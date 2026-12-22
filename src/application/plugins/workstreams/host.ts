@@ -19,6 +19,7 @@ import {
   type SaveWorkstreamTask,
   type VisitWorkstream,
   WORKSTREAM_LIMITS,
+  type WorkstreamChanges,
   type WorkstreamFile,
   type WorkstreamFileEntry,
   type WorkstreamFilesRequest,
@@ -48,12 +49,14 @@ import {
   present,
   readTask,
   TASK_FILE,
+  taskPath,
   updateTask,
   workstreamFolder,
   workstreamFolderName,
 } from "./files.js";
 import { readable } from "./readable.js";
 import { type WorkstreamRecord, workstreamStore } from "./store.js";
+import { WorkstreamWakeups } from "./wakeups.js";
 
 /** The Work Owner's own workstream, as its session names it. */
 export interface WorkstreamToolScope {
@@ -72,6 +75,11 @@ export interface WorkstreamChats {
   limitsChanged(project: string): void;
   /** Sends the Work Owner an automatic message at its next free turn. */
   notify(project: string, id: string, key: string, text: string): void;
+  /**
+   * The same for an update that may come while the project is closed: it is opened. False when the
+   * workstream has no chat to wake yet.
+   */
+  wake(projectId: string, project: string, id: string, key: string, text: string): Promise<boolean>;
   /**
    * Asks the Work Owner for a brief, at its next free turn and past the daily limit. False when
    * its chat is not open. One that is already asked for is kept.
@@ -100,6 +108,9 @@ function dayOf(at: string): { start: number; end: number } {
   return { start, end: new Date(start).setHours(24, 0, 0, 0) };
 }
 
+/** Pull requests are read from GitHub this often (REQ-7.1). */
+const PULLS_MS = 60_000;
+const NO_CHANGES: WorkstreamChanges = { files: [], tasks: [], removed: [] };
 const SEARCH_FILES = 2_000;
 const SEARCH_RESULTS = 50;
 
@@ -110,8 +121,18 @@ export class HostWorkstreams {
   #chats: WorkstreamChats | undefined;
   #delivery: WorkstreamDelivery | undefined;
   private readonly deliveries: WorkstreamDeliveries;
+  private readonly wakeups: WorkstreamWakeups;
+  /** Workstreams whose trouble was reported, so that it is reported once until it is over. */
+  private readonly unreachable = new Set<string>();
+  private pullsReadAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly ports: PluginHostPorts) {
+    this.wakeups = new WorkstreamWakeups({
+      ports,
+      root: (record) => this.root(record),
+      wake: (projectId, { project, id }, key, text) =>
+        this.#chats?.wake(projectId, project, id, key, text) ?? Promise.resolve(false),
+    });
     this.deliveries = new WorkstreamDeliveries({
       ports,
       delivery: () => {
@@ -130,6 +151,7 @@ export class HostWorkstreams {
       link: (record, pull) => this.linkPull(record, pull),
       notify: ({ project, id }, key, text) =>
         this.#chats?.notify(project, id, key, renderWorkstreamEvent(text)),
+      wake: (record, text) => this.wakeups.add(record, text),
       conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
     });
   }
@@ -152,6 +174,53 @@ export class HostWorkstreams {
         const projectId = known.get(record.project);
         return projectId ? [this.summary(record, projectId)] : [];
       });
+  }
+
+  /**
+   * Looks for what wakes a Work Owner: new inbox files at every look, and its pull requests about
+   * once a minute. One workstream's trouble never keeps the others waiting.
+   */
+  async check(epoch: number): Promise<void> {
+    this.ports.assertDatabase(epoch);
+    const now = Date.parse(this.ports.now());
+    const pulls = !!this.#delivery && now - this.pullsReadAt >= PULLS_MS;
+    if (pulls) this.pullsReadAt = now;
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    for (const record of this.store().all()) {
+      const projectId = known.get(record.project);
+      if (record.archived || !projectId) continue;
+      const steps = [
+        () => this.wakeups.checkInbox(record, epoch),
+        ...(pulls ? [() => this.deliveries.watch({ record, epoch })] : []),
+        () => this.wakeups.send(projectId, record, epoch),
+      ];
+      let failed = false;
+      for (const step of steps)
+        try {
+          this.ports.assertDatabase(epoch);
+          await step();
+        } catch (error) {
+          this.ports.assertDatabase(epoch);
+          // A missing folder is shown as the workstream's problem; the rest is tried again.
+          if (!this.unreachable.has(record.id))
+            process.emitWarning(`Could not check a workstream: ${diagnosticMessage(error)}`);
+          this.unreachable.add(record.id);
+          failed = true;
+        }
+      if (!failed) this.unreachable.delete(record.id);
+    }
+  }
+
+  /** What others changed in the workspace, for the Work Owner's turn number `turn` (REQ-7.4). */
+  changes(id: string | undefined, turn: number): WorkstreamChanges {
+    if (id === undefined) return NO_CHANGES;
+    try {
+      const record = this.store().get(id);
+      return record ? this.wakeups.changes(record, turn) : NO_CHANGES;
+    } catch {
+      // Without its folder or database there is nothing to compare, and its tools say why.
+      return NO_CHANGES;
+    }
   }
 
   /** The workstreams that are not archived, in the projects this database knows. */
@@ -199,6 +268,7 @@ export class HostWorkstreams {
           storage.onRollback,
         );
         store.insert(record);
+        this.wakeups.record(record);
       });
       return this.summary(record, request.projectId);
     });
@@ -417,14 +487,16 @@ export class HostWorkstreams {
     await this.toolWrite(scope, (record) => {
       const root = this.root(record);
       const { digest } = readTask(root, taskId);
-      updateTask(root, taskId, digest, (task) =>
-        parseValue(workstreamTaskFileSchema, {
-          ...task,
-          agents: [
-            ...(task.agents ?? []).filter((entry) => entry.id !== agent.id),
-            { id: agent.id, ...(agent.label ? { label: agent.label } : {}) },
-          ],
-        }),
+      this.wakeups.keep(record, taskPath(taskId), () =>
+        updateTask(root, taskId, digest, (task) =>
+          parseValue(workstreamTaskFileSchema, {
+            ...task,
+            agents: [
+              ...(task.agents ?? []).filter((entry) => entry.id !== agent.id),
+              { id: agent.id, ...(agent.label ? { label: agent.label } : {}) },
+            ],
+          }),
+        ),
       );
     });
   }
@@ -509,13 +581,20 @@ export class HostWorkstreams {
     }
     return this.toolWrite(scope, (record) => {
       const root = this.root(record);
-      if (args.action === "create") return createTask(root, args.task, record.project);
-      if (args.action === "update")
-        return updateTask(root, args.id, args.expected, applyChanges(args.changes));
-      const { digest } = readTask(root, args.id);
-      return updateTask(root, args.id, digest, (task) =>
-        applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(task),
-      );
+      if (args.action === "note") {
+        const { digest } = readTask(root, args.id);
+        return this.wakeups.keep(record, taskPath(args.id), () =>
+          updateTask(root, args.id, digest, (task) =>
+            applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(task),
+          ),
+        );
+      }
+      const saved =
+        args.action === "create"
+          ? createTask(root, args.task, record.project)
+          : updateTask(root, args.id, args.expected, applyChanges(args.changes));
+      this.wakeups.own(record, taskPath(saved.task.id));
+      return saved;
     });
   }
 
@@ -542,13 +621,18 @@ export class HostWorkstreams {
         this.store().rename(record.id, args.title, at);
         return { title: args.title };
       }
-      if (args.action === "write")
-        return this.saveFile(record, args.path, args.text, args.expected, at);
+      if (args.action === "handled") return this.wakeups.handled(record, args.paths);
+      if (args.action === "write") {
+        const saved = this.saveFile(record, args.path, args.text, args.expected, at);
+        this.wakeups.own(record, args.path);
+        return saved;
+      }
       for (const path of [args.path, args.to]) this.assertNotTask(path);
       const root = this.root(record);
       const parent = args.to.split("/").slice(0, -1).join("/");
       if (parent) capabilityDirectory(root, parent, true);
       moveCapabilityFile(root, args.path, root, args.to, args.expected);
+      this.wakeups.own(record, args.path, args.to);
       return { path: args.to };
     });
   }
@@ -607,11 +691,11 @@ export class HostWorkstreams {
   }
 
   private entries(root: string, folder: string): WorkstreamFileEntry[] {
-    return present("The folder was moved or deleted.", () =>
-      listCapabilityFiles(root, folder),
-    ).sort((a, b) =>
-      a.directory === b.directory ? (a.path < b.path ? -1 : 1) : a.directory ? -1 : 1,
-    );
+    return present("The folder was moved or deleted.", () => listCapabilityFiles(root, folder))
+      .map(({ path, directory, modified }) => ({ path, directory, modified }))
+      .sort((a, b) =>
+        a.directory === b.directory ? (a.path < b.path ? -1 : 1) : a.directory ? -1 : 1,
+      );
   }
 
   private file(root: string, path: string): WorkstreamFile {
@@ -688,11 +772,13 @@ export class HostWorkstreams {
     const { repository, number } = pull;
     const links = task.pullRequests ?? [];
     if (!links.some((link) => link.repository === repository && link.number === number))
-      updateTask(this.root(record), task.id, digest, (current) =>
-        parseValue(workstreamTaskFileSchema, {
-          ...current,
-          pullRequests: [...links, { repository, number }],
-        }),
+      this.wakeups.keep(record, taskPath(task.id), () =>
+        updateTask(this.root(record), task.id, digest, (current) =>
+          parseValue(workstreamTaskFileSchema, {
+            ...current,
+            pullRequests: [...links, { repository, number }],
+          }),
+        ),
       );
     return task.id;
   }

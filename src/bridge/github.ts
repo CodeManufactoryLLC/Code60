@@ -16,6 +16,7 @@ export type {
   GithubPullDraft,
   GithubPullMerge,
   GithubPullMergeResult,
+  GithubPullRemark,
   GithubPullRequest,
   GithubPullState,
   GithubRepositories,
