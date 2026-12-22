@@ -13,8 +13,10 @@ import {
 } from "../src/contracts/index.js";
 import { reviewFactoryChange } from "../src/core/index.js";
 import { factoryReviewer } from "../src/gateway/factory-builds.js";
+import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 import { FakeAgents } from "./fakes.js";
 import { recordedReviews } from "./fixtures/factory-review-messages.js";
+import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 const spec = { name: "fake", command: ["fake"] as [string], cwd: "/private-review" };
 const input = {
@@ -347,6 +349,84 @@ describe("the reviewer the gateway gives the Factory", () => {
       await expect(access(cwd)).rejects.toThrow();
     } finally {
       await reviewer.stop();
+    }
+  });
+
+  it("binds file reads and search to the review snapshot and revokes them at turn end", async () => {
+    const broker = await createMcpBroker();
+    const agents = new FakeAgents(() => "hang");
+    const reviewer = factoryReviewer(agents, fake, () => "codex", undefined, broker.expose);
+    const diff = "x".repeat(31_999) + "📁tail";
+    const pending = reviewer.review({ ...input, diff }, undefined, "build", files);
+    try {
+      await vi.waitFor(() => expect(agents.sessions[0]?.turnActive).toBe(true), {
+        timeout: UNIT_CONDITION_WAIT_MS,
+      });
+      const session = agents.sessions[0]!;
+      const servers = agents.specs[0]?.mcpServers;
+      expect(servers).toHaveLength(1);
+      const server = servers?.[0];
+      if (!server || !("env" in server)) throw new Error("Expected private review tools");
+      const env = Object.fromEntries(server.env.map(({ name, value }) => [name, value]));
+      const call = (name: string, args: Record<string, unknown>) =>
+        fetch(broker.origin + "/request", {
+          method: "POST",
+          headers: { authorization: "Bearer " + env.CODE60_CONNECTOR_CAPABILITY },
+          body: JSON.stringify({
+            owner: env.CODE60_CONNECTOR_OWNER,
+            method: "tools/call",
+            name,
+            arguments: args,
+          }),
+        });
+      const read = async (name: string, args: Record<string, unknown>) => {
+        const response = await call(name, args);
+        const result = (await response.json()) as { content: { text: string }[]; isError: boolean };
+        expect(result.isError).toBe(false);
+        return JSON.parse(result.content[0]!.text);
+      };
+      const permission = (tool: string, id = server.name) =>
+        session.requestPermission({
+          toolCallId: tool,
+          title: "Read",
+          kind: "execute",
+          mcp: { server: id, tool },
+        });
+      expect(await permission("read_file")).toBe("allow");
+      expect(await permission("search_files")).toBe("allow");
+      expect(await permission("read_file", "other")).toBe("deny");
+      expect(await permission("write_file")).toBe("deny");
+      expect(await read("search_files", {})).toEqual({
+        matches: ["change.diff", "repo/inbox.ts"],
+        nextOffset: null,
+      });
+      expect(await read("search_files", { query: "unread" })).toEqual({
+        matches: ["repo/inbox.ts"],
+        nextOffset: null,
+      });
+      expect(await read("read_file", { path: "repo/inbox.ts" })).toEqual({
+        text: "export const unread = 1;\n",
+        nextOffset: null,
+      });
+      const first = await read("read_file", { path: "change.diff" });
+      const second = await read("read_file", { path: "change.diff", offset: first.nextOffset });
+      expect(first.text + second.text).toBe(diff);
+      expect(second.nextOffset).toBeNull();
+      for (const path of ["../outside", "/etc/passwd", "repo/../change.diff", "repo/new.ts"]) {
+        expect(await (await call("read_file", { path })).json()).toMatchObject({ isError: true });
+      }
+      expect(await (await call("edit", {})).json()).toMatchObject({ isError: true });
+      expect(
+        await (await call("read_file", { path: "change.diff", offset: -1 })).json(),
+      ).toMatchObject({ isError: true });
+      session.update({ type: "message", text: approve });
+      session.endTurn("end_turn");
+      expect(await pending).toMatchObject({ decision: "approve" });
+      expect((await call("read_file", { path: "change.diff" })).status).toBe(403);
+    } finally {
+      await reviewer.stop();
+      await pending.catch(() => {});
+      await broker.close();
     }
   });
 

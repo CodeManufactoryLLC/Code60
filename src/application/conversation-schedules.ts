@@ -38,6 +38,14 @@ export class ScheduleHub implements ScheduleSignals {
     | ((projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>)
     | undefined;
 
+  /** Supply the scheduler with the occurrence the mailbox is actually carrying. */
+  inFlight(owner: ScheduleOwner, id: string) {
+    return this.owners
+      .get(ownerKey(owner))
+      ?.currentDelivery?.()
+      ?.inbox.runs.find((run) => run.scheduleId === id);
+  }
+
   /** The scheduler is running; every open conversation reads what waits for it. */
   attach(service: ScheduleService): void {
     this.service = service;
@@ -141,6 +149,7 @@ export class ConversationSchedules {
   held = false;
   /** The person's changes the owner has not been told yet, as last read. */
   private notices: ScheduleNotice[] = [];
+  currentDelivery?: () => ScheduleDelivery | undefined;
   /** Called when a run comes due, so the owner tries to deliver it. */
   onDue: (() => void) | undefined;
   /** Called when the list changes, so the chat redraws. */

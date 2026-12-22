@@ -216,6 +216,7 @@ function object(value: unknown): Record<string, unknown> {
 
 /** Only documented adapter metadata/programmatic names, never titles or tool arguments. */
 function mcpAttribution(update: {
+  rawInput?: unknown;
   name?: unknown;
   _meta?: unknown;
 }): { mcp: { server?: string } | undefined; mcpTool?: string | undefined } | undefined {
@@ -224,8 +225,21 @@ function mcpAttribution(update: {
   const claude = object(meta.claudeCode);
   const name = update.name ?? claude.toolName;
   const match = typeof name === "string" ? /^mcp__([^\r\n]+?)__([^\r\n]+)$/.exec(name) : null;
-  const reported = airMcp.server ?? match?.[1];
-  const reportedTool = airMcp.tool ?? match?.[2];
+  // Codex ACP marks the call and puts the server and tool beside (never
+  // inside) its arguments. Its permission request carries only the call ID.
+  const envelope = object(update.rawInput);
+  const codex =
+    meta.is_mcp_tool_call === true &&
+    name === undefined &&
+    airMcp.server === undefined &&
+    airMcp.tool === undefined &&
+    typeof envelope.server === "string" &&
+    typeof envelope.tool === "string" &&
+    Object.hasOwn(envelope, "arguments")
+      ? envelope
+      : undefined;
+  const reported = airMcp.server ?? match?.[1] ?? codex?.server;
+  const reportedTool = airMcp.tool ?? match?.[2] ?? codex?.tool;
   const identified =
     meta.is_mcp_tool_call === true || typeof airMcp.tool === "string" || match !== null;
   if (identified) {

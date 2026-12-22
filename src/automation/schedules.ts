@@ -20,9 +20,11 @@ import { AutomationError } from "./errors.js";
 
 /**
  * How the scheduler reaches the conversations that own schedules. The gateway supplies it, so this
- * module never imports the application. Both calls must be quick and must not throw.
+ * module never imports the application. Calls must be quick and must not throw.
  */
 export interface ScheduleSignals {
+  /** Trusted delivery identity, never supplied by an agent or socket caller. */
+  inFlight?(owner: ScheduleOwner, id: string): ScheduleRun | undefined;
   /** The owner's schedules changed; `due` is true when a run now waits for its next free turn. */
   changed(owner: ScheduleOwner, due: boolean): void;
   /** Each project's Factory line for a schedule the built-in Relay owns; null when unreadable. */
@@ -286,7 +288,10 @@ export function delivered(
     if (!schedule || !pending || pending.dueAt !== run.dueAt || pending.merged !== run.merged)
       continue;
     schedule.pending = null;
-    schedule.lastRun = { at: now.toISOString() };
+    // A report made during this turn was saved against its due time. A
+    // different occurrence must never inherit the previous run's outcome.
+    const reported = schedule.lastRun?.at === pending.dueAt ? schedule.lastRun : undefined;
+    schedule.lastRun = { ...reported, at: now.toISOString() };
     if (schedule.nextRunAt === null)
       state.schedules = state.schedules.filter((entry) => entry !== schedule);
   }
@@ -308,8 +313,15 @@ export function report(
   id: string,
   outcome: "done" | "not_done",
   note: string,
+  current?: ScheduleRun,
 ): ScheduleSummary {
   const schedule = find(state, id, owner);
+  // The mailbox acknowledges only at turn end. Keep its claim outstanding
+  // while saving the in-turn report, even if a subsequent tick has merged.
+  if (current && current.dueAt === schedule.pending?.dueAt) {
+    schedule.lastRun = { at: current.dueAt, outcome, note };
+    return summarizeSchedule(schedule);
+  }
   if (!schedule.lastRun)
     throw new AutomationError("refused", `Schedule ${id} has no delivered run to report on yet.`);
   schedule.lastRun = { at: schedule.lastRun.at, outcome, note };

@@ -318,7 +318,29 @@ describe("MCP tool attribution", () => {
         },
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       });
-      await expect.poll(() => requests.length).toBe(2);
+      const rawInput = {
+        server: "review-files-123",
+        tool: "read_file",
+        arguments: { path: "change.diff" },
+      };
+      for (const [index, extra] of [
+        { _meta: { is_mcp_tool_call: true }, rawInput },
+        { rawInput },
+        { _meta: { is_mcp_tool_call: true }, rawInput: { arguments: rawInput } },
+      ].entries()) {
+        const toolCallId = "review-" + index;
+        await agent.toolUpdate(call({ toolCallId, ...extra }));
+        await agent.requestPermission(103 + index, {
+          toolCall: { toolCallId, kind: "execute", status: "pending" },
+          options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+        });
+      }
+      await expect.poll(() => requests.length).toBe(5);
+      expect(requests.slice(2)).toEqual([
+        { toolCallId: "review-0", mcp: { server: "review-files-123", tool: "read_file" } },
+        { toolCallId: "review-1", mcp: undefined },
+        { toolCallId: "review-2", mcp: undefined },
+      ]);
       expect(requests[0]).toEqual({
         toolCallId: "cb-1",
         mcp: { server: "code60-code", tool: "code60_search_codebase" },

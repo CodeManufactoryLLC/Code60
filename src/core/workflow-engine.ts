@@ -1411,6 +1411,15 @@ export class WorkflowEngine {
     const r = this.getRun(id);
     const meter = this.meter(r);
     if (!meter) return;
+    // The Work Owner must be able to explain a pause and discuss the decision.
+    // No build work resumes or spends time while waiting for the person.
+    if (
+      role === "owner" &&
+      r.status === "paused" &&
+      r.amendment?.state !== "pending" &&
+      !this.closing
+    )
+      return;
     if (r.amendment?.state === "pending" && role !== "owner")
       throw new Error("Waiting on an amendment.");
     if (

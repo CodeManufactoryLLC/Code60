@@ -843,6 +843,7 @@ export class Scheduler {
             request.id,
             request.outcome,
             request.note,
+            this.signals?.inFlight?.(request.owner, request.id),
           );
           await this.save(state);
           this.signal([request.owner], false);

@@ -39,6 +39,7 @@ import {
   HeartbeatService,
   INCIDENT_ORIGINS,
   joinFactoryChain,
+  type McpRuntimePorts,
   MissionControlService,
   NO_FINISHED_TURNS,
   openProjectDatabase,
@@ -467,6 +468,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => {},
     );
   };
+  const expose: McpRuntimePorts["expose"] = async (input) => {
+    if (lifecycle.closing) throw new Error("MCP broker is stopping");
+    connectorBroker ??= createMcpBroker();
+    return (await connectorBroker).expose(input);
+  };
   const credentials = options.credentials ?? nativeCredentialStore(env);
   const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
   const application = new ApplicationHost(
@@ -495,11 +501,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       githubContainerStorage: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
       mcpRuntime: {
         connect: connectMcpUpstream,
-        expose: async (input) => {
-          if (lifecycle.closing) throw new Error("MCP broker is stopping");
-          connectorBroker ??= createMcpBroker();
-          return (await connectorBroker).expose(input);
-        },
+        expose,
       },
 
       ...(options.providerDownload ? { providerDownload: options.providerDownload } : {}),
@@ -649,6 +651,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
     () => application.workflowProviders().defaultProvider,
     (workflowId) => workflows.beginReview(workflowId),
+    expose,
   );
   application.plugins.attachFactoryBuilds(
     factoryBuilds(
