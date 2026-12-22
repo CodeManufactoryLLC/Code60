@@ -194,12 +194,13 @@ export class HostChats {
 
   private chatPromptContext(session: ChatSession): DescribedText {
     const contract = this.ports.activePrompts()["contract.operating"];
-    const notes = takeDirectNotes(session, (session.run?.turns ?? 0) + 1);
+    const turn = (session.run?.turns ?? 0) + 1;
     return chatContextOf(
       {
         workstream: session.workstream,
         workingState: session.workingState,
-        directNotes: notes,
+        directNotes: takeDirectNotes(session, turn),
+        changes: this.ports.workstreams().changes(session.workstream?.id, turn),
       },
       contract,
       this.ports.knowledgeModel.knowledgeContext(session),

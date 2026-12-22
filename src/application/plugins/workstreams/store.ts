@@ -7,6 +7,7 @@ import {
 } from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
 import { DELIVERY_TABLES } from "./delivery-store.js";
+import { WAKE_TABLES } from "./wake-store.js";
 
 export interface WorkstreamRecord {
   id: string;
@@ -44,6 +45,7 @@ export const WORKSTREAMS_MIGRATIONS: PluginMigrations = {
     `${DELIVERY_TABLES};` +
       "CREATE TABLE IF NOT EXISTS code60_workstream_defaults (" +
       "id INTEGER PRIMARY KEY CHECK (id = 1), autonomy TEXT NOT NULL, daily_minutes INTEGER)",
+    WAKE_TABLES,
   ],
   columns: [
     { table: "code60_workstreams", name: "autonomy", type: "TEXT" },
@@ -51,6 +53,7 @@ export const WORKSTREAMS_MIGRATIONS: PluginMigrations = {
     { table: "code60_workstreams", name: "visited_at", type: "TEXT" },
     { table: "code60_workstreams", name: "brief", type: "TEXT" },
     { table: "code60_workstreams", name: "brief_at", type: "TEXT" },
+    { table: "code60_workstream_pulls", name: "told", type: "TEXT" },
   ],
 };
 

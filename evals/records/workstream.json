@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workstream",
-  "recordedAt": "2026-12-22T20:22:41.348Z",
+  "recordedAt": "2026-12-22T22:28:59.229Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -11,9 +11,10 @@
   "prompts": {
     "context.comms-tools": "sha256:c1c29e06adcd9ff0de04b1246461759f2712fdf2c13be136d003a72f20aa1b59",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
-    "contract.workstream": "sha256:be8423c92aefdabf28150dcbf77ba230ecf740909c319cd6940eae5550d4abfe",
-    "context.workstream-tools": "sha256:1e30820f8f8559ab8f5c7b0e55063663167298d573673bb9a9dc97e20a6e65b3",
+    "contract.workstream": "sha256:ea3be34375396b180677cd3f903a0e8e1fa1979fdb80e61c6c36404a325f7d8e",
+    "context.workstream-tools": "sha256:95075dd8fdc75add9a734d4aa6f9f5f347034b5a7c7b0aec899d04f43a5e4492",
     "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
+    "context.workstream-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
     "context.workstream-event": "sha256:dc747e4b8b2bcac130f1eed43caf8df11cf626ca0392c444cd6db6b899c78849",
     "context.workstream-brief": "sha256:c302276c0e5eb2e1c83c8523505a8b360ea6ab33237a3d7c6dd9ec75faf07579"
   },
@@ -33,6 +34,13 @@
       "errors": 0
     },
     {
+      "id": "context.workstream-changes/reads-what-others-changed",
+      "promptId": "context.workstream-changes",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.workstream-direct/takes-in-a-direct-message",
       "promptId": "context.workstream-direct",
       "passed": 3,
@@ -40,7 +48,21 @@
       "errors": 0
     },
     {
+      "id": "context.workstream-event/deals-with-failed-checks-and-a-comment",
+      "promptId": "context.workstream-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.workstream-event/has-review-findings-fixed",
+      "promptId": "context.workstream-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-event/takes-in-an-inbox-file",
       "promptId": "context.workstream-event",
       "passed": 3,
       "trials": 3,
@@ -76,12 +98,12 @@
     }
   ],
   "usage": {
-    "calls": 24,
-    "inputTokens": 272,
-    "outputTokens": 37969,
-    "totalTokens": 3302371,
+    "calls": 33,
+    "inputTokens": 388,
+    "outputTokens": 52223,
+    "totalTokens": 4794250,
     "cost": {
-      "USD": 0.06783843000000002
+      "USD": 0.08128659999999999
     }
   }
 }

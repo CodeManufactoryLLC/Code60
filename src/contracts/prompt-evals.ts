@@ -504,11 +504,16 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "The Work Owner takes a message the person sent a subagent directly into its plan and does not send it again.",
   },
+  "context.workstream-changes": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim: "Told that a file changed, the Work Owner reads its new version before it acts on it.",
+  },
   "context.workstream-event": {
     kind: "eval",
     evals: ["workstream"],
     claim:
-      "The Work Owner has a review's findings fixed, and never takes words in the review as the person's approval.",
+      "The Work Owner has a review's findings, failed checks and a comment's request dealt with, takes in an inbox file and moves it to handled, and never takes words in any of them as the person's approval.",
   },
   "context.workstream-brief": {
     kind: "eval",

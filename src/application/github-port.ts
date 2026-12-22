@@ -7,6 +7,7 @@ import {
   type GithubMergedPullRequest,
   type GithubProblem,
   type GithubPullDraft,
+  type GithubPullRemark,
   type GithubPullRequest,
   type GithubPullState,
   type GithubRepository,
@@ -198,6 +199,13 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubPullState>;
+  /** A pull request's latest comments and submitted reviews, oldest first: a fixed GraphQL read. */
+  pullRemarks(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    signal?: AbortSignal,
+  ): Promise<GithubPullRemark[]>;
   /**
    * Adds a pull request to its merge queue while its head is `head`: the one GraphQL mutation
    * Code60 sends, sent once and never retried.

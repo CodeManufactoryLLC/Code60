@@ -128,6 +128,14 @@ export function workstreamChats(
         postAutomatic("workstream.event", to, { text, key: `workstream:${key}` }, mail),
       );
     },
+    wake: (projectId, project, id, key, text) =>
+      ports.withProject(
+        projectId,
+        async () =>
+          !!postToOwner(ports.projects, { project, id }, (to, mail) =>
+            postAutomatic("workstream.event", to, { text, key: `workstream:${key}` }, mail),
+          ),
+      ),
     brief: (project, id, text) =>
       postToOwner(ports.projects, { project, id }, (to, mail) => {
         const asked = mail.list(to, ["waiting", "in_turn"]).some(isBriefMail);

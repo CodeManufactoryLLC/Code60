@@ -2058,6 +2058,12 @@ export class ApplicationHost {
       throw new Error("Some agents could not be stopped. Inspect retained work before continuing.");
   }
 
+  /** Looks for new inbox files and pull request events that wake Work Owners (REQ-7.1). */
+  async checkWorkstreams(): Promise<void> {
+    if (this.closing || !this.database) return;
+    await this.plugins.workstreams.check(this.projectHost.databaseEpoch);
+  }
+
   async shutdown(force = false): Promise<void> {
     this.details.clear();
     this.closing = true;

@@ -61,6 +61,7 @@ export function workstreamDelivery({
     find: (project, branch) => use(project, (service) => service.branchPulls(project, branch)),
     branches: (project) => use(project, (service) => service.pullBranches(project)),
     pull: (project, number) => use(project, (service) => service.pullState(project, number)),
+    remarks: (project, number) => use(project, (service) => service.pullRemarks(project, number)),
     open: (project, pull) => use(project, (service) => service.openBranchPull(project, pull)),
     edit: (project, number, change) =>
       use(project, (service) => service.editPull(project, number, change)),

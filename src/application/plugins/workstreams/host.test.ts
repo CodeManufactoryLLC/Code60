@@ -111,6 +111,7 @@ describe("workstreams", () => {
       turns: () => ({ conversationIds: [], running: [] }),
       limitsChanged: vi.fn(),
       notify: vi.fn(),
+      wake: async () => true,
       brief: () => true,
       briefing: () => null,
     });
@@ -346,6 +347,7 @@ describe("coming back", () => {
       turns: () => time,
       limitsChanged: vi.fn(),
       notify: vi.fn(),
+      wake: async () => true,
       brief: (_project, _id, text) => open.value && asked.push(text) > 0,
       briefing: () => (asked.length ? "waiting" : null),
     });

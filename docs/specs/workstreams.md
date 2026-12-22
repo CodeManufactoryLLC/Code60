@@ -124,7 +124,7 @@ Workstreams
 
 ### Waking up
 
-**REQ-7.1 Sources.** Code60 shall wake a Work Owner for the person's messages, its own subagents and assistants, its schedules, events on pull requests the workstream opened (comments, reviews, failed checks, merge, close) and new files in `inbox/`.
+**REQ-7.1 Sources.** Code60 shall wake a Work Owner for the person's messages, its own subagents and assistants, its schedules, events on pull requests the workstream opened (comments, reviews, checks that failed or all passed, merge, close) and new files in `inbox/`.
 
 **REQ-7.2 Inbox.** When a file is added to `inbox/` and has stopped changing, Code60 shall tell the Work Owner once. Files that arrive together shall be sent together.
 

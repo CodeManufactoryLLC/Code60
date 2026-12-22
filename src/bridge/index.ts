@@ -375,6 +375,7 @@ export {
   type WorkstreamActionStatus,
   type WorkstreamAnswer,
   type WorkstreamAutonomy,
+  type WorkstreamChanges,
   type WorkstreamConfirmation,
   type WorkstreamFile,
   type WorkstreamFileEntry,

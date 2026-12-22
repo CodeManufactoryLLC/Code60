@@ -5,6 +5,7 @@ import type {
   WorkstreamActionStatus,
 } from "../../../bridge/index.js";
 import type { PluginStore } from "../store.js";
+import type { PullTold } from "./pull-news.js";
 
 /** What one action does, kept so that a confirmation or a restart acts on exactly it. */
 export type DeliveryRequest =
@@ -178,6 +179,34 @@ export function deliveryStore(store: PluginStore, workstream: string) {
         workstream,
         from,
       ) > 0,
+    /** The comments Code60 sent, or may have sent, to a pull request. */
+    comments: (number: number) =>
+      select("kind = 'comment' AND status IN ('started', 'done', 'unknown')").flatMap(
+        ({ request }) =>
+          request.kind === "comment" && request.target === "pull" && request.number === number
+            ? [request.body]
+            : [],
+      ),
+    /** Undefined for a pull request an earlier Code60 saved, which told nobody anything. */
+    told: ({ repository, number }: Pick<PullRecord, "repository" | "number">) => {
+      const told = store.get(
+        "SELECT told FROM code60_workstream_pulls " +
+          "WHERE workstream_id = ? AND repository = ? AND number = ?",
+        workstream,
+        repository,
+        number,
+      )?.told;
+      return typeof told === "string" ? (JSON.parse(told) as PullTold) : undefined;
+    },
+    tell: ({ repository, number }: Pick<PullRecord, "repository" | "number">, told: PullTold) =>
+      store.run(
+        "UPDATE code60_workstream_pulls SET told = ? " +
+          "WHERE workstream_id = ? AND repository = ? AND number = ?",
+        JSON.stringify(told),
+        workstream,
+        repository,
+        number,
+      ),
     pulls: () =>
       store
         .all(
@@ -199,7 +228,7 @@ export function deliveryStore(store: PluginStore, workstream: string) {
       store.run(
         "INSERT INTO code60_workstream_pulls (workstream_id, repository, number, branch, base, " +
           "title, head, state, checks, opened_outside, merged_outside, task_id, created_at, " +
-          "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "updated_at, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}') " +
           "ON CONFLICT (workstream_id, repository, number) DO UPDATE SET base = excluded.base, " +
           "title = excluded.title, head = excluded.head, state = excluded.state, " +
           "checks = excluded.checks, merged_outside = excluded.merged_outside, " +

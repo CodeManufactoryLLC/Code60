@@ -12,6 +12,7 @@ import {
   type GithubIssue,
   type GithubMergedPullRequest,
   type GithubProblem,
+  type GithubPullRemark,
   type GithubPullRequest,
   type GithubRequiredChecks,
 } from "../bridge/index.js";
@@ -376,6 +377,65 @@ function pullStateQuery(name: string, checks: string): string {
   }
 }`;
 }
+/** A pull request's latest comments and reviews, each review with its comments on lines. */
+export const GITHUB_PULL_REMARKS_QUERY = `query Code60PullRemarks($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(last: ${GITHUB_LIMITS.remarks}) {
+        nodes { id createdAt url body viewerDidAuthor author { __typename login } }
+      }
+      reviews(last: ${GITHUB_LIMITS.remarks}) {
+        nodes {
+          id submittedAt state url body viewerDidAuthor author { __typename login }
+          comments(first: 20) { nodes { path line body } }
+        }
+      }
+    }
+  }
+}`;
+const remark = z.object({
+  id: z.string().min(1).max(200),
+  url: z.string().max(500),
+  body: clip(GITHUB_LIMITS.remark),
+  viewerDidAuthor: z.boolean(),
+  author: z.object({ __typename: z.string().max(100), login: z.string().max(100) }).nullable(),
+});
+const pullRemarksData = z.object({
+  repository: z.object({
+    pullRequest: z.object({
+      comments: z.object({ nodes: z.array(remark.extend({ createdAt: z.string().max(40) })) }),
+      reviews: z.object({
+        nodes: z.array(
+          remark.extend({
+            /** Null while its author has not submitted it. */
+            submittedAt: z.string().max(40).nullable(),
+            state: z.string().max(40),
+            comments: z.object({
+              nodes: z.array(
+                z.object({
+                  path: z.string().max(1_000),
+                  line: z.number().int().nullable(),
+                  body: clip(GITHUB_LIMITS.remark),
+                }),
+              ),
+            }),
+          }),
+        ),
+      }),
+    }),
+  }),
+});
+const VERDICTS: Record<string, GithubPullRemark["verdict"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes_requested",
+  DISMISSED: "dismissed",
+};
+const toRemark = (value: z.infer<typeof remark>) => ({
+  ...{ id: value.id, url: value.url, text: value.body, own: value.viewerDidAuthor },
+  author: value.author?.login ?? null,
+  bot: value.author?.__typename === "Bot",
+});
+
 /**
  * The only GraphQL mutation Code60 sends: it adds a pull request
  * to the merge queue, and GitHub refuses it unless the head is still the commit named.
@@ -902,6 +962,35 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         checks,
         required: requiredChecks(checks, pull.statusCheckRollup?.contexts.nodes),
       };
+    },
+    async pullRemarks(token, { owner, name }, number, signal) {
+      const parsed = pullRemarksData.safeParse(
+        await graphql(token, GITHUB_PULL_REMARKS_QUERY, { owner, name, number }, signal),
+      );
+      if (!parsed.success) throw new GithubError("invalid-response");
+      const { comments, reviews } = parsed.data.repository.pullRequest;
+      return [
+        ...comments.nodes.map((value) => ({
+          ...toRemark(value),
+          kind: "comment" as const,
+          at: value.createdAt,
+        })),
+        ...reviews.nodes.flatMap((value) =>
+          value.submittedAt === null
+            ? []
+            : [
+                {
+                  ...toRemark(value),
+                  kind: "review" as const,
+                  at: value.submittedAt,
+                  verdict: VERDICTS[value.state] ?? ("commented" as const),
+                  lines: value.comments.nodes.map(({ path, line, body: text }) => ({
+                    ...{ path, line, text },
+                  })),
+                },
+              ],
+        ),
+      ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     },
     async enqueue(token, pull, head, signal) {
       const parsed = enqueueData.safeParse(

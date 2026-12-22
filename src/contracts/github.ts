@@ -15,6 +15,10 @@ export const GITHUB_LIMITS = {
   /** Characters of a pull request or issue body an agent tool returns. */
   body: 8000,
   ref: 200,
+  /** The latest comments, and the latest reviews, one read of a pull request's remarks returns. */
+  remarks: 50,
+  /** Characters of one comment of a pull request that reach an agent by themselves. */
+  remark: 4_000,
   /** Characters of a comment Code60 posts; GitHub's own limit is 65536. */
   comment: 65_536,
   /** GitHub Actions runs of one commit that one rerun looks at. */
@@ -320,6 +324,24 @@ export interface GithubPullState {
    * then a merge counts every check, as it did before required checks were read.
    */
   required: GithubRequiredChecks | null;
+}
+
+/** A comment or a submitted review of a pull request. The words are their author's. */
+export interface GithubPullRemark {
+  id: string;
+  kind: "comment" | "review";
+  at: string;
+  /** Null for a deleted account. */
+  author: string | null;
+  bot: boolean;
+  /** Written with the account Code60 is signed in with: the person, or Code60 for them. */
+  own: boolean;
+  url: string;
+  text: string;
+  /** What a review decided. */
+  verdict?: "approved" | "changes_requested" | "commented" | "dismissed";
+  /** A review's comments on lines of the change. */
+  lines?: { path: string; line: number | null; text: string }[];
 }
 
 /** The merge a workstream asks for: one pull request it opened, at one commit. */

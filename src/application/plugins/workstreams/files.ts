@@ -63,7 +63,7 @@ export function present<T>(missing: string, operation: () => T): T {
 }
 
 export const TASK_FILE = /^tasks\/[^/]+\/task\.json$/i;
-const taskPath = (id: string) => `tasks/${id}/task.json`;
+export const taskPath = (id: string) => `tasks/${id}/task.json`;
 
 function parseTask(id: string, file: { text: string; digest: string; modified: string }) {
   let value: unknown;
