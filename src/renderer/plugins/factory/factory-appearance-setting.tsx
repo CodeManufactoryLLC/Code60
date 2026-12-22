@@ -49,7 +49,7 @@ export function FactoryAppearanceSetting() {
           onChange={({ value }) => saveGlassBlur(value)}
         />
         <p className="factory-appearance-note">
-          How much the Factory's stage headers and spec cards blur what lies behind them.
+          Controls how much the background blurs behind stages and spec cards.
         </p>
       </div>
       <div className="settings-row factory-appearance-setting">
@@ -64,8 +64,7 @@ export function FactoryAppearanceSetting() {
           onChange={({ value }) => saveGlassOpacity(value)}
         />
         <p className="factory-appearance-note">
-          How solid the Factory's stage headers and spec cards are: 0% is clear glass, 100% hides
-          what lies behind them.
+          Stage backgrounds and spec cards range from clear at 0% to solid at 100%.
         </p>
       </div>
     </>

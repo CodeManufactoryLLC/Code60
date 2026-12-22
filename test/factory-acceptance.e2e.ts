@@ -418,6 +418,31 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
+  test("stage backgrounds and rounded spec cards share the glass effect", async ({ browser }) => {
+    const { fixture, page } = await seededLine(browser);
+    try {
+      await openFactory(page);
+      await expect(factoryPage(page).locator(".factory-line-card")).toHaveCount(7);
+      const draft = stage(page, DRAFT_STAGE);
+      const card = specRow(draft, DRAFT);
+      await expect(card).toBeVisible();
+      for (const column of [draft, stage(page, "2 Ready")]) {
+        await expect(column.locator(".factory-line-card")).toHaveCSS("backdrop-filter", /blur/);
+        await expect(column.locator(".cds--cc--card-node__title")).toHaveCSS(
+          "backdrop-filter",
+          "none",
+        );
+      }
+      await expect(card).toHaveCSS("backdrop-filter", /blur/);
+      await expect(card).toHaveCSS("border-radius", "12px");
+      const approval = draft.locator(".factory-line-draft-count");
+      await expect(approval).toBeVisible();
+      expect(await approval.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("a long stack scrolls below its header without moving either row", async ({ browser }) => {
     const { fixture, page } = await seededLine(browser, ["Third", "Fourth", "Fifth"]);
     try {
@@ -449,7 +474,10 @@ test.describe("Factory acceptance: four questions", () => {
       if (!first || !second || !heading) throw new Error("Missing stage layout");
       expect(Math.abs(first.height - second.height)).toBeLessThan(1);
       expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+      const secondCard = list.locator(".factory-line-spec").nth(1);
+      await expect(secondCard).toHaveCSS("border-bottom-left-radius", "12px");
       await done.locator(".factory-line-toggle").click();
+      await expect(secondCard).toHaveCSS("border-radius", "12px");
       await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
       // Stage scrollbars use the same visible Carbon thumb before and after hover.
       const thumb = () =>

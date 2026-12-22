@@ -3,7 +3,7 @@
 @use 'sass:meta';
 @use 'workflow-stages' as stages;
 
-// Liquid glass for the Factory's stage headers and spec cards, after Apple's Liquid Glass. A thin
+// Liquid glass for the Factory's stage backgrounds and spec cards, after Apple's Liquid Glass. A thin
 // tint of the given layer lets the page or wallpaper through, blurred a little and made more
 // vivid. In Chromium a lens (factory-glass.ts sets --glass-lens to an SVG filter sized to the
 // surface) bends what lies behind its rounded edge, as thick glass would. A faint rim catches the
@@ -31,9 +31,9 @@ $liquid-glass-shadow:
   box-shadow: $liquid-glass-shadow;
   // The tint's opacity and the blur are the person's, from Settings → Appearance
   // (--factory-glass-opacity and --factory-glass-blur on the page).
-  -webkit-backdrop-filter: blur(var(--factory-glass-blur, 3px)) saturate(190%) brightness(1.08);
+  -webkit-backdrop-filter: blur(var(--factory-glass-blur, 3px)) saturate(190%) brightness(0.96);
   backdrop-filter: var(--glass-lens,) blur(var(--factory-glass-blur, 3px)) saturate(190%)
-    brightness(1.08);
+    brightness(0.96);
 
   // The rim's bevel: where the light falls, at the upper left corner and more softly at the lower
   // right, the edge turns to a band of light a few pixels deep, bright at the very edge and
@@ -124,8 +124,7 @@ $liquid-glass-shadow:
   }
 
   // A wallpaper the person chose fills the page and stays put while the line scrolls. The stage
-  // cards have no background, so it shows through them; each stage's header and each spec sit on
-  // liquid glass, so they read on any image. The page's grid never shows behind it, even through
+  // backgrounds blur the wallpaper. The page's grid never shows behind it, even through
   // a translucent image. Its transparency, from Settings → Appearance, lays the theme's own
   // background over it at that strength (--factory-wallpaper-transparency), so it fades into the
   // background rather than into the grid.
@@ -175,11 +174,8 @@ $liquid-glass-shadow:
     color: var(--cds-text-secondary);
   }
 
-  // The line as a board: a spec's seven stages in two rows, read left to right: writing
-  // the spec, then building it. The cards have no borders or background; the page (or its
-  // wallpaper) shows through them. No stage card is narrower than $line-card-min or wider than
-  // $line-card-max, in four columns or stacked in one; past that the board sits centred, with the
-  // page (or its wallpaper) either side.
+  // Seven stages read left to right in two rows. On wide screens the board stays centred
+  // once the columns reach their maximum width.
   $line-card-min: 11rem;
   $line-card-max: 24rem;
 
@@ -188,7 +184,8 @@ $liquid-glass-shadow:
     display: grid;
     grid-template-columns: repeat(4, minmax($line-card-min, $line-card-max));
     justify-content: center;
-    gap: space.$spacing-02;
+    gap: space.$spacing-05;
+    padding: 0 space.$spacing-05 space.$spacing-05;
     align-items: stretch;
     // A board of seven stages takes the page's width, up to four columns at their widest.
     inline-size: 100%;
@@ -204,6 +201,11 @@ $liquid-glass-shadow:
 
     .factory-line-place {
       min-block-size: 0;
+    }
+
+    .factory-line-stage,
+    .factory-line-card {
+      block-size: 100%;
     }
 
     .factory-line-card-body {
@@ -244,8 +246,7 @@ $liquid-glass-shadow:
   // A stage's number, before its name: the same number its tab has on an open spec.
   .factory-line-number {
     flex: none;
-    min-inline-size: 1.5em;
-    margin-inline-end: space.$spacing-03;
+    min-inline-size: 1.125em;
     color: var(--cds-text-secondary);
     font-variant-numeric: tabular-nums;
   }
@@ -454,17 +455,11 @@ $liquid-glass-shadow:
     }
   }
 
-  .factory-line-stage,
   .factory-line-card {
-    block-size: 100%;
-  }
-
-  .factory-line-card {
+    @include liquid-glass(var(--cds-layer-01));
     min-inline-size: $line-card-min;
     padding: space.$spacing-05;
-    // Stage cards have no border and no background: the page, or its wallpaper, shows through.
-    border: 0;
-    background-color: transparent;
+    border-radius: 1.25rem;
 
     .cds--cc--card-node__title,
     .factory-line-spec {
@@ -472,15 +467,13 @@ $liquid-glass-shadow:
       user-select: none;
     }
 
-    // The stage's title row (icon, name, count and buttons) sits on a rounded bar of liquid
-    // glass, like the spec cards below it. The icon sits on the line of its name.
+    // The header shares the stage background and aligns with the cards below.
     .cds--cc--card-node__title {
-      @include liquid-glass(var(--cds-layer-01));
       display: flex;
       align-items: center;
       gap: space.$spacing-02;
-      padding: space.$spacing-03 space.$spacing-04;
-      border-radius: 0.75rem;
+      // Reserve a line for the approval summary below the 36px stage button.
+      min-block-size: 3.25rem;
 
       .carbon-icon {
         flex: none;
@@ -495,10 +488,15 @@ $liquid-glass-shadow:
       h2 {
         display: flex;
         align-items: baseline;
-        gap: 0.25em;
+        column-gap: 0.25em;
         min-inline-size: 0;
         margin-inline-end: auto;
         white-space: nowrap;
+
+        // Let the approval summary move below the name when the controls need the room.
+        &:has(.factory-line-draft-count) {
+          flex-wrap: wrap;
+        }
 
         .factory-line-list,
         .factory-line-name {
@@ -553,12 +551,10 @@ $liquid-glass-shadow:
       padding-inline: 0;
     }
 
-    // The stage's name in regular weight: the glass bar already sets the header apart.
     h2 {
       @include type.type-style('heading-compact-02');
       margin: 0;
       color: var(--cds-text-primary);
-      font-weight: 400;
     }
   }
 
@@ -582,9 +578,9 @@ $liquid-glass-shadow:
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: space.$spacing-02 space.$spacing-03 space.$spacing-02 space.$spacing-04;
-    // Liquid glass with the same bright rim whether a card lies open, tops a stack or sits
-    // beneath one.
+    padding: space.$spacing-02 space.$spacing-03 space.$spacing-03 space.$spacing-04;
+    // A spec must not inherit the larger stage lens while its own lens is being sized.
+    --glass-lens: initial;
     @include liquid-glass(var(--cds-layer-02));
     border-radius: 0.75rem;
     // Never wider than its stage: a long title is cut short instead.
@@ -783,11 +779,17 @@ $liquid-glass-shadow:
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, $line-card-max);
       grid-auto-rows: auto;
+      row-gap: 0;
     }
 
     .factory-line-place {
       grid-column: 1;
       grid-row: auto;
+    }
+
+    // Leave room for the arrow above the stage in the same grid cell.
+    .factory-line-card {
+      block-size: auto;
     }
 
     // Stacked, a thick arrow in the theme's color points from each stage down to the next one,
