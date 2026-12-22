@@ -269,6 +269,28 @@ describe("project capability files", () => {
       "const s = {password: schema.wrap(check(input.password))};",
       "Password: Reset by e-mail.",
       "Password: sent to the account owner.\n" + validator,
+      // A field name with a type, a label or prose after it names no value.
+      "interface Login {\n  password: string;\n  apiKey: string;\n}",
+      "password: string,",
+      "password: varchar(255)",
+      "password: str = Field(min_length=12)",
+      '{"password": "string"}',
+      "password: bcrypt",
+      "password: plainword",
+      "Password: minimum twelve characters including symbols",
+      "password: correct horse battery staple",
+      // Code that reads or computes the value holds none.
+      'password = request.form["password"]',
+      'api_key = os.environ["API_KEY"]',
+      "password = hash(password)",
+      'password = input("Password: ")',
+      "password = None",
+      // Stand-ins and references that something else fills in.
+      "password=$PASSWORD",
+      "API_KEY=${API_KEY}",
+      "Set API_KEY=your-key in .env",
+      "api_key: <your key here>",
+      'password: "********"',
     ]) {
       await writeFile(join(root, path), text);
       expect((await ctx.files({ action: "read", specId: id, path })).file?.text).toBe(text);
@@ -276,11 +298,9 @@ describe("project capability files", () => {
     for (const secret of [
       'password: "reset by email."',
       "password: hunter2",
-      "password: plainword",
       "access_token\n= plainword",
       'const input = {password:\n "actual-value"}',
       "username: test, password: hunter2",
-      "password: correct horse battery staple.",
       "password=plainword",
       'form.password = "actual-value";',
       'const {password: alias = "actual-value"} = input;',
@@ -300,12 +320,15 @@ describe("project capability files", () => {
       "api_key: UserKey(12345)",
       "Password: S3cr3t! Do not share.",
       "password = correct horse battery staple",
-      "password: correct horse battery staple",
       'const input = {password: "z.string().min(12)"}',
       "api_key: test-123",
       "access_token = abc.def.ghi",
       "const schema = " + validator + '; const input = {password:"private-example"}',
       'password: string = "private-example"',
+      "password=$ecret123",
+      "API_KEY=example-key-123",
+      'password: "string1"',
+      "password = Pass(2026)",
       ["-----BEGIN", "RSA", "PRIVATE", "KEY-----"].join(" "),
     ]) {
       const text = recovery + "\n" + secret + "\nUniqueHidden";

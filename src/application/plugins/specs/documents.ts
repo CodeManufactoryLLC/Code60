@@ -26,16 +26,42 @@ const field =
 const initializer = /^[a-zA-Z_$][\w$.[\]<>|?]*[ \t]*=(?!=|>)[ \t]*(?=\S)/;
 const identifier = /^[a-zA-Z_$][\w$]*(?:\??\.[a-zA-Z_$][\w$]*)*$/;
 
-// A colon also introduces types, labels and prose. Look for evidence in the
-// scalar itself rather than trying to enumerate safe schemas or sentences.
+/** Names of types, which follow a field in schemas, interfaces and table definitions. */
+const typeName =
+  /^(?:string|str|text|varchar|nvarchar|char|citext|bytes|blob|int|integer|number|bool|boolean|uuid|any|unknown|secretstr)$/i;
+/** Words that say a field is unset or how a form treats it, never its value. */
+const keyword = /^(?:required|optional|true|false|null|none|nil|undefined)$/i;
+
+/**
+ * Text that stands where a value will go: a mask, a `<placeholder>`, "your-key", or a reference
+ * the shell or a template fills in (`$NAME`, `${NAME}`, `$(command)`, `%NAME%`, `{{name}}`).
+ */
+function standIn(value: string) {
+  return (
+    /^([*x\u2022.\u00b7_-])\1+$/i.test(value) ||
+    /^<[^<>]*>/.test(value) ||
+    /^your[-_ a-z]/i.test(value) ||
+    /^(?:\$\{[^}]*\}|\$\([^)]*\)|\$[A-Z_][A-Z0-9_]*\b|%[A-Z_][A-Z0-9_]*%|\{\{[^}]*\}\})/.test(value)
+  );
+}
+
+// A field name alone is no evidence: it also introduces types, labels, prose and code. Look for
+// evidence of a secret in the value itself rather than trying to enumerate safe documents.
 function credentialValue(rest: string, equals: boolean, prefix: string) {
   // A type annotation or destructuring alias may precede a default value.
   const typed = !equals && initializer.exec(rest);
   const value = (typed ? rest.slice(typed[0].length) : rest).trimStart();
   const quote = value[0];
-  if (quote === '"' || quote === "'" || quote === "`") return value[1] !== quote;
+  if (quote === '"' || quote === "'" || quote === "`") {
+    // A quoted literal is a value unless it is empty, a type name or a stand-in for one.
+    const line = value.slice(1, /[\r\n]/.exec(value)?.index ?? value.length);
+    const end = line.indexOf(quote);
+    const inner = end < 0 ? line : line.slice(0, end);
+    return !(inner === "" || typeName.test(inner) || keyword.test(inner) || standIn(inner));
+  }
   const token = /^[^\s,;}\]]+/.exec(value)?.[0];
   if (!token || token.startsWith("{") || token.startsWith("[")) return false;
+  if (keyword.test(token) || standIn(value)) return false;
 
   // In code, bare names, member references and calls are expressions. Don't
   // interpret opaque dotted tokens in configuration as source references.
@@ -51,28 +77,33 @@ function credentialValue(rest: string, equals: boolean, prefix: string) {
       (member && /^[a-zA-Z]+$/.test(token) && value[token.length] === ";"))
   )
     return false;
+  // A lookup such as request.form["password"] or os.environ["API_KEY"] reads the value elsewhere.
+  if (/^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*\[/.test(token)) return false;
   const call = token.indexOf("(");
-  if (
-    call > 0 &&
-    identifier.test(token.slice(0, call)) &&
-    (property || declaration || token.slice(0, call).includes(".") || token.endsWith("()"))
-  )
-    return false;
+  if (call > 0 && identifier.test(token.slice(0, call))) {
+    const name = token.slice(0, call);
+    const close = value.indexOf(")", call);
+    const args = value.slice(call + 1, close < 0 ? value.length : close);
+    // A call with no argument, or with names or text as arguments, is code. One with only
+    // digits, such as MyPass(2026), may be a value, unless it is a sized type like varchar(255).
+    if (
+      args.trim() === "" ||
+      /[a-zA-Z"'`]/.test(args) ||
+      typeName.test(name) ||
+      property ||
+      declaration ||
+      name.includes(".")
+    )
+      return false;
+  }
 
   // As in the original settings-file policy, an unquoted '=' assignment
   // supplies a value even when it contains only letters.
   if (equals || typed) return true;
   if (/^\d+(?:[-–]\d+)?[ \t]+\p{L}/u.test(value)) return false;
-  if (/\d|[@#$%^&*+=/\\|~]|\w[_.-]\w|\w![\w!]|^[a-zA-Z]{20,}$/.test(token)) return true;
-  // A single unquoted settings value can be a credential even without
-  // digits or punctuation. Keep form field status labels readable.
-  if (
-    /^[a-z]+[ \t]*(?:$|[\r\n,;])/i.test(value) &&
-    !/^(?:required|optional|true|false|null)$/i.test(token)
-  )
-    return true;
-  // A sequence of long, space-separated words may itself be a passphrase.
-  return /^(?:[a-z]{5,}[ \t]+){3,}[a-z]{5,}\b/.test(value);
+  // After a colon, plain words are a label, a type or prose ("password: bcrypt", "Password:
+  // minimum twelve characters"). Only a token shaped like a secret counts.
+  return /\d|[@#$%^&*+=/\\|~]|\w[_.-]\w|\w![\w!]|^[a-zA-Z]{20,}$/.test(token);
 }
 
 export function readable(text: string) {
