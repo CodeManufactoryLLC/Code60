@@ -112,6 +112,15 @@ export interface FactoryBuilds {
    * its commit, immediately before a build starts (KB-SUB-002). Throws with words for the person.
    */
   base(repository: string, base: string): Promise<string>;
+  /**
+   * What GitHub reports about the project's own `origin` repository: its default branch and the
+   * merge methods it allows (absent when GitHub does not say). A read (SEC-4.5.4), asked only for
+   * a Factory nobody saved yet (KB-SUB-002). Throws when GitHub cannot be read.
+   */
+  repository?(project: string): Promise<{
+    defaultBranch: string;
+    mergeMethods?: readonly ("squash" | "merge" | "rebase")[];
+  }>;
   /** Code60's providers, each marked ready once it is connected, to check one a build names. */
   providers(): readonly WorkflowProviderOption[];
   /** Code60's default provider, which a build runs with when it names none; null for none. */

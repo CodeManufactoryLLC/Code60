@@ -4043,6 +4043,93 @@ describe("Factory settings", () => {
   });
 });
 
+describe("Factory settings from the repository (KB-SUB-002)", () => {
+  const defaults = FACTORY_DEFAULT_SETTINGS;
+  type Described = Awaited<ReturnType<NonNullable<FactoryBuilds["repository"]>>>;
+  /** A host whose GitHub answers a read of the repository with `answer`. */
+  const described = (answer: () => Promise<Described>) => {
+    const context = host();
+    const repository = vi.fn(answer);
+    context.plugins.attachFactoryBuilds({
+      providers: () => [],
+      repository,
+    } as unknown as FactoryBuilds);
+    return { ...context, repository };
+  };
+
+  it("shows and saves the repository's default branch and an allowed merge method when nothing was saved", async () => {
+    let answer: Described = { defaultBranch: "develop", mergeMethods: ["merge", "rebase"] };
+    const { factory, turnOn, repository, wait } = described(async () => answer);
+    const shown = await factory();
+    expect(shown).toMatchObject({ enabled: false, revision: 0 });
+    expect(shown.settings).toEqual({ ...defaults, baseBranch: "develop", mergeMethod: "merge" });
+    expect(repository).toHaveBeenCalledWith("/repo");
+    // Pages that read again soon share the one answer.
+    await factory();
+    expect(repository).toHaveBeenCalledTimes(1);
+    // Turning the Factory on saves what the page showed.
+    expect((await turnOn()).settings).toMatchObject({
+      baseBranch: "develop",
+      mergeMethod: "merge",
+    });
+    // Once saved, GitHub is not asked again and never replaces the saved values.
+    answer = { defaultBranch: "trunk", mergeMethods: ["rebase"] };
+    wait(5);
+    expect((await factory()).settings).toMatchObject({
+      baseBranch: "develop",
+      mergeMethod: "merge",
+    });
+    expect(repository).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps what a person saved", async () => {
+    const { plugins, factory, turnOn, repository } = described(async () => ({
+      defaultBranch: "develop",
+      mergeMethods: ["rebase"],
+    }));
+    await factory();
+    await plugins.invoke("factory", "saveSettings", {
+      ...identity,
+      settings: { ...settings, baseBranch: "release" },
+      revision: 0,
+    });
+    expect((await factory()).settings).toMatchObject({
+      baseBranch: "release",
+      mergeMethod: "squash",
+    });
+    expect((await turnOn()).settings).toMatchObject({
+      baseBranch: "release",
+      mergeMethod: "squash",
+    });
+    expect(repository).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the built-in settings while GitHub cannot be read, and asks again later", async () => {
+    let fail = true;
+    const { factory, turnOn, repository, wait } = described(async () => {
+      if (fail) throw new Error("GitHub is not connected");
+      return { defaultBranch: "develop" };
+    });
+    expect((await factory()).settings).toEqual(defaults);
+    fail = false;
+    expect((await factory()).settings).toEqual(defaults);
+    expect(repository).toHaveBeenCalledTimes(1);
+    wait(2);
+    // Merge methods GitHub does not report keep squash.
+    expect((await factory()).settings).toEqual({ ...defaults, baseBranch: "develop" });
+    fail = true;
+    wait(2);
+    expect((await factory()).settings).toEqual(defaults);
+    expect((await turnOn()).settings).toEqual(defaults);
+  });
+
+  it("keeps the built-in settings without a GitHub read", async () => {
+    const { factory, turnOn } = host();
+    expect((await factory()).settings).toEqual(defaults);
+    expect((await turnOn()).settings).toEqual(defaults);
+  });
+});
+
 describe("every project's Factory", () => {
   it("lists saved Factories by stored ID and counts the columns of one that is on", async () => {
     const factory = host();

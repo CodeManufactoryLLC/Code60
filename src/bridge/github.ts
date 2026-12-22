@@ -22,6 +22,7 @@ export type {
   GithubPullRequest,
   GithubRepositories,
   GithubRepository,
+  GithubRepositoryDefaults,
   GithubRepositoryTarget,
   GithubSignIn,
   GithubTool,

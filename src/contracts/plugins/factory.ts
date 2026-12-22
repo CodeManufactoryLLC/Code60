@@ -230,6 +230,29 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   specStorage: "database",
 };
 
+/** The two settings a never-saved Factory takes from the project's GitHub repository. */
+export type FactoryRepositorySettings = Pick<FactorySettings, "baseBranch" | "mergeMethod">;
+
+/**
+ * The base branch and merge method for a Factory nobody saved yet, from what GitHub reports about
+ * the project's repository (KB-SUB-002): its default branch, and squash where the repository
+ * allows it, else the first it allows of merge and rebase. A value GitHub does not report, or one
+ * that is no valid setting, keeps its built-in default.
+ */
+export function factoryRepositorySettings(repository: {
+  defaultBranch: string;
+  mergeMethods?: readonly FactorySettings["mergeMethod"][];
+}): FactoryRepositorySettings {
+  const branch = factorySettingsSchema.shape.baseBranch.safeParse(repository.defaultBranch);
+  const allowed = repository.mergeMethods ?? [];
+  return {
+    baseBranch: branch.success ? branch.data : FACTORY_DEFAULT_SETTINGS.baseBranch,
+    mergeMethod:
+      (["squash", "merge", "rebase"] as const).find((method) => allowed.includes(method)) ??
+      FACTORY_DEFAULT_SETTINGS.mergeMethod,
+  };
+}
+
 /** Paths the Factory never merges a change to on its own; no setting removes them (KB-SUB-002). */
 export const FACTORY_PROTECTED_PATHS = [
   ".github/**",

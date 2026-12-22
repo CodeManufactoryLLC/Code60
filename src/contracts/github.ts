@@ -111,6 +111,15 @@ export interface GithubChecks {
   failed: number;
   pending: number;
 }
+/**
+ * What a repository says about itself: its default branch, and the merge methods it allows in the
+ * order squash, merge, rebase. `mergeMethods` is absent when GitHub does not report them, which it
+ * does not without enough permission on the repository.
+ */
+export interface GithubRepositoryDefaults {
+  defaultBranch: string;
+  mergeMethods?: ("squash" | "merge" | "rebase")[];
+}
 /** How many runs of one commit a checks read lists by name, and how long each name may be. */
 export const GITHUB_COMMIT_CHECK_RUNS = 50;
 export const GITHUB_COMMIT_CHECK_NAME = 200;

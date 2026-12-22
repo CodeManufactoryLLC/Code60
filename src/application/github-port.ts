@@ -11,6 +11,7 @@ import {
   type GithubProblem,
   type GithubPullRequest,
   type GithubRepository,
+  type GithubRepositoryDefaults,
   type GithubWrite,
   githubAppInstallUrl,
 } from "../bridge/index.js";
@@ -134,6 +135,12 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubIssueDetail>;
+  /** One REST read of the repository itself: its default branch and allowed merge methods. */
+  repositoryDefaults(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<GithubRepositoryDefaults>;
   checkRuns(
     token: string,
     repository: GithubRepository,
