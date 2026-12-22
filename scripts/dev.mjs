@@ -43,7 +43,7 @@ const env = {
   XDG_CONFIG_HOME: join(dataRoot, "config"),
   CODE60_DEV_ASSETS: `http://127.0.0.1:${port}`,
   CODE60_VITE_PORT: String(port),
-  // `npm run dev -- --telemetry` turns on contributor dev telemetry (SEC-3.3); read it with
+  // `npm run dev -- --telemetry` turns on contributor dev telemetry; read it with
   // `npm run telemetry`.
   ...(telemetry ? { CODE60_DEV_TELEMETRY: "1" } : {}),
 };

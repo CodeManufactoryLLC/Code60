@@ -1,6 +1,6 @@
 # Gateway
 
-Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Remote Access Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach, except that an explicit takeover hands pending confirmations to the new controlling session (`SEC-1.2.3`), and never replay uncertain effects. Preserve cleanup ownership on failure.
+Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Remote Access Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach, except that an explicit takeover hands pending confirmations to the new controlling session, and never replay uncertain effects. Preserve cleanup ownership on failure.
 
 MCP connector phase 1 defines contracts and protocol fixtures only. The target
 composition injects agents-owned transports into application through a narrow
@@ -22,7 +22,7 @@ validation for container access, restrict `/management/*` to loopback sockets,
 and require pairing for any non-loopback container origin.
 
 
-Container preview (`preview.ts`, SECURITY.md 1.5) proxies servers an agent started
+Container preview (`preview.ts`) proxies servers an agent started
 inside the container, like a localhost dev server: no credentials by design, and only
 listing ports is controller-only. Dispatch preview origins (`<port>.localhost`) by
 exact Host before any Code60 route, never serve them from the application origin or
@@ -123,7 +123,7 @@ reports bounded database/engine availability without provider probes, pairing co
 or repair.
 
 The gateway registers no operating-system service and has no update or uninstall
-operations (`SEC-1.2.7`, `SEC-4.4.2`). Do not add service control, release
+operations. Do not add service control, release
 acquisition or installation ownership here; the desktop shell will own supervision.
 
 

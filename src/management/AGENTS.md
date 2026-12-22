@@ -5,7 +5,7 @@ Depend on gateway, platform, core and contracts through indexes. Never expose ag
 commands.
 
 There is no installer, updater, uninstaller or service control here, and none may be added
-(`SEC-1.2.7`, `SEC-4.4.2`). The desktop shell will own installation, updates and
+. The desktop shell will own installation, updates and
 supervision.
 
 - `status` is read-only. It reports this runtime and whether a backend is running. It never

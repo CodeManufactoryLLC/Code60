@@ -24,7 +24,7 @@ tags:
 
 # MCP Configuration Storage and Transaction Recovery
 
-User (`$XDG_CONFIG_HOME/code60/mcp.json`) and Project (`<project>/.code60/mcp.json`) definitions are managed in **Settings → MCP Servers** using the **User** / **Project** tabs, guided forms, and **Edit JSON** modal. There is no CLI recovery command. See [MCP.md](../../../MCP.md) and `SEC-4.3.*` in [SECURITY.md](../../../SECURITY.md).
+User (`$XDG_CONFIG_HOME/code60/mcp.json`) and Project (`<project>/.code60/mcp.json`) definitions are managed in **Settings → MCP Servers** using the **User** / **Project** tabs, guided forms, and **Edit JSON** modal. There is no CLI recovery command. See [MCP.md](../../../MCP.md).
 
 ## 1. Symptoms
 
@@ -34,7 +34,7 @@ MCP configuration operations report invalid input, revision conflict, unsafe sto
 
 1. Confirm the backend-owned target and source project (not sidebar selection or a worker worktree), canonical root identity, revision, and pending recovery metadata.
 2. Separate syntax/schema issues from filesystem safety: project `mcp.json` may be `0644` (never world-writable); user files and private journals/backups must stay private. Never follow links or blindly `chmod` unsafe files.
-3. Inspect only fixed error codes and safe field locations; `mcp.json`, backups, and journals remain private and must never be attached as diagnostic reports (`SEC-4.3.11`).
+3. Inspect only fixed error codes and safe field locations; `mcp.json`, backups, and journals remain private and must never be attached as diagnostic reports.
 4. Check free space on config and state volumes ([low-disk.md](low-disk.md)). The store enforces a **100 MiB** total ceiling across receipts, backups (latest **20** verified unpinned per scope), and journals.
 
 ## 3. Supported recovery
@@ -53,4 +53,4 @@ Re-read affected targets, confirm exact bytes/modes and fresh revisions, verify 
 
 ## 5. Stop and escalate
 
-Stop when targets differ from all recorded before/after states, the canonical project was replaced, writer ownership is unverifiable, or evidence is corrupt. Never force recovery or delete foreign locks, journals, receipts, or pinned backups (`SEC-4.3.10`).
+Stop when targets differ from all recorded before/after states, the canonical project was replaced, writer ownership is unverifiable, or evidence is corrupt. Never force recovery or delete foreign locks, journals, receipts, or pinned backups.

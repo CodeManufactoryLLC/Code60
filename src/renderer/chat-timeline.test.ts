@@ -91,7 +91,7 @@ describe("chat timeline order", () => {
     ]);
   });
 
-  it("names a session rule on the permission rows it made and used (SEC-2.2.7)", () => {
+  it("names a session rule on the permission rows it made and used", () => {
     const decided = (by: string, rule?: string) =>
       event({
         type: "permission",

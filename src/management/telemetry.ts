@@ -19,7 +19,7 @@ import {
 
 /**
  * `code60 telemetry`: reads contributor dev telemetry files directly, without the gateway, so
- * agents can inspect them (SEC-3.3; the gateway itself offers no read path, SEC-3.2.11).
+ * agents can inspect them (the gateway itself offers no read path).
  */
 const HELP = `Usage: code60 telemetry [command] [options]
 

@@ -169,7 +169,7 @@ function application() {
   return { server, seen };
 }
 
-it("lists agent-started servers with their preview addresses through the operation map (SEC-1.5)", async () => {
+it("lists agent-started servers with their preview addresses through the operation map", async () => {
   const app = application();
   const appPort = await listen(app.server);
   const f = await fixture(true, async () => [appPort]);
@@ -186,7 +186,7 @@ it("lists agent-started servers with their preview addresses through the operati
   expect((await s.operation("preview-open", { port: appPort })).status).toBe(400);
 });
 
-it("serves a direct visit to the preview address with no sign-in and keeps Code60 apart (SEC-1.5.6, SEC-1.5.8)", async () => {
+it("serves a direct visit to the preview address with no sign-in and keeps Code60 apart", async () => {
   const app = application();
   const appPort = await listen(app.server);
   const f = await fixture(true, async () => [appPort]);
@@ -218,7 +218,7 @@ it("serves a direct visit to the preview address with no sign-in and keeps Code6
   );
 });
 
-it("only the controlling browser can list ports (SEC-1.5.14)", async () => {
+it("only the controlling browser can list ports", async () => {
   const app = application();
   const appPort = await listen(app.server);
   const f = await fixture(true, async () => [appPort]);
@@ -233,7 +233,7 @@ it("only the controlling browser can list ports (SEC-1.5.14)", async () => {
   expect(unauthenticated.json).not.toHaveProperty("ports");
 });
 
-it("is unavailable outside the container entrypoint and for hostile hosts (SEC-1.5.1, SEC-1.5.13)", async () => {
+it("is unavailable outside the container entrypoint and for hostile hosts", async () => {
   const app = application();
   const appPort = await listen(app.server);
   const f = await fixture(false, async () => [appPort]);

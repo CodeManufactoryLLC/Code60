@@ -41,7 +41,7 @@ export function basePolicy(
       ? "allow"
       : decide(
           // A Code Mode script can call any tool its session holds, so it is judged as `execute`
-          // whatever kind the provider reports for the call (`SEC-4.6.5`).
+          // whatever kind the provider reports for the call.
           request.mcp?.tool === CODE_MODE_EXECUTE_TOOL ? "execute" : request.kind,
           policy,
           mode,

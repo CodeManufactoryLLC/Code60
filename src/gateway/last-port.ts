@@ -16,7 +16,7 @@ export interface LastPort {
 }
 
 /**
- * The loopback port this backend listened on last time (SEC-1.1.1). An absent, damaged or
+ * The loopback port this backend listened on last time. An absent, damaged or
  * not owner-only file gives no port, so the backend binds an ephemeral one as before.
  */
 export async function readLastPort(root: string): Promise<LastPort> {

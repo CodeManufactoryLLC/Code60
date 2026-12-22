@@ -21,13 +21,13 @@ export const GITHUB_LIMITS = {
   workflowRuns: 100,
 } as const;
 
-/** Manage the GitHub connection. No response carries a token (SEC-4.5.2). */
+/** Manage the GitHub connection. No response carries a token. */
 const connectionAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("disconnect") }),
   // Start GitHub sign-in (device flow). When no keychain is usable, `temporary` is explicit
   // consent to keep the sign-in in backend RAM until restart, and `container` is explicit consent
-  // to keep it in the private storage of the Code60 container the backend runs in (SEC-4.5.1).
+  // to keep it in the private storage of the Code60 container the backend runs in.
   z.strictObject({
     action: z.literal("sign-in"),
     temporary: z.boolean().optional(),
@@ -69,14 +69,14 @@ export interface GithubConnectionState {
   problem: GithubProblem | null;
   /**
    * When the sign-in ends (null: never), since Code60 renews its token until then. Absent
-   * without a working sign-in. Never the token itself (SEC-4.5.2).
+   * without a working sign-in. Never the token itself.
    */
   token?: { expiresAt: string | null };
   /** The Code60 GitHub App that sign-in goes through; absent when this build has none. */
   app?: { slug: string };
   /**
    * True when the backend runs in a Code60 container, so a sign-in may be kept in the container's
-   * private storage when no keychain is usable (SEC-4.5.1). Absent everywhere else.
+   * private storage when no keychain is usable. Absent everywhere else.
    */
   containerStorage?: true;
   /** A GitHub sign-in waiting for the user, or why the last one ended without connecting. */
@@ -191,7 +191,7 @@ export interface GithubOverview {
   problem: GithubProblem | null;
   /**
    * For a failed read: GitHub's own words, redacted and bounded by the backend, for the person on
-   * the page only (SEC-4.5.8). Never given to an agent.
+   * the page only. Never given to an agent.
    */
   detail?: string;
   repository: GithubRepository | null;
@@ -210,7 +210,7 @@ export interface GithubMergedPullRequest {
   mergedAt: string;
 }
 /**
- * One known project's GitHub repository, read by its stored ID (SEC-4.5.15). `state` uses the
+ * One known project's GitHub repository, read by its stored ID. `state` uses the
  * vocabulary of `GithubOverview`; `no-project` means the database does not know the ID, and
  * nothing was read for it.
  */
@@ -226,7 +226,7 @@ export interface GithubProjects {
 }
 
 /**
- * Names one open project by its opaque instance identity (SEC-4.5.8). The browser never sends a
+ * Names one open project by its opaque instance identity. The browser never sends a
  * path, URL, owner or repository name.
  */
 const overviewRequest = z.strictObject({
@@ -239,7 +239,7 @@ export const parseGithubOverviewRequest = (value: unknown): GithubOverviewReques
   value == null ? null : overviewRequest.parse(value);
 
 /**
- * Names several known projects by their stored IDs, with the database epoch (SEC-4.5.15). The
+ * Names several known projects by their stored IDs, with the database epoch. The
  * projects need not be open. The browser never sends a path, URL, owner or repository name.
  */
 const projectsRequest = z.strictObject({
@@ -257,8 +257,8 @@ export const parseGithubProjectsRequest = (value: unknown): GithubProjectsReques
 const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 /**
- * Names one issue of an open project's repository by number, the project by its opaque identity
- * (SEC-4.5.8). The browser never sends a path, URL, owner or repository name.
+ * Names one issue of an open project's repository by number, the project by its opaque identity.
+ * The browser never sends a path, URL, owner or repository name.
  */
 const issueRequest = overviewRequest.extend({ number: itemNumber });
 export type GithubIssueRequest = z.infer<typeof issueRequest>;
@@ -278,7 +278,7 @@ export interface GithubIssueText {
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /**
- * The only changes Code60 makes on GitHub (SEC-4.5.4). Each names its item by number in the
+ * The only changes Code60 makes on GitHub. Each names its item by number in the
  * project's own repository; there is no general request.
  */
 const githubWrite = z.discriminatedUnion("action", [
@@ -311,7 +311,7 @@ const githubWrite = z.discriminatedUnion("action", [
 export type GithubWrite = z.infer<typeof githubWrite>;
 
 /**
- * The pull request a project's Factory opens for a build (SEC-4.5.4): from the branch
+ * The pull request a project's Factory opens for a build: from the branch
  * the Factory pushed into the base branch a person saved. It is not a `GithubWrite`: neither the
  * GitHub page nor an agent tool can ask for it.
  */
@@ -372,7 +372,7 @@ export interface GithubFactoryMergeResult extends GithubWriteResult {
   reason?: string;
 }
 
-/** A write from the GitHub page, to one open project's repository by opaque identity (SEC-4.5.8). */
+/** A write from the GitHub page, to one open project's repository by opaque identity. */
 const writeRequest = z.strictObject({
   projectId: z.string().uuid(),
   databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
@@ -389,7 +389,7 @@ export interface GithubWriteResult {
   detail?: string;
   /**
    * The request may have reached GitHub although no answer came back. Code60 never sends it
-   * again by itself (SEC-4.3.6); the next read shows whether it happened.
+   * again by itself; the next read shows whether it happened.
    */
   uncertain: boolean;
   /** For a rerun: how many failed GitHub Actions runs were started again. */
@@ -430,7 +430,7 @@ const githubToolSchemas = {
 export type GithubTool = keyof typeof githubToolSchemas;
 export const isGithubTool = (name: string): name is GithubTool =>
   Object.hasOwn(githubToolSchemas, name);
-/** The agent tools that change GitHub, each one action of the fixed list (SEC-4.5.4, SEC-4.5.7). */
+/** The agent tools that change GitHub, each one action of the fixed list. */
 const githubWriteTools = {
   code60_github_comment: "comment",
   code60_github_merge: "merge",

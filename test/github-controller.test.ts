@@ -96,7 +96,7 @@ it("keeps the GitHub sign-in write-only and out of snapshots and agent processes
   expect((await controller.githubPage.githubOverview()).state).toBe("no-project");
   expect(github.requests).toHaveLength(before);
 
-  // SEC-4.5.3: no agent process receives the token in its environment or arguments.
+  // No agent process receives the token in its environment or arguments.
   await controller.providers.beginAgentSetup({ mode: "primary" });
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
   await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
@@ -122,7 +122,7 @@ async function filesNaming(root: string, secret: string): Promise<string[]> {
   return found;
 }
 
-it("keeps a container's GitHub sign-in across a restart and out of snapshots, logs and agent processes (SEC-4.5.1)", async () => {
+it("keeps a container's GitHub sign-in across a restart and out of snapshots, logs and agent processes", async () => {
   const first = await fixture(fakeKeychain("unavailable"), { container: true });
   expect(await first.controller.githubPage.github({ action: "status" })).toEqual({
     status: "unavailable",
@@ -155,7 +155,7 @@ it("keeps a container's GitHub sign-in across a restart and out of snapshots, lo
   expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
   expect(JSON.stringify(connected)).not.toContain(TOKEN);
   expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
-  // SEC-4.5.3: no agent process receives the token in its environment or arguments.
+  // No agent process receives the token in its environment or arguments.
   await controller.providers.beginAgentSetup({ mode: "primary" });
   const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
   await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
@@ -204,7 +204,7 @@ it("never sends a personal access token an earlier release stored, and asks to s
   });
   expect((await controller.githubPage.githubOverview()).state).toBe("not-connected");
   expect(github.requests).toEqual([]);
-  // SEC-4.5.2: no snapshot carries it.
+  // No snapshot carries it.
   expect(JSON.stringify(state)).not.toContain(LEGACY);
   expect(JSON.stringify(controller.snapshot())).not.toContain(LEGACY);
   // Disconnecting removes it from the keychain.
@@ -318,7 +318,7 @@ it("lists the open projects' repositories locally and merges projects that share
     ],
     otherProjects: 2,
   });
-  // SEC-4.5.8: listing is local. Nothing is requested from GitHub and no path leaves the backend.
+  // Listing is local. Nothing is requested from GitHub and no path leaves the backend.
   expect(github.requests).toEqual([]);
   expect(JSON.stringify(listed)).not.toContain(tmpdir());
 });
@@ -383,7 +383,7 @@ it("refuses an identity that is not a currently open project without asking GitH
   expect(
     (await controller.githubPage.githubOverview({ projectId: reopened.id, databaseEpoch })).state,
   ).toBe("ready");
-  // An open project is read by its stored ID as well (SEC-4.5.8).
+  // An open project is read by its stored ID as well.
   expect(
     (
       await controller.githubPage.githubOverview({
@@ -401,7 +401,7 @@ it("reads one issue's text for Make spec only from an open project the request n
   const stored = controller
     .snapshot()
     .knownProjects?.find((entry) => entry.instanceId === widgets.id)?.id as string;
-  // The Projects page names the project by its stored ID (SEC-4.5.8).
+  // The Projects page names the project by its stored ID.
   const issue = await controller.githubPage.githubIssue({
     projectId: stored,
     databaseEpoch,
@@ -469,7 +469,7 @@ const storedIdOf = (controller: ApplicationHost, instanceId: string) => {
   return id;
 };
 
-it("reads known projects by stored ID whether or not they are open, each on its own (SEC-4.5.15)", async () => {
+it("reads known projects by stored ID whether or not they are open, each on its own", async () => {
   const { controller, dir, github, open, calls } = await projectsFixture();
   const merged = "2026-11-06T10:00:00Z";
   github.state.routes["/repos/acme/widgets/pulls"] = ({ url }) =>

@@ -36,7 +36,7 @@ export const RULES = {
   },
   service: {
     pattern: /\blaunchctl\b|\bsystemctl\b/g,
-    advice: "Code60 registers no operating-system service (SEC-1.2.7)",
+    advice: "Code60 registers no operating-system service",
   },
 };
 

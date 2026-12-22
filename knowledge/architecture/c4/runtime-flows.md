@@ -37,11 +37,11 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 ## 3. `flow-mcp-oauth` — External MCP OAuth & Capability-Leased Adapter
 1. Gateway opens an ephemeral loopback callback (`127.0.0.1:0/oauth/callback`, 5m TTL, PKCE S256); the user authorizes at the IdP.
 2. Gateway persists tokens via short-lived `credential-helper` -> OS Keychain / Secret Service (or explicit RAM-only).
-3. ACP sessions receive only fixed `mcp-adapter.ts` stdio proxies holding a streaming `/lease` against Gateway's `mcp-broker`; revoking the lease immediately aborts in-flight tool calls (`SEC-4.3.2`).
+3. ACP sessions receive only fixed `mcp-adapter.ts` stdio proxies holding a streaming `/lease` against Gateway's `mcp-broker`; revoking the lease immediately aborts in-flight tool calls.
 
 ## 4. `flow-scheduled-job` & `flow-lan-pairing`
 - **Scheduled jobs:** In-process 1s tick scheduler evaluates `automations/state.json`, acquires lane (`1` prompt / `2` workflow) and per-repo locks, branches an isolated worktree, and runs headless deny-by-default ACP turns or native `WorkflowEngine` steps.
-- **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session and a device credential kept in that origin's browser storage; later tabs exchange the credential at `POST /api/device` for their own session without a code, and the gateway keeps only a hash of it in `lan-devices.json` (`SEC-1.4.*`).
+- **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session and a device credential kept in that origin's browser storage; later tabs exchange the credential at `POST /api/device` for their own session without a code, and the gateway keeps only a hash of it in `lan-devices.json`.
 
 ## 5. `flow-automatic-mail` — Automatic Messages Through the Mailbox
 1. A route source in `ApplicationHost` renders its text as before and posts it with `postAutomatic` to the receiving conversation's address (`chat:`, `spec:`, `relay`, `assistant:`).

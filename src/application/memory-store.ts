@@ -343,7 +343,7 @@ export class MemoryStore {
     });
   }
   /**
-   * Stores one memory an agent asked for explicitly (`SEC-1.3.10`). The claim is its own evidence:
+   * Stores one memory an agent asked for explicitly. The claim is its own evidence:
    * a synthetic assistant source carries it, and that source goes straight into
    * `suppressed_capture` so the learning extractor never reads it back as transcript. Everything
    * else is the ordinary `saveCandidate` path, which brings fingerprint dedupe, conflict detection
@@ -710,7 +710,7 @@ export class MemoryStore {
       throw new Error("Memory changed. Refresh before editing.");
     const agent = (action.type === "edit" || action.type === "forget") && action.actor === "agent";
     // Pinning is the person's own "keep this". Checked here, against the record as stored, so no
-    // tool handler can skip it and no stale read can slip past it (`SEC-1.3.10`).
+    // tool handler can skip it and no stale read can slip past it.
     if (agent && action.type === "forget" && record.pinned)
       throw new Error("Pinned memories can only be forgotten by a person.");
     this.transaction(() => {

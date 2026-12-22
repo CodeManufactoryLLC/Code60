@@ -74,5 +74,5 @@ In a chat, Relay or a worker's conversation, each prompt recorded with an envelo
 
 - The Workflow player and the Factory stage stream do not show child turns' envelopes; the records hold them.
 - The Events page has no filter by `traceId`.
-- A permission request does not record the tool's input: `SEC-2.2.7` and `SEC-4.6.7` keep that input in memory only.
+- A permission request does not record the tool's input: Code60 keeps that input in memory only.
 - A worker's own prompt text does not name its orchestrator; the envelope does.

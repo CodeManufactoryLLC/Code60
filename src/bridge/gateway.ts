@@ -165,7 +165,7 @@ export const pairingRequestSchema = z.strictObject({
   version: buildVersionSchema,
 });
 /**
- * A remembered LAN device's credential (SEC-1.4.22): 32 random bytes as hex, sent only in the
+ * A remembered LAN device's credential: 32 random bytes as hex, sent only in the
  * body of `/api/device`, never in a URL, cookie or header.
  */
 export const lanDeviceRequestSchema = z.strictObject({
@@ -179,7 +179,7 @@ export const connectionRequestSchema = z.strictObject({ version: buildVersionSch
 export const connectionStatusSchema = z.strictObject({
   version: buildVersionSchema,
   requirePairing: z.boolean(),
-  /** Present only for a loopback page while contributor dev telemetry is on (SEC-3.3). */
+  /** Present only for a loopback page while contributor dev telemetry is on. */
   devTelemetry: z.literal(true).optional(),
 });
 export const pairingPolicySchema = z.strictObject({ requirePairing: z.boolean() });
@@ -220,7 +220,7 @@ export type GatewaySettings = z.infer<typeof gatewaySettingsSchema>;
 export const LAST_PORT_FORMAT = 1;
 export const lastPortFileSchema = z.strictObject({
   format: z.literal(LAST_PORT_FORMAT),
-  /** Never a privileged port (SEC-1.1.1). */
+  /** Never a privileged port. */
   port: z.number().int().min(1024).max(65535),
 });
 export const chooserRequestSchema = z.strictObject({
@@ -249,7 +249,7 @@ export interface BrowserSession {
   version: string;
   /**
    * Only in the reply to a LAN pairing: the device credential the page keeps in origin-scoped
-   * storage so new tabs and a restarted backend connect without a code (SEC-1.4.22). The page
+   * storage so new tabs and a restarted backend connect without a code. The page
    * removes it before saving the session.
    */
   device?: string;

@@ -149,7 +149,7 @@ describe("policy", () => {
   });
 
   it("judges a Code Mode script as execute whatever kind the provider reports", () => {
-    // SEC-4.6.5: a manual run allows `read`, so a script reported as `read` must still ask.
+    // A manual run allows `read`, so a script reported as `read` must still ask.
     const chain = basePolicy(policy, "interactive");
     const request = { toolCallId: "t", title: "Run a script", kind: "read" as const };
     expect(chain(request)).toBe("allow");

@@ -36,7 +36,7 @@ type PendingResult = string | boolean | PickResult | ConfirmProjectResult | null
 type Pending = {
   /** The page that may answer; absent while a decision waits for the page it was handed to. */
   owner: string | undefined;
-  /** The browser session a handed-off decision waits for (SEC-1.2.3). */
+  /** The browser session a handed-off decision waits for. */
   heir?: string;
   interaction: Interaction;
   chooser?: HostChooser;
@@ -82,7 +82,7 @@ export class Interactions {
   }
 
   /**
-   * Explicit control takeover (SEC-1.2.3): confirmations the previous controlling session owns,
+   * Explicit control takeover: confirmations the previous controlling session owns,
    * or still waits to receive, move to the session taking control and are shown to its page
    * when that page attaches. Host file choosers stay with the page that opened them, so the
    * caller's detach cancels them.

@@ -58,7 +58,7 @@ Enforced automatically by `npm run kb:check` (`KB_LIMITS` in `scripts/kb.mjs`):
 
 - `KB-3.1.1` Every knowledge document MUST declare a unique, immutable document ID in frontmatter using the format `KB-<DOMAIN>-<NNN>` (for example, `KB-REF-001`).
 - `KB-3.1.2` Normative documents MUST number top-level sections (`## 1.`) and subsections (`### 1.1`).
-- `KB-3.1.3` Each normative stipulation in a normative document MUST appear on its own single line with a unique hierarchical identifier (`<PREFIX>-<section>.<subsection>.<number>`, for example `SEC-1.1.1`).
+- `KB-3.1.3` Each normative stipulation in a normative document MUST appear on its own single line with a unique hierarchical identifier (`<PREFIX>-<section>.<subsection>.<number>`, for example `TEST-1.1.1`).
 - `KB-3.1.4` Retired document IDs and stipulation IDs MUST NOT be reassigned to different semantics.
 
 ## 4. Frontmatter and automated indexing

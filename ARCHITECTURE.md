@@ -67,4 +67,4 @@ npm run c4:view       # Interactive Structurizr viewer on http://127.0.0.1:8080 
 npm run c4:export     # Export Mermaid/PlantUML/static diagrams to gitignored test-results/c4/
 ```
 
-See [SECURITY.md](SECURITY.md) for trust boundaries (`SEC-*`) and [.factory/skills/c4-architecture/SKILL.md](.factory/skills/c4-architecture/SKILL.md) for updating the model.
+See [.factory/skills/c4-architecture/SKILL.md](.factory/skills/c4-architecture/SKILL.md) for updating the model.

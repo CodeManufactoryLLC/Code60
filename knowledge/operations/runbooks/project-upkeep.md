@@ -81,12 +81,12 @@ For each provider, compare the pin with the latest release and read its changelo
 
 ### 3.5 External services
 
-- [ ] GitHub App (Client ID in `src/contracts/github.ts`): app exists, device flow on, expiring user tokens on, permissions no wider than `SEC-4.5.4` needs. Sign in from a dev build and read one PR.
+- [ ] GitHub App (Client ID in `src/contracts/github.ts`): app exists, device flow on, expiring user tokens on, permissions no wider than the GitHub integration needs. Sign in from a dev build and read one PR.
 - [ ] Docker Hub: `mjholliday/code60` reachable, `DOCKERHUB_TOKEN` not near expiry, last `publish-docker.yml` run green.
 - [ ] Vendor download hosts for pinned artifacts still serve them (npm registry, `storage.googleapis.com`, `prod.download.cli.kiro.dev`).
 - [ ] Context7 still answers the bundled server; OpenRouter credit covers the billed live evals.
 - [ ] GitHub Actions minutes, artifact storage and cache use are within quota.
-- [ ] `support@code60.dev` receives mail (`SEC-5.2.1`).
+- [ ] `support@code60.dev` receives mail.
 
 ### 3.6 Security outside the lockfile
 

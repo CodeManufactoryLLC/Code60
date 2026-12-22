@@ -30,17 +30,6 @@ This document is the highest source of authority for agents working in this repo
 - `CON-3.1.3` Local Structurizr viewer containers launched via `npm run c4:view` MUST bind exclusively to loopback (`127.0.0.1`), MUST use a pinned image by default (overridable via `CODE60_STRUCTURIZR_IMAGE`), and MUST clean up only their own labeled container on exit.
 - `CON-3.1.4` Diagram exports from `npm run c4:export` MUST write only to gitignored `test-results/` and MUST NOT be committed as binary artifacts into tracked documentation folders.
 
-## 4. Security Policy and Trust Boundaries
-
-### 4.1 Binding security stipulations
-
-- `CON-4.1.1` [SECURITY.md](SECURITY.md) is the canonical normative security policy for Code60; all `SEC-*` stipulations in [SECURITY.md](SECURITY.md) MUST be enforced as binding constitutional requirements across code, configuration, tooling, and documentation.
-- `CON-4.1.2` Changes that affect runtime safeguards, authentication, pairing, permissions, process or filesystem boundaries, secrets, MCP connectors, provider setup, or application updates MUST preserve every applicable `SEC-*` stipulation in [SECURITY.md](SECURITY.md) and MUST include automated verification tests for any new or modified security boundary.
-- `CON-4.1.3` Agents and contributors MUST NOT weaken, bypass, or silently alter a `SEC-*` trust boundary; any intentional change to a security requirement MUST explicitly update [SECURITY.md](SECURITY.md) in the same pull request, with its rationale in that pull request and test coverage for the changed boundary.
-- `CON-4.1.4` [SECURITY.md](SECURITY.md) MUST maintain RFC 2119 single-line stipulations (`SEC-<section>.<subsection>.<number>`) in accordance with `CON-1.1.1` and `CON-1.1.2`.
-- `CON-4.1.5` [SECURITY.md](SECURITY.md) MUST hold trust boundaries only, as `SEC-5.4.1` and `SEC-5.4.2` define them: product behaviour (who moves work forward, in what order, how many times, or after how long) MUST NOT be made a `SEC-*` stipulation and belongs in the knowledge base, where it changes by an ordinary pull request.
-- `CON-4.1.6` An agent or contributor whose change is blocked by a `SEC-*` stipulation that protects nothing its Protects line names MUST say so and propose removing or narrowing that stipulation, and MUST NOT design around it.
-
 ## 5. Testing and Verification Standards
 
 ### 5.1 Binding verification stipulations

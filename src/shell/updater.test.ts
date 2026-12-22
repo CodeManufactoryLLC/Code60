@@ -85,7 +85,7 @@ describe("update policy", () => {
   });
 });
 
-describe("update support (SEC-4.4.6)", () => {
+describe("update support", () => {
   const policy: UpdatePolicy = {
     feed: github,
     metadataKey: "key",
@@ -118,7 +118,7 @@ describe("update support (SEC-4.4.6)", () => {
   });
 });
 
-describe("versions (SEC-4.4.7)", () => {
+describe("versions", () => {
   it("accepts only a strictly later release", () => {
     expect(newerVersion("1.2.3", "1.2.4")).toBe(true);
     expect(newerVersion("1.9.9", "2.0.0")).toBe(true);
@@ -153,7 +153,7 @@ describe("versions (SEC-4.4.7)", () => {
   });
 });
 
-describe("signed release metadata (SEC-4.4.5)", () => {
+describe("signed release metadata", () => {
   const offer: UpdateOffer = {
     version: "1.2.4",
     files: [{ name: "Code60-1.2.4-linux-x86_64.AppImage", sha512: sha("a") }],
@@ -204,7 +204,7 @@ describe("signed release metadata (SEC-4.4.5)", () => {
   });
 });
 
-describe("update requests (SEC-4.4.4)", () => {
+describe("update requests", () => {
   const offer: UpdateOffer = {
     version: "1.2.4",
     files: [{ name: "a.AppImage", sha512: sha("a") }],
@@ -343,12 +343,12 @@ describe("update requests (SEC-4.4.4)", () => {
       });
       expect(bad.ports.confirm).not.toHaveBeenCalled();
       expect(bad.ports.download).not.toHaveBeenCalled();
-      // The state, which the tray and the command line show, stays fixed (SEC-4.4.8).
+      // The state, which the tray and the command line show, stays fixed.
       expect(JSON.stringify(bad.states)).not.toContain("PRIVATE");
     }
   });
 
-  it("tells the person what the update source said, redacted and bounded, and nothing else (SEC-4.4.8)", async () => {
+  it("tells the person what the update source said, redacted and bounded, and nothing else", async () => {
     const token = ["ghp", "Ab9x".repeat(10)].join("_");
     const unreachable = fixture();
     unreachable.ports.check.mockRejectedValueOnce(
@@ -401,7 +401,7 @@ describe("update requests (SEC-4.4.4)", () => {
     for (const f of [unreachable, rejected]) {
       expect(f.ports.install).not.toHaveBeenCalled();
       expect(JSON.stringify(f.states)).not.toContain("PRIVATE");
-      // Only the dialog the person asked for shows the update source's words (SEC-4.4.8).
+      // Only the dialog the person asked for shows the update source's words.
       expect(JSON.stringify(f.ports.tell.mock.calls)).toContain("Details: PRIVATE_");
     }
   });
@@ -416,7 +416,7 @@ describe("update requests (SEC-4.4.4)", () => {
       expect(port).not.toHaveBeenCalled();
   });
 
-  it("installs a Windows package only when the running program's publisher signed it (SEC-4.4.5)", async () => {
+  it("installs a Windows package only when the running program's publisher signed it", async () => {
     const genuine = fixture({ publisher: "Example LLC", signers: ["Example LLC"] });
     await genuine.updater.request("given");
     expect(genuine.ports.publisher).toHaveBeenCalledWith("C:\\cache\\Setup.exe");
@@ -534,7 +534,7 @@ describe("update requests (SEC-4.4.4)", () => {
   });
 });
 
-describe("automatic update checks (SEC-4.4.4)", () => {
+describe("automatic update checks", () => {
   afterEach(() => {
     vi.useRealTimers();
   });

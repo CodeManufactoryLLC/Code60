@@ -15,7 +15,7 @@ const environment = {
   path: "lowercase",
 };
 
-it("gives the POSIX credential helper only what reaches the keyring, by exact name (SEC-4.3.8)", () => {
+it("gives the POSIX credential helper only what reaches the keyring, by exact name", () => {
   expect(credentialHelperEnvironment(environment, "linux")).toEqual({
     PATH: "/usr/bin",
     HOME: "/home/someone",
@@ -23,7 +23,7 @@ it("gives the POSIX credential helper only what reaches the keyring, by exact na
   });
 });
 
-it("gives the Windows credential helper the system root and profile, by any spelling (SEC-4.3.8)", () => {
+it("gives the Windows credential helper the system root and profile, by any spelling", () => {
   expect(credentialHelperEnvironment(environment, "win32")).toEqual({
     PATH: "/usr/bin",
     Path: "C:\\Windows\\System32",

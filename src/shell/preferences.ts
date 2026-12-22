@@ -11,7 +11,7 @@ import {
 
 // The shell's own preferences, chosen by the person in the shell's menu and nowhere else. The file
 // sits in a private directory the shell owns; the backend, the browser, the environment and the
-// command line never write or read it (SEC-4.4.2, SEC-4.4.4).
+// command line never write or read it.
 
 /** The format stamp of the preferences file (VER-4.1.1). */
 export const SHELL_PREFERENCES_FORMAT = 1;
@@ -19,7 +19,7 @@ const FILE = "shell-preferences.json";
 const MAXIMUM_BYTES = 4_096;
 
 export interface ShellPreferences {
-  /** Whether the shell looks for a newer release on its own (SEC-4.4.4). Off by default. */
+  /** Whether the shell looks for a newer release on its own. Off by default. */
   checkForUpdates: boolean;
 }
 

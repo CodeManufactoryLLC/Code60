@@ -79,7 +79,7 @@ describe("personal access tokens from earlier releases", () => {
       CODE60_GITHUB_TOKEN: LEGACY,
     };
     dropRetiredGithubToken(env);
-    // Nothing that inherits this environment afterwards can see it (SEC-4.5.3).
+    // Nothing that inherits this environment afterwards can see it.
     expect(env).toEqual({ PATH: "/usr/bin", HOME: "/home/octo" });
     dropRetiredGithubToken(env);
     expect(env).toEqual({ PATH: "/usr/bin", HOME: "/home/octo" });
@@ -188,7 +188,7 @@ describe("GithubService repositories", () => {
         projects: [{ projectId: "project-3", label: "widgets" }],
       },
     ]);
-    // Credentials embedded in a remote URL are dropped, never listed (SEC-4.5.6).
+    // Credentials embedded in a remote URL are dropped, never listed.
     expect(JSON.stringify(listed)).not.toContain("token@");
     expect(github.requests).toEqual([]);
     expect(await service.repositories([])).toEqual({ repositories: [], otherProjects: 0 });
@@ -381,7 +381,7 @@ describe("GithubService connection", () => {
   });
 });
 
-describe("GithubService push credential for the Factory (SEC-4.5.11)", () => {
+describe("GithubService push credential for the Factory", () => {
   it("returns the sign-in's token and the origin's repository without asking GitHub", async () => {
     const { service, github, origin } = fixture({ signedIn: true });
     expect(await service.factoryPushCredential("/repo")).toEqual({
@@ -475,7 +475,7 @@ describe("GithubService overview", () => {
     });
     expect(JSON.stringify(overview)).not.toContain(TOKEN);
     expect(JSON.stringify(overview)).not.toContain("evil.example");
-    // One request reads the whole overview (SEC-4.5.4: the fixed read-only query).
+    // One request reads the whole overview (the fixed read-only query).
     expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
       "GET /user",
       "POST /graphql",
@@ -497,7 +497,7 @@ describe("GithubService overview", () => {
   });
 });
 
-describe("GithubService reads across projects (SEC-4.5.15)", () => {
+describe("GithubService reads across projects", () => {
   const MERGED = "2026-11-06T10:00:00Z";
   function across(signedIn = true) {
     const github = fakeGithub(TOKEN, {
@@ -584,13 +584,13 @@ describe("GithubService reads across projects (SEC-4.5.15)", () => {
       pullRequests: [],
       mergedPullRequests: [],
     });
-    // GitHub's own words reach the page only as the failed project's detail (SEC-4.5.8).
+    // GitHub's own words reach the page only as the failed project's detail.
     expect(projects[2]?.detail).toBe("Resource not accessible SECRET-TEXT");
     const text = JSON.stringify(projects.map(({ detail: _detail, ...project }) => project));
     for (const hidden of [TOKEN, "SECRET-TEXT", "evil.example", "/widgets", "ENOENT"])
       expect(text).not.toContain(hidden);
     expect(JSON.stringify(projects)).not.toContain(TOKEN);
-    // Read only (SEC-4.5.4); the two projects of acme/widgets share one read of each kind.
+    // Read only; the two projects of acme/widgets share one read of each kind.
     expect(github.requests.every(readOnlyRequest)).toBe(true);
     const widgets = github.requests.filter(({ url, body }) =>
       url.pathname === "/graphql"
@@ -681,7 +681,7 @@ describe("GithubService agent tools", () => {
       .tool("code60_github_pull_requests", { number: 2 }, "/repo")
       .catch((error: unknown) => error);
     expect((refused as Error).message).toContain("does not have permission");
-    // What the agent's tool call gets back is the fixed message, never GitHub's words (SEC-4.5.7).
+    // What the agent's tool call gets back is the fixed message, never GitHub's words.
     expect(publicErrorMessage(refused)).not.toContain("Resource not accessible");
     expect(await service.tool("code60_github_issues", undefined, "/repo")).toMatchObject({
       issues: [{ number: 5 }],
@@ -894,7 +894,7 @@ describe("GithubService writes", () => {
       done: false,
       problem: "conflict",
       uncertain: false,
-      // GitHub's own words, for the page only (SEC-4.5.8).
+      // GitHub's own words, for the page only.
       detail: "Pull Request is not mergeable",
     });
     await service.overview("/repo");
@@ -912,7 +912,7 @@ describe("GithubService writes", () => {
     expect(reads()).toHaveLength(2);
   });
 
-  describe("the Factory's pull request (SEC-4.5.4)", () => {
+  describe("the Factory's pull request", () => {
     const pull = {
       head: "code60/factory-01900000-0000-4000-8000-000000000001",
       base: "main",
@@ -1121,7 +1121,7 @@ describe("GithubService agent writes", () => {
     expect((refusal as Error).message).toBe(
       "GitHub refused this change in the item's current state.",
     );
-    // An agent's tool never gets GitHub's own words (SEC-4.5.7), not even beside the message.
+    // An agent's tool never gets GitHub's own words, not even beside the message.
     expect(JSON.stringify({ ...refusal, message: (refusal as Error).message })).not.toContain(
       "Head branch was modified",
     );

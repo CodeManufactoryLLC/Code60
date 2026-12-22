@@ -159,8 +159,8 @@ export function alertProject(
 
 /**
  * Answers a live approval through the same path the transcript uses. The backend maps every
- * answer to a once-only option (SEC-2.2.1); "allow-session" also makes a rule Code60 holds for
- * the rest of that agent session (SEC-2.2.7).
+ * answer to a once-only option; "allow-session" also makes a rule Code60 holds for
+ * the rest of that agent session.
  */
 export function answerInboxApproval(
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">,

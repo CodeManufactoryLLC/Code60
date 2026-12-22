@@ -154,7 +154,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
   /**
    * One tool call a Code Mode script made, written when it starts and again when it ends. The
    * server and tool are the ones Code60 called, not what a provider reported. It never holds
-   * arguments or results (`SEC-4.6.7`).
+   * arguments or results.
    */
   z.object({
     type: z.literal("scriptCall"),
@@ -177,7 +177,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     by: z.enum(["policy", "user"]),
     /**
      * "session" when a session rule allowed the request (by "policy") or the person made one (by
-     * "user") (`SEC-2.2.7`). Absent otherwise; older readers ignore it.
+     * "user"). Absent otherwise; older readers ignore it.
      */
     rule: z.literal("session").optional(),
     /** Absent on events written before permission options were recorded. */
@@ -227,7 +227,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
   /**
    * A Code60 tool the run's agent called through the gateway, as Code60 itself saw it: the
    * agent's own report of the call is a `toolCall` event. The input is named by digest and size
-   * only, because a call's input may hold a Code Mode script, which is never saved (SEC-4.6.7).
+   * only, because a call's input may hold a Code Mode script, which is never saved.
    */
   z.object({
     type: z.literal("code60Tool"),

@@ -49,7 +49,7 @@ export interface WorkflowToolScope {
   projectId: string;
   /**
    * Whether the caller may pause, resume, stop, steer or answer a Factory build: the built-in
-   * Relay may (SEC-2.4.7); a project chat only reads one, except that a spec's Work Owner may
+   * Relay may; a project chat only reads one, except that a spec's Work Owner may
    * guide its own build and answer its questions.
    */
   factoryBuilds?: "control" | "read";

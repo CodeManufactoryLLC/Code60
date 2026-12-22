@@ -8,7 +8,7 @@ import { ProviderSetupError, type ProviderSetupPolicy } from "./provider-setup-p
 /** Environment variable the built-in Code60 Agent reads its OpenRouter key from. */
 export const OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY";
 const OPENROUTER_KEYS_URL = "https://openrouter.ai/keys";
-/** Fixed keychain address of the single provider credential Code60 stores (SEC-4.2.18). */
+/** Fixed keychain address of the single provider credential Code60 stores. */
 const address = {
   service: "code60.provider.openrouter",
   account: createHash("sha256").update("code60.provider.openrouter.api-key").digest("hex"),
@@ -27,9 +27,9 @@ export class EnvironmentKeyError extends Error {
 }
 
 /**
- * Take an operator-supplied key out of the backend environment (SEC-4.2.18). Removing it here,
+ * Take an operator-supplied key out of the backend environment. Removing it here,
  * before any child process starts, keeps other providers, terminals and helpers from inheriting
- * it; the key store then hands it only to the built-in Code60 Agent (SEC-4.2.20).
+ * it; the key store then hands it only to the built-in Code60 Agent.
  */
 export function takeEnvironmentKey(env: NodeJS.ProcessEnv): string | null {
   if (!(OPENROUTER_KEY_ENV in env)) return null;
@@ -51,7 +51,7 @@ export class KeychainUnavailableError extends Error {
 
 /**
  * Write-only OpenRouter key storage in the OS keychain, with an explicitly accepted backend-RAM
- * fallback for hosts without one (SEC-4.2.18). The key is never returned outside the backend.
+ * fallback for hosts without one. The key is never returned outside the backend.
  * An `environmentKey` taken from the backend environment is read-only, held only in RAM, never
  * copied to the keychain, and takes precedence over a stored key.
  */

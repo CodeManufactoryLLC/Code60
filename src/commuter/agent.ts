@@ -34,7 +34,7 @@ const OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY";
 /**
  * Take the OpenRouter key out of this process's environment. pi's shell tool and stdio MCP
  * transport copy the environment into what they start, so the key must be gone before any tool,
- * extension or MCP server runs (SEC-4.2.20); the model runtime then holds it in memory.
+ * extension or MCP server runs; the model runtime then holds it in memory.
  */
 function takeOpenRouterKey(env: NodeJS.ProcessEnv): string | null {
   if (!(OPENROUTER_KEY_ENV in env)) return null;

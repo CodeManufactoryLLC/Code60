@@ -517,7 +517,7 @@ describe("Factory specs in Needs attention (Inbox and Debugger)", () => {
       link: { kind: "spec", id: specId, projectId: h.identity.projectId, label: "Open spec" },
       symptoms: [{ source: "event", origin: "factory", code: "factory_attention" }],
     });
-    // The saved note can hold GitHub text, so it never enters the alert or the case (SEC-2.4.4).
+    // The saved note can hold GitHub text, so it never enters the alert or the case.
     expect(JSON.stringify({ alerts, open })).not.toContain(note);
     // Seen again unchanged, the same case stays and nothing is added to it.
     const again = await h.observe();

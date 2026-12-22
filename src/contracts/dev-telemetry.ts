@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 /**
- * Contributor dev telemetry (SEC-3.3): an opt-in, full-fidelity local record of what Code60 did,
+ * Contributor dev telemetry: an opt-in, full-fidelity local record of what Code60 did,
  * written as JSONL for the contributor's own coding agent to inspect with `code60 telemetry`.
- * Unlike the diagnostic log (SEC-3.2), records may carry prompts, transcripts, tool payloads,
+ * Unlike the diagnostic log, records may carry prompts, transcripts, tool payloads,
  * error text and paths. Only credential patterns are removed.
  */
 export const DEV_TELEMETRY_VERSION = 1;

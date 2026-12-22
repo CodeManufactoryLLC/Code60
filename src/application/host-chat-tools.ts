@@ -196,7 +196,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** The project's Work Owners, in the scoped project (SEC-2.4.7). */
+  /** The project's Work Owners, in the scoped project. */
   specChats(): import("./spec-chats.js").SpecChats;
   /** Messages between agents, `code60_send` and `code60_reply`, for the connected database. */
   agentMessages(): import("./agent-messages.js").AgentMessages;
@@ -212,7 +212,7 @@ export interface HostChatToolsPorts {
     args: unknown,
     scope: { project: string; epoch: number; author?: string; signal?: AbortSignal | undefined },
   ): Promise<unknown>;
-  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.4.7). */
+  /** The built-in Relay's Factory tool call in a known project and its database. */
   factoryTool(
     name: FactoryTool,
     args: unknown,
@@ -390,7 +390,7 @@ export class HostChatTools {
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.4.7). `owner` is
+   * chat's own call; only the built-in Relay reaches the Factory tools. `owner` is
    * the caller's address as the Relay service knows it (relay or assistant:<id>); `chat` is the
    * caller's conversation, which asks the person to allow a GitHub change and is
    * credited with Workflow actions.
@@ -422,7 +422,7 @@ export class HostChatTools {
     // The caller is the one the Relay service named from its own state, never one the call names.
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: owner === "relay" ? "relay" : "assistant" });
-    // Relay answers for the Factory's builds (SEC-2.4.7).
+    // Relay answers for the Factory's builds.
     if (isWorkflowTool(name))
       return this.workflowTool(name, args, chat, chat?.runs()[0]?.id, {
         factoryBuilds: "control",
@@ -440,7 +440,7 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
-    // Only the built-in Relay answers for the Factory's result (SEC-2.4.7).
+    // Only the built-in Relay answers for the Factory's result.
     if (isFactoryTool(name) || isRelaySpecChatTool(name))
       throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
     // A Work Owner answers the decisions its own build sent it.

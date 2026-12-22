@@ -20,7 +20,7 @@ export interface StoredHelperLedger extends HelperLedger {
  * Where one-turn helpers (a title, an overview, a review, a draft, a memory extraction) record
  * what they sent. Helpers have no run and no project, so their turns go to one ledger in the
  * application's state: a file a month of envelopes, with the delivered texts beside them by hash.
- * It is transcript data and has the retention of run records (SEC-3.1.2).
+ * It is transcript data and has the retention of run records.
  */
 export function createHelperLedger(fs: RecordFs, directory: string): StoredHelperLedger {
   const blobs = createRecordStore(fs, directory);

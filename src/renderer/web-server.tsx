@@ -24,7 +24,7 @@ export function lanDeviceDetail(device: LanDevice): string {
   return `Last used ${formatDateTime(device.lastSeenAt)}. Paired ${formatDateTime(device.pairedAt)}.`;
 }
 
-/** The remembered LAN devices, listed on the localhost page only (SEC-1.4.24). */
+/** The remembered LAN devices, listed on the localhost page only. */
 export function PairedDevices({
   devices,
   busy,
@@ -121,7 +121,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
           return;
         }
         applyStatus(next);
-        // Paired devices are listed on the localhost page only (SEC-1.4.12).
+        // Paired devices are listed on the localhost page only.
         const listed = next.canManage ? await api.lanDevices?.() : undefined;
         if (generation.current === current && revision.current === observed)
           setDevices(listed ?? null);

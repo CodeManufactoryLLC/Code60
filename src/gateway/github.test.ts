@@ -128,7 +128,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       ["github-connection", { action: "read-token" }],
       ["github-connection", { action: "connect", token: "has space" }],
       ["github-connection", undefined],
-      // SEC-4.5.8: a project is named only by opaque identity, never by repository or path.
+      // A project is named only by opaque identity, never by repository or path.
       ["github-overview", { repository: "other/repo" }],
       ["github-overview", { projectId }],
       ["github-overview", { databaseEpoch: 0 }],
@@ -144,7 +144,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       ["github-issue", { projectId, databaseEpoch: 0, number: 1, repository: "other/repo" }],
       ["github-issue", { projectId: "not-a-uuid", databaseEpoch: 0, number: 1 }],
       ["github-issue", { projectId, databaseEpoch: 0, number: 1 }],
-      // SEC-4.5.4: only the fixed changes, to an open project named by opaque identity.
+      // Only the fixed changes, to an open project named by opaque identity.
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "delete-repo" } }],
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "merge", number: 1 } }],
       [
@@ -189,7 +189,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
           write: { action: "comment", target: "issue", number: 1, body: "hi" },
         },
       ],
-      // SEC-4.5.15: known projects only by stored ID, at most 32, each once.
+      // Known projects only by stored ID, at most 32, each once.
       ["github-projects", undefined],
       ["github-projects", { projectIds: [], databaseEpoch: 0 }],
       ["github-projects", { projectIds: [projectId] }],

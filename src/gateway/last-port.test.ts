@@ -19,7 +19,7 @@ async function gatewayRoot() {
   return { root, path: join(root, "last-port.json") };
 }
 
-describe("last loopback port (SEC-1.1.1)", () => {
+describe("last loopback port", () => {
   it("stores only the port in an owner-only file and reads it back", async () => {
     const { root, path } = await gatewayRoot();
     const empty = await readLastPort(root);

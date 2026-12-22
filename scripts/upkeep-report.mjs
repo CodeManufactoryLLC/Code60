@@ -30,7 +30,7 @@ export const ADVISORY_PACKAGES = Object.freeze({
   opencode: "opencode-ai",
 });
 
-/** What the Code60 GitHub App needs for `SEC-4.5.4` (reads, comments, merges, reruns). */
+/** What the Code60 GitHub App needs (reads, comments, merges, reruns). */
 export const EXPECTED_APP_PERMISSIONS = Object.freeze({
   actions: "write",
   checks: "read",
@@ -395,7 +395,7 @@ export async function serviceChecks(context, pins) {
             `GitHub App ${pins.githubApp}`,
             "",
             "",
-            "Permissions match SEC-4.5.4",
+            "Permissions match what the integration needs",
           );
     } catch (error) {
       return failed("Services", `GitHub App ${pins.githubApp}`, "", error);

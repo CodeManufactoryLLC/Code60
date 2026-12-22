@@ -279,7 +279,7 @@ describe("a headless run", () => {
     expect((await b.orch.results())[0]?.changedFiles).toBe(0);
   });
 
-  it("shows the provider's words only in a note, never in the reason or the log (SEC-3.1.5)", async () => {
+  it("shows the provider's words only in a note, never in the reason or the log", async () => {
     const token = syntheticSecret("sk", "proj", "Ab9xAb9xAb9xAb9xAb9xAb9x");
     const words = `Overloaded: retry later. api_key=${token}`;
     const fixed = "ACP request failed; check the agent's connection and configuration";
@@ -299,7 +299,7 @@ describe("a headless run", () => {
     expect(note).toMatchObject({ text: "The agent reported an error." });
     expect(note?.type === "note" && note.detail).toContain("Overloaded: retry later.");
     expect(JSON.stringify(store.events)).not.toContain(token);
-    // The diagnostic log records the outcome only (SEC-3.2.4, SEC-3.2.5).
+    // The diagnostic log records the outcome only.
     expect(logged.length).toBeGreaterThan(0);
     expect(JSON.stringify(logged)).not.toContain("Overloaded");
 

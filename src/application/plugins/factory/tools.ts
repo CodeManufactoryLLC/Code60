@@ -114,10 +114,10 @@ function specEntry(
 }
 
 /**
- * The built-in Relay's Factory tools (SEC-2.4.7): read a project's line, approve a written spec,
+ * The built-in Relay's Factory tools: read a project's line, approve a written spec,
  * and take the Factory page's steps on a spec. Each step calls the host method the page's button
  * calls, with every check it makes; the spec comes from the call and its revision guards against
- * a change in between. Nothing here turns a Factory on or changes its settings (SEC-2.4.1).
+ * a change in between. Nothing here turns a Factory on or changes its settings.
  */
 export class FactoryTools {
   constructor(private readonly hosts: FactoryToolHosts) {}

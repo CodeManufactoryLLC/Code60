@@ -20,7 +20,7 @@ import {
 import { userErrorMessage } from "../platform/index.js";
 import { GithubError, type GithubPort, summarizeChecks } from "./github-port.js";
 
-/** The only origin the GitHub integration ever sends the token to (SEC-4.5.3). */
+/** The only origin the GitHub integration ever sends the token to. */
 const API = "https://api.github.com";
 
 const clip = (limit: number) => z.string().transform((value) => value.slice(0, limit));
@@ -159,7 +159,7 @@ function retryAt(headers: Headers, now: number): number {
 
 /**
  * GitHub's own words in an error response: its `message` and the messages of its `errors`, as
- * the person may see them on the GitHub page, redacted and bounded (SEC-4.5.8). Undefined without
+ * the person may see them on the GitHub page, redacted and bounded. Undefined without
  * a response from GitHub, or without words in it.
  */
 function responseDetail(error: unknown): string | undefined {
@@ -215,7 +215,7 @@ function problem(error: unknown, now: number): GithubError {
 /**
  * The fixed problem for a failed write. GitHub answers a change it refuses because of the item's
  * state with 405, 409 or 422. A transport failure or a server error may have applied the change,
- * so it is marked uncertain and never sent again (SEC-4.3.6).
+ * so it is marked uncertain and never sent again.
  */
 function writeProblem(error: unknown, now: number): GithubError {
   const status = (error as { status?: unknown }).status;
@@ -293,7 +293,7 @@ function summarizeRollup(value: z.infer<typeof rollup>): GithubChecks {
 }
 
 /**
- * The overview read, one of the fixed GraphQL documents Code60 sends (SEC-4.5.4): one repository's
+ * The overview read, one of the fixed GraphQL documents Code60 sends: one repository's
  * open pull requests with check counts, and its open issues. It holds no mutation.
  */
 export const GITHUB_OVERVIEW_QUERY = `query Code60Overview($owner: String!, $name: String!, $first: Int!) {
@@ -351,7 +351,7 @@ const REQUIRED_ROLLUP_FIELDS = `statusCheckRollup {
         }`;
 
 /**
- * A read of one Factory pull request before and after its merge (SEC-4.5.4), with each check of
+ * A read of one Factory pull request before and after its merge, with each check of
  * its head and whether the base branch requires it. No mutation.
  */
 export const GITHUB_FACTORY_PULL_QUERY = factoryPullQuery(
@@ -411,7 +411,7 @@ export const GITHUB_FACTORY_COMMIT_QUERY = `query Code60FactoryCommit($owner: St
 }`;
 
 /**
- * The only GraphQL mutation Code60 sends (SEC-4.5.4): it adds a pull request the Factory opened
+ * The only GraphQL mutation Code60 sends: it adds a pull request the Factory opened
  * to the merge queue, and GitHub refuses it unless the head is still the commit named.
  */
 export const GITHUB_FACTORY_ENQUEUE_MUTATION = `mutation Code60FactoryEnqueue($pull: ID!, $head: GitObjectID!) {
@@ -625,12 +625,12 @@ const REMEMBERED = 128;
 /**
  * Read-only GitHub adapter on Octokit. Every request is a REST `GET`, or a `POST`
  * of the fixed overview query to `/graphql`, to the fixed API origin through the injected fetch,
- * which is the guarded network boundary (SEC-4.3.6) and the only seam tests replace. Octokit
+ * which is the guarded network boundary and the only seam tests replace. Octokit
  * retries nothing, and its log stays silent because its messages can carry GitHub response text.
  *
  * REST reads send the ETag of the last answer to the same request with the same token, so an
  * unchanged answer is a 304 that GitHub does not count against the rate limit. Those answers
- * stay in this process's memory, keyed by a hash of the token (SEC-4.5.9).
+ * stay in this process's memory, keyed by a hash of the token.
  */
 export function octokitGithub(network: typeof fetch, now: () => number = Date.now): GithubPort {
   const octokit = new Octokit({ baseUrl: API, log: silent, request: { fetch: network } });
@@ -726,7 +726,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     return response.data.data;
   };
 
-  /** Sends one change once. A failure becomes the fixed problem for a write (SEC-4.5.4). */
+  /** Sends one change once. A failure becomes the fixed problem for a write. */
   const change =
     (token: string, signal: AbortSignal | undefined) =>
     async (

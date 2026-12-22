@@ -120,7 +120,7 @@ export function checkScheduleDraft(
         `This conversation already owns ${SCHEDULE_LIMITS.goalsPerOwner} schedules with a goal. End one first.`,
       );
   }
-  // Only Relay reads a project's Factory (SEC-2.4.7).
+  // Only Relay reads a project's Factory.
   if (valid.projects?.length && owner.kind !== "relay")
     throw new AutomationError(
       "refused",

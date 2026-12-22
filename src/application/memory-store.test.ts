@@ -686,7 +686,7 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
       text: "Agent wording",
     });
   });
-  it("lets only a person forget a pinned memory (SEC-1.3.10)", () => {
+  it("lets only a person forget a pinned memory", () => {
     const c = store.register("project:explicit", "Chat", dir);
     const record = publish(c.id, source(c.id));
     store.action({

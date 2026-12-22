@@ -122,7 +122,7 @@ describe("the Debugger's install-provider repair", () => {
     const f = fixture();
     const held = f.hold();
     expect(f.setup.installForRepair("claude")).toBeUndefined();
-    // A second repair, and a person's setup, wait for the one attempt (SEC-4.2.14).
+    // A second repair, and a person's setup, wait for the one attempt.
     expect(f.setup.installForRepair("claude")).toBe("Another provider setup attempt is running.");
     expect(() => f.setup.begin({ mode: "add" })).toThrow(/Debugger repair/);
     held.release();
@@ -171,7 +171,7 @@ describe("the Debugger's install-provider repair", () => {
     expect(f.installs()).toBe(0);
   });
 
-  it("is aborted by cancel and shutdown, which wait for it (SEC-4.2.15)", async () => {
+  it("is aborted by cancel and shutdown, which wait for it", async () => {
     const f = fixture();
     f.hold();
     expect(f.setup.installForRepair("claude")).toBeUndefined();
@@ -183,7 +183,7 @@ describe("the Debugger's install-provider repair", () => {
     expect(() => f.setup.begin({ mode: "add" })).not.toThrow();
   });
 
-  it("blocks later attempts when its cleanup fails (SEC-4.2.9)", async () => {
+  it("blocks later attempts when its cleanup fails", async () => {
     const f = fixture();
     f.policies.claude?.cleanup.mockRejectedValueOnce(new Error("process still running"));
     expect(f.setup.installForRepair("claude")).toBeUndefined();

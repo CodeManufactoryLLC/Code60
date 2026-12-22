@@ -33,7 +33,7 @@ function clock(start = 1_800_000_000_000) {
   };
 }
 
-describe("remembered LAN devices (SEC-1.4.22 to SEC-1.4.25)", () => {
+describe("remembered LAN devices", () => {
   it("stores only an origin-bound hash in an owner-only file and survives a restart", async () => {
     const root = await gatewayRoot();
     const time = clock();

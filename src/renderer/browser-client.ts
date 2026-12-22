@@ -129,7 +129,7 @@ export function validatePairingCode(raw: string, lan: boolean, complete = false)
 /** Browser storage a remembered LAN device credential lives in; injectable for tests. */
 type DeviceStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 /**
- * Origin-scoped persistent storage for this LAN device's credential (SEC-1.4.22). Never a URL,
+ * Origin-scoped persistent storage for this LAN device's credential. Never a URL,
  * cookie or session storage, and never sent anywhere but the body of `/api/device`.
  */
 const lanDeviceKey = "code60.lanDevice.v1";

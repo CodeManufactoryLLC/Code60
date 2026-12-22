@@ -1058,7 +1058,7 @@ describe("Factory builds as workflows", () => {
     expect(await workflows.removeScheduled(randomUUID())).toBe(0);
     expect(git("worktree", "list")).toContain(worktree);
 
-    // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
+    // The branch a build leaves is one the Factory's push accepts.
     const origin = join(repo, "..", "origin.git");
     execFileSync("git", ["init", "-q", "--bare", origin]);
     git("remote", "add", "origin", origin);

@@ -138,12 +138,12 @@ export interface DesktopStorage {
   providerCredentials?: CredentialStorePort;
   /** OpenRouter key taken from the backend environment at startup; read-only and never stored. */
   openRouterEnvironmentKey?: string | null;
-  /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
+  /** Network boundary of the GitHub integration; defaults to the guarded fetch. */
   githubFetch?: typeof fetch;
   /**
    * The backend runs in a Code60 container (the image's gateway or the development container),
    * so a GitHub sign-in the keychain cannot keep may, with consent, be kept in the container's
-   * private storage (SEC-4.5.1).
+   * private storage.
    */
   githubContainerStorage?: boolean;
   ragModelRoot?: string;

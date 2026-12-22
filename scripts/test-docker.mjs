@@ -426,7 +426,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.ok(pairOutput.includes(`Open ${expectedOrigin}`));
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
-    // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
+    // 5b. An operator-supplied OpenRouter key reaches the container but is never
     // written to disk, logged or returned to a browser.
     assert.equal(
       (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()

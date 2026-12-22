@@ -126,7 +126,7 @@ function findViolations(files: readonly SourceFile[]): string[] {
       if (spec === "electron" || spec === "electron-updater") {
         if (from !== "shell")
           violations.push(`${where}: only the desktop shell may import Electron`);
-        // SEC-4.4.2: the update library is reached from one file, behind the ports of updater.ts.
+        // The update library is reached from one file, behind the ports of updater.ts.
         else if (spec === "electron-updater" && !/[\\/]shell[\\/]main\.ts$/.test(file.path))
           violations.push(`${where}: only the shell entry point may import the update library`);
         continue;
@@ -280,7 +280,7 @@ describe("module boundaries", () => {
     expect(findViolations([f('import { app } from "electron";')])).not.toEqual([]);
   });
 
-  it("lets only the shell entry point import the update library (SEC-4.4.2)", () => {
+  it("lets only the shell entry point import the update library", () => {
     const f = (module: string, text: string) => ({
       path: join(SRC, module, "x.ts"),
       text,

@@ -86,7 +86,7 @@ export class AgentSetup {
   private commands: Record<string, string> = {};
   private detectedProviders: Record<string, boolean> = {};
   private scanAbort: AbortController | undefined;
-  /** The one setup attempt (`SEC-4.2.14`); `repair` marks a Debugger install, not a page's. */
+  /** The one setup attempt; `repair` marks a Debugger install, not a page's. */
   private running: { abort: AbortController; done: Promise<void>; repair?: true } | undefined;
   private cancellation: Promise<void> | undefined;
   private providerAttempt:
@@ -488,9 +488,9 @@ export class AgentSetup {
   /**
    * The Debugger's `install-provider` repair: installs the catalog harness release pinned in
    * application policy for a connected provider whose executable is missing, the same artifact a
-   * person's install uses (`SEC-4.2.1`). The backend owns the attempt, so it holds the single
-   * setup lock and its deadline (`SEC-4.2.14`) and is aborted by cancel, configuration
-   * replacement and shutdown (`SEC-4.2.15`). It never starts a login, never changes provider
+   * person's install uses. The backend owns the attempt, so it holds the single
+   * setup lock and its deadline and is aborted by cancel, configuration
+   * replacement and shutdown. It never starts a login, never changes provider
    * membership or the primary, and never touches a page's setup session.
    *
    * Returns why it refused, or undefined once the install started; the Health Check that runs
@@ -520,7 +520,7 @@ export class AgentSetup {
         });
         await policy.install(signal);
       } catch (error) {
-        // Owned processes that may still run block every later attempt (`SEC-4.2.9`).
+        // Owned processes that may still run block every later attempt.
         if (error instanceof ProviderSetupError && error.reason === "cleanup")
           this.cleanupRequired = true;
       } finally {

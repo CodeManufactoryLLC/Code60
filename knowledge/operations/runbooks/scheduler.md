@@ -22,11 +22,11 @@ tags:
 
 # Backend and Scheduled Jobs Recovery
 
-The scheduler runs inside the Code60 backend. There is no separate service: Code60 registers nothing with `launchd` or `systemd` (`SEC-1.2.7`), so scheduled jobs run only while the backend process or container is running.
+The scheduler runs inside the Code60 backend. There is no separate service: Code60 registers nothing with `launchd` or `systemd`, so scheduled jobs run only while the backend process or container is running.
 
 ## 1. Symptoms
 
-**System → Schedules** reports the scheduler unavailable, future schedules are paused, or unfinished work blocks new launches. Closing the browser keeps both interactive agents and scheduled jobs running; **Stop all** stops interactive work only, whereas **Stop Code60 Backend** stops interactive agents, scheduled jobs, and active workflows together (`SEC-1.2.9`).
+**System → Schedules** reports the scheduler unavailable, future schedules are paused, or unfinished work blocks new launches. Closing the browser keeps both interactive agents and scheduled jobs running; **Stop all** stops interactive work only, whereas **Stop Code60 Backend** stops interactive agents, scheduled jobs, and active workflows together.
 
 ## 2. Read-only diagnosis
 

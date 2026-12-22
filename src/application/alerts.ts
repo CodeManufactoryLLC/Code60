@@ -167,7 +167,7 @@ export class AlertService {
     };
   }
 
-  /** The user's choices for operating-system notifications (`SEC-1.6.11`). */
+  /** The user's choices for operating-system notifications. */
   get notifications(): NotificationSettings {
     return { ...this.notificationSettings };
   }

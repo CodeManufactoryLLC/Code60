@@ -740,11 +740,11 @@ export interface ApplicationClient {
   githubProjects?(
     request: import("./github.js").GithubProjectsRequest,
   ): Promise<import("./github.js").GithubProjects>;
-  /** One issue's title and body, of an open project's repository (SEC-4.5.8). */
+  /** One issue's title and body, of an open project's repository. */
   githubIssue?(
     request: import("./github.js").GithubIssueRequest,
   ): Promise<import("./github.js").GithubIssueText>;
-  /** One change on GitHub to an open project's repository (SEC-4.5.4). */
+  /** One change on GitHub to an open project's repository. */
   githubWrite?(
     request: import("./github.js").GithubWriteRequest,
   ): Promise<import("./github.js").GithubWriteResult>;
@@ -1089,8 +1089,8 @@ const booleanSchema = z.boolean({ error: "Expected a boolean" });
 const configurationIdSchema = boundedString("configuration ID", 80).pipe(runIdSchema);
 /**
  * A person's answer to a permission ask. "allow-session" also lets Code60 allow the same request
- * again in that agent session, and "revoke" names such a session rule to end it (`SEC-2.2.7`).
- * The agent is still answered only with a once-only option (`SEC-2.2.1`).
+ * again in that agent session, and "revoke" names such a session rule to end it.
+ * The agent is still answered only with a once-only option.
  */
 const permissionAnswerSchema = z.enum(["allow", "allow-session", "deny", "revoke"], {
   error: "Invalid answer",

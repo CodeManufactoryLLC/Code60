@@ -1218,7 +1218,7 @@ export class CodebaseIndexService {
   /**
    * What a worker session receives. Where Code Mode applies, the search tools are offered to scripts
    * through the runtime's shared script server; otherwise this is `sessionResources`. Workflow
-   * and scheduled sessions keep calling `sessionResources` and never get Code Mode (`SEC-4.6.6`).
+   * and scheduled sessions keep calling `sessionResources` and never get Code Mode.
    */
   workerResources(
     repositoryPath: string,

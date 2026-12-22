@@ -205,7 +205,7 @@ describe("pin bump", () => {
 
   it("lists lines that still name an old pin, but not identifiers or minimums", () => {
     const text = {
-      "a.md": "Tested with 1.14.2.\nNot 1.14.20 or v1.14.2x\n`SEC-1.14.2`\nNode `>=1.14.2 <25`\n",
+      "a.md": "Tested with 1.14.2.\nNot 1.14.20 or v1.14.2x\n`TEST-1.14.2`\nNode `>=1.14.2 <25`\n",
     };
     expect(leftovers(["a.md"], (file) => text[file], ["1.14.2"])).toEqual([
       { file: "a.md", line: 1, text: "Tested with 1.14.2." },

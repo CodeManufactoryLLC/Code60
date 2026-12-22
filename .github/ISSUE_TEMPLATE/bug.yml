@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for reporting. Please remove passwords, tokens, private prompts and personal
         information from anything you paste. Security problems go to
-        [SECURITY.md](https://github.com/CodeManufactoryLLC/Code60/blob/main/SECURITY.md#52-reporting-a-vulnerability), not here.
+        [SECURITY.md](https://github.com/CodeManufactoryLLC/Code60/blob/main/SECURITY.md#reporting-a-vulnerability), not here.
   - type: textarea
     id: what
     attributes:

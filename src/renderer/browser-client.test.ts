@@ -71,7 +71,7 @@ describe("browserRequest failures", () => {
   });
 });
 
-describe("remembered LAN device credential (SEC-1.4.22)", () => {
+describe("remembered LAN device credential", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });

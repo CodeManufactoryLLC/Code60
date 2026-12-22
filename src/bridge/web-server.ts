@@ -19,7 +19,7 @@ export const LAN_DEVICES_FORMAT = 1;
 export const LAN_DEVICE_LIMITS = {
   /** Remembered devices; pairing one more forgets the device unused the longest. */
   devices: 32,
-  /** A device unused this long is forgotten (SEC-1.4.25). */
+  /** A device unused this long is forgotten. */
   idleMs: 30 * 24 * 60 * 60_000,
   labelLength: 80,
   fileBytes: 64 * 1024,

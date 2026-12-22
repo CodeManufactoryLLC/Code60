@@ -1,4 +1,4 @@
-// The GitHub sign-in kept in a Code60 container's private storage (SEC-4.5.1, SEC-4.5.10).
+// The GitHub sign-in kept in a Code60 container's private storage.
 import { readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -138,7 +138,7 @@ async function expectPrivate(path: string, mode: number) {
   else expect(hostPlatform().ownerOnly(path, entry)).toBe(true);
 }
 
-describe("GitHub sign-in in a Code60 container's private storage (SEC-4.5.1)", () => {
+describe("GitHub sign-in in a Code60 container's private storage", () => {
   it("needs consent, then keeps the sign-in in an owner-only file and never returns it", async () => {
     const directory = join(await stateRoot(), "github");
     const { service, login, signIn } = harness(directory);
@@ -211,7 +211,7 @@ describe("GitHub sign-in in a Code60 container's private storage (SEC-4.5.1)", (
     );
   });
 
-  it("writes the rotated pair to the file before the renewed token is used (SEC-4.5.10)", async () => {
+  it("writes the rotated pair to the file before the renewed token is used", async () => {
     const directory = join(await stateRoot(), "github");
     const clock = { now: START };
     const seen: string[] = [];

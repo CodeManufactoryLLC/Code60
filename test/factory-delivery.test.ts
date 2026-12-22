@@ -64,7 +64,7 @@ function facade(open = true) {
 }
 
 describe("Factory delivery through the application", () => {
-  it("pushes the tip of the branch of an open project with the GitHub sign-in (SEC-4.5.11)", async () => {
+  it("pushes the tip of the branch of an open project with the GitHub sign-in", async () => {
     const { page, git, service, run } = facade();
     expect(await page.pushFactoryBranch("/repo", BRANCH)).toBe(COMMIT);
     expect(git.resolveCommit).toHaveBeenCalledExactlyOnceWith("/repo", `refs/heads/${BRANCH}`);
@@ -111,9 +111,9 @@ describe("Factory delivery through the application", () => {
     );
   });
 
-  it("keeps the message fixed, and passes on what Git said only redacted and bounded, as detail (SEC-4.5.11)", async () => {
+  it("keeps the message fixed, and passes on what Git said only redacted and bounded, as detail", async () => {
     const { page, git } = facade();
-    // The push runs with the sign-in's token in an Authorization header (SEC-4.5.3). Git does not
+    // The push runs with the sign-in's token in an Authorization header. Git does not
     // print it, and if any form of it did reach the output, it is redacted before it is shown.
     const token = ["ghs", "Ab9x".repeat(9)].join("_");
     const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
@@ -159,7 +159,7 @@ describe("Factory delivery through the application", () => {
     expect(closed.service.factoryMerge).not.toHaveBeenCalled();
   });
 
-  it("sends nothing for a project that is not open (SEC-2.4.5)", async () => {
+  it("sends nothing for a project that is not open", async () => {
     for (const { page, git, service } of [facade(false)]) {
       await expect(page.pushFactoryBranch("/repo", BRANCH)).rejects.toThrow("no longer open");
       await expect(page.openFactoryPullRequest("/repo", PULL)).rejects.toThrow("no longer open");

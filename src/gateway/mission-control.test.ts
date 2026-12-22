@@ -159,7 +159,7 @@ describe("gateway mission-control-snapshot RPC", () => {
       const day = (await dayRes.json()) as MissionControlSnapshot;
       expect(day.timestamps).toHaveLength(240);
 
-      // Strict Zod schema rejects unsupported windows and unexpected keys (SEC-1.2.1).
+      // Strict Zod schema rejects unsupported windows and unexpected keys.
       const invalidWindow = await call({ window: "99d" });
       expect(invalidWindow.status).toBe(400);
 

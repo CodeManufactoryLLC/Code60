@@ -13,7 +13,7 @@ type Scope = { cid: string; projectId: string | null; targets: MemoryTarget[] };
 
 /**
  * The explicit memory tools, for every orchestrator that is offered them: project chats, Custom
- * Assistants and the built-in Relay (`SEC-1.3.10`). One implementation, because the two tool
+ * Assistants and the built-in Relay. One implementation, because the two tool
  * dispatchers must not drift on who may touch what.
  *
  * Three rules live here rather than in either dispatcher. Scope is derived from the live runtime,

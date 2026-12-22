@@ -118,7 +118,7 @@ describe("Docker image and workflow definitions", () => {
       'ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/code60-gateway"]',
     );
     // PATH starts with the writable home, and Docker hands OPENROUTER_API_KEY to every exec and
-    // health check: launchers use absolute paths and only "serve" keeps it (SEC-4.2.18).
+    // health check: launchers use absolute paths and only "serve" keeps it.
     expect(dockerfile).toContain(
       'CMD ["/usr/bin/env", "-u", "OPENROUTER_API_KEY", "/usr/local/bin/node", "/opt/code60/dist/gateway/container.js", "health"]',
     );

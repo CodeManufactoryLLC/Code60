@@ -24,7 +24,7 @@ const ownerKey = (owner: ScheduleOwner) =>
 
 /**
  * Routes the scheduler's signals to the conversations that own schedules, and gives each one its
- * view of them. Every timed thing a conversation asked for lives in the scheduler (`SEC-1.3.11`);
+ * view of them. Every timed thing a conversation asked for lives in the scheduler;
  * this is only the way to it.
  */
 export class ScheduleHub implements ScheduleSignals {
@@ -72,7 +72,7 @@ export class ScheduleHub implements ScheduleSignals {
     this.unavailable = reason;
   }
 
-  /** How Relay reads a project's Factory line; only Relay's schedules watch one (`SEC-2.4.7`). */
+  /** How Relay reads a project's Factory line; only Relay's schedules watch one. */
   attachLineReader(
     reader: (projects: readonly string[]) => Promise<Record<string, WatchedLine | null>>,
   ): void {

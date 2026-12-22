@@ -47,7 +47,7 @@ export type FactorySpecChats = () => ReadonlyMap<string, readonly string[]>;
  */
 type FactoryReviewFiles = (dest: string, signal: AbortSignal) => Promise<unknown>;
 
-/** One review by the reviewer Code60 runs, over `files`, the reviewed commit's (SEC-2.4.4). */
+/** One review by the reviewer Code60 runs, over `files`, the reviewed commit's. */
 export type FactoryReviewRun = (
   input: FactoryReviewInput,
   onText: ((chunk: string) => void) | undefined,
@@ -90,8 +90,7 @@ const ATTEMPTS = 2;
 
 /**
  * Runs Factory builds as workflows. Every value comes from the Factory's saved
- * state; the origin marks the record so the engine denies what a build may not do instead of asking
- *.
+ * state; the origin marks the record so the engine denies what a build may not do instead of asking.
  */
 export function factoryBuilds(
   workflows: Pick<
@@ -243,7 +242,7 @@ export function factoryBuilds(
       try {
         await delivery.factoryStageLabel(repository, number, label);
       } catch (error) {
-        // Fixed words only (SEC-4.5.7); a change that may have reached GitHub stays marked.
+        // Fixed words only; a change that may have reached GitHub stays marked.
         const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
         const uncertain = (error as { uncertain?: unknown } | null)?.uncertain === true;
         throw Object.assign(new Error(`Could not set the stage label on #${number}. ${reason}`), {
@@ -290,7 +289,7 @@ export function factoryBuilds(
       try {
         return { outcome: "done", ...(await delivery.openFactoryPullRequest(repository, pull)) };
       } catch (error) {
-        // Fixed words only: a GitHub failure never carries response text (SEC-4.5.7).
+        // Fixed words only: a GitHub failure never carries response text.
         const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
         const unknown = (error as { uncertain?: unknown } | null)?.uncertain === true;
         return { outcome: unknown ? "unknown" : "failed", reason };
@@ -430,8 +429,8 @@ export function startFactoryLoop(
 /**
  * The Factory's reviewer: one isolated turn of the default provider, with no connectors, in a
  * private folder of each review's own that holds only the reviewed commit's files and the diff,
- * never the project folder. Only its private file tools may be allowed
- * (SEC-2.4.4). The folder is removed when the review ends. `stop` ends reviews in flight and
+ * never the project folder. Only its private file tools may be allowed.
+ * The folder is removed when the review ends. `stop` ends reviews in flight and
  * removes their folders.
  */
 export function factoryReviewer(
