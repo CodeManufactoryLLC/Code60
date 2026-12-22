@@ -6,7 +6,7 @@ import {
   scenarioConnectors,
   scenarioTasks,
 } from "./code-mode-scenarios.mjs";
-import { cannedTools, orchestratorTurn } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn } from "./orchestrator-eval.mjs";
 
 // Pure parts of the Code Mode measurement: requests
 // run two ways, and the comparison. No provider calls, so the routine suite can test them.

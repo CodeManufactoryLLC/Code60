@@ -9,7 +9,7 @@ import { HostSnapshots, type HostSnapshotsPorts } from "./host-snapshots.js";
 import type { MailPost } from "./mailbox-store.js";
 import { sqliteAvailable } from "./projects.js";
 
-const SPEC_ID = randomUUID();
+const WORKSTREAM_ID = randomUUID();
 const WORKFLOW = `workflow:${randomUUID()}` as const;
 const NOW = new Date("2026-12-18T10:00:00.000Z");
 
@@ -17,9 +17,9 @@ type Arguments = ConstructorParameters<typeof HostMailbox>;
 
 const sessions = [
   { run: { id: "run-chat" }, title: "Fix the build", chatGeneration: 1 },
-  { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
+  { run: { id: "run-owner" }, workstream: { id: WORKSTREAM_ID }, title: "", chatGeneration: 2 },
 ];
-/** One open project: a chat that dispatched a worker, and a spec's Work Owner. */
+/** One open project: a chat that dispatched a worker, and a workstream's Work Owner. */
 const project = {
   id: "project-1",
   closed: false,
@@ -137,7 +137,6 @@ describe.skipIf(!sqliteAvailable())("waiting mail for the person", () => {
     mailbox.post(post("assistant:helper"));
     mailbox.post(post("assistant:helper"));
     mailbox.post(post("chat:run-owner"));
-    mailbox.post(post(`spec:${SPEC_ID}`));
     mailbox.post(post("worker:run-worker"));
     mailbox.post(post("worker:run-relay-worker"));
 
@@ -158,6 +157,8 @@ describe.skipIf(!sqliteAvailable())("waiting mail for the person", () => {
     ]);
     const waiting = mailbox.waiting();
     expect(waiting.get("chat:run-owner")).toBe(1);
-    expect(waiting.get(`spec:${SPEC_ID}`)).toBe(1);
+    // Mail to a removed spec's Work Owner is refused, so none is ever counted for one.
+    expect(() => mailbox.post(post(`spec:${WORKSTREAM_ID}`))).toThrow("There is no mailbox at");
+    expect(mailbox.waiting()).toEqual(waiting);
   });
 });

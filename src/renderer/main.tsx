@@ -22,8 +22,8 @@ import "./carbon/debugger.scss";
 import "./carbon/usage.scss";
 import "./carbon/mission-control.scss";
 import "./carbon/vector-search.scss";
-import "./carbon/specs.scss";
-import "./carbon/project-tasks.scss";
+import "./carbon/projects.scss";
+import "./carbon/workstreams.scss";
 import "./carbon/inbox.scss";
 import "./carbon/ask.scss";
 

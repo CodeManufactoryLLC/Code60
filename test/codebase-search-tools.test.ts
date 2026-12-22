@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentSession, AgentSpec, Agents, PermissionHandler } from "../src/agents/index.js";
+import type { AgentSpec, Agents, PermissionHandler } from "../src/agents/index.js";
 import { CodeModeService } from "../src/application/code-mode-service.js";
 import {
   CodebaseIndexService,
@@ -20,12 +20,7 @@ import {
   indexCodebaseBatch,
   searchCodebaseStore,
 } from "../src/application/codebase-worker.js";
-import {
-  ApplicationHost,
-  DesktopWorkflows,
-  filePreferences,
-  openProjectDatabase,
-} from "../src/application/index.js";
+import { ApplicationHost, filePreferences, openProjectDatabase } from "../src/application/index.js";
 import { createPromptActionHandler } from "../src/automation/executor.js";
 import {
   CODE_MODE_EXECUTE_TOOL,
@@ -35,9 +30,9 @@ import {
   type CodebaseSearchResult,
   mcpToolsForRole,
 } from "../src/contracts/index.js";
-import { defaultDeps, WorkflowEngine } from "../src/core/index.js";
+import { defaultDeps } from "../src/core/index.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
-import { isBuiltinCodebaseSearchPermission, type RagEmbedder } from "../src/search/index.js";
+import type { RagEmbedder } from "../src/search/index.js";
 
 /** A turn long enough that only the test ends it. */
 const SCRIPT_TURN_MS = 60_000;
@@ -182,8 +177,8 @@ afterEach(async () => {
   }
 });
 
-describe("vector codebase search tool exposure across all six surfaces", () => {
-  it("exposes code60_search_codebase to Relay, Custom Assistants, Project Orchestrators, SubAgents, Workflow Engine, and Scheduled Agents", async () => {
+describe("vector codebase search tool exposure across all five surfaces", () => {
+  it("exposes code60_search_codebase to Relay, Custom Assistants, Project Orchestrators, SubAgents, and Scheduled Agents", async () => {
     const repo = await createSampleRepo();
     const stateDir = await makeTempDir("code60-e2e-state-");
     const dbDir = await makeTempDir("code60-e2e-db-");
@@ -316,104 +311,8 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
         await scripted.close();
       }
 
-      // 5. Workflow Engine (worker & verifier sessions): receives `code60-code` bound to repo.
-      // Workflow and scheduled sessions take the direct server, never Code Mode.
-      const workflowStateDir = await makeTempDir("code60-wf-engine-");
-      const seenSpecs: AgentSpec[] = [];
-      let workflowToolResult: CodebaseSearchResult | undefined;
-      const fakeWorkflowAgents: Agents = {
-        async start(spec) {
-          seenSpecs.push(spec);
-          let handler: PermissionHandler | undefined;
-          let updateListener: ((u: { type: "message"; text: string }) => void) | undefined;
-          const exited = new Promise<void>(() => {});
-          const session: AgentSession = {
-            sessionId: `wf-sess-${seenSpecs.length}`,
-            pid: process.pid,
-            exited,
-            async prompt() {
-              // Verify built-in search tool works and auto-approves even when autoApprove=false!
-              const perm = await handler?.(
-                {
-                  toolCallId: "tc-1",
-                  title: "Search codebase",
-                  kind: "other",
-                  mcp: { server: CODEBASE_SEARCH_SERVER_NAME, tool: "code60_search_codebase" },
-                  options: [
-                    { optionId: "allow", name: "Allow", kind: "allow_once" },
-                    { optionId: "deny", name: "Deny", kind: "reject_once" },
-                  ],
-                },
-                new AbortController().signal,
-              );
-              expect(perm).toBe("allow");
-              workflowToolResult = (await callBrokerTool(spec, "code60_search_codebase", {
-                query: "computeQuantumSimilarity",
-              })) as CodebaseSearchResult;
-              const reply =
-                seenSpecs.length === 1
-                  ? JSON.stringify({ kind: "result", summary: "Checked engine.ts" })
-                  : JSON.stringify({ kind: "verdict", decision: "accept", reason: "Verified" });
-              updateListener?.({ type: "message", text: reply });
-              return "end_turn";
-            },
-            async cancel() {},
-            async stop() {},
-            stderrTail: () => "",
-            onUpdate(listener) {
-              updateListener = listener as typeof updateListener;
-              return () => {};
-            },
-            onPermission(fn) {
-              handler = fn;
-            },
-          };
-          return session;
-        },
-      };
-      const engine = new WorkflowEngine(
-        workflowStateDir,
-        fakeWorkflowAgents,
-        (_provider, cwd) => ({ name: "fake", command: ["fake"], cwd }),
-        (repository) => service.sessionResources(repository, broker.expose),
-        { allowPermission: isBuiltinCodebaseSearchPermission },
-      );
-      try {
-        const started = await engine.start({
-          repository: repo,
-          provider: "fake",
-          confirmed: true,
-          idempotencyKey: "wf-codebase-test",
-          autoApprove: false,
-          tasks: [{ name: "Inspect", instructions: "Search engine.ts", verify: "Confirm match" }],
-        });
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error("Workflow did not complete")), 10_000);
-          const unwatch = engine.onRunChange((snap) => {
-            if (snap.runId === started.runId && snap.status === "completed") {
-              clearTimeout(timeout);
-              unwatch();
-              resolve();
-            }
-          });
-          if (engine.status(started.runId).status === "completed") {
-            clearTimeout(timeout);
-            unwatch();
-            resolve();
-          }
-        });
-        expect(seenSpecs.length).toBeGreaterThanOrEqual(2);
-        expect(
-          seenSpecs.every((s) =>
-            s.mcpServers?.some((srv) => srv.name === CODEBASE_SEARCH_SERVER_NAME),
-          ),
-        ).toBe(true);
-        expect(workflowToolResult?.hits[0]?.path).toBe("engine.ts");
-      } finally {
-        await engine.close();
-      }
-
-      // 6. Scheduled Agents: receives `code60-code`, auto-allows built-in search, denies others!
+      // 5. Scheduled Agents: receives `code60-code` directly, never Code Mode, auto-allows built-in
+      // search, denies others!
       const schedEnv: NodeJS.ProcessEnv = {
         ...process.env,
         XDG_CONFIG_HOME: await makeTempDir("code60-sched-cfg-"),
@@ -548,21 +447,6 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       } finally {
         await host.shutdown();
       }
-
-      // Verify DesktopWorkflows accepts codebaseTools cleanly.
-      const wfHost = new DesktopWorkflows(
-        { ...process.env, XDG_STATE_HOME: await makeTempDir("code60-dwf-state-") },
-        baseDeps,
-        {
-          list: () => ({ providers: [], defaultProvider: null }),
-          resolve: (_provider, cwd) => ({ name: "fake", command: ["fake"], cwd }),
-        },
-        {
-          sessionResources: (repository) => service.sessionResources(repository, broker.expose),
-          trackRepository: (repository) => service.trackRepository(repository),
-        },
-      );
-      await wfHost.close();
     } finally {
       await service.close();
       await broker.close();

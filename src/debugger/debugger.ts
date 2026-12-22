@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  DEBUG_FLOOR_EVENTS,
   DEBUG_HEALTH_PLAYBOOKS,
   DEBUG_HEARTBEAT_SUBJECTS,
   DEBUG_LIMITS,
@@ -196,7 +195,7 @@ export interface EventsSettled {
 }
 
 /**
- * Reads the failures one reporter currently has (the scheduler, one workflow, the run list).
+ * Reads the failures one reporter currently has (the scheduler or the run list).
  * A case from the same reporter is cleared only when the reporter says its failure ended or its
  * subject is gone. A failure that only fell out of the reporter's window proves nothing and
  * stays open.
@@ -215,7 +214,6 @@ export function eventObservations(
       remedy: "guided",
       ...(event.howToFix ? { howToFix: clip(event.howToFix, 300) } : {}),
       ...(event.link ? { link: event.link } : {}),
-      ...(DEBUG_FLOOR_EVENTS.has(event.code) ? { floor: true as const } : {}),
       symptom: {
         source: "event",
         origin,
@@ -343,11 +341,9 @@ export function applyDebugObservations(
     }
     caseIds.set(seen.signature, current.id);
     if (sameSymptom(current.symptoms[0], seen.symptom)) continue;
-    // A newer symptom's fix replaces the earlier one. A Factory spec's case reads only as its
-    // newest symptom (a waiting build has no fix), so only there does a symptom without a fix
-    // drop the earlier fix; every other case keeps its fix.
+    // A newer symptom's fix replaces the earlier one; a symptom without a fix keeps it.
     const { howToFix: earlier, floor: _floor, ...kept } = current;
-    const howToFix = seen.howToFix ?? (current.subject.kind === "spec" ? undefined : earlier);
+    const howToFix = seen.howToFix ?? earlier;
     // Whether only a person can act follows the newest symptom: a provider that went from a
     // drifted command to a missing one now has a repair Relay may run.
     cases[index] = {

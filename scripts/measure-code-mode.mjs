@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CodeModeService } from "../dist/application/code-mode-service.js";
 import { parseControlArgs } from "../dist/application/mcp-control.js";
-import { PlanStore } from "../dist/application/plans.js";
-import { planMarkdown } from "../dist/bridge/plans.js";
 import * as contracts from "../dist/contracts/index.js";
 import { createMcpBroker } from "../dist/gateway/mcp-broker.js";
 import { scriptServerFor } from "./code-mode.mjs";
@@ -46,19 +44,11 @@ if (!Number.isInteger(extraTools) || extraTools < 0 || extraTools > 400)
 
 const root = await mkdtemp(join(tmpdir(), "code60-code-mode-measure-"));
 const broker = await createMcpBroker();
-let conversation = 0;
-const tools = async () => {
-  const plans = await PlanStore.open(join(root, String(conversation++)), "eval-chat");
-  // The store's timer would hold the process open; nothing here measures plan timing.
-  plans.stopTiming();
-  return {
-    parse: parseControlArgs,
-    isControl: contracts.isMcpControlTool,
-    plans,
-    planMarkdown,
-    activityTypes: contracts.ACTIVITY_TYPES,
-  };
-};
+const tools = () => ({
+  parse: parseControlArgs,
+  isControl: contracts.isMcpControlTool,
+  activityTypes: contracts.ACTIVITY_TYPES,
+});
 // The same wiring for both arms; a service that applies to no session hands the connectors over
 // as they are, which is what a session received before Code Mode.
 const arm = (applies) =>

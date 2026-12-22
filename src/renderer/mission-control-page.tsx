@@ -55,10 +55,8 @@ import { eventLogText, snapshotJson } from "./mission-control-panel-text.js";
 import { MissionControlTrendsPanel, WINDOW_LABELS } from "./mission-control-trends-panel.js";
 import { MissionControlWorkbench } from "./mission-control-workbench.js";
 import { addPanelActions } from "./mission-control-workbench-actions.js";
-import { MissionControlWorkflows } from "./mission-control-workflows.js";
 import { TerminalPanel } from "./terminal-panel.js";
 import { useDocumentVisible } from "./use-document-visible.js";
-import type { ReadWorkflowFactoryItem } from "./workflow-activity.js";
 
 const MissionControlMonacoPanel = lazy(() => import("./mission-control-monaco-panel.js"));
 
@@ -139,14 +137,11 @@ export function MissionControlPage({
   api,
   active,
   chatContext,
-  factoryItem,
-  onOpenFactorySpec,
 }: {
   api: Pick<ApplicationClient, "missionControlSnapshot"> &
     Partial<
       Pick<
         ApplicationClient,
-        | "workflow"
         | "heartbeat"
         | "onHeartbeatChanged"
         | "openTerminal"
@@ -158,10 +153,6 @@ export function MissionControlPage({
     >;
   active: boolean;
   chatContext?: MissionControlChatContext;
-  /** Reads a Factory build's item, so the Workflows list shows an answered stop question. */
-  factoryItem?: ReadWorkflowFactoryItem | undefined;
-  /** Opens a handed-back build's spec on the Factory line (REQ-3.2). */
-  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }) {
   const visible = useDocumentVisible();
   const [pageWindow, setPageWindow] = useState<MissionControlWindow>("15m");
@@ -309,8 +300,6 @@ export function MissionControlPage({
       hasTerminalBridge,
       onConfigChange: configure(panel.id),
       onRunHeartbeat: () => void data.runHeartbeat(),
-      factoryItem,
-      onOpenFactorySpec,
     });
 
   const errors = telemetryErrors(state);
@@ -491,8 +480,6 @@ export interface PanelRenderContext {
   hasTerminalBridge: boolean;
   onConfigChange: (patch: PanelConfig) => void;
   onRunHeartbeat: () => void;
-  factoryItem?: ReadWorkflowFactoryItem | undefined;
-  onOpenFactorySpec?: ((specId: string) => void) | undefined;
 }
 
 export function renderMissionControlPanel(
@@ -511,16 +498,6 @@ export function renderMissionControlPanel(
           config={panel.config}
           window={window}
           onConfigChange={context.onConfigChange}
-        />
-      );
-    case "workflows":
-      return (
-        <MissionControlWorkflows
-          entries={state.workflows}
-          loading={state.workflowsLoading}
-          error={state.workflowsError}
-          factoryItem={context.factoryItem}
-          onOpenFactorySpec={context.onOpenFactorySpec}
         />
       );
     case "events":

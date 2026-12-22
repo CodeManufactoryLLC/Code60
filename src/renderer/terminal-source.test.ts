@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { DesktopRun } from "../bridge/index.js";
 import type { ShownSnapshot, ShownState } from "./shown-view.js";
-import type { DesktopState } from "./snapshot-state.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 
 const projectUuid = "11111111-1111-4111-8111-111111111111";

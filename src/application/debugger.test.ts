@@ -636,7 +636,6 @@ function expectSound(service: DebuggerService) {
       revision: snapshot.revision,
       lastHeartbeatRunId: null,
       relayEscalation: snapshot.relayEscalation,
-      workflowQuestions: snapshot.workflowQuestions,
       relayBriefs: [],
       cases: [...snapshot.open, ...snapshot.history],
     }),
@@ -680,9 +679,7 @@ describe("Supervisor ladder", () => {
     const id = old.service.snapshot().open[0]?.id ?? "";
     expect(old.service.briefCaseOpen([id])).toBe(true);
     await old.service.stop();
-    const { workflowQuestions: _questions, ...saved } = JSON.parse(
-      await readFile(statePath(env), "utf8"),
-    );
+    const saved = JSON.parse(await readFile(statePath(env), "utf8"));
     await writeFile(statePath(env), JSON.stringify({ ...saved, format: 7 }));
 
     const upgraded = repairHarness(env, {}, { relay: true });
@@ -690,7 +687,6 @@ describe("Supervisor ladder", () => {
     expect(upgraded.service.snapshot().open[0]).toMatchObject({ id, owner: "person" });
     expect(upgraded.service.briefCaseOpen([id])).toBe(false);
     expect(upgraded.briefs).toEqual([]);
-    expect(upgraded.service.systemTurnsOpen()).toBe(true);
     await upgraded.service.handle({ action: "escalation", enabled: true });
     await upgraded.service.stop();
 
@@ -1125,19 +1121,12 @@ describe("Supervisor ladder", () => {
     const off = await h.service.handle({ action: "escalation", enabled: false });
     expect(off.relayEscalation).toBe(false);
     await h.service.observeEvents(
-      "workflow:w1",
-      [
-        {
-          ...JOB_FAILED,
-          key: "workflow:w1",
-          subject: { kind: "workflow" },
-          code: "workflow_failed",
-        },
-      ],
+      "runs",
+      [{ ...JOB_FAILED, key: "run:r1", subject: { kind: "run", id: "r1" }, code: "run_failed" }],
       NONE,
     );
-    const workflow = h.service.snapshot().open.find((entry) => entry.subject.kind === "workflow");
-    expect(workflow).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
+    const run = h.service.snapshot().open.find((entry) => entry.subject.kind === "run");
+    expect(run).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
     expect(h.briefs).toHaveLength(0);
     await h.service.stop();
 
@@ -1147,25 +1136,80 @@ describe("Supervisor ladder", () => {
     expectSound(again.service);
   });
 
-  it("shares the daily turn budget but keeps workflow questions independent of reports", async () => {
+  it("keeps the daily budget of Relay turns across a restart", async () => {
     const env = await privateEnv();
-    const h = harness(env);
-    // Closed until the saved state is read, so a budget already spent is never overrun.
-    expect(h.service.systemTurnsOpen()).toBe(false);
-    await h.service.start();
-    expect(h.service.systemTurnsOpen()).toBe(true);
-    for (let i = 0; i < DEBUG_LIMITS.relayDailyBriefs; i++) await h.service.spendSystemTurn();
-    expect(h.service.systemTurnsOpen()).toBe(false);
-    // The spent turns are saved with the Supervisor's briefs and come back after a restart.
-    await h.service.stop();
-    const again = harness(env);
+    const first = repairHarness(env, {}, { relay: true });
+    await first.service.start();
+    await first.service.handle({ action: "escalation", enabled: true });
+    await first.service.stop();
+    const saved = JSON.parse(await readFile(statePath(env), "utf8"));
+    saved.relayBriefs = Array(DEBUG_LIMITS.relayDailyBriefs).fill(new Date(T0).toISOString());
+    await writeFile(statePath(env), JSON.stringify(saved));
+
+    const again = repairHarness(env, {}, { relay: true });
     await again.service.start();
-    expect(again.service.systemTurnsOpen()).toBe(false);
-    again.advance(24 * 60 + 1);
-    expect(again.service.systemTurnsOpen()).toBe(true);
-    await again.service.handle({ action: "workflowQuestions", enabled: false });
-    await again.service.handle({ action: "escalation", enabled: true });
-    expect(again.service.systemTurnsOpen()).toBe(false);
+    again.setReported([JOB_FAILED]);
+    await again.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    expect(again.service.snapshot().open[0]).toMatchObject({ owner: "relay" });
+    await again.advance(DEBUG_LIMITS.relayMinutes + 1);
+    expect(again.briefs).toEqual([]);
+    expect(again.service.snapshot().open[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "relay_daily_budget" },
+    });
+    // A day later the spent turns no longer count, so a new failure reaches Relay.
+    await again.advance(24 * 60);
+    const other = { ...JOB_FAILED, key: "job:other", subject: { kind: "job" as const, id: "o" } };
+    again.setReported([JOB_FAILED, other]);
+    await again.service.observeEvents("scheduler", [JOB_FAILED, other], NONE);
+    await again.advance(1);
+    expect(again.briefs).toHaveLength(1);
+    expectSound(again.service);
+    await again.service.stop();
+  });
+
+  it("leaves out the workflow and Factory cases an earlier Code60 saved, and keeps the rest", async () => {
+    const env = await privateEnv();
+    const first = repairHarness(env, {}, { relay: true });
+    await first.service.start();
+    await first.service.handle({ action: "escalation", enabled: true });
+    await first.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const kept = first.service.snapshot().open[0]?.id;
+    await first.service.stop();
+    const saved = JSON.parse(await readFile(statePath(env), "utf8"));
+    const old = (kind: string, code: string, id: string) => ({
+      ...saved.cases[0],
+      id,
+      signature: `${kind}|old`,
+      subject: { kind, id: "old" },
+      symptoms: saved.cases[0].symptoms.map((symptom: object) => ({ ...symptom, code })),
+    });
+    await writeFile(
+      statePath(env),
+      JSON.stringify({
+        ...saved,
+        format: 8,
+        workflowQuestions: true,
+        cases: [
+          old("workflow", "workflow_failed", RUN_A),
+          ...saved.cases,
+          old("spec", "factory_attention", RUN_B),
+        ],
+      }),
+    );
+
+    const again = repairHarness(env, {}, { relay: true });
+    await again.service.start();
+    const restored = again.service.snapshot();
+    expect(restored.storageWarning).toBeNull();
+    expect(restored.open.map((item) => item.id)).toEqual([kept]);
+    // Format 8 already kept the choice about reports by itself.
+    expect(restored.relayEscalation).toBe(true);
+    await again.service.handle({ action: "escalation", enabled: false });
+    const written = JSON.parse(await readFile(statePath(env), "utf8"));
+    expect(written.format).toBe(DEBUG_STATE_FORMAT);
+    expect(written).not.toHaveProperty("workflowQuestions");
+    expect(written.cases).toHaveLength(1);
     await again.service.stop();
   });
 
@@ -1176,12 +1220,7 @@ describe("Supervisor ladder", () => {
     await first.service.observeHealth(RELAY_DOWN());
     await first.service.stop();
     const saved = JSON.parse(await readFile(statePath(env), "utf8"));
-    const {
-      relayEscalation: _on,
-      workflowQuestions: _questions,
-      relayBriefs: _briefs,
-      ...legacy
-    } = saved;
+    const { relayEscalation: _on, relayBriefs: _briefs, ...legacy } = saved;
     legacy.format = 1;
     legacy.cases = legacy.cases.map(
       ({ owner: _owner, next: _next, ...item }: Record<string, unknown>) => item,

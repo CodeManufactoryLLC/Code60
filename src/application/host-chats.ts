@@ -37,8 +37,9 @@ import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { ChatMessages, restoreQueue } from "./chat-messages.js";
+import { ChatMessages } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
+import { savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
@@ -47,17 +48,17 @@ import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
-import { FactoryTurns } from "./factory-turns.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import { hostAgentMessages } from "./host-agent-messages.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
+import { sendChatMail } from "./host-chat-mail.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
 import type { HostMailbox } from "./host-mailbox.js";
 import { chatContextOf } from "./host-messages.js";
-import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { reopenOwner, takeDirectNotes, workstreamChats } from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
@@ -65,12 +66,11 @@ import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import { PlanStore } from "./plans.js";
+import type { HostWorkstreams } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
-import { hostSpecChats } from "./spec-chat-host.js";
 import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
@@ -93,10 +93,10 @@ export interface HostChatsPorts {
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
   diffReads: DiffReadsType;
-  planning: HostPlans;
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
   chatTools: HostChatTools;
+  workstreams(): HostWorkstreams;
   /** Lands chat changes saved apart by earlier builds into the project folder. */
   changes: Pick<HostChatChanges, "landLegacy">;
   closing(): boolean;
@@ -129,8 +129,9 @@ export interface HostChatsPorts {
 
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
 export class HostChats {
-  readonly factoryTurns = new FactoryTurns();
-  constructor(private readonly ports: HostChatsPorts) {}
+  constructor(private readonly ports: HostChatsPorts) {
+    ports.workstreams().attachChats(workstreamChats(ports, this));
+  }
 
   readonly messages = new ChatMessages({
     exclusive: (operation) => this.ports.exclusive(operation),
@@ -162,13 +163,10 @@ export class HostChats {
     saveChat: (session) => this.saveChat(session),
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
-    pausePlan: (session, reason) => this.ports.planning.pausePlan(session, reason),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
-  /** The project's Work Owners: one per spec, from its writing to its merge. */
-  readonly specChats = hostSpecChats(this, () => this.ports);
-  readonly agentMessages = hostAgentMessages(this.specChats, () => this.ports);
+  readonly agentMessages = hostAgentMessages(() => this.ports);
 
   readonly titles = new ChatTitles({
     agents: () => this.ports.deps.agents,
@@ -184,26 +182,23 @@ export class HostChats {
     changed: () => this.ports.changed(),
   });
 
-  planTimingFailure = false;
-
-  readonly reportPlanTimingFailure = () => {
-    if (this.planTimingFailure) return;
-    this.planTimingFailure = true;
-    this.ports.changed(null);
-  };
-
-  openPlanStore(root: string, chatId: string) {
-    return PlanStore.open(root, chatId, false, {
-      now: () => this.ports.deps.clock.now().getTime(),
-      onTimingError: this.reportPlanTimingFailure,
-    });
+  /** Sends a chat one batch of its mail as an automatic turn; false when it did not take it. */
+  sendMail(session: ChatSession, label: string, batch: string): Promise<boolean> {
+    return sendChatMail(this, this.ports, session, label, batch);
   }
 
-  private chatPromptContext(session: ChatSession, promptId?: string): DescribedText {
+  private chatPromptContext(session: ChatSession): DescribedText {
     const contract = this.ports.activePrompts()["contract.operating"];
-    if (promptId === "spec.chat-decision")
-      return chatContextOf({ spec: session.spec, deciding: true }, contract, "");
-    return chatContextOf(session, contract, this.ports.knowledgeModel.knowledgeContext(session));
+    const notes = takeDirectNotes(session, (session.run?.turns ?? 0) + 1);
+    return chatContextOf(
+      {
+        workstream: session.workstream,
+        workingState: session.workingState,
+        directNotes: notes,
+      },
+      contract,
+      this.ports.knowledgeModel.knowledgeContext(session),
+    );
   }
 
   async saveChat(
@@ -215,8 +210,7 @@ export class HostChats {
     const command = provider ? this.ports.config?.agents[provider]?.command : undefined;
     if (!this.ports.projects.current.state.chatStore || !run || !session.chatDirectory || !provider)
       return;
-    const saved: SavedChat = {
-      format: 1,
+    const saved = savedChatOf(session, {
       directoryId: basename(session.chatDirectory),
       runId: run.id,
       provider,
@@ -224,20 +218,7 @@ export class HostChats {
         override?.commandHash ??
         session.saved?.commandHash ??
         createHash("sha256").update(JSON.stringify(command)).digest("hex"),
-      ...(session.title === undefined ? {} : { title: session.title }),
-      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
-      archived: session.archived,
-      selectedAt: session.selectedAt,
-      tasks: session.tasks,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.retiredWorkers.size
-        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
-        : {}),
-      ...(session.integration ? { integration: session.integration } : {}),
-      ...(session.spec ? { spec: session.spec } : {}),
-      ...(session.workflow ? { workflow: session.workflow } : {}),
-      ...(session.queue.length ? { queue: session.queue } : {}),
-    };
+    });
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
   }
@@ -291,7 +272,6 @@ export class HostChats {
       return;
     const { events } = await this.chatHistory(session.saved);
     await this.chatCheckpoints(session);
-    session.plans = await this.openPlanStore(session.chatDirectory, session.saved.runId);
     await session.openWorkingState(session.chatDirectory, this.ports.deps.clock);
     const released = session.releasedRevision;
     session.chatEvents = events.map((event) => ({
@@ -468,6 +448,11 @@ export class HostChats {
     if (restart) {
       const previous = this.ports.projects.current.state.conversations.current;
       await this.disposeChat(previous);
+      // A workstream has one Work Owner, so the saved one closes when a new one takes its place.
+      if (previous.workstream) {
+        previous.archived = true;
+        await this.saveChat(previous);
+      }
       this.ports.projects.current.state.conversations.replace(previous, workspace.dir);
     } else {
       await Promise.all(
@@ -500,24 +485,7 @@ export class HostChats {
         this.ports.projects.current.state.conversations.sessions = [];
         for (const saved of chats) {
           const session = this.ports.projects.current.state.conversations.create();
-          session.saved = saved;
-          session.title = saved.title;
-          // A title saved before sources were recorded may be a person's rename, so protect it.
-          session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
-          session.archived = saved.archived;
-          // Drop what chats saved with a tactic still carry.
-          session.tasks = saved.tasks.map(
-            ({ tactic: _tactic, cleared: _cleared, ...task }) => task,
-          );
-          for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
-          session.taskId = saved.taskId;
-          session.spec = saved.spec;
-          session.workflow = saved.workflow;
-          session.integration = saved.integration;
-          session.selectedAt = saved.selectedAt;
-          session.restored = true;
-          session.updatesPaused = true;
-          restoreQueue(session, saved.queue);
+          takeSavedChat(session, saved);
           try {
             session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
               saved.directoryId,
@@ -570,7 +538,7 @@ export class HostChats {
           if (loadHistory)
             await this.loadChatHistory(selected).catch(() => {
               selected.chatError =
-                "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
+                "Saved chat history could not be read safely. Files were preserved; repair them or start a new chat.";
             });
           this.ports.changed();
           return;
@@ -678,7 +646,7 @@ export class HostChats {
           ),
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
-          promptContext: (id) => this.chatPromptContext(session, id),
+          promptContext: () => this.chatPromptContext(session),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
@@ -711,7 +679,7 @@ export class HostChats {
     session.chat = chat;
     const gateway = session.mcpGateway;
     void chat.done
-      .finally(() => this.factoryTurns.close(chat))
+
       .then(async () => {
         const browser = session.browserChat === chat ? session.browser : undefined;
         await Promise.all([gateway?.close(), browser?.shutdown()]);
@@ -727,7 +695,6 @@ export class HostChats {
       chat.onEvent(
         this.ports.projects.bind((event) => {
           if (session.chat === chat) {
-            this.factoryTurns.observe(event, chat, session.spec?.id);
             if (event.type === "prompt") session.browserTurn = event.turn;
             if (
               event.type === "turnEnd" ||
@@ -743,26 +710,6 @@ export class HostChats {
           }
           session.activity.event(event);
           session.replies.event(event);
-          if (
-            session.plans?.active() &&
-            ((event.type === "status" &&
-              ["failed", "timed_out", "cancelled", "interrupted"].includes(event.status)) ||
-              (event.type === "turnEnd" && event.stopReason !== "end_turn"))
-          ) {
-            this.ports.projects.current.state.conversations.pause(session);
-            void this.ports
-              .exclusive(async () => {
-                await this.ports.planning.pausePlan(
-                  session,
-                  "The plan conversation stopped or failed.",
-                );
-                this.ports.changed();
-              })
-              .catch((cause: unknown) => {
-                session.chatError = diagnosticMessage(cause);
-                this.ports.changed();
-              });
-          }
           this.ports.changed();
           const entry = { revision: this.ports.revision(), event };
           session.chatEvents.push(entry);
@@ -777,9 +724,8 @@ export class HostChats {
           )
             this.persistChatSoon(session);
           if (event.type === "status" && event.status === "idle") {
-            // First, so queued human messages take the free turn before plans and feedback.
+            // First, so queued human messages take the free turn before feedback.
             this.ports.projects.current.state.conversations.scheduleUpdates();
-            this.ports.planning.schedulePlans();
             this.ports.reviewing.scheduleFeedback();
           }
         }),
@@ -837,7 +783,6 @@ export class HostChats {
       throw new Error("Open the originating task's project before continuing");
     if (session.restored) {
       await this.loadChatHistory(session);
-      session.plans = await this.openPlanStore(directory, record.id);
     }
     const previousTask = session.taskId;
     session.taskId = taskId;
@@ -874,7 +819,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: (id) => this.chatPromptContext(session, id),
+          promptContext: () => this.chatPromptContext(session),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
@@ -931,7 +876,7 @@ export class HostChats {
       if (session.checkpoints?.rewound) await session.checkpoints.continued();
       session.chatError = null;
       session.historyRun = undefined;
-      // Recovery does not authorize saved plans, feedback, or historical workers.
+      // Recovery does not authorize saved feedback or historical workers.
       if (origin === undefined) {
         session.updatesPaused = false;
         if (chat.runs()[0]?.status === "idle") this.titles.titleChat(session);
@@ -1062,9 +1007,6 @@ export class HostChats {
       throw new Error(
         "The saved chat still has a live owning or agent process. Stop it before switching providers.",
       );
-    if (session.restored && !session.plans) {
-      session.plans = await this.openPlanStore(directory, record.id);
-    }
     if (!session.workingState) await session.openWorkingState(directory, this.ports.deps.clock);
     const hadGateway = Boolean(session.mcpGateway);
     let nextChat: Orchestrator | undefined;
@@ -1091,7 +1033,7 @@ export class HostChats {
             "project-chat",
             this.ports.projects.current.state.workspace?.dir,
           ),
-          promptContext: (id) => this.chatPromptContext(session, id),
+          promptContext: () => this.chatPromptContext(session),
           identity: agentActor("chat"),
           trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
           usageAttribution: {
@@ -1147,8 +1089,8 @@ export class HostChats {
     session: ChatSession,
     request: Extract<OrchestrationChatAction, { type: "undo-request" }>,
   ): Promise<ChatUndoResult | undefined> {
-    // Undo hides events up to the current history length and rewinds plans, so both must be
-    // the real saved ones rather than the empty placeholders of a chat that was never opened.
+    // Undo hides events up to the current history length so it must be
+    // the real saved one rather than the empty placeholder of a chat that was never opened.
     await this.ensureChatHistory(session);
     const checkpoints = await this.chatCheckpoints(session);
     const checkpoint = checkpoints.undoTarget;
@@ -1216,7 +1158,6 @@ export class HostChats {
       session.title = restored.title ?? undefined;
       session.titleSource = restored.titleSource ?? (restored.title ? "person" : undefined);
       session.titleAttempted = restored.title != null;
-      await session.plans?.rewind(restored.plans);
       await session.workingState?.rewind(checkpoint.id);
       await this.ports.memory.rewind(
         `project:${restored.continuityKey ?? session.chatDirectory}`,
@@ -1368,12 +1309,18 @@ export class HostChats {
         const provider = this.ports.orchestration.provider;
         if (!provider || !Object.hasOwn(this.ports.config?.agents ?? {}, provider))
           throw new Error("Select an available orchestration provider");
-        // A spec has one chat: asking for a new one opens the one it has.
-        const own = request.spec?.id && (await this.specChats.reopen(request.spec.id));
-        if (own) return own.opened(target.id);
+        const { workstream } = request;
+        if (workstream) {
+          const project = this.ports.requireWorkspace().dir;
+          if (!this.ports.workstreams().owns(project, workstream.id))
+            throw new Error("This workstream is archived or belongs to another project.");
+          const { conversations } = this.ports.projects.current.state;
+          const owner = await reopenOwner(conversations, workstream.id, (s) => this.saveChat(s));
+          this.ports.changed();
+          if (owner) return owner.opened(target.id);
+        }
         const session = this.ports.projects.current.state.conversations.create();
-        if (request.spec) session.spec = { ...request.spec };
-        if (request.workflow) session.workflow = { ...request.workflow };
+        if (workstream) session.workstream = { ...workstream };
         await this.startChat(session);
         // A chat that could not start is reported here: it has no run, so no list shows it.
         if (!session.run && session.chatError) throw new Error(session.chatError);
@@ -1391,7 +1338,7 @@ export class HostChats {
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
         await this.loadChatHistory(session).catch(() => {
           session.chatError =
-            "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
+            "Saved chat history could not be read safely. Files were preserved; repair them or start a new chat.";
         });
         session.selectedAt = Date.now();
         await this.saveChat(session);
@@ -1418,7 +1365,7 @@ export class HostChats {
             this.ports.projects.current.state.conversations.current = next;
             await this.loadChatHistory(next).catch(() => {
               next.chatError =
-                "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
+                "Saved chat history could not be read safely. Files were preserved; repair them or start a new chat.";
             });
           }
         }
@@ -1427,7 +1374,6 @@ export class HostChats {
         if (session.restored || !session.chat)
           throw new Error("Continue the stopped chat explicitly first");
         this.ports.projects.current.state.conversations.resume(session);
-        this.ports.planning.schedulePlans();
         this.ports.reviewing.scheduleFeedback();
       } else if (request.type === "restart") {
         if (!this.ports.database) throw new Error("Connect to a database first");
@@ -1446,7 +1392,10 @@ export class HostChats {
           await this.sendTask(session, prompt, sender, task.id);
         else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
+        const at = new Date().toISOString();
         await this.messages.send(session, request);
+        if (session.workstream)
+          this.ports.workstreams().replied(session.workstream.id, request.text ?? "", at);
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {
         this.messages.hold(session);
@@ -1454,15 +1403,10 @@ export class HostChats {
         if (!session.chat.cancelTurn(run.id)) throw new Error("No turn is in progress");
         this.ports.projects.current.state.conversations.pause(session);
         await session.browser?.cancel();
-        await this.ports.planning.pausePlan(
-          session,
-          "Stopped. Inspect previous work before resuming.",
-        );
       } else {
         this.messages.hold(session);
         session.browserTurn = undefined;
         this.ports.projects.current.state.conversations.pause(session);
-        await this.ports.planning.pausePlan(session, "Conversation stopped.");
         const results = await Promise.allSettled([
           this.closeMcpGateway(session),
           session.chat.shutdown(),

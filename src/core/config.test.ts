@@ -23,10 +23,27 @@ describe("Operating Contract configuration", () => {
     }
   });
 
-  it("loads a config that still edits the removed Memory Tester prompt, and ignores the edit", () => {
+  it("still loads a custom contract that keeps the planning text of plans with Accept", () => {
+    const clauses = {
+      ...DEFAULT_OPERATING_CONTRACT_CLAUSES,
+      role: "Custom role.",
+      planning:
+        "Use code60_create_plan when the user requests a plan. After saving a draft, end your turn and wait for the human Accept button.",
+    };
+    expect(
+      parseConfig({ prompts: { "contract.operating": clauses } }).prompts["contract.operating"],
+    ).toEqual(clauses);
+  });
+
+  it("loads a config that still edits removed prompts, and ignores the edits", () => {
     const config = parseConfig({
-      prompts: { "memory.episodic-instructions": "Extract facts.", "task.continue": "Go on." },
+      prompts: {
+        "memory.episodic-instructions": "Extract facts.",
+        "plan.accepted.project": "Execute {{planId}}",
+        "task.continue": "Go on.",
+      },
     });
+    expect(config.prompts).not.toHaveProperty("plan.accepted.project");
     expect(config.prompts["task.continue"]).toBe("Go on.");
     expect(config.prompts).not.toHaveProperty("memory.episodic-instructions");
   });

@@ -53,7 +53,6 @@ export const confirmationPresentation = {
   "stop-folder": { title: "Stop project work?", action: "Stop project work", danger: true },
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
   "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
-  "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },
   "reset-prompt": { title: "Reset prompt template?", action: "Reset template", danger: true },
   "discard-worktree": { title: "Discard this worktree?", action: "Discard worktree", danger: true },
   "enable-retention": {

@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { isRelayOnlyTool } from "./comms-tools.js";
 import { DEBUG_LIMITS, DEBUG_STATE_FORMAT, parseDebugState } from "./debugger.js";
-import { isFactoryTool } from "./factory-tools.js";
 import { INCIDENT_TOOLS, isIncidentTool, parseIncidentArgs } from "./incidents.js";
 import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 import {
   INCIDENT_BRIEF_TEMPLATE,
-  incidentBriefWaitingSpecs,
   isIncidentBriefPrompt,
   RELAY_OPERATING_ADDENDUM,
   renderIncidentBrief,
 } from "./prompts.js";
-import { isRelaySpecChatTool } from "./spec-chat-tools.js";
 
 const id = "3f2b8f0e-7a61-4a52-9d58-0d7a3d1f6c11";
 
@@ -23,13 +21,8 @@ describe("incident tools", () => {
       expect(names("assistant")).toContain(tool);
       expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant has exactly Relay's tools, except the Factory and Work Owner tools.
-    expect(names("assistant")).toEqual(
-      names("relay").filter((name) => !isFactoryTool(name) && !isRelaySpecChatTool(name)),
-    );
-    // Only a project chat answers a decision of its spec's build.
-    expect(names("project")).toContain("code60_decide_workflow");
-    expect(names("relay")).not.toContain("code60_decide_workflow");
+    // A Custom Assistant has exactly Relay's tools, except the list of workstreams.
+    expect(names("assistant")).toEqual(names("relay").filter((name) => !isRelayOnlyTool(name)));
     expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(
       INCIDENT_TOOLS.length,
@@ -74,9 +67,9 @@ describe("Debugger state format", () => {
       format: DEBUG_STATE_FORMAT,
       revision: 4,
       relayEscalation: false,
-      workflowQuestions: true,
       relayBriefs: [],
     });
+    expect(state).not.toHaveProperty("workflowQuestions");
   });
 
   it("keeps the format 2 turn history and disabled setting", () => {
@@ -108,64 +101,6 @@ describe("Debugger state format", () => {
     expect(state).toMatchObject({ format: DEBUG_STATE_FORMAT, revision: 2 });
   });
 
-  it("reads format 4 and validates the project in a Factory spec link", () => {
-    const projectId = "01900000-0000-4000-8000-000000000001";
-    const specId = "01900000-0000-4000-8000-000000000002";
-    const at = "2026-12-14T10:00:00.000Z";
-    const spec = {
-      id: "01900000-0000-4000-8000-000000000003",
-      signature: "0123456789abcdef",
-      subject: { kind: "spec", id: specId },
-      title: "Spec needs attention: Inbox alerts",
-      trigger: "detector",
-      state: "open",
-      remedy: "guided",
-      link: { kind: "spec", id: specId, projectId, label: "Open spec" },
-      symptoms: [
-        {
-          source: "event",
-          origin: "factory",
-          code: "factory_attention",
-          summary: "The Factory stopped on this spec and moved it to Needs attention.",
-          observedAt: at,
-        },
-      ],
-      openedAt: at,
-      updatedAt: at,
-    };
-    const base = { revision: 3, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
-    expect(parseDebugState({ ...base, format: 4, cases: [] })).toMatchObject({
-      format: DEBUG_STATE_FORMAT,
-      revision: 3,
-    });
-    expect(
-      parseDebugState({
-        ...base,
-        workflowQuestions: true,
-        format: DEBUG_STATE_FORMAT,
-        cases: [spec],
-      }).cases[0],
-    ).toEqual(spec);
-    // A spec link names its project; a page link cannot carry one.
-    const { projectId: _project, ...unnamed } = spec.link;
-    expect(() =>
-      parseDebugState({
-        ...base,
-        workflowQuestions: true,
-        format: DEBUG_STATE_FORMAT,
-        cases: [{ ...spec, link: unnamed }],
-      }),
-    ).toThrow();
-    expect(() =>
-      parseDebugState({
-        ...base,
-        workflowQuestions: true,
-        format: DEBUG_STATE_FORMAT,
-        cases: [{ ...spec, link: { ...spec.link, kind: "page" } }],
-      }),
-    ).toThrow();
-  });
-
   it("keeps the format 5 turn history", () => {
     const state = parseDebugState({
       format: 5,
@@ -183,85 +118,146 @@ describe("Debugger state format", () => {
     });
   });
 
-  it("reads formats 6 and 7 with a case for a Factory build waiting on a question", () => {
-    const specId = "01900000-0000-4000-8000-000000000002";
-    const at = "2026-12-16T10:00:00.000Z";
-    const waiting = {
-      id: "01900000-0000-4000-8000-000000000004",
-      signature: "0123456789abcdef",
-      subject: { kind: "spec", id: specId },
-      title: "Spec waits for an answer: Inbox alerts",
-      trigger: "detector",
-      state: "open",
-      remedy: "guided",
-      link: {
-        kind: "spec",
-        id: specId,
-        projectId: "01900000-0000-4000-8000-000000000001",
-        label: "Open spec",
+  const at = "2026-12-16T10:00:00.000Z";
+  const job = {
+    id: "01900000-0000-4000-8000-000000000010",
+    signature: "0123456789abcdef",
+    subject: { kind: "job", id: "job-1" },
+    title: "Scheduled job: Checks",
+    trigger: "detector",
+    state: "open",
+    remedy: "guided",
+    link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
+    symptoms: [
+      {
+        source: "event",
+        origin: "scheduler",
+        code: "job_failed",
+        summary: "The last run of this scheduled job failed.",
+        observedAt: at,
       },
-      symptoms: [
-        {
-          source: "event",
-          origin: "factory",
-          code: "factory_waiting",
-          summary: "The Factory's build of this spec waits for an answer.",
-          observedAt: at,
-        },
-      ],
-      openedAt: at,
-      updatedAt: at,
-    };
-    const base = { revision: 1, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
-    expect(DEBUG_STATE_FORMAT).toBe(8);
-    expect(parseDebugState({ ...base, format: 6, cases: [waiting] }).cases[0]).toEqual(waiting);
-    // Format 7 adds the owner chain as a reason and the time a person handed a case to Relay.
-    const chained = {
-      ...waiting,
-      owner: "person",
-      next: { action: "await_person", by: at },
-      relay: { briefs: 1, briefedAt: at, handedAt: at },
-      question: {
-        text: "The spec's Work Owner and Relay did not settle this.",
-        reason: "owner_chain",
-        askedAt: at,
+    ],
+    openedAt: at,
+    updatedAt: at,
+  };
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const spec = {
+    ...job,
+    id: "01900000-0000-4000-8000-000000000011",
+    subject: { kind: "spec", id: specId },
+    title: "Spec waits for an answer: Inbox alerts",
+    link: {
+      kind: "spec",
+      id: specId,
+      projectId: "01900000-0000-4000-8000-000000000001",
+      label: "Open spec",
+    },
+    owner: "person",
+    next: { action: "await_person", by: at },
+    relay: { briefs: 1, briefedAt: at, handedAt: at },
+    question: {
+      text: "The spec's Work Owner and Relay did not settle this.",
+      reason: "owner_chain",
+      askedAt: at,
+    },
+    symptoms: [
+      {
+        source: "event",
+        origin: "factory",
+        code: "factory_waiting",
+        summary: "The Factory's build of this spec waits for an answer.",
+        observedAt: at,
       },
-    };
-    expect(parseDebugState({ ...base, format: 7, cases: [chained] }).cases[0]).toEqual(chained);
-    // A state saved before the owner chain still reads, with every earlier reason (REQ-2.3).
-    const earlier = { ...chained, relay: { briefs: 1, briefedAt: at } };
-    for (const reason of ["relay_budget", "relay_off", "relay_unavailable", "relay_daily_budget"])
+    ],
+  };
+  const requeued = {
+    ...spec,
+    id: "01900000-0000-4000-8000-000000000012",
+    state: "resolved",
+    resolution: "cleared",
+    resolvedAt: at,
+    symptoms: [{ ...spec.symptoms[0], code: "factory_attention" }],
+    attempts: [
+      {
+        repairId: "requeue-spec",
+        trigger: "relay",
+        startedAt: at,
+        endedAt: at,
+        outcome: "started",
+        summary: "Queued the spec again.",
+      },
+    ],
+  };
+  const workflow = {
+    ...job,
+    id: "01900000-0000-4000-8000-000000000013",
+    subject: { kind: "workflow", id: specId },
+    link: { kind: "page", id: "workflows", label: "Workflows" },
+    floor: true,
+    symptoms: [{ ...job.symptoms[0], origin: `workflow:${specId}`, code: "workflow_sign_in" }],
+  };
+  const base = { revision: 3, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [at] };
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    "drops the workflow and spec cases of format %i and keeps every other case",
+    (format) => {
+      const state = parseDebugState({
+        ...base,
+        ...(format === 8 ? { workflowQuestions: true } : {}),
+        format,
+        cases: [workflow, job, spec, requeued],
+      });
+      expect(state).toEqual({
+        ...base,
+        format: DEBUG_STATE_FORMAT,
+        // Only format 8 asked for consent to reports on its own.
+        relayEscalation: format === 8,
+        cases: [job],
+      });
+      // What was read is a state of the current format.
+      expect(parseDebugState(state)).toEqual(state);
+    },
+  );
+
+  it.each(["relay_budget", "relay_off", "relay_unavailable", "relay_daily_budget", "owner_chain"])(
+    "reads a kept case an earlier version left with the person for %s",
+    (reason) => {
+      const asked = {
+        ...job,
+        owner: "person",
+        next: { action: "await_person", by: at },
+        relay: { briefs: 1, briefedAt: at },
+        question: { text: "Open Scheduled Jobs.", reason, askedAt: at },
+      };
       expect(
-        parseDebugState({
-          ...base,
-          format: 6,
-          cases: [{ ...earlier, question: { ...chained.question, reason } }],
-        }).cases[0]?.question?.reason,
-      ).toBe(reason);
-    expect(() => parseDebugState({ ...base, format: 9, cases: [] })).toThrow(
-      "A newer version of Code60 wrote Debugger state format 9.",
+        parseDebugState({ ...base, workflowQuestions: false, format: 8, cases: [asked] }).cases,
+      ).toEqual([asked]);
+    },
+  );
+
+  it("refuses removed cases, their settings and spec links in the current format", () => {
+    expect(DEBUG_STATE_FORMAT).toBe(9);
+    const current = { ...base, format: DEBUG_STATE_FORMAT };
+    expect(parseDebugState({ ...current, cases: [job] }).cases).toEqual([job]);
+    for (const bad of [
+      { ...current, cases: [spec] },
+      { ...current, cases: [workflow] },
+      { ...current, cases: [{ ...job, link: spec.link }] },
+      { ...current, cases: [], workflowQuestions: true },
+    ])
+      expect(() => parseDebugState(bad)).toThrow();
+    expect(() => parseDebugState({ ...base, format: 10, cases: [] })).toThrow(
+      "A newer version of Code60 wrote Debugger state format 10.",
     );
   });
 
   it.each([2, 3, 4, 5, 6, 7])(
-    "splits the shared switch in format %i without opting into reports",
+    "reads the shared switch of format %i without opting into reports",
     (format) => {
-      for (const relayEscalation of [true, false]) {
-        const old = {
-          format,
-          revision: 3,
-          lastHeartbeatRunId: null,
-          relayEscalation,
-          relayBriefs: [],
-          cases: [],
-        };
-        expect(parseDebugState(old)).toEqual({
-          ...old,
-          format: DEBUG_STATE_FORMAT,
-          relayEscalation: false,
-          workflowQuestions: relayEscalation,
-        });
-      }
+      for (const relayEscalation of [true, false])
+        expect(
+          parseDebugState({ ...base, format, relayEscalation, cases: [] }).relayEscalation,
+        ).toBe(false);
     },
   );
 
@@ -271,46 +267,20 @@ describe("Debugger state format", () => {
 });
 
 describe("incident brief prompts", () => {
-  let next = 0;
-  const randomUUID = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
-  const spec = { id: "00000000-0000-4000-8000-00000000a001", projectId: randomUUID() };
-  const brief = (code: string, extra: object = { spec }) => ({
-    id: randomUUID(),
-    symptoms: [{ source: "event", code, summary: "Waits.", observedAt: "2026-12-16T00:00:00Z" }],
-    ...extra,
-  });
-
   it("marks only a rendered brief as an incident turn", () => {
     expect(isIncidentBriefPrompt(renderIncidentBrief([]))).toBe(true);
     expect(isIncidentBriefPrompt("Code60 incident brief.")).toBe(false);
     expect(isIncidentBriefPrompt(`Hello\n${renderIncidentBrief([])}`)).toBe(false);
   });
 
-  it("reads the specs of factory_waiting cases only", () => {
-    expect(
-      incidentBriefWaitingSpecs(
-        renderIncidentBrief([
-          brief("factory_waiting"),
-          brief("spec_attention", { spec: { id: randomUUID(), projectId: randomUUID() } }),
-          brief("factory_waiting", {}),
-          brief("factory_waiting", { spec: { id: "../x", projectId: spec.projectId } }),
-        ]),
-      ),
-    ).toEqual([spec]);
-    expect(
-      incidentBriefWaitingSpecs(JSON.stringify({ incidents: [brief("factory_waiting")] })),
-    ).toEqual([]);
-    const head = renderIncidentBrief([]).replace(/\{[\s\S]*$/, "");
-    expect(incidentBriefWaitingSpecs(`${head}not json`)).toEqual([]);
-    expect(incidentBriefWaitingSpecs(`${head}{"incidents": 1}`)).toEqual([]);
-  });
-
-  it("words the factory_waiting exception the same in the brief and Relay's addendum", () => {
-    const sentence =
-      "For a factory_waiting case, read the build with code60_factory_status and code60_read_workflow. Use code60_answer_workflow only when the workflow offers you that action, you have authority and the answer is clear. Otherwise send evidence or questions to its Work Owner with code60_send. Use code60_incident_ask when the person is needed.";
-    expect(INCIDENT_BRIEF_TEMPLATE).toContain(sentence);
-    expect(RELAY_OPERATING_ADDENDUM).toContain(sentence);
-    expect(INCIDENT_BRIEF_TEMPLATE).toContain("start unrelated work");
-    expect(RELAY_OPERATING_ADDENDUM).toContain("Do not dispatch workers, change plans");
+  it("limits a brief to incident work in the brief and in Relay's addendum", () => {
+    expect(INCIDENT_BRIEF_TEMPLATE).toContain(
+      "Do not dispatch workers, change settings or start unrelated work for this brief.",
+    );
+    expect(RELAY_OPERATING_ADDENDUM).toContain(
+      "Do not dispatch workers or resume other work because of a brief.",
+    );
+    for (const text of [INCIDENT_BRIEF_TEMPLATE, RELAY_OPERATING_ADDENDUM])
+      expect(text).not.toMatch(/factory|workflow/i);
   });
 });

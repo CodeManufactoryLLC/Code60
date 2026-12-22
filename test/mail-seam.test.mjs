@@ -85,7 +85,7 @@ describe("the mail seam", () => {
 
   it("finds the automatic sender builders the repository exports", () => {
     expect(senderBuilders()).toEqual(
-      expect.arrayContaining(["workerUpdatesSender", "specChatSender", "automaticSender"]),
+      expect.arrayContaining(["workerUpdatesSender", "briefSender", "automaticSender"]),
     );
   });
 
@@ -156,10 +156,9 @@ describe("the mail seam", () => {
 
   it("lists only sends that are not automatic mail as seams, each with a reason", () => {
     expect(Object.keys(SEAM_SENDS).sort()).toEqual([
+      "src/application/host-chat-mail.ts",
       "src/application/host-chats.ts",
-      "src/application/spec-chat-host.ts",
       "src/core/run.ts",
-      "src/core/workflow-engine.ts",
     ]);
     for (const [file, site] of Object.entries(SEAM_SENDS)) {
       expect(file.startsWith("src/application/mail/"), file).toBe(false);

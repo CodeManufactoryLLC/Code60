@@ -19,7 +19,7 @@ describe("page icons", () => {
     }
     expect(pageIcon("system")).toBe("chip");
     expect(pageIcon("github")).toBe("settings");
-    expect(hubOf("factory")).toBeUndefined();
+    expect(hubOf("projects")).toBeUndefined();
   });
   it("gives hub-only pages a fitting icon and falls back to a document", () => {
     expect(pageIcon("sessions")).toBe("database");

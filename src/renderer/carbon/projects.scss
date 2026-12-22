@@ -1,0 +1,119 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+@layer carbon-app {
+  .projects-page {
+    @include type.type-style('body-01');
+    box-sizing: border-box;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+    // Every tab flows down the page, which is its one scroll.
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding-block-end: space.$spacing-09;
+
+    > .table-controls {
+      padding: 0;
+      margin: 0 0 space.$spacing-05;
+    }
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .projects-page > .project-tab {
+    padding: space.$spacing-05 0 0;
+  }
+
+  .project-tab-line {
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  // A project's pull requests and issues: titled Carbon tables, one after another.
+  .project-github {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-07;
+
+    .github-link {
+      color: var(--cds-link-primary);
+      text-decoration: none;
+
+      &:hover {
+        color: var(--cds-link-primary-hover);
+        text-decoration: underline;
+      }
+
+      &:focus-visible {
+        outline: 1px solid var(--cds-focus);
+        outline-offset: 1px;
+      }
+    }
+
+    .github-checks {
+      display: inline-flex;
+      align-items: center;
+      gap: space.$spacing-03;
+    }
+
+    .github-checks-detail {
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .project-github-table {
+    padding: 0;
+  }
+
+  .project-github-empty {
+    color: var(--cds-text-secondary);
+  }
+
+  .project-github-title,
+  .project-github-branch {
+    min-inline-size: 9rem;
+    overflow-wrap: anywhere;
+  }
+
+  .project-github-nowrap {
+    white-space: nowrap;
+  }
+
+  .project-github-id {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--cds-text-secondary);
+  }
+
+  .project-chats {
+    max-inline-size: 48rem;
+
+    .carbon-app & .project-chat-title:focus-visible {
+      // Keep keyboard focus visible despite the app-wide Carbon focus reset.
+      outline: 2px solid var(--cds-text-primary) !important;
+      outline-offset: -2px;
+    }
+  }
+
+  .projects-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-05;
+  }
+
+  .projects-path {
+    @include type.type-style('label-01');
+    margin: space.$spacing-02 0 0;
+    color: var(--cds-text-secondary);
+  }
+}

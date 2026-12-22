@@ -43,7 +43,7 @@ export async function openNavigation(page: Page) {
 
 /**
  * Opens Home through the Code60 wordmark. Home has no sidebar row, and once a database is
- * connected it opens the Factory instead.
+ * connected it opens Chats instead.
  */
 export async function openHome(page: Page) {
   await page.getByRole("link", { name: "Code60", exact: true }).click();
@@ -58,23 +58,6 @@ export async function closeNavigationOverlay(page: Page) {
   if ((await toggle.getAttribute("id")) !== "navigation-menu-button") return;
   if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
   await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
-}
-
-/** Opens a page from Commands, which lists every page, including those without a sidebar row. */
-export async function openPageFromCommands(page: Page, label: string) {
-  // An open overlay navigation would cover the page that opens.
-  await closeNavigationOverlay(page);
-  await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
-}
-
-/** Opens the Factory's line from its sidebar row. */
-export async function openFactory(page: Page) {
-  const nav = await openNavigation(page);
-  await nav
-    .getByRole("tablist", { name: "Primary", exact: true })
-    .getByRole("tab", { name: "Factory", exact: true })
-    .click();
-  await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
 }
 
 /** Opens the System or Settings page, on its list of destinations, from its sidebar row. */

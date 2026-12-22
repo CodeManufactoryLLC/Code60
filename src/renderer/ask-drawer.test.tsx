@@ -50,26 +50,6 @@ const state = (chats: OrchestrationChat[]) =>
     },
     chatEventsByRun: {},
   }) as unknown as ShownState;
-const SPEC = "00000000-0000-4000-8000-000000000002";
-const specChat = {
-  kind: "project",
-  projectId: "p",
-  spec: { id: SPEC },
-  title: "JSON output",
-  run: {
-    id: "spec-run",
-    agent: "fake",
-    status: "idle",
-    turns: 1,
-    pending: [],
-    stopping: false,
-    modeChanging: false,
-  },
-} as unknown as OrchestrationChat;
-const specPage = {
-  label: "Spec: JSON output",
-  page: { kind: "spec" as const, project: "/repo", specId: SPEC },
-};
 const drawer = (chats: OrchestrationChat[], ask: Pick<AskState, "page"> = { page: undefined }) =>
   renderToStaticMarkup(
     <AskDrawer
@@ -115,41 +95,13 @@ describe("AskDrawer", () => {
 
   it("shows Relay the page that goes with each message as a removable tag, and no page buttons", () => {
     const html = drawer([project, relay], {
-      page: { label: "Spec: new", page: { kind: "spec", project: "/repo" } },
+      page: { label: "Project: repo", page: { kind: "project", project: "/repo" } },
     });
     expect(html).toContain('aria-label="Page"');
-    expect(html).toContain("Spec: new");
-    expect(html).toContain('aria-label="Remove Spec: new"');
-    // The page's own steps, such as Approve, stay on the page beside the drawer.
-    expect(html).not.toContain("Approve");
-    // With no Work Owner open there is nothing to switch to.
+    expect(html).toContain("Project: repo");
+    expect(html).toContain('aria-label="Remove Project: repo"');
+    // Ask is always Relay, so there is no chat to switch to.
     expect(html).not.toContain('id="ask-drawer-chat"');
-  });
-
-  it("keeps Relay and the spec context whether or not a Work Owner exists", () => {
-    for (const chats of [
-      [project, relay],
-      [project, relay, specChat],
-    ]) {
-      const html = drawer(chats, { page: specPage });
-      expect(html).toContain("SHARED_QUEUED_TEXT");
-      expect(html).toContain('aria-label="Remove Spec: JSON output"');
-      expect(html).not.toContain("Start Work Owner");
-      expect(html).not.toContain('id="ask-drawer-chat"');
-      expect(html).not.toContain('data-chat-id="spec-run"');
-    }
-  });
-
-  it("keeps Relay on a Factory build's page", () => {
-    const html = drawer([project, relay, specChat], {
-      page: {
-        label: "Workflow: build",
-        page: { kind: "workflow", project: "/repo", workflowId: SPEC },
-        specId: SPEC,
-      },
-    });
-    expect(html).toContain("SHARED_QUEUED_TEXT");
-    expect(html).toContain('aria-label="Remove Workflow: build"');
   });
 
   it("still opens before Relay is listed", () => {

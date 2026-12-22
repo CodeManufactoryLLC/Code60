@@ -79,28 +79,23 @@ export async function goldenJourney(fixture: GoldenApplication, setupDatabase?: 
     await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message", exact: true });
-    const request = `Plan a change in ${repo}\nCreate result.txt containing "human accepted target" followed by a newline. Use an isolated worktree and wait for my approval.`;
-    await composer.fill(request);
-    await composer.press("Enter");
-    const plan = page.getByRole("region", { name: "Plan", exact: true });
-    await expect(
-      plan.getByRole("heading", { name: "Relay target plan", exact: true }),
-    ).toBeVisible();
+    const request = `Change ${repo}\nCreate result.txt containing "requested target" followed by a newline. Use an isolated worktree.`;
     expect((await page.evaluate(() => window.code60.snapshot())).runs).toHaveLength(0);
     expect(git("worktree", "list", "--porcelain")).toBe(worktrees);
     await unchanged();
-    await plan.getByRole("button", { name: "Accept", exact: true }).click();
+    await composer.fill(request);
+    await composer.press("Enter");
     await expect
       .poll(async () => readFile(join(repo, "result.txt"), "utf8"), { timeout: 30_000 })
-      .toBe("human accepted target\n");
+      .toBe("requested target\n");
     await unchanged();
     const completed = await page.evaluate(() => window.code60.snapshot());
     const worker = completed.runs.find((run) => run.relay);
     expect(worker?.record.worktree).toBeTruthy();
     await chat.getByRole("button", { name: "1 file changed", exact: true }).click();
-    const panel = page.locator("#relay-plan-panel");
+    const panel = page.locator("#relay-panel");
     await expect(panel.locator(".review-panel .review-diff-editor")).toContainText(
-      "human accepted target",
+      "requested target",
     );
     await composer.fill("An existing unsent draft.");
     const editor = panel.locator(".modified .inputarea").last();
@@ -128,7 +123,7 @@ export async function goldenJourney(fixture: GoldenApplication, setupDatabase?: 
       /cds--btn--danger/,
     );
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("human accepted target\n");
+    expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("requested target\n");
     await unchanged();
     await undo.click();
     confirm = page.getByRole("dialog", { name: "Undo this request?", exact: true });
@@ -140,7 +135,7 @@ export async function goldenJourney(fixture: GoldenApplication, setupDatabase?: 
     await expect(composer).toHaveValue(request);
     await unchanged();
     expect(await readFile(join(worker?.record.worktree as string, "result.txt"), "utf8")).toBe(
-      "human accepted target\n",
+      "requested target\n",
     );
     expect(errors).toEqual([]);
     await page.screenshot({ path: test.info().outputPath("browser-golden-path.png") });

@@ -10,7 +10,6 @@ import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { KeyboardShortcutsSettings } from "./keyboard-shortcuts-settings.js";
 import { type SettingsSectionId, settingsLabels } from "./navigation.js";
 import { ControlDescription } from "./overlays.js";
-import { FactoryAppearanceSetting, FactoryWallpaperSetting } from "./plugins/index.js";
 import { type RulesApi, RulesSettings } from "./rules-settings.js";
 import { SettingsCard, SettingsHeader } from "./settings-layout.js";
 import { type RowDensity, rowDensities, type TableLines } from "./table-preferences.js";
@@ -130,10 +129,6 @@ export function SettingsPage({
                 </Button>
               </div>
             </div>
-          </SettingsCard>
-          <SettingsCard title="Factory page">
-            <FactoryWallpaperSetting />
-            <FactoryAppearanceSetting />
           </SettingsCard>
           <SettingsCard title="Accessibility">
             <div className="settings-row">

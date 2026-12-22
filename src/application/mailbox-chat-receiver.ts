@@ -10,8 +10,8 @@ import { pickChatMail } from "./mail/chat-mail.js";
 import type { MailReceiverResult } from "./mailbox.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 
-/** A parsed `chat:<runId>` or `spec:<specId>` address. */
-type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" | "spec" }>;
+/** A parsed `chat:<runId>` address. */
+type ChatAddress = Extract<ReturnType<typeof parseMailAddress>, { kind: "chat" }>;
 
 /** An open project as the chat mailboxes need it: its chats, and whether it was closed. */
 export interface ChatMailProject {
@@ -19,7 +19,7 @@ export interface ChatMailProject {
   state: {
     conversations: Pick<
       ConversationCoordinator,
-      "sessions" | "mailFree" | "deliverMail" | "specChats" | "worker"
+      "sessions" | "mailFree" | "deliverMail" | "sendMail" | "worker"
     >;
   };
 }
@@ -39,7 +39,7 @@ export interface ChatMailPorts<Project extends ChatMailProject = ChatMailProject
   now?(): Date;
 }
 
-/** Given for a chat or Work Owner whose project is not loaded: a failed try, tried again later. */
+/** Given for a chat whose project is not loaded: a failed try, tried again later. */
 export const PROJECT_NOT_OPEN = "project not open";
 
 /** The line a batch of mail is labelled with in the chat: "Mail from Relay". */
@@ -48,20 +48,15 @@ export function mailLabel(senders: readonly string[]): string {
   return `Mail from ${names.filter(Boolean).join(", ") || "Code60"}`;
 }
 
-/** The mailbox addresses that reach a chat: its own, and its spec's when it is a Work Owner. */
-export function chatMailAddresses(session: Pick<ChatSession, "spec" | "run">): MailAddress[] {
-  const addresses = [
-    ...(session.spec?.id ? [`spec:${session.spec.id}`] : []),
-    ...(session.run?.id ? [`chat:${session.run.id}`] : []),
-  ];
-  return addresses.filter(isMailAddress);
+/** The mailbox addresses that reach a chat: its own, once it has started. */
+export function chatMailAddresses(session: Pick<ChatSession, "run">): MailAddress[] {
+  return (session.run?.id ? [`chat:${session.run.id}`] : []).filter(isMailAddress);
 }
 
 /**
- * Project chats and Work Owners as mail receivers. `spec:<id>` is that spec's Work Owner, opened
- * through `SpecChats.open` (reopened when it was closed, resumed when it is saved history);
- * `chat:<runId>` is the chat with that run among the open projects' chats. Each batch is one
- * automatic turn labelled "Mail from <sender>", never a message the person sent.
+ * Project chats, Work Owners included, as mail receivers. `chat:<runId>` is the chat with that run
+ * among the open projects' chats. Each batch is one automatic turn labelled "Mail from <sender>",
+ * never a message the person sent.
  */
 export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject>
   implements ChatMail
@@ -71,32 +66,26 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
 
   constructor(private readonly ports: ChatMailPorts<Project>) {}
 
-  /** What stands behind a `chat:` or `spec:` address right now. */
-  async receiver(address: MailAddress, parsed: ChatAddress): Promise<MailReceiverResult> {
+  /** What stands behind a `chat:` address right now. */
+  receiver(address: MailAddress, parsed: ChatAddress): MailReceiverResult {
     if (this.gone.has(address)) return "gone";
     const found = this.find(parsed);
     // A chat's mailbox is known only while its project is loaded, so this is tried again.
     if (!found) return { unreachable: PROJECT_NOT_OPEN };
-    const { project } = found;
+    const { project, session } = found;
     const conversations = project.state.conversations;
-    const session =
-      parsed.kind === "spec"
-        ? await this.ports.run(project, () => conversations.specChats().open(parsed.specId))
-        : found.session;
     return {
       free: () => !project.closed && conversations.mailFree(session),
       // The chat's routes rank and group its mail (REQ-3.1, REQ-3.2), even while it piles up.
       pick: (due) =>
         pickChatMail(
           due,
-          parsed.kind === "spec" ? `spec:${parsed.specId}` : `chat:${parsed.runId}`,
+          `chat:${parsed.runId}`,
           (runId) => conversations.worker(runId)?.taskId ?? undefined,
         ),
       deliver: (text) =>
         conversations.deliverMail(session, () =>
-          this.ports.run(project, () =>
-            conversations.specChats().mail(session, this.label(address), text),
-          ),
+          this.ports.run(project, () => conversations.sendMail(session, this.label(address), text)),
         ),
     };
   }
@@ -145,10 +134,7 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
     for (const address of chatMailAddresses(session)) this.ports.kick(address);
   }
 
-  /**
-   * The chat was replaced or deleted. A Work Owner keeps its `spec:` mailbox, since that address
-   * opens the spec's chat again; mail for the chat's own address is passed on.
-   */
+  /** The chat was replaced or deleted: mail for its address is passed on. */
   closed(session: ChatSession): void {
     const id = session.run?.id;
     const address = id ? `chat:${id}` : undefined;
@@ -161,8 +147,8 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
   private find(parsed: ChatAddress) {
     for (const project of this.ports.projects()) {
       if (project.closed) continue;
-      const session = project.state.conversations.sessions.find((entry) =>
-        parsed.kind === "spec" ? entry.spec?.id === parsed.specId : entry.run?.id === parsed.runId,
+      const session = project.state.conversations.sessions.find(
+        (entry) => entry.run?.id === parsed.runId,
       );
       if (session) return { project, session };
     }

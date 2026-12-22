@@ -1,27 +1,18 @@
 import type { IconName } from "./icons.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
-// Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the Factory that runs the
-// work, the projects it runs on, then the conversational and lookup destinations, and last the
-// System and Settings pages, which list what shows, maintains and configures Code60 itself. Home
-// leaves the sidebar: its id still opens, and opens the Factory once a database is connected
-// (`openedPage`).
-export const primaryItems = [
-  "inbox",
-  "factory",
-  "projects",
-  "chat",
-  "search",
-  "system",
-  "settings",
-] as const;
+// Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the projects, then
+// the conversational and lookup destinations, and last the System and Settings pages, which list
+// what shows, maintains and configures Code60 itself. Home leaves the sidebar: its id still opens,
+// and opens Chats once a database is connected (`openedPage`).
+export const primaryItems = ["inbox", "projects", "chat", "search", "system", "settings"] as const;
 
 type PrimaryItem = (typeof primaryItems)[number];
 
 /**
  * The destinations a hub page lists instead of the sidebar, each alphanumeric by visible label
- * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Memory and
- * Specs; Settings gathers its own sections with the connections (GitHub, MCP Servers,
+ * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Memory;
+ * Settings gathers its own sections with the connections (GitHub, MCP Servers,
  * Providers), Commands, System Prompts, and the contributor and experimental pages.
  */
 export const hubPages = {
@@ -34,7 +25,6 @@ export const hubPages = {
     "memory",
     "schedules",
     "system-manager",
-    "specs",
     "usage",
   ],
   settings: [
@@ -71,7 +61,6 @@ export function hubOf(id: string): Hub | undefined {
 /** The IBM Carbon icon left of each top-level row. */
 export const topLevelIcons = {
   inbox: "email",
-  factory: "industry",
   projects: "folder",
   chat: "chat",
   search: "search",
@@ -83,7 +72,6 @@ export const topLevelIcons = {
 const hubIcons: Partial<Record<PageId, IconName>> = {
   home: "home",
   "custom-agents": "ai-agent",
-  workflows: "flow",
   automations: "flow",
   files: "folder",
   sessions: "database",

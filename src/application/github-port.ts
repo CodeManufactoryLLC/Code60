@@ -1,15 +1,14 @@
 import {
-  type FactoryStageLabel,
   GITHUB_APP,
   type GithubAccount,
+  type GithubBranchPull,
   type GithubChecks,
-  type GithubCommitChecks,
-  type GithubFactoryPull,
-  type GithubFactoryPullState,
   type GithubIssue,
   type GithubMergedPullRequest,
   type GithubProblem,
+  type GithubPullDraft,
   type GithubPullRequest,
+  type GithubPullState,
   type GithubRepository,
   type GithubRepositoryDefaults,
   type GithubWrite,
@@ -168,41 +167,37 @@ export interface GithubPort {
     signal?: AbortSignal,
   ): Promise<{ rerun?: number }>;
   /**
-   * Opens the pull request of a Factory build, sent once and never retried. A failure
+   * Opens a pull request, sent once and never retried. A failure
    * that may have reached GitHub is a `GithubError` marked `uncertain`.
    */
   openPullRequest(
     token: string,
     repository: GithubRepository,
-    pull: GithubFactoryPull,
+    pull: GithubPullDraft,
     signal?: AbortSignal,
   ): Promise<{ number: number }>;
-  /**
-   * Puts the Factory's stage label `label` on issue or pull request `number` and removes the other
-   * labels of the fixed set, or removes them all when `label` is null (KB-SUB-002). Labels outside
-   * the set are never touched. A failure that may have reached GitHub is marked `uncertain`.
-   */
-  stageLabel(
+  /** Pull requests from one branch of the repository itself, open or not, newest first. */
+  branchPulls(
+    token: string,
+    repository: GithubRepository,
+    branch: string,
+    signal?: AbortSignal,
+  ): Promise<GithubBranchPull[]>;
+  /** Changes a pull request's title or body, sent once and never retried. */
+  editPullRequest(
     token: string,
     repository: GithubRepository,
     number: number,
-    label: FactoryStageLabel | null,
+    change: { title?: string | undefined; body?: string | undefined },
     signal?: AbortSignal,
   ): Promise<void>;
-  /** One pull request as the Factory needs it before and after a merge: a fixed GraphQL read. */
-  factoryPull(
+  /** One pull request as it stands before and after a merge: a fixed GraphQL read. */
+  pullState(
     token: string,
     repository: GithubRepository,
     number: number,
     signal?: AbortSignal,
-  ): Promise<GithubFactoryPullState>;
-  /** Check runs and commit statuses of one commit, the first GitHub lists by name: a fixed GraphQL read. */
-  commitChecks(
-    token: string,
-    repository: GithubRepository,
-    commit: string,
-    signal?: AbortSignal,
-  ): Promise<GithubCommitChecks>;
+  ): Promise<GithubPullState>;
   /**
    * Adds a pull request to its merge queue while its head is `head`: the one GraphQL mutation
    * Code60 sends, sent once and never retried.

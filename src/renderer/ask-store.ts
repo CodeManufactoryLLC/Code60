@@ -3,12 +3,10 @@ import type { ChatPage } from "../bridge/index.js";
 
 /** What the shown page tells the one assistant: what the person is looking at. */
 export interface AskPage {
-  /** Shown above the composer, such as "Spec: JSON output". */
+  /** Shown above the composer, such as "Project: web". */
   label: string;
   /** Sent with each message, so the assistant knows what "this" means. */
   page: ChatPage;
-  /** The spec whose Work Owner remains visible while its build is shown. */
-  specId?: string | undefined;
 }
 
 export interface AskState {
@@ -65,7 +63,7 @@ export class AskStore {
 
 /** What identifies an offer: a changed label or page offers it again. */
 export function askPageKey(page: AskPage): string {
-  return JSON.stringify([page.label, page.page, page.specId ?? null]);
+  return JSON.stringify([page.label, page.page]);
 }
 
 /** Offers `page` to the Ask drawer while `active`, again only when what it shows changes. */
@@ -85,7 +83,7 @@ export function useAskPage(page: AskPage | undefined, active: boolean): void {
 export const AskStoreContext = createContext<AskStore | undefined>(undefined);
 
 /** The app's Ask store; undefined outside the app shell. */
-export const useAskStore = () => useContext(AskStoreContext);
+const useAskStore = () => useContext(AskStoreContext);
 
 const closed: AskState = { open: false, page: undefined };
 const noStore = () => () => {};

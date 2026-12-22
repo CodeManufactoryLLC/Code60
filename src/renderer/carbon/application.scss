@@ -18,7 +18,7 @@
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
 // The product navigation's width, docked or opened over the page.
-$product-navigation-width: 24rem;
+$product-navigation-width: 12rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -237,7 +237,6 @@ $product-navigation-width: 24rem;
     .cds--form-item.field-count { max-inline-size: 12rem; }
     .cds--form-item.field-choice { max-inline-size: 16rem; }
     .cds--form-item.field-name { max-inline-size: 24rem; }
-    .cds--form-item.field-command { max-inline-size: 36rem; }
     .code60-surface { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; }
     :is(.page-panel, .chat-main, .file-panel, .workspace-breadcrumbs, .sidebar-navigation-card) {
       border-radius: 0;
@@ -318,19 +317,6 @@ $product-navigation-width: 24rem;
     .code60-modal .cds--modal-container.host-picker {
       margin-block: space.$spacing-07 auto;
     }
-    // A workflow task field editor: one text area that fills the dialog.
-    .code60-modal .workflow-task-dialog-full {
-      block-size: calc(100dvh - #{space.$spacing-07});
-      &[open] { display: flex; flex-direction: column; }
-      .cds--dialog-container { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
-      .cds--modal-container-body { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
-      .cds--modal-content.cds--modal-content { display: flex; flex: 1 1 0; flex-direction: column; gap: space.$spacing-03; margin-block-end: 0; padding-block-end: space.$spacing-05; mask-image: none; }
-      .workflow-task-dialog-help { flex: none; margin: 0; color: var(--cds-text-secondary); }
-      .cds--form-item { display: flex; flex: 1 1 0; flex-direction: column; min-block-size: 0; }
-      .cds--text-area__wrapper { display: flex; flex: 1 1 0; min-block-size: 0; }
-      textarea { flex: 1 1 0; block-size: auto; min-block-size: 8rem; resize: none; line-height: 1.5; }
-      .workflow-task-checks textarea { font-family: var(--mono); }
-    }
     // Native Dialog loads after ComposedModal and otherwise gives every size the medium width.
     .code60-modal .cds--modal-container--sm {
       @include bp.breakpoint(md) { inline-size: 60%; }
@@ -342,27 +328,6 @@ $product-navigation-width: 24rem;
       @include bp.breakpoint(lg) { inline-size: 84%; }
       @include bp.breakpoint(xlg) { inline-size: 72%; }
     }
-    // Keep the dialog inside its panel. The native backdrop dims the whole window,
-    // including the header and sidebar that are inert while the dialog is open.
-    .code60-modal.panel-modal {
-      --panel-gap: min(48px, calc(var(--panel-width) / 10), calc(var(--panel-height) / 10));
-      --dialog-width: calc(var(--panel-width) - 2 * var(--panel-gap));
-      --dialog-height: calc(var(--panel-height) - 2 * var(--panel-gap));
-      inset: var(--panel-inset);
-      inline-size: auto;
-      block-size: auto;
-
-      dialog.cds--modal-container {
-        inset: var(--panel-inset);
-        max-inline-size: var(--dialog-width);
-        max-block-size: var(--dialog-height);
-        min-inline-size: 0;
-        min-block-size: 0;
-
-        .cds--dialog-container { max-block-size: var(--dialog-height); }
-      }
-    }
-
     .command-palette {
       .cds--modal-header {
         margin-block-end: 0;
@@ -833,10 +798,6 @@ $product-navigation-width: 24rem;
         .transcript-content[data-variant="agent"],
         .event.message .chat-markdown, .event.message pre,
         .chat-step-prose,
-        .plan-title, .plan-description, .plan-section-list li, .plan-task-text,
-        .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
-        .workflow-task-list strong, .workflow-live-log pre, .workflow-task-modal p,
-        .workflow-modal-body pre, .workflow-modal-body p,
         .memory-recall-text, .memory-source-text, .memory-condition,
         .memory-edit textarea
       ) {
@@ -972,17 +933,14 @@ $product-navigation-width: 24rem;
     .database-notice {position:static; margin:0;}
     .content-page-header-slot {margin:0; min-block-size:0;}
   }
-  // Shared page titles, including inline spec titles and the Mission Control heading.
+  // Shared page titles, including the Mission Control heading.
   .carbon-app .page-title-text,
   .carbon-app .mission-control-page .mission-control-heading {
     font-family: "IBM Plex Serif", Georgia, serif;
     font-weight: 200;
   }
 
-  .specs-details .capability-files {
-    @include meta.load-css('@carbon/react/scss/components/link');
-  }
-  .app[data-product-screen], .code60-modal .factory-spec-modal {
+  .app[data-product-screen] {
     .content-page-heading {
       display: flex;
       flex-wrap: wrap;
@@ -1157,12 +1115,9 @@ $product-navigation-width: 24rem;
     .changed-file .cds--accordion__title { min-width: 0; margin-inline-end: 0; }
     .settings-card {margin-inline:0; width:min(100%,46rem); border:0; background:transparent; padding-inline:0;}
     .settings-card-title { @include type.type-style('heading-03'); }
-    .workflow-player {max-width:46rem;}
     // Text actions without a variant read as links, never outlined (tertiary) buttons: flush with
     // their neighbours, accent text, no border or fill, underline on hover and keyboard focus.
-    .carbon-link-button.cds--btn--ghost,
-    .workflow-repository-link.cds--btn--ghost,
-    .workflow-task-add.cds--btn--ghost {
+    .carbon-link-button.cds--btn--ghost {
       gap: space.$spacing-03;
       padding-inline: 0;
       border-color: transparent;
@@ -1188,29 +1143,8 @@ $product-navigation-width: 24rem;
       min-block-size: 0;
       block-size: 2rem;
     }
-    // The selected repository: its icon and path, then an inline "(change)" link.
-    .workflow-repository-selected {
-      display: inline-flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: space.$spacing-03;
-      min-block-size: 3rem;
-      .carbon-icon { flex: none; }
-    }
-    .workflow-repository-name { overflow-wrap: anywhere; }
-    .workflow-repository-change.cds--btn--ghost {
-      display: inline;
-      min-block-size: 0;
-      block-size: auto;
-      padding: 0;
-      font: inherit;
-      color: var(--cds-link-primary);
-      &:hover { background: transparent; color: var(--cds-link-primary-hover); text-decoration: underline; }
-      &:active { background: transparent; }
-    }
     .product-page-grid[data-chat-active],
-    .product-page-grid[data-mission-control-active],
-    .product-page-grid[data-factory-active] {
+    .product-page-grid[data-mission-control-active] {
       max-inline-size: none;
       padding-inline: 0;
       .page-panel { margin-inline: 0; padding: 0; }
@@ -1227,8 +1161,10 @@ $product-navigation-width: 24rem;
     }
     .chat-history-rail {
       position: relative;
-      flex: 0 0 var(--chat-history-width, 16rem);
-      inline-size: var(--chat-history-width, 16rem);
+      // Never so wide that the conversation loses its 360px (chat-history-width.ts).
+      --history-inline-size: min(var(--chat-history-width, 32rem), max(12rem, 100% - 22.5rem));
+      flex: 0 0 var(--history-inline-size);
+      inline-size: var(--history-inline-size);
       block-size: 100%;
       min-block-size: 0;
       min-inline-size: 0;
@@ -1298,7 +1234,7 @@ $product-navigation-width: 24rem;
       background: transparent;
     }
   }
-  .app[data-product-screen], .code60-modal .factory-spec-modal {
+  .app[data-product-screen] {
     .chat-prompt-controls {
       .composer-model, .session-option-picker {
         min-inline-size: 0;
@@ -1834,8 +1770,6 @@ $product-navigation-width: 24rem;
   .carbon-app {
     .agent-choices .agent-choice { display: flex; align-items: center; gap: 1rem; min-block-size: 4rem; }
     .sharing-notice { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); margin-block: space.$spacing-05 0; max-inline-size: 40rem; }
-    .workflow-empty { padding-block: space.$spacing-07; }
-    .workflow-empty h2 { @include type.type-style('heading-03'); margin: 0 0 space.$spacing-05; }
     .command-form { max-inline-size: 40rem; gap: space.$spacing-06; }
     .command-form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .prompt-editor-list .cds--btn { max-inline-size: 100%; inline-size: 100%; }

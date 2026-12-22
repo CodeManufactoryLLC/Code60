@@ -1093,7 +1093,7 @@ export class HealthCheckService {
           return {
             status: "error",
             summary: "Git was not found on PATH.",
-            detail: "Git is required for isolated project worktrees and workflows.",
+            detail: "Git is required for isolated project worktrees.",
           };
         }
         if (gitVersionSupported(version) === false) {
@@ -1183,8 +1183,7 @@ export class HealthCheckService {
           return {
             status: "not_configured",
             summary: "No project database is currently connected.",
-            detail:
-              "Relay, Providers, Workflows, Scheduled Jobs and Health Check work without a database.",
+            detail: "Relay, Providers, Scheduled Jobs and Health Check work without a database.",
           };
         }
         const openCount = loadedProjects(app)?.length ?? 0;
@@ -1216,7 +1215,6 @@ export class HealthCheckService {
           { id: "relay", label: "Relay history", path: paths.relay },
           { id: "logs", label: "Diagnostic logs", path: paths.logs },
           { id: "automations", label: "Scheduler state", path: paths.automations },
-          { id: "workflows", label: "Workflow state", path: paths.workflows },
         ];
         const audited = await Promise.all(
           dirs.map(async (dir) => ({ ...dir, result: await audit(dir.path) })),

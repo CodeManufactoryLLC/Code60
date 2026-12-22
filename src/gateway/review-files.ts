@@ -4,7 +4,7 @@ import { readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { McpRuntimePorts } from "../application/index.js";
-import { FACTORY_REVIEW_TOOLS } from "../contracts/index.js";
+import { CHANGE_REVIEW_TOOLS } from "../contracts/index.js";
 
 const offset = z.number().int().nonnegative().default(0);
 const read = z.strictObject({ path: z.string(), offset });
@@ -34,7 +34,7 @@ export async function exposeReviewFiles(
   return expose({
     id: "review-files-" + randomUUID().slice(0, 12),
     owner: randomUUID(),
-    tools: FACTORY_REVIEW_TOOLS,
+    tools: CHANGE_REVIEW_TOOLS,
     async call(name, args, signal) {
       try {
         stopped.throwIfAborted();

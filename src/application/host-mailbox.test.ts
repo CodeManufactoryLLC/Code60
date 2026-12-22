@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailAddress } from "../bridge/index.js";
-import { code60Paths } from "../platform/index.js";
+import { code60Paths, privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
-import { escalationKey, MAIL_PERSON, type MailPost } from "./mailbox-store.js";
+import { MAIL_PERSON, type MailPost, openMailboxStore } from "./mailbox-store.js";
 import { sqliteAvailable } from "./projects.js";
 
-const SPEC_ID = randomUUID();
-const SPEC: MailAddress = `spec:${SPEC_ID}`;
+const SPEC: MailAddress = `spec:${randomUUID()}`;
+const OWNER: MailAddress = "chat:run-owner";
 const CHAT: MailAddress = "chat:run-chat";
 const WORKER: MailAddress = "worker:run-worker";
 const RELAY_WORKER: MailAddress = "worker:run-relay-worker";
@@ -29,14 +29,13 @@ let hosts: HostMailbox[];
 /** Whether the project's chats are free for mail, and what they were handed. */
 let free: boolean;
 let turns: { session: unknown; label: string; text: string }[];
-let opened: string[];
 
 const sessions = [
   { run: { id: "run-chat" }, title: " Fix the build ", chatGeneration: 1 },
-  { run: { id: "run-owner" }, spec: { id: SPEC_ID }, title: "", chatGeneration: 2 },
+  { run: { id: "run-owner" }, workstream: { id: randomUUID() }, title: "", chatGeneration: 2 },
 ];
 
-/** One open project with a project chat that dispatched a worker, and a spec's Work Owner. */
+/** One open project with a project chat that dispatched a worker, and a workstream's Work Owner. */
 const projects = {
   all: () => [
     {
@@ -46,17 +45,10 @@ const projects = {
           sessions,
           worker: (id: string) => (id === "run-worker" ? { generation: 1 } : undefined),
           mailFree: () => free,
-          // The project's Work Owners: a spec's chat is the session that carries its id.
-          specChats: () => ({
-            open: async (specId: string) => {
-              opened.push(specId);
-              return sessions.find((session) => session.spec?.id === specId);
-            },
-            mail: async (session: unknown, label: string, text: string) => {
-              turns.push({ session, label, text });
-              return true;
-            },
-          }),
+          sendMail: async (session: unknown, label: string, text: string) => {
+            turns.push({ session, label, text });
+            return true;
+          },
           // The turn that carries the mail ends at once.
           deliverMail: async (_session: unknown, send: () => Promise<boolean>) => ({
             accepted: await send(),
@@ -112,7 +104,6 @@ beforeEach(async () => {
   hosts = [];
   free = false;
   turns = [];
-  opened = [];
 });
 
 afterEach(async () => {
@@ -132,7 +123,7 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       "relay",
       ASSISTANT,
       CHAT,
-      SPEC,
+      OWNER,
       WORKER,
       RELAY_WORKER,
     ] satisfies MailAddress[])
@@ -141,7 +132,8 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       "assistant:old",
       "assistant:nobody",
       "chat:run-other",
-      `spec:${randomUUID()}`,
+      // No mail goes to a removed spec's Work Owner.
+      SPEC,
       "worker:run-other",
     ] satisfies MailAddress[])
       expect(() => mailbox.post(post(address))).toThrow(`There is no mailbox at ${address}`);
@@ -173,19 +165,17 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
     const mailbox = host();
     mailbox.start();
     const toChat = mailbox.post(post(CHAT, { from: "relay", kind: "request" }));
-    const toSpec = mailbox.post(post(SPEC));
+    const toOwner = mailbox.post(post(OWNER));
     await vi.waitFor(() => {
       expect(mailbox.list(CHAT)).toMatchObject([{ id: toChat.id, state: "delivered" }]);
-      expect(mailbox.list(SPEC)).toMatchObject([{ id: toSpec.id, state: "delivered" }]);
+      expect(mailbox.list(OWNER)).toMatchObject([{ id: toOwner.id, state: "delivered" }]);
     });
-    // The Work Owner is reached through its spec, the project chat through its run.
-    expect(opened).toEqual([SPEC_ID]);
     expect(turns).toEqual([
       { session: sessions[0], label: "Mail from Relay", text: expect.stringContaining(toChat.id) },
       {
         session: sessions[1],
         label: "Mail from Workflow",
-        text: expect.stringContaining(toSpec.id),
+        text: expect.stringContaining(toOwner.id),
       },
     ]);
     expect(alerts).toEqual([]);
@@ -194,12 +184,6 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
   it("passes an ended conversation's mail to the next owner in line", async () => {
     const mailbox = host();
     mailbox.start();
-
-    // A Work Owner's mail goes to Relay.
-    const toSpec = mailbox.post(post(SPEC));
-    await mailbox.closed(SPEC);
-    expect(mailbox.list(SPEC)).toMatchObject([{ state: "escalated", escalatedTo: "relay" }]);
-    expect(mailbox.list("relay")).toMatchObject([{ key: escalationKey(toSpec.id) }]);
 
     // A worker's mail goes to the conversation that dispatched it.
     mailbox.post(post(WORKER));
@@ -238,13 +222,45 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
         target: { kind: "custom-agent", id: "helper" },
       },
     ]);
-    expect(alerts.find((alert) => alert.dedupeKey === mailAlertKey(toSpec.id))).toMatchObject({
-      title: "Message not delivered: Work Owner",
-      target: { kind: "conversation", id: "run-owner" },
-    });
-
     mailbox.settle(toChat.id);
     expect(cleared).toContain(mailAlertKey(toChat.id));
+  });
+
+  it("withdraws a message between agents when its Work Owner ends, and tells no one", async () => {
+    const mailbox = host();
+    mailbox.start();
+    const key = "agent-message:m-1:relay";
+    const message = mailbox.post(post(OWNER, { from: "code60", kind: "request", key }));
+    const other = mailbox.post(post(OWNER, { from: "relay", kind: "request" }));
+    await mailbox.closed(OWNER);
+    // Its record is offered again when the Work Owner is back; other mail goes to the person.
+    expect(mailbox.list(OWNER)).toMatchObject([
+      { id: message.id, state: "settled" },
+      { id: other.id, state: "escalated", escalatedTo: MAIL_PERSON },
+    ]);
+    expect(alerts.map((alert) => alert.dedupeKey)).toEqual([mailAlertKey(other.id)]);
+  });
+
+  it("drops what an earlier Code60 left waiting for a spec's Work Owner, without an alert", async () => {
+    const path = code60Paths(env).mailbox;
+    await privateDirectory(dirname(path));
+    const before = openMailboxStore(path, { exists: () => true });
+    const old = [
+      before.insert(post(SPEC, { from: "code60", kind: "request", key: "decision:1" })),
+      before.insert(post(SPEC)),
+    ];
+    before.close();
+
+    free = true;
+    const mailbox = host();
+    mailbox.start();
+    mailbox.kick(SPEC);
+    await vi.waitFor(() =>
+      expect(mailbox.list(SPEC)).toMatchObject(old.map(({ id }) => ({ id, state: "settled" }))),
+    );
+    expect(turns).toEqual([]);
+    expect(mailbox.list("relay")).toEqual([]);
+    expect(alerts).toEqual([]);
   });
 
   it("serves Relay, a Custom Assistant and workers once their receivers are attached", async () => {

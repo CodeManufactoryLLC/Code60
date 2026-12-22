@@ -323,20 +323,20 @@ describe("GithubService sign-in", () => {
     },
   );
 
-  it("gives the Factory's push the renewed token when the sign-in is about to expire", async () => {
+  it("gives a push the renewed token when the sign-in is about to expire", async () => {
     const { service, clock, answers, poll, signedIn } = harness();
     answers.push(() => deviceCode());
     await service.connection({ action: "sign-in" });
     answers.push(() => granted());
     await poll();
     await signedIn();
-    expect(await service.factoryPushCredential("/repo")).toEqual({
+    expect(await service.pushCredential("/repo")).toEqual({
       token: ACCESS,
       repository: { owner: "acme", name: "widgets" },
     });
     clock.now += 28_800_000 - 60_000;
     answers.push(() => granted(RENEWED, RENEWED_REFRESH));
-    expect(await service.factoryPushCredential("/repo")).toEqual({
+    expect(await service.pushCredential("/repo")).toEqual({
       token: RENEWED,
       repository: { owner: "acme", name: "widgets" },
     });
@@ -422,7 +422,7 @@ describe("GithubService sign-in", () => {
     await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow(
       "GitHub is not connected",
     );
-    await expect(service.factoryPushCredential("/repo")).rejects.toThrow("GitHub is not connected");
+    await expect(service.pushCredential("/repo")).rejects.toThrow("GitHub is not connected");
     // Neither GitHub's API nor its login origin was asked anything.
     expect(api[ACCESS]?.requests).toEqual([]);
     expect(login).toEqual([]);

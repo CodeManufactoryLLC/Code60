@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { chatFileSchema, chatReferenceSchema, planSchema } from "../bridge/index.js";
+import { chatFileSchema, chatReferenceSchema } from "../bridge/index.js";
 import { type CoreDeps, TaskLoop, type TaskProposal } from "../core/index.js";
 import { containedPath, privateDirectory } from "../platform/index.js";
 import { FolderCheckpoints } from "./folder-checkpoints.js";
@@ -44,7 +44,8 @@ const checkpoint = z.strictObject({
   title: z.string().max(160).nullable().optional(),
   /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
   titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-  plans: z.array(planSchema).max(100).default([]),
+  /** Plans an earlier Code60 kept here; read past, never restored. */
+  plans: z.array(z.unknown()).max(100).default([]),
   workers: z
     .array(
       z.strictObject({
@@ -241,7 +242,7 @@ export class ChatCheckpoints {
       | "title"
       | "titleSource"
     > &
-      Partial<Pick<ChatCheckpoint, "plans" | "workers" | "references" | "files">> & {
+      Partial<Pick<ChatCheckpoint, "workers" | "references" | "files">> & {
         directProjects?: string[];
       },
   ): Promise<string> {
@@ -277,7 +278,7 @@ export class ChatCheckpoints {
             ...savedInput,
             references: input.references ?? [],
             files: input.files ?? [],
-            plans: input.plans ?? [],
+            plans: [],
             workers: input.workers ?? [],
             id,
             phase: "active",

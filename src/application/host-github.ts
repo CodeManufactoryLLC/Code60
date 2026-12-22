@@ -1,22 +1,13 @@
 import { basename } from "node:path";
 import type {
-  FactoryStageLabel,
-  GithubCommitChecks,
   GithubConnectionAction,
   GithubConnectionState,
-  GithubFactoryMerge,
-  GithubFactoryMergeResult,
-  GithubFactoryPull,
-  GithubFactoryPullState,
-  GithubIssueRequest,
-  GithubIssueText,
   GithubOverview,
   GithubOverviewRequest,
   GithubProjectOverview,
   GithubProjects,
   GithubProjectsRequest,
   GithubRepositories,
-  GithubRepositoryDefaults,
   GithubWriteRequest,
   GithubWriteResult,
 } from "../bridge/index.js";
@@ -46,8 +37,8 @@ export interface HostGithubPorts {
   projects: Projects;
   /** Every project the connected database knows: its stored ID and canonical folder. */
   knownProjects(): readonly { id: string; path: string }[];
-  /** Only the Factory's push uses Git here, with the sign-in's token. */
-  git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch" | "fetchFactoryBase">;
+  /** Only a push or fetch of a Code60 branch uses Git here, with the sign-in's token. */
+  git?: Pick<CoreDeps["git"], "resolveCommit" | "pushBranch" | "fetchBase">;
 }
 
 /** The GitHub page's connection, repository switcher and overview reads. */
@@ -125,23 +116,6 @@ export class HostGithub {
   }
 
   /**
-   * One issue's title and body, for Make spec on the Projects page: a read of the open project the
-   * request names by opaque identity, never by a path. A project that is not open is
-   * refused, as is a result read while it closed.
-   */
-  async githubIssue(request: GithubIssueRequest): Promise<GithubIssueText> {
-    const owner = this.ports.projects.byId(request.projectId);
-    const directory = owner.state.workspace?.dir;
-    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
-      throw new Error("This project or database instance is no longer open");
-    const issue = await this.ports.projects.run(owner, () =>
-      this.ports.githubService.issue(directory, request.number),
-    );
-    this.ports.projects.assertCurrent(owner);
-    return issue;
-  }
-
-  /**
    * Open pull requests, recently merged pull requests and open issues of several known projects,
    * each named by its stored ID, whether or not it is open. The folder comes from the
    * database, never the request. An ID the database does not know is answered `no-project` and
@@ -196,22 +170,31 @@ export class HostGithub {
   }
 
   /**
-   * Pushes the tip of a Factory branch of the open project at `directory` to the project's
+   * Pushes the tip of a branch of the open project at `directory` to the project's
    * repository on GitHub with the GitHub App sign-in, and returns the commit. A
    * failure's message is fixed; Git's own words, redacted and bounded, ride beside it as `detail`
    * for the person only, never for an agent or a log.
    */
-  async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
+  async pushBranch(
+    directory: string,
+    branch: string,
+    target = branch,
+    expected?: string,
+    force = false,
+  ): Promise<string> {
     const owner = this.openProject(directory);
     const git = this.ports.git;
-    if (!git?.pushFactoryBranch) throw new Error("This build of Code60 cannot push.");
-    const push = git.pushFactoryBranch;
+    if (!git?.pushBranch) throw new Error("This build of Code60 cannot push.");
+    const push = git.pushBranch;
     return this.ports.projects.run(owner, async () => {
       const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
+      if (expected !== undefined && commit !== expected)
+        throw new Error("The branch has a newer commit than the one asked for. Nothing was sent.");
       // Fixed messages: not signed in, no origin remote, or an origin that is not github.com.
-      const to = await this.ports.githubService.factoryPushCredential(directory);
+      const to = await this.ports.githubService.pushCredential(directory);
       try {
-        await push(directory, branch, commit, target, to);
+        if (force) await push(directory, branch, commit, target, to, undefined, true);
+        else await push(directory, branch, commit, target, to);
       } catch (error) {
         throw withDetail(
           `Git could not push the branch to ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository. GitHub also refuses an app's push that changes .github/workflows.`,
@@ -224,15 +207,15 @@ export class HostGithub {
 
   /**
    * Reads the tip of the branch `base` of the open project's repository on GitHub into the
-   * project's own objects, with the GitHub App sign-in, and returns that commit (KB-SUB-002).
+   * project's own objects, with the GitHub App sign-in, and returns that commit (KB-SUB-004).
    * No branch and no working tree changes. A failure carries Git's words as the push's does.
    */
-  async fetchFactoryBase(directory: string, base: string): Promise<string> {
+  async fetchBase(directory: string, base: string): Promise<string> {
     const owner = this.openProject(directory);
-    const fetch = this.ports.git?.fetchFactoryBase;
+    const fetch = this.ports.git?.fetchBase;
     if (!fetch) throw new Error("This build of Code60 cannot fetch.");
     return this.ports.projects.run(owner, async () => {
-      const to = await this.ports.githubService.factoryPushCredential(directory);
+      const to = await this.ports.githubService.pushCredential(directory);
       try {
         return await fetch(directory, base, to);
       } catch (error) {
@@ -244,102 +227,19 @@ export class HostGithub {
     });
   }
 
-  /** The Factory's reads and its merge, for the open project at `directory`. */
-  async factoryPull(directory: string, number: number): Promise<GithubFactoryPullState> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryPull(directory, number),
-    );
-  }
-
-  async factoryRepository(
+  /** One use of GitHub for the open project at `directory`, by a workstream's delivery. */
+  async forProject<T>(
     directory: string,
-    signal?: AbortSignal,
-  ): Promise<GithubRepositoryDefaults> {
+    operation: (service: GithubService) => Promise<T>,
+  ): Promise<T> {
     const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryRepository(directory, signal),
-    );
-  }
-
-  async factoryRerun(directory: string, rerun: { number: number; head: string }): Promise<number> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryRerun(directory, rerun),
-    );
-  }
-
-  async factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryCommitChecks(directory, commit),
-    );
-  }
-
-  async factoryMerge(
-    directory: string,
-    merge: GithubFactoryMerge,
-  ): Promise<GithubFactoryMergeResult> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryMerge(directory, merge),
-    );
-  }
-
-  /**
-   * The Factory's comment on the pull request it opened, sent once. The Factory keeps
-   * the number; nothing an agent wrote chooses it.
-   */
-  async commentFactoryPullRequest(
-    directory: string,
-    number: number,
-    body: string,
-  ): Promise<GithubWriteResult> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.write(directory, {
-        action: "comment",
-        target: "pull",
-        number,
-        body,
-      }),
-    );
-  }
-
-  /**
-   * The Factory's stage label on the spec's issue or its pull request, for the open project at
-   * `directory` (KB-SUB-002). The Factory keeps the number; nothing an agent wrote chooses it.
-   */
-  async factoryStageLabel(
-    directory: string,
-    number: number,
-    label: FactoryStageLabel | null,
-  ): Promise<void> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.factoryStageLabel(directory, number, label),
-    );
-  }
-
-  /**
-   * The pull request of a Factory build, for the open project at `directory`. The
-   * Factory names the project by the path it keeps. The outcome is returned even if the project
-   * closes meanwhile.
-   */
-  async openFactoryPullRequest(
-    directory: string,
-    pull: GithubFactoryPull,
-  ): Promise<{ repository: string; number: number }> {
-    const owner = this.openProject(directory);
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.openFactoryPullRequest(directory, pull),
-    );
+    return this.ports.projects.run(owner, () => operation(this.ports.githubService));
   }
 }
 
 /**
- * An error with the fixed `message` that agents, workflows and logs may read, and the failure's
- * own words, redacted and bounded, as `detail` for the person (KB-SUB-002).
+ * An error with the fixed `message` that agents and logs may read, and the failure's
+ * own words, redacted and bounded, as `detail` for the person (KB-SUB-004).
  */
 function withDetail(message: string, cause: unknown): Error & { detail?: string } {
   const detail = userErrorMessage(cause);

@@ -277,9 +277,7 @@ export function createBrowserClient(
     githubRepositories: () => call("github-repositories"),
     githubProjects: (request) => call("github-projects", request),
     githubWrite: (request) => call("github-write", request),
-    githubIssue: (request) => call("github-issue", request),
     customAgent: (request) => call("custom-agent", request),
-    workflow: (request) => call("workflow", request),
     automation: (request) => call("automation", request),
     onAutomationChanged: (listener) => {
       return events.on("automation-changed", listener);
@@ -333,11 +331,9 @@ export function createBrowserClient(
     initializeGit: (request) => call("git-initialize", request),
     commitGitSetup: (request) => call("git-commit", request),
     cancelGitSetup: (request) => call("git-cancel", request),
-    readPlan: (request) => call("plan-read", request),
     readRelayMessage: (request) => call("relay-message", request),
     readRelayHistory: (request) => call("relay-history", request),
     relayReview: (request) => call("relay-review", request),
-    planAction: (request) => call("plan-action", request),
     readReview: (request) => call("review-read", request),
     taskAction: (request) => call("task-action", request),
     reviewAction: (request) => call("review-action", request),

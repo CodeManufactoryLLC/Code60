@@ -16,8 +16,7 @@
   current context never implicitly authorizes durable learning or saved recall.
 - Embedding and codebase search live in `src/search`, usage accounting in `src/usage`
   and the Debugger's pure logic in `src/debugger`. Core
-  never imports them; callers inject what core needs, such as the workflow
-  engine's `allowPermission`. Read-only snapshots must not reconcile run state;
+  never imports them; callers inject what core needs. Read-only snapshots must not reconcile run state;
   strict listings must surface corrupt history instead of skipping it.
 - Optional desktop diagnostic sinks must be inert when absent or throwing.
   Correlate turns with generated operation IDs and emit fixed metadata once per
@@ -38,23 +37,14 @@
   through guarded journals; message Undo requires human confirmation. A project
   chat integrates straight into the project folder through those journals;
   concurrent chats' merges take turns per checkout and are three-way, so a
-  conflict writes nothing and goes back to the worker. A staged workflow
-  (approved exception) may commit to, merge between and remove
-  only its own `code60/workflow-*` integration and lane branches and their
-  worktrees under its state folder: it commits a lane when a verifier accepts
-  the task, merges that lane into the workflow's integration branch, and
-  removes a lane worktree only once all of its work is merged. It never
-  touches a project branch, never pushes, and keeps a lane that holds
-  unmerged work. Serialize
+  conflict writes nothing and goes back to the worker. Serialize
   complete preparation/write transactions per checkout. Direct-folder preimages
   reuse guarded filesystem reads and inverse journals without requiring Git;
   desktop owns their bounded private storage and manual-edit warning.
 - Mark a run `interrupted` only when its owning process is gone. Never guess a different outcome.
 - Write `run.json` atomically and append to `events.jsonl`. Create both with mode `0600`.
 - The kernel (`src/core/kernel/`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
-- A workflow is a parent run record and each worker or verifier session is a child run linked to it (`RUN_RECORD_FORMAT` 2). `WorkflowEngine` runs on kernel sessions, turns, the permission gate, active time, the workspace, pause and resume, and the ledger; plans, verifiers, retries and repair stay in the engine. Only parent and child records are written as format 2; every other record stays format 1. `workflows.sqlite` is imported once at startup and renamed only after every workflow in it was imported; on any failure it stays in place and the failure is reported.
-- Workflow and task state changes only in `transition()` (`workflow-machine.ts`: pure, tested without agents or Git). `workflow-state.ts` holds the saved shape and its queries, and `workflow-engine.ts` carries out what the machine decides. The lifecycle fields are `readonly` outside the machine: add an event, never assign them. On the path that drives a task, await `save` (`note` is for synchronous callers and callbacks), and stop work through the run's permit (`permit`, `step`) instead of another status check. A catch that reports nothing states why in a comment.
-- The workflow engine was feature-frozen from 2026-12-15 until its owner lifted the freeze on 2026-12-16 for parallel Factory builds. Keep to the fixes that came with it: state changes only through `transition()` in `workflow-machine.ts`, awaited saves, no silent catches.
+- Records of the removed workflows stay readable: `recordFormat` keeps the newest format for a record that holds workflow data, and nothing writes a new one.
 - Kernel files import only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of core imports the kernel only through `kernel/index.js`. `test/boundaries.test.ts` enforces this.
 - Desktop may read saved orchestration history without starting agents, then
   explicitly restore or hand off an ended chat with trusted operating/task
@@ -63,7 +53,7 @@
 
 - Preserve prompt dispatch timestamps and record actual turn completion before persistence/cleanup. Optional turnEnd outcome/completedAt and terminal status turn/completedAt metadata distinguish timeout, cancellation and transport failure without changing execution outcomes. Keep older events readable; never infer successful completion after a crash.
 
-- One-turn helpers (chat title, search summary, workflow draft, agent memory) run through the kernel's `oneShot`, which denies permission requests, bounds the reply and always stops the agent. Each helper keeps its own prompt, timeout, parsing and error wording, and none creates run records or worktrees.
+- One-turn helpers (chat title, search summary, change review, agent memory) run through the kernel's `oneShot`, which denies permission requests, bounds the reply and always stops the agent. Each helper keeps its own prompt, timeout, parsing and error wording, and none creates run records or worktrees.
 
 - Run preparation/recovery may accept an already resolved configuration from desktop so it can enforce enabled-provider policy. Without that explicit argument, retain the existing scheduler config loading and defaults; core must not depend on desktop preferences or setup state.
 - Default agents are every catalog agent in `STANDARD_AGENT_COMMANDS` (`contracts/provider-login.ts`), which the Providers catalog also reads; `config.json` agents override or add to them. Never keep a second agent list, so the CLI, scheduled jobs and the application agree.

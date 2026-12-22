@@ -65,7 +65,7 @@ describe("UsagePage", () => {
     expect(markup).toContain("By Model");
     expect(markup).toContain("By Surface");
     expect(markup).toContain("By Turn");
-    expect(markup).toContain("By Workflow");
+    expect(markup).not.toContain("By Workflow");
     expect(markup).toContain("By Session");
     expect(markup).toContain("Usage Timeline");
     expect(markup).toContain("Export");

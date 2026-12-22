@@ -15,9 +15,9 @@ const required = <T>(value: T | undefined | null): T => {
 };
 
 // Supporting integration, not UI E2E: validates the real provider subprocess and
-// production plan/Git/review path without claiming onboarding or renderer coverage.
-it.each(["readable", "legacy"] as const)(
-  "supports the %s fake-provider request through plan acceptance, automatic edits and message Undo",
+// production dispatch/Git/review path without claiming onboarding or renderer coverage.
+it.each(["readable", "structured"] as const)(
+  "supports the %s fake-provider request through a worker, automatic edits and message Undo",
   async (format) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "code60-workflow-integration-")));
     const repo = join(root, "target with spaces");
@@ -67,28 +67,15 @@ it.each(["readable", "legacy"] as const)(
         id: required(service.snapshot().run?.id),
         text:
           format === "readable"
-            ? `Plan a change in ${repo}\nCreate result.txt containing "human accepted target" followed by a newline. Use an isolated worktree and wait for my approval.`
-            : `Relay plan: ${JSON.stringify({ cwd: repo, workspaceMode: "worktree" })}`,
-      });
-      await vi.waitFor(
-        () => {
-          expect(service.snapshot().plans).toHaveLength(1);
-          expect(service.snapshot().run?.status).toBe("idle");
-        },
-        { timeout: 10_000 },
-      );
-      expect(service.workerSnapshot().runs).toEqual([]);
-      expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
-      const plan = await service.readPlan({
-        chatId: required(service.snapshot().conversationId),
-        planId: required(service.snapshot().plans?.[0]?.id),
-      });
-      expect(plan.state).toBe("draft");
-      await service.planAction({
-        type: "accept",
-        chatId: plan.chatId,
-        planId: plan.id,
-        revision: plan.revision,
+            ? `Change ${repo}\nCreate result.txt containing "requested target" followed by a newline. Use an isolated worktree.`
+            : `Relay target: ${JSON.stringify({
+                cwd: repo,
+                workspaceMode: "worktree",
+                prompt: JSON.stringify([
+                  { write: { path: "result.txt", content: "requested target\n" } },
+                  { message: "Target result created." },
+                ]),
+              })}`,
       });
       await vi.waitFor(
         () => {
@@ -99,10 +86,10 @@ it.each(["readable", "legacy"] as const)(
       );
       const worker = required(service.workerSnapshot().runs[0]);
       const worktree = worker.record.worktree;
-      expect(await readFile(join(worktree, "result.txt"), "utf8")).toBe("human accepted target\n");
+      expect(await readFile(join(worktree, "result.txt"), "utf8")).toBe("requested target\n");
       await vi.waitFor(
         async () =>
-          expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("human accepted target\n"),
+          expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("requested target\n"),
         { timeout: 10_000 },
       );
       expect(confirm).not.toHaveBeenCalled();
@@ -128,7 +115,7 @@ it.each(["readable", "legacy"] as const)(
         replacesDraft: false,
       };
       expect(await service.action(request)).toBeUndefined();
-      expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("human accepted target\n");
+      expect(await readFile(join(repo, "result.txt"), "utf8")).toBe("requested target\n");
       expect(git("diff", "--cached", "--binary")).toBe(staged);
       expect(git("ls-files", "--stage", "-z")).toBe(entries);
       confirm.mockResolvedValue(true);
@@ -143,13 +130,12 @@ it.each(["readable", "legacy"] as const)(
       expect(git("ls-files", "--stage", "-z")).toBe(entries);
       expect(await readFile(join(repo, ".git/index"))).toEqual(index);
       expect(git("rev-parse", "HEAD")).toBe(head);
-      expect(await readFile(join(worktree, "result.txt"), "utf8")).toBe("human accepted target\n");
+      expect(await readFile(join(worktree, "result.txt"), "utf8")).toBe("requested target\n");
       expect(confirm.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
         "undo-request",
         "undo-request",
       ]);
       expect(service.workerSnapshot().runs).toHaveLength(0);
-      expect(service.snapshot().plans).toHaveLength(0);
     } finally {
       await service.shutdown(true);
       // Shutdown can stop a starting helper after creating its PID entry but

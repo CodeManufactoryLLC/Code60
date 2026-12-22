@@ -1,0 +1,722 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  ApplicationClient,
+  WorkstreamFile,
+  WorkstreamSummary,
+  WorkstreamTask,
+} from "../src/bridge/index.js";
+
+const runtime = vi.hoisted(() => ({
+  current: undefined as
+    | ReturnType<typeof import("./support/hook-harness.js").createHookHarness>
+    | undefined,
+}));
+vi.mock("react", async (original) => {
+  const actual = await original<typeof import("react")>();
+  const { createHookHarness } = await import("./support/hook-harness.js");
+  runtime.current = createHookHarness();
+  return { ...actual, ...runtime.current.hooks };
+});
+
+import type { NavigationActions } from "../src/renderer/navigation-actions.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { CreateWorkstreamDialog } from "../src/renderer/workstreams/create-workstream.js";
+import { useWorkstreamViews } from "../src/renderer/workstreams/use-workstream-views.js";
+import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
+import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
+import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
+import {
+  FileViewPanel,
+  PullPanel,
+  TaskPanel,
+} from "../src/renderer/workstreams/workstream-panel.js";
+import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
+import { WorkstreamTree } from "../src/renderer/workstreams/workstream-tree.js";
+import { elements } from "./support/hook-harness.js";
+
+type Node = ReturnType<typeof elements>[number];
+type Fn = (...args: unknown[]) => unknown;
+const harness = () => {
+  if (!runtime.current) throw new Error("Hook runtime missing");
+  return runtime.current;
+};
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Elements with those a component takes in other props, such as a dialog's footer. */
+const all = (node: unknown): Node[] =>
+  elements(node).flatMap((each) => [each, ...all(each.props.footer)]);
+const words = (node: unknown): string =>
+  Array.isArray(node)
+    ? node.map(words).join("")
+    : typeof node === "string"
+      ? node
+      : node && typeof node === "object" && "props" in node
+        ? words((node as Node).props.children)
+        : "";
+const button = (node: unknown, label: string) => {
+  const found = all(node).find(
+    (each) => "onClick" in each.props && (words(each) === label || each.props.label === label),
+  );
+  if (!found) throw new Error(`No button ${label}`);
+  return found;
+};
+const field = (node: unknown, label: string) => {
+  const found = all(node).find(
+    (each) => each.props.labelText === label || each.props["aria-label"] === label,
+  );
+  if (!found) throw new Error(`No field ${label}`);
+  return found;
+};
+const call = (node: Node, prop: string, ...args: unknown[]) => (node.props[prop] as Fn)(...args);
+const click = (node: unknown, label: string) => call(button(node, label), "onClick");
+const type = (node: unknown, label: string, value: string) =>
+  call(field(node, label), "onChange", { target: { value } });
+const notices = (node: unknown) =>
+  all(node)
+    .filter((each) => typeof each.props.message === "string")
+    .map((each) => each.props.message);
+const submit = (node: unknown) => {
+  const form = all(node).find((each) => each.type === "form");
+  if (!form) throw new Error("No form");
+  call(form, "onSubmit", { preventDefault() {} });
+};
+
+/** Renders until its effects and promises have settled. */
+async function shown<T>(component: () => T): Promise<T> {
+  harness().render(component);
+  await settle();
+  harness().render(component);
+  await settle();
+  return harness().render(component);
+}
+
+const task = (digest: string, title = "Write"): WorkstreamTask => ({
+  digest,
+  modified: "",
+  task: { format: 1, id: "t", title, status: "open", steps: [{ text: "One" }] },
+});
+const file = (text: string, digest = "d1") => ({ path: "a.md", text, digest }) as WorkstreamFile;
+const keeper = () => {
+  let value: unknown;
+  return {
+    get: () => value,
+    set: (next: unknown) => {
+      value = next;
+    },
+  };
+};
+
+const LIMITS = { autonomy: "pull_request" as const, dailyMinutes: null };
+
+beforeEach(() => {
+  vi.stubGlobal("document", { visibilityState: "visible" });
+});
+afterEach(() => {
+  harness().unmount();
+  vi.unstubAllGlobals();
+});
+
+describe("creating a workstream", () => {
+  it("tries again with the same id, so a lost reply never makes a second one", async () => {
+    const onCreate = vi.fn().mockRejectedValueOnce(new Error("Lost")).mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const view = () =>
+      shown(() =>
+        CreateWorkstreamDialog({
+          projects: [{ id: "p", path: "/shop" }],
+          initialProject: "p",
+          defaults: LIMITS,
+          onCreate,
+          onOpenProject: vi.fn(),
+          onClose,
+        }),
+      );
+    submit(await view());
+    expect(onCreate).not.toHaveBeenCalled();
+    type(await view(), "What do you want to do?", " Export orders ");
+    submit(await view());
+    const failed = await view();
+    expect(notices(failed)).toEqual(["Lost."]);
+    expect(onClose).not.toHaveBeenCalled();
+    submit(failed);
+    await view();
+    expect(onClose).toHaveBeenCalledOnce();
+    const [first, second] = onCreate.mock.calls;
+    expect(second).toEqual(first);
+    expect(first?.slice(1)).toEqual(["p", "Export orders", LIMITS]);
+  });
+});
+
+describe("the workstream's name", () => {
+  const view =
+    (onRename: Fn, onArchive: Fn, onLimits: Fn = vi.fn()) =>
+    () =>
+      shown(() =>
+        WorkstreamHeader({
+          ownerKey: "w",
+          title: "Orders",
+          limits: LIMITS,
+          onRename: onRename as never,
+          onLimits: onLimits as never,
+          onArchive: onArchive as never,
+        }),
+      );
+  const action = (node: unknown, id: string) => {
+    const actions = all(node).find((each) => Array.isArray(each.props.actions))?.props.actions;
+    (actions as { id: string; run(): void }[]).find((each) => each.id === id)?.run();
+  };
+
+  it("keeps the dialog open with the reason when a rename fails", async () => {
+    const rename = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+    const show = view(rename, vi.fn());
+    action(await show(), "rename");
+    type(await show(), "Name", " Export ");
+    click(await show(), "Rename");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Offline."]);
+    call(field(failed, "Name"), "onKeyDown", { key: "Enter" });
+    expect(rename).toHaveBeenLastCalledWith("Export");
+  });
+
+  it("archives only after the person confirms", async () => {
+    const archive = vi.fn().mockResolvedValue(undefined);
+    const show = view(vi.fn(), archive);
+    action(await show(), "archive");
+    const dialog = await show();
+    expect(archive).not.toHaveBeenCalled();
+    click(dialog, "Cancel");
+    action(await show(), "archive");
+    click(await show(), "Archive");
+    await show();
+    expect(archive).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a question", () => {
+  const card = (onAnswer: Fn, digest = "d1", readFile: Fn = async () => file("# Spec")) => {
+    const list = WorkstreamQuestions({
+      questions: [{ id: "q", question: "Right?", path: "a.md", digest, askedAt: "" }],
+      readFile: readFile as never,
+      openLink: vi.fn(),
+      onOpenFile: vi.fn(),
+      onAnswer: onAnswer as never,
+    });
+    const element = elements(list).find((each) => "question" in each.props) as Node;
+    return () => shown(() => (element.type as Fn)(element.props));
+  };
+
+  it("needs words for a change, and none to approve", async () => {
+    const answer = vi.fn().mockResolvedValue(undefined);
+    const show = card(answer);
+    click(await show(), "Request Changes");
+    expect(button(await show(), "Send").props.disabled).toBe(true);
+    type(await show(), "What should change?", " Add totals ");
+    click(await show(), "Send");
+    expect(answer).toHaveBeenLastCalledWith(expect.anything(), "change", "Add totals");
+  });
+
+  it("goes back from a disagreement, and says why an answer failed", async () => {
+    const answer = vi.fn().mockRejectedValue(new Error("Already answered"));
+    const show = card(answer);
+    click(await show(), "Disagree");
+    expect(button(await show(), "Send").props.disabled).toBe(false);
+    click(await show(), "Back");
+    click(await show(), "Approve");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Already answered."]);
+    expect(button(failed, "Approve").props.disabled).toBe(false);
+  });
+
+  it("does not show another version as the one to approve", async () => {
+    const view = await card(vi.fn(), "older")();
+    expect(notices(view)[0]).toContain("changed after it was shown");
+    expect(all(view).some((each) => each.props.text === "# Spec")).toBe(false);
+  });
+
+  it("says when its file cannot be read", async () => {
+    const view = await card(vi.fn(), "d1", async () => Promise.reject(new Error("Gone")))();
+    expect(notices(view)).toEqual(["Gone."]);
+  });
+});
+
+describe("a task beside the chat", () => {
+  const panel = (props: Partial<Parameters<typeof TaskPanel>[0]>) =>
+    shown(() =>
+      TaskPanel({
+        saved: task("1"),
+        agents: [],
+        kept: keeper(),
+        onSave: vi.fn(),
+        onAgent: vi.fn(),
+        onFile: vi.fn(),
+        onPull: vi.fn(),
+        onClose: vi.fn(),
+        ...props,
+      }),
+    );
+
+  it("edits steps and saves against the version it was made from", async () => {
+    const kept = keeper();
+    const onSave = vi.fn().mockResolvedValue(task("2", "Write it"));
+    const show = () => panel({ kept, onSave });
+    type(await show(), "Title", "Write it");
+    call(field(await show(), "Step 1 done"), "onChange", { target: { checked: true } });
+    click(await show(), "Add step");
+    type(await show(), "Step 2", "Two");
+    type(await show(), "Status", "done");
+    submit(await show());
+    expect(onSave).toHaveBeenCalledWith(
+      {
+        title: "Write it",
+        status: "done",
+        steps: [{ text: "One", done: true }, { text: "Two" }],
+      },
+      task("1"),
+    );
+    await settle();
+    expect(kept.get()).toBeDefined();
+  });
+
+  it("follows the saved task until the person types, then never overwrites a newer one", async () => {
+    const kept = keeper();
+    const onSave = vi.fn();
+    await panel({ kept });
+    const followed = await panel({ kept, saved: task("2", "Renamed") });
+    expect(field(followed, "Title").props.value).toBe("Renamed");
+    type(followed, "Notes", "Mine");
+    const stale = await panel({ kept, onSave, saved: task("3", "Again") });
+    expect(notices(stale)).toEqual(["This task changed while you were editing it."]);
+    const notice = all(stale).find((each) => each.props.action)?.props.action;
+    (notice as { onClick(): void }).onClick();
+    const current = await panel({ kept, saved: task("3", "Again") });
+    expect(field(current, "Title").props.value).toBe("Again");
+    expect(kept.get()).toBeUndefined();
+  });
+
+  it("keeps the edit when saving fails, and drops it on Discard Changes", async () => {
+    const kept = keeper();
+    const onSave = vi.fn().mockRejectedValue(new Error("Disk full"));
+    const show = () => panel({ kept, onSave });
+    click(await show(), "Delete");
+    submit(await show());
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Disk full."]);
+    expect(kept.get()).toBeDefined();
+    click(failed, "Discard Changes");
+    expect(field(await show(), "Step 1").props.value).toBe("One");
+  });
+});
+
+describe("a file beside the chat", () => {
+  it("saves against the version it was opened at and keeps the text when that fails", async () => {
+    const kept = keeper();
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The file changed"))
+      .mockResolvedValue(file("New", "d2"));
+    const show = () =>
+      shown(() =>
+        FileViewPanel({
+          path: "a.md",
+          version: 1,
+          kept,
+          readFile: async () => file("Old"),
+          onSave,
+          openLink: vi.fn(),
+          onClose: vi.fn(),
+        }),
+      );
+    click(await show(), "Edit");
+    type(await show(), "a.md", "New");
+    click(await show(), "Save");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["The file changed."]);
+    expect(kept.get()).toEqual({ file: file("Old"), draft: "New" });
+    click(failed, "Save");
+    await show();
+    expect(onSave).toHaveBeenLastCalledWith("a.md", "New", "d1");
+    expect(kept.get()).toBeUndefined();
+  });
+});
+
+const summary = (change: Partial<WorkstreamSummary> = {}) =>
+  ({
+    id: "w",
+    projectId: "stored",
+    title: "Orders",
+    archived: false,
+    tasks: [task("1")],
+    unreadable: [],
+    questions: [],
+    limits: { autonomy: "pull_request", dailyMinutes: null },
+    confirmations: [],
+    pullRequests: [],
+    ...change,
+  }) as unknown as WorkstreamSummary;
+
+/** The page's workstream parts over a fake client. */
+function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded?: boolean } = {}) {
+  const owner = {
+    id: "chat",
+    kind: "project",
+    run: { id: "owner", status: "idle", pending: [] },
+    workstream: { id: "w" },
+    workers: [],
+  };
+  const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
+    if (method === "listAll") return list as unknown;
+    if (method === "defaults") return { autonomy: "merge", dailyMinutes: 60 };
+    if (method === "confirm") return { message: "Confirmed: Merge pull request 412" };
+    if (method === "answer") return { message: "Approved: a.md" };
+    if (method === "saveTask") return task("2");
+    return {};
+  });
+  const chatAction = vi.fn(async (request: { type: string }) =>
+    request.type === "new" ? { type: "chat-opened", id: "chat" } : undefined,
+  );
+  const openProject = vi.fn(async () => "loaded-now");
+  const navigation = {
+    pending: false,
+    open: vi.fn(async () => true),
+    chatAction: vi.fn(async () => undefined),
+  };
+  const notify = vi.fn();
+  const loaded = options.loaded !== false;
+  const snapshot = {
+    database: "/db",
+    databaseEpoch: 3,
+    projectId: "live",
+    knownProjects: [
+      { id: "stored", path: "/shop", ...(loaded ? { instanceId: "live", loaded: {} } : {}) },
+    ],
+    chats: options.shownOwner === false ? [] : [owner],
+    chat: options.shownOwner === false ? { id: "other" } : owner,
+  } as unknown as ShownSnapshot;
+  const client = {
+    pluginCall,
+    orchestrationChatAction: chatAction,
+    openProject,
+    openWebLink: vi.fn(),
+  } as unknown as ApplicationClient;
+  const show = () =>
+    shown(() =>
+      useWorkstreamViews({
+        api: client,
+        snapshot,
+        runs: [],
+        workerId: undefined,
+        navigation: navigation as unknown as NavigationActions,
+        shown: true,
+        onOpenProject: vi.fn(),
+        notify,
+      }),
+    );
+  const calls = (method: string) =>
+    pluginCall.mock.calls.filter(([, name]) => name === method).map(([, , input]) => input);
+  return { show, calls, pluginCall, chatAction, openProject, navigation, notify };
+}
+const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
+
+describe("workstreams on the Chats page", () => {
+  it("creates one, then sends the request to its Work Owner once", async () => {
+    const { show, calls, chatAction, navigation } = page([], { shownOwner: false });
+    call(tree(await show()), "onCreate");
+    await settle();
+    const dialog = (await show()).dialog as Node;
+    expect(dialog.props.initialProject).toBe("stored");
+    expect(dialog.props.defaults).toEqual({ autonomy: "merge", dailyMinutes: 60 });
+    await call(dialog, "onCreate", "w", "stored", "Export orders\nas CSV", LIMITS);
+    expect(calls("create")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", title: "Export orders", limits: LIMITS },
+    ]);
+    expect(chatAction.mock.calls.map(([request]) => request)).toEqual([
+      { type: "new", projectId: "live", workstream: { id: "w" } },
+      { type: "open", projectId: "live", id: "chat" },
+      { type: "send", id: "chat", text: "Export orders\nas CSV" },
+    ]);
+    expect(navigation.chatAction).toHaveBeenCalledOnce();
+    call(dialog, "onClose");
+    expect((await show()).dialog).toBeNull();
+  });
+
+  it("loads the project first when no window has it open", async () => {
+    const { show, openProject, chatAction } = page([summary()], {
+      shownOwner: false,
+      loaded: false,
+    });
+    call(tree(await show()), "onOpen", "w");
+    await settle();
+    expect(openProject).toHaveBeenCalledWith("/shop", 3);
+    expect(chatAction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "new", projectId: "loaded-now" }),
+    );
+  });
+
+  it("offers to send an answer again when it did not reach the Work Owner", async () => {
+    const question = { id: "q", question: "Right?", path: "a.md", digest: "d1", askedAt: "" };
+    const { show, calls, chatAction } = page([summary({ questions: [question] } as never)]);
+    chatAction.mockRejectedValueOnce(new Error("No provider"));
+    const cards = all((await show()).questions).find((each) => each.props.onAnswer) as Node;
+    await call(cards, "onAnswer", question, "approve", "");
+    const after = (await show()).questions;
+    expect(notices(after)).toEqual(["No provider."]);
+    const retry = all(after).find((each) => each.props.action)?.props.action as {
+      onClick(): void;
+    };
+    retry.onClick();
+    await settle();
+    expect(calls("answer")).toHaveLength(1);
+    expect(chatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Approved: a.md",
+    });
+    expect(notices((await show()).questions)).toEqual([]);
+  });
+
+  it("does what the person confirms, tells the Work Owner, and shows the pull request", async () => {
+    const action = {
+      ...{ id: "a", kind: "merge", title: "Merge pull request 412", about: "Add refunds" },
+      ...{ commit: "1".repeat(40), url: "https://github.com/acme/shop/pull/412", askedAt: "" },
+    };
+    const pull = {
+      ...{ repository: "acme/shop", number: 412, title: "Add refunds", branch: "code60/a" },
+      ...{ base: "main", head: "1".repeat(40), state: "merged", review: "none", updatedAt: "" },
+      ...{ openedOutside: false, mergedOutside: true },
+      checks: { state: "success", total: 3, failed: 0, pending: 0 },
+    };
+    const { show, calls, chatAction } = page([
+      summary({ confirmations: [action], pullRequests: [pull] } as never),
+    ]);
+    const cards = all((await show()).questions).find((each) => each.props.onConfirm) as Node;
+    expect(calls("refresh")).toHaveLength(1);
+    await call(cards, "onConfirm", action, true);
+    expect(calls("confirm")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", actionId: "a", confirmed: true },
+    ]);
+    expect(chatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Confirmed: Merge pull request 412",
+    });
+    call(tree(await show()), "onItem", { kind: "pull", workstreamId: "w", number: 412 });
+    const panel = (await show()).panel as Node;
+    expect(panel.type).toBe(PullPanel);
+    const html = renderToStaticMarkup(panel as never);
+    expect(html).toContain("Merged without an independent review");
+    expect(html).toContain("Merged outside Code60");
+    expect(html).toContain("3 passed");
+  });
+
+  it("opens a task, saves it with its version, and opens a file from it", async () => {
+    const { show, calls } = page([summary()]);
+    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    const panel = (await show()).panel as Node;
+    expect(panel.type).toBe(TaskPanel);
+    await call(panel, "onSave", { title: "New" }, task("1"));
+    expect(calls("saveTask")).toEqual([
+      {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        taskId: "t",
+        expected: "1",
+        changes: { title: "New" },
+      },
+    ]);
+    call(panel, "onFile", "a.md");
+    const view = (await show()).panel as Node;
+    expect(view.type).toBe(FileViewPanel);
+    await call(view, "readFile", "a.md");
+    await call(view, "onSave", "a.md", "Text", "d1");
+    expect(calls("readFile")).toHaveLength(1);
+    expect(calls("writeFile")).toEqual([
+      expect.objectContaining({ path: "a.md", text: "Text", expected: "d1" }),
+    ]);
+    call(view, "onClose");
+    expect((await show()).panel).toBeNull();
+  });
+
+  it("renames, archives and reopens, and says why opening failed", async () => {
+    const { show, calls, navigation, notify, chatAction } = page([summary()]);
+    const header = (await show()).header as Node;
+    await call(header, "onRename", "Export");
+    await call(header, "onArchive");
+    navigation.open.mockResolvedValue(false);
+    chatAction.mockRejectedValueOnce(new Error("Not ready"));
+    call(tree(await show()), "onReopen", "w");
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Not ready.", "error"));
+    expect(calls("rename")).toEqual([expect.objectContaining({ title: "Export" })]);
+    expect(calls("archive")).toEqual([
+      expect.objectContaining({ archived: true }),
+      expect.objectContaining({ archived: false }),
+    ]);
+  });
+
+  it("keeps showing the last list, with the reason, when reading it fails", async () => {
+    const { show, pluginCall } = page([summary()]);
+    const header = (await show()).header as Node;
+    pluginCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Disconnected"));
+    await call(header, "onRename", "X");
+    const props = tree(await show()).props;
+    expect(props.error).toBe("Disconnected.");
+    expect(props.views).toHaveLength(1);
+  });
+});
+
+describe("the tree", () => {
+  it("lists a folder when it opens and sends each row to its place", async () => {
+    const handlers = {
+      onCreate: vi.fn(),
+      onOpen: vi.fn(),
+      onReopen: vi.fn(),
+      onAgent: vi.fn(),
+      onItem: vi.fn(),
+    };
+    const files = vi
+      .fn()
+      .mockResolvedValueOnce([{ path: "specs", directory: true, modified: "" }])
+      .mockRejectedValue(new Error("No access"));
+    const views = [
+      {
+        summary: summary(),
+        owner: undefined,
+        agents: [{ id: "owner", label: "Work Owner", state: "idle" as const }],
+        waiting: 0,
+        held: false,
+      },
+      {
+        summary: summary({ id: "old", archived: true }),
+        owner: undefined,
+        agents: [],
+        waiting: 0,
+        held: false,
+      },
+    ];
+    const show = () =>
+      shown(() =>
+        WorkstreamTree({
+          views,
+          error: "",
+          version: 1,
+          query: "",
+          selected: { kind: "workstream", workstreamId: "w" },
+          disabled: false,
+          files,
+          ...handlers,
+        }),
+      );
+    interface Item {
+      id: string;
+      label: string;
+      children?: Item[];
+    }
+    const find = (items: Item[], label: string): Item | undefined =>
+      items
+        .flatMap((item) => [item, find(item.children ?? [], label)])
+        .find((item) => item?.label === label);
+    const choose = async (label: string) => {
+      const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
+      const item = find(carbon.props.items as Item[], label);
+      if (!item) throw new Error(`No row ${label}`);
+      call(carbon, "onSelect", item.id);
+    };
+    // The shown workstream is open with its agents, tasks and pull requests.
+    const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
+    expect((carbon.props.expanded as Set<string>).size).toBe(4);
+    await choose("Workspace");
+    await show();
+    expect(files).toHaveBeenCalledWith("w", "");
+    await choose("specs");
+    expect(notices(await show())).toEqual(["No access."]);
+    await choose("Work Owner");
+    await choose("Write");
+    await choose("Add task");
+    await choose("Archived");
+    await choose("Orders");
+    const archive = find(
+      (all(await show()).find((each) => each.props.onSelect) as Node).props.items as Item[],
+      "Archived",
+    );
+    call(
+      all(await show()).find((each) => each.props.onSelect) as Node,
+      "onSelect",
+      archive?.children?.[0]?.id,
+    );
+    expect(handlers.onAgent).toHaveBeenCalledWith("owner");
+    expect(handlers.onItem.mock.calls.map(([item]) => (item as { kind: string }).kind)).toEqual([
+      "task",
+      "new-task",
+    ]);
+    expect(handlers.onOpen).toHaveBeenCalledWith("w");
+    expect(handlers.onReopen).toHaveBeenCalledWith("old");
+  });
+});
+
+describe("a workstream's limits", () => {
+  it("changes both, and refuses hours that cannot be saved", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const show = () => shown(() => LimitsDialog({ limits: LIMITS, onSave: save, onClose }));
+    /** The two fields as they are now drawn. */
+    const fields = (view: unknown) => {
+      const drawn = all(view).find((each) => each.type === LimitFields) as Node;
+      return (LimitFields as unknown as Fn)(drawn.props);
+    };
+    call(field(fields(await show()), "Agents may go without asking"), "onChange", {
+      target: { value: "merge" },
+    });
+    type(fields(await show()), "Agent hours per day", "300");
+    expect(button(await show(), "Save").props.disabled).toBe(true);
+    expect(field(fields(await show()), "Agent hours per day").props.invalid).toBe(true);
+    type(fields(await show()), "Agent hours per day", "1.5");
+    call(field(await show(), "Use for new workstreams"), "onChange", {
+      target: { checked: true },
+    });
+    click(await show(), "Save");
+    expect(notices(await show())).toEqual(["Offline."]);
+    expect(save).toHaveBeenCalledWith({ autonomy: "merge", dailyMinutes: 90 }, true);
+    expect(onClose).not.toHaveBeenCalled();
+    click(await show(), "Save");
+    await show();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what an agent may not do by itself", () => {
+  const action = {
+    ...{ id: "a", kind: "merge" as const, title: "Merge pull request 412", about: "Add refunds" },
+    ...{ commit: "abcdef0".padEnd(40, "0"), url: "https://github.com/a/b/pull/412", askedAt: "" },
+  };
+  const show = (onConfirm: Fn, openLink: Fn = vi.fn()) =>
+    shown(() => {
+      const [card] = all(
+        WorkstreamConfirmations({
+          confirmations: [action],
+          openLink: openLink as never,
+          onConfirm: onConfirm as never,
+        }),
+      ).filter((each) => each.props.action);
+      return ((card as Node).type as Fn)((card as Node).props);
+    });
+
+  it("names the one action on its button and keeps it when sending fails", async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValue(undefined);
+    const link = vi.fn();
+    const view = await show(confirm, link);
+    expect(words(view)).toContain("Commit abcdef0");
+    click(view, "Open on GitHub");
+    expect(link).toHaveBeenCalledWith({ url: action.url });
+    click(view, "Merge pull request 412");
+    const failed = await show(confirm);
+    expect(notices(failed)).toEqual(["Offline."]);
+    click(failed, "Decline");
+    expect(confirm.mock.calls).toEqual([
+      [action, true],
+      [action, false],
+    ]);
+  });
+});

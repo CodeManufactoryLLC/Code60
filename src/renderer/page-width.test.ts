@@ -9,7 +9,6 @@ it("keeps full width for dense tables, boards and workbenches only", () => {
       "chat",
       "debugger",
       "events",
-      "factory",
       "health-check",
       "heartbeat",
       "logs",
@@ -37,5 +36,5 @@ it("keeps full width for dense tables, boards and workbenches only", () => {
 
 it("leaves the shell's heading off the pages whose body is the whole panel", () => {
   const headerless = renderedPages.filter(({ id }) => !hasPageHeader(id)).map(({ id }) => id);
-  expect(headerless.sort()).toEqual(["chat", "factory", "mission-control"]);
+  expect(headerless.sort()).toEqual(["chat", "mission-control"]);
 });

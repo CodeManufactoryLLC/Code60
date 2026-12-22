@@ -15,7 +15,6 @@ import type {
   FileDirectory,
   FileEntry,
   FileSnapshot,
-  Snapshot,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";

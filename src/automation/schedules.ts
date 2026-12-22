@@ -13,9 +13,8 @@ import {
   scheduleDraftSchema,
   scheduleRun,
   summarizeSchedule,
-  type WatchedLine,
 } from "../contracts/index.js";
-import { lineChanges, nextOccurrence } from "../core/index.js";
+import { nextOccurrence } from "../core/index.js";
 import { AutomationError } from "./errors.js";
 
 /**
@@ -27,23 +26,17 @@ export interface ScheduleSignals {
   inFlight?(owner: ScheduleOwner, id: string): ScheduleRun | undefined;
   /**
    * Whether a worker of the owner is in a turn, so a worker turn can still end. Absent or false,
-   * nothing but a Factory line can report a change to the owner's schedules.
+   * nothing can report a change to the owner's schedules.
    */
   workersBusy?(owner: ScheduleOwner): boolean;
   /** The owner's schedules changed; `due` is true when a run now waits for its next free turn. */
   changed(owner: ScheduleOwner, due: boolean): void;
-  /** Each project's Factory line for a schedule the built-in Relay owns; null when unreadable. */
-  readLines(
-    owner: ScheduleOwner,
-    projects: readonly string[],
-  ): Promise<Record<string, WatchedLine>>;
 }
 
 /** How late a recurring run may come after a restart before it counts as missed. */
 const MISSED_GRACE_MS = 2 * 60_000;
 const MAX_COUNTED_MISSES = 1_000;
 const MAX_WORKER_TURNS = 100_000;
-const FACTORY_READ_TIMEOUT_MS = 10_000;
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -55,31 +48,6 @@ export function nextScheduleRun(schedule: ConversationSchedule, after: Date): st
       ? null
       : new Date(Math.max(Date.parse(schedule.when.at), after.getTime())).toISOString();
   return nextOccurrence(schedule.when, after).toISOString();
-}
-
-/** Reads Factory lines with a bound, so a slow project never holds the scheduler's queue. */
-export async function readLinesBounded(
-  signals: ScheduleSignals | undefined,
-  owner: ScheduleOwner,
-  projects: readonly string[],
-): Promise<Record<string, WatchedLine>> {
-  if (!projects.length) return {};
-  const unread = () => Object.fromEntries(projects.map((project) => [project, null]));
-  if (!signals || owner.kind !== "relay") return unread();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      signals.readLines(owner, projects),
-      new Promise<Record<string, WatchedLine>>((resolve) => {
-        timer = setTimeout(() => resolve(unread()), FACTORY_READ_TIMEOUT_MS);
-        (timer as { unref?: () => void }).unref?.();
-      }),
-    ]);
-  } catch {
-    return unread();
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 const owned = (state: AutomationState, owner: ScheduleOwner) =>
@@ -125,12 +93,6 @@ export function checkScheduleDraft(
         `This conversation already owns ${SCHEDULE_LIMITS.goalsPerOwner} schedules with a goal. End one first.`,
       );
   }
-  // Only Relay reads a project's Factory.
-  if (valid.projects?.length && owner.kind !== "relay")
-    throw new AutomationError(
-      "refused",
-      "Only Relay watches a project's Factory. Leave projects out, or ask Relay to own this.",
-    );
   if (valid.when.type === "once") {
     const at = Date.parse(valid.when.at);
     // A second of slack covers the time between the agent's call and this check.
@@ -142,14 +104,13 @@ export function checkScheduleDraft(
   return valid;
 }
 
-/** Builds the saved schedule from a checked draft and the Factory lines read for it. */
+/** Builds the saved schedule from a checked draft. */
 export function newSchedule(
   state: AutomationState,
   owner: ScheduleOwner,
   valid: ReturnType<typeof checkScheduleDraft>,
   setBy: "agent" | "person",
   setByTask: string | undefined,
-  lines: Record<string, WatchedLine>,
   now: Date,
 ): ConversationSchedule {
   let id: string;
@@ -164,7 +125,7 @@ export function newSchedule(
     ...(valid.goal ? { goal: valid.goal } : {}),
     when: valid.when,
     ...(valid.times === undefined ? {} : { runsLeft: valid.times }),
-    ...(valid.onlyIfChanged ? { watch: { projects: valid.projects ?? [] } } : {}),
+    ...(valid.onlyIfChanged ? { onlyIfChanged: true as const } : {}),
     setAt: now.toISOString(),
     setBy,
     ...(setByTask ? { setByTask } : {}),
@@ -173,7 +134,6 @@ export function newSchedule(
     pending: null,
     quietSkips: 0,
     workerTurns: 0,
-    baseline: valid.onlyIfChanged ? lines : {},
   };
   schedule.nextRunAt = nextScheduleRun(schedule, now);
   return schedule;
@@ -181,32 +141,23 @@ export function newSchedule(
 
 /**
  * A schedule came due: sends nothing when it watches for changes and none happened, otherwise
- * saves a pending run or merges into the one still waiting. Only Relay watches Factory lines, so
- * for any other owner a quiet run is skipped only while `workersBusy`: with no worker in a turn
- * no change could ever be seen, and the schedule would never run again. Returns whether a run
- * now waits.
+ * saves a pending run or merges into the one still waiting. A quiet run is skipped only while
+ * `workersBusy`: with no worker in a turn no change could ever be seen, and the schedule would
+ * never run again. Returns whether a run now waits.
  */
-export function runDue(
-  schedule: ConversationSchedule,
-  now: Date,
-  lines: Record<string, WatchedLine>,
-  workersBusy = false,
-): boolean {
+export function runDue(schedule: ConversationSchedule, now: Date, workersBusy = false): boolean {
   const dueAt = schedule.nextRunAt ?? now.toISOString();
   const after = new Date(Math.max(now.getTime(), Date.parse(dueAt)));
-  if (schedule.watch) {
-    const changes = schedule.watch.projects.flatMap((project) =>
-      lineChanges(project, schedule.baseline[project] ?? null, lines[project] ?? null),
-    );
-    if (schedule.workerTurns)
-      changes.push(`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`);
-    if (!changes.length && (schedule.owner.kind === "relay" || workersBusy)) {
+  if (schedule.onlyIfChanged) {
+    const changes = schedule.workerTurns
+      ? [`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`]
+      : [];
+    if (!changes.length && workersBusy) {
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
       return false;
     }
     addRun(schedule, dueAt, changes);
-    schedule.baseline = lines;
     schedule.workerTurns = 0;
   } else addRun(schedule, dueAt, []);
   schedule.quietSkips = 0;
@@ -341,7 +292,7 @@ export function report(
 export function noteWorkerTurn(state: AutomationState, owner: ScheduleOwner): boolean {
   let counted = false;
   for (const schedule of owned(state, owner))
-    if (schedule.watch) {
+    if (schedule.onlyIfChanged) {
       schedule.workerTurns = Math.min(MAX_WORKER_TURNS, schedule.workerTurns + 1);
       counted = true;
     }

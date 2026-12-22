@@ -13,18 +13,6 @@ export function useOpenPage() {
   return useContext(OpenPageContext);
 }
 
-/** The workflow to show, on the Building tab of the spec it builds. */
-export type WorkflowTarget = { workflowId: string };
-
-/** Opens the spec a workflow builds, on its Building tab; absent outside the app shell. */
-export const OpenWorkflowContext = createContext<((target: WorkflowTarget) => void) | undefined>(
-  undefined,
-);
-
-export function useOpenWorkflow() {
-  return useContext(OpenWorkflowContext);
-}
-
 /** Opens a chat by its run ID; absent outside the app shell. */
 export const OpenChatContext = createContext<((chatId: string) => void) | undefined>(undefined);
 

@@ -34,8 +34,6 @@ describe("page tabs", () => {
         "debugger",
         "projects",
         "inbox",
-        "specs",
-        "factory",
         "system",
         "schedules",
       ],
@@ -53,19 +51,19 @@ describe("page tabs", () => {
     expect(updateTabs(settings, { type: "close", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "select", id: "chat" })).toEqual(initialTabs);
   });
-  it("opens the retired Workflows page on the Factory, and Scheduled Jobs on Schedules", () => {
+  it("opens the retired Scheduled Jobs page on Schedules", () => {
     for (const [id, type, page] of [
-      ["workflows", "open", "factory"],
+      ["automations", "open", "schedules"],
       ["automations", "select", "schedules"],
     ] as const) {
       const result = updateTabs(initialTabs, { type, id });
       expect(result).toEqual({ open: initialTabs.open, active: page, requested: id });
     }
-    const factory = updateTabs(initialTabs, { type: "open", id: "factory" });
-    expect(factory).toEqual({ open: initialTabs.open, active: "factory" });
-    expect(shownPage(factory)).toBe("factory");
-    const asked = withRequested(factory, "workflows");
-    expect(withRequested(asked, undefined)).toEqual(factory);
+    const schedules = updateTabs(initialTabs, { type: "open", id: "schedules" });
+    expect(schedules).toEqual({ open: initialTabs.open, active: "schedules" });
+    expect(shownPage(schedules)).toBe("schedules");
+    const asked = withRequested(schedules, "automations");
+    expect(withRequested(asked, undefined)).toEqual(schedules);
     // Another page in front shows itself, whatever was asked for before.
     expect(shownPage({ ...asked, active: "chat" })).toBe("chat");
   });

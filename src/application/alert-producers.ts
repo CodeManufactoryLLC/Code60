@@ -4,19 +4,15 @@ import type {
   HealthDeepLink,
   HealthSnapshot,
   OrchestrationChat,
-  OwnerAddress,
   Snapshot,
-  WorkflowSnapshot,
 } from "../bridge/index.js";
 import {
-  buildOwnerReview,
   FINISHED_ALERT_PREFIX,
   isSignInRequired,
   pages,
   settingsSections,
 } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
-import type { FactoryAttention, HostPlugins } from "./plugins/index.js";
 import { everyRun } from "./run-summary.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
@@ -24,16 +20,10 @@ const SETTINGS_ID_SET = new Set<string>(settingsSections.map((section) => sectio
 
 export const ALERT_PREFIXES = {
   approval: "live:approval:",
-  planDraft: "live:plan-draft:",
   workspace: "live:workspace:",
   automation: "live:automation:",
   health: "live:health:",
   signIn: "live:sign-in:",
-  factory: "live:factory:",
-  workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
-  // Its own prefix: syncing a workflow's live alerts must not clear its record alert.
-  workflowRecord: "live:workflow-record:",
-  workflowRecordPrefix: (recordId: string) => `live:workflow-record:${recordId}:`,
 } as const;
 
 function chatIdentifier(chat: OrchestrationChat): string | undefined {
@@ -109,28 +99,6 @@ export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
   return alerts;
 }
 
-export function collectDraftPlanAlerts(snapshot: Snapshot): AlertInput[] {
-  const alerts: AlertInput[] = [];
-  for (const chat of snapshot.chats) {
-    const keyId = chat.conversationId ?? chat.run?.id;
-    const target = chatAlertTarget(chat);
-    if (!keyId || !target || !chat.plans?.length) continue;
-    const chatLabel = chatDisplayLabel(chat);
-    for (const plan of chat.plans) {
-      if (plan.state !== "draft") continue;
-      alerts.push({
-        dedupeKey: `${ALERT_PREFIXES.planDraft}${keyId}:${plan.id}:${plan.proposalRevision}`,
-        source: "plan",
-        severity: "info",
-        title: `Plan ready for review: ${plan.title}`,
-        detail: chatLabel,
-        target,
-      });
-    }
-  }
-  return alerts;
-}
-
 /**
  * Which chats finished a turn while this backend watched, and are still waiting for the user.
  * `statuses` is each chat run's last seen status; `waiting` maps a run to the turn it finished.
@@ -178,28 +146,6 @@ export function collectFinishedAlerts(
     });
   }
   return { state: { statuses, waiting }, alerts };
-}
-
-export function collectFailedPlanAlerts(snapshot: Snapshot): AlertInput[] {
-  const alerts: AlertInput[] = [];
-  for (const chat of snapshot.chats) {
-    const keyId = chat.conversationId ?? chat.run?.id;
-    const target = chatAlertTarget(chat);
-    if (!keyId || !target || !chat.plans?.length) continue;
-    const chatLabel = chatDisplayLabel(chat);
-    for (const plan of chat.plans) {
-      if (plan.state !== "failed") continue;
-      alerts.push({
-        dedupeKey: `event:plan-failed:${keyId}:${plan.id}:${plan.revision}`,
-        source: "plan",
-        severity: "error",
-        title: `Plan failed: ${plan.title}`,
-        detail: chatLabel,
-        target,
-      });
-    }
-  }
-  return alerts;
 }
 
 export function collectWorkspaceAlerts(snapshot: Snapshot): AlertInput[] {
@@ -264,235 +210,6 @@ export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
   }));
 }
 
-/**
- * One alert per spec the Factory stopped on. It opens the spec and clears itself once the spec
- * leaves Needs attention.
- */
-export function collectFactoryAlerts(specs: readonly FactoryAttention[]): AlertInput[] {
-  return specs.map((spec) => ({
-    dedupeKey: `${ALERT_PREFIXES.factory}${spec.projectId}:${spec.specId}`,
-    source: "factory",
-    severity: "warning",
-    title: `Spec needs attention: ${spec.title}`.slice(0, 160),
-    target: { kind: "spec", projectId: spec.projectId, specId: spec.specId },
-  }));
-}
-
-/** The Factory's Needs attention specs and the specs whose build waits on a question. */
-export interface FactoryLists {
-  attention: FactoryAttention[];
-  waiting: FactoryAttention[];
-}
-
-/**
- * Reads the Factory's Needs attention column and its waiting builds again only when the database,
- * a Projects or Factory write, or the open projects may have changed them. Returns undefined while nothing changed
- * or no database can be read, so the alerts and Debugger cases already shown stay as they are.
- */
-export function factoryAttentionReader(
-  plugins: Pick<
-    HostPlugins,
-    "factoryAttention" | "factoryWaiting" | "factoryOpenedRevision" | "revisions"
-  >,
-) {
-  let last: string | undefined;
-  return (databaseEpoch: number | undefined, holderRevision = 0): FactoryLists | undefined => {
-    const revisions = plugins.revisions();
-    const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}:${plugins.factoryOpenedRevision()}:${holderRevision}`;
-    if (key === last) return undefined;
-    try {
-      const lists = { attention: plugins.factoryAttention(), waiting: plugins.factoryWaiting() };
-      last = key;
-      return lists;
-    } catch {
-      return undefined;
-    }
-  };
-}
-
-/**
- * The Factory's alerts, read again only after a change (see `factoryAttentionReader`). Only
- * Needs attention specs alert: a waiting build's question goes to its spec's Work Owner, which
- * asks the person in its chat when it cannot answer.
- */
-export function factoryAlertReader(plugins: Parameters<typeof factoryAttentionReader>[0]) {
-  const read = factoryAttentionReader(plugins);
-  return (databaseEpoch: number | undefined): AlertInput[] | undefined => {
-    const lists = read(databaseEpoch);
-    return lists && collectFactoryAlerts(lists.attention);
-  };
-}
-
-/**
- * Who holds one question of a workflow, by the question's id: an owner address while an earlier
- * step of its chain holds it, `null` once it is at the person, undefined while it is not placed.
- */
-type WorkflowQuestionHolder = (questionId: string) => OwnerAddress | null | undefined;
-
-/**
- * The Inbox alert for a workflow that waits on a question (REQ-6.3). It is raised only once the
- * question is at the person, whoever owns the workflow, and never while an earlier step of the
- * chain holds it. A permission request, and a wait that names no question, is put to
- * nobody else, so it is at the person from the start of the wait. A question the router has not placed yet
- * raises none: the router places it and the alerts are read again.
- */
-export function collectWorkflowLiveAlerts(
-  recordId: string,
-  name: string,
-  snapshot: WorkflowSnapshot,
-  holderOf: WorkflowQuestionHolder = () => undefined,
-): AlertInput[] {
-  if (["completed", "failed", "cancelled"].includes(snapshot.status)) return [];
-  // A workflow the engine paused for a question waits for the person as one that needs input.
-  const waits =
-    snapshot.status === "needs_input" ||
-    (snapshot.status === "paused" && snapshot.decision !== undefined);
-  const open: (NonNullable<WorkflowSnapshot["decision"]> & { kind?: string | undefined })[] =
-    snapshot.decisions?.length ? snapshot.decisions : snapshot.decision ? [snapshot.decision] : [];
-  // A question at the person alerts even while other tasks of the workflow still run. An older
-  // record does not say which kind a decision is; treat it as a permission.
-  // A worker's question is private to the Work Owner. Surface only its own request
-  // or a failure to reach it. Budget extensions always remain with the person.
-  const atPerson = open.filter((decision) => {
-    const review = buildOwnerReview(snapshot, decision);
-    if (review)
-      return (
-        !snapshot.budget?.extensionId &&
-        review.status !== "reviewing" &&
-        snapshot.status !== "paused"
-      );
-    return decision.kind === "question" || decision.kind === "choice"
-      ? !!snapshot.budget || holderOf(decision.id) === null
-      : waits;
-  });
-  if (atPerson.length === 0 && !(waits && open.length === 0)) return [];
-  // The question the workflow shows first, when the person holds it; else the first they hold.
-  const shown = atPerson.find((decision) => decision.id === snapshot.decision?.id) ?? atPerson[0];
-  const review = buildOwnerReview(snapshot, shown);
-  const detail =
-    review?.status === "person"
-      ? review.question + "\n" + review.recommendation
-      : review?.status === "unavailable"
-        ? "Open Delivery to retry the Work Owner."
-        : shown?.text;
-  const decisionKey = shown?.id ?? String(snapshot.eventCursor);
-  return [
-    {
-      dedupeKey: `${ALERT_PREFIXES.workflowPrefix(recordId)}needs-input:${decisionKey}`,
-      source: "workflow",
-      severity: "warning",
-      title:
-        review?.status === "person"
-          ? `Work Owner needs your input: ${name}`
-          : review?.status === "unavailable"
-            ? `Work Owner unavailable: ${name}`
-            : isSignInRequired(shown?.text)
-              ? `Workflow needs sign-in: ${name}`
-              : `Workflow needs input: ${name}`,
-      ...(detail ? { detail } : {}),
-      target: { kind: "workflow", id: recordId },
-    },
-  ];
-}
-
-/** What `workflowLiveAlertSync` reads and writes: the workflows, the router and the Inbox. */
-export interface WorkflowLiveAlertPorts {
-  workflowIds(): readonly string[];
-  snapshot(recordId: string): WorkflowSnapshot | undefined;
-  name(recordId: string): string | undefined;
-  /** Who holds an item now, by `${recordId}:${questionId}`; undefined when it is not open. */
-  holderOf(itemId: string): { holder: OwnerAddress | null } | undefined;
-  sync(keyPrefix: string, alerts: readonly AlertInput[]): Promise<void>;
-  /** Told of a sync that failed; the next change reads again. */
-  failed(error: unknown): void;
-}
-
-/**
- * Keeps each workflow's live alerts in step with who holds its questions (REQ-6.3, REQ-4.6).
- * Until the router has started nobody knows the holders, so nothing is synced: an alert saved
- * before a restart stays, and every workflow that changed meanwhile, or waits, is read once the
- * router runs. After that a workflow is read when it changes, and every waiting one when the
- * router moves or settles a question.
- */
-export function workflowLiveAlertSync(ports: WorkflowLiveAlertPorts) {
-  let routing = false;
-  const early = new Set<string>();
-  const read = (recordId: string, snapshot: WorkflowSnapshot): Promise<void> => {
-    if (!routing) {
-      early.add(recordId);
-      return Promise.resolve();
-    }
-    return ports.sync(
-      ALERT_PREFIXES.workflowPrefix(recordId),
-      collectWorkflowLiveAlerts(
-        recordId,
-        ports.name(recordId) ?? "Workflow",
-        snapshot,
-        (questionId) => ports.holderOf(`${recordId}:${questionId}`)?.holder,
-      ),
-    );
-  };
-  const readAll = (also: ReadonlySet<string> = new Set()) => {
-    for (const recordId of ports.workflowIds()) {
-      const snapshot = ports.snapshot(recordId);
-      if (!snapshot) continue;
-      const waits = !!snapshot.decisions?.length || !!snapshot.decision;
-      if (!waits && !also.has(recordId)) continue;
-      void read(recordId, snapshot).catch(ports.failed);
-    }
-  };
-  return {
-    /** A workflow changed. */
-    changed: read,
-    /** The router moved, delivered or settled a question. */
-    moved: () => readAll(),
-    /** The router has started and knows every holder, saved ones included. */
-    started: () => {
-      routing = true;
-      const seen = new Set(early);
-      early.clear();
-      readAll(seen);
-    },
-  };
-}
-
-/** The Inbox alert for a workflow whose record could not be saved; none once it saves again. */
-export function collectWorkflowRecordAlerts(
-  recordId: string,
-  name: string,
-  issue: string | null,
-): AlertInput[] {
-  if (issue === null) return [];
-  return [
-    {
-      dedupeKey: `${ALERT_PREFIXES.workflowRecordPrefix(recordId)}not-saved`,
-      source: "workflow",
-      severity: "error",
-      title: `Workflow record not saved: ${name}`,
-      detail: `This workflow's record could not be saved: ${issue}`,
-      target: { kind: "workflow", id: recordId },
-    },
-  ];
-}
-
-export function collectWorkflowFailureAlert(
-  recordId: string,
-  name: string,
-  snapshot: WorkflowSnapshot,
-): AlertInput | null {
-  if (snapshot.status !== "failed") return null;
-  return {
-    dedupeKey: `event:workflow-failed:${recordId}:${snapshot.runId}`,
-    source: "workflow",
-    severity: "error",
-    title: isSignInRequired(snapshot.reason)
-      ? `Workflow needs sign-in: ${name}`
-      : `Workflow failed: ${name}`,
-    ...(snapshot.reason ? { detail: snapshot.reason } : {}),
-    target: { kind: "workflow", id: recordId },
-  };
-}
-
 export interface SchedulerExecutionNotice {
   id: string;
   automationName: string;
@@ -516,6 +233,24 @@ export function collectSchedulerLiveAlerts(schedulerError: string | null): Alert
       target: { kind: "page", id: "system-manager" },
     },
   ];
+}
+
+/** Tells the person once which scheduled workflow jobs this version removed. */
+export function collectRemovedJobsAlert(removedJobs: readonly string[]): AlertInput | null {
+  if (!removedJobs.length) return null;
+  const names = removedJobs.slice(0, 10).join(", ");
+  const more = removedJobs.length > 10 ? ` and ${removedJobs.length - 10} more` : "";
+  return {
+    dedupeKey: "event:automation-removed-jobs",
+    source: "automation",
+    severity: "warning",
+    title:
+      removedJobs.length === 1
+        ? "A scheduled workflow job was removed"
+        : `${removedJobs.length} scheduled workflow jobs were removed`,
+    detail: `Code60 no longer runs workflows: ${names}${more}. Prompt jobs are unchanged.`,
+    target: { kind: "page", id: "schedules" },
+  };
 }
 
 export function collectSchedulerExecutionAlerts(

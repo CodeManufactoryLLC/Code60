@@ -40,9 +40,8 @@ describe("computeGeometry", () => {
       "group-2",
       "group-3",
       "group-4",
-      "group-5",
     ]);
-    const heartbeat = geometry.groups[4];
+    const heartbeat = geometry.groups[3];
     expect(heartbeat?.rect).toEqual({ x: 1248, y: 0, width: 352, height: 900 });
     expect(heartbeat?.header.height).toBe(32);
     expect(heartbeat?.body).toEqual({ x: 1248, y: 32, width: 352, height: 868 });
@@ -52,12 +51,11 @@ describe("computeGeometry", () => {
     );
     expect(area).toBe(1600 * 900);
     expect(geometry.sashes.map((sash) => [sash.id, sash.orientation])).toEqual([
-      ["split-3:0", "vertical"],
       ["split-2:0", "horizontal"],
-      ["split-4:0", "vertical"],
+      ["split-3:0", "vertical"],
       ["split-1:0", "vertical"],
     ]);
-    const outer = geometry.sashes[3];
+    const outer = geometry.sashes[2];
     expect(outer).toMatchObject({ position: 1248, start: 0, length: 900, sizes: [1248, 352] });
     expect(outer?.label).toBe("Resize Trends and Heartbeat");
   });
@@ -73,7 +71,7 @@ describe("computeGeometry", () => {
     expect(geometry.height).toBeGreaterThan(300);
     expect(nodeMinSize(layout, layout.root, "x", options)).toBe(280);
     expect(nodeMinSize(layout, layout.root, "x", DEFAULT_GEOMETRY_OPTIONS)).toBe(
-      Math.max(280 + 220, 240 + 240) + 200,
+      Math.max(280, 240 + 240) + 200,
     );
   });
 

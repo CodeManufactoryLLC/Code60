@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { parseControlArgs } from "../dist/application/mcp-control.js";
-import { PlanStore } from "../dist/application/plans.js";
-import { planMarkdown } from "../dist/bridge/plans.js";
 import * as contracts from "../dist/contracts/index.js";
 import { buildHandoffPrompt } from "../dist/core/index.js";
 import { runCheckedEval } from "./eval-live.mjs";
@@ -22,20 +19,11 @@ import { handoffCases } from "./handoff.mjs";
 // as the other evals do. Flags: see eval-live.mjs.
 
 const run = promisify(execFile);
-const root = await mkdtemp(join(tmpdir(), "code60-handoff-plans-"));
-let conversation = 0;
-const tools = async () => {
-  const plans = await PlanStore.open(join(root, String(conversation++)), "eval-chat");
-  // The store's timer would hold the process open; nothing here measures plan timing.
-  plans.stopTiming();
-  return {
-    parse: parseControlArgs,
-    isControl: contracts.isMcpControlTool,
-    plans,
-    planMarkdown,
-    activityTypes: contracts.ACTIVITY_TYPES,
-  };
-};
+const tools = () => ({
+  parse: parseControlArgs,
+  isControl: contracts.isMcpControlTool,
+  activityTypes: contracts.ACTIVITY_TYPES,
+});
 const git = (cwd, ...args) =>
   run(
     "git",
@@ -81,11 +69,7 @@ const snapshot = async (folder) => {
   return files;
 };
 
-try {
-  await runCheckedEval(
-    "handoff",
-    handoffCases({ contracts, buildHandoffPrompt, tools, worktree, snapshot }),
-  );
-} finally {
-  await rm(root, { recursive: true, force: true });
-}
+await runCheckedEval(
+  "handoff",
+  handoffCases({ contracts, buildHandoffPrompt, tools, worktree, snapshot }),
+);

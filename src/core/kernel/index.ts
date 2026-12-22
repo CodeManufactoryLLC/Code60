@@ -31,7 +31,6 @@ export {
 export {
   bindPermissions,
   createPermissionGate,
-  denyAll,
   type PermissionChoice,
   type PermissionGate,
   type PermissionPolicyLink,
@@ -51,7 +50,6 @@ export {
   SessionStartTimeoutError,
 } from "./sessions.js";
 export { createFanout } from "./subscribers.js";
-export { collectOutput, promptTurn } from "./turns.js";
 export {
   bindBaseline,
   changedFiles,

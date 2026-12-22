@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose and safely recover damaged or blocked Relay storage under $XDG_STATE_HOME/code60/relay.
-updated: 2026-11-30
+updated: 2026-12-22
 code_refs:
   - src/application/relay-store.ts
   - src/application/relay-storage.ts
@@ -37,7 +37,7 @@ Relay cannot connect or reconnect because private storage fails validation, **Sy
 1. Preserve original state, `workspace/`, journals, and saved reviews. Never delete, truncate, replace, migrate, or hand-edit them; switching or creating a project database does not repair application-owned Relay state.
 2. For a transient storage failure, restore storage health first, then request permission to use the offered reconnect/Retry control. Reconnection revalidates storage before creating a writer; Retry clears a transient write-failure latch only after validation passes.
 3. A recorded history gap alone permits a fresh connection once the journal validates (it does not reconstruct missing messages or authorize replay). Damaged frames, missing workspace data, unsafe paths, or changed journal identity remain blocked; there is no general history-repair CLI.
-4. If a clean backend restart is needed, explain the full interruption first: stopping the Code60 Gateway (**Stop Code60 Backend**) stops **interactive agents, scheduled jobs, and active workflows together** because the scheduler runs in-process. Restart restores persisted evidence without restoring provider context, pending plans, live workers, or feedback authority.
+4. If a clean backend restart is needed, explain the full interruption first: stopping the Code60 Gateway (**Stop Code60 Backend**) stops **interactive agents and scheduled jobs together** because the scheduler runs in-process. Restart restores persisted evidence without restoring provider context, live workers, or feedback authority.
 
 ## 4. Verify
 

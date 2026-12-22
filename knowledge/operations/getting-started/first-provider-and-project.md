@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Connect and manage coding-agent providers, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.
-updated: 2026-12-13
+updated: 2026-12-22
 code_refs:
   - src/renderer/providers-page.tsx
   - src/application/provider-setup-policy.ts
@@ -57,7 +57,7 @@ Manage verified providers under **Settings → Providers**.
 After verification Code60 returns to your last available destination for that database and browser; if it is gone, Code60 opens Relay.
 
 - **Workspace** in the header selects the database and theme.
-- The sidebar has seven rows: **Inbox**, **Factory** (its Line, Templates and Schedules tabs), **Projects**, **Chats** (Relay, project chats and Custom Assistants), **Search**, **System** and **Settings**. System and Settings list their pages, such as Usage, GitHub, MCP Servers and Providers. Before a database is connected, Code60 starts on **Home**.
+- The sidebar has six rows: **Inbox**, **Projects** (each project's pull requests, issues and chats), **Chats** (Relay, project chats, workstreams and Custom Assistants), **Search**, **System** and **Settings**. System and Settings list their pages, such as Schedules, Usage, GitHub, MCP Servers and Providers. Before a database is connected, Code60 starts on **Home**.
 
 ## 5. Workspace roots
 
@@ -84,7 +84,7 @@ Create or select a database and open a project through the host-side chooser. Pr
 
 ## 7. Review or undo a chat's changes
 
-Accept the displayed plan to dispatch work and inspect the changes. Code60 merges each finished worker turn straight into the project folder, and chats running at the same time take turns so neither overwrites the other.
+Ask for the change in a chat, then inspect what its workers changed. Code60 merges each finished worker turn straight into the project folder, and chats running at the same time take turns so neither overwrites the other.
 
 - Select the changes tag above the message box (for example `3 files +40 −12`) to open the **Changes** tab.
 - Use message **Undo** to restore covered files and return the request unsent. Undo does not reverse external website effects.

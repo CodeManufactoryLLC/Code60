@@ -52,12 +52,11 @@ import { type CodebaseIndexService, composeSessionResources } from "./codebase-s
 import type { DesktopDialogs } from "./controller.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
-import { FactoryTurns } from "./factory-turns.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostGit } from "./host-git.js";
-import type { HostPlans } from "./host-plans.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { noteDirectMessage } from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { McpRuntime } from "./mcp-runtime.js";
@@ -83,7 +82,6 @@ export interface HostRunsPorts {
   terminals: Pick<ApplicationTerminals, "closeByRun">;
   poller: Pick<ScopedPoller, "poll" | "context">;
   git: HostGit;
-  planning: HostPlans;
   reviewing: HostReviews;
   chatTools: HostChatTools;
   closing(): boolean;
@@ -201,17 +199,6 @@ export function settleHistory(
 
 /** Project worker runs: batches, event publication, recovery, handoff, diffs and human run actions. */
 export class HostRuns {
-  readonly factoryTurns = new FactoryTurns();
-
-  private meterWorker(event: RunEvent, orchestrator: Orchestrator) {
-    const conversations = this.ports.projects.current.state.conversations;
-    const worker = event.type === "prompt" ? conversations.workers.get(event.runId) : undefined;
-    const specId = worker
-      ? conversations.sessions.find((s) => s.chatGeneration === worker.generation)?.spec?.id
-      : undefined;
-    this.factoryTurns.observe(event, orchestrator, specId);
-  }
-
   constructor(private readonly ports: HostRunsPorts) {}
 
   /** Human replies queued while a project worker's turn runs. */
@@ -294,6 +281,10 @@ export class HostRuns {
         "",
     );
     orchestrator.reply(id, text, sender);
+    if (sender) return;
+    const { conversations } = this.ports.projects.current.state;
+    const worker = conversations.workers.get(id);
+    noteDirectMessage(conversations.sessions, worker?.generation, id, text);
   }
 
   /** Recorded events plus live events not yet written to the event log. */
@@ -332,31 +323,6 @@ export class HostRuns {
     if (delivery?.persisted === false) unsaved.add(entry);
     this.ports.projects.current.state.events.push(entry);
     this.ports.projects.current.state.pending.push(entry);
-    if (
-      (event.type === "status" &&
-        ["failed", "timed_out", "cancelled", "interrupted"].includes(event.status)) ||
-      (event.type === "turnEnd" && event.stopReason !== "end_turn")
-    ) {
-      const worker = this.ports.projects.current.state.conversations.workers.get(event.runId);
-      const session = this.ports.projects.current.state.conversations.sessions.find(
-        (item) => item.chatGeneration === worker?.generation,
-      );
-      if (session && worker?.planId === session.plans?.active()?.id && worker?.planId) {
-        this.ports.projects.current.state.conversations.pause(session);
-        void this.ports
-          .exclusive(async () => {
-            await this.ports.planning.pausePlan(
-              session,
-              "A plan worker stopped or failed. Inspect its result before resuming.",
-            );
-            this.ports.changed();
-          })
-          .catch((cause: unknown) => {
-            session.chatError = diagnosticMessage(cause);
-            this.ports.changed();
-          });
-      }
-    }
     this.ports.projects.current.state.conversations.trackWorker(event);
     this.workerMessages.event(event.runId, event);
     if (
@@ -395,7 +361,6 @@ export class HostRuns {
       disposers: [
         orchestrator.onEvent(
           this.ports.projects.bind((event, delivery) => {
-            this.meterWorker(event, orchestrator);
             this.publishEvent(event, delivery);
           }),
         ),
@@ -412,7 +377,6 @@ export class HostRuns {
     this.ports.poller.context(this.ports.active());
     this.ports.changed();
     void orchestrator.done.then(() => {
-      this.factoryTurns.close(orchestrator);
       batch.active = false;
       this.ports.poller.context(this.ports.active());
       for (const dispose of batch.disposers) dispose();
@@ -531,7 +495,6 @@ export class HostRuns {
     }
     this.publishPriorEvents(id, priorEvents);
     for (const [event, delivery] of emitted) {
-      this.meterWorker(event, prepared.orchestrator);
       this.publishEvent(event, delivery);
     }
     this.activateBatch(prepared.orchestrator, workspace);
@@ -593,7 +556,6 @@ export class HostRuns {
     }
     this.publishPriorEvents(id, priorEvents);
     for (const [event, delivery] of emitted) {
-      this.meterWorker(event, prepared.orchestrator);
       this.publishEvent(event, delivery);
     }
     this.activateBatch(prepared.orchestrator, workspace);

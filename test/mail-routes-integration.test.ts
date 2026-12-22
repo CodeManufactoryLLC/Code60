@@ -11,20 +11,16 @@ import { HostMailbox } from "../src/application/host-mailbox.js";
 import { postAutomatic } from "../src/application/mail/post.js";
 import { relayKeys } from "../src/application/mail/relay-mail.js";
 import type { MailboxTimers } from "../src/application/mailbox.js";
-import { workflowQuestionKey } from "../src/application/mailbox-questions.js";
 import type { MailRecord } from "../src/application/mailbox-store.js";
 import { formatWorkerUpdate, type WorkerUpdate } from "../src/application/mcp-control.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import { RelayService } from "../src/application/relay-service.js";
 import {
-  DEFAULT_PROMPT_TEMPLATES,
   type IncidentBrief,
   MAILBOX_LIMITS,
   type MailAddress,
   type MailRouteId,
-  renderPrompt,
-  renderSpecChatBuildQuestion,
 } from "../src/bridge/index.js";
 import { type PromptSender, promptSender } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
@@ -55,7 +51,7 @@ const GOLDENS: Golden[] = JSON.parse(
 );
 
 /** The golden of one route to one kind of conversation. */
-function golden(route: MailRouteId, kind: "chat" | "spec" | "relay"): Golden {
+function golden(route: MailRouteId, kind: "chat" | "relay"): Golden {
   const found = GOLDENS.find(
     (entry) =>
       entry.route === route &&
@@ -118,14 +114,6 @@ const brief = {
   floor: true,
   briefsLeft: 2,
 } as IncidentBrief;
-const question = {
-  workflowId: "11111111-2222-4333-8444-555555555555",
-  workflow: "Build spec",
-  questionId: "q-1",
-  task: "T1",
-  question: "Which base branch?",
-};
-
 /** A condition the delivery chain (with its own short timers) meets within this budget. */
 const settled = { timeout: UNIT_CONDITION_WAIT_MS };
 
@@ -201,13 +189,13 @@ describe("project chats and Work Owners through the mailbox (application host, f
     return found[0] as FakeSession;
   };
 
-  /** Starts a project chat, or a spec's Work Owner, as New chat does, and waits until it is idle. */
-  async function start(specId?: string) {
+  /** Starts a project chat, or a workstream's Work Owner, as New chat does, once it is idle. */
+  async function start(workstreamId?: string) {
     const before = new Set(sessions());
     await controller.chats.orchestrationChatAction({
       type: "new",
       projectId: identity().projectId,
-      ...(specId ? { spec: { id: specId } } : {}),
+      ...(workstreamId ? { workstream: { id: workstreamId } } : {}),
     });
     await vi.waitFor(() => {
       const created = sessions().find((session) => !before.has(session));
@@ -217,17 +205,11 @@ describe("project chats and Work Owners through the mailbox (application host, f
     return { session, provider: providerOf(session) };
   }
 
-  /** A new spec, for a Work Owner to own. */
-  async function addSpec(name: string): Promise<string> {
-    const saved = await controller.plugins.invoke("tasks", "save", {
-      ...identity(),
-      name,
-      description: "",
-      tags: [],
-    });
-    const task = saved.tasks.find((entry) => entry.name === name);
-    if (!task?.specId) throw new Error(`No spec for ${name}`);
-    return task.specId;
+  /** A new workstream, for a Work Owner to lead. */
+  async function addWorkstream(title: string): Promise<string> {
+    const id = randomUUID();
+    await controller.plugins.invoke("workstreams", "create", { ...identity(), id, title });
+    return id;
   }
 
   /** Has the chat's provider run a turn of the person's that hangs until the test ends it. */
@@ -252,15 +234,6 @@ describe("project chats and Work Owners through the mailbox (application host, f
   /** Waits until `count` mail turns were sent to the chat; the fake provider ends each itself. */
   const endTurns = (session: ChatSession, _provider: FakeSession, count: number) =>
     vi.waitFor(() => expect(turnsOf(session).length).toBeGreaterThanOrEqual(count), settled);
-
-  /** Runs an operation in the project's scope, as the gateway's requests do. */
-  function inProject<T>(operation: () => T): T {
-    // biome-ignore lint/complexity/useLiteralKeys: Reach the project scope without a production accessor.
-    const host = controller["projectHost"];
-    const owner = host.find(project);
-    if (!owner) throw new Error("The project is not open");
-    return host.run(owner, operation);
-  }
 
   it("delivers each project chat route with its golden text and sender (REQ-1.2 to REQ-1.6)", async () => {
     const { session, provider } = await start();
@@ -308,129 +281,44 @@ describe("project chats and Work Owners through the mailbox (application host, f
     );
   });
 
-  it("delivers an accepted plan through the mailbox with its golden sender (REQ-1.5)", async () => {
-    const { session, provider } = await start();
-    const store = await inProject(() => controller.planning.plans(session));
-    const plan = await store.create(
-      { requestId: "p", title: "Build", description: "", tasks: [{ text: "Do it" }] },
-      project,
-    );
-    await controller.planning.planAction({
-      type: "accept",
-      chatId: session.run?.id as string,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    await endTurns(session, provider, 1);
-    const expected = golden("plan.accepted", "chat");
-    expect(turnsOf(session)[0]).toEqual({
-      text: renderPrompt(
-        "plan.accepted.project",
-        DEFAULT_PROMPT_TEMPLATES["plan.accepted.project"],
-        { planId: plan.id },
-      ),
-      sender: expected.sender,
-    });
-    await vi.waitFor(
-      () =>
-        expect(
-          controller.mailbox.list(`chat:${session.run?.id}`).map((row) => [row.kind, row.state]),
-        ).toEqual([["request", "delivered"]]),
-      settled,
-    );
-  });
-
   it("keeps a Work Owner's order and labels while its mail piles up (REQ-1.4, REQ-2.3, REQ-3.2)", async () => {
-    const specId = await addSpec("Mail routes");
-    const { session, provider } = await start(specId);
-    const to = `spec:${specId}` as const;
+    const { session, provider } = await start(await addWorkstream("Mail routes"));
+    const to = `chat:${session.run?.id}` as const;
     await busy(session, provider);
-    const note = golden("spec.factory-note", "spec");
-    const message = golden("agent.message", "spec");
-    const decision = golden("spec.decision", "spec");
+    const post = (route: MailRouteId, text: string, key: string) =>
+      postAutomatic(route, to, { text, key }, controller.mailbox);
+    const message = golden("agent.message", "chat");
+    const event = golden("workstream.event", "chat");
+    const feedback = golden("review.feedback", "chat");
     // Posted in the reverse of the order they must go in.
-    postAutomatic(
-      "spec.factory-note",
-      to,
-      { text: note.text, key: "note:n-1" },
-      controller.mailbox,
-    );
-    postAutomatic(
-      "agent.message",
-      to,
-      { text: message.text, key: "agent-message:m-1:relay" },
-      controller.mailbox,
-    );
+    post("worker.updates", formatWorkerUpdate(update), "worker:worker-1:2:idle");
     controller.mailbox.post({
-      from: `workflow:${question.workflowId}`,
+      from: "assistant:helper",
       to,
       kind: "question",
       trust: "data",
-      text: renderSpecChatBuildQuestion("spec", question),
-      key: workflowQuestionKey(question.questionId, to),
+      text: "Which base branch?",
+      key: "question:q-1",
     });
-    postAutomatic(
-      "spec.decision",
-      to,
-      { text: decision.text, key: "decision:d-1" },
-      controller.mailbox,
-    );
+    post("workstream.event", event.text, "workstream:review-1");
+    post("agent.message", message.text, "agent-message:m-1:relay");
+    post("review.feedback", feedback.text, "feedback:review-1:batch-1");
     provider.endTurn("end_turn");
-    await endTurns(session, provider, 4);
+    await endTurns(session, provider, 5);
     const turns = turnsOf(session);
-    // One item a turn: the decision, the workflow's question, then the note and Relay's message.
-    expect(turns[0]).toEqual({ text: decision.text, sender: decision.sender });
-    expect(turns[1]?.text).toContain(question.question);
-    expect(turns[1]?.text).toMatch(/^Mail from Workflow\n\n--- Mail \(1\) ---/);
-    expect(turns[2]).toEqual({ text: note.text, sender: note.sender });
-    expect(turns[3]).toEqual({ text: message.text, sender: message.sender });
-    // Each Work Owner turn is the Factory line's (or Relay's), as before the mailbox.
-    expect(turns[0]?.sender.from).toEqual({ kind: "system", role: "line" });
-    expect(turns[3]?.sender.from).toEqual({ kind: "agent", role: "relay" });
+    // One item a turn: feedback, what finished and Relay's message as they came, then the mail
+    // another conversation sent, then the worker result.
+    expect(turns[0]).toEqual({ text: feedback.text, sender: feedback.sender });
+    expect(turns[1]).toEqual({ text: event.text, sender: event.sender });
+    expect(turns[2]).toEqual({ text: message.text, sender: message.sender });
+    expect(turns[2]?.sender.from).toEqual({ kind: "agent", role: "relay" });
+    expect(turns[3]?.text).toContain("Which base branch?");
+    expect(turns[3]?.text).toMatch(/^Mail from .+\n\n--- Mail \(1\) ---/);
+    expect(turns[4]?.text).toContain("Worker worker-1");
     await vi.waitFor(
       () => expect(mail(to).every((row) => row.state === "delivered")).toBe(true),
       settled,
     );
-  });
-
-  it("drops a stale gate request and a stale plan before they take a turn (REQ-3.3)", async () => {
-    const specId = await addSpec("Stale mail");
-    const owner = await start(specId);
-    const chat = await start();
-    // Both are busy, so the mail waits for their next free turn.
-    await busy(owner.session, owner.provider);
-    await busy(chat.session, chat.provider);
-    // Saved for a spec revision that is not the spec's now, so its re-check says it is stale.
-    const gate = postAutomatic(
-      "spec.gate-request",
-      `spec:${specId}`,
-      { text: golden("spec.gate-request", "spec").text, key: `gate:${specId}:design:999` },
-      controller.mailbox,
-    );
-    // An acceptance for a plan the chat no longer has queued.
-    const plan = postAutomatic(
-      "plan.accepted",
-      `chat:${chat.session.run?.id}`,
-      { text: "Code60: the user accepted plan gone.", key: `plan:${randomUUID()}` },
-      controller.mailbox,
-    );
-    const state = (row: MailRecord) =>
-      controller.mailbox.list(row.to).find((entry) => entry.id === row.id)?.state;
-    // The plans pass finds no queued plan in the chat's plans for the acceptance: withdrawn.
-    await inProject(() => controller.planning.plans(chat.session));
-    inProject(() => controller.planning.schedulePlans());
-    await vi.waitFor(() => expect(state(plan)).toBe("settled"), settled);
-    expect(state(gate)).toBe("waiting");
-    // The gate's saved re-check is asked just before the Work Owner's next free turn.
-    owner.provider.endTurn("end_turn");
-    chat.provider.endTurn("end_turn");
-    await vi.waitFor(() => expect(state(gate)).toBe("settled"), settled);
-    await vi.waitFor(() => {
-      expect(owner.session.run?.status).toBe("idle");
-      expect(chat.session.run?.status).toBe("idle");
-    }, settled);
-    expect(turnsOf(owner.session)).toEqual([]);
-    expect(turnsOf(chat.session)).toEqual([]);
   });
 });
 
@@ -547,7 +435,7 @@ describe("Relay through the mailbox (fake provider)", () => {
     });
   });
 
-  it("drops a stale brief, plan and feedback by their re-checks (REQ-3.3)", async () => {
+  it("drops a stale brief and stale feedback by their re-checks (REQ-3.3)", async () => {
     let open = false;
     const made = create(() => open);
     relay = made.service;
@@ -555,13 +443,7 @@ describe("Relay through the mailbox (fake provider)", () => {
     await relay.action({ type: "send", id: relay.snapshot().run?.id as string, text: "Go" });
     await idle(relay);
     const mailbox = made.mailbox;
-    // A plan Relay has no longer pending, and feedback for a batch that no longer waits.
-    const plan = postAutomatic(
-      "plan.accepted",
-      "relay",
-      { text: "Human accepted plan gone.", key: relayKeys.plan("gone", 1, randomUUID()) },
-      mailbox,
-    );
+    // Feedback for a batch that no longer waits.
     const feedback = postAutomatic(
       "review.feedback",
       "relay",
@@ -571,12 +453,10 @@ describe("Relay through the mailbox (fake provider)", () => {
     // The Debugger's case closed before Relay came to the brief.
     expect(await relay.systemBrief("Incident brief stale", ["case-1"])).toBe(true);
     const states = () => mailbox.list("relay").map((row) => row.state);
-    await vi.waitFor(() => expect(states()).toEqual(["settled", "settled", "settled"]), settled);
+    await vi.waitFor(() => expect(states()).toEqual(["settled", "settled"]), settled);
     expect(made.counted).not.toHaveBeenCalled();
     expect(turns()).toEqual([]);
-    expect(mailbox.list("relay").map((row) => row.id)).toEqual(
-      expect.arrayContaining([plan.id, feedback.id]),
-    );
+    expect(mailbox.list("relay").map((row) => row.id)).toContain(feedback.id);
     open = true;
   });
 
@@ -692,8 +572,11 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  const SPEC = randomUUID();
+  /** The run of the Work Owner's chat, and of a chat without a workstream. */
+  const OWNER = randomUUID();
   const RUN = randomUUID();
+  /** A worker the Work Owner dispatched. */
+  const WORKER = "w-9";
 
   /** A clock and timers the test moves on. */
   function clock() {
@@ -727,35 +610,20 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
    * `turn` decides each batch: `end` delivers it, `refuse` does not start the turn, `hang` keeps
    * it in its turn until Code60 stops.
    */
-  function open(
-    turn: () => "end" | "refuse" | "hang",
-    relayTarget: "unreachable" | "gone" = "gone",
-    time = clock(),
-  ) {
+  function open(turn: () => "end" | "refuse" | "hang", time = clock()) {
     const batches: { address: string; label: string; text: string }[] = [];
-    const make = (spec: boolean) =>
-      ({
-        run: { id: spec ? randomUUID() : RUN },
-        spec: spec ? { id: SPEC } : undefined,
-        title: spec ? "Mail routes" : "Chat",
-      }) as unknown as ChatSession;
-    const owner = make(true);
-    const chat = make(false);
+    const make = (id: string, title: string, workstream?: { id: string }) =>
+      ({ run: { id }, workstream, title, chatGeneration: id }) as unknown as ChatSession;
+    const owner = make(OWNER, "Mail routes", { id: randomUUID() });
+    const chat = make(RUN, "Chat");
     const conversations = {
       sessions: [owner, chat],
       mailFree: () => true,
-      worker: () => undefined,
-      specChats: () => ({
-        open: async () => owner,
-        mail: async (session: ChatSession, label: string, text: string) => {
-          batches.push({
-            address: session === owner ? `spec:${SPEC}` : `chat:${RUN}`,
-            label,
-            text,
-          });
-          return true;
-        },
-      }),
+      worker: (runId: string) => (runId === WORKER ? { generation: OWNER } : undefined),
+      sendMail: async (session: ChatSession, label: string, text: string) => {
+        batches.push({ address: `chat:${session.run?.id}`, label, text });
+        return true;
+      },
       deliverMail: async (_session: ChatSession, send: () => Promise<boolean>) => {
         const outcome = turn();
         if (outcome === "refuse")
@@ -776,8 +644,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
       {
         summaries: () => [],
         snapshots: () => [],
-        mailTarget: async () =>
-          relayTarget === "gone" ? "gone" : { unreachable: "Relay is not connected" },
+        mailTarget: async () => "gone",
         workerMail: () => undefined,
         attachMail: () => {},
       },
@@ -787,7 +654,16 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
       publish: (input) => alerts.push({ title: input.title, detail: input.detail ?? "" }),
       clear: () => {},
     });
-    mailbox.attachReceivers({ workerMessages: undefined as never, workerMail: undefined });
+    mailbox.attachReceivers({
+      workerMessages: {
+        mailState: () => "free",
+        deliverMail: async () => ({
+          accepted: false,
+          ended: Promise.resolve({ failed: "The worker refused" }),
+        }),
+      } as never,
+      workerMail: undefined,
+    });
     mailbox.start();
     opened.push(mailbox);
     return { mailbox, batches, alerts, time };
@@ -797,27 +673,25 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
 
   /** One message of every route a project chat or Work Owner takes, by its real sender key. */
   function postEvery(mailbox: HostMailbox): MailRecord[] {
-    const spec = `spec:${SPEC}` as const;
+    const owner = `chat:${OWNER}` as const;
     const chat = `chat:${RUN}` as const;
-    const post = (route: MailRouteId, to: typeof spec | typeof chat, key: string) =>
+    const post = (route: MailRouteId, to: typeof owner | typeof chat, key: string) =>
       postAutomatic(route, to, { text: `${route} to ${to}`, key }, mailbox);
     return [
-      post("spec.decision", spec, "decision:d-1"),
-      post("spec.gate-request", spec, `gate:${SPEC}:design:1`),
-      post("spec.factory-note", spec, "note:n-1"),
-      post("agent.message", spec, "agent-message:m-1:relay"),
-      post("worker.updates", spec, "worker:w-1:1:idle"),
+      post("agent.message", owner, "agent-message:m-1:relay"),
+      post("agent.reply", owner, "agent-reply:m-2:relay"),
+      post("workstream.event", owner, "workstream:e-1"),
+      post("worker.updates", owner, "worker:w-1:1:idle"),
       post("worker.stall", chat, "worker:w-2:3:stall-permission"),
       post("schedule.run", chat, `schedule:${"b".repeat(64)}`),
-      post("plan.accepted", chat, "plan:p-1"),
       post("review.feedback", chat, "feedback:f-1"),
       mailbox.post({
-        from: `workflow:${question.workflowId}`,
+        from: "assistant:helper",
         to: chat,
         kind: "question",
         trust: "data",
-        text: "spec.build-question to the chat",
-        key: workflowQuestionKey(question.questionId, chat),
+        text: "A question to the chat",
+        key: "question:q-1",
       }),
     ];
   }
@@ -840,7 +714,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
     await vi.waitFor(
       () =>
         expect(
-          [...second.mailbox.list(`spec:${SPEC}`), ...second.mailbox.list(`chat:${RUN}`)].every(
+          [...second.mailbox.list(`chat:${OWNER}`), ...second.mailbox.list(`chat:${RUN}`)].every(
             (row) => row.state === "delivered",
           ),
         ).toBe(true),
@@ -858,73 +732,71 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
 
     // Started again: nothing is left to send, so nothing goes a second time.
     const third = open(() => "end");
-    expect(third.mailbox.list(`spec:${SPEC}`, ["waiting", "in_turn"])).toEqual([]);
+    expect(third.mailbox.list(`chat:${OWNER}`, ["waiting", "in_turn"])).toEqual([]);
     expect(third.mailbox.list(`chat:${RUN}`, ["waiting", "in_turn"])).toEqual([]);
     expect(third.batches).toEqual([]);
   });
 
-  it("sends a Work Owner's decision past a result that waits out a failed try (REQ-3.2)", async () => {
+  it("sends a Work Owner's message past a result that waits out a failed try (REQ-3.2)", async () => {
     let refuse = true;
     const run = open(() => (refuse ? "refuse" : "end"));
     const result = postAutomatic(
       "worker.updates",
-      `spec:${SPEC}`,
+      `chat:${OWNER}`,
       { text: "- Worker w-8: idle", key: "worker:w-8:1:idle" },
       run.mailbox,
     );
     await vi.waitFor(
-      () => expect(run.mailbox.list(`spec:${SPEC}`)[0]).toMatchObject({ tries: 1 }),
+      () => expect(run.mailbox.list(`chat:${OWNER}`)[0]).toMatchObject({ tries: 1 }),
       settled,
     );
     refuse = false;
     // Posted while the result is in its backoff: it goes now, without waiting for the result.
     postAutomatic(
-      "spec.decision",
-      `spec:${SPEC}`,
-      { text: "Decide now", key: "decision:d-9" },
+      "agent.message",
+      `chat:${OWNER}`,
+      { text: "Decide now", key: "agent-message:m-9:relay" },
       run.mailbox,
     );
     const sent = () => run.batches.map((batch) => batch.text).join("\n");
     await vi.waitFor(() => expect(sent()).toContain("Decide now"), settled);
     expect(sent()).not.toContain("w-8");
-    expect(run.mailbox.list(`spec:${SPEC}`).find((row) => row.id === result.id)?.state).toBe(
+    expect(run.mailbox.list(`chat:${OWNER}`).find((row) => row.id === result.id)?.state).toBe(
       "waiting",
     );
   });
 
-  it("tries a refused delivery again, then passes it to the owner's owner, then the Inbox", async () => {
-    const run = open(() => "refuse", "unreachable");
-    const row = postAutomatic(
-      "worker.updates",
-      `spec:${SPEC}`,
-      { text: "A result nobody takes", key: "worker:w-9:1:idle" },
-      run.mailbox,
-    );
-    const state = () => run.mailbox.list(`spec:${SPEC}`).find((entry) => entry.id === row.id);
-    // Each try fails; the waits grow until the tries are spent and Relay is given the notice.
+  it("tries a refused delivery again, then passes it to the worker's dispatcher, then the Inbox", async () => {
+    const run = open(() => "refuse");
+    const row = run.mailbox.post({
+      from: "relay",
+      to: `worker:${WORKER}`,
+      kind: "request",
+      trust: "data",
+      text: "A request nobody takes",
+    });
+    const state = () => run.mailbox.list(`worker:${WORKER}`).find((entry) => entry.id === row.id);
+    // Each try fails; the waits grow until the tries are spent and the Work Owner gets the notice.
     for (let step = 0; step < 50 && state()?.state === "waiting"; step++) {
-      await vi.waitFor(() => expect(run.mailbox.list(`spec:${SPEC}`, ["in_turn"])).toEqual([]));
+      await vi.waitFor(() => expect(run.mailbox.list(`worker:${WORKER}`, ["in_turn"])).toEqual([]));
       if (!run.time.next()) await new Promise<void>((resolve) => setImmediate(resolve));
     }
     expect(state()).toMatchObject({
       state: "escalated",
-      escalatedTo: "relay",
+      escalatedTo: `chat:${OWNER}`,
       tries: MAILBOX_LIMITS.tries,
     });
-    const notice = run.mailbox.list("relay")[0];
-    expect(notice).toMatchObject({ from: "code60", trust: "data", key: `escalated:${row.id}` });
-    expect(notice?.text).toContain("A result nobody takes");
-    // Relay cannot be reached either: its tries run out and the person's Inbox gets one alert.
+    const notice = () => run.mailbox.list(`chat:${OWNER}`)[0];
+    expect(notice()).toMatchObject({ from: "code60", trust: "data", key: `escalated:${row.id}` });
+    expect(notice()?.text).toContain("A request nobody takes");
+    // The chat refuses it too: its tries run out and the person's Inbox gets one alert.
     for (let step = 0; step < 50 && run.alerts.length === 0; step++) {
+      await vi.waitFor(() => expect(run.mailbox.list(`chat:${OWNER}`, ["in_turn"])).toEqual([]));
       if (!run.time.next()) await new Promise<void>((resolve) => setImmediate(resolve));
     }
-    expect(run.mailbox.list("relay")[0]).toMatchObject({
-      state: "escalated",
-      escalatedTo: "person",
-    });
-    expect(run.alerts).toEqual([
-      expect.objectContaining({ title: "Message not delivered: Mail routes" }),
-    ]);
-    expect(run.alerts[0]?.detail).toContain("Last try: Relay is not connected");
+    expect(notice()).toMatchObject({ state: "escalated", escalatedTo: "person" });
+    expect(run.alerts).toHaveLength(1);
+    expect(run.alerts[0]?.title).toMatch(/^Message not delivered: /);
+    expect(run.alerts[0]?.detail).toContain("Last try: The receiver did not start the turn");
   });
 });

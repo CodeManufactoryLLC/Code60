@@ -34,7 +34,7 @@ export interface OneShotOptions extends TurnOptions {
   allow?: ((request: PermissionRequest) => boolean) | undefined;
   /**
    * Opt-in: called with each reply chunk as it arrives, once it fits `outputLimit`. Only the
-   * Factory reviewer uses message IDs to distinguish progress from the final answer.
+   * change reviewer uses message IDs to distinguish progress from the final answer.
    * The returned text and the ledger still include the whole stream.
    */
   onText?: ((chunk: string, messageId?: string | null) => void) | undefined;

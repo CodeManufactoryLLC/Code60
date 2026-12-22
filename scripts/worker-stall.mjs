@@ -1,5 +1,5 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 import { ran, transcript } from "./worker-results.mjs";
 
 // Pure parts of the stalled worker eval (E20): the workers, the turns and the graders. No

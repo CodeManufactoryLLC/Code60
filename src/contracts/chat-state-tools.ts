@@ -6,7 +6,7 @@ z.config({ jitless: true });
 /**
  * The working state an orchestrator chat records for itself: the goal it works toward, its phase
  * and why it changed, its next step, the approaches it tried and rejected, and what it produced.
- * Code60 keeps the record on disk, beside the chat's plans, and shows it to the chat at the start
+ * Code60 keeps the record on disk, in the chat's own folder, and shows it to the chat at the start
  * of every turn, so a long chat, a restart or a fresh session does not lose its place. Relay,
  * Custom Assistants and project chats get this tool; workers do not.
  */

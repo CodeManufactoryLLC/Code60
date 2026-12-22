@@ -21,9 +21,6 @@ export type MailRouteKind = MailKind;
  */
 export type MailRouteTrust = MailTrust;
 
-/** The Work Owner item kinds `specChatSender` knows. */
-export type SpecChatSenderKind = "decision" | "factory-note" | "build-question" | "gate-request";
-
 /**
  * Which builder makes the turn's `PromptSender`, and with what. `template: true` passes the
  * prompt's active template, as the call site does today; `person` is a person's own request
@@ -36,10 +33,9 @@ export type MailSenderSpec =
       template: boolean;
     }
   | { builder: "scheduleRunSender" }
-  | { builder: "personActionSender"; promptId: InternalPromptId; template: boolean }
+  | { builder: "workstreamEventSender" }
   | { builder: "reviewSender"; promptId: InternalPromptId }
   | { builder: "briefSender"; from: "supervisor" }
-  | { builder: "specChatSender"; kind: SpecChatSenderKind }
   /**
    * A message or reply one agent sent another (`code60_send`, `code60_reply`): the sender is the
    * address Code60 stamped for the calling conversation, saved in the mail's sender key.
@@ -79,15 +75,11 @@ export interface MailRoute {
 const RANK = {
   /** A Debugger brief goes before any other automatic mail to Relay, as it always has. */
   brief: 5,
-  plan: 10,
   feedback: 15,
-  decision: 20,
-  question: 30,
-  gate: 40,
   note: 50,
   workers: 60,
   schedules: 70,
-  /** Relay's system lane: briefs and workflow questions, after every other lane. */
+  /** Relay's system lane: messages from Work Owners, after every other lane. */
   system: 80,
 } as const;
 
@@ -104,12 +96,6 @@ const relayUpdates = (extra: readonly InternalPromptId[] = []): MailReceiver => 
   sender: { builder: "workerUpdatesSender", promptId: "worker.updates.relay", template: false },
   rank: RANK.workers,
 });
-const specItem = (
-  kind: SpecChatSenderKind,
-  promptId: InternalPromptId,
-  rank: number,
-): MailReceiver => ({ promptIds: [promptId], sender: { builder: "specChatSender", kind }, rank });
-
 const agentItem = (
   promptId: InternalPromptId,
   role: "message" | "reply",
@@ -125,16 +111,6 @@ const schedules: MailReceiver = {
   sender: { builder: "scheduleRunSender" },
   rank: RANK.schedules,
 };
-const projectPlan: MailReceiver = {
-  promptIds: ["plan.accepted.project"],
-  sender: { builder: "personActionSender", promptId: "plan.accepted.project", template: true },
-  rank: RANK.plan,
-};
-const relayPlan: MailReceiver = {
-  promptIds: ["plan.accepted.relay"],
-  sender: { builder: "personActionSender", promptId: "plan.accepted.relay", template: false },
-  rank: RANK.plan,
-};
 const projectFeedback: MailReceiver = {
   promptIds: ["review.feedback-batch"],
   sender: { builder: "person" },
@@ -145,9 +121,6 @@ const relayFeedback: MailReceiver = {
   sender: { builder: "reviewSender", promptId: "review.feedback-prefix.relay" },
   rank: RANK.feedback,
 };
-const chatQuestion = specItem("build-question", "spec.chat-build-question", RANK.question);
-const systemQuestion = specItem("build-question", "spec.chat-build-question", RANK.system);
-
 export const MAIL_ROUTES = {
   /** Worker turns that ended, for the conversation that dispatched them. */
   "worker.updates": {
@@ -156,7 +129,6 @@ export const MAIL_ROUTES = {
     group: WORKERS,
     receivers: {
       chat: projectUpdates(),
-      spec: projectUpdates(),
       relay: relayUpdates(),
       assistant: relayUpdates(),
     },
@@ -168,43 +140,9 @@ export const MAIL_ROUTES = {
     group: WORKERS,
     receivers: {
       chat: projectUpdates(["worker.stall-state"]),
-      spec: projectUpdates(["worker.stall-state"]),
       relay: relayUpdates(["worker.stall-state"]),
       assistant: relayUpdates(["worker.stall-state"]),
     },
-  },
-  /** A decision a spec's build waits on, for its Work Owner. */
-  "spec.decision": {
-    kind: "request",
-    trust: "act",
-    group: { mode: "alone" },
-    receivers: { spec: specItem("decision", "spec.chat-decision", RANK.decision) },
-  },
-  /** A question a workflow waits on, for the conversation that owns the workflow. */
-  "spec.build-question": {
-    kind: "question",
-    trust: "act",
-    group: { mode: "alone" },
-    receivers: {
-      spec: chatQuestion,
-      chat: chatQuestion,
-      relay: systemQuestion,
-      assistant: systemQuestion,
-    },
-  },
-  /** A Factory line gate's request to write the spec's next step. */
-  "spec.gate-request": {
-    kind: "request",
-    trust: "act",
-    group: { mode: "alone" },
-    receivers: { spec: specItem("gate-request", "spec.gate-request", RANK.gate) },
-  },
-  /** The Factory moved the spec on its line. Its wrapper may instruct, so the mark is `act`. */
-  "spec.factory-note": {
-    kind: "notice",
-    trust: "act",
-    group: { mode: "alone" },
-    receivers: { spec: specItem("factory-note", "spec.chat-factory-note", RANK.note) },
   },
   /**
    * A message one agent sent another with `code60_send` (Agent Comms Part 4). The text is the
@@ -215,7 +153,7 @@ export const MAIL_ROUTES = {
     trust: "data",
     group: { mode: "alone" },
     receivers: {
-      spec: agentItem("agent.message", "message", RANK.note),
+      chat: agentItem("agent.message", "message", RANK.note),
       relay: agentItem("agent.message", "message", RANK.system),
     },
   },
@@ -228,7 +166,20 @@ export const MAIL_ROUTES = {
     group: { mode: "alone" },
     receivers: {
       relay: agentItem("agent.reply", "reply", RANK.system),
-      spec: agentItem("agent.reply", "reply", RANK.note),
+      chat: agentItem("agent.reply", "reply", RANK.note),
+    },
+  },
+  /** Something that finished for a workstream, such as an independent review, for its Work Owner. */
+  "workstream.event": {
+    kind: "result",
+    trust: "data",
+    group: { mode: "alone" },
+    receivers: {
+      chat: {
+        promptIds: ["context.workstream-event"],
+        sender: { builder: "workstreamEventSender" },
+        rank: RANK.note,
+      },
     },
   },
   /**
@@ -239,14 +190,7 @@ export const MAIL_ROUTES = {
     kind: "request",
     trust: "act",
     group: { mode: "alone" },
-    receivers: { chat: schedules, spec: schedules, relay: schedules, assistant: schedules },
-  },
-  /** A plan the person accepted. */
-  "plan.accepted": {
-    kind: "request",
-    trust: "act",
-    group: { mode: "alone" },
-    receivers: { chat: projectPlan, spec: projectPlan, relay: relayPlan, assistant: relayPlan },
+    receivers: { chat: schedules, relay: schedules, assistant: schedules },
   },
   /** Review feedback the person submitted. */
   "review.feedback": {
@@ -255,15 +199,13 @@ export const MAIL_ROUTES = {
     group: { mode: "alone" },
     receivers: {
       chat: projectFeedback,
-      spec: projectFeedback,
       relay: relayFeedback,
       assistant: relayFeedback,
     },
   },
   /**
-   * The Debugger Supervisor's brief on cases Code60 could not repair, for the built-in Relay. It
-   * and Relay's workflow questions wait behind every other lane, where today they are dropped and
-   * offered again; post them with a re-check (`debug-case-open`) so a late one is dropped.
+   * The Debugger Supervisor's brief on cases Code60 could not repair, for the built-in Relay. Post
+   * it with a re-check (`debug-case-open`) so a late one is dropped.
    */
   "relay.brief": {
     kind: "notice",

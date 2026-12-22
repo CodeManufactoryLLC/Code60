@@ -32,7 +32,7 @@ export interface RelayMailDeps {
 /**
  * The mailbox receiver of Relay (`relay`) or a Custom Assistant (`assistant:<id>`). The
  * conversation chooses each turn's mail (`RelayService.mailChoice`): its own automatic routes
- * (briefs first, then its plan and feedback, worker results, schedule runs, questions) as those
+ * (briefs first, then review feedback, worker results, schedule runs) as those
  * routes render them, and mail other conversations sent as one batch, only when it is free. Mail
  * from other conversations is `unreachable` (a failed try) while a person's Stop holds the
  * conversation, no system turns are left today or escalation is off, and only that mail is

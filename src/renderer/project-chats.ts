@@ -17,11 +17,10 @@ export function projectChatList(
   );
 }
 
-/** The Projects page's Chats tab over the snapshot; absent outside the app shell. */
+/** The Projects page's Chats tab over the snapshot. */
 export function projectChatsApi(
   snapshot: Pick<Snapshot, "chats" | "knownProjects">,
-  open: ((id: string) => void) | undefined,
-): ProjectChatsApi | undefined {
-  if (!open) return undefined;
+  open: (id: string) => void,
+): ProjectChatsApi {
   return { list: (storedId) => projectChatList(snapshot, storedId), open };
 }

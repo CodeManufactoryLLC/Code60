@@ -4,8 +4,8 @@ import { AskPageBar, sentPage } from "./ask-page-bar.js";
 import type { AskPage } from "./ask-store.js";
 
 const page: AskPage = {
-  label: "Workflow: Ship it",
-  page: { kind: "workflow", project: "/repo", workflowId: "00000000-0000-4000-8000-000000000001" },
+  label: "Project: repo",
+  page: { kind: "project", project: "/repo" },
 };
 
 describe("the page a message carries", () => {
@@ -29,8 +29,8 @@ describe("the page a message carries", () => {
           onInclude={() => {}}
         />,
       );
-    expect(bar(true)).toContain('aria-label="Remove Workflow: Ship it"');
-    expect(bar(false)).toContain("Add Workflow: Ship it");
+    expect(bar(true)).toContain('aria-label="Remove Project: repo"');
+    expect(bar(false)).toContain("Add Project: repo");
     expect(bar(true)).toContain("cds--tag");
     expect(bar(false)).toContain("composer-tag-add");
   });

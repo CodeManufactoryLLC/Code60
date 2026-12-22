@@ -7,9 +7,22 @@ import { syntheticProviderDownload } from "./fixtures/provider-artifacts.js";
 import { assertProviderStateSecretFree } from "./fixtures/provider-state-scan.js";
 
 async function stopped(log: string, relayWorkspace?: string) {
-  const records = await Promise.all(
-    (await readdir(log)).map(async (file) => JSON.parse(await readFile(join(log, file), "utf8"))),
-  );
+  let records: { pid: number; [key: string]: unknown }[] = [];
+  // A provider that is just starting may still be writing its record.
+  await expect
+    .poll(async () => {
+      try {
+        records = await Promise.all(
+          (await readdir(log)).map(async (file) =>
+            JSON.parse(await readFile(join(log, file), "utf8")),
+          ),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .toBe(true);
   expect(records.length).toBeGreaterThan(0);
   await expect
     .poll(() =>
@@ -115,8 +128,8 @@ for (const [id, name] of [
       await stopped(fixture.processLog, join(fixture.directory, "state/code60/relay/workspace"));
       await wizard.getByRole("button", { name: "Close provider setup", exact: true }).click();
       await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
-      // Setup connects the default database, so the app opens on the Factory.
-      await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+      // Setup connects the default database, so the app opens on Chats.
+      await expect(page.locator("#panel-chat")).toBeVisible();
       await fixture.restart();
       const reopened = await fixture.open();
       await expect(reopened.page.locator(".agent-setup-dialog")).toHaveCount(0);

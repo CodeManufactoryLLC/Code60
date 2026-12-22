@@ -42,7 +42,6 @@ function handlers() {
       owner("automations"),
       owner("interactions"),
       owner("emit"),
-      owner("workflows"),
       owner("healthCheck"),
       owner("usage"),
       owner("alerts"),
@@ -90,8 +89,8 @@ describe("application operation handlers", () => {
     await all["terminal-write"]?.({ id: "t", data: "x" }, context);
     await all["memory-detail"]?.({ id: "m1" }, context);
     await all["command-delete"]?.({ request: { id: "c1" }, databaseEpoch: 4 }, context);
-    const task = { projectId: randomUUID(), databaseEpoch: 4 };
-    const call = { plugin: "tasks", method: "list", input: task } as const;
+    const project = { projectId: randomUUID(), databaseEpoch: 4 };
+    const call = { plugin: "workstreams", method: "list", input: project } as const;
     await all["plugin-call"]?.(call, context);
     expect(calls).toEqual(
       expect.arrayContaining([
@@ -121,7 +120,6 @@ describe("application operation handlers", () => {
         {},
         declined,
         () => {},
-        {},
         undefined,
         recorder(calls, "usage"),
       ] as unknown as Parameters<typeof applicationOperations>),

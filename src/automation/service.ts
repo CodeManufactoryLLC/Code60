@@ -2,7 +2,7 @@ import { type CoreDeps, defaultDeps, type SessionResourceFactory } from "../core
 import { assertSupportedPlatform, code60Paths } from "../platform/index.js";
 import { executionEvidence } from "./evidence.js";
 import { createPromptActionHandler } from "./executor.js";
-import { ActionRegistry, type AnyActionHandler } from "./handlers.js";
+import { ActionRegistry } from "./handlers.js";
 import { listenService, serviceRequest } from "./protocol.js";
 import { Scheduler } from "./scheduler.js";
 import type { ScheduleSignals } from "./schedules.js";
@@ -12,13 +12,11 @@ export const automationRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(
 
 interface SchedulerRuntimeOptions {
   listen?: boolean;
-  /** Additional action handlers composed by gateway (e.g. "workflow"). */
-  handlers?: readonly AnyActionHandler[];
   /** Optional read-only built-in codebase search tools bound to a repository. */
   codeTools?: (repositoryPath: string) => SessionResourceFactory | undefined;
   /** Optional hook notified when a scheduled prompt targets a repository. */
   onRepositoryActive?: (repositoryPath: string) => void;
-  /** How conversation schedules reach their owners and read what they watch. */
+  /** How conversation schedules reach their owners. */
   signals?: ScheduleSignals;
 }
 
@@ -30,7 +28,6 @@ export async function startSchedulerRuntime(
   assertSupportedPlatform();
   const {
     listen = false,
-    handlers = [],
     codeTools,
     onRepositoryActive,
     signals,
@@ -42,7 +39,6 @@ export async function startSchedulerRuntime(
       ...(codeTools ? { codeTools } : {}),
       ...(onRepositoryActive ? { onRepositoryActive } : {}),
     }),
-    ...handlers,
   ]);
   const scheduler = new Scheduler(store, registry, undefined, signals);
   let timer: ReturnType<typeof setInterval> | undefined;

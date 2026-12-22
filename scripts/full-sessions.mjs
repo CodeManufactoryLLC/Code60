@@ -1,5 +1,5 @@
 import { check, heuristic } from "./eval-support.mjs";
-import { sentences } from "./plan-gate.mjs";
+import { sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the full-session eval (E12): the project the
 // runs work in, the three tasks, and the graders. No provider calls, so the routine suite can

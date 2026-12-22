@@ -26,16 +26,14 @@ export type PageId = (typeof pages)[number]["id"];
  * reads the asked id from `PageTabs.requested`: Files opens Chats with the File Explorer, and
  * Custom Assistants and the Assistants page open Chats on its assistants. The Apps, Advanced,
  * Experiments and Contributor Tools pages listed destinations the Settings page lists now, so
- * they open Settings on that list. Workflows and Scheduled Jobs were where a person made and ran
- * workflows by hand; the Factory and agents start them now, so Workflows opens the Factory and
- * Scheduled Jobs opens Schedules, where every timed thing is listed. Clone Code60
- * was removed, so its id opens Settings, where it was listed. Saved run configurations were
+ * they open Settings on that list. Scheduled Jobs opens Schedules, where every timed thing is
+ * listed. Clone Code60 was removed, so its id opens Settings, where it was listed. Saved run configurations were
  * removed, so their table's id opens the Data Viewer it was listed in. The Memory Tester was
  * removed, so its id opens the Memories table, where application Memory keeps what it saved.
  * Retrieval Tests were removed, so their id opens Search, which searches the same saved
  * conversations.
  * The Decision Model was removed, so its id opens Settings, where it was listed.
- * The OpenSpec plugin was removed, so its id opens Specs, Code60's own spec pages.
+ * The OpenSpec plugin was removed, so its id opens Chats.
  */
 const retiredPages = {
   files: "chat",
@@ -45,14 +43,13 @@ const retiredPages = {
   advanced: "settings",
   experiments: "settings",
   "contributor-tools": "settings",
-  workflows: "factory",
   automations: "schedules",
   "clone-code60": "settings",
   configurations: "tables",
   "episodic-memory": "memories",
   rag: "search",
   "decision-model": "settings",
-  openspec: "specs",
+  openspec: "chat",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
@@ -78,14 +75,13 @@ export function isSettingsSection(id: string): id is SettingsSectionId {
 export function pageAvailable(id: PageId, database: string | null) {
   return !pageDefinitions[id].database || database !== null;
 }
-/** Where Code60 starts: the Factory line once a database can show it, Home before that. */
-export function startPage(database: string | null): "factory" | "home" {
-  return database !== null && pageAvailable("factory", database) ? "factory" : "home";
+/** Where Code60 starts: Chats once a database is connected, Home before that. */
+export function startPage(database: string | null): "chat" | "home" {
+  return database === null ? "home" : "chat";
 }
 /**
  * The page an id opens. Home has no sidebar row, but saved destinations and alerts may still name
- * it: it opens the Factory once a database is connected, and stays Home before that, since the
- * Factory's Line needs a database. Other ids open themselves.
+ * it: it opens Chats once a database is connected. Other ids open themselves.
  */
 export function openedPage(id: PageId, database: string | null): PageId {
   return id === "home" ? startPage(database) : id;

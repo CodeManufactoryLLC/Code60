@@ -101,21 +101,11 @@ const snapshot: InboxSnapshot = {
 };
 
 describe("inbox buckets", () => {
-  it("puts decisions and sign-ins under Needs you, and outcomes and workflows under For your info", () => {
+  it("puts decisions and sign-ins under Needs you, and outcomes under For your info", () => {
     expect(inboxBucket(alert({ source: "approval" }))).toBe("needs-you");
     expect(inboxBucket(alert({ source: "provider" }))).toBe("needs-you");
-    expect(
-      inboxBucket(alert({ source: "workflow", dedupeKey: "live:workflow:abc:needs-input:d1" })),
-    ).toBe("for-info");
-    expect(
-      inboxBucket(alert({ source: "workflow", dedupeKey: "event:workflow-failed:abc:run" })),
-    ).toBe("for-info");
-    expect(inboxBucket(alert({ source: "plan", dedupeKey: "live:plan-draft:c:p:1" }))).toBe(
-      "needs-you",
-    );
-    expect(inboxBucket(alert({ source: "plan", dedupeKey: "event:plan-failed:c:p:1" }))).toBe(
-      "for-info",
-    );
+    // Alerts an earlier version saved for workflows and plans ask nothing any more.
+    expect(inboxBucket(alert({ source: "workflow" }))).toBe("for-info");
     expect(inboxBucket(alert({ source: "plan" }))).toBe("for-info");
     expect(inboxBucket(alert({ source: "automation" }))).toBe("for-info");
     expect(inboxBucket(alert({ source: "agent-finished" }))).toBe("for-info");
@@ -231,11 +221,6 @@ describe("project grouping", () => {
     ).toBeUndefined();
     expect(alertProject(alert({}), snapshot)).toBeUndefined();
     expect(alertProject(alert({}), undefined)).toBeUndefined();
-    // A Factory alert names its spec's project, while that project is open.
-    const spec = (projectId: string) =>
-      alert({ target: { kind: "spec", projectId, specId: "spec-1" } });
-    expect(alertProject(spec("p-alpha"), snapshot)).toBe("p-alpha");
-    expect(alertProject(spec("p-closed"), snapshot)).toBeUndefined();
   });
 
   it("builds sections in order, groups by project newest first, and puts Other last", () => {

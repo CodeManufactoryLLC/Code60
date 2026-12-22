@@ -113,17 +113,17 @@ describe("usage attribution of chat-dispatched workers", () => {
 });
 
 describe("the owner a chat's worker is dispatched with (REQ-1.4)", () => {
-  it("is the chat's own run, or its spec for a Work Owner, and is saved on the run", async () => {
+  it("is the chat's own run, a Work Owner's included, and is saved on the run", async () => {
     const chat = { runs: () => [{ id: "run-1" }] };
     expect(
       dispatchOrigin({ chatDirectory: null, chat } as unknown as ChatSession).ownerAddress,
     ).toBe("chat:run-1");
     const saved = { chatDirectory: null, saved: { runId: "run-2" } } as unknown as ChatSession;
     expect(dispatchOrigin(saved).ownerAddress).toBe("chat:run-2");
-    const specId = "00000000-0000-4000-8000-000000000001";
-    const owner = { chatDirectory: null, chat, spec: { id: specId } } as unknown as ChatSession;
+    const workstream = { id: "00000000-0000-4000-8000-000000000001" };
+    const owner = { chatDirectory: null, chat, workstream } as unknown as ChatSession;
     const origin = dispatchOrigin(owner);
-    expect(origin.ownerAddress).toBe(`spec:${specId}`);
+    expect(origin.ownerAddress).toBe("chat:run-1");
     // A chat that has not run yet names no owner.
     expect(
       dispatchOrigin({ chatDirectory: null } as unknown as ChatSession).ownerAddress,
@@ -148,7 +148,7 @@ describe("the owner a chat's worker is dispatched with (REQ-1.4)", () => {
     try {
       const [run] = prepared.orchestrator.runs();
       if (!run) throw new Error("No run was prepared");
-      expect((await prepared.workspace.store.read(run.id)).ownerAddress).toBe(`spec:${specId}`);
+      expect((await prepared.workspace.store.read(run.id)).ownerAddress).toBe("chat:run-1");
     } finally {
       await prepared.orchestrator.shutdown(true);
     }

@@ -22,13 +22,14 @@ import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
-import { RelayPlansPanel } from "./relay-plans-panel.js";
+import { RelayPanel } from "./relay-panel.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
+import { useWorkstreamViews } from "./workstreams/use-workstream-views.js";
 
 const message = errorMessage;
 type ChatWorkspaceProps = Pick<
@@ -79,7 +80,6 @@ export function ChatWorkspace({
     snapshot?.chat.conversationId ??
     "";
   const relayPanelOpen = panelOpen[panelKey] ?? false;
-  const [planRequest, setPlanRequest] = useState<{ conversationId: string; serial: number }>();
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -128,9 +128,6 @@ export function ChatWorkspace({
         },
       ];
     });
-  const plans =
-    snapshot?.chats.filter((chat) => chat.kind !== "relay").flatMap((chat) => chat.plans ?? []) ??
-    [];
   const relayWorker = snapshot?.runs.find((run) => run.record.id === workerId)?.relay;
   const relay = snapshot?.chats.find(
     (chat) =>
@@ -140,7 +137,6 @@ export function ChatWorkspace({
         : chat.conversationId === snapshot?.chat.conversationId),
   );
   const relayActive = snapshot?.chat.kind === "relay" && !workerId;
-  const displayedRelayPlan = relayActive ? relay?.plans?.at(-1) : undefined;
   const relayWorkerActive = !!snapshot?.runs.find((run) => run.record.id === workerId)?.relay;
   const recallSource = selectedRecallSource(state, workerId, transcripts, scope.viewKey);
   const terminalSource = selectedTerminalSource(state, workerId);
@@ -232,6 +228,16 @@ export function ChatWorkspace({
       cancel: (frame) => cancelAnimationFrame(frame),
     });
   }, [assistantsAsked]);
+  const workstreams = useWorkstreamViews({
+    api,
+    snapshot,
+    runs: navigationRuns,
+    workerId,
+    navigation,
+    shown: tabs.active === "chat" && !splash,
+    onOpenProject: openProjectFolder,
+    notify,
+  });
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
@@ -255,10 +261,13 @@ export function ChatWorkspace({
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}
+        workstreams={workstreams.tree}
       />
       {assistantEditor}
+      {workstreams.dialog}
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
+        {workstreams.header}
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
@@ -283,6 +292,11 @@ export function ChatWorkspace({
             }
             api={api}
             notice={chat?.kind === "relay" ? null : projectNotice}
+            questions={
+              !workerId && isSelectedConversation(chat, snapshot?.chat)
+                ? workstreams.questions
+                : undefined
+            }
             chat={
               chat ? { ...chat, title: conversationTitle(snapshot?.chats ?? [], chat) } : undefined
             }
@@ -370,23 +384,14 @@ export function ChatWorkspace({
           );
         })}
       </Card>
-      <section className="project-file-panel-scope" hidden={!projectFiles}>
+      {tabs.active === "chat" && workstreams.panel}
+      <section
+        className="project-file-panel-scope"
+        hidden={!projectFiles || workstreams.panel !== null}
+      >
         <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
           <FilePanel
             disabled={!database}
-            plans={plans}
-            viewPlan={displayedRelayPlan}
-            onViewPlan={
-              displayedRelayPlan && relay?.conversationId
-                ? () => {
-                    project.showConversationFiles?.();
-                    setPlanRequest((previous) => ({
-                      conversationId: relay.conversationId as string,
-                      serial: (previous?.serial ?? 0) + 1,
-                    }));
-                  }
-                : undefined
-            }
             api={api}
             changedFiles={changedFiles}
             recallSource={recallSource}
@@ -399,7 +404,6 @@ export function ChatWorkspace({
                 ? (directory ?? undefined)
                 : undefined
             }
-            currentChat={workerId ? undefined : snapshot?.chat.run?.id}
             knowledgeOwner={
               snapshot?.projectId && snapshot.databaseEpoch !== undefined
                 ? {
@@ -436,13 +440,11 @@ export function ChatWorkspace({
               })
               .map(({ id }) => id),
           ].map((id) => (
-            <RelayPlansPanel
+            <RelayPanel
               key={`${owner.conversationId}:${owner.generation}:${id ?? "relay"}`}
               snapshot={{ ...snapshot, chat: owner }}
               api={api}
-              plans={id ? [] : (owner.plans ?? [])}
               conversationId={owner.conversationId}
-              currentChat={!id ? owner.conversationId : undefined}
               generation={owner.generation}
               active={
                 !splash &&
@@ -465,7 +467,6 @@ export function ChatWorkspace({
               }
               open={panelOpen[owner.conversationId ?? ""] ?? false}
               onOpen={(open) => setPanelOpen((s) => ({ ...s, [owner.conversationId ?? ""]: open }))}
-              planRequest={id ? undefined : planRequest}
               revisionPreview={id ? undefined : revisionPreview}
             />
           )),

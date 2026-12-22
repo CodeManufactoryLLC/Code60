@@ -106,7 +106,7 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     const { page } = await fixture.open();
     await onboard(page);
     await createDatabase(page, fixture.directory);
-    // A connected database opens the Factory; the chooser starts from Chats.
+    // The chooser starts from Chats.
     await openChat(page);
     const launch = page.locator("cds-aichat-history-toolbar cds-icon-button");
     await launch.click();
@@ -301,7 +301,7 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
 
     const { page } = await fixture.open();
     await onboard(page);
-    // Setup connects the default database, which opens the Factory; Chats holds the rail.
+    // Setup connects the default database, which opens Chats; it holds the rail.
     await openChat(page);
 
     // Empty Chats rail immediately exposes the Projects / Add Project CTA.

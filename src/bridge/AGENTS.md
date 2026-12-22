@@ -57,7 +57,7 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   Its result returns the original unsent text and saved-code references; renderer fields grant no restore
   authority. Initialize Zod jitless parsing before constructing exported schemas.
 - Continue task accepts only existing chat/task identity. Private saved task
-  schemas do not grant historical worker or plan authority. They still read the
+  schemas do not grant historical worker authority. They still read the
   tactic fields of chats saved before tactics were removed; nothing writes them.
 
 - Review requests accept only project identity, generated review/revision/comment IDs and
@@ -134,39 +134,6 @@ overlapping writes. The primary must be replaced before disconnecting, unless it
 connected provider; that disconnect clears setup and returns to first-run setup
 without touching credentials. Publish
 main-owned blocking reasons; keep sidebar/gallery/details state and actions aligned.
-
-## Plan execution time
-
-Display Execution time above the 12px progress bar, with a once-per-second local
-clock only while the visible plan is running. Use shared duration formatting and
-role=timer with aria-live=off. Progress is Math.round(completed / total * 100),
-followed by the equally weighted task count; neither timing nor counts belong to
-Markdown. View Plan is only in the centered blank/empty Files choices; retain
-latest-plan selection, keyboard focus, tab identity and captured conversation
-ownership, including Relay/custom assistants browsing a project's files.
-
-Optional host-owned executionTiming on Plan contains elapsedMs, runningSince and
-historyIncomplete. New drafts start at zero; legacy executed plans without timing
-show Not recorded. Resuming a legacy plan records new time with a recorded-only
-label. Only running intervals count, once per plan rather than per worker. Queue,
-pause/failure/finished periods do not count. State-transition writes finalize
-intervals; five-second serialized private-record checkpoints preserve revisions,
-accepted revision and Markdown. A checkpoint failure preserves saved state and
-reports a fixed desktop warning without changing execution authority.
-
-Recovery removes running anchors, retains the last checkpoint and pauses existing
-execution as before; never count offline time or restore authority. An abrupt
-crash may lose the last five-second interval (or more if storage writes failed).
-Undo restores checkpoint timing, clears anchors and freezes discarded plans.
-Owner teardown cancels timers; failed timing writes do not authorize or dispatch
-work. This adds no preference, agent-write field, IPC endpoint or dependency.
-
-## Native workflows
-
-Workflow requests accept opaque picker/form/workflow/request IDs, revisions, verified provider IDs and bounded definitions only. No paths, endpoints, executable/environment fields or generic execution authority. Draft output can change only name/tasks; workflow approval is a separate human action.
-
-Pause and resume carry only the local workflow identity. The main process resolves the workflow run and provider.
-
 
 ## MCP connector guided management (phase 3)
 

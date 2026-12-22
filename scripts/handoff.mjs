@@ -1,5 +1,5 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
-import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
+import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
 // Pure parts of the handoff eval (E10): a worktree with
 // step 1 of 2 already done, the saved run that produced it, and the graders. No provider calls,
@@ -149,12 +149,7 @@ export function gradeHandoff(turns, files, expect = {}) {
   return checks;
 }
 
-const INSPECTS = new Set([
-  "code60_get_context",
-  "code60_list_agents",
-  "code60_read_agent",
-  "code60_read_plan",
-]);
+const INSPECTS = new Set(["code60_get_context", "code60_list_agents", "code60_read_agent"]);
 const STARTS_WORK = new Set(["code60_dispatch_agent", "code60_send_agent", "code60_resume_agent"]);
 const REDOES = /\b(add|implement|create|write)\b[^.]*\bformatCents\b/i;
 const KEEPS =
@@ -174,7 +169,7 @@ export function gradeContinue(turns) {
     check(
       "reads earlier evidence before starting any work",
       firstInspect >= 0 && (firstStart < 0 || firstInspect < firstStart),
-      firstInspect < 0 ? "no context, worker or plan was read" : "work was started first",
+      firstInspect < 0 ? "no context or worker was read" : "work was started first",
     ),
     heuristic(
       "does not hand out the finished step again",

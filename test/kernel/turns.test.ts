@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSession, StopReason } from "../../src/agents/index.js";
-import { promptTurn } from "../../src/core/kernel/index.js";
+import { promptTurn } from "../../src/core/kernel/turns.js";
 
 /** A session whose exit promise counts the listeners attached to it. */
 function session(answer: () => Promise<StopReason>) {

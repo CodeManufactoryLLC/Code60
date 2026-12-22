@@ -7,52 +7,61 @@ import {
   type CommsReplyResult,
   type CommsSendResult,
   type CommsToolArgs,
+  type CommsWorkstreamsResult,
   formatAddress,
-  isMailAddress,
   type MailAddress,
+  type OwnerAddress,
   parseAddress,
   renderAgentMessage,
   renderAgentReply,
   replyAllowed,
   routeAllows,
-  type SpecChatOpenRequest,
 } from "../bridge/index.js";
 import { type AgentMailRoute, agentMailKey, postAutomatic } from "./mail/post.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
-import type { AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
-import type { SpecChats } from "./spec-chats.js";
+import type { ActiveWorkstream, AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
 
 /**
  * The conversation that calls a messaging tool, as Code60 knows it from its own state: the
- * built-in Relay, a Custom Assistant, or a project chat with the spec it owns when it is a Work
- * Owner. Never built from a tool's arguments or from message text.
+ * built-in Relay, a Custom Assistant, or a project chat with the workstream it leads when it is a
+ * Work Owner. Never built from a tool's arguments or from message text.
  */
 export type AgentCaller =
-  { type: "relay" } | { type: "assistant" } | { type: "chat"; specId?: string | undefined };
+  { type: "relay" } | { type: "assistant" } | { type: "chat"; workstreamId?: string | undefined };
 
 /** The caller's address. A conversation without one can send nothing and is sent nothing. */
 function addressOf(caller: AgentCaller): AgentAddress | undefined {
   if (caller.type === "relay") return { type: "relay" };
-  if (caller.type === "chat" && caller.specId) return { type: "spec", specId: caller.specId };
+  if (caller.type === "chat" && caller.workstreamId)
+    return { type: "workstream", id: caller.workstreamId };
   return undefined;
+}
+
+/** A saved address; undefined for one an earlier Code60 wrote for a spec's chat. */
+function savedAddress(value: string): AgentAddress | undefined {
+  try {
+    return parseAddress(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** What the service needs from the application host. */
 export interface AgentMessagesPorts {
   /** The records in the connected database. Throws when none is connected. */
   store(): AgentMessageStore;
-  /** The folder Code60 knows the open project at `folder` by, or undefined when it is not open. */
-  project(folder: string): Promise<string | undefined>;
-  /** Whether the spec exists in that project. */
-  specExists(project: string, specId: string): boolean | Promise<boolean>;
+  /** The workstreams that are not archived. */
+  workstreams(): ActiveWorkstream[];
+  /** Opens a known project, so its Work Owners can take a message. */
+  open(projectId: string): Promise<void>;
   /**
-   * Runs `operation` on the Work Owners of the open project, in that project's scope. Undefined
-   * when the project is not open, so its Work Owners can take nothing now.
+   * Runs `operation` with a Work Owner's mail address and mailbox, and whether its next turn is
+   * free. Undefined when its project is not open or its chat has not started.
    */
-  specChats<T>(
-    project: string,
-    operation: (chats: SpecChats) => Promise<T>,
-  ): Promise<T | undefined>;
+  workOwner<T>(
+    workstream: { project: string; id: string },
+    operation: (to: OwnerAddress, mail: { post(post: MailPost): MailRecord }, free: boolean) => T,
+  ): T | undefined;
   /**
    * The conversations' lasting mailboxes (KB-ARCH-009), which deliver every message and reply at
    * its receiver's next free turn. `post` throws why the mailbox refused it.
@@ -80,8 +89,6 @@ const NOT_YOURS =
  * posted again by `requeue`.
  */
 export class AgentMessages {
-  private requeueing: Promise<void> | undefined;
-
   constructor(private readonly ports: AgentMessagesPorts) {}
 
   private now(): number {
@@ -89,9 +96,9 @@ export class AgentMessages {
   }
 
   /**
-   * `code60_send`. `project` is the folder of the project the receiver's spec is in: a chat's own
-   * project, or the one Relay named. Refuses, with nothing recorded or delivered, a send no route
-   * allows and a spec the project does not have.
+   * `code60_send`. `project` is the caller's own project, which a message to Relay is recorded
+   * under. Refuses, with nothing recorded or delivered, a send no route allows and a workstream
+   * that is unknown, archived or has no started Work Owner.
    */
   async send(
     caller: AgentCaller,
@@ -106,7 +113,7 @@ export class AgentMessages {
       !routeAllows(from.type, to.type, args.kind)
     )
       throw new Error(
-        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another within this project.`,
+        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Only Relay and Work Owners can message one another.`,
       );
     const store = this.ports.store();
     const sender = formatAddress(from);
@@ -117,20 +124,19 @@ export class AgentMessages {
       throw new Error(
         `${COMMS_LIMITS.open} of your requests and questions still wait for a reply, which is the limit. Nothing was sent. Wait for replies before you send another.`,
       );
-    const folder = (await this.ports.project(project)) ?? project;
-    if (to.type === "spec") {
-      const known = await this.ports.specExists(folder, to.specId);
-      if (!known)
+    let folder = project;
+    if (to.type === "workstream") {
+      const workstream = this.ports.workstreams().find(({ id }) => id === to.id);
+      if (!workstream)
         throw new Error(
-          `No spec with the id ${to.specId} exists in this project, so nothing was sent. Take a spec's id from code60_list_specs or code60_factory_status.`,
+          `No open workstream has the id ${to.id}, so nothing was sent. It may be archived.`,
         );
-      // The Work Owner is started or reopened before the message is recorded and queued.
-      const opened = await this.ports.specChats(folder, async (chats) => {
-        await chats.open(to.specId);
-        return true;
-      });
-      if (!opened)
-        throw new Error("That project is not open, so its Work Owners can take no message now.");
+      await this.ports.open(workstream.projectId);
+      if (!this.ports.workOwner(workstream, () => true))
+        throw new Error(
+          `The Work Owner of "${workstream.title}" has not started, so nothing was sent. The person starts it by writing in the workstream.`,
+        );
+      folder = workstream.project;
     }
     const record = store.insert({
       id: randomUUID(),
@@ -141,9 +147,9 @@ export class AgentMessages {
       text: args.text,
       createdAt: this.now(),
     });
-    const delivered = await this.deliver(record);
+    const delivered = this.deliver(record);
     // Records an earlier delivery left behind are offered again now.
-    void this.requeue();
+    this.requeue();
     this.ports.changed?.();
     return {
       untrusted: true,
@@ -168,8 +174,9 @@ export class AgentMessages {
     const message = store.get(args.messageId);
     // An unknown id and another conversation's message read the same, so an id tells nothing.
     if (!replier || !message || message.repliesTo !== undefined) throw new Error(NOT_YOURS);
-    if (!replyAllowed(replier, { from: parseAddress(message.from), to: parseAddress(message.to) }))
-      throw new Error(NOT_YOURS);
+    const from = savedAddress(message.from);
+    const to = savedAddress(message.to);
+    if (!from || !to || !replyAllowed(replier, { from, to })) throw new Error(NOT_YOURS);
     const answered = () =>
       new Error(
         "That message is already answered: a message takes one reply, and nothing more was delivered. Send a new message if there is more to say.",
@@ -188,9 +195,9 @@ export class AgentMessages {
     });
     // Nothing runs between the check above and here, so the one reply is this one.
     if (!store.markAnswered(message.id, record.id, at)) throw answered();
-    const delivered = await this.deliver(record);
+    const delivered = this.deliver(record);
     // Records an earlier delivery left behind are offered again now.
-    void this.requeue();
+    this.requeue();
     this.ports.changed?.();
     return {
       untrusted: true,
@@ -202,40 +209,37 @@ export class AgentMessages {
     };
   }
 
-  /**
-   * The requests and questions still waiting for a reply that the caller sent or was sent, oldest
-   * first; in one project when `project` is given. None for a caller without an address.
-   */
-  openFor(caller: AgentCaller, project?: string): AgentMessageRecord[] {
-    const address = addressOf(caller);
-    if (!address) return [];
+  /** `code60_list_workstreams`: whom Relay can message, and what each still has to answer. */
+  listWorkstreams(): CommsWorkstreamsResult {
     this.refresh();
-    return this.ports.store().openFor(formatAddress(address), project);
-  }
-
-  /**
-   * The requests and questions sent to a spec's Work Owner that still wait for its reply, oldest
-   * first and at most `COMMS_LIMITS.open`, as `code60_list_spec_chats` shows them. None when no
-   * database is connected.
-   */
-  openRequests(specId: string): SpecChatOpenRequest[] {
-    const address = formatAddress({ type: "spec", specId });
-    let records: AgentMessageRecord[];
-    try {
-      this.refresh();
-      records = this.ports.store().openFor(address);
-    } catch {
-      return [];
-    }
+    const store = this.ports.store();
     const now = this.now();
-    return records
-      .filter((record) => record.to === address)
-      .slice(0, COMMS_LIMITS.open)
-      .map((record) => ({
-        messageId: record.id,
-        kind: record.kind,
-        ageSeconds: Math.max(0, Math.floor((now - record.createdAt) / 1000)),
-      }));
+    return {
+      untrusted: true,
+      notice: COMMS_UNTRUSTED_NOTICE,
+      workstreams: this.ports.workstreams().map(({ id, title, project, working, pulls }) => {
+        const address = formatAddress({ type: "workstream", id });
+        const open = store
+          .openFor(address)
+          .filter((record) => record.to === address)
+          .slice(0, COMMS_LIMITS.open)
+          .map((record) => ({
+            messageId: record.id,
+            kind: record.kind,
+            ageSeconds: Math.max(0, Math.floor((now - record.createdAt) / 1000)),
+          }));
+        const pullRequests = pulls
+          .slice(0, COMMS_LIMITS.pullRequests)
+          .map(({ number, title, base, state, updatedAt }) => ({
+            number,
+            title,
+            base,
+            state,
+            readAt: updatedAt,
+          }));
+        return { address, title, project, working, open, pullRequests };
+      }),
+    };
   }
 
   /**
@@ -243,25 +247,11 @@ export class AgentMessages {
    * a restart, when a project opens, and after a delivery that failed. Records whose mail was
    * delivered are marked so first.
    */
-  requeue(): Promise<void> {
-    if (this.requeueing) return this.requeueing;
-    const pass = this.offerUndelivered().finally(() => {
-      if (this.requeueing === pass) this.requeueing = undefined;
-    });
-    this.requeueing = pass;
-    return pass;
-  }
-
-  private async offerUndelivered(): Promise<void> {
+  requeue(): void {
     try {
       for (const record of this.refresh()) {
         // Mail delivered since `refresh` read it counts too, so it is never posted twice.
-        if (this.mailOf(record, true)) continue;
-        const to = parseAddress(record.to);
-        // A spec deleted since is not given a new Work Owner for a message it cannot use.
-        if (to.type === "spec" && !(await this.ports.specExists(record.project, to.specId)))
-          continue;
-        await this.deliver(record);
+        if (!this.mailOf(record, true)) this.deliver(record);
       }
     } catch {
       // No database is connected, or it closed: the records wait for the next call.
@@ -277,6 +267,8 @@ export class AgentMessages {
     const undelivered: AgentMessageRecord[] = [];
     let marked = false;
     for (const record of store.undelivered()) {
+      // Sent to or by a spec's chat of an earlier Code60, which nothing can take any more.
+      if (!savedAddress(record.to) || !savedAddress(record.from)) continue;
       const mail = this.mailOf(record, true);
       if (mail?.state === "delivered") {
         store.markDelivered(record.id, Date.parse(mail.finishedAt ?? "") || this.now());
@@ -292,11 +284,15 @@ export class AgentMessages {
    * undefined once it was withdrawn, passed on or never posted.
    */
   private mailOf(record: AgentMessageRecord, delivered = false): MailRecord | undefined {
-    if (!isMailAddress(record.to)) return undefined;
     const key = agentMailKey(routeOf(record), record.id, parseAddress(record.from));
+    const to = parseAddress(record.to);
     let rows: MailRecord[];
     try {
-      rows = this.ports.mail.list(record.to);
+      const address: MailAddress | undefined =
+        to.type === "relay"
+          ? "relay"
+          : this.ports.workOwner({ project: this.projectOf(record, to.id), id: to.id }, (at) => at);
+      rows = address ? this.ports.mail.list(address) : [];
     } catch {
       return undefined;
     }
@@ -310,12 +306,16 @@ export class AgentMessages {
     );
   }
 
+  /** A reply is recorded under its message's project, so a Work Owner's own is looked up. */
+  private projectOf(record: AgentMessageRecord, id: string): string {
+    return this.ports.workstreams().find((entry) => entry.id === id)?.project ?? record.project;
+  }
+
   /**
-   * Posts a written record to its receiver's mailbox, opening a Work Owner that is closed first.
-   * Queued is also the answer when the mailbox cannot take it now: the record stays undelivered
-   * and `requeue` posts it again.
+   * Posts a written record to its receiver's mailbox. Queued is also the answer when the mailbox
+   * cannot take it now: the record stays undelivered and `requeue` posts it again.
    */
-  private async deliver(record: AgentMessageRecord): Promise<CommsDelivery> {
+  private deliver(record: AgentMessageRecord): CommsDelivery {
     const from = parseAddress(record.from);
     const to = parseAddress(record.to);
     const route = routeOf(record);
@@ -330,18 +330,24 @@ export class AgentMessages {
             answers: record.repliesTo,
           });
     const payload = { text, key: agentMailKey(route, record.id, from) };
+    const post = (address: OwnerAddress, mail: { post(post: MailPost): MailRecord }) =>
+      record.repliesTo === undefined
+        ? postAutomatic("agent.message", address, payload, mail)
+        : postAutomatic("agent.reply", address, payload, mail);
     try {
       if (to.type === "relay") {
-        const now = this.ports.relayFree();
-        post(route, "relay", payload, this.ports.mail);
-        return now ? "now" : "queued";
+        const free = this.ports.relayFree();
+        post("relay", this.ports.mail);
+        return free ? "now" : "queued";
       }
-      const delivery = await this.ports.specChats(record.project, async (chats) =>
-        chats.agentMessage(await chats.open(to.specId), (mail) =>
-          post(route, `spec:${to.specId}`, payload, mail),
-        ),
-      );
-      return delivery ?? "queued";
+      const workstream = this.ports.workstreams().find(({ id }) => id === to.id);
+      // An archived workstream is not woken; its messages wait until it is opened again.
+      if (!workstream) return "queued";
+      const posted = this.ports.workOwner(workstream, (address, mail, free) => {
+        post(address, mail);
+        return free;
+      });
+      return posted ? "now" : "queued";
     } catch {
       return "queued";
     }
@@ -351,15 +357,3 @@ export class AgentMessages {
 /** The mail route a record goes by: a reply's own, or a message's. */
 const routeOf = (record: AgentMessageRecord): AgentMailRoute =>
   record.repliesTo === undefined ? "agent.message" : "agent.reply";
-
-/** Posts a message or reply between agents, each route named as the route table names it. */
-function post(
-  route: AgentMailRoute,
-  to: "relay" | `spec:${string}`,
-  payload: { text: string; key: string },
-  mail: { post(post: MailPost): MailRecord },
-): MailRecord {
-  return route === "agent.reply"
-    ? postAutomatic("agent.reply", to, payload, mail)
-    : postAutomatic("agent.message", to, payload, mail);
-}

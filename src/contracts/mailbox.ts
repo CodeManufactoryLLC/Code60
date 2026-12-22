@@ -14,14 +14,16 @@ z.config({ jitless: true });
  * - `relay`: Relay.
  * - `assistant:<id>`: a Custom Assistant.
  * - `chat:<runId>`: a project chat.
- * - `spec:<specId>`: that spec's Work Owner.
+ * - `spec:<specId>`: a removed spec's Work Owner, in rows an earlier version saved. No mail is
+ *   posted to it.
  * - `worker:<runId>`: a worker.
  *
  * The first four are the owner addresses (`OwnerAddress`, `src/contracts/owner.ts`), built from
  * the same id patterns.
  *
  * Two more forms name a sender that is not a conversation: `workflow:<id>` and `code60`. They can
- * send mail but have no mailbox, so they are never a `to` address.
+ * send mail but have no mailbox, so they are never a `to` address. Workflows were removed, so only saved rows name
+ * one.
  */
 const ID = OWNER_ID_PATTERN;
 const UUID = OWNER_UUID_PATTERN;

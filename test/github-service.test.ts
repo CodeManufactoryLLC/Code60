@@ -4,7 +4,6 @@ import {
   GithubService,
   githubWriteTitle,
 } from "../src/application/github.js";
-import { GITHUB_LIMITS } from "../src/bridge/index.js";
 import { publicErrorMessage } from "../src/gateway/public-error.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
@@ -103,9 +102,8 @@ describe("personal access tokens from earlier releases", () => {
     ).toEqual(["not-connected"]);
     for (const refused of [
       service.tool("code60_github_issues", {}, "/repo"),
-      service.issue("/repo", 5),
       service.write("/repo", { action: "comment", target: "issue", number: 5, body: "Hi" }),
-      service.factoryPushCredential("/repo"),
+      service.pushCredential("/repo"),
     ])
       await expect(refused).rejects.toThrow("GitHub is not connected");
     expect(github.requests).toEqual([]);
@@ -381,15 +379,15 @@ describe("GithubService connection", () => {
   });
 });
 
-describe("GithubService push credential for the Factory", () => {
+describe("GithubService push credential", () => {
   it("returns the sign-in's token and the origin's repository without asking GitHub", async () => {
     const { service, github, origin } = fixture({ signedIn: true });
-    expect(await service.factoryPushCredential("/repo")).toEqual({
+    expect(await service.pushCredential("/repo")).toEqual({
       token: TOKEN,
       repository: { owner: "acme", name: "widgets" },
     });
     origin.url = "https://github.com/acme/gadgets.git";
-    expect((await service.factoryPushCredential("/repo")).repository).toEqual({
+    expect((await service.pushCredential("/repo")).repository).toEqual({
       owner: "acme",
       name: "gadgets",
     });
@@ -398,29 +396,29 @@ describe("GithubService push credential for the Factory", () => {
 
   it("fails with fixed messages without a sign-in, an origin remote or a github.com origin", async () => {
     const { service, github, origin, signIn } = fixture();
-    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+    await expect(service.pushCredential("/repo")).rejects.toThrow(
       "GitHub is not connected. Ask the user to connect it on Settings → GitHub.",
     );
     await signIn();
     const sent = github.requests.length;
     origin.url = null;
-    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+    await expect(service.pushCredential("/repo")).rejects.toThrow(
       "This project has no origin remote.",
     );
     origin.url = "https://gitlab.com/acme/widgets.git";
-    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+    await expect(service.pushCredential("/repo")).rejects.toThrow(
       "This project's origin remote is not a github.com repository.",
     );
     expect(github.requests).toHaveLength(sent);
   });
 });
 
-describe("GithubService repository defaults for a new Factory (KB-SUB-002)", () => {
+describe("GithubService repository defaults", () => {
   it("reads the default branch and allowed merge methods of the project's own repository", async () => {
     const { service, github } = fixture({ signedIn: true });
     github.state.routes["/repos/acme/widgets"] = () =>
       json({ default_branch: "develop", allow_squash_merge: false, allow_merge_commit: true });
-    expect(await service.factoryRepository("/repo")).toEqual({
+    expect(await service.repositoryDefaults("/repo")).toEqual({
       defaultBranch: "develop",
       mergeMethods: ["merge"],
     });
@@ -430,12 +428,12 @@ describe("GithubService repository defaults for a new Factory (KB-SUB-002)", () 
 
   it("fails without a sign-in or a github.com origin, before any request", async () => {
     const signedOut = fixture();
-    await expect(signedOut.service.factoryRepository("/repo")).rejects.toThrow(
+    await expect(signedOut.service.repositoryDefaults("/repo")).rejects.toThrow(
       "GitHub is not connected",
     );
     expect(signedOut.github.requests).toEqual([]);
     const elsewhere = fixture({ signedIn: true, origin: "https://gitlab.com/acme/widgets.git" });
-    await expect(elsewhere.service.factoryRepository("/repo")).rejects.toThrow(
+    await expect(elsewhere.service.repositoryDefaults("/repo")).rejects.toThrow(
       "This project's origin remote is not a github.com repository.",
     );
     expect(
@@ -621,44 +619,6 @@ describe("GithubService reads across projects", () => {
     expect(projects.map(({ state }) => state)).toEqual(["not-connected", "not-connected"]);
     expect(github.requests).toEqual([]);
     expect(read).toEqual([]);
-  });
-});
-
-describe("GithubService issue text for Make spec", () => {
-  it("reads one issue's title and body with one GET, its body cut to the limit", async () => {
-    const { service, github, signIn } = fixture();
-    await signIn();
-    github.requests.length = 0;
-    expect(await service.issue("/repo", 5)).toEqual({
-      number: 5,
-      title: "Issue 5",
-      body: "Issue body",
-      bodyTruncated: false,
-    });
-    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
-      "GET /repos/acme/widgets/issues/5",
-    ]);
-    github.state.routes["/repos/acme/widgets/issues/6"] = () =>
-      json(issueFixture(6, { body: "x".repeat(GITHUB_LIMITS.body + 5) }));
-    const long = await service.issue("/repo", 6);
-    expect(long.body).toHaveLength(GITHUB_LIMITS.body);
-    expect(long.bodyTruncated).toBe(true);
-    github.state.routes["/repos/acme/widgets/issues/7"] = () =>
-      json(issueFixture(7, { body: null }));
-    expect(await service.issue("/repo", 7)).toMatchObject({ body: "", bodyTruncated: false });
-    expect(JSON.stringify(long)).not.toContain(TOKEN);
-  });
-
-  it("fails with fixed messages, never GitHub's own words", async () => {
-    const { service, origin, signIn } = fixture();
-    await expect(service.issue("/repo", 5)).rejects.toThrow("GitHub is not connected");
-    await signIn();
-    await expect(service.issue(null, 5)).rejects.toThrow("Open a Git project");
-    await expect(service.issue("/repo", 99)).rejects.toThrow(
-      "GitHub could not find this, or the token cannot read it.",
-    );
-    origin.url = "https://example.com/acme/widgets.git";
-    await expect(service.issue("/repo", 5)).rejects.toThrow("not a github.com repository");
   });
 });
 
@@ -912,23 +872,32 @@ describe("GithubService writes", () => {
     expect(reads()).toHaveLength(2);
   });
 
-  describe("the Factory's pull request", () => {
-    const pull = {
-      head: "code60/factory-01900000-0000-4000-8000-000000000001",
-      base: "main",
-      title: "Inbox alerts",
-      body: "## Intent",
-    };
+  describe("a workstream's pull requests", () => {
+    const HEAD = "0123456789abcdef0123456789abcdef01234567";
+    const pull = { head: "code60/claude-1", base: "main", title: "Refunds", body: "Why" };
     const changes = (github: ReturnType<typeof fakeGithub>) =>
       github.requests.filter(
         (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
       );
+    const state = (change = {}) =>
+      json({
+        data: {
+          repository: {
+            pullRequest: {
+              ...{ id: "PR_1", state: "OPEN", headRefOid: HEAD, headRefName: pull.head },
+              ...{ baseRefName: "main", isInMergeQueue: false, isMergeQueueEnabled: false },
+              ...{ mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: null },
+              ...{ statusCheckRollup: null, ...change },
+            },
+          },
+        },
+      });
 
     it("opens it once in the project's own repository and drops the shared read", async () => {
       const { github, service, reads } = writable();
       github.state.routes["/repos/acme/widgets/pulls"] = () => json({ number: 12 }, 201);
       await service.overview("/repo");
-      expect(await service.openFactoryPullRequest("/repo", pull)).toEqual({
+      expect(await service.openBranchPull("/repo", pull)).toEqual({
         repository: "acme/widgets",
         number: 12,
       });
@@ -939,81 +908,84 @@ describe("GithubService writes", () => {
       expect(reads()).toHaveLength(2);
     });
 
-    it("refuses any branch that is not a Factory branch, before any request", async () => {
-      const { github, service } = writable();
-      for (const head of [
-        "main",
-        "code60/workflow-01900000-0000-4000-8000-000000000001",
-        "code60/factory-x",
-        "someone:code60/factory-01900000-0000-4000-8000-000000000001",
-      ])
-        await expect(service.openFactoryPullRequest("/repo", { ...pull, head })).rejects.toThrow();
-      await expect(
-        service.openFactoryPullRequest("/repo", { ...pull, base: "-x" }),
-      ).rejects.toThrow();
-      expect(changes(github)).toEqual([]);
-    });
-
     it("reports a refusal, and no answer as uncertain, without sending it again", async () => {
       const { github, service } = writable();
       github.state.routes["/repos/acme/widgets/pulls"] = () => json({ message: "exists" }, 422);
-      await expect(service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      await expect(service.openBranchPull("/repo", pull)).rejects.toMatchObject({
         problem: "conflict",
         uncertain: false,
       });
       github.state.offline = true;
-      await expect(service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      await expect(service.openBranchPull("/repo", pull)).rejects.toMatchObject({
         problem: "network",
         uncertain: true,
       });
       expect(changes(github)).toHaveLength(2);
     });
-  });
 
-  describe("the Factory's stage labels (KB-SUB-002)", () => {
-    const changes = (github: ReturnType<typeof fakeGithub>) =>
-      github.requests.filter(
-        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
-      );
-
-    it("labels an item of the project's own repository and drops the shared read", async () => {
-      const { github, service, reads } = writable();
-      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
-        json([{ name: "code60:building" }, { name: "bug" }]);
-      await service.overview("/repo");
-      await service.factoryStageLabel("/repo", 5, "code60:building");
-      expect(changes(github).map((request) => request.url.pathname)).toEqual([
-        "/repos/acme/widgets/issues/5/labels",
-      ]);
-      await service.overview("/repo");
-      expect(reads()).toHaveLength(2);
-    });
-
-    it("refuses a label outside the set or a number that is not one, before any request", async () => {
+    it("opens one from a branch Code60 made, and from no other", async () => {
       const { github, service } = writable();
-      const sent = github.requests.length;
-      await expect(service.factoryStageLabel("/repo", 5, "bug" as never)).rejects.toThrow(
-        "Could not label this item: the label is not a Factory stage label.",
-      );
-      await expect(service.factoryStageLabel("/repo", 0, null)).rejects.toThrow(
-        "Could not label this item: its number is not valid.",
-      );
-      expect(github.requests).toHaveLength(sent);
-    });
-
-    it("reports a refusal, and no answer as uncertain", async () => {
-      const { github, service } = writable();
-      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
-        json({ message: "Validation Failed" }, 422);
-      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
-        problem: "conflict",
-        uncertain: false,
+      github.state.routes["/repos/acme/widgets/pulls"] = () => json({ number: 12 }, 201);
+      expect(await service.openBranchPull("/repo", pull)).toEqual({
+        repository: "acme/widgets",
+        number: 12,
       });
+      for (const head of ["main", "someone:code60/claude-1", "code60/../main"])
+        await expect(service.openBranchPull("/repo", { ...pull, head })).rejects.toThrow();
+      await expect(service.openBranchPull("/repo", { ...pull, base: "-x" })).rejects.toThrow();
+      expect(changes(github)).toHaveLength(1);
+    });
+
+    it("finds those of one branch, open or not, and leaves out other branches", async () => {
+      const { github, service } = writable();
+      const found = (number: number, ref: string, change = {}) =>
+        pullFixture(number, { head: { ref, sha: HEAD }, state: "closed", ...change });
+      github.state.routes["/repos/acme/widgets/pulls"] = ({ url }) =>
+        url.searchParams.get("head") === "acme:code60/claude-1"
+          ? json([
+              found(3, pull.head, { state: "open" }),
+              found(2, pull.head, { merged_at: "2026-12-01T00:00:00Z" }),
+              found(1, pull.head),
+              found(9, "other"),
+            ])
+          : json([pullFixture(3)]);
+      const pulls = await service.branchPulls("/repo", pull.head);
+      expect(pulls.map(({ number, state: now }) => [number, now])).toEqual([
+        [3, "open"],
+        [2, "merged"],
+        [1, "closed"],
+      ]);
+      expect(pulls[0]).toMatchObject({ repository: "acme/widgets", base: "main", head: HEAD });
+      expect(await service.pullBranches("/repo")).toContain("feature-3");
+    });
+
+    it("changes only the title or body it was given, once", async () => {
+      const { github, service } = writable();
+      await service.editPull("/repo", 2, { title: "Refunds and returns" });
+      expect(changes(github).map(({ method, body }) => [method, body])).toEqual([
+        ["PATCH", '{"title":"Refunds and returns"}'],
+      ]);
       github.state.offline = true;
-      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
-        problem: "network",
+      await expect(service.editPull("/repo", 2, { body: "B" })).rejects.toMatchObject({
         uncertain: true,
       });
+      expect(changes(github)).toHaveLength(2);
+    });
+
+    it("merges at the given commit, or joins the queue, whatever its checks say", async () => {
+      const { github, service } = writable();
+      github.state.routes["/graphql"] = () => state();
+      github.state.routes["/repos/acme/widgets/pulls/2/merge"] = () => json({ merged: true });
+      const merge = { number: 2, head: HEAD, method: "squash" } as const;
+      expect(await service.mergePull("/repo", merge)).toMatchObject({ done: true, queued: false });
+      expect(JSON.parse(changes(github)[0]?.body ?? "")).toMatchObject({ sha: HEAD });
+      github.state.routes["/graphql"] = () => state({ isMergeQueueEnabled: true });
+      // The queue's answer names no entry, so nobody knows whether it was added.
+      expect(await service.mergePull("/repo", merge)).toMatchObject({
+        done: false,
+        uncertain: true,
+      });
+      expect(changes(github)).toHaveLength(1);
     });
   });
 
@@ -1149,7 +1121,7 @@ describe("GithubService agent writes", () => {
 describe("GithubService changes through the Code60 GitHub App", () => {
   const APP_TOKEN = syntheticSecret("github", "app", "service", "fixture");
   const pull = {
-    head: "code60/factory-01900000-0000-4000-8000-000000000001",
+    head: "code60/run-01900000-0000-4000-8000-000000000001",
     base: "main",
     title: "Inbox alerts",
     body: "## Intent",
@@ -1189,7 +1161,7 @@ describe("GithubService changes through the Code60 GitHub App", () => {
 
   it("says the App is not installed, with where to install it, and sends the change once", async () => {
     const { service, changes } = signedIn([installation("someone-else", "all")]);
-    const opening = service.openFactoryPullRequest("/repo", pull);
+    const opening = service.openBranchPull("/repo", pull);
     await expect(opening).rejects.toMatchObject({
       problem: "app-not-installed",
       uncertain: false,
@@ -1219,7 +1191,7 @@ describe("GithubService changes through the Code60 GitHub App", () => {
 
   it("keeps GitHub's own refusal when the App is installed or the check cannot be made", async () => {
     const all = signedIn([installation("acme", "all")]);
-    await expect(all.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+    await expect(all.service.openBranchPull("/repo", pull)).rejects.toMatchObject({
       problem: "forbidden",
     });
     const broken = signedIn([]);
@@ -1230,7 +1202,7 @@ describe("GithubService changes through the Code60 GitHub App", () => {
   it("never checks installations for a refusal other than forbidden", async () => {
     const app = signedIn([]);
     app.github.state.routes["/repos/acme/widgets/pulls"] = () => json({ message: "exists" }, 422);
-    await expect(app.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+    await expect(app.service.openBranchPull("/repo", pull)).rejects.toMatchObject({
       problem: "conflict",
     });
     expect(

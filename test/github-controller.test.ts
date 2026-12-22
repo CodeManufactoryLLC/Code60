@@ -394,41 +394,6 @@ it("refuses an identity that is not a currently open project without asking GitH
   ).toEqual({ owner: "acme", name: "widgets" });
 });
 
-it("reads one issue's text for Make spec only from an open project the request names", async () => {
-  const { controller, open, paths } = await projectsFixture();
-  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
-  const databaseEpoch = controller.snapshot().databaseEpoch as number;
-  const stored = controller
-    .snapshot()
-    .knownProjects?.find((entry) => entry.instanceId === widgets.id)?.id as string;
-  // The Projects page names the project by its stored ID.
-  const issue = await controller.githubPage.githubIssue({
-    projectId: stored,
-    databaseEpoch,
-    number: 3,
-  });
-  expect(issue).toEqual({
-    number: 3,
-    title: "Issue 3",
-    body: "Steps to reproduce",
-    bodyTruncated: false,
-  });
-  expect(paths()).toEqual(["/repos/acme/widgets/issues/3"]);
-  await expect(
-    controller.githubPage.githubIssue({
-      projectId: stored,
-      databaseEpoch: databaseEpoch + 1,
-      number: 3,
-    }),
-  ).rejects.toThrow("no longer open");
-  await controller.unloadProject(widgets.id);
-  // A known project that is not open is not read: Make spec then uses the title alone.
-  await expect(
-    controller.githubPage.githubIssue({ projectId: stored, databaseEpoch, number: 3 }),
-  ).rejects.toThrow("Open this project");
-  expect(paths()).toEqual(["/repos/acme/widgets/issues/3"]);
-});
-
 it("discards a read whose project closes or whose database is replaced before it answers", async () => {
   const { controller, dir, open, hold } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");

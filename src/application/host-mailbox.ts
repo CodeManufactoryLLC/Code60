@@ -2,12 +2,10 @@ import { dirname } from "node:path";
 import {
   type AlertTarget,
   isMailAddress,
-  isOwnerAddress,
   MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
   type MailState,
-  nextStep,
   parseMailAddress,
   type WaitingMail,
 } from "../bridge/index.js";
@@ -17,7 +15,7 @@ import type { AlertInput } from "./alerts.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostRuns } from "./host-runs.js";
-import { specDecisionOf } from "./mail/post.js";
+import { withdrawnWhenSpent } from "./mail/post.js";
 import {
   MAILBOX_STORE_ALERT,
   Mailbox,
@@ -66,8 +64,6 @@ export class HostMailbox {
   private workers: ProjectWorkers | undefined;
   private systemTurns: SystemTurns | undefined;
   private relayHooks: Parameters<Relay["attachMail"]>[0] | undefined;
-  private delivered?: MailboxPorts["delivered"];
-  private spent: MailboxPorts["spent"] = async () => "default";
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
 
@@ -92,21 +88,8 @@ export class HostMailbox {
     });
   }
 
-  attachDelivered(delivered: NonNullable<MailboxPorts["delivered"]>): void {
-    this.delivered = delivered;
-  }
-
   attachAlerts(alerts: MailboxAlerts): void {
     this.alerts = alerts;
-  }
-
-  /**
-   * Asked first about a message whose tries are spent or whose conversation ended: `handled` when
-   * a router that owns its item (the EscalationRouter, for a workflow's question) moves it on
-   * itself, and `default` for the mailbox's own chain.
-   */
-  attachSpent(spent: MailboxPorts["spent"]): void {
-    this.spent = spent;
   }
 
   /**
@@ -128,7 +111,7 @@ export class HostMailbox {
       closed: (address) => this.closedText(address),
       worker,
       // Relay's and the assistants' automatic mail (worker results, schedule runs, briefs,
-      // workflow questions, their plans and feedback) is posted here and lasts a restart.
+      // messages and feedback) is posted here and lasts a restart.
       mailbox: {
         post: (post) => this.post(post),
         list: (address, states) => this.list(address, states),
@@ -223,18 +206,8 @@ export class HostMailbox {
   private ports(): MailboxPorts {
     return {
       receiver: (address) => this.receiver(address),
-      // The EscalationRouter takes a workflow's question back and posts to the next holder
-      // itself; any other mail moves along the owner chain below, one holder at a time.
-      delivered: (message) => this.delivered?.(message),
-      spent: async (message) => {
-        // No owner turn will end to release an undeliverable build decision.
-        const id = specDecisionOf(message);
-        if (id && message.to.startsWith("spec:")) {
-          this.specChat(message.to.slice("spec:".length))?.specDecisions.get(id)?.settle(undefined);
-          return "handled";
-        }
-        return this.relay.mailSpent?.(message) ? "handled" : this.spent(message);
-      },
+      spent: async (message) =>
+        this.relay.mailSpent?.(message) || withdrawnWhenSpent(message) ? "handled" : "default",
       next: (address) => this.next(address),
       // Every conversation but a worker ranks its own mail, so mail behind a head in backoff goes.
       picks: (address) => !address.startsWith("worker:"),
@@ -253,8 +226,9 @@ export class HostMailbox {
    */
   private async receiver(address: MailAddress): Promise<MailReceiverResult> {
     const parsed = parseMailAddress(address);
-    if (parsed.kind === "chat" || parsed.kind === "spec")
-      return this.chats.receiver(address, parsed);
+    if (parsed.kind === "chat") return this.chats.receiver(address, parsed);
+    // A spec's chat of an earlier Code60: nothing takes its mail any more.
+    if (parsed.kind === "spec") return "gone";
     if (!this.workers) return "unwired";
     if (parsed.kind === "worker")
       return workerMailReceiver(
@@ -307,16 +281,11 @@ export class HostMailbox {
     return this.sessions().find(({ session }) => session.run?.id === runId)?.session;
   }
 
-  private specChat(specId: string) {
-    return this.sessions().find(({ session }) => session.spec?.id === specId)?.session;
-  }
-
   /** The conversation that dispatched a worker, when it is still open here. */
   private dispatcher(runId: string): MailAddress | undefined {
     for (const { owner, session } of this.sessions()) {
       const worker = owner.state.conversations.worker(runId);
       if (worker?.generation !== session.chatGeneration) continue;
-      if (session.spec?.id) return `spec:${session.spec.id}`;
       if (session.run?.id) return `chat:${session.run.id}`;
     }
     const agent = this.relay.snapshots(true).find((chat) => chat.workers?.includes(runId));
@@ -338,24 +307,19 @@ export class HostMailbox {
         return this.assistant(parsed.id) !== undefined;
       case "chat":
         return this.chat(parsed.runId) !== undefined;
-      case "spec":
-        return this.specChat(parsed.specId) !== undefined;
       case "worker":
         return this.dispatcher(parsed.runId) !== undefined;
+      case "spec":
       case "workflow":
       case "code60":
         return false;
     }
   }
 
-  /**
-   * The next owner in line, null for the person: the owner chain's `nextStep`, and for a worker
-   * the conversation that dispatched it.
-   */
+  /** Where undelivered mail goes: a worker's to its dispatcher, any other to the person (null). */
   private next(address: MailAddress): MailAddress | null {
     const parsed = parseMailAddress(address);
-    if (parsed.kind === "worker") return this.dispatcher(parsed.runId) ?? null;
-    return isOwnerAddress(address) ? nextStep(address) : null;
+    return parsed.kind === "worker" ? (this.dispatcher(parsed.runId) ?? null) : null;
   }
 
   private label(address: MailSender): string {
@@ -368,7 +332,7 @@ export class HostMailbox {
       case "chat":
         return this.chat(parsed.runId)?.title?.trim() || "Project chat";
       case "spec":
-        return this.specChat(parsed.specId)?.title?.trim() || "Work Owner";
+        return "Work Owner";
       case "worker":
         return "Worker";
       case "workflow":
@@ -387,10 +351,6 @@ export class HostMailbox {
         return this.assistant(parsed.id) ? { kind: "custom-agent", id: parsed.id } : undefined;
       case "chat":
         return this.chat(parsed.runId) ? { kind: "conversation", id: parsed.runId } : undefined;
-      case "spec": {
-        const runId = this.specChat(parsed.specId)?.run?.id;
-        return runId ? { kind: "conversation", id: runId } : undefined;
-      }
       default:
         return undefined;
     }

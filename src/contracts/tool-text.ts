@@ -14,8 +14,7 @@
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
-import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
-import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
+import { MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 interface DescribedTool {
   name: string;
@@ -28,24 +27,20 @@ export function renderToolText(tools: readonly DescribedTool[]): string {
 }
 
 export const renderMemoryToolText = (): string => renderToolText(MCP_MEMORY_TOOL_DEFINITIONS);
-export const renderSpecToolText = (): string => renderToolText(MCP_SPEC_TOOL_DEFINITIONS);
 export const renderScheduleToolText = (): string => renderToolText(MCP_SCHEDULE_TOOL_DEFINITIONS);
 export const renderStateToolText = (): string => renderToolText(MCP_CHAT_STATE_TOOL_DEFINITIONS);
-export const renderWorkflowToolText = (): string => renderToolText(MCP_WORKFLOW_TOOL_DEFINITIONS);
+export const renderWorkstreamToolText = (): string =>
+  renderToolText(MCP_WORKSTREAM_TOOL_DEFINITIONS);
 
 /**
- * The catalog entry that holds the descriptions of each kind of MCP tool. The `factory` kind is
- * catalogued by `factory-tools.ts` and Code Mode's two tools by `code-mode.ts`, which are not
- * `MCP_TOOL_DEFINITIONS` kinds of their own.
+ * The catalog entry that holds the descriptions of each kind of MCP tool. Code
+ * Mode's two tools are catalogued by `code-mode.ts`; they are not an `MCP_TOOL_DEFINITIONS` kind.
  */
 export const TOOL_KIND_PROMPTS = {
   memory: "context.memory-tools",
-  spec: "context.spec-tools",
   schedule: "context.schedule-tools",
   state: "context.state-tools",
-  workflow: "context.workflow-tools",
-  factory: "context.factory-tools",
-  "spec-chat": "context.spec-chat-tools",
+  workstream: "context.workstream-tools",
   comms: "context.comms-tools",
 } as const;
 

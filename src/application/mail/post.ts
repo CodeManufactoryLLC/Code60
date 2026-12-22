@@ -38,43 +38,6 @@ export function postAutomatic(
   });
 }
 
-/**
- * A Factory line gate's request to write a spec's next step, as the re-check its mail is saved
- * with: still current while the stage's gate is the system's and the spec is at `revision`.
- */
-export interface SpecGateCheck {
-  specId: string;
-  stage: string;
-  revision: number;
-}
-
-const GATE_KEY = "gate:";
-const DECISION_KEY = "decision:";
-
-/** The sender key a gate request is posted with: its re-check, saved with the mail as data. */
-export const specGateKey = ({ specId, stage, revision }: SpecGateCheck): string =>
-  `${GATE_KEY}${specId}:${stage}:${revision}`;
-
-/** The re-check a gate request's mail was saved with; undefined for any other mail. */
-export function specGateCheck(
-  row: Pick<MailRecord, "from" | "to" | "key">,
-): SpecGateCheck | undefined {
-  if (row.from !== "code60" || !row.key?.startsWith(GATE_KEY)) return undefined;
-  const [specId, stage, revision, ...rest] = row.key.slice(GATE_KEY.length).split(":");
-  const number = Number(revision);
-  if (!specId || !stage || rest.length > 0 || row.to !== `spec:${specId}`) return undefined;
-  return Number.isSafeInteger(number) ? { specId, stage, revision: number } : undefined;
-}
-
-/** The sender key a build decision is posted with, so it is withdrawn once it is settled. */
-export const specDecisionKey = (decisionId: string): string => `${DECISION_KEY}${decisionId}`;
-
-/** The decision a Work Owner's mail carries; undefined for any other mail. */
-export function specDecisionOf(row: Pick<MailRecord, "from" | "key">): string | undefined {
-  if (row.from !== "code60" || !row.key?.startsWith(DECISION_KEY)) return undefined;
-  return row.key.slice(DECISION_KEY.length) || undefined;
-}
-
 /** The routes of a message or reply between agents (`code60_send`, `code60_reply`). */
 export type AgentMailRoute = "agent.message" | "agent.reply";
 
@@ -111,22 +74,11 @@ export function agentMailOf(
   return undefined;
 }
 
-/** The key prefixes of a Work Owner's own items, which mean something only to that Work Owner. */
-const WORK_OWNER_KEYS = [GATE_KEY, DECISION_KEY, "note:", ...Object.values(AGENT_KEYS)];
-
-/** A sender key for a Factory note, so it can be withdrawn later. */
-export const specItemKey = (kind: "note", id: string): string => `${kind}:${id}`;
-
 /**
- * Whether mail is one of a Work Owner's own items: a build decision, a gate request, a Factory
- * note, or a message or reply another agent sent it. Such mail is withdrawn, never passed to
- * Relay or the person, when the Work Owner cannot take it: the build's default applies, the gate
- * asks again later, and a message's record is offered again (`AgentMessages.requeue`).
+ * Whether mail is withdrawn, never passed to the person, when its conversation cannot take it: a
+ * message or reply another agent sent a Work Owner, whose record is offered again
+ * (`AgentMessages.requeue`), and anything an earlier Code60 left for a spec's chat.
  */
-export function workOwnerItem(row: Pick<MailRecord, "from" | "to" | "key">): boolean {
-  return (
-    row.from === "code60" &&
-    row.to.startsWith("spec:") &&
-    WORK_OWNER_KEYS.some((prefix) => row.key?.startsWith(prefix))
-  );
+export function withdrawnWhenSpent(row: Pick<MailRecord, "from" | "to" | "key">): boolean {
+  return row.to.startsWith("spec:") || (row.to.startsWith("chat:") && !!agentMailOf(row));
 }

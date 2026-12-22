@@ -255,12 +255,6 @@ export class DesktopKnowledge {
       reason =
         "Interactive human-only terminal tab available in Relay, custom assistants, project chats and workers. Backend resolves the opaque target directory; terminal I/O is never exposed to awareness.";
       action = "Open the right sidebar and choose Open Terminal.";
-    } else if (cap.id === "plans") {
-      status = "unknown";
-      reason =
-        "View Plan is available in the centered blank/empty Files tab choices when the current session has an existing plan. Viewing saved content does not generate a new plan or restore execution authority.";
-      action =
-        "Open the files panel, choose + New Tab, then View Plan to reopen the current session's latest plan.";
     } else if (cap.id === "reviews") {
       status = "unknown";
       reason =
@@ -355,14 +349,6 @@ export class DesktopKnowledge {
       status = state.gitReady === false ? "blocked" : "unknown";
       reason = "Project workers require Git readiness with an initial commit.";
       action = "Use code60_setup_git to inspect and set up Git, or select Set up Git in Chat.";
-    } else if (cap.id === "workflows") {
-      status = state.providers.length > 0 ? "available" : "blocked";
-      reason =
-        state.providers.length > 0
-          ? "Ordered multi-task workflows run natively inside the Code60 backend using your verified providers in isolated Git worktrees, with pause, resume, steering, and diff inspection."
-          : "Verify at least one provider before starting or drafting workflows; saved history remains readable.";
-      action =
-        state.providers.length > 0 ? "Open Factory → Templates." : "Open Settings → Providers.";
     } else if (cap.id === "system-manager") {
       reason =
         "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";

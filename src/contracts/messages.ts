@@ -17,7 +17,7 @@ export function asSentence(text: string): string {
 
 /**
  * The words every surface uses when a provider refuses to work until someone signs in. The agent
- * client writes the failure with `signInRequiredMessage`; chat, workflows and alerts recognise it
+ * client writes the failure with `signInRequiredMessage`; chat and alerts recognise it
  * with `isSignInRequired` and offer the way back instead of a retry that would fail again.
  */
 const marker = "is not signed in.";

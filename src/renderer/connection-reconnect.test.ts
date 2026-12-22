@@ -146,7 +146,6 @@ const relayChat = {
   generation: 1,
   run: { id: "relay-run" },
   events: [],
-  plans: [],
   directory: "/repo",
   updates: { paused: false, pending: 0 },
   error: null,

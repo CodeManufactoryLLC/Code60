@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
-updated: 2026-12-21
+updated: 2026-12-22
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -87,7 +87,6 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 - `UX-3.2.5` "Refresh" buttons SHOULD be accompanied by a time indicator showing when the check last ran, formatted as "Last checked: <time>" using a concise relative or local time (for example, "Last checked: 10s ago").
 - `UX-3.2.6` Explanatory text MUST NOT be shown by default unless it is placed behind a tooltip (or toggletip) or is part of dedicated tutorial or documentation content.
 - `UX-3.2.7` Action labels SHOULD NOT repeat the object of the action when it is implicitly obvious from surrounding context (for example, use "Delete" instead of "Delete Contact" on a "Contacts" page), unless omitting the object would make the target ambiguous to the user.
-- `UX-3.2.8` Each Factory stage that runs work MUST let a person open its live stream in a modal with one click from the Factory page.
 
 ### 3.3 Error messages
 

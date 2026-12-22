@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  Automation,
-  AutomationDraft,
-  AutomationState,
-  Execution,
+import {
+  type Automation,
+  type AutomationDraft,
+  type AutomationState,
+  type Execution,
+  parseAutomationState,
 } from "../contracts/index.js";
 import {
   type ActionExecutionContext,
@@ -34,20 +35,10 @@ const draft: AutomationDraft = {
   },
 };
 
-const workflowDraftFor = (repository: string, name = "Workflow"): AutomationDraft => ({
+const draftFor = (repository: string, agent: string, name: string): AutomationDraft => ({
+  ...draft,
   name,
-  enabled: true,
-  trigger: { type: "schedule", schedule },
-  action: {
-    type: "workflow",
-    provider: "claude",
-    repository,
-    baseBranch: "main",
-    tasks: [{ name: "Task 1", instructions: "Do work", verify: "Verify work", checks: [] }],
-    repairs: 2,
-    retries: 1,
-    autoApprove: true,
-  },
+  action: { ...draft.action, repository, agent },
 });
 
 const identity = {
@@ -55,7 +46,15 @@ const identity = {
   providerHash: "a".repeat(64),
 };
 
-function setup(initial = emptyState(), extraHandlers: ActionHandler<"workflow">[] = []) {
+interface SetupOptions {
+  /** The lane a job runs in; one lane that runs one job at a time unless given. */
+  lane?: (agent: string) => { name: string; limit: number };
+  /** Starts with no handler registered for any job. */
+  noHandler?: boolean;
+}
+
+function setup(initial = emptyState(), options: SetupOptions = {}) {
+  const lane = options.lane ?? (() => ({ name: "prompt", limit: 1 }));
   let now = new Date("2026-01-01T00:00:00Z");
   const store: StateWriter = {
     state: structuredClone(initial),
@@ -88,10 +87,10 @@ function setup(initial = emptyState(), extraHandlers: ActionHandler<"workflow">[
     },
   );
   const inspect = vi.fn(async (_execution: Execution) => "gone" as "gone" | "blocked");
-  const promptHandler: ActionHandler<"prompt"> = {
+  const promptHandler: ActionHandler = {
     type: "prompt",
     concurrency: (action) => ({
-      lanes: [{ name: "prompt", limit: 1 }],
+      lanes: [lane(action.agent)],
       resources: [`repo:${action.repository.dev}:${action.repository.ino}`],
     }),
     validate: vi.fn(async (actionDraft) => {
@@ -134,7 +133,7 @@ function setup(initial = emptyState(), extraHandlers: ActionHandler<"workflow">[
       return { kind: "interrupted", reason: "service_restarted" };
     },
   };
-  const registry = new ActionRegistry([promptHandler, ...extraHandlers]);
+  const registry = new ActionRegistry(options.noHandler ? [] : [promptHandler]);
   const scheduler = new Scheduler(store, registry, () => now);
   const advance = async (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
@@ -403,246 +402,168 @@ describe("durable automation scheduler", () => {
   });
 
   it("enforces per-action concurrency lanes and per-repo resource exclusivity", async () => {
+    const s = setup(emptyState(), {
+      lane: (agent) =>
+        agent === "claude" ? { name: "wide", limit: 2 } : { name: "one", limit: 1 },
+    });
     const resolvers = new Map<string, () => void>();
-    const repoMap: Record<string, { path: string; dev: string; ino: string }> = {
-      "/repo-a": { path: "/repo-a", dev: "1", ino: "101" },
-      "/repo-b": { path: "/repo-b", dev: "1", ino: "102" },
-      "/repo-c": { path: "/repo-c", dev: "1", ino: "103" },
-    };
-    const workflowHandler: ActionHandler<"workflow"> = {
-      type: "workflow",
-      concurrency: (action) => ({
-        lanes: [{ name: "workflow", limit: 2 }],
-        resources: [`repo:${action.repository.dev}:${action.repository.ino}`],
-      }),
-      validate: async (actionDraft) => {
-        const { repository, ...fields } = actionDraft;
-        const pin = repoMap[repository] ?? { path: repository, dev: "1", ino: "999" };
-        return { ...fields, repository: pin, providerHash: identity.providerHash };
-      },
-      summarize: (action) => ({
-        agent: action.provider,
-        repository: { dev: action.repository.dev, ino: action.repository.ino },
-        taskCount: action.tasks.length,
-      }),
-      prepareClaim: (action, skipped) => ({
-        type: "workflow",
-        repository: { ...action.repository },
-        evidence: null,
-        workflowId: skipped ? null : randomUUID(),
-        workflowRunId: null,
-        workflowStatus: skipped ? null : "preparing",
-        tasksCompleted: 0,
-        tasksTotal: action.tasks.length,
-      }),
-      execute: async (_automation, execution, ctx) => {
-        await new Promise<void>((resolve) => {
-          resolvers.set(execution.id, resolve);
-          ctx.signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-        if (ctx.abortKind() === "shutdown")
-          return { status: "cancelled", reason: "service_stopped", detachedOnShutdown: true };
-        return { status: ctx.signal.aborted ? "cancelled" : "finished", reason: null };
-      },
-      inspect: async () => "gone",
-      reconcileOnRestart: async () => ({ kind: "interrupted", reason: "service_restarted" }),
-    };
+    vi.mocked(s.executor.execute).mockImplementation(async (_automation, execution, ctx) => {
+      await new Promise<void>((resolve) => {
+        resolvers.set(execution.id, resolve);
+        ctx.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      return { status: ctx.signal.aborted ? "cancelled" : "finished", reason: null };
+    });
+    const create = async (repository: string, agent: string, name: string) =>
+      (await s.scheduler.request({
+        action: "create",
+        draft: draftFor(repository, agent, name),
+      })) as Automation;
+    const run = async (job: Automation) =>
+      (await s.scheduler.request({ action: "runNow", id: job.id })) as Execution;
+    // The fixture gives each path length its own repository identity.
+    const jobA = await create("/a", "claude", "A");
+    const jobA2 = await create("/a", "claude", "A2");
+    const jobB = await create("/bb", "claude", "B");
+    const jobC = await create("/ccc", "claude", "C");
+    const other = await create("/dddd", "droid", "Other");
 
-    const s = setup(emptyState(), [workflowHandler]);
-    const wfA = (await s.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo-a", "WF A"),
-    })) as Automation;
-    const wfA2 = (await s.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo-a", "WF A2"),
-    })) as Automation;
-    const wfB = (await s.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo-b", "WF B"),
-    })) as Automation;
-    const wfC = (await s.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo-c", "WF C"),
-    })) as Automation;
-    const promptOther = (await s.scheduler.request({
-      action: "create",
-      draft,
-    })) as Automation;
-
-    // Two workflows on different repos run concurrently in the workflow lane (limit 2).
-    const execA = (await s.scheduler.request({ action: "runNow", id: wfA.id })) as Execution;
-    const execB = (await s.scheduler.request({ action: "runNow", id: wfB.id })) as Execution;
+    // Two jobs on different repositories run at once in a lane that takes two.
+    const execA = await run(jobA);
+    const execB = await run(jobB);
     await flush();
-    expect(s.scheduler.status().activeExecutionIds).toHaveLength(2);
+    expect(s.scheduler.status().activeExecutionIds).toEqual([execA.id, execB.id]);
+    expect(s.scheduler.activePromptExecutionCount()).toBe(2);
 
-    // Same repo collides on resource key.
-    const sameRepo = (await s.scheduler.request({ action: "runNow", id: wfA2.id })) as Execution;
-    expect(sameRepo.status).toBe("skipped");
-    expect(sameRepo.reason).toBe("busy");
+    // The same repository is taken, even by a job of the other lane.
+    const sameRepoOtherLane = await create("/a", "droid", "A3");
+    expect(await run(sameRepoOtherLane)).toMatchObject({ status: "skipped", reason: "busy" });
+    // A third repository finds the lane full.
+    expect(await run(jobC)).toMatchObject({ status: "skipped", reason: "busy" });
 
-    // Third workflow on a new repo hits the workflow lane limit (2).
-    const thirdWf = (await s.scheduler.request({ action: "runNow", id: wfC.id })) as Execution;
-    expect(thirdWf.status).toBe("skipped");
-    expect(thirdWf.reason).toBe("busy");
-
-    // Prompt lane is independent and runs concurrently on its own repo!
-    const promptExec = (await s.scheduler.request({
-      action: "runNow",
-      id: promptOther.id,
-    })) as Execution;
+    // The other lane is independent and runs on its own repository.
+    const execOther = await run(other);
     await flush();
-    expect(promptExec.status).toBe("claimed");
+    expect(execOther.status).toBe("claimed");
     expect(s.scheduler.status().activeExecutionIds).toHaveLength(3);
 
-    // Finish all cleanly.
-    resolvers.get(execA.id)?.();
+    // A finished job frees its lane, but not a repository another job still holds.
     resolvers.get(execB.id)?.();
-    s.release();
+    await flush();
+    expect(await run(jobA2)).toMatchObject({ status: "skipped", reason: "busy" });
+    const execC = await run(jobC);
+    await flush();
+    expect(execC.status).toBe("claimed");
+
+    for (const resolve of resolvers.values()) resolve();
     await flush();
     await s.scheduler.stop();
-    expect(s.scheduler.execution(execA.id).status).toBe("finished");
-    expect(s.scheduler.execution(execB.id).status).toBe("finished");
-  });
-
-  it("detaches workflow executions on shutdown and re-attaches them on restart", async () => {
-    let finishReattached!: () => void;
-    const makeHandler = (reattachOnInit: boolean): ActionHandler<"workflow"> => ({
-      type: "workflow",
-      concurrency: (action) => ({
-        lanes: [{ name: "workflow", limit: 2 }],
-        resources: [`repo:${action.repository.dev}:${action.repository.ino}`],
-      }),
-      validate: async (actionDraft) => {
-        const { repository: _r, ...fields } = actionDraft;
-        return { ...fields, repository: identity.repository, providerHash: identity.providerHash };
-      },
-      summarize: (action) => ({
-        agent: action.provider,
-        repository: { dev: action.repository.dev, ino: action.repository.ino },
-        taskCount: action.tasks.length,
-      }),
-      prepareClaim: (action, skipped) => ({
-        type: "workflow",
-        repository: { ...action.repository },
-        evidence: null,
-        workflowId: skipped ? null : randomUUID(),
-        workflowRunId: null,
-        workflowStatus: skipped ? null : "preparing",
-        tasksCompleted: 0,
-        tasksTotal: action.tasks.length,
-      }),
-      execute: async (_automation, _execution, ctx) => {
-        await new Promise<void>((resolve) => {
-          ctx.signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-        if (ctx.abortKind() === "shutdown")
-          return { status: "cancelled", reason: "service_stopped", detachedOnShutdown: true };
-        return { status: "cancelled", reason: "cancelled_by_user" };
-      },
-      inspect: async () => "gone",
-      reconcileOnRestart: async (execution) => {
-        if (!reattachOnInit) return { kind: "interrupted", reason: "service_restarted" };
-        const repo = execution.artifact.repository;
-        return {
-          kind: "reattach",
-          concurrency: {
-            lanes: [{ name: "workflow", limit: 2 }],
-            resources: [`repo:${repo.dev}:${repo.ino}`],
-          },
-          resume: async () => {
-            await new Promise<void>((resolve) => {
-              finishReattached = resolve;
-            });
-            return {
-              status: "finished",
-              reason: null,
-              artifact: (current) =>
-                current.type === "workflow"
-                  ? { ...current, workflowStatus: "completed", tasksCompleted: 1 }
-                  : current,
-            };
-          },
-        };
-      },
-    });
-
-    const first = setup(emptyState(), [makeHandler(false)]);
-    const wf = (await first.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo", "Restartable WF"),
-    })) as Automation;
-    const exec = (await first.scheduler.request({ action: "runNow", id: wf.id })) as Execution;
-    await flush();
-    await first.scheduler.stop();
-    // Detached on shutdown: stays running in state.json so restart reconciles against DesktopWorkflows.
-    expect(first.store.state.executions[0]?.status).toBe("running");
-
-    // Restart with reattach: re-acquires lane/resource slot and settles when workflow completes.
-    const second = setup(first.store.state, [makeHandler(true)]);
-    await second.scheduler.initialize();
-    expect(second.scheduler.status().activeExecutionIds).toEqual([exec.id]);
-    // Same repo is still busy while re-attached.
-    const overlapping = (await second.scheduler.request({
-      action: "runNow",
-      id: wf.id,
-    })) as Execution;
-    expect(overlapping.reason).toBe("busy");
-
-    finishReattached();
-    await flush();
-    expect(second.scheduler.execution(exec.id).status).toBe("finished");
-    expect(second.scheduler.status().activeExecutionIds).toEqual([]);
-    await second.scheduler.stop();
+    for (const execution of [execA, execB, execC, execOther])
+      expect(s.scheduler.execution(execution.id).status).toBe("finished");
   });
 
   it("fails closed with handler_unavailable when a persisted job has no registered handler", async () => {
-    const withWf = setup(emptyState(), [
-      {
-        type: "workflow",
-        concurrency: (action) => ({
-          lanes: [{ name: "workflow", limit: 2 }],
-          resources: [`repo:${action.repository.dev}:${action.repository.ino}`],
-        }),
-        validate: async (actionDraft) => {
-          const { repository: _r, ...fields } = actionDraft;
-          return {
-            ...fields,
-            repository: identity.repository,
-            providerHash: identity.providerHash,
-          };
-        },
-        summarize: (action) => ({ agent: action.provider }),
-        prepareClaim: (action) => ({
-          type: "workflow",
-          repository: { ...action.repository },
-          evidence: null,
-          workflowId: null,
-          workflowRunId: null,
-          workflowStatus: null,
-          tasksCompleted: 0,
-          tasksTotal: action.tasks.length,
-        }),
-        execute: async () => ({ status: "finished", reason: null }),
-        inspect: async () => "gone",
-        reconcileOnRestart: async () => ({ kind: "interrupted" }),
-      },
-    ]);
-    const wf = (await withWf.scheduler.request({
-      action: "create",
-      draft: workflowDraftFor("/repo", "Saved WF"),
-    })) as Automation;
-    await withWf.scheduler.stop();
+    const first = setup();
+    const job = (await first.scheduler.request({ action: "create", draft })) as Automation;
+    await first.scheduler.stop();
 
-    // Open same state without workflow handler registered.
-    const standalone = setup(withWf.store.state);
+    const standalone = setup(first.store.state, { noHandler: true });
     const skipped = (await standalone.scheduler.request({
       action: "runNow",
-      id: wf.id,
+      id: job.id,
     })) as Execution;
     expect(skipped.status).toBe("skipped");
     expect(skipped.reason).toBe("handler_unavailable");
+    expect(skipped.artifact).toMatchObject({ type: "prompt", runId: null });
+    expect(await standalone.scheduler.request({ action: "list" })).toMatchObject([
+      { id: job.id, running: false },
+    ]);
     await standalone.scheduler.stop();
+  });
+
+  it("opens a state of an earlier version with workflow jobs: keeps the rest, ends their runs and names them once", async () => {
+    const first = setup();
+    const job = (await first.scheduler.request({ action: "create", draft })) as Automation;
+    await first.scheduler.stop();
+    const { removedJobs: _removed, ...current } = first.store.state;
+    const workflowJob = {
+      ...job,
+      id: randomUUID(),
+      name: "Nightly build",
+      action: { type: "workflow", provider: "claude", tasks: [] },
+    };
+    const row = (sequence: number, status: "finished" | "running") => ({
+      id: randomUUID(),
+      sequence,
+      automationId: workflowJob.id,
+      automationName: workflowJob.name,
+      actionType: "workflow",
+      revision: 1,
+      trigger: "manual",
+      scheduledFor: null,
+      claimedAt: "2025-12-31T00:00:00.000Z",
+      startedAt: "2025-12-31T00:00:01.000Z",
+      endedAt: status === "finished" ? "2025-12-31T01:00:00.000Z" : null,
+      status,
+      reason: null,
+      artifact: {
+        type: "workflow",
+        repository: identity.repository,
+        evidence: null,
+        workflowId: randomUUID(),
+        workflowRunId: status === "finished" ? randomUUID() : null,
+        workflowStatus: status === "finished" ? "completed" : "running",
+        tasksCompleted: 1,
+        tasksTotal: 2,
+      },
+    });
+    const rows = [row(1, "finished"), row(2, "running")];
+    const second = setup(
+      parseAutomationState({
+        ...current,
+        format: 3,
+        sequence: 2,
+        automations: [workflowJob, job],
+        executions: rows,
+      }),
+    );
+    await second.scheduler.initialize();
+    expect(await second.scheduler.request({ action: "list" })).toMatchObject([
+      { id: job.id, name: "Checks" },
+    ]);
+    // The finished run is untouched; the one that was running can no longer finish.
+    expect(second.scheduler.execution(rows[0]?.id ?? "")).toEqual(rows[0]);
+    expect(second.scheduler.execution(rows[1]?.id ?? "")).toMatchObject({
+      actionType: "workflow",
+      status: "interrupted",
+      reason: "service_restarted",
+      artifact: { type: "workflow", tasksCompleted: 1 },
+    });
+    expect(second.scheduler.status()).toMatchObject({
+      block: null,
+      activeExecutionIds: [],
+      removedJobs: ["Nightly build"],
+    });
+
+    // The names stay until the person was told, also over a restart, and then are gone for good.
+    const third = setup(second.store.state);
+    expect(third.scheduler.status().removedJobs).toEqual(["Nightly build"]);
+    await third.scheduler.request({ action: "removedJobsTold" });
+    expect(third.scheduler.status()).not.toHaveProperty("removedJobs");
+    expect(third.store.state.removedJobs).toEqual([]);
+    const saves = vi.mocked(third.store.save).mock.calls.length;
+    await third.scheduler.request({ action: "removedJobsTold" });
+    expect(third.store.save).toHaveBeenCalledTimes(saves);
+    expect(setup(third.store.state).scheduler.status()).not.toHaveProperty("removedJobs");
+
+    // The job that stayed still runs.
+    const claim = (await third.scheduler.request({ action: "runNow", id: job.id })) as Execution;
+    await flush();
+    third.release();
+    await flush();
+    expect(third.scheduler.execution(claim.id).status).toBe("finished");
+    await second.scheduler.stop();
+    await third.scheduler.stop();
   });
 
   it("marks a pause it set for low disk space, and never a person's pause", async () => {

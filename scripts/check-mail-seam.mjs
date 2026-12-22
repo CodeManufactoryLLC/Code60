@@ -131,20 +131,15 @@ export const SEAM_SENDS = Object.freeze({
     reason:
       "The Continue task turn (personActionSender, sendTask): the person pressed Continue, so it is their own action, not automatic mail",
   },
-  "src/application/spec-chat-host.ts": {
+  "src/application/host-chat-mail.ts": {
     count: 1,
     reason:
-      "The mailbox's own delivery: Part 3's Mailbox hands a live Work Owner its batch (sendTask with mailSender)",
+      "The mailbox's own delivery: Part 3's Mailbox hands a live project chat its batch (sendTask with mailSender)",
   },
   "src/core/run.ts": {
     count: 2,
     reason:
       "The turn primitive every send goes through: it records a sender's automatic origin and sends its own Continue after a turn stopped at a limit",
-  },
-  "src/core/workflow-engine.ts": {
-    count: 1,
-    reason:
-      "Workflow child turns (workflow.worker, workflow.verifier): a workflow's own agents, not conversation mail (REQ-1.8)",
   },
 });
 

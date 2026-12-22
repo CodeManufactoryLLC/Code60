@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
@@ -19,8 +17,8 @@ export type {
 export type { GitReadiness, GitSetupFile, GitSetupOps } from "./setup.js";
 export type { TaskEntry, TaskGit } from "./tasks.js";
 
-/** Where the Factory's push goes and what it signs in with. */
-interface FactoryPushTarget {
+/** Where a push goes and what it signs in with. */
+interface PushTarget {
   /** A github.com repository, already checked against GitHub's owner and name rules. */
   repository: { owner: string; name: string };
   /** The GitHub App sign-in's token. Only this push's Git process receives it. */
@@ -32,15 +30,6 @@ interface RepoInfo {
   topLevel: string;
   /** Absolute path of the common Git directory shared by all worktrees. */
   commonDir: string;
-}
-
-/**
- * A file Code60 writes itself into a worktree just before it commits, such as the spec of a
- * Factory build. `path` is relative to the worktree's root, with `/` between folders.
- */
-export interface OwnFile {
-  readonly path: string;
-  readonly text: string;
 }
 
 export interface WorktreeSpec {
@@ -103,74 +92,41 @@ export interface Git {
   /** Prunes stale worktree administrative metadata whose working tree directory is gone. */
   pruneWorktrees?(repoDir: string, expire: string, signal?: AbortSignal): Promise<void>;
   /**
-   * Staged workflows: commits every change in a worktree to the `code60/*` branch
-   * checked out there. Resolves with the branch tip, which is unchanged when nothing differed.
+   * Commits every change in a worktree to the `code60/*` branch checked out there. Resolves with
+   * the branch tip, which is unchanged when nothing differed.
    */
-  commitWorktree?(
-    worktree: string,
-    branch: string,
-    message: string,
-    file?: OwnFile,
-  ): Promise<string>;
-  /** Whether Git's ignore rules keep `path`, relative to `repoDir`, out of `git add -A`. */
-  ignored?(repoDir: string, path: string): Promise<boolean>;
+  commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
   /**
-   * The Factory's push: sends `commit`, which must be the tip of the local branch
-   * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
-   * is sent to its task's branch). Both are `code60/factory-*` branches; never a force push, a
-   * deletion or a tag. Git signs in with the GitHub App sign-in's token and never prompts.
+   * A workstream's push: sends `commit`, which must be the tip of the local branch `branch`, to the
+   * branch `target` of the GitHub repository `to`. Both are `code60/*` branches Code60 made; never
+   * a deletion or a tag. `force` replaces the target's history. Git signs in with the GitHub App
+   * sign-in's token and never prompts.
    */
-  pushFactoryBranch?(
+  pushBranch?(
     repoDir: string,
     branch: string,
     commit: string,
     target: string,
-    to: FactoryPushTarget,
+    to: PushTarget,
     signal?: AbortSignal,
+    force?: boolean,
   ): Promise<void>;
   /**
-   * The Factory's fetch: reads the tip of the branch `base` of the GitHub repository
+   * A workstream's fetch: reads the tip of the branch `base` of the GitHub repository
    * `to` into the project's own objects and returns that commit. It signs in as the push does,
    * from an empty repository of its own, and changes no branch and no working tree.
    */
-  fetchFactoryBase?(
-    repoDir: string,
-    base: string,
-    to: FactoryPushTarget,
-    signal?: AbortSignal,
-  ): Promise<string>;
+  fetchBase?(repoDir: string, base: string, to: PushTarget, signal?: AbortSignal): Promise<string>;
   /**
-   * The Factory's base update: merges the commit `base` into the `code60/factory-*`
+   * A base update: merges the commit `base` into the `code60/*`
    * branch checked out in `worktree`. Where Git cannot combine a file, the merge is committed as
    * Git left it, with conflict markers, and those files are listed for a repair to resolve.
    */
-  mergeFactoryBase?(worktree: string, branch: string, base: string): Promise<FactoryBaseMerge>;
+  mergeBase?(worktree: string, branch: string, base: string): Promise<BaseMerge>;
   /**
-   * Moves the `code60/factory-*` branch checked out in `worktree` to `commit`, the head its pull
-   * request has on GitHub, both already fetched. Files Git does not track, and changes the move
-   * does not touch, stay. Returns the commit of `base` that `commit` holds.
+   * Diff of the worktree against `base`, including untracked files and agent commits.
    */
-  takeFactoryHead?(worktree: string, branch: string, commit: string, base: string): Promise<string>;
-  /**
-   * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
-   * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
-   * in the listed files, until it is committed or aborted.
-   */
-  mergeBranch?(worktree: string, into: string, from: string, message: string): Promise<BranchMerge>;
-  /** Staged workflows: abandons a merge left in place in a `code60/*` worktree, if there is one. */
-  abortMerge?(worktree: string, branch: string): Promise<void>;
-  /**
-   * Diff of the worktree against `base`, including untracked files and agent commits, leaving out
-   * the paths in `exclude`, each relative to the worktree's root. `context` is how many unchanged
-   * lines to show around each change, where Git's own three are too few.
-   */
-  diff(
-    worktree: string,
-    base: string,
-    signal?: AbortSignal,
-    exclude?: readonly string[],
-    context?: number,
-  ): Promise<string>;
+  diff(worktree: string, base: string, signal?: AbortSignal): Promise<string>;
   reviewSnapshot?(
     worktree: string,
     base: string,
@@ -178,8 +134,10 @@ export interface Git {
     captured?: string,
   ): Promise<ReviewSnapshot>;
   changedFiles(worktree: string, base: string): Promise<ChangedFile[]>;
+  /** What `commit` changes since it left `base`, both full commits, without any working tree. */
+  commitDiff?(repoDir: string, base: string, commit: string, signal?: AbortSignal): Promise<string>;
   /**
-   * Writes the committed text files of `commit` under `dest`, read as raw blobs, for the Factory's
+   * Writes the committed text files of `commit` under `dest`, read as raw blobs, for a
    * reviewer to read. Leaves the repository, its index and its worktrees unchanged.
    */
   exportTree?(
@@ -190,41 +148,36 @@ export interface Git {
   ): Promise<TreeExport>;
 }
 
-/** The new tip of the branch merged into, or the files left in conflict. */
-type BranchMerge = { commit: string } | { conflicts: string[] };
-
 const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * How merging the base branch into a Factory branch went: the tip of the branch afterwards, and
+ * How merging the base branch into a branch went: the tip of the branch afterwards, and
  * the files that were committed with conflicts left to resolve (none for a clean merge).
  * `merged` is false when the branch already held that commit and nothing changed.
  */
-interface FactoryBaseMerge {
+interface BaseMerge {
   commit: string;
   merged: boolean;
   conflicts: string[];
 }
 
-/** A branch the Factory may fetch: a plain branch name, never an option or another kind of ref. */
-const FACTORY_BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+/** A branch a workstream may fetch: a plain branch name, never an option or another kind of ref. */
+const BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 /** The first line of a base merge that was committed with conflicts; its body lists the files. */
-const FACTORY_CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
-const FACTORY_MERGE_SUBJECT = "Merge the base branch";
+const CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
+const MERGE_SUBJECT = "Merge the base branch";
 
-/** The only branches Code60 ever pushes: those a Factory created. */
-const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
 const COMMIT_RE = /^[0-9a-f]{40,64}$/;
 const PUSH_TIMEOUT_MS = 120_000;
 const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const GITHUB_NAME_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const PUSH_TOKEN_RE = /^[\x21-\x7e]{1,255}$/;
-/** The only place the Factory pushes to: the project's repository on github.com, over HTTPS. */
-const githubPushUrl = ({ owner, name }: FactoryPushTarget["repository"]): string =>
+/** The only place Code60 pushes to: the project's repository on github.com, over HTTPS. */
+const githubPushUrl = ({ owner, name }: PushTarget["repository"]): string =>
   `https://github.com/${owner}/${name}.git`;
 
 /**
- * The environment of the Factory's push. Git fails instead of asking. It
+ * The environment of a push. Git fails instead of asking. It
  * reads no system or global configuration: `global` is an empty file of the push's own. The token
  * reaches Git only as an `Authorization` header for `https://github.com/`, so a URL rewrite sends
  * it nowhere else, and Git follows no redirect with it.
@@ -270,66 +223,6 @@ async function assertCheckedOut(worktree: string, branch: string): Promise<void>
   if (head !== branch) throw new Error(`refusing to touch branch '${head}'`);
 }
 
-const missingEntry = (error: unknown): null => {
-  if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return null;
-  throw error;
-};
-
-/**
- * Writes `file` into `worktree` as a regular file, in place of whatever was at its path. Missing
- * folders are created; a symbolic link or a file where a folder belongs is refused, so the write
- * never leaves the worktree. The text goes to a new file that then takes the path's place.
- */
-async function writeOwnFile(worktree: string, file: OwnFile): Promise<void> {
-  const segments = file.path.split("/");
-  const name = segments.pop();
-  const cannot = (why: string) =>
-    new Error(`Code60 cannot write ${file.path.slice(0, 200)}: ${why}.`);
-  if (
-    !name ||
-    segments[0] === ".git" ||
-    [...segments, name].some((part) => ["", ".", ".."].includes(part) || /[\\\0]/.test(part))
-  )
-    throw cannot("it is not a plain path inside the repository");
-  let directory = worktree;
-  for (const segment of segments) {
-    directory = join(directory, segment);
-    const info = await lstat(directory).catch(missingEntry);
-    if (!info) await mkdir(directory);
-    else if (!info.isDirectory()) throw cannot(`${segment} is not a folder`);
-  }
-  const target = join(directory, name);
-  if ((await lstat(target).catch(missingEntry))?.isDirectory())
-    throw cannot("a folder is in its place");
-  const temporary = join(directory, `.code60-${randomUUID()}.tmp`);
-  const handle = await hostPlatform().openNoFollow(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-  );
-  try {
-    await handle.writeFile(file.text);
-  } finally {
-    await handle.close();
-  }
-  try {
-    await rename(temporary, target);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
-/** Whether Git's ignore rules keep `path` out of `git add -A`; a tracked file never is. */
-async function ignoredByGit(worktree: string, path: string): Promise<boolean> {
-  try {
-    await runGit(["check-ignore", "--quiet", "--", path], worktree);
-    return true;
-  } catch (error) {
-    if (error instanceof GitError && error.exitCode === 1) return false;
-    throw error;
-  }
-}
-
 async function mergeInProgress(worktree: string): Promise<boolean> {
   try {
     await runGit(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], worktree);
@@ -351,9 +244,9 @@ async function ownIdentity(worktree: string): Promise<Record<string, string>> {
   if ((await configured("user.name")) && (await configured("user.email"))) return {};
   return {
     GIT_AUTHOR_NAME: "Code60",
-    GIT_AUTHOR_EMAIL: "workflow@code60.invalid",
+    GIT_AUTHOR_EMAIL: "workstream@code60.invalid",
     GIT_COMMITTER_NAME: "Code60",
-    GIT_COMMITTER_EMAIL: "workflow@code60.invalid",
+    GIT_COMMITTER_EMAIL: "workstream@code60.invalid",
   };
 }
 
@@ -508,8 +401,8 @@ export function worktreeConfigCommands(host: HostPlatform = hostPlatform()): str
 }
 
 export interface CreateGitOptions {
-  /** The URL the Factory's push sends to; tests point it at a local repository. */
-  pushUrl?: (repository: FactoryPushTarget["repository"]) => string;
+  /** The URL a push sends to; tests point it at a local repository. */
+  pushUrl?: (repository: PushTarget["repository"]) => string;
 }
 
 export function createGit(options: CreateGitOptions = {}): Git {
@@ -700,17 +593,8 @@ export function createGit(options: CreateGitOptions = {}): Git {
       });
     },
 
-    ignored: ignoredByGit,
-
-    async commitWorktree(worktree, branch, message, file) {
+    async commitWorktree(worktree, branch, message) {
       await assertCheckedOut(worktree, branch);
-      if (file) {
-        await writeOwnFile(worktree, file);
-        if (await ignoredByGit(worktree, file.path))
-          throw new Error(
-            `Git ignores ${file.path.slice(0, 200)}, so it cannot be committed. Stop ignoring .code60/specs in the repository, or keep specs in Code60 only.`,
-          );
-      }
       await runGit(["add", "-A", "--", "."], worktree);
       const merging = await mergeInProgress(worktree);
       const staged = await runGit(["status", "--porcelain", "-z"], worktree);
@@ -722,18 +606,12 @@ export function createGit(options: CreateGitOptions = {}): Git {
             env: await ownIdentity(worktree),
           },
         );
-      const head = (await runGit(["rev-parse", "HEAD"], worktree)).trim();
-      if (file) {
-        const listed = await runGit(["ls-tree", "--name-only", head, "--", file.path], worktree);
-        if (listed.trim() !== file.path)
-          throw new Error(`${file.path.slice(0, 200)} was written but is not in the commit.`);
-      }
-      return head;
+      return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
     },
 
-    async pushFactoryBranch(repoDir, branch, commit, target, to, signal) {
+    async pushBranch(repoDir, branch, commit, target, to, signal, force = false) {
       for (const name of [branch, target])
-        if (!FACTORY_BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
+        if (!BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
       if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
       const { owner, name } = to.repository;
       if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_NAME_RE.test(name) || /^\.\.?$/.test(name))
@@ -748,7 +626,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
       ).trim();
       // The push runs from an empty repository of its own that borrows the project's objects, so
       // the project's configuration and hooks, which its agents can write, never see the token.
-      const temporary = await mkdtemp(join(tmpdir(), "code60-factory-push-"));
+      const temporary = await mkdtemp(join(tmpdir(), "code60-push-"));
       try {
         const global = join(temporary, "config");
         const gitDir = join(temporary, "push.git");
@@ -762,7 +640,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
           join(gitDir, "objects", "info", "alternates"),
           `${join(normalize(common), "objects")}\n`,
         );
-        // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
+        // Without force, Git refuses it unless the remote branch is new or an ancestor.
         await runGit(
           [
             "-c",
@@ -771,6 +649,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
             "--quiet",
             "--no-verify",
             "--no-follow-tags",
+            ...(force ? ["--force"] : []),
             pushUrl(to.repository),
             `${commit}:refs/heads/${target}`,
           ],
@@ -782,8 +661,8 @@ export function createGit(options: CreateGitOptions = {}): Git {
       }
     },
 
-    async fetchFactoryBase(repoDir, base, to, signal) {
-      if (!FACTORY_BASE_RE.test(base) || /\.\.|\/\/|\/$|\.lock$|\/\./.test(base))
+    async fetchBase(repoDir, base, to, signal) {
+      if (!BASE_RE.test(base) || /\.\.|\/\/|\/$|\.lock$|\/\./.test(base))
         throw new Error("refusing to fetch: not a branch name");
       const { owner, name } = to.repository;
       if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_NAME_RE.test(name) || /^\.\.?$/.test(name))
@@ -796,7 +675,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
       // As the push: an empty repository of its own, so nothing a project's agents can write
       // (configuration, hooks) sees the token. It borrows the project's objects, and names the
       // project's own commits so that GitHub sends only what is missing.
-      const temporary = await mkdtemp(join(tmpdir(), "code60-factory-fetch-"));
+      const temporary = await mkdtemp(join(tmpdir(), "code60-fetch-"));
       try {
         const global = join(temporary, "config");
         const gitDir = join(temporary, "fetch.git");
@@ -855,7 +734,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
             "--no-recurse-submodules",
             "--no-write-fetch-head",
             gitDir,
-            "+refs/heads/fetched:refs/code60/factory-base",
+            "+refs/heads/fetched:refs/code60/base",
           ],
           repoDir,
           { timeoutMs: PUSH_TIMEOUT_MS, signal },
@@ -866,8 +745,8 @@ export function createGit(options: CreateGitOptions = {}): Git {
       }
     },
 
-    async mergeFactoryBase(worktree, branch, base) {
-      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to merge into '${branch}'`);
+    async mergeBase(worktree, branch, base) {
+      if (!BRANCH_RE.test(branch)) throw new Error(`refusing to merge into '${branch}'`);
       if (!COMMIT_RE.test(base)) throw new Error("refusing to merge: not a full commit hash");
       await assertCheckedOut(worktree, branch);
       // A merge that a restart cut short is started again from the branch as it was.
@@ -882,8 +761,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
         const [subject, ...body] = (
           await runGit(["log", "-1", "--format=%B", "HEAD"], worktree)
         ).split("\n");
-        const conflicts =
-          subject === FACTORY_CONFLICT_SUBJECT ? body.filter((line) => line !== "") : [];
+        const conflicts = subject === CONFLICT_SUBJECT ? body.filter((line) => line !== "") : [];
         return { commit: await head(), merged: false, conflicts };
       }
       const env = await ownIdentity(worktree);
@@ -898,7 +776,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
             "--no-ff",
             "--no-verify",
             "-m",
-            FACTORY_MERGE_SUBJECT,
+            MERGE_SUBJECT,
             base,
           ],
           worktree,
@@ -923,7 +801,7 @@ export function createGit(options: CreateGitOptions = {}): Git {
             "--quiet",
             "--no-verify",
             "-m",
-            `${FACTORY_CONFLICT_SUBJECT}\n\n${conflicts.join("\n")}`,
+            `${CONFLICT_SUBJECT}\n\n${conflicts.join("\n")}`,
           ],
           worktree,
           { env },
@@ -931,43 +809,6 @@ export function createGit(options: CreateGitOptions = {}): Git {
         return { commit: await head(), merged: true, conflicts };
       }
       return { commit: await head(), merged: true, conflicts: [] };
-    },
-
-    async takeFactoryHead(worktree, branch, commit, base) {
-      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to move '${branch}'`);
-      if (!COMMIT_RE.test(commit) || !COMMIT_RE.test(base))
-        throw new Error("refusing to move a branch: not a full commit hash");
-      await assertCheckedOut(worktree, branch);
-      const held = (await runGit(["merge-base", commit, base], worktree)).trim();
-      if (!COMMIT_RE.test(held)) throw new Error("the commit shares no history with its base");
-      // `--keep` refuses, and changes nothing, where uncommitted work would be overwritten.
-      await runGit(["reset", "--quiet", "--keep", commit], worktree);
-      return held;
-    },
-
-    async mergeBranch(worktree, into, from, message) {
-      assertOwnBranch(from);
-      await assertCheckedOut(worktree, into);
-      try {
-        await runGit(
-          [...ownCommit(), "merge", "--quiet", "--no-ff", "--no-verify", "-m", message, from],
-          worktree,
-          { env: await ownIdentity(worktree) },
-        );
-      } catch (error) {
-        const conflicts = (await runGit(["diff", "--name-only", "--diff-filter=U", "-z"], worktree))
-          .split("\0")
-          .filter(Boolean);
-        // Anything but a conflict left nothing to resolve: report it as it is.
-        if (conflicts.length === 0) throw error;
-        return { conflicts };
-      }
-      return { commit: (await runGit(["rev-parse", "HEAD"], worktree)).trim() };
-    },
-
-    async abortMerge(worktree, branch) {
-      await assertCheckedOut(worktree, branch);
-      if (await mergeInProgress(worktree)) await runGit(["merge", "--abort"], worktree);
     },
 
     async pruneWorktrees(repoDir, expire, signal) {
@@ -983,30 +824,26 @@ export function createGit(options: CreateGitOptions = {}): Git {
       );
     },
 
-    async diff(worktree, base, signal, exclude = [], context) {
-      const left = exclude.map((path) => `:(top,literal,exclude)${path}`);
+    async diff(worktree, base, signal) {
       return withSnapshotIndex(
         worktree,
         (env) =>
-          runGit(
-            [
-              "diff",
-              "--cached",
-              "--no-color",
-              "--no-ext-diff",
-              ...(context === undefined ? [] : [`--unified=${Math.max(0, Math.trunc(context))}`]),
-              base,
-              "--",
-              ...left,
-            ],
-            worktree,
-            {
-              env,
-              timeoutMs: 120_000,
-              signal,
-            },
-          ),
+          runGit(["diff", "--cached", "--no-color", "--no-ext-diff", base, "--"], worktree, {
+            env,
+            timeoutMs: 120_000,
+            signal,
+          }),
         signal,
+      );
+    },
+
+    async commitDiff(repoDir, base, commit, signal) {
+      if (!COMMIT_RE.test(base) || !COMMIT_RE.test(commit))
+        throw new Error("A full commit hash is required");
+      return runGit(
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", `${base}...${commit}`, "--"],
+        repoDir,
+        { timeoutMs: 120_000, signal },
       );
     },
 

@@ -379,12 +379,11 @@ describe("record store", () => {
     expect(await store.list()).toEqual([]);
   });
 
-  it("writes parent and child records as format 2 and reads their workflow steps", async () => {
+  it("writes parent and child records as format 2, and still reads a workflow's record and steps", async () => {
     const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
     const parent = {
       ...record("p1", "2026-01-01T00:00:00.000Z"),
       children: ["c1"],
-      workflow: { plan: { tasks: [] }, retries: 1 },
     };
     const child = { ...record("c1", "2026-01-01T00:00:01.000Z"), parent: "p1", role: "worker" };
     await store.save(parent);
@@ -393,6 +392,22 @@ describe("record store", () => {
       expect(JSON.parse(await readFile(join(runsDir(dir), id, "run.json"), "utf8")).format).toBe(2);
     expect(await store.read("p1")).toEqual(parent);
     expect(await store.read("c1")).toEqual(child);
+    // A record an earlier version wrote for a workflow opens at every format it had, keeps the
+    // field, and is saved again with the newest format.
+    const workflow = {
+      ...record("w1", "2026-01-01T00:00:00.000Z"),
+      children: ["c1"],
+      workflow: { plan: { tasks: [] }, retries: 1, agentTime: { used: 5 } },
+    };
+    await store.save(workflow);
+    const path = join(runsDir(dir), "w1", "run.json");
+    const saved = JSON.parse(await readFile(path, "utf8"));
+    expect(saved.format).toBe(7);
+    for (const format of [2, 3, 4, 5, 6, 7]) {
+      await fs.writeFile(path, JSON.stringify({ ...saved, format }));
+      expect(await store.read("w1")).toEqual(workflow);
+    }
+    expect((await store.list()).map((item) => item.id).sort()).toEqual(["c1", "p1", "w1"]);
     const step = {
       runId: "p1",
       at: "2026-01-01T00:00:02.000Z",

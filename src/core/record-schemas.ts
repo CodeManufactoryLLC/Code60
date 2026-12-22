@@ -95,7 +95,7 @@ export const runRecordSchema = z
     firstPromptSender: z
       .strictObject({ from: actorSchema, onBehalfOf: actorSchema.optional() })
       .optional(),
-    /** Format 2: the run this child run belongs to, such as a workflow. */
+    /** Format 2: the run this child run belongs to, such as an earlier version's workflow. */
     parent: runIdSchema.optional(),
     /** Format 2: what a child run does for its parent, such as `worker` or `verifier`. */
     role: z.string().min(1).max(64).optional(),
@@ -216,7 +216,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     type: z.literal("note"),
     text: z.string(),
     detail: z.string().optional(),
-    /** `handoff`: a provider handoff; `workflow`: a Workflow a chat tool acted on. */
+    /** `handoff`: a provider handoff; `workflow`: a workflow of an earlier version. */
     kind: z.enum(["handoff", "workflow"]).optional(),
     /** Set on a note the person must read where it happened, such as a message not sent. */
     tone: z.enum(["warning", "error"]).optional(),
@@ -252,7 +252,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       .enum(["finished", "cancelled", "timed_out", "failed", "interrupted", "limited"])
       .optional(),
   }),
-  /** Format 2: one step of the layer that owns a parent run, such as a workflow. */
+  /** Format 2: one step of the layer that owns a parent run, such as an earlier version's workflow. */
   z.object({
     type: z.literal("workflow"),
     kind: z.string().min(1).max(64),

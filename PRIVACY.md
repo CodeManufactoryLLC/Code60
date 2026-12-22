@@ -81,9 +81,9 @@ If you add an MCP server, Code60 lets your agents call its tools. Those calls, a
 
 ### 3.3 GitHub
 
-If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve. The GitHub page says this before you connect, and you can disconnect at any time in **Integrations → GitHub**. GitHub sign-in uses the Code60 GitHub App's device flow, and that sign-in is the only GitHub credential Code60 keeps; Code60 holds no secret for that app. Its token is sent only to GitHub: to `api.github.com`, and to `github.com` when a Factory you turned on pushes a finished build's branch. As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
+If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve. The GitHub page says this before you connect, and you can disconnect at any time in **Integrations → GitHub**. GitHub sign-in uses the Code60 GitHub App's device flow, and that sign-in is the only GitHub credential Code60 keeps; Code60 holds no secret for that app. Its token is sent only to GitHub: to `api.github.com`, and to `github.com` when a workstream reads its base branch or pushes its own branch. As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
 
-If you turn on a project's Factory, Code60 pushes its branches to your `origin` remote using your own Git credentials.
+If you use a workstream, Code60 pushes its branches to your project's `origin` repository on `github.com`, opens pull requests and merges them, within the limits you set for it. It uses the GitHub sign-in described above.
 
 ### 3.4 Downloads during setup
 

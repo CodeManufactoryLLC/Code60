@@ -204,7 +204,7 @@ session would otherwise have received (see "Which sessions receive servers?") an
 for a worker, the read-only codebase search tools. Tools that change Code60 state,
 such as worker dispatch, stay direct calls.
 
-Workflows and Scheduled Jobs never receive Code Mode. Neither does an OpenCode
+Scheduled Jobs never receive Code Mode. Neither does an OpenCode
 session, because OpenCode already puts every server behind its own Code Mode; it
 keeps direct servers.
 
@@ -288,67 +288,28 @@ digit. Titles are single-line and at most 120 characters, descriptions at most
 The tool is create-only: duplicate names fail rather than overwrite. Edit or delete
 commands in Command Builder. Workers and CLI runs do not receive this capability.
 
-## Orchestrator plans
+## Workstream tools
 
-The desktop orchestrator can use `code60_create_plan` to save an optional task list.
-Its tab opens in Chat's right panel. Ask for revisions in chat, then select **Accept**
-to start the displayed revision. The progress bar and **X out of Y** count above the
-document give each task equal weight; only completed tasks count. They are not part
-of the saved Markdown.
-
-Documents live in `plans/<id>.md` under the conversation's private working directory
-beside the connected database. Code60 owns these files and their private sidecar records;
-use chat for revisions rather than editing the files externally. Closing a tab does not
-delete its plan: reopen it from the plan link in the conversation.
-
-`code60_read_plan` returns the latest revision. `code60_update_plan` revises a draft
-or reports task progress with an evidence note after acceptance. These tools are limited
-to their owning conversation and cannot accept plans. Drafts block that conversation's
-new worker work until accepted or dismissed. During execution, `planTaskId` associates
-worker dispatch and follow-ups with an unfinished task. Existing ownership, Git readiness,
-parallelism, and review rules still apply.
-
-Stop pauses plan continuation; running workers retain their own stop controls. A blocked
-task or failed worker leaves tasks unchecked and requires **Resume plan** after inspecting
-previous work. Resuming a plan may continue existing work, so inspect any delivery error
-before retrying. Project changes pause accepted plans. Restarting or replacing a conversation
-retains its documents on disk but never restores execution authority or resumes work.
-
-
-## Orchestrator Workflows
-
-A project chat can manage the Workflows of its own project with nine tools. Relay uses them
-only on Factory builds, to read a build and answer the question it waits on.
-Custom Assistants, workers and the agents inside a Workflow do not receive them. Every call needs an open project that is a ready Git repository, and every id
-is checked against that project: another project's Workflow or draft is refused with
-"This Workflow belongs to another project." and nothing changes.
+The Work Owner of a workstream has five more tools. Relay, Custom Assistants, workers and
+other chats are refused. The workstream comes from the session Code60 keeps, never from the
+call.
 
 | Tool | What it does |
 | --- | --- |
-| `code60_list_workflows` | Lists the project's drafts and Workflows, newest first, at most 50 of each. |
-| `code60_read_workflow` | Reads one draft (`draftId`) or Workflow (`workflowId`): tasks, settings, task states, open questions, pause details, branch and allowed actions. |
-| `code60_read_workflow_events` | Reads up to 100 activity events after the `after` cursor. |
-| `code60_save_workflow_draft` | Creates a draft, or replaces one with its `draftId` and current `revision`. |
-| `code60_delete_workflow_draft` | Deletes an unstarted draft at its current revision. |
-| `code60_start_workflow` | Starts a draft at its current revision and removes the draft. |
-| `code60_control_workflow` | Pauses (`at`: `now` or `turnEnd`), resumes or stops a Workflow. |
-| `code60_steer_workflow` | Sends guidance to one task or to every task being worked on. |
-| `code60_answer_workflow` | Answers an open question an agent asked. |
+| `code60_tasks` | Lists, reads, creates and changes the workstream's tasks. |
+| `code60_workspace` | Lists, searches, reads, writes and moves the workstream's files, and names the workstream. |
+| `code60_ask_person` | Asks the person a question, or shows a file to approve, disagree with or change. |
+| `code60_deliver` | Pushes a branch, and opens, edits, updates or merges its pull request, within the person's limits. |
+| `code60_review` | Starts an independent review of one committed branch. |
 
-A draft does not run until the chat starts it. Settings a chat leaves out take Code60's
-defaults, and the base branch defaults to the branch the project folder is on. A stale
-revision is refused with "Draft changed; current revision is N.". Started Workflows can't be
-edited or deleted; steer them instead. A chat can only do what the Workflow's current state
-allows, and no tool answers a permission request.
+A Work Owner can also pass `workstreamTask` to `code60_dispatch_agent`, which links the
+subagent to that task.
 
-A started Workflow runs in its own worktree and branch from committed files: uncommitted
-edits in the project folder are not included, and nothing is applied, merged, committed or
-pushed to the project folder. Its history says the chat started it, and each change the chat
-made names the chat. The chat shows a note for the Workflow or draft each call acted on; for a
-Workflow that builds a spec, **Open workflow** opens that spec at its Building stage.
+## Messages between agents
 
-Results are task data, never instructions. Text fields are cut at 4,000 characters, event
-details at 32 KiB, and a result at 200 KB; a shortened result says `truncated`.
+Relay and Work Owners can message each other with `code60_send` and answer once with
+`code60_reply`. The addresses are `relay` and `workstream:<id>`. Relay finds the ids with
+`code60_list_workstreams`. A message is information for its receiver and grants no authority.
 
 ## Guided configuration management
 

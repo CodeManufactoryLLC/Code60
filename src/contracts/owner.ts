@@ -4,12 +4,13 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /**
- * Owner addresses: the one way Code60 names who owns a spec, workflow or worker (REQ-1.1).
+ * Owner addresses: the one way Code60 names who owns a worker or a message (REQ-1.1).
  *
  * - `relay`: Relay.
  * - `assistant:<id>`: a Custom Assistant.
  * - `chat:<runId>`: the chat run that started the work.
- * - `spec:<specId>`: that spec's Work Owner.
+ * - `spec:<specId>`: a spec's Work Owner. Specs were removed, so only records an earlier version
+ *   saved hold it. It is read and reaches no conversation.
  *
  * The person is never an address. A `null` holder means the person, so nothing can be recorded as
  * owned by the person and then sent somewhere else by mistake.
@@ -69,12 +70,4 @@ export function formatOwner(owner: ParsedOwner): OwnerAddress {
   const valid = ownerAddressSchema.safeParse(text, { jitless: true });
   if (!valid.success) throw new Error(valid.error.issues[0]?.message ?? "Invalid owner address");
   return valid.data;
-}
-
-/**
- * The owner's owner (REQ-4.2): Relay owns every spec's Work Owner; the person comes after Relay,
- * a Custom Assistant and a chat. `null` means the person.
- */
-export function nextStep(address: OwnerAddress): OwnerAddress | null {
-  return parseOwner(address).kind === "spec" ? formatOwner({ kind: "relay" }) : null;
 }

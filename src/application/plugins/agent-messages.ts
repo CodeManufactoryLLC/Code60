@@ -63,9 +63,10 @@ export interface AgentMessageStore {
   markAnswered(id: string, replyId: string, at: number): boolean;
   /**
    * Requests and questions still waiting for a reply that `address` sent or received, oldest
-   * first; in one project when `project` is given.
+   * first. One sent to or by a spec's chat of an earlier
+   * Code60 is left out, since nobody can answer it.
    */
-  openFor(address: string, project?: string): AgentMessageRecord[];
+  openFor(address: string): AgentMessageRecord[];
   /** Every record no receiver has taken yet, in any project, oldest first. */
   undelivered(): AgentMessageRecord[];
 }
@@ -135,17 +136,16 @@ export function agentMessageStore(store: PluginStore): AgentMessageStore {
         at,
         id,
       ) > 0,
-    openFor: (address, project) =>
+    openFor: (address) =>
       store
         .all(
           `SELECT ${COLUMNS} FROM code60_agent_messages WHERE state = 'open' ` +
             "AND kind <> 'notice' AND replies_to IS NULL " +
-            "AND (to_address = ? OR from_address = ?) AND (? IS NULL OR project = ?) " +
+            "AND to_address NOT LIKE 'spec:%' AND from_address NOT LIKE 'spec:%' " +
+            "AND (to_address = ? OR from_address = ?) " +
             OLDEST_FIRST,
           address,
           address,
-          project ?? null,
-          project ?? null,
         )
         .map(readRecord),
     undelivered: () =>

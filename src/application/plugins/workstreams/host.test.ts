@@ -1,0 +1,320 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkstreamTask } from "../../../bridge/index.js";
+import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
+
+const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+const identity = { projectId: randomUUID(), databaseEpoch: 1 };
+
+let home: string;
+let project: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "code60-workstreams-")));
+  project = join(home, "shop");
+  await mkdir(project);
+  await mkdir(join(home, "data", ".code60_workspace"), { recursive: true, mode: 0o700 });
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
+  const db = new (sqlite().DatabaseSync)(":memory:");
+  db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const store = sqliteStore(db, root);
+  migratePlugins(store, PLUGIN_MIGRATIONS);
+  let clock = 0;
+  const known = { value: project };
+  const plugins = new HostPlugins({
+    project: () => known.value,
+    knownProjects: () => [{ id: identity.projectId, path: project }],
+    assertDatabase: () => undefined,
+    write: (_epoch, operation) => operation(),
+    storage: () => store,
+    confirm: async () => true,
+    now: () => new Date(Date.UTC(2026, 11, 21, 0, 0, clock++)).toISOString(),
+    changed: vi.fn(),
+  });
+  return { plugins, known };
+}
+
+async function started(title = "Refunds") {
+  const { plugins, known } = open();
+  const id = randomUUID();
+  await plugins.invoke("workstreams", "create", { ...identity, id, title });
+  const scope = { project, epoch: 1, workstreamId: id };
+  const parent = join(home, "data", ".code60_workspace", "Workstreams");
+  const [projectFolder] = await readdir(parent);
+  const [folder] = await readdir(join(parent, projectFolder as string));
+  const root = join(parent, projectFolder as string, folder as string);
+  const list = async () =>
+    (await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 }))[0];
+  const tool = (name: string, args: unknown) =>
+    plugins.workstreams.tool(name as never, args, scope) as Promise<never>;
+  return { plugins, known, id, scope, root, list, tool };
+}
+const request = (id: string) => ({ ...identity, id });
+
+describe("workstreams", () => {
+  it("creates one private folder, once for a repeated request", async () => {
+    const { plugins, id, root } = await started();
+    expect((await readdir(root)).sort()).toEqual(["inbox", "tasks", "workstream.md"]);
+    await plugins.invoke("workstreams", "create", { ...request(id), title: "Refunds" });
+    expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toHaveLength(1);
+    expect(await readdir(project)).toEqual([]);
+  });
+
+  it("refuses a database folder inside the project", async () => {
+    await mkdir(join(project, ".code60_workspace"), { mode: 0o700 });
+    const { plugins } = open(join(project, ".code60_workspace", "Capabilities"));
+    await expect(
+      plugins.invoke("workstreams", "create", { ...request(randomUUID()), title: "A" }),
+    ).rejects.toThrow("outside the project");
+    expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toEqual([]);
+  });
+
+  it("keeps its folder when the Work Owner names it", async () => {
+    const { tool, list, root } = await started();
+    await tool("code60_workspace", { action: "name", title: "Refund handling" });
+    expect((await list())?.title).toBe("Refund handling");
+    expect(await readdir(root)).toContain("workstream.md");
+  });
+
+  it("does not answer for another project", async () => {
+    const { plugins, known, id } = await started();
+    known.value = "/other";
+    await expect(
+      plugins.invoke("workstreams", "readFile", { ...request(id), path: "workstream.md" }),
+    ).rejects.toThrow("unavailable in this project");
+    expect(plugins.workstreams.owns("/other", id)).toBe(false);
+  });
+
+  it("stops its chats after archiving, refuses tools, and opens again", async () => {
+    const { plugins, id, tool } = await started();
+    const archived = vi.fn(async () => undefined);
+    plugins.workstreams.attachChats({
+      archived,
+      turns: () => ({ conversationIds: [], running: [] }),
+      limitsChanged: vi.fn(),
+      notify: vi.fn(),
+    });
+    await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
+    expect(archived).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
+    expect(plugins.workstreams.owns(project, id)).toBe(false);
+    await expect(tool("code60_tasks", { action: "create", task: { title: "A" } })).rejects.toThrow(
+      "archived",
+    );
+    await plugins.invoke("workstreams", "archive", { ...request(id), archived: false });
+    expect(plugins.workstreams.owns(project, id)).toBe(true);
+    expect(archived).toHaveBeenCalledOnce();
+  });
+});
+
+describe("workstream tasks", () => {
+  it("lets the Work Owner write, reorder and finish steps", async () => {
+    const { tool, list } = await started();
+    const made: WorkstreamTask = await tool("code60_tasks", {
+      action: "create",
+      task: { title: "Add dropdown menu", steps: [{ text: "Find the menu" }, { text: "Add it" }] },
+    });
+    expect(made.task).toMatchObject({ status: "open", project, format: 1 });
+    expect(made.task.id).toMatch(/^add-dropdown-menu-[0-9a-f]{6}$/);
+    await tool("code60_tasks", {
+      action: "update",
+      id: made.task.id,
+      expected: made.digest,
+      changes: { steps: [{ text: "Test it" }, { text: "Find the menu", done: true }] },
+    });
+    expect((await list())?.tasks[0]?.task.steps).toEqual([
+      { text: "Test it" },
+      { text: "Find the menu", done: true },
+    ]);
+  });
+
+  it("refuses an edit made from an older version", async () => {
+    const { plugins, id, tool } = await started();
+    const made: WorkstreamTask = await tool("code60_tasks", {
+      action: "create",
+      task: { title: "A" },
+    });
+    const edit = { ...request(id), taskId: made.task.id, expected: made.digest };
+    await plugins.invoke("workstreams", "saveTask", { ...edit, changes: { title: "Mine" } });
+    await expect(
+      tool("code60_tasks", {
+        action: "update",
+        id: made.task.id,
+        expected: made.digest,
+        changes: { title: "Theirs" },
+      }),
+    ).rejects.toThrow("This task changed");
+  });
+
+  it("reads what another program wrote and keeps fields it does not know", async () => {
+    const { plugins, id, root, list } = await started();
+    await mkdir(join(root, "tasks", "by-hand"));
+    const path = join(root, "tasks", "by-hand", "task.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        format: 1,
+        id: "by-hand",
+        title: "By hand",
+        status: "open",
+        estimate: 3,
+        steps: [{ text: "One", owner: "sam" }],
+      }),
+    );
+    const found = (await list())?.tasks[0];
+    await plugins.invoke("workstreams", "saveTask", {
+      ...request(id),
+      taskId: "by-hand",
+      expected: found?.digest,
+      changes: { steps: [{ text: "One", done: true }] },
+    });
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({
+      estimate: 3,
+      steps: [{ text: "One", owner: "sam", done: true }],
+    });
+  });
+
+  it("reports unreadable files without hiding the others", async () => {
+    const { root, list, tool } = await started();
+    await tool("code60_tasks", { action: "create", task: { title: "Good" } });
+    for (const [name, text] of [
+      ["broken", "{"],
+      ["newer", '{"format":2}'],
+      ["wrong-id", '{"format":1,"id":"other","title":"T","status":"open"}'],
+    ] as const) {
+      await mkdir(join(root, "tasks", name));
+      await writeFile(join(root, "tasks", name, "task.json"), text);
+    }
+    const summary = await list();
+    expect(summary?.tasks).toHaveLength(1);
+    expect(summary?.unreadable.map(({ id }) => id)).toEqual(["broken", "newer", "wrong-id"]);
+    expect(summary?.unreadable[1]?.problem).toContain("newer version");
+  });
+
+  it("links a subagent once and refuses a task that does not exist", async () => {
+    const { plugins, scope, tool, list } = await started();
+    const made: WorkstreamTask = await tool("code60_tasks", {
+      action: "create",
+      task: { title: "A" },
+    });
+    for (const label of ["First", "Again"])
+      await plugins.workstreams.linkAgent(scope, made.task.id, { id: "claude-1", label });
+    expect((await list())?.tasks[0]?.task.agents).toEqual([{ id: "claude-1", label: "Again" }]);
+    expect(() => plugins.workstreams.requireTask(scope, "missing")).toThrow("no longer exists");
+  });
+});
+
+describe("workspace files and agreement", () => {
+  it("writes, finds and moves files, but never outside or over a task", async () => {
+    const { tool, root } = await started();
+    const file: { digest: string } = await tool("code60_workspace", {
+      action: "write",
+      path: "notes/plan.md",
+      text: "Refund within 30 days",
+      expected: null,
+    });
+    const found: { results: { path: string }[] } = await tool("code60_workspace", {
+      action: "search",
+      query: "30 DAYS",
+    });
+    expect(found.results.map(({ path }) => path)).toEqual(["notes/plan.md"]);
+    await tool("code60_workspace", {
+      action: "move",
+      path: "notes/plan.md",
+      to: "done/plan.md",
+      expected: file.digest,
+    });
+    expect(await readFile(join(root, "done", "plan.md"), "utf8")).toBe("Refund within 30 days");
+    for (const path of ["../escape.md", "tasks/a/task.json"])
+      await expect(
+        tool("code60_workspace", { action: "write", path, text: "x", expected: null }),
+      ).rejects.toThrow();
+  });
+
+  it("lets the person rename, browse and change files, never over another version", async () => {
+    const { plugins, id, list } = await started();
+    const call = (method: string, input: object) =>
+      plugins.invoke("workstreams", method as never, { ...request(id), ...input } as never);
+    await call("rename", { title: "Returns" });
+    expect((await list())?.title).toBe("Returns");
+    const write = { path: "notes/a.md", text: "A", expected: null };
+    const saved = (await call("writeFile", write)) as unknown as { digest: string };
+    expect(await call("files", { path: "notes" })).toMatchObject([{ path: "notes/a.md" }]);
+    expect(await call("readFile", { path: "notes/a.md" })).toMatchObject({ text: "A" });
+    await call("writeFile", { ...write, text: "B", expected: saved.digest });
+    await expect(
+      call("writeFile", { ...write, text: "C", expected: saved.digest }),
+    ).rejects.toThrow();
+    expect(await call("readFile", { path: "notes/a.md" })).toMatchObject({ text: "B" });
+  });
+
+  it("lets the Work Owner read one task, list them and add a note", async () => {
+    const { tool } = await started();
+    const { task } = (await tool("code60_tasks", {
+      action: "create",
+      task: { title: "Write", notes: "First" },
+    })) as { task: { id: string } };
+    await tool("code60_tasks", { action: "note", id: task.id, note: "Second" });
+    expect(await tool("code60_tasks", { action: "read", id: task.id })).toMatchObject({
+      task: { notes: "First\n\nSecond" },
+    });
+    expect(await tool("code60_tasks", { action: "list" })).toMatchObject({
+      tasks: [{ task: { id: task.id } }],
+    });
+  });
+
+  it("closes a question without a file when the person writes, and no other", async () => {
+    const { plugins, id, tool, list } = await started();
+    await tool("code60_workspace", { action: "write", path: "a.md", text: "A", expected: null });
+    await tool("code60_ask_person", { question: "Is this right?", path: "a.md" });
+    await tool("code60_ask_person", { question: "Which colour?" });
+    expect((await list())?.questions).toHaveLength(2);
+    const later = "2026-12-22T00:00:00.000Z";
+    // One asked during the turn the message started is not answered by it.
+    plugins.workstreams.replied(id, "Blue", "2026-12-20T00:00:00.000Z");
+    expect((await list())?.questions).toHaveLength(2);
+    plugins.workstreams.replied(id, "Blue", later);
+    expect((await list())?.questions.map(({ question }) => question)).toEqual(["Is this right?"]);
+  });
+
+  it("keeps the version the person approved when the file changes later", async () => {
+    const { plugins, id, tool, list } = await started();
+    const first: { digest: string } = await tool("code60_workspace", {
+      action: "write",
+      path: "spec.md",
+      text: "One",
+      expected: null,
+    });
+    await tool("code60_ask_person", { question: "Is this right?", path: "spec.md" });
+    // Asking again about the same file replaces the waiting question.
+    await tool("code60_ask_person", { question: "Is this right now?", path: "spec.md" });
+    const questions = (await list())?.questions ?? [];
+    expect(questions.map(({ question }) => question)).toEqual(["Is this right now?"]);
+    await tool("code60_workspace", {
+      action: "write",
+      path: "spec.md",
+      text: "Two",
+      expected: first.digest,
+    });
+    const answer = {
+      ...request(id),
+      questionId: questions[0]?.id as string,
+      answer: "approve" as const,
+    };
+    const { message } = await plugins.invoke("workstreams", "answer", answer);
+    expect(message).toContain("Approved: spec.md");
+    expect(message).toContain("I approved the version that was shown");
+    expect(await tool("code60_workspace", { action: "read", path: "spec.md" })).toMatchObject({
+      text: "Two",
+      approved: false,
+      approvedVersion: "One",
+    });
+    await expect(plugins.invoke("workstreams", "answer", answer)).rejects.toThrow(
+      "already answered",
+    );
+  });
+});

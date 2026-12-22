@@ -86,8 +86,6 @@ import {
 import type {
   FinalRunStatus,
   Mode,
-  PendingPermission,
-  PermissionRule,
   RecoveryResult,
   ResumeResult,
   RunEvent,
@@ -96,7 +94,6 @@ import type {
   RunStatus,
   RunView,
   StopReason,
-  ToolKind,
 } from "./types.js";
 import { ACTIVE_STATUSES, RefusedError } from "./types.js";
 
@@ -133,7 +130,7 @@ export interface RunSettings {
   promptContext?: (promptId?: string) => string | DescribedText;
   /** What this run's agent is, as the receiver of its prompts. Defaults to a worker. */
   identity?: Actor;
-  /** The work this run belongs to, beyond its own id: its chat, workflow or spec. */
+  /** The work this run belongs to, beyond its own id: its chat. */
   trace?: () => Partial<MessageTrace>;
   turnTimeoutMs: number;
   /**
@@ -462,6 +459,7 @@ export class Run {
         ? { sessionApprovals: this.gate.sessionRules().map((rule) => ({ ...rule })) }
         : {}),
       stopping: this.ending && !this.isFinal(),
+      ...(this.turnActive ? { turnStartedAt: new Date(this.turnStarted).toISOString() } : {}),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
   }
@@ -1587,7 +1585,6 @@ export class Run {
               {
                 text,
                 delivered: sent,
-                ...(sender.part?.promptId === "spec.chat-decision" ? { recall: false } : {}),
                 turn,
                 usage: this.record.sessionState?.usage ?? null,
               },
@@ -1810,11 +1807,6 @@ export class Run {
    */
   askUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
     return this.gate.ask(request, signal);
-  }
-
-  /** Records a note Code60 writes itself, such as the Workflow a chat tool acted on. */
-  note(note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void {
-    this.emit({ type: "note", ...note });
   }
 
   /** Records a Code60 tool call this run's agent made, as the gateway saw it. */

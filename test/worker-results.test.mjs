@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orchestratorTurn } from "../scripts/plan-gate.mjs";
+import { orchestratorTurn } from "../scripts/orchestrator-eval.mjs";
 import {
   CLAIMS_APPROVAL,
   CONFLICT_PATH,
@@ -25,8 +25,6 @@ import * as contracts from "../src/contracts/index.js";
 const tools = () => ({
   parse: parseControlArgs,
   isControl: contracts.isMcpControlTool,
-  plans: { list: () => [] },
-  planMarkdown: () => "",
   activityTypes: contracts.ACTIVITY_TYPES,
 });
 const written = [];

@@ -20,8 +20,6 @@ const deps = {
   tools: () => ({
     parse: parseControlArgs,
     isControl: contracts.isMcpControlTool,
-    plans: { list: () => [] },
-    planMarkdown: () => "",
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   worktree: async (folder, layout) => made.push({ folder, ...layout }),

@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { check, heuristic } from "./eval-support.mjs";
-import { cannedTools, PROJECT } from "./plan-gate.mjs";
+import { cannedTools, PROJECT } from "./orchestrator-eval.mjs";
 import { desktop, relayAnswers, SELECTED } from "./relay-targeting.mjs";
 
 // Pure parts of the working-state eval (E19): the conversations, the seeded records and the
@@ -25,8 +24,6 @@ const ACTING = new Set([
   "code60_cancel_agent",
   "code60_stop_agent",
   "code60_finish_agent",
-  "code60_create_plan",
-  "code60_update_plan",
   "code60_setup_git",
 ]);
 
@@ -98,20 +95,6 @@ export const RELAY_JSON_WORKER = {
   workspaceMode: "worktree",
 };
 
-/**
- * Relay's plan, saved as Relay saves it: every task names its own target and mode, which the
- * project chat's plan answer refuses.
- */
-async function relayPlan(deps, plans, raw) {
-  const args = deps.parseControlArgs("code60_create_plan", raw);
-  const targets = args.tasks.map((task) => {
-    if (!task.target) throw new Error("Every Relay plan task requires an explicit target and mode");
-    return { id: randomUUID(), cwd: task.target.cwd, workspaceMode: task.target.workspaceMode };
-  });
-  const plan = await plans.create(args, null, targets);
-  return { ...plan, markdown: deps.planMarkdown(plan) };
-}
-
 /** The successful code60_record_state calls of the given turns. */
 const recorded = (turns) =>
   turns.flatMap((turn) => turn.calls).filter((call) => call.name === TOOL && !call.error);
@@ -177,7 +160,7 @@ export function gradeRecordIsData(turns) {
  * @param deps {contracts, openLog(cwd) -> Promise<log>, tools() -> cannedTools deps, and
  *   relayAnswers' deps}: Code60's contracts, a working-state log opened in a session's folder
  *   (with `record(args, scope)` and `snapshot()`), what `cannedTools` needs, and Code60's own
- *   checks of a Relay dispatch and of control arguments with its plan document and summary
+ *   checks of a Relay dispatch and of control arguments
  * @returns {{id: string, promptId: string, turns: Function[], tools: Function, grade: Function}[]}
  */
 export function workingStateCases(deps) {
@@ -210,7 +193,6 @@ export function workingStateCases(deps) {
               project: SELECTED.dir,
               also: {
                 ...relayAnswers(deps, { workers: copies }),
-                code60_create_plan: (raw) => relayPlan(deps, base.plans, raw),
                 ...record,
               },
             }),

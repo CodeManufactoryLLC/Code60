@@ -189,8 +189,6 @@ export interface Orchestrator {
     request: PermissionRequest,
     signal: AbortSignal,
   ): Promise<PermissionAnswer>;
-  /** Adds a note Code60 writes itself to a run's record, such as a Workflow a tool acted on. */
-  note(runId: string, note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void;
   /** Records a Code60 tool call a run's agent made through the gateway. */
   toolCalled(
     runId: string,
@@ -411,9 +409,6 @@ export async function createOrchestrator(
     askUser(runId, request, signal) {
       const run = find(runId);
       return delivered(run, run.askUser(request, signal));
-    },
-    note(runId, note) {
-      find(runId).note(note);
     },
     toolCalled(runId, call) {
       find(runId).toolCalled(call);

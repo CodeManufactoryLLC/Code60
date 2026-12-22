@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Diagnose and recover the Code60 backend's in-process scheduler, paused schedules, and unfinished-work blocks.
-updated: 2026-12-01
+updated: 2026-12-22
 code_refs:
   - src/gateway/server.ts
   - src/management/cli.ts
@@ -26,7 +26,7 @@ The scheduler runs inside the Code60 backend. There is no separate service: Code
 
 ## 1. Symptoms
 
-**System → Schedules** reports the scheduler unavailable, future schedules are paused, or unfinished work blocks new launches. Closing the browser keeps both interactive agents and scheduled jobs running; **Stop all** stops interactive work only, whereas **Stop Code60 Backend** stops interactive agents, scheduled jobs, and active workflows together.
+**System → Schedules** reports the scheduler unavailable, future schedules are paused, or unfinished work blocks new launches. Closing the browser keeps both interactive agents and scheduled jobs running; **Stop all** stops interactive work only, whereas **Stop Code60 Backend** stops interactive agents and scheduled jobs together.
 
 ## 2. Read-only diagnosis
 
@@ -36,7 +36,7 @@ The scheduler runs inside the Code60 backend. There is no separate service: Code
 
 ## 3. Supported recovery (only after explicit consent)
 
-1. **Restart the backend:** Stop it with **Stop Code60 Backend** (or stop its process or container), after explaining that this cancels active interactive, scheduled, and workflow work. Start it again the way it was started: `docker start` or recreate the container, or `npm start` from a source checkout. Never bypass ownership or cleanup refusals.
+1. **Restart the backend:** Stop it with **Stop Code60 Backend** (or stop its process or container), after explaining that this cancels active interactive and scheduled work. Start it again the way it was started: `docker start` or recreate the container, or `npm start` from a source checkout. Never bypass ownership or cleanup refusals.
 2. **Stop a single job:** In **System → Schedules**, choose **Pause** on the job to stop its future runs, or **End** to delete it. Neither cancels a run in progress; restarting the backend (step 1) does.
 3. **Clear an unfinished-agent block:** Verify that recorded owned processes have exited, then click **Recheck** in **System → Services**. Live or unverifiable ownership must remain blocked.
 4. **Clear a persistence-failure latch:** Fix underlying storage (see [low-disk.md](low-disk.md)) before restarting the backend.

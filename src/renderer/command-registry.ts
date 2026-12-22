@@ -317,7 +317,6 @@ export const widgetKeys: readonly { keys: string; action: string }[] = [
   { keys: "Arrow keys", action: "Move through lists, menus and tabs" },
   { keys: "Home, End", action: "Jump to the first or last item in a list" },
   { keys: "Alt+Left, Alt+Right", action: "Reorder file tabs and Mission Control panels" },
-  { keys: "Alt+Arrow keys", action: "Move a task card on the board" },
   { keys: "Shift+F10", action: "Open the focused row's context menu" },
   { keys: "1 to 9", action: "Choose an option in an open picker" },
   { keys: "J, K", action: "Inbox: next or previous item" },

@@ -11,7 +11,7 @@ describe("version", () => {
     expect(CODE60_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it("reads and writes run record formats up to 7 (Factory verification)", () => {
+  it("reads and writes run record formats up to 7, the last that workflows wrote", () => {
     expect(RUN_RECORD_FORMAT).toBe(7);
   });
 });

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { runIdSchema } from "../contracts/index.js";
 import { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
-// Chats saved while Code60 had tactics carry a tactic on the chat and on each task. Both are read
+// Chats saved while Code60 had tactics, plans, specs or workflows carry their fields. They are read
 // and ignored, so those chats still open; nothing writes them any more.
 const legacy = z.unknown().optional();
 
@@ -15,6 +15,7 @@ export const taskContextSchema = z.strictObject({
   cleared: legacy,
   deliveries: z.array(z.number().int().positive()).max(10_000).optional(),
   reviewId: z.string().uuid().optional(),
+  /** Always empty now that plans are gone; earlier versions cannot open a chat without it. */
   planIds: z.array(z.string().uuid()).max(100),
   workers: z
     .array(
@@ -22,7 +23,7 @@ export const taskContextSchema = z.strictObject({
         runId: runIdSchema,
         turn: z.number().int().nonnegative(),
         label: z.string().max(128).optional(),
-        planTaskId: z.string().uuid().optional(),
+        planTaskId: legacy,
       }),
     )
     .max(10_000),
@@ -60,10 +61,21 @@ export const savedChatSchema = z.strictObject({
    * its changes in the project once; never written for new chats.
    */
   integration: chatIntegrationSchema.optional(),
-  /** A spec's Work Owner on the Specs page, with the spec it created once it has one. */
-  spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
-  /** A workflow's assistant chat, shown beside that workflow in the Ask drawer. */
-  workflow: z.strictObject({ id: z.string().uuid() }).optional(),
+  spec: legacy,
+  workflow: legacy,
+  /** The Work Owner of the workstream `id`. */
+  workstream: z.strictObject({ id: z.string().uuid() }).optional(),
+  /** Direct messages to subagents that the Work Owner has not heard of yet. */
+  directNotes: z
+    .array(
+      z.strictObject({
+        runId: runIdSchema,
+        text: z.string().max(4_000),
+        turn: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
   queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
 });

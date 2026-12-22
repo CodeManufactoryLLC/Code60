@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Apache-2.0 commercial use, cost, token usage impact, and local usage monitoring.
-updated: 2026-12-17
+updated: 2026-12-22
 code_refs:
   - src/contracts/usage.ts
   - src/usage/usage-store.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Licensing, Pricing, and Token Usage
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-17`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Licensing and Pricing
@@ -44,26 +44,26 @@ Code60 is free and open-source under the [Apache License, Version 2.0](../../../
 
 Code60 does not bill for tokens, and actual usage depends on the active **Agent Provider** and models. Total token usage balances extra upfront coordination against potential net savings on complex, multi-step tasks.
 
-- **Upfront cost versus net savings:** Running an orchestrator alongside workers in Code60's Two-Layer Architecture adds upfront tokens for instructions, tools, and updates. On complex, long-trajectory tasks, narrow worker contexts, plan review, and independent verification can reduce drift and rework. That higher reliability may reduce net token usage across the full task.
-- **Parallel runs and workflows:** Running multiple workers in parallel increases immediate token usage. **Workflows** also spend tokens on independent verification, repair passes, and fresh-session retries.
+- **Upfront cost versus net savings:** Running an orchestrator alongside workers in Code60's Two-Layer Architecture adds upfront tokens for instructions, tools, and updates. On complex, long-trajectory tasks, narrow worker contexts, an agreed plan, and independent review can reduce drift and rework. That higher reliability may reduce net token usage across the full task.
+- **Parallel runs:** Running multiple workers in parallel increases immediate token usage. A workstream's independent change reviews also spend tokens.
 - **Optional helper features:** Active **Memory** extraction, **Search** overviews, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
-- Automatic **Debugger** reports start off. **Ask Relay** sends one report using Relay's provider. Reports and workflow questions share a daily limit of 12 turns.
+- Automatic **Debugger** reports start off. **Ask Relay** sends one report using Relay's provider. Reports have a daily limit of 12 turns.
 - **Retries of failed jobs:** With **Retry failed work** on, **Relay** runs a failed scheduled job again, once for each failure. That run uses the job's provider. The switch starts off.
-- **Factory spend:** A Factory spec card estimates tokens for its spec chat, that chat's workers, builds, repairs and reviews.
+- **Workstream time:** A workstream's **Limits** can cap the agent time it uses in a day. The cap counts time, not tokens.
 - **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **System → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?
 
-Code60 Gateway logs quantitative metrics for every ACP turn across **Relay**, **Custom Assistants**, project chats, workers, **Scheduled Jobs**, **Workflows**, and background helpers. A user can inspect totals under **System → Usage** or run `code60 usage` in a terminal.
+Code60 Gateway logs quantitative metrics for every ACP turn across **Relay**, **Custom Assistants**, project chats, workers, **Scheduled Jobs**, and background helpers. A user can inspect totals under **System → Usage** or run `code60 usage` in a terminal.
 
 - **Three measurement tiers:** Each turn carries a confidence label. Labels cover exact ACP usage, context-model math from `usage_update` waves, or lower-bound counts from visible ACP text.
-- **Burn rate and context growth:** Reports separate cumulative turn totals from net context growth, tool waves, and context compactions. Those signals help identify heavy chats, loops, and workflow steps.
+- **Burn rate and context growth:** Reports separate cumulative turn totals from net context growth, tool waves, and context compactions. Those signals help identify heavy chats and loops.
 - **ACP visibility limits:** When a provider omits ACP usage metadata, Code60 cannot inspect internal harness system prompts or local tool output outside ACP.
 - **Reports and exports:** Both **System → Usage** and `code60 usage` support JSON, CSV, and Markdown output with turn-level inputs and formulas.
 
 ### Does Code60 enforce token budgets or calculate dollar bills?
 
-No. Usage Monitoring is read-only. Code60 never enforces spend caps, blocks turns, or guesses dollar bills from rate tables.
+No. Usage Monitoring is read-only. Code60 never enforces spend caps, blocks turns for the tokens they use, or guesses dollar bills from rate tables.
 
 When an Agent Provider emits an ACP `cost` field inside `usage_update`, Code60 shows that provider's session cost deltas directly.
 

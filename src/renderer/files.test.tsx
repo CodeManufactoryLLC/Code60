@@ -1,7 +1,7 @@
 import { Folder, FolderOpen } from "@carbon/icons-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, FileDirectory, FileSnapshot, Snapshot } from "../bridge/index.js";
+import type { ApplicationClient, FileDirectory, FileSnapshot } from "../bridge/index.js";
 import { type FileBrowser, FilesPage, fileTreeItems, useFiles } from "./files.js";
 import type { ShownSnapshot } from "./shown-view.js";
 

@@ -6,7 +6,6 @@ import type {
   MissionControlMetricId,
   MissionControlSnapshot,
   OrchestrationChat,
-  WorkflowRecord,
 } from "../bridge/index.js";
 import { ChatPage } from "./chat-page.js";
 import {
@@ -27,10 +26,6 @@ import {
   MissionControlHeartbeatSidebar,
 } from "./mission-control-heartbeat.js";
 import { MissionControlPage } from "./mission-control-page.js";
-import {
-  MissionControlWorkflows,
-  partitionMissionControlWorkflows,
-} from "./mission-control-workflows.js";
 import type { NavigationActions } from "./navigation-actions.js";
 
 function sampleSnapshot(): MissionControlSnapshot {
@@ -367,11 +362,11 @@ describe("MissionControlPage", () => {
     expect(html).toContain("Add panel");
     expect(html).toContain('id="mission-control-layout-menu"');
     expect(html).toContain('aria-label="Mission Control workbench"');
-    expect(html.match(/role="tablist"/g)).toHaveLength(5);
-    for (const title of ["Trends", "Workflows", "Events", "Terminal", "Heartbeat"]) {
+    expect(html.match(/role="tablist"/g)).toHaveLength(4);
+    for (const title of ["Trends", "Events", "Terminal", "Heartbeat"]) {
       expect(html).toContain(`>${title}</button>`);
     }
-    expect(html.match(/role="tabpanel"/g)).toHaveLength(5);
+    expect(html.match(/role="tabpanel"/g)).toHaveLength(4);
     expect(html).toContain('id="trends-1-settings-trigger"');
     expect(html).toContain('id="trends-1-window"');
     expect(html).toContain("Mission Control telemetry graph");
@@ -379,8 +374,6 @@ describe("MissionControlPage", () => {
     expect(html).toContain("Waiting for live events…");
     expect(html).toContain('aria-label="Workspace terminal"');
     expect(html).toContain("Terminal is unavailable in this session.");
-    expect(html).toContain('aria-label="Workflows"');
-    expect(html).toContain("No workflows yet");
     expect(html).toContain('aria-label="Heartbeat"');
     expect(html).toContain('id="mission-control-heartbeat-run"');
     expect(html).toContain("Run now");
@@ -457,88 +450,6 @@ describe("MissionControlPage", () => {
     expect(html).toContain("claude, relay");
     // Newest event (Turn end_turn) appears before older event (Read file).
     expect(html.indexOf("Turn end_turn")).toBeLessThan(html.indexOf("Read file · running"));
-  });
-
-  it("renders in-progress workflows above history with segmented stage progress bars", () => {
-    const makeRecord = (
-      id: string,
-      name: string,
-      createdAt: string,
-      snapshot: NonNullable<WorkflowRecord["snapshot"]>,
-    ): WorkflowRecord => ({
-      id,
-      name,
-      repository: "/repo",
-      worktree: "/repo-wt",
-      branch: `wf/${id}`,
-      baseline: "abc",
-      repositoryIdentity: "repo-id",
-      repositoryGitIdentity: "git-id",
-      worktreeIdentity: "wt-id",
-      definition: {
-        name,
-        tasks: [
-          { name: "Plan", instructions: "plan", verify: "check", checks: [] },
-          { name: "Build", instructions: "build", verify: "check", checks: [] },
-          { name: "Test", instructions: "test", verify: "check", checks: [] },
-        ],
-        repairs: 1,
-        retries: 1,
-        autoApprove: false,
-      },
-      key: id,
-      createdAt,
-      state: "submitted",
-      snapshot,
-    });
-
-    const completedRecord = makeRecord("wf-old", "Release prep", "2026-11-28T18:00:00.000Z", {
-      runId: "11111111-1111-4111-8111-111111111111",
-      status: "completed",
-      tasks: [
-        { index: 0, name: "Plan", state: "accepted" },
-        { index: 1, name: "Build", state: "accepted" },
-        { index: 2, name: "Test", state: "accepted" },
-      ],
-      activeTaskIndex: null,
-      eventCursor: 3,
-      attempts: [],
-      accepted: [],
-    });
-
-    const runningRecord = makeRecord("wf-live", "Migrate API", "2026-11-28T17:00:00.000Z", {
-      runId: "22222222-2222-4222-8222-222222222222",
-      status: "running",
-      tasks: [
-        { index: 0, name: "Plan", state: "accepted" },
-        { index: 1, name: "Build", state: "implementing" },
-        { index: 2, name: "Test", state: "pending" },
-      ],
-      activeTaskIndex: 1,
-      eventCursor: 2,
-      attempts: [],
-      accepted: [],
-    });
-
-    const { inProgress, history } = partitionMissionControlWorkflows([
-      completedRecord,
-      runningRecord,
-    ]);
-    expect(inProgress.map((r) => r.id)).toEqual(["wf-live"]);
-    expect(history.map((r) => r.id)).toEqual(["wf-old"]);
-
-    const html = renderToStaticMarkup(
-      <MissionControlWorkflows entries={[completedRecord, runningRecord]} loading={false} />,
-    );
-    expect(html).toContain(">In progress<");
-    expect(html).not.toContain(">History<");
-    expect(html).toContain("Migrate API");
-    expect(html).toContain("Release prep");
-    expect(html.indexOf("Migrate API")).toBeLessThan(html.indexOf("Release prep"));
-    expect(html).toContain('role="progressbar"');
-    expect(html).toContain('data-stage-status="accepted"');
-    expect(html).toContain('data-stage-status="active"');
-    expect(html).toContain('data-stage-status="pending"');
   });
 
   it("renders heartbeat results newest-first in the right sidebar with a manual trigger button", () => {

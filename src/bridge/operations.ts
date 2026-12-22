@@ -59,7 +59,6 @@ import {
 } from "./git-setup.js";
 import {
   parseGithubConnectionAction,
-  parseGithubIssueRequest,
   parseGithubOverviewRequest,
   parseGithubProjectsRequest,
   parseGithubWriteRequest,
@@ -96,7 +95,6 @@ import { parseMailboxRead } from "./mailbox.js";
 import { parseMemoryAction, parseMemoryBrowse, parseMemoryDetail } from "./memory.js";
 import { parseMissionControlQuery } from "./mission-control.js";
 import { parseModelDefaultAction } from "./model-defaults.js";
-import { parsePlanAction, parsePlanRead } from "./plans.js";
 import { type PluginCall, parsePluginCall } from "./plugins/index.js";
 import { parseProjectAction } from "./projects.js";
 import { parseReviewAction, parseReviewFileRead, parseReviewRead } from "./reviews.js";
@@ -225,8 +223,7 @@ export const OPERATIONS = {
   "mcp-preview-move": op(mcp(mcpMovePreviewSchema)).returns<Bridge.McpMovePreview>(),
   "mcp-move": op(mcp(mcpMoveSchema)).returns<Bridge.McpManagementResult>(),
 
-  // Workflows and automation (validated by their services)
-  workflow: op(unchecked).returns<unknown>().accepts<Bridge.WorkflowRequest>(),
+  // Automation (validated by their services)
   automation: op(unchecked).returns<unknown>().accepts<Bridge.AutomationUiRequest>(),
 
   // Terminals
@@ -245,7 +242,6 @@ export const OPERATIONS = {
     .returns<Bridge.GithubOverview>()
     .accepts<Bridge.GithubOverviewRequest | undefined>(),
   "github-write": op(parseGithubWriteRequest).returns<Bridge.GithubWriteResult>(),
-  "github-issue": op(parseGithubIssueRequest).returns<Bridge.GithubIssueText>(),
   "github-projects": op(parseGithubProjectsRequest).returns<Bridge.GithubProjects>(),
   "github-repositories": op(
     none("Invalid GitHub repositories request.", { allowNull: true }),
@@ -354,7 +350,7 @@ export const OPERATIONS = {
   action: op((value) => parseAction(value)).returns<Bridge.ActionResult>(),
   "stop-all": op(none("Invalid request")).returns<void>(),
 
-  // Git setup, diffs, plans, tasks and reviews
+  // Git setup, diffs, tasks and reviews
   "git-check": op(parseGitProject).returns<Bridge.GitReadiness>(),
   "git-begin": op(parseGitProject).returns<Bridge.GitSetupSession>(),
   "git-file": op(parseGitSetupFile).returns<Bridge.FilePreview | null>(),
@@ -363,8 +359,6 @@ export const OPERATIONS = {
   "git-cancel": op(parseGitProject).returns<void>(),
   "diff-read": op((value) => parseDiffRequest(value)).returns<string>(),
   "diff-cancel": op((value) => parseDiffIdentity(value)).returns<void>(),
-  "plan-read": op(parsePlanRead).returns<Bridge.Plan>(),
-  "plan-action": op(parsePlanAction).returns<void>(),
   "relay-message": op(unchecked)
     .returns<Bridge.RelayMessageSource>()
     .accepts<Bridge.RelayMessageRead>(),

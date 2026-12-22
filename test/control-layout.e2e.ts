@@ -2,12 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import {
-  openFactory,
-  openNavigation,
-  openSettingsPage,
-  openSystemPage,
-} from "./fixtures/browser-actions.js";
+import { openNavigation, openSettingsPage, openSystemPage } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
@@ -59,10 +54,8 @@ async function checkLayout(
           ].includes(name)
         )
           continue;
-        // Grouped Factory counts share responsive 11rem grid tracks with longer labels.
-        const cap = input.closest(".factory-numbers")
-          ? 18
-          : input.type === "number"
+        const cap =
+          input.type === "number"
             ? 12
             : short.includes(name)
               ? 16
@@ -90,7 +83,7 @@ async function checkLayout(
           !control ||
           label === control ||
           label.matches(".sr-only") ||
-          row.closest(".version-list, .factory-appearance-setting")
+          row.closest(".version-list")
         )
           continue;
         // Exclude visually hidden accessibility descriptions from the label bounds.
@@ -138,7 +131,7 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       "Remote Access (Beta)": 1,
       "Table Defaults": 5,
       TokenVision: 1,
-      Debugger: 7,
+      Debugger: 6,
       Memory: 1,
     };
     const required: Record<string, string[]> = {
@@ -184,59 +177,6 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     await page.keyboard.press("Escape");
     await navigate("Projects");
     await checkLayout(page, panel, "Projects");
-    await click("New spec");
-    await click("Add link");
-    await checkLayout(page, dialog, "Spec", ["Name", "Label (optional)"]);
-    await page.keyboard.press("Escape");
-    await panel.getByRole("tab", { name: "Settings", exact: true }).click();
-    await click("New Factory");
-    for (const [step, fields] of [
-      [],
-      ["Base branch", "Check command"],
-      ["Verify with"],
-      ["Merge method"],
-    ].entries()) {
-      await checkLayout(page, dialog, `Factory wizard ${step}`, fields);
-      if (step === 2) {
-        await dialog.getByText("Skip independent verification", { exact: true }).click();
-        await expect(dialog.locator("#factory-new-verifier")).toHaveCount(0);
-        await expect(dialog.getByLabel("Verify with", { exact: true })).toHaveCount(0);
-        await checkLayout(page, dialog, "Factory without independent verification", [
-          "Reviews per spec (optional)",
-        ]);
-      }
-      await dialog
-        .getByRole("button", { name: step === 3 ? "Create" : "Next", exact: true })
-        .click();
-    }
-    await expect(page.locator("#factory-enabled")).toBeAttached();
-    await expect(panel.locator("#factory-skip-independent-verification")).toBeChecked();
-    await panel.getByText("Skip independent verification", { exact: true }).click();
-    await expect(panel.locator("#factory-new-verifier")).toBeChecked();
-    await checkLayout(
-      page,
-      panel,
-      "Factory",
-      ["Base branch", "Build with", "Check command", "Verify with", "Merge method"],
-      1,
-    );
-    await openFactory(page);
-    const gates = page.locator(".factory-line-gate");
-    await expect(gates).toHaveCount(7);
-    await checkLayout(page, panel, "Factory board");
-    for (const gate of await gates.all()) {
-      await gate.click();
-      if (!(await dialog.getByRole("switch").isChecked()))
-        await dialog.locator(".cds--toggle__switch").click();
-      await checkLayout(
-        page,
-        dialog,
-        (await gate.getAttribute("aria-label")) ?? "Factory gate",
-        ["Limit (specs)"],
-        1,
-      );
-      await page.keyboard.press("Escape");
-    }
   } finally {
     await fixture.close();
   }
@@ -248,8 +188,8 @@ test("Mission Control outlines each group across its tab strip and panel", async
     const { page } = await fixture.open();
     await onboard(page);
     await createDatabase(page, fixture.directory);
-    // Database setup navigates to Factory. Wait for it to finish before opening Settings.
-    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    // Database setup navigates to Chats. Wait for it to finish before opening Settings.
+    await expect(page.locator("#panel-chat")).toBeVisible();
     await openSettingsPage(page, "Mission Control");
     const workbench = page.locator(".mission-control-workbench");
     const header = workbench.locator(".mission-control-group-header").first();

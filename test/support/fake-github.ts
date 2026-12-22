@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  GITHUB_FACTORY_COMMIT_QUERY,
-  GITHUB_FACTORY_PULL_QUERY,
   GITHUB_OVERVIEW_QUERY,
+  GITHUB_PULL_STATE_QUERY,
 } from "../../src/application/github-octokit.js";
 import type { CredentialStorePort } from "../../src/platform/index.js";
 
@@ -185,11 +184,7 @@ export function fakeGithub(validToken: string, routes: Record<string, Route> = {
   return { network, requests, state };
 }
 
-const FIXED_READS: readonly string[] = [
-  GITHUB_OVERVIEW_QUERY,
-  GITHUB_FACTORY_PULL_QUERY,
-  GITHUB_FACTORY_COMMIT_QUERY,
-];
+const FIXED_READS: readonly string[] = [GITHUB_OVERVIEW_QUERY, GITHUB_PULL_STATE_QUERY];
 
 /** A REST `GET`, or one of the fixed read queries posted to `/graphql`. */
 export const readOnlyRequest = (request: { method: string; url: URL; body: string | null }) =>

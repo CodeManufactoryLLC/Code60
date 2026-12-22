@@ -54,10 +54,10 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
           },
           {
             id: "550e8400-e29b-41d4-a716-446655440102",
-            dedupeKey: "event:workflow-failed:wf1",
-            source: "workflow",
+            dedupeKey: "event:incident:i1",
+            source: "debugger",
             severity: "warning",
-            title: "Workflow failed: Release pipeline",
+            title: "Repair failed: Release pipeline",
             detail: "Verifier rejected build",
             target: { kind: "page", id: "health-check" },
             read: false,
@@ -110,7 +110,7 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
 
     // Open the row three-dot menu to toggle read/unread on individual items.
     const rowMenuTrigger = popover.getByRole("button", {
-      name: 'Actions for "Workflow failed: Release pipeline"',
+      name: 'Actions for "Repair failed: Release pipeline"',
       exact: true,
     });
     await rowMenuTrigger.click();

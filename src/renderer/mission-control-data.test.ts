@@ -3,13 +3,11 @@ import type {
   HeartbeatSnapshot,
   MissionControlSnapshot,
   MissionControlWindow,
-  WorkflowRecord,
 } from "../bridge/index.js";
 import {
   type DataTimers,
   MissionControlData,
   type MissionControlDataApi,
-  WORKFLOW_POLL_MS,
 } from "./mission-control-data.js";
 
 interface Deferred<T> {
@@ -70,7 +68,6 @@ function snapshot(window: MissionControlWindow, bucketMs = 5_000): MissionContro
 }
 
 const heartbeat = { revision: 1 } as HeartbeatSnapshot;
-const workflow = { id: "wf-1" } as WorkflowRecord;
 
 describe("MissionControlData snapshots", () => {
   it("loads each window once on activation and polls only while active, visible and unpaused", async () => {
@@ -159,55 +156,6 @@ describe("MissionControlData snapshots", () => {
     expect(data.getState().errors["15m"]).toBe(
       "Mission Control telemetry is unavailable in this backend.",
     );
-  });
-});
-
-describe("MissionControlData workflows", () => {
-  it("loads on activation, polls, and keeps the last list through transient errors", async () => {
-    let fail = false;
-    const workflowCall = vi.fn(async () => {
-      if (fail) throw new Error("offline");
-      return { entries: [workflow] };
-    });
-    const timers = fakeTimers();
-    const data = new MissionControlData({ workflow: workflowCall }, timers);
-    data.configure({ active: true, visible: true, paused: false, windows: [] });
-    expect(data.getState().workflowsLoading).toBe(true);
-    await settle();
-    expect(data.getState()).toMatchObject({ workflows: [workflow], workflowsLoading: false });
-    fail = true;
-    timers.tick(WORKFLOW_POLL_MS);
-    await settle();
-    expect(data.getState()).toMatchObject({ workflows: [workflow], workflowsError: "" });
-    data.configure({ active: false, visible: true, paused: false, windows: [] });
-    expect(timers.active.size).toBe(0);
-  });
-
-  it("reports a first-load failure, ignores overlaps and handles missing entries", async () => {
-    const pending: Deferred<unknown>[] = [];
-    const data = new MissionControlData(
-      {
-        workflow: () => {
-          const next = deferred<unknown>();
-          pending.push(next);
-          return next.promise;
-        },
-      },
-      fakeTimers(),
-    );
-    void data.loadWorkflows(false);
-    void data.loadWorkflows(false);
-    expect(pending).toHaveLength(1);
-    pending[0]?.reject(new Error("offline"));
-    await settle();
-    expect(data.getState().workflowsError).toBe("Could not load workflows.");
-    void data.loadWorkflows(true);
-    void data.loadWorkflows(true);
-    pending[2]?.resolve({});
-    pending[1]?.resolve({ entries: [workflow] });
-    await settle();
-    expect(data.getState()).toMatchObject({ workflows: [], workflowsError: "" });
-    await new MissionControlData({}, fakeTimers()).loadWorkflows(true);
   });
 });
 

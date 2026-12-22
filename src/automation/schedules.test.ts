@@ -7,7 +7,6 @@ import {
   type ScheduleInbox,
   type ScheduleOwner,
   type ScheduleSummary,
-  type WatchedLine,
 } from "../contracts/index.js";
 import { ActionRegistry } from "./handlers.js";
 import { Scheduler } from "./scheduler.js";
@@ -32,7 +31,6 @@ function setup(initial: AutomationState = emptyState()) {
       Object.assign(store, { state: structuredClone(state) });
     }),
   };
-  let lines: Record<string, WatchedLine> = {};
   const changed = vi.fn<(owner: ScheduleOwner, due: boolean) => void>();
   const workersBusy = vi.fn<(owner: ScheduleOwner) => boolean>(() => false);
   const signals: ScheduleSignals & {
@@ -41,9 +39,6 @@ function setup(initial: AutomationState = emptyState()) {
   } = {
     changed,
     workersBusy,
-    readLines: vi.fn(async (_owner: ScheduleOwner, projects: readonly string[]) =>
-      Object.fromEntries(projects.map((project) => [project, lines[project] ?? null])),
-    ),
   };
 
   const scheduler = new Scheduler(store, new ActionRegistry(), () => now, signals);
@@ -53,9 +48,6 @@ function setup(initial: AutomationState = emptyState()) {
     scheduler,
     advance(ms: number) {
       now = new Date(now.getTime() + ms);
-    },
-    setLines(next: Record<string, WatchedLine>) {
-      lines = next;
     },
     create: (owner: ScheduleOwner, draft: ScheduleDraft, setByTask?: string) =>
       scheduler.request({
@@ -134,7 +126,7 @@ describe("conversation schedules", () => {
     expect((await t.inbox(chat)).runs[0]?.merged).toBe(1);
   });
 
-  it.each([assistant, chat])(
+  it.each([relay, assistant, chat])(
     "sends a quiet run when no $kind worker is in a turn, so the schedule never sleeps for good",
     async (owner) => {
       const t = setup();
@@ -157,15 +149,6 @@ describe("conversation schedules", () => {
       expect((await t.list(owner))[0]?.quietSkips).toBe(0);
     },
   );
-
-  it("skips Relay's quiet runs even with no worker in a turn", async () => {
-    const t = setup();
-    await t.create(relay, { name: "Line", brief: "Go", when: every(15), onlyIfChanged: true });
-    t.advance(15 * MINUTE);
-    await t.scheduler.tick();
-    expect((await t.inbox(relay)).runs).toHaveLength(0);
-    expect((await t.list(relay))[0]?.quietSkips).toBe(1);
-  });
 
   it("skips a quiet run with no message, however long it stays quiet", async () => {
     const t = setup();
@@ -193,38 +176,7 @@ describe("conversation schedules", () => {
     expect((await t.list(assistant))[0]?.quietSkips).toBe(0);
   });
 
-  it("watches a project's Factory for Relay only", async () => {
-    const t = setup();
-    const project = "/work/app";
-    t.setLines({ [project]: { s1: { title: "Login", stage: "ready" } } });
-    await expect(
-      t.create(assistant, {
-        name: "Factory",
-        brief: "Watch",
-        when: every(15),
-        onlyIfChanged: true,
-        projects: [project],
-      }),
-    ).rejects.toThrow("Only Relay watches a project's Factory");
-    await t.create(relay, {
-      name: "Factory",
-      brief: "Watch",
-      when: every(15),
-      onlyIfChanged: true,
-      projects: [project],
-    });
-    t.advance(15 * MINUTE);
-    await t.scheduler.tick();
-    expect((await t.inbox(relay)).runs).toHaveLength(0);
-    t.setLines({ [project]: { s1: { title: "Login", stage: "factory-building" } } });
-    t.advance(15 * MINUTE);
-    await t.scheduler.tick();
-    expect((await t.inbox(relay)).runs[0]?.changes).toEqual([
-      `"Login" moved from ready to factory-building in ${project}`,
-    ]);
-  });
-
-  it("refuses a goal from a project chat and an unreadable Factory", async () => {
+  it("refuses a goal from a project chat", async () => {
     const t = setup();
     await expect(
       t.create(chat, {
@@ -234,15 +186,6 @@ describe("conversation schedules", () => {
         when: every(15),
       }),
     ).rejects.toThrow("Only Relay and Custom Assistants own goals");
-    await expect(
-      t.create(relay, {
-        name: "Factory",
-        brief: "Watch",
-        when: every(15),
-        onlyIfChanged: true,
-        projects: ["/nowhere"],
-      }),
-    ).rejects.toThrow("could not read the Factory in /nowhere");
   });
 
   it("limits schedules and goals per conversation", async () => {
@@ -476,11 +419,12 @@ describe("conversation schedules", () => {
     expect((await t.inbox(chat)).runs).toHaveLength(1);
   });
 
-  it("migrates format 1 and 2 state to format 3 with no schedules", () => {
+  it("migrates format 1 and 2 state to the current format with no schedules", () => {
     const format2 = { ...emptyState(), format: 2 } as Record<string, unknown>;
     delete format2.schedules;
     delete format2.held;
     delete format2.notices;
+    delete format2.removedJobs;
     expect(parseAutomationState(format2)).toEqual(emptyState());
     expect(
       parseAutomationState({
@@ -493,7 +437,43 @@ describe("conversation schedules", () => {
         executions: [],
       }),
     ).toEqual(emptyState());
-    expect(() => parseAutomationState({ ...emptyState(), format: 4 })).toThrow();
+    expect(emptyState().format).toBe(4);
+    expect(() => parseAutomationState({ ...emptyState(), format: 5 })).toThrow(
+      "A newer version of Code60",
+    );
+  });
+
+  it("reads the schedules of format 3 without the Factory lines they watched", async () => {
+    const t = setup();
+    await t.create(relay, { name: "Poll", brief: "Go", when: every(5) });
+    await t.create(relay, { name: "Line", brief: "Go", when: every(15), onlyIfChanged: true });
+    const { removedJobs: _removed, ...current } = t.store.state;
+    const [poll, line] = current.schedules;
+    const { onlyIfChanged: _quiet, ...watching } = line as ConversationSchedule;
+    const project = "/work/app";
+    const state = parseAutomationState({
+      ...current,
+      format: 3,
+      schedules: [
+        { ...poll, baseline: {} },
+        {
+          ...watching,
+          watch: { projects: [project] },
+          baseline: { [project]: { s1: { title: "Login", stage: "ready" } }, "/gone": null },
+        },
+      ],
+    });
+    expect(state).toEqual(t.store.state);
+    // It still runs only when a worker turn ended.
+    const restarted = setup(state);
+    restarted.signals.workersBusy.mockReturnValue(true);
+    restarted.advance(15 * MINUTE);
+    await restarted.scheduler.tick();
+    expect((await restarted.inbox(relay)).runs.map((run) => run.name)).toEqual(["Poll"]);
+    await restarted.scheduler.request({ action: "scheduleWorkerTurn", owner: relay });
+    restarted.advance(15 * MINUTE);
+    await restarted.scheduler.tick();
+    expect((await restarted.inbox(relay)).runs.map((run) => run.name)).toEqual(["Poll", "Line"]);
   });
 
   it("refuses a schedule with a field it does not know", () => {
@@ -510,7 +490,6 @@ describe("conversation schedules", () => {
       pending: null,
       quietSkips: 0,
       workerTurns: 0,
-      baseline: {},
     } satisfies ConversationSchedule;
     expect(() =>
       parseAutomationState({ ...emptyState(), schedules: [{ ...schedule, extra: 1 }] }),

@@ -40,25 +40,8 @@ const settingControlSchema = modeControlSchema.extend({
 /** Categories whose confirmed values may be saved as a role default for new sessions. */
 const modelCategory = z.enum(["model", "thought_level", "model_config"]);
 
-/** Only model controls may be pinned to a build. Never include harness permissions. */
-export const modelControlsSchema = z
-  .array(settingControlSchema.extend({ category: modelCategory }))
-  .max(32);
-export type ModelControls = z.infer<typeof modelControlsSchema>;
-export const modelSettingsSchema = z
-  .array(
-    z.strictObject({
-      configId: sessionValueSchema,
-      category: modelCategory,
-      value: sessionValueSchema,
-    }),
-  )
-  .min(1)
-  .max(32)
-  .refine((items) => new Set(items.map((item) => item.configId)).size === items.length);
-export type ModelSettings = z.infer<typeof modelSettingsSchema>;
-
-export function modelControls(state: SessionState | undefined): ModelControls {
+/** The confirmed model controls a session offers. Never includes harness permissions. */
+function modelControls(state: SessionState | undefined) {
   const settings = state?.settings;
   if (!settings?.confirmed) return [];
   return settings.controls

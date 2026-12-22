@@ -8,9 +8,8 @@ import {
   type OwnerAddress,
   parseCustomAgentRequest,
   parseRelayHistoryRead,
-  type SpecChatBuildQuestion,
 } from "../bridge/index.js";
-import type { Reachability, SessionResourceFactory } from "../core/index.js";
+import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
@@ -24,7 +23,6 @@ import {
   RelayBriefs,
   type RelayMailbox,
   RelayService,
-  type SystemTurns,
 } from "./relay-service.js";
 import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
@@ -58,7 +56,6 @@ export class ApplicationAgents {
   private config: Parameters<RelayService["sync"]>[1];
   private knowledge: Parameters<RelayService["attachKnowledge"]>[0] | undefined;
   private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
-  private systemTurns: SystemTurns | undefined;
   private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
   private mailHooks: AgentMailHooks | undefined;
   private closing = false;
@@ -74,7 +71,6 @@ export class ApplicationAgents {
     private readonly memory: Args[4],
     private readonly modelDefaults?: ModelDefaults,
     private readonly orchestrationAutoApproval: () => boolean = () => true,
-    private readonly onPlanTimingError: () => void = () => {},
     private readonly connectorResources?: (
       role: McpConnectorRole,
       root: string | undefined,
@@ -100,7 +96,6 @@ export class ApplicationAgents {
       undefined,
       modelDefaults,
       orchestrationAutoApproval,
-      onPlanTimingError,
       connectorResources,
       codebase,
       codebaseSessionResources,
@@ -120,7 +115,6 @@ export class ApplicationAgents {
       { ...definition, root: join(root, definition.id) },
       this.modelDefaults,
       this.orchestrationAutoApproval,
-      this.onPlanTimingError,
       this.connectorResources,
       this.codebase,
       this.codebaseSessionResources,
@@ -131,7 +125,6 @@ export class ApplicationAgents {
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
     this.wireMail(runtime, `assistant:${definition.id}`);
-    if (this.systemTurns) runtime.attachSystemTurns(this.systemTurns);
     return runtime;
   }
 
@@ -308,28 +301,6 @@ export class ApplicationAgents {
   attachProjectTools(tools: Parameters<RelayService["attachProjectTools"]>[0]) {
     this.projectTools = tools;
     for (const agent of this.all()) agent.attachProjectTools(tools);
-  }
-  /** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
-  questionPorts(): QuestionPorts {
-    return this;
-  }
-  /** The gate on turns a workflow's question starts, for Relay and every Custom Assistant. */
-  attachSystemTurns(turns: SystemTurns) {
-    this.systemTurns = turns;
-    for (const agent of this.all()) agent.attachSystemTurns(turns);
-  }
-  /**
-   * A workflow's question for Relay or an open Custom Assistant; see
-   * `RelayService.workflowQuestion`. `unreachable` when no open conversation has that address.
-   */
-  workflowQuestion(
-    address: OwnerAddress,
-    question: SpecChatBuildQuestion,
-    current?: () => boolean,
-  ): Promise<Reachability> {
-    const agent = this.all().find((candidate) => candidate.ownerAddress === address);
-    if (this.closing || !agent || this.suspended.has(agent)) return Promise.resolve("unreachable");
-    return agent.workflowQuestion(question, current);
   }
   incidentRelayReady(): boolean {
     return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
@@ -510,12 +481,6 @@ export class ApplicationAgents {
   reviewRequest(r: Request<"reviewRequest">) {
     return this.require(r.conversationId).reviewRequest(r);
   }
-  readPlan(r: Request<"readPlan">) {
-    return this.require(r.chatId).readPlan(r);
-  }
-  planAction(r: Request<"planAction">) {
-    return this.require(r.chatId).planAction(r);
-  }
   handlesWorkerAction(r: Request<"handlesWorkerAction">) {
     return this.all().some((a) => a.handlesWorkerAction(r));
   }
@@ -561,8 +526,3 @@ export class ApplicationAgents {
 
 /** What `briefRelay` takes: the brief and whether it still stands. */
 export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;
-/** Workflow questions for Relay and the Custom Assistants, and the gate on their turns. */
-export type QuestionPorts = Pick<
-  ApplicationAgents,
-  "workflowQuestion" | "attachSystemTurns" | "attachBriefs"
->;

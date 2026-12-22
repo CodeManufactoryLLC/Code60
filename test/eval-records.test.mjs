@@ -86,7 +86,7 @@ describe("prompt eval records", () => {
     expect(promptText(real, "contract.operating")).toBe(
       real.assembleOperatingContract(real.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
     );
-    expect(promptText(real, "workflow.worker")).toContain(real.WORKFLOW_WORKER_INSTRUCTIONS);
+    expect(promptText(real, "contract.workstream")).toContain(real.WORKSTREAM_OWNER_TEMPLATE);
     expect(promptFingerprint("a")).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(promptFingerprint("a")).not.toBe(promptFingerprint("b"));
     expect(() => promptText(real, "utility.nothing")).toThrow("Unknown prompt catalog ID");
@@ -143,7 +143,7 @@ describe("prompt eval records", () => {
     const contracts = contractsWith();
     const records = passingRecords(contracts);
     records.handoff = undefined;
-    records["plan-gate"].cases = records["plan-gate"].cases.filter(
+    records["chat-commands"].cases = records["chat-commands"].cases.filter(
       ({ promptId }) => promptId !== "command.plan",
     );
     const failures = check(contracts, records);
@@ -151,7 +151,7 @@ describe("prompt eval records", () => {
       "handoff.summary: no committed record for handoff; run npm run test:handoff:live -- --record",
     );
     expect(failures).toContain(
-      "command.plan: plan-gate has no case for this prompt; add one and run npm run test:plan-gate:live -- --record",
+      "command.plan: chat-commands has no case for this prompt; add one and run npm run test:chat-commands:live -- --record",
     );
   });
 
@@ -183,7 +183,7 @@ describe("prompt eval records", () => {
     expect(caseFailures(contracts, "utility-outputs", row(2, 3))).toEqual([
       "utility-outputs c: passed 2/3, below the threshold of 100%",
     ]);
-    expect(caseFailures(contracts, "plan-gate", row(3, 3))).toEqual([]);
+    expect(caseFailures(contracts, "chat-commands", row(3, 3))).toEqual([]);
     expect(caseFailures(contracts, "full-sessions", row(2, 3))).toEqual([]);
     expect(caseFailures(contracts, "full-sessions", row(1, 3))).toEqual([
       "full-sessions c: passed 1/3, below the threshold of 66.7%",

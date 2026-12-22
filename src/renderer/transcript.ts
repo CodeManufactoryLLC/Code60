@@ -15,9 +15,7 @@ export interface Block {
   /** Expandable detail, such as the summary a handoff note refers to. */
   detail?: string;
   /** Distinguishes inline user-facing notes (such as provider handoffs) from collapsed activity notes. */
-  kind?: "handoff" | "workflow";
-  /** For a `workflow` note: the Workflow or draft the tool acted on; a Workflow can be opened. */
-  workflow?: { workflowId?: string; draftId?: string };
+  kind?: "handoff";
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;
   /** A prompt's envelope: who sent it and what was delivered. Absent on older records. */
@@ -50,8 +48,8 @@ function stderrLevel(events: readonly RunEvent[], index: number): StderrLevel {
     if (later.status === "failed" || later.status === "timed_out") return "error";
     // Accepted limit: an older event from a turn that failed while a pause was pending is
     // followed by "paused" and shows as Diagnostics. Nothing recorded tells it apart (the
-    // pause's turnCutShort is also true for an ordinary cancel to pause), and only workflow
-    // runs pause; chats never do. Newer runs record the level, so this applies to old events only.
+    // pause's turnCutShort is also true for an ordinary cancel to pause), and only runs
+    // of an earlier version paused; chats never do. Newer runs record the level, so this applies to old events only.
     // A failed handoff turn ends interrupted; its output is still an error (REQ-1.3).
     return later.status === "interrupted" &&
       later.reason?.startsWith("the handoff session could not complete")
@@ -114,7 +112,7 @@ export function transcript(events: readonly RunEvent[]): Block[] {
     switch (event.type) {
       case "status":
       case "turnEnd":
-      // Workflow steps are shown by the workflow player, not in a transcript.
+      // Steps of the workflows an earlier version ran.
       case "workflow":
       // Code60's own record of a tool call is read on the Events page; the transcript shows the
       // agent's report of the same call.
@@ -234,18 +232,11 @@ export function transcript(events: readonly RunEvent[]): Block[] {
         blocks.push({
           key: String(index),
           type: event.type,
-          text: event.text,
+          // An earlier version noted the workflow a chat's tool acted on, by its name.
+          text: event.kind === "workflow" ? `Workflow: ${event.text}` : event.text,
           ...(event.detail === undefined ? {} : { detail: event.detail }),
-          ...(event.kind === undefined ? {} : { kind: event.kind }),
+          ...(event.kind === "handoff" ? { kind: event.kind } : {}),
           ...(event.tone === undefined ? {} : { tone: event.tone }),
-          ...(event.kind === "workflow"
-            ? {
-                workflow: {
-                  ...(event.workflowId ? { workflowId: event.workflowId } : {}),
-                  ...(event.draftId ? { draftId: event.draftId } : {}),
-                },
-              }
-            : {}),
         });
         continue;
     }

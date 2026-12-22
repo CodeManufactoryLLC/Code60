@@ -14,7 +14,7 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     const local = await fixture.open();
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
-    // Setup connects the default database, which opens the Factory; Relay is in Chats.
+    // Setup connects the default database, which opens Chats, where Relay is.
     await openChat(local.page);
 
     // Send one real turn in Relay so the ACP boundary records a live usage turn.
@@ -39,7 +39,7 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     await expect(page.getByRole("tab", { name: "By Model" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "By Surface" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "By Turn" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "By Workflow" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "By Workflow" })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "By Session" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Usage Timeline" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Export" })).toBeVisible();

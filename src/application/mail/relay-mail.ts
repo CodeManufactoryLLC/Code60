@@ -22,9 +22,8 @@ import { mailSender } from "./senders.js";
  * ranks and groups the waiting mail into the next turn, and renders that turn as the route did.
  *
  * Order in a conversation, after the person's queued messages: a Debugger brief, Relay's own
- * accepted plan and review feedback, mail other conversations sent (one batch), worker results
- * (together, by originating task), schedule runs, then workflow questions and the messages and
- * replies other agents sent with `code60_send` and `code60_reply`.
+ * review feedback, mail other conversations sent (one batch), worker results (together, by
+ * originating task), schedule runs, then the messages and replies other agents sent with `code60_send` and `code60_reply`.
  */
 
 /** The routes Relay and Custom Assistants take. */
@@ -34,8 +33,6 @@ export type RelayRoute = Extract<
   | "worker.stall"
   | "schedule.run"
   | "relay.brief"
-  | "spec.build-question"
-  | "plan.accepted"
   | "review.feedback"
   | "agent.message"
   | "agent.reply"
@@ -46,28 +43,25 @@ export type RelayMail =
   | { route: "worker.updates" | "worker.stall"; taskId: string; runId: string }
   | { route: "schedule.run" }
   | { route: "relay.brief"; caseIds: string[] }
-  | { route: "spec.build-question"; workflowId: string; questionId: string }
-  | { route: "plan.accepted"; planId: string; revision: number }
   | { route: "review.feedback"; reviewId: string; batchId: string }
   | { route: "agent.message" | "agent.reply"; recordId: string; from: AgentAddress };
 
 export const WORKER_ROUTES: readonly RelayRoute[] = ["worker.updates", "worker.stall"];
-/** Relay's own accepted plan and review feedback, which wait while Relay is paused. */
-export const OWN_ROUTES: readonly RelayRoute[] = ["plan.accepted", "review.feedback"];
-/** Briefs and workflow questions: held by a person's Stop. */
-export const SYSTEM_ROUTES: readonly RelayRoute[] = ["relay.brief", "spec.build-question"];
+/** Review feedback, which waits while Relay is paused. */
+export const OWN_ROUTES: readonly RelayRoute[] = ["review.feedback"];
+/** Briefs: held by a person's Stop. */
+export const SYSTEM_ROUTES: readonly RelayRoute[] = ["relay.brief"];
 /** Messages and replies other agents sent: held by a person's Stop, never dropped for it. */
 export const AGENT_ROUTES: readonly RelayRoute[] = ["agent.message", "agent.reply"];
 
-/** Mail another conversation sent: after Relay's plan and feedback, before worker results. */
+/** Mail another conversation sent: after review feedback, before worker results. */
 const OTHER_MAIL_RANK = 50;
 
 /**
  * The sender keys of Relay's routes. Identifiers hold no `:`; case ids hold no `,`. The store
  * gives back a message posted again with the key of one waiting, in a turn or delivered, so a
- * worker result or question is never sent twice, even across a restart; a brief, a schedule run,
- * a plan or feedback carries a fresh `post` id instead, since the same cases, schedules or plan
- * may need another turn later, and Relay itself looks for one still waiting before it posts.
+ * worker result is never sent twice, even across a restart; a brief, a schedule run or feedback
+ * carries a fresh `post` id instead, since the same cases or schedules may need another turn later, and Relay itself looks for one still waiting before it posts.
  */
 export const relayKeys = {
   worker: (taskId: string, runId: string, turn: number) =>
@@ -77,8 +71,6 @@ export const relayKeys = {
   schedule: (post: string) => `schedule.run:${post}`,
   brief: (caseIds: readonly string[], post: string) =>
     `brief:${[...caseIds].sort().join(",")}:${post}`,
-  question: (workflowId: string, questionId: string) => `question:${workflowId}:${questionId}`,
-  plan: (planId: string, revision: number, post: string) => `plan:${planId}:${revision}:${post}`,
   feedback: (reviewId: string, batchId: string, post: string) =>
     `feedback:${reviewId}:${batchId}:${post}`,
 };
@@ -100,16 +92,6 @@ export function relayMail(row: Pick<MailRecord, "from" | "key">): RelayMail | un
       return parts.length === 2 && b
         ? { route: "relay.brief", caseIds: (a ?? "").split(",").filter(Boolean) }
         : undefined;
-    case "question":
-      return a && b && parts.length === 2
-        ? { route: "spec.build-question", workflowId: a, questionId: b }
-        : undefined;
-    case "plan": {
-      const revision = Number(b);
-      return a && c && parts.length === 3 && Number.isSafeInteger(revision)
-        ? { route: "plan.accepted", planId: a, revision }
-        : undefined;
-    }
     case "feedback":
       return a && b && c && parts.length === 3
         ? { route: "review.feedback", reviewId: a, batchId: b }

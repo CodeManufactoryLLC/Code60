@@ -18,7 +18,7 @@ const PART_NAMES: Record<MessagePart["kind"], string> = {
 
 const whose = (actor: Actor): string => (actor.kind === "person" ? "you" : actorLabel(actor));
 
-/** Who sent a prompt, in one line: "Relay, for you" or "Code60 (factory line)". */
+/** Who sent a prompt, in one line: "Relay, for you" or "Code60 (supervisor)". */
 export function senderLine(message: AgentMessage): string {
   const from = actorLabel(message.from);
   return message.onBehalfOf && message.from.kind !== "person"

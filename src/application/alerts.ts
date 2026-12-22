@@ -108,7 +108,8 @@ export class AlertService {
   private seededSchedulerHistory = false;
   private notificationSettings: NotificationSettings = { ...DEFAULT_NOTIFICATION_SETTINGS };
   private revision = 0;
-  private persisted: AlertStateFile | undefined;
+  /** What the file holds, as it was read or last written; a save refuses any other. */
+  private persisted: unknown;
   private persistenceEnabled = false;
   private loaded = false;
   private readonly maxItems: number;
@@ -140,7 +141,7 @@ export class AlertService {
         this.persistenceEnabled = false;
         return;
       }
-      this.persisted = structuredClone(parsed.data);
+      this.persisted = raw;
       this.alerts = trimAlerts(parsed.data.alerts, this.maxItems);
       this.dismissedKeys = [...parsed.data.dismissedKeys].slice(-ALERT_LIMITS.maxDismissedKeys);
       this.seededSchedulerHistory = parsed.data.seededSchedulerHistory === true;

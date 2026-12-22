@@ -90,7 +90,7 @@ it("preserves a valid custom selection and refuses missing selections without fa
   await expect(prepareSetupDatabase(f.env, f.prefs)).rejects.toThrow();
   await expect(lstat(f.path)).rejects.toMatchObject({ code: "ENOENT" });
 });
-it.each(["empty", "unrelated", "corrupt", "newer", "missing-tasks", "symlink", "hardlink"])(
+it.each(["empty", "unrelated", "corrupt", "newer", "missing-table", "symlink", "hardlink"])(
   "never modifies an unsafe existing selection: %s",
   async (mode) => {
     const f = await fixture();
@@ -102,11 +102,11 @@ it.each(["empty", "unrelated", "corrupt", "newer", "missing-tasks", "symlink", "
       db.close();
     }
     if (mode === "corrupt") await writeFile(path, "not a database");
-    if (mode === "newer" || mode === "missing-tasks" || mode === "symlink" || mode === "hardlink") {
+    if (mode === "newer" || mode === "missing-table" || mode === "symlink" || mode === "hardlink") {
       openProjectDatabase(path, true).close();
-      if (mode === "missing-tasks") {
+      if (mode === "missing-table") {
         const db = new DatabaseSync(path);
-        db.exec("DROP TABLE code60_project_tasks");
+        db.exec("DROP TABLE code60_commands");
         db.close();
       } else if (mode === "newer") {
         const db = new DatabaseSync(path);

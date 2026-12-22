@@ -11,45 +11,49 @@ import {
   routeAllows,
 } from "./agent-routes.js";
 
-const specId = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
-const otherSpecId = "7d6c5b4a-3f2e-4d1c-9b8a-7f6e5d4c3b2a";
+const id = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
+const otherId = "7d6c5b4a-3f2e-4d1c-9b8a-7f6e5d4c3b2a";
 
 describe("addresses (REQ-2.1)", () => {
-  it("parses relay and spec:<specId>, and formats them back", () => {
+  it("parses relay and workstream:<id>, and formats them back", () => {
     expect(parseAddress("relay")).toEqual({ type: "relay" });
-    expect(parseAddress(`spec:${specId}`)).toEqual({ type: "spec", specId });
+    expect(parseAddress(`workstream:${id}`)).toEqual({ type: "workstream", id });
     expect(formatAddress({ type: "relay" })).toBe("relay");
-    expect(formatAddress({ type: "spec", specId })).toBe(`spec:${specId}`);
-    for (const address of ["relay", `spec:${specId}`])
+    expect(formatAddress({ type: "workstream", id })).toBe(`workstream:${id}`);
+    for (const address of ["relay", `workstream:${id}`])
       expect(formatAddress(parseAddress(address))).toBe(address);
   });
 
   it("reads an address with outer spaces or an upper-case id as the same address", () => {
     expect(parseAddress("  relay\n")).toEqual({ type: "relay" });
-    expect(parseAddress(`spec:${specId.toUpperCase()}`)).toEqual({ type: "spec", specId });
+    expect(parseAddress(`workstream:${id.toUpperCase()}`)).toEqual({ type: "workstream", id });
   });
 
   it.each([
     "",
     "Relay",
     "relay:1",
-    "spec",
-    "spec:",
-    "spec:not-a-uuid",
-    `spec:${specId}x`,
-    `spec: ${specId}`,
-    `chat:${specId}`,
-    `assistant:${specId}`,
-    specId,
-    "relay spec",
+    "workstream",
+    "workstream:",
+    "workstream:not-a-uuid",
+    `workstream:${id}x`,
+    `workstream: ${id}`,
+    `chat:${id}`,
+    `assistant:${id}`,
+    id,
+    "relay workstream",
+    // Work Owners of removed specs had this form.
+    `spec:${id}`,
   ])("refuses the unknown address form %j, naming it", (value) => {
     expect(() => parseAddress(value)).toThrow(/^Unknown address /);
     expect(() => parseAddress(value)).toThrow(JSON.stringify(value.trim()));
   });
 
-  it("says what follows spec: when the id is wrong, and lists the forms otherwise", () => {
-    expect(() => parseAddress("spec:12")).toThrow("spec: is followed by the spec's id (a UUID)");
-    expect(() => parseAddress("everyone")).toThrow("use relay or spec:<specId>");
+  it("says what follows workstream: when the id is wrong, and lists the forms otherwise", () => {
+    expect(() => parseAddress("workstream:12")).toThrow(
+      "workstream: is followed by the workstream's id (a UUID)",
+    );
+    expect(() => parseAddress("everyone")).toThrow("use relay or workstream:<id>");
   });
 
   it("refuses a value that is not text, and quotes at most 80 characters of a bad one", () => {
@@ -71,7 +75,7 @@ describe("message kinds", () => {
 
 describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
   it("covers every address type", () => {
-    expect([...ADDRESS_TYPES].sort()).toEqual(["relay", "spec"]);
+    expect([...ADDRESS_TYPES].sort()).toEqual(["relay", "workstream"]);
   });
 
   it("opens direct communication among Work Owners and Relay", () => {
@@ -81,49 +85,49 @@ describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
         for (const kind of MESSAGE_KINDS)
           if (routeAllows(from, to, kind)) allowed.push(`${from} to ${to} ${kind}`);
     expect(allowed).toEqual([
-      "relay to spec request",
-      "relay to spec question",
-      "relay to spec notice",
-      "spec to relay request",
-      "spec to relay question",
-      "spec to relay notice",
-      "spec to spec request",
-      "spec to spec question",
-      "spec to spec notice",
+      "relay to workstream request",
+      "relay to workstream question",
+      "relay to workstream notice",
+      "workstream to relay request",
+      "workstream to relay question",
+      "workstream to relay notice",
+      "workstream to workstream request",
+      "workstream to workstream question",
+      "workstream to workstream notice",
     ]);
   });
 
-  it("has only the project and Relay routes", () => {
+  it("has only the Work Owner and Relay routes", () => {
     expect(AGENT_ROUTES).toEqual([
-      { from: "relay", to: "spec", kinds: MESSAGE_KINDS },
-      { from: "spec", to: "relay", kinds: MESSAGE_KINDS },
-      { from: "spec", to: "spec", kinds: MESSAGE_KINDS },
+      { from: "relay", to: "workstream", kinds: MESSAGE_KINDS },
+      { from: "workstream", to: "relay", kinds: MESSAGE_KINDS },
+      { from: "workstream", to: "workstream", kinds: MESSAGE_KINDS },
     ]);
   });
 
-  it("allows project peers and rejects Relay sending to itself", () => {
+  it("allows Work Owner peers and rejects Relay sending to itself", () => {
     for (const kind of MESSAGE_KINDS) {
-      expect(routeAllows("spec", "spec", kind)).toBe(true);
-      expect(routeAllows("spec", "relay", kind)).toBe(true);
+      expect(routeAllows("workstream", "workstream", kind)).toBe(true);
+      expect(routeAllows("workstream", "relay", kind)).toBe(true);
       expect(routeAllows("relay", "relay", kind)).toBe(false);
     }
   });
 
   it("refuses a sender, receiver or kind the table does not name", () => {
-    expect(routeAllows("chat" as never, "spec", "request")).toBe(false);
+    expect(routeAllows("chat" as never, "workstream", "request")).toBe(false);
     expect(routeAllows("relay", "chat" as never, "request")).toBe(false);
-    expect(routeAllows("relay", "spec", "reply" as never)).toBe(false);
+    expect(routeAllows("relay", "workstream", "reply" as never)).toBe(false);
   });
 });
 
 describe("replies (REQ-3.4)", () => {
   const relay: AgentAddress = { type: "relay" };
-  const owner: AgentAddress = { type: "spec", specId };
-  const otherOwner: AgentAddress = { type: "spec", specId: otherSpecId };
+  const owner: AgentAddress = { type: "workstream", id };
+  const otherOwner: AgentAddress = { type: "workstream", id: otherId };
 
   it("lets the receiver of a message reply to it, whatever the send routes are", () => {
     expect(replyAllowed(owner, { from: relay, to: owner })).toBe(true);
-    expect(routeAllows("spec", "relay", "question")).toBe(true);
+    expect(routeAllows("workstream", "relay", "question")).toBe(true);
     expect(replyAllowed(relay, { from: owner, to: relay })).toBe(true);
     expect(replyAllowed(otherOwner, { from: owner, to: otherOwner })).toBe(true);
   });

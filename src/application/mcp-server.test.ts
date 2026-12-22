@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe("MCP initialization", () => {
-  it("advertises Relay-only target-qualified plans without mutating project schemas", async () => {
+  it("advertises Relay-only target-qualified tools without mutating project schemas", async () => {
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     vi.stubEnv("CODE60_MCP_ROLE", "relay");
     await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
@@ -21,25 +21,12 @@ describe("MCP initialization", () => {
     expect(relay.some((tool) => tool.name === "code60_create_command")).toBe(false);
     for (const name of ["code60_get_capabilities", "code60_get_app_state", "code60_read_view"])
       expect(relay.some((tool) => tool.name === name)).toBe(true);
-    const plan = relay.find((tool) => tool.name === "code60_create_plan");
-    expect(plan?.inputSchema.properties).toMatchObject({
-      outOfScope: { type: "array" },
-      assumptions: { type: "array" },
-      verification: { type: "array" },
-    });
-    expect(plan?.inputSchema.properties.tasks).toMatchObject({
-      items: {
-        required: ["text", "target"],
-        properties: {
-          details: { type: "string" },
-          verify: { type: "string" },
-          target: { required: ["cwd", "workspaceMode"] },
-        },
-      },
-    });
-    expect(
-      relay.find((tool) => tool.name === "code60_dispatch_agent")?.inputSchema.properties,
-    ).toHaveProperty("planTaskId");
+    const workerTarget = (tools: typeof relay) =>
+      Object.keys(
+        tools.find((tool) => tool.name === "code60_dispatch_agent")?.inputSchema.properties ?? {},
+      ).filter((name) => name === "cwd" || name === "workspaceMode");
+    expect(workerTarget(relay)).toEqual(["cwd", "workspaceMode"]);
+    expect(relay.some((tool) => tool.name === "code60_list_workstreams")).toBe(true);
     expect(
       relay.find((tool) => tool.name === "code60_search_codebase")?.inputSchema.properties,
     ).toHaveProperty("cwd");
@@ -57,12 +44,7 @@ describe("MCP initialization", () => {
     expect(
       project.find((tool) => tool.name === "code60_codebase_index_status")?.inputSchema.properties,
     ).not.toHaveProperty("cwd");
-    expect(
-      project.find((tool) => tool.name === "code60_create_plan")?.inputSchema.properties.tasks,
-    ).toMatchObject({ items: { required: ["text"] } });
-    expect(
-      JSON.stringify(project.find((tool) => tool.name === "code60_create_plan")),
-    ).not.toContain('"workspaceMode"');
+    expect(workerTarget(project)).toEqual([]);
   });
   it.each([...MCP_PROTOCOL_VERSIONS, "unknown"])(
     "negotiates %s and reports the Code60 version",

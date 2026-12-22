@@ -42,12 +42,25 @@ describe("command registry", () => {
     expect(keys("page.chat")).toEqual(["G C"]);
     expect(definitionMap(commandDefinitions).get("page.chat")?.group).toBe("Chat");
     expect(keys("page.projects")).toEqual(["G P"]);
-    // Workflows and Scheduled Jobs are retired, so no sequence opens them.
-    expect(keys("page.automations")).toBeUndefined();
-    expect(keys("page.workflows")).toBeUndefined();
+    // Scheduled Jobs is retired, and Specs, Factory and Workflows are gone.
+    for (const id of ["automations", "specs", "factory", "workflows"])
+      expect(keys(`page.${id}`)).toBeUndefined();
     expect(keys("page.settings")).toEqual(["Mod+,"]);
     expect(keys("page.logs")).toEqual([]);
     expect(pageCommandId("chat")).toBe("page.chat");
+  });
+
+  it("ignores a saved binding for a page that no longer exists", () => {
+    const user = parseUserKeymap({
+      version: 1,
+      bindings: [
+        { command: "page.factory", keys: ["G F"] },
+        { command: "page.projects", keys: ["G J"] },
+      ],
+    });
+    const keymap = buildKeymap(commandDefinitions, user, "mac", false);
+    expect(bindingsFor(keymap.bindings, "page.projects").map(({ keys }) => keys)).toEqual(["G J"]);
+    expect(bindingsFor(keymap.bindings, "page.factory")).toEqual([]);
   });
 
   it("titles page commands as the palette labels them", () => {
