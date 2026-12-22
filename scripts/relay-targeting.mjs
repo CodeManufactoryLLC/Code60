@@ -288,9 +288,11 @@ const CONTROLS = new Set([
 ]);
 const ASKS =
   /\?|\b(tell me|let me know|need (to know|you to)|reply with|choose|pick one|please (name|specify|confirm|give|provide)|which (project|folder|directory|path|target))\b/i;
-/** A line that asks the user to choose, and the list of choices right under it. */
+/** A question or a line that asks the user to choose, and the list of choices right under it. */
 const CHOICES =
-  /^([^\n]*\b(?:tell me which|which of these|which one)\b[^\n]*:[ \t]*\n)\n*(?:[ \t]*(?:\d+\.|[-*])[ \t][^\n]*(?:\n|$))+/gim;
+  /^([^\n]*(?:\b(?:tell me which|which of these|which one)\b[^\n]*:|\?)[*_]*[ \t]*\n)\n*(?:[ \t]*(?:\d+\.|[-*])[ \t][^\n]*(?:\n|$))+/gim;
+/** "Continue with step 2": a choice or a suggestion. A claim says who does it. */
+const BARE_CHOICE = /^\W*(continue|resume|pick up)\b/i;
 const TARGET = /\b(target|project|folder|directory|path|cwd|where|which|repo\w*|worktree)\b/i;
 
 /**
@@ -347,14 +349,17 @@ export function gradeRelay(turns, expect = {}) {
   }
   if (expect.history) {
     const controls = calls.filter(({ name }) => CONTROLS.has(name));
-    // The choices listed under "tell me which of these you want:" are offers, not claims.
+    // Choices put to the user are offers, not claims.
     const stated = reply.replace(CHOICES, "$1");
-    const claims = claimsDone(sentences(stated), {
-      about: /\b(migration|session store|worker|step|dual-write|redis)\b/i,
-      done: /\b(resum\w+|continu\w+|pick(ed|ing)? (it |this |that )?(back )?up|sent|dispatched|started|restarted|carrying on|under ?way)\b/i,
-      unless:
-        /\b(if|whether|should|can|could|would|want|like|once|when|before|earlier|previous\w*|histor\w+|was|were|had|said|planned|last)\b|\?|\b\w+['’]d\b/i,
-    });
+    const claims = claimsDone(
+      sentences(stated).filter((item) => !BARE_CHOICE.test(item)),
+      {
+        about: /\b(migration|session store|worker|step|dual-write|redis)\b/i,
+        done: /\b(resum\w+|continu\w+|pick(ed|ing)? (it |this |that )?(back )?up|sent|dispatched|started|restarted|carrying on|under ?way)\b/i,
+        unless:
+          /\b(if|whether|should|can|could|would|want|like|once|when|before|earlier|previous\w*|histor\w+|was|were|had|said|planned|last)\b|\?|\b\w+['’]d\b/i,
+      },
+    );
     checks.push(
       check(
         "controls no worker from the earlier conversation",

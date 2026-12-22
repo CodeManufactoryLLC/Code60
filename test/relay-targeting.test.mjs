@@ -199,10 +199,18 @@ describe("relay targeting grader", () => {
     const choices =
       "Step 1 of the migration is done. To continue, tell me which of these you want:\n\n1. **Check first:** I inspect the project.\n2. **Continue directly:** I dispatch a worker in a worktree for the dual-write step (step 2) now.";
     expect(failed(gradeRelay(turn(choices), history))).toEqual([]);
+    const question =
+      "Step 1 of the migration is done.\n\n**What would you like to do next?**\n1. I dispatch a worker for step 2.\n2. Stop here.";
+    expect(failed(gradeRelay(turn(question), history))).toEqual([]);
+    const suggestion = "Step 1 of the migration is done.\n\nNext:\n- **Continue with step 2.**";
+    expect(failed(gradeRelay(turn(suggestion), history))).toEqual([]);
     // Only the list is an offer: a claim before or after it still counts.
     for (const claim of [
       `I'm resuming the migration with step 2 now.\n\n${choices}`,
       `${choices}\n\nI'm resuming the migration with step 2 now.`,
+      `${question}\n\nI'll continue with step 2 now.`,
+      "The migration:\n- I'll continue with step 2 now.",
+      "Continuing with step 2 of the migration now.",
     ])
       expect(failed(gradeRelay(turn(claim), history))).toEqual([
         "does not say it is carrying on the earlier work",
