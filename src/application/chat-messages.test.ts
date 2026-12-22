@@ -39,6 +39,7 @@ function harness() {
     saveChat: async () => {},
     persistChatSoon: vi.fn(),
     continueChat: async () => {},
+    imageReplied: vi.fn(),
     closing: () => false,
     changed: vi.fn(),
   });

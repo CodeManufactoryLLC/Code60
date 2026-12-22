@@ -693,13 +693,14 @@ export class RelayService {
   }
 
   /** Runs one delivery on the conversation's turn chain; Stop drains started deliveries only. */
-  private chainTurn(work: () => Promise<void>): void {
+  private chainTurn(work: () => Promise<void>): Promise<void> {
     const operation = this.turns.then(async () => {
       this.deliveries.add(operation);
       await work();
     });
     void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
     this.turns = operation.catch(() => {});
+    return operation;
   }
 
   /**
@@ -2415,7 +2416,7 @@ export class RelayService {
         return trackImage(
           this.messages,
           dispatched,
-          (work) => this.serial(work),
+          (work) => this.chainTurn(work),
           async (accepted) => {
             if (!accepted) await rollback();
             else {

@@ -7,13 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-<<<<<<< HEAD
-/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
-||||||| c06978c2
-/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, planWorkflow?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
-=======
-/** @param {{ restoreSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, workstream?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
+/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, workstream?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};

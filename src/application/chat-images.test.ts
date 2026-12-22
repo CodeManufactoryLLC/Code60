@@ -9,10 +9,13 @@ import {
   chatImagesSchema,
   MAX_CHAT_IMAGE_BYTES,
   parseOrchestrationChatAction,
+  savedChatSchema,
 } from "../bridge/index.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
+import { savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { ChatStore } from "./chat-store.js";
+import { ChatSession } from "./conversation-coordinator.js";
 import {
   claimQueued,
   emptyQueue,
@@ -70,6 +73,38 @@ describe("image attachment boundaries", () => {
     expect(() => parseOrchestrationChatAction({ ...request, images: [big, big] })).toThrow(
       "672 KiB",
     );
+  });
+  it("recovers an interrupted Work Owner image ahead of held text and returns to format 1 after editing", () => {
+    const session = new ChatSession(1);
+    session.workstream = { id: randomUUID() };
+    session.directNotes = [{ runId: "worker-1", text: "Use blue" }];
+    const identity = {
+      directoryId: randomUUID(),
+      runId: "chat-1",
+      provider: "claude",
+      commandHash: "a".repeat(64),
+    };
+    const first = enqueue(session, request);
+    enqueue(session, { text: "Later" });
+    expect(savedChatOf(session, identity).format).toBe(2);
+    claimQueued(session, first.id);
+    const saved = savedChatOf(session, identity);
+    expect(saved.format).toBe(2);
+    expect(savedChatSchema.safeParse({ ...saved, format: 1 }).success).toBe(false);
+    const restored = new ChatSession(2);
+    takeSavedChat(restored, savedChatSchema.parse(JSON.parse(JSON.stringify(saved))));
+    expect(restored.workstream).toEqual(session.workstream);
+    expect(restored.directNotes).toEqual(session.directNotes);
+    expect(restored.queueHeld).toBe(true);
+    expect(restored.queue).toMatchObject([
+      { id: first.id, state: "failed", error: expect.stringContaining("interrupted") },
+      { text: "Later", state: "held" },
+    ]);
+    expect(takeQueued(restored, first.id).images).toEqual([png]);
+    const textOnly = savedChatOf(restored, identity);
+    expect(textOnly.format).toBe(1);
+    expect(savedChatSchema.safeParse({ ...textOnly, format: 2 }).success).toBe(false);
+    expect(JSON.stringify(textOnly)).not.toContain(png.data);
   });
   it("round-trips private project and Relay queues held with metadata-only views, and restores bytes for editing", async () => {
     const state = emptyQueue();

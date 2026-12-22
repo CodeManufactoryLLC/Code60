@@ -24,7 +24,7 @@ export interface ChatMailHost {
     origin: PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
-  ): Promise<void>;
+  ): Promise<unknown>;
 }
 
 type Ports = Pick<HostChatsPorts, "projects" | "exclusive" | "activePrompts" | "changed">;

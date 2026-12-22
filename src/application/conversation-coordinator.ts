@@ -25,15 +25,7 @@ import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
-<<<<<<< HEAD
-import { type ImageDelivery, savedQueue } from "./message-queue.js";
-import type { PlanStore } from "./plans.js";
-import type { SpecChats } from "./spec-chats.js";
-||||||| c06978c2
-import type { PlanStore } from "./plans.js";
-import type { SpecChats } from "./spec-chats.js";
-=======
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
+import { type ImageDelivery, restoreQueue, savedQueue } from "./message-queue.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -338,11 +330,7 @@ export class ConversationCoordinator {
       // The replaced chat is gone for good: mail still waiting for it is passed on.
       this.deps.mail?.()?.closed(previous);
       // A restarted chat keeps its unsent messages, held until the user resumes them.
-      session.queue = savedQueue(previous).map((item) => ({
-        ...item,
-        state: item.state === "failed" ? item.state : "held",
-      }));
-      session.queueHeld = session.queue.length > 0;
+      restoreQueue(session, savedQueue(previous));
     } else this.sessions = [session];
     this.current = session;
     return session;

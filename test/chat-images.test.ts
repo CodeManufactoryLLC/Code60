@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import sharp from "sharp";
@@ -99,6 +100,51 @@ async function setup(kind: "relay" | "project") {
     receipts,
   };
 }
+
+it(
+  "leaves a Work Owner question open on refusal and answers it on an accepted image",
+  async () => {
+    const { host, home, act, projectId, send } = await setup("project");
+    const databaseEpoch = host.snapshot().databaseEpoch;
+    if (databaseEpoch === undefined) throw new Error("Missing database epoch");
+    const workstream = { id: randomUUID() };
+    await host.plugins.invoke("workstreams", "create", {
+      projectId,
+      databaseEpoch,
+      ...workstream,
+      title: "Layout",
+    });
+    const opened = await act({ type: "new", projectId, workstream });
+    if (opened?.type !== "chat-opened") throw new Error("Missing Work Owner");
+    const id = opened.id;
+    const idle = () =>
+      vi.waitFor(
+        () => expect(projectChat(host.snapshot(), projectId, id)?.run?.status).toBe("idle"),
+        { timeout: PROCESS_CONDITION_WAIT_MS },
+      );
+    await idle();
+    await host.plugins.workstreams.tool(
+      "code60_ask_person",
+      { question: "Which layout?" },
+      {
+        project: join(home, "project"),
+        epoch: databaseEpoch,
+        workstreamId: workstream.id,
+      },
+    );
+    const questions = async () =>
+      (await host.plugins.invoke("workstreams", "listAll", { databaseEpoch }))[0]?.questions;
+    await expect(act({ ...send, id, text: "refuse this image" })).rejects.toThrow(
+      "Could not send images",
+    );
+    await idle();
+    expect(await questions()).toHaveLength(1);
+    await act({ ...send, id });
+    await idle();
+    expect(await questions()).toEqual([]);
+  },
+  PROCESS_CONDITION_WAIT_MS,
+);
 
 describe.each(["relay", "project"] as const)("%s image delivery", (kind) => {
   it(

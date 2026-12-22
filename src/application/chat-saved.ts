@@ -1,13 +1,14 @@
 import type { SavedChat } from "../bridge/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
-import { restoreQueue } from "./message-queue.js";
+import { restoreQueue, savedQueue } from "./message-queue.js";
 
 type Identity = Pick<SavedChat, "directoryId" | "runId" | "provider" | "commandHash">;
 
 /** What a project chat's file keeps of its session. */
 export function savedChatOf(session: ChatSession, identity: Identity): SavedChat {
+  const queue = savedQueue(session);
   return {
-    format: 1,
+    format: queue.some((item) => item.images?.length) ? 2 : 1,
     ...identity,
     ...(session.title === undefined ? {} : { title: session.title }),
     ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
@@ -21,7 +22,7 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
     ...(session.integration ? { integration: session.integration } : {}),
     ...(session.workstream ? { workstream: session.workstream } : {}),
     ...(session.directNotes.length ? { directNotes: session.directNotes } : {}),
-    ...(session.queue.length ? { queue: session.queue } : {}),
+    ...(queue.length ? { queue } : {}),
   };
 }
 

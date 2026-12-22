@@ -412,16 +412,8 @@ export class ApplicationHost {
       formatUpdates: (updates) => updates.map(formatWorkerUpdate).join("\n"),
       drainQueue: (session) => this.chats.messages.drain(session),
       mail: () => this.mailbox.chats,
-<<<<<<< HEAD
-      specChats: () => this.chats.specChats,
-      deliver: (session, text, origin, deliveredText, images) => {
-||||||| c06978c2
-      specChats: () => this.chats.specChats,
-      deliver: (session, text, origin, deliveredText) => {
-=======
       sendMail: (session, label, batch) => this.chats.sendMail(session, label, batch),
-      deliver: (session, text, origin, deliveredText) => {
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
+      deliver: (session, text, origin, deliveredText, images) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
         return session.chat.reply(run.id, text, origin, deliveredText, images);

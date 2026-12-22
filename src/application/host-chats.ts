@@ -37,16 +37,8 @@ import {
 import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
-<<<<<<< HEAD
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
-import { ChatMessages, restoreQueue } from "./chat-messages.js";
-||||||| c06978c2
-import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { ChatMessages, restoreQueue } from "./chat-messages.js";
-=======
-import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatMessages } from "./chat-messages.js";
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
 import { savedChatReferences } from "./chat-reference.js";
 import { savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
@@ -74,7 +66,7 @@ import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
-import { completeChatAction, savedQueue } from "./message-queue.js";
+import { completeChatAction } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import type { HostWorkstreams } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
@@ -173,6 +165,7 @@ export class HostChats {
     saveChat: (session) => this.saveChat(session),
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
+    imageReplied: (id, text, at) => this.ports.workstreams().replied(id, text, at),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
@@ -220,16 +213,7 @@ export class HostChats {
     const command = provider ? this.ports.config?.agents[provider]?.command : undefined;
     if (!this.ports.projects.current.state.chatStore || !run || !session.chatDirectory || !provider)
       return;
-<<<<<<< HEAD
-    const queue = savedQueue(session);
-    const saved: SavedChat = {
-      format: queue.some((item) => item.images?.length) ? 2 : 1,
-||||||| c06978c2
-    const saved: SavedChat = {
-      format: 1,
-=======
     const saved = savedChatOf(session, {
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
       directoryId: basename(session.chatDirectory),
       runId: run.id,
       provider,
@@ -237,39 +221,7 @@ export class HostChats {
         override?.commandHash ??
         session.saved?.commandHash ??
         createHash("sha256").update(JSON.stringify(command)).digest("hex"),
-<<<<<<< HEAD
-      ...(session.title === undefined ? {} : { title: session.title }),
-      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
-      archived: session.archived,
-      selectedAt: session.selectedAt,
-      tasks: session.tasks,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.retiredWorkers.size
-        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
-        : {}),
-      ...(session.integration ? { integration: session.integration } : {}),
-      ...(session.spec ? { spec: session.spec } : {}),
-      ...(session.workflow ? { workflow: session.workflow } : {}),
-      ...(queue.length ? { queue } : {}),
-    };
-||||||| c06978c2
-      ...(session.title === undefined ? {} : { title: session.title }),
-      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
-      archived: session.archived,
-      selectedAt: session.selectedAt,
-      tasks: session.tasks,
-      ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.retiredWorkers.size
-        ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
-        : {}),
-      ...(session.integration ? { integration: session.integration } : {}),
-      ...(session.spec ? { spec: session.spec } : {}),
-      ...(session.workflow ? { workflow: session.workflow } : {}),
-      ...(session.queue.length ? { queue: session.queue } : {}),
-    };
-=======
     });
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
   }
@@ -1436,21 +1388,13 @@ export class HostChats {
         if (!session.restored && session.chat && run?.status === "idle")
           await this.sendTask(session, prompt, sender, task.id);
         else await this.continueChat(session, prompt, sender, undefined, task.id);
-<<<<<<< HEAD
-      } else if (request.type === "send") return this.messages.send(session, request);
-      else if (!session.chat || !run) throw new Error("No orchestration session is available");
-||||||| c06978c2
-      } else if (request.type === "send") {
-        await this.messages.send(session, request);
-      } else if (!session.chat || !run) throw new Error("No orchestration session is available");
-=======
       } else if (request.type === "send") {
         const at = new Date().toISOString();
-        await this.messages.send(session, request);
-        if (session.workstream)
+        const delivery = await this.messages.send(session, request);
+        if (session.workstream && !request.images?.length)
           this.ports.workstreams().replied(session.workstream.id, request.text ?? "", at);
+        if (delivery) return delivery;
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
       else if (request.type === "cancel") {
         this.messages.hold(session);
         session.browserTurn = undefined;

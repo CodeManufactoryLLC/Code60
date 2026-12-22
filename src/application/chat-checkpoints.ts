@@ -3,7 +3,6 @@ import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-<<<<<<< HEAD
 import {
   type ChatImage,
   type ChatUndoResult,
@@ -11,14 +10,8 @@ import {
   chatImageSchema,
   chatImagesSchema,
   chatReferenceSchema,
-  planSchema,
   withinAttachmentLimit,
 } from "../bridge/index.js";
-||||||| c06978c2
-import { chatFileSchema, chatReferenceSchema, planSchema } from "../bridge/index.js";
-=======
-import { chatFileSchema, chatReferenceSchema } from "../bridge/index.js";
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
 import { type CoreDeps, TaskLoop, type TaskProposal } from "../core/index.js";
 import { containedPath, privateDirectory } from "../platform/index.js";
 import { displayedChatText } from "./chat-reference.js";
@@ -45,7 +38,6 @@ const directTarget = z.strictObject({
   rawBytes: z.number().int().nonnegative().max(33_554_432),
   operationOffset: z.number().int().nonnegative(),
 });
-<<<<<<< HEAD
 const checkpoint = z
   .strictObject({
     id: z.string().uuid(),
@@ -73,7 +65,8 @@ const checkpoint = z
     title: z.string().max(160).nullable().optional(),
     /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
     titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-    plans: z.array(planSchema).max(100).default([]),
+    /** Plans an earlier Code60 kept here; read past, never restored. */
+    plans: z.array(z.unknown()).max(100).default([]),
     workers: z
       .array(
         z.strictObject({
@@ -90,72 +83,6 @@ const checkpoint = z
     direct: z.array(directTarget).max(256).default([]),
   })
   .refine(withinAttachmentLimit);
-||||||| c06978c2
-const checkpoint = z.strictObject({
-  id: z.string().uuid(),
-  runId: z.string().min(1).max(128),
-  turn: z.number().int().nonnegative(),
-  text: z.string().max(1_000_000),
-  references: z.array(chatReferenceSchema).max(8).default([]),
-  files: z.array(chatFileSchema).max(8).default([]),
-  before: z.number().int().nonnegative(),
-  taskCount: z.number().int().nonnegative(),
-  eventRunId: z.string().max(128).optional(),
-  eventStart: z.number().int().nonnegative().optional(),
-  continuityKey: z.string().max(32_768).optional(),
-  title: z.string().max(160).nullable().optional(),
-  /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
-  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-  plans: z.array(planSchema).max(100).default([]),
-  workers: z
-    .array(
-      z.strictObject({
-        runId: z.string().max(128),
-        turn: z.number().int().nonnegative(),
-      }),
-    )
-    .max(1024)
-    .default([]),
-  phase: z.enum(["active", "undoing", "restored"]),
-  operations: z.array(reference).max(4096),
-  restores: z.array(reference).max(256),
-  sources: z.array(z.string().uuid()).max(4096),
-  direct: z.array(directTarget).max(256).default([]),
-});
-=======
-const checkpoint = z.strictObject({
-  id: z.string().uuid(),
-  runId: z.string().min(1).max(128),
-  turn: z.number().int().nonnegative(),
-  text: z.string().max(1_000_000),
-  references: z.array(chatReferenceSchema).max(8).default([]),
-  files: z.array(chatFileSchema).max(8).default([]),
-  before: z.number().int().nonnegative(),
-  taskCount: z.number().int().nonnegative(),
-  eventRunId: z.string().max(128).optional(),
-  eventStart: z.number().int().nonnegative().optional(),
-  continuityKey: z.string().max(32_768).optional(),
-  title: z.string().max(160).nullable().optional(),
-  /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
-  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-  /** Plans an earlier Code60 kept here; read past, never restored. */
-  plans: z.array(z.unknown()).max(100).default([]),
-  workers: z
-    .array(
-      z.strictObject({
-        runId: z.string().max(128),
-        turn: z.number().int().nonnegative(),
-      }),
-    )
-    .max(1024)
-    .default([]),
-  phase: z.enum(["active", "undoing", "restored"]),
-  operations: z.array(reference).max(4096),
-  restores: z.array(reference).max(256),
-  sources: z.array(z.string().uuid()).max(4096),
-  direct: z.array(directTarget).max(256).default([]),
-});
->>>>>>> 335d3d82f5a94866a53f8a4de366f9a1144a1a18
 const schema = z.strictObject({
   format: z.literal([1, 2]),
   latest: checkpoint.nullable(),
