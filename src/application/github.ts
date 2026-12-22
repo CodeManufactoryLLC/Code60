@@ -20,6 +20,7 @@ import {
   type GithubProblem,
   type GithubProjectOverview,
   type GithubRepository,
+  type GithubRepositoryDefaults,
   type GithubRepositoryTarget,
   type GithubSignIn,
   type GithubTool,
@@ -931,6 +932,18 @@ export class GithubService {
   ): Promise<GithubFactoryPullState> {
     const { token, repository } = await this.target(directory, signal);
     return this.call(token, () => this.client.factoryPull(token, repository, number, signal));
+  }
+
+  /**
+   * The default branch and allowed merge methods of the project's repository, for a Factory nobody
+   * saved yet (KB-SUB-002). A read (SEC-4.5.4) of the repository `origin` names (SEC-4.5.6).
+   */
+  async factoryRepository(
+    directory: string,
+    signal?: AbortSignal,
+  ): Promise<GithubRepositoryDefaults> {
+    const { token, repository } = await this.target(directory, signal);
+    return this.call(token, () => this.client.repositoryDefaults(token, repository, signal));
   }
 
   /** The checks of one commit of the project's repository, for the build after a merge. */

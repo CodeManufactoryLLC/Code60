@@ -30,6 +30,7 @@ Until 2026-12-18 this behaviour was written into SECURITY.md as `SEC-2.3.11`, `S
 
 ## 1. Start of a build
 
+- A Factory nobody saved yet takes its base branch and merge method from the project's `origin` repository, which the backend reads from GitHub when the Factory's page or New Factory opens: the default branch, and squash where the repository allows it, else the first it allows of merge and rebase. The form shows both; they are saved when a person saves it or turns the Factory on. A saved value is never replaced. While GitHub cannot be read, or does not report the merge methods, the built-in `main` and squash stand.
 - Just before a build starts, the Factory fetches the tip of the saved base branch from GitHub and starts from exactly that commit, never from a local or remote-tracking branch.
 - When the fetch fails the build does not start. The task stays in Queued, is not counted as a build, and carries a note that says why.
 - Each build has its own branch, `code60/factory-<workflow id>`.

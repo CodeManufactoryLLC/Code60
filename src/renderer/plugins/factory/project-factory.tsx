@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type {
   Factory,
   FactoryLine,
+  FactoryRepositorySettings,
   FactorySettings,
   PluginProjectRequest,
 } from "../../../bridge/index.js";
@@ -141,12 +142,16 @@ export function ProjectFactoryWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [providers, setProviders] = useState<Factory["providers"]>();
+  const [suggested, setSuggested] = useState<FactoryRepositorySettings>();
   const { databaseEpoch, projectId } = identity;
   useEffect(() => {
     let active = true;
     api.get({ databaseEpoch, projectId }).then(
       (factory) => {
-        if (active) setProviders(factory.providers);
+        if (!active) return;
+        setProviders(factory.providers);
+        // Nobody saved this Factory yet: its settings hold what GitHub reports for the repository.
+        if (factory.revision === 0) setSuggested(factory.settings);
       },
       (cause: unknown) => {
         if (active) setError(fail("Could not read providers.", cause));
@@ -169,6 +174,7 @@ export function ProjectFactoryWizard({
   return (
     <FactoryWizard
       providers={providers}
+      suggested={suggested}
       models={{ identity, modelOptions: api.modelOptions }}
       project={project}
       busy={busy}

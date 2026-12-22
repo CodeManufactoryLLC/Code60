@@ -51,6 +51,13 @@ const issue = z.object({
   body: z.string().nullable().optional(),
   pull_request: z.unknown().optional(),
 });
+/** The merge switches are absent when the token may not see the repository's settings. */
+const repositoryDefaults = z.object({
+  default_branch: z.string().min(1).max(255),
+  allow_squash_merge: z.boolean().optional(),
+  allow_merge_commit: z.boolean().optional(),
+  allow_rebase_merge: z.boolean().optional(),
+});
 const checkRuns = z.object({
   total_count: z.number().int().nonnegative(),
   check_runs: z.array(
@@ -866,6 +873,31 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         signal,
       );
       return { ...toIssue(value), ...body(value.body) };
+    },
+    async repositoryDefaults(token, { owner, name }, signal) {
+      const value = await get(
+        token,
+        "GET /repos/{owner}/{repo}",
+        { owner, repo: name },
+        repositoryDefaults,
+        signal,
+      );
+      const switches = [
+        ["squash", value.allow_squash_merge],
+        ["merge", value.allow_merge_commit],
+        ["rebase", value.allow_rebase_merge],
+      ] as const;
+      const reported = switches.some(([, allowed]) => allowed !== undefined);
+      return {
+        defaultBranch: value.default_branch,
+        ...(reported
+          ? {
+              mergeMethods: switches.flatMap(([method, allowed]) =>
+                allowed === true ? [method] : [],
+              ),
+            }
+          : {}),
+      };
     },
     async checkRuns(token, { owner, name }, ref, signal) {
       // `{+ref}` keeps the slashes of a branch name; each segment is encoded here instead.

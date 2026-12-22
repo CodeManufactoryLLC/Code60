@@ -4,6 +4,7 @@ import {
   FACTORY_LIMITS,
   type Factory,
   type FactoryItem,
+  type FactoryRepositorySettings,
   type FactorySettings,
   type FactoryVerification,
   lineDueAt,
@@ -123,6 +124,22 @@ const longest = (field: keyof SettingsDraft, max: number): SettingsProblem => ({
   field,
   message: `Use at most ${max} characters.`,
 });
+
+/**
+ * A new Factory's draft with the base branch and merge method GitHub reports for the project's
+ * repository. A field the person already changed from its built-in value is left alone.
+ */
+export function suggestedDraft(
+  draft: SettingsDraft,
+  suggested: FactoryRepositorySettings,
+): SettingsDraft {
+  const { baseBranch, mergeMethod } = FACTORY_DEFAULT_SETTINGS;
+  return {
+    ...draft,
+    ...(draft.baseBranch === baseBranch ? { baseBranch: suggested.baseBranch } : {}),
+    ...(draft.mergeMethod === mergeMethod ? { mergeMethod: suggested.mergeMethod } : {}),
+  };
+}
 
 /** The settings a draft stands for, or the first field that is wrong. */
 export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsProblem {

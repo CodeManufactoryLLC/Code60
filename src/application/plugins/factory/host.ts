@@ -22,12 +22,14 @@ import {
   type FactoryLine,
   type FactoryLineStage,
   type FactoryModelRequest,
+  type FactoryRepositorySettings,
   type FactoryReview,
   type FactoryReviewStream,
   type FactorySpecTokens,
   type FactoryTaskRequest,
   type FactoryTokens,
   factoryProtectedPath,
+  factoryRepositorySettings,
   factoryStageLabel,
   factoryStageTokens,
   githubMergeChecks,
@@ -263,6 +265,18 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   missing: "The record of the repair's workflow is missing.",
 };
 
+/** How long one answer about a repository's default branch and merge methods stands. */
+const DISCOVERY_MS = 60_000;
+
+/** One read of a repository's defaults for a Factory nobody saved yet. */
+interface Discovery {
+  /** When GitHub was asked. */
+  at: number;
+  done: Promise<void>;
+  /** Absent until GitHub answers, and when it could not be read. */
+  settings: FactoryRepositorySettings | undefined;
+}
+
 /**
  * A build or repair that says it is running and cannot be: Code60 lost track of its run, or
  * nothing about it changed for longer than the workflow's own time limit, which would have asked
@@ -317,6 +331,8 @@ export class HostFactory {
   private openings = 0;
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
+  /** What GitHub reported for each project whose Factory nobody saved yet. Memory only. */
+  private readonly discovered = new Map<string, Discovery>();
   /** The reviewer's text while a review runs, to watch; memory only. */
   private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
   /** When the Factory last read each spec's pull request, by project and task; memory only. */
@@ -577,6 +593,57 @@ export class HostFactory {
   }
 
   /**
+   * The Factory for its page. For a Factory nobody saved yet it first asks GitHub what the
+   * project's repository uses, so the form shows that base branch and merge method (KB-SUB-002).
+   */
+  async show(request: FactoryIdentity): Promise<Factory> {
+    this.ports.assertDatabase(request.databaseEpoch);
+    await this.discover(this.ports.project(request));
+    return this.get(request);
+  }
+
+  /**
+   * Reads the repository's default branch and allowed merge methods from GitHub for a Factory
+   * nobody saved yet, at most once every `DISCOVERY_MS`. The backend reads the project's own
+   * `origin` repository; nothing here comes from the browser or an agent (SEC-2.4.2). Memory
+   * only: the values are saved when a person saves the form or turns the Factory on. While
+   * GitHub cannot be read the built-in defaults stand. Never throws.
+   */
+  private async discover(project: string): Promise<void> {
+    if (this.factory().state(project).revision !== 0) {
+      this.discovered.delete(project);
+      return;
+    }
+    const read = this.builds()?.repository;
+    if (!read) return;
+    const now = Date.parse(this.ports.now());
+    const last = this.discovered.get(project);
+    if (last && now - last.at < DISCOVERY_MS) return last.done;
+    // The last answer stands while GitHub is asked again, and goes when GitHub cannot be read.
+    const entry: Discovery = { at: now, done: Promise.resolve(), settings: last?.settings };
+    entry.done = read(project).then(
+      (repository) => {
+        entry.settings = factoryRepositorySettings(repository);
+      },
+      () => {
+        entry.settings = undefined;
+      },
+    );
+    this.discovered.set(project, entry);
+    return entry.done;
+  }
+
+  /**
+   * The saved state, or for a Factory nobody saved yet the built-in settings with the base branch
+   * and merge method GitHub last reported for the repository. A saved value always wins.
+   */
+  private shown(project: string): ReturnType<FactoryStore["state"]> {
+    const state = this.factory().state(project);
+    const found = state.revision === 0 ? this.discovered.get(project)?.settings : undefined;
+    return found ? { ...state, settings: { ...state.settings, ...found } } : state;
+  }
+
+  /**
    * Every known project's saved Factory, by stored ID. A Factory that is on also counts the tasks
    * in each of its columns; one that is off holds no columns of its own.
    */
@@ -723,7 +790,8 @@ export class HostFactory {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const factory = this.factory();
-      const saved = factory.state(project);
+      // A first turn-on saves the settings the page showed, with what GitHub reported.
+      const saved = this.shown(project);
       if (saved.revision !== request.revision)
         throw new Error("The Factory changed. Reload and try again.");
       const at = this.ports.now();
@@ -3180,7 +3248,7 @@ export class HostFactory {
     const items = factory.items(project);
     this.forgetMergeChecks(project, items);
     return {
-      ...factory.state(project),
+      ...this.shown(project),
       ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       ...(this.pullNowAsked.has(project) ? { pullAsked: true as const } : {}),
       items: items.map((item) => {
