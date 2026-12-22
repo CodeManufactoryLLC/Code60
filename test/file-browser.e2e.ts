@@ -210,6 +210,11 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       const grip = page.getByRole("button", { name: "Resize files panel", exact: true });
       await expect(grip).toBeVisible();
+      const panel = page.getByRole("complementary", { name: "Files panel", exact: true });
+      const divider = await page
+        .locator(".chat-history-rail")
+        .evaluate((rail) => getComputedStyle(rail).borderInlineEnd);
+      await expect(panel).toHaveCSS("border-inline-start", divider);
       const bounds = await grip.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(8);
       expect(bounds?.height).toBeGreaterThan(100);
