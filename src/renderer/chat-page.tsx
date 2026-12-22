@@ -37,7 +37,7 @@ import {
   limitStop,
   liveStatus,
 } from "./chat-presentation.js";
-import { ChatScheduleList } from "./chat-schedule-list.js";
+import { ChatTimers } from "./chat-schedule-list.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
@@ -103,6 +103,7 @@ export function ChatPage({
   request,
   selectionPending = false,
   compact = false,
+  timerTarget,
   changes,
   page,
   continueTemplate,
@@ -114,6 +115,8 @@ export function ChatPage({
   hidden?: boolean;
   selectionPending?: boolean;
   compact?: boolean;
+  /** Embedded chats can place their timer button in the surrounding header. */
+  timerTarget?: HTMLElement | null;
   events: readonly RunEvent[];
   database: string | null;
   active: boolean;
@@ -511,7 +514,6 @@ export function ChatPage({
   const tray =
     (relay && page) ||
     queued.length ||
-    schedules.length ||
     queuedSend ||
     draftState.attachments.length > 0 ||
     fileNotices.length > 0 ? (
@@ -538,22 +540,6 @@ export function ChatPage({
             }
             onClear={() => void action({ type: "clear-queue", id: run.id })}
             onResume={() => void action({ type: "resume-queue", id: run.id })}
-          />
-        )}
-        {run && (
-          <ChatScheduleList
-            schedules={schedules}
-            disabled={busy || !available}
-            onPause={(schedule, paused) =>
-              void action({
-                type: paused ? "pause-schedule" : "resume-schedule",
-                id: run.id,
-                scheduleId: schedule.scheduleId,
-              })
-            }
-            onEnd={(schedule) =>
-              void action({ type: "end-schedule", id: run.id, scheduleId: schedule.scheduleId })
-            }
           />
         )}
         {queuedSend && (
@@ -607,6 +593,27 @@ export function ChatPage({
       </>
     ) : undefined;
   const session = JSON.stringify([key, chat?.conversationId, chat?.generation]);
+  const title = chat?.title ?? (relay ? "Relay" : "Chat");
+  const timers =
+    shown && !selectionPending && run && schedules.length > 0 ? (
+      <ChatTimers
+        key={session}
+        target={timerTarget}
+        busy={busy}
+        schedules={schedules}
+        disabled={busy || !available}
+        onPause={(schedule, paused) =>
+          void action({
+            type: paused ? "pause-schedule" : "resume-schedule",
+            id: run.id,
+            scheduleId: schedule.scheduleId,
+          })
+        }
+        onEnd={(schedule) =>
+          void action({ type: "end-schedule", id: run.id, scheduleId: schedule.scheduleId })
+        }
+      />
+    ) : null;
   return (
     <main
       className="orchestration-chat-page"
@@ -617,14 +624,24 @@ export function ChatPage({
       aria-busy={selectionPending || undefined}
       data-chat-id={run?.id}
     >
-      <h1 id={id} className="sr-only">
-        {chat?.title ?? (relay ? "Relay" : "Chat")}
-      </h1>
+      {timers && timerTarget === undefined ? (
+        <header className="chat-timer-header">
+          <h1 id={id}>{title}</h1>
+          {timers}
+        </header>
+      ) : (
+        <>
+          <h1 id={id} className="sr-only">
+            {title}
+          </h1>
+          {timers}
+        </>
+      )}
       <div className="chat-surface" data-compact={compact || undefined}>
         <ChatTranscript
           scrollKey={session}
           active={shown}
-          label={chat?.title ?? (relay ? "Relay" : "Chat")}
+          label={title}
           items={items}
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}

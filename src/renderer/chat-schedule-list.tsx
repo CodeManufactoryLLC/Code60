@@ -1,7 +1,13 @@
-import { Flag, Time } from "@carbon/icons-react";
-import { OverflowMenu, OverflowMenuItem } from "@carbon/react";
+import { Timer } from "@carbon/icons-react";
+import { Button, FeatureFlags, MenuItem, MenuItemDivider, OverflowMenu } from "@carbon/react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { ScheduleSummary } from "../bridge/index.js";
+import { durationText } from "./chat-presentation.js";
 import { formatDateTime } from "./date-format.js";
+import { useDialogMenuTarget } from "./menu-items.js";
+import { Modal } from "./modal.js";
+import { useTicker } from "./ticker.js";
 
 /** When a schedule runs next, or why it does not, and what its last run found. */
 export function scheduleStatus(
@@ -45,50 +51,122 @@ export interface ChatScheduleListProps {
   onEnd(schedule: ScheduleSummary): void;
 }
 
-/**
- * Everything timed the conversation set for itself: one-time reminders, recurring duties and
- * goals, shown in the composer beside its queued messages. Pause holds a schedule; End stops it
- * for good. Either way the conversation is told before its next message.
- */
-export function ChatScheduleList({ schedules, disabled, onPause, onEnd }: ChatScheduleListProps) {
+export function timerCountdown(schedule: ScheduleSummary, now: number): string {
+  if (schedule.paused) return "Paused";
+  if (schedule.pending) return "Waiting";
+  if (!schedule.nextRunAt) return "No more runs";
+  const remaining = Date.parse(schedule.nextRunAt) - now;
+  return remaining > 0 ? durationText(Math.ceil(remaining / 1000) * 1000) : "Due";
+}
+
+/** Only the open dialog needs a ticking clock. */
+export function ChatTimersDialog({
+  busy,
+  onClose,
+  ...props
+}: ChatScheduleListProps & { busy: boolean; onClose(): void }) {
+  const { ref, menuProps } = useDialogMenuTarget();
+  const now = useTicker(
+    props.schedules.some((s) => !s.paused && !s.pending && !!s.nextRunAt),
+    1000,
+  );
+  return (
+    <Modal
+      title="Timers"
+      titleContent={
+        <span className="chat-timer-title">
+          <Timer size={20} aria-hidden="true" />
+          Timers
+        </span>
+      }
+      size="sm"
+      busy={busy}
+      onClose={onClose}
+    >
+      <div ref={ref}>
+        <ChatScheduleList {...props} {...menuProps} now={now} />
+      </div>
+    </Modal>
+  );
+}
+
+export function ChatScheduleList({
+  schedules,
+  disabled,
+  onPause,
+  onEnd,
+  now,
+  ...menuProps
+}: ChatScheduleListProps & { now: number; menuTarget?: Element }) {
   if (!schedules.length) return null;
   return (
-    <ul className="chat-schedules" aria-label="Schedules">
-      {schedules.map((schedule) => (
-        <li key={schedule.scheduleId} className="chat-schedule">
-          {schedule.goal ? (
-            <Flag size={16} aria-hidden="true" className="chat-schedule-icon" />
-          ) : (
-            <Time size={16} aria-hidden="true" className="chat-schedule-icon" />
-          )}
-          <span className="chat-schedule-name" title={scheduleDetail(schedule)}>
-            {schedule.name}
-          </span>
-          <span className="chat-schedule-meta">
-            <span className="chat-schedule-when">{scheduleStatus(schedule)}</span>
-            <OverflowMenu
-              id={`chat-schedule-actions-${schedule.scheduleId}`}
-              aria-label={`Actions for ${schedule.name}`}
-              iconDescription={`Actions for ${schedule.name}`}
-              flipped
-              size="sm"
-              disabled={disabled}
+    <FeatureFlags flags={{ "enable-v12-overflowmenu": true }}>
+      <ul className="chat-schedules" aria-label="Timers">
+        {schedules.map((schedule) => {
+          const when = schedule.when.startsWith("once, at ")
+            ? "Once"
+            : schedule.when.charAt(0).toUpperCase() + schedule.when.slice(1);
+          return (
+            <li
+              key={schedule.scheduleId}
+              className="chat-schedule"
+              title={[schedule.name, scheduleStatus(schedule), scheduleDetail(schedule)].join("\n")}
             >
-              <OverflowMenuItem
-                itemText={schedule.paused ? "Resume" : "Pause"}
-                disabled={!schedule.paused && !schedule.nextRunAt && !schedule.pending}
-                onClick={() => onPause(schedule, !schedule.paused)}
-              />
-              <OverflowMenuItem
-                itemText="End"
-                isDelete
-                hasDivider
-                onClick={() => onEnd(schedule)}
-              />
-            </OverflowMenu>
-          </span>
-        </li>
-      ))}
-    </ul>
+              <span className="chat-schedule-countdown" role="timer" aria-live="off">
+                {timerCountdown(schedule, now)}
+              </span>
+              <span className="chat-schedule-when">{when}</span>
+              <span className="chat-schedule-name">“{schedule.name}”</span>
+              <OverflowMenu
+                {...menuProps}
+                label={`Actions for ${schedule.name}`}
+                menuAlignment="bottom-end"
+                autoAlign
+                size="sm"
+                disabled={disabled}
+              >
+                <MenuItem
+                  label={schedule.paused ? "Resume" : "Pause"}
+                  disabled={!schedule.paused && !schedule.nextRunAt && !schedule.pending}
+                  onClick={() => onPause(schedule, !schedule.paused)}
+                />
+                <MenuItemDivider />
+                <MenuItem label="End" kind="danger" onClick={() => onEnd(schedule)} />
+              </OverflowMenu>
+            </li>
+          );
+        })}
+      </ul>
+    </FeatureFlags>
+  );
+}
+
+export function ChatTimers({
+  target,
+  busy,
+  ...props
+}: ChatScheduleListProps & { target: HTMLElement | null | undefined; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const count = props.schedules.length;
+  const trigger = (
+    <Button
+      type="button"
+      kind="ghost"
+      size="sm"
+      className="chat-timer-button"
+      aria-label={`Timers (${count})`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={() => setOpen(true)}
+    >
+      <Timer size={16} aria-hidden="true" />
+      {count}
+    </Button>
+  );
+  return (
+    <>
+      {target ? createPortal(trigger, target) : trigger}
+      {open && <ChatTimersDialog {...props} busy={busy} onClose={() => setOpen(false)} />}
+    </>
   );
 }
