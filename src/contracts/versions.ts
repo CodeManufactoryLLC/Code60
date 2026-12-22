@@ -10,13 +10,7 @@
 
 /** What a surface is (VER-1.2.1). */
 type VersionedSurfaceKind =
-  | "release"
-  | "wire"
-  | "store"
-  | "cache"
-  | "external"
-  | "content"
-  | "footprint";
+  "release" | "wire" | "store" | "cache" | "external" | "content" | "footprint";
 
 /**
  * How a surface is versioned: `semver` (the product), `equal` (one integer both ends match),
@@ -25,15 +19,7 @@ type VersionedSurfaceKind =
  * hash), `stable-id` (ids saved data refers to), or `none` (not versioned yet; see `gap`).
  */
 type VersionedSurfaceScheme =
-  | "semver"
-  | "equal"
-  | "range"
-  | "format"
-  | "key"
-  | "pinned"
-  | "fingerprint"
-  | "stable-id"
-  | "none";
+  "semver" | "equal" | "range" | "format" | "key" | "pinned" | "fingerprint" | "stable-id" | "none";
 
 /** A repository file and a piece of text in it that locates the version. */
 interface VersionSource {

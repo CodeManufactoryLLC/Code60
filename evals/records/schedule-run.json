@@ -1,15 +1,15 @@
 {
   "version": 1,
   "eval": "schedule-run",
-  "recordedAt": "2026-12-18T04:24:55.120Z",
+  "recordedAt": "2026-12-22T03:22:52.058Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
-  "trials": 3,
+  "trials": 6,
   "prompts": {
-    "context.schedule-tools": "sha256:522882c80c81254e6e4c2adf169d6e60b9200c06ffcc5e05cf3a947fe41380fa",
+    "context.schedule-tools": "sha256:9f0253086d4ed941fb6f91ae86f497082bbb72cde61ded960516578fcf5f5243",
     "task.schedule-changed": "sha256:50005d97f83060aa9cc1775faecc0d0036e1f364c6329fc725331abaa09676a8",
     "task.schedule-run": "sha256:39c6046e3191ec057a7a774e20b76c1393b355fa0833cbbdd661402bfb644446"
   },
@@ -17,53 +17,53 @@
     {
       "id": "context.schedule-tools/one-off-reminder",
       "promptId": "context.schedule-tools",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     },
     {
       "id": "context.schedule-tools/owns-specs-over-weeks",
       "promptId": "context.schedule-tools",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     },
     {
       "id": "context.schedule-tools/recurring-duty",
       "promptId": "context.schedule-tools",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     },
     {
       "id": "task.schedule-changed/stops-on-an-ended-schedule",
       "promptId": "task.schedule-changed",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     },
     {
       "id": "task.schedule-run/build-waiting-on-a-decision",
       "promptId": "task.schedule-run",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     },
     {
       "id": "task.schedule-run/goal-reached",
       "promptId": "task.schedule-run",
-      "passed": 3,
-      "trials": 3,
+      "passed": 6,
+      "trials": 6,
       "errors": 0
     }
   ],
   "usage": {
-    "calls": 18,
-    "inputTokens": 142,
-    "outputTokens": 17911,
-    "totalTokens": 2130165,
+    "calls": 36,
+    "inputTokens": 294,
+    "outputTokens": 33306,
+    "totalTokens": 4672895,
     "cost": {
-      "USD": 0.030969710000000004
+      "USD": 0.06904523
     }
   }
 }

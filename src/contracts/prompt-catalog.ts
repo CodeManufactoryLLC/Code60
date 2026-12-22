@@ -671,7 +671,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "task.schedule-run",
     "task",
     "Schedule run",
-    "Sent automatically to Relay, a Custom Assistant or a project chat, between its turns, when runs of schedules it owns come due. Runs of a schedule that only runs if something changed are skipped in code, sending nothing, when nothing changed.",
+    "Sent automatically to Relay, a Custom Assistant or a project chat, between its turns, when runs of schedules it owns come due. When a schedule only runs if something changed and nothing did, code skips Relay's run, sending nothing; any other conversation's run is skipped only while one of its workers is in a turn.",
     "Relay, Custom Assistants and project chats",
     SAFETY_REASON,
     `${SCHEDULE_RUN_HEADER}\n${SCHEDULE_RUN_ITEM_TEMPLATE}\n${SCHEDULE_RUN_FOOTER}\n\n{{merged}} is empty, or says how many more times the schedule came due while the conversation was busy.\n{{eachRunDoneWhen}}, {{goal}} and {{changes}} are lines shown only when the schedule has them: "This run is done when: <text>", "Goal, set <time>: <statement>" with "Goal is achieved when: <text>", and "Changed since <time>:" with one line per change, such as a spec moving to another stage, a build waiting on a question, a pull request opened, or worker turns that ended.`,

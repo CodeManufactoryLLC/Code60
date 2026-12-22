@@ -2,8 +2,7 @@ import type { ApplicationClient, MemoryDetail } from "../bridge/index.js";
 
 type Api = Pick<ApplicationClient, "memoryDetail">;
 export type RecallRecord =
-  | { detail: Pick<MemoryDetail, "record" | "incomplete"> }
-  | { unavailable: true };
+  { detail: Pick<MemoryDetail, "record" | "incomplete"> } | { unavailable: true };
 export const RECALL_PAGE_SIZE = 5;
 export const RECALL_CACHE_LIMIT = RECALL_PAGE_SIZE * 32;
 

@@ -158,7 +158,7 @@ export const MCP_SCHEDULE_TOOL_DEFINITIONS = [
   {
     name: "code60_set_schedule" as const,
     title: "Set a schedule",
-    description: `Schedule work for this conversation to come back to without the user prompting it. Pick the kind the user's request needs: a single reminder or check (inSeconds or at), such as looking at a build or deploy later; a recurring duty (everyMinutes, dailyAt or weeklyOn), such as triaging new issues every morning, with eachRunDoneWhen saying what makes one run done; or a goal to see through over days or weeks (goal, with onlyIfChanged so quiet runs cost nothing), set only when the user asks you to own or see something through. When the work has an end the user wants to reach or hear about, such as a pull request merging, set a goal whose doneWhen is that end, not a recurring duty that names the end only in its brief: a duty never ends itself. ${WHEN} ${DELIVERY} ${LIFETIME}`,
+    description: `Schedule work for this conversation to come back to without the user prompting it. Pick the kind the user's request needs: a single reminder or check (inSeconds or at), such as looking at a build or deploy later; a recurring duty (everyMinutes, dailyAt or weeklyOn), such as triaging new issues every morning, with eachRunDoneWhen saying what makes one run done; or a goal to see through over days or weeks (goal, with onlyIfChanged and, for Relay, the projects whose Factory it waits on, so Relay's quiet runs cost nothing), set only when the user asks you to own or see something through. When the work has an end the user wants to reach or hear about, such as a pull request merging, set a goal whose doneWhen is that end, not a recurring duty that names the end only in its brief: a duty never ends itself. ${WHEN} ${DELIVERY} ${LIFETIME}`,
     properties: {
       name: {
         type: "string",
@@ -254,7 +254,7 @@ export const MCP_SCHEDULE_TOOL_DEFINITIONS = [
       onlyIfChanged: {
         type: "boolean",
         description:
-          "Before each run Code60 looks, in code, at what changed since the last one: worker turns of this conversation that ended, and the Factory of each folder in projects. When nothing changed it skips the run without waking you, however long that lasts.",
+          "Before each run Code60 looks, in code, at what changed since the last one: worker turns of this conversation that ended, and the Factory of each folder in projects. When nothing changed Relay's run is skipped without waking you, however long that lasts; any other conversation's run is skipped only while one of its workers is in a turn, and is sent otherwise.",
       },
       projects: {
         type: "array",

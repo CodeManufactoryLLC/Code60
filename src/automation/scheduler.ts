@@ -38,8 +38,7 @@ type Active = {
 };
 
 export type DispatchTrigger =
-  | { type: "schedule"; scheduledFor: string; missed: boolean }
-  | { type: "manual" };
+  { type: "schedule"; scheduledFor: string; missed: boolean } | { type: "manual" };
 
 // Stored execution history is capped at EXECUTION_LIMIT (the state schema's bound). Reaching it
 // trims history down to EXECUTION_TRIM_TARGET, oldest finished first.
@@ -640,7 +639,8 @@ export class Scheduler {
         schedule.owner,
         schedule.watch?.projects ?? [],
       );
-      (book.runDue(schedule, now, lines) ? waiting : quiet).push(schedule.owner);
+      const busy = this.signals?.workersBusy?.(schedule.owner) ?? false;
+      (book.runDue(schedule, now, lines, busy) ? waiting : quiet).push(schedule.owner);
     }
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);

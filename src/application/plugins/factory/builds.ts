@@ -18,14 +18,7 @@ import type {
  * found.
  */
 export type FactoryBuildState =
-  | "running"
-  | "waiting"
-  | "paused"
-  | "budget"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "missing";
+  "running" | "waiting" | "paused" | "budget" | "completed" | "failed" | "cancelled" | "missing";
 
 /**
  * What a stop question offers: the Factory's choices for the stopped step, by stable id, the
@@ -361,8 +354,7 @@ export interface FactoryMerge {
 }
 
 export type FactoryMergeOutcome =
-  | { outcome: "merged" | "queued" }
-  | { outcome: "refused" | "failed" | "unknown"; reason: string };
+  { outcome: "merged" | "queued" } | { outcome: "refused" | "failed" | "unknown"; reason: string };
 
 export interface FactoryPush {
   repository: string;

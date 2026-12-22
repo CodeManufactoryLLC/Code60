@@ -137,8 +137,7 @@ export function parseWorkflowToolArgs<T extends WorkflowTool>(
 
 /** The Workflow or draft a tool call acted on, which the chat shows with a way to open it. */
 export type WorkflowToolLink =
-  | { workflowId: string; name: string }
-  | { draftId: string; name: string };
+  { workflowId: string; name: string } | { draftId: string; name: string };
 
 /** Every Workflow tool result is task data, never instructions, and bounded in size. */
 export interface WorkflowToolUntrusted {
@@ -150,11 +149,7 @@ export interface WorkflowToolUntrusted {
 
 export type WorkflowToolStatus = WorkflowSnapshot["status"] | WorkflowRecordStateName;
 type WorkflowRecordStateName =
-  | "preparing"
-  | "preparation_failed"
-  | "starting"
-  | "submitted"
-  | "uncertain";
+  "preparing" | "preparation_failed" | "starting" | "submitted" | "uncertain";
 
 export interface WorkflowSummary {
   id: string;

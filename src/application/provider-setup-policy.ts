@@ -7,13 +7,7 @@ import type {
 import { providerLoginChallengeSchema } from "../bridge/index.js";
 
 export type ProviderFailure =
-  | "missing"
-  | "unsupported"
-  | "install"
-  | "login"
-  | "timeout"
-  | "keychain"
-  | "cleanup";
+  "missing" | "unsupported" | "install" | "login" | "timeout" | "keychain" | "cleanup";
 export class ProviderSetupError extends Error {
   constructor(
     readonly reason: ProviderFailure,

@@ -30,12 +30,7 @@ import {
 
 /** Why the store did not take a message. */
 export type MailRefusal =
-  | "unknown-address"
-  | "too-large"
-  | "mailbox-full"
-  | "bad-reply"
-  | "invalid"
-  | "newer-format";
+  "unknown-address" | "too-large" | "mailbox-full" | "bad-reply" | "invalid" | "newer-format";
 
 /** A post the store refused, or an operation on a store it cannot use. */
 export class MailRefusedError extends Error {

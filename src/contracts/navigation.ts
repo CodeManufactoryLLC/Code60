@@ -1,14 +1,7 @@
 import { pluginPages } from "./plugins/index.js";
 
 type Group =
-  | "chat"
-  | "primary"
-  | "apps"
-  | "tables"
-  | "settings"
-  | "advanced"
-  | "experiments"
-  | "legacy";
+  "chat" | "primary" | "apps" | "tables" | "settings" | "advanced" | "experiments" | "legacy";
 export interface PageDefinition {
   id: string;
   label: string;

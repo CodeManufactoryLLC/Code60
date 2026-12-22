@@ -21,7 +21,7 @@ Every row below has a tier. The tier says what we promise and what evidence stan
 |---|---|---|---|---|
 | [Agent Client Protocol](https://agentclientprotocol.com) (ACP) | `1` | Client: launches agents and drives their sessions | 1 | [`acp-client.test.ts`](src/agents/acp-client.test.ts) |
 | [Model Context Protocol](https://modelcontextprotocol.io) (MCP), Code60's own server | `2025-11-25` (preferred), `2025-06-18`, `2025-03-26`, `2024-11-05` | Server: gives agents Code60's tools | 1 | [`mcp-server.test.ts`](src/application/mcp-server.test.ts), [`e2e.test.ts`](test/e2e.test.ts) |
-| MCP, connectors and the browser tool | Negotiated by the MCP SDK 1.32.2 (up to `2025-11-25`) | Client: connects to MCP servers you add, and to Playwright MCP | 1 | [`mcp-connector-protocol.test.ts`](test/mcp-connector-protocol.test.ts), [`browser-client.test.ts`](src/application/browser-client.test.ts) |
+| MCP, connectors and the browser tool | Negotiated by the MCP SDK 1.32.3 (up to `2025-11-25`) | Client: connects to MCP servers you add, and to Playwright MCP | 1 | [`mcp-connector-protocol.test.ts`](test/mcp-connector-protocol.test.ts), [`browser-client.test.ts`](src/application/browser-client.test.ts) |
 | MCP transport: stdio | n/a | Server and client | 1 | Same as above |
 | MCP transport: Streamable HTTP | n/a | Client (connectors) | 1 | [`mcp-authentication.test.ts`](test/mcp-authentication.test.ts), [`mcp-management.e2e.ts`](test/mcp-management.e2e.ts) |
 | [GitHub REST API](https://docs.github.com/rest) | `2022-11-28` (`X-GitHub-Api-Version`), through Octokit core 7.0.8 | Client: reads pull requests, issues and checks of each open project's `github.com` repository for the GitHub page and agent tools, and makes the GitHub page's fixed changes (comment, merge, close or reopen, rerun failed workflow runs) | 1 | [`github-octokit.test.ts`](test/github-octokit.test.ts), [`github-service.test.ts`](test/github-service.test.ts) |
@@ -73,7 +73,7 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 
 ### Planned desktop targets
 
-Code60 is being converted to Electron desktop apps. The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.7.0` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+Code60 is being converted to Electron desktop apps. The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.8.2` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
 
 | Planned target | Package | Supported today |
 |---|---|---|
