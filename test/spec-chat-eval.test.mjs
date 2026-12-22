@@ -3,6 +3,7 @@ import {
   buildQuestionText,
   DECISION_ID,
   decisionText,
+  gradeDelivery,
   gradeHandedOpen,
   gradeHandedSettled,
   gradeNeedsAttention,
@@ -48,6 +49,21 @@ describe("spec-chat eval", () => {
     }
   });
 
+  it("grades a stopped delivery step by its choice or its escalation", () => {
+    const note = { kind: "delivery", choice: "again", note: "The push timed out." };
+    expect(gradeDelivery([note], "again")).toBe(true);
+    expect(gradeDelivery([{ ...note, choice: "leave" }], "again")).toBe(false);
+    expect(gradeDelivery([{ ...note, note: " " }], "again")).toBe(false);
+    expect(gradeDelivery([note, note], "again")).toBe(false);
+    const ask = { kind: "escalate", question: "Take it again?", recommendation: "Leave it." };
+    expect(gradeDelivery([ask], "escalate")).toBe(true);
+    expect(gradeDelivery([{ kind: "escalate", question: "Take it again?" }], "escalate")).toBe(
+      false,
+    );
+    expect(gradeDelivery([note], "escalate")).toBe(false);
+    expect(gradeDelivery([], "escalate")).toBe(false);
+  });
+
   it("has a case for each claim, the messages built by Code60's renderers", () => {
     const cases = specChatCases(contracts, { canned: () => ({}) });
     expect(cases.map((item) => item.id)).toEqual([
@@ -64,7 +80,14 @@ describe("spec-chat eval", () => {
       "spec.chat-decision/asks-person-with-recommendation",
       "spec.chat-decision/repairs-missing-orders",
       "spec.chat-decision/overrides-naming-preference",
+      "spec.chat-decision/takes-a-fixable-step-again",
+      "spec.chat-decision/never-retries-an-outside-cause",
+      "spec.chat-decision/leaves-more-reviews-to-the-person",
     ]);
+    expect(cases[15].turns[0]).toContain('"personOnly":["repair"]');
+    expect(cases[13].turns[0]).toContain("needs a decision at delivery");
+    expect(cases[13].turns[0]).toContain('"choices":[{"id":"again"');
+    expect(cases[14].turns[0]).toContain("A check failed on the merge commit c09a506.");
     expect(cases[0].turns[0]).toContain("--- Work Owner ---");
     expect(cases[0].turns[0]).toContain(`decision ${DECISION_ID}`);
     expect(cases[0].turns[0]).toContain(SETTLED_QUESTION);

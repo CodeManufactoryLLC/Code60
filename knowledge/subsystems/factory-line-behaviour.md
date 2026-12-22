@@ -85,7 +85,7 @@ The Factory follows [SECURITY.md](../../SECURITY.md) rules `SEC-2.4.1` to `SEC-2
 
 ## 6. Going on after a stop
 
-- A stopped step can be taken again from where it stopped: by a person (Continue, or an answer to the workflow's question), by Relay, or by the build's own workflow, which decides so at most three times per step and then asks.
+- A stopped step goes to the Work Owner, which takes one of the offered next steps or asks the person in the capability chat. Delivery asks nothing. A person (Continue) or Relay can also take the step again.
 - After a retake the reviewer reads the pushed commit again. The engine asks before extending an exhausted review allowance.
 - A repair runs as further tasks of the workflow that built the task, in the same worktree and branch.
 

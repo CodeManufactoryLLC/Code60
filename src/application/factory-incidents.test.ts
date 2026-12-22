@@ -823,7 +823,7 @@ describe("a Factory build waiting on a question in the Debugger", () => {
     ]);
     expect(h.plugins.factoryAttention()).toEqual([]);
     const note = (await h.item(task.id))?.note ?? "";
-    expect(note).toContain("Waiting for your answer on the workflow.");
+    expect(note).toContain("Waiting for an answer on the workflow.");
 
     const { alerts, open } = await h.observe();
     // The workflow's own alert asks for the answer: the Inbox gets nothing new (REQ-14).

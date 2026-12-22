@@ -3756,7 +3756,7 @@ describe("Factory steps decided by the build's workflow", () => {
     expect(await item(task.id)).toMatchObject({
       asked: true,
       stage: "merge",
-      note: expect.stringContaining("Waiting for your answer on the workflow. Pull request 12"),
+      note: expect.stringContaining("Waiting for an answer on the workflow. Pull request 12"),
     });
     // The workflow waits: nothing is sent, however often the Factory checks.
     finish("waiting");

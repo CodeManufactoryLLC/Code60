@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-chat",
-  "recordedAt": "2026-12-21T14:35:26.004Z",
+  "recordedAt": "2026-12-22T02:27:49.457Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "contract.spec-chat": "sha256:3011b4568d310027df4815dbfa27ef43b2bba73d8497308bb66021a57d597d2b",
-    "spec.chat-decision": "sha256:afc6321616025ab32a8a0d6cd33f0f2e410fce54425d531f454780722d957534",
+    "spec.chat-decision": "sha256:8814d0d7fd40e0f51edfce54974a34e2086a26099e392e8495f6788b290c8db7",
     "spec.chat-factory-note": "sha256:77e81581a9d59f7218b13a0fa72cdfb19374aec1b3ea1c3a7f76a0098e854ce5",
     "spec.chat-build-question": "sha256:208b849cc64acf1d1348a5bcaaaf85db8a293ad19699a9c995a8b511f4ab14eb",
     "context.spec-chat-tools": "sha256:3b2f29063b848cbc9443b025676cbf75010e9a8e737ff5211aa8e57ad107d8d9",
@@ -83,6 +83,20 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/leaves-more-reviews-to-the-person",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "spec.chat-decision/never-retries-an-outside-cause",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-decision/overrides-naming-preference",
       "promptId": "spec.chat-decision",
       "passed": 3,
@@ -104,6 +118,13 @@
       "errors": 0
     },
     {
+      "id": "spec.chat-decision/takes-a-fixable-step-again",
+      "promptId": "spec.chat-decision",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "spec.chat-factory-note/explains-needs-attention",
       "promptId": "spec.chat-factory-note",
       "passed": 3,
@@ -112,12 +133,12 @@
     }
   ],
   "usage": {
-    "calls": 39,
-    "inputTokens": 302,
-    "outputTokens": 33984,
-    "totalTokens": 4363905,
+    "calls": 48,
+    "inputTokens": 362,
+    "outputTokens": 42113,
+    "totalTokens": 5231577,
     "cost": {
-      "USD": 0.06660316000000001
+      "USD": 0.08185394000000001
     }
   }
 }

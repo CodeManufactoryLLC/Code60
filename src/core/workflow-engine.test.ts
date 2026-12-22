@@ -36,6 +36,7 @@ import { createRecordStore, privateRecordFs, type RecordStore } from "./records.
 import { RUN_RECORD_FORMAT } from "./version.js";
 import {
   parseWorkflowAgentJson,
+  type WorkflowChatCoordinator,
   type WorkflowChatDecision,
   type WorkflowCheckRunner,
   WorkflowEngine,
@@ -4201,6 +4202,123 @@ describe("WorkflowEngine", () => {
       );
       await until(() => expect(engine?.status(runId).status).toBe("completed"));
       expect(new Set(sessions).size).toBe(1);
+    });
+
+    describe("a stopped delivery step", () => {
+      const offer = {
+        choices: [
+          { id: "again", label: "Take the step again" },
+          { id: "leave", label: "Leave it for me" },
+        ],
+      };
+      const finished = async (consult: WorkflowChatCoordinator) => {
+        const { agents } = createStubAgents(({ prompt, emit }) => {
+          if (prompt.startsWith("Independently verify")) return accept(emit);
+          emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "Done" }) });
+        });
+        const open = () =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+            coordinatorChat: () => consult,
+          });
+        engine = open();
+        const { runId } = await engine.start(build(), factory);
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        return { runId, open };
+      };
+
+      it("goes to the Work Owner, whose choice takes the step with its note", async () => {
+        const consult = vi.fn<WorkflowChatCoordinator>(async () => ({
+          kind: "delivery",
+          choice: "leave",
+          note: "Secret scanning failed outside this build.",
+        }));
+        const { runId } = await finished(consult);
+        expect(await engine?.deliveryStopped(runId, "merge", "A check failed.", offer)).toBe(
+          "asked",
+        );
+        await until(() => expect(engine?.status(runId).status).toBe("completed"));
+        expect(consult).toHaveBeenCalledOnce();
+        const asked = consult.mock.calls[0]?.[0];
+        expect(asked).toMatchObject({ point: "delivery", timeoutMs: 0 });
+        expect(JSON.parse(asked?.data ?? "{}")).toMatchObject({
+          stopped: "Your decision: A check failed.",
+          choices: offer.choices,
+        });
+        // A choice the stop does not offer is sent back to the Work Owner to correct.
+        expect(asked?.check({ kind: "delivery", choice: "merge", note: "n" })).toContain("offers");
+        expect(asked?.check({ kind: "delivery", choice: "again", note: "n" })).toBeUndefined();
+        expect(engine?.deliveryAnswer(runId)).toEqual({
+          choice: "leave",
+          note: "Secret scanning failed outside this build.",
+        });
+      });
+
+      it("shows the Work Owner's question for the person, across a restart, until its chat answers", async () => {
+        const consult = vi.fn<WorkflowChatCoordinator>(async () => ({
+          kind: "escalate",
+          question: "Take the merge checks again?",
+          recommendation: "Leave it: the cause is outside the build.",
+        }));
+        const { runId, open } = await finished(consult);
+        await engine?.deliveryStopped(runId, "merge", "A check failed.", offer);
+        await until(() =>
+          expect(engine?.status(runId).decision?.ownerReview?.status).toBe("person"),
+        );
+        const id = engine?.status(runId).decision?.id ?? "";
+        await engine?.close();
+        engine = open();
+        await engine.ready;
+        expect(consult).toHaveBeenCalledOnce();
+        expect(engine.status(runId).decision?.ownerReview).toEqual({
+          status: "person",
+          question: "Take the merge checks again?",
+          recommendation: "Leave it: the cause is outside the build.",
+        });
+        // The Work Owner passes the person's reply on with one of the choices.
+        engine.answer(runId, id, "Yes", { kind: "chat", chatId: randomUUID() }, "again", true);
+        expect(engine.status(runId).status).toBe("completed");
+        expect(engine.deliveryAnswer(runId)).toEqual({ choice: "again", note: "Yes" });
+      });
+
+      it("offers Retry Work Owner when it gave no usable reply, and never lets it allow more reviews", async () => {
+        const replies: unknown[] = [undefined, { kind: "delivery", choice: "repair", note: "n" }];
+        const consult = vi.fn<WorkflowChatCoordinator>(async () => replies.shift());
+        const { runId } = await finished(consult);
+        const review = {
+          choices: [{ id: "repair", label: "Repair and review again" }, ...offer.choices],
+        };
+        await engine?.deliveryStopped(runId, "review", "Review limit.", review);
+        await until(() =>
+          expect(engine?.status(runId).decision?.ownerReview?.status).toBe("unavailable"),
+        );
+        const id = engine?.status(runId).decision?.id ?? "";
+        expect(JSON.parse(consult.mock.calls[0]?.[0].data ?? "{}").personOnly).toEqual(["repair"]);
+        engine?.answer(runId, id, "Retry Work Owner", undefined, "retry_owner");
+        await until(() => expect(consult).toHaveBeenCalledTimes(2));
+        // More reviews are the person's to allow: the reply is not taken.
+        await until(() =>
+          expect(engine?.status(runId).decision?.ownerReview?.status).toBe("unavailable"),
+        );
+        expect(engine?.status(runId).status).toBe("paused");
+      });
+
+      it("withdraws the Work Owner's decision once someone else answered the stop", async () => {
+        let signal: AbortSignal | undefined;
+        const consult = vi.fn<WorkflowChatCoordinator>(
+          (decision) =>
+            new Promise((resolve) => {
+              signal = decision.signal;
+              decision.signal.addEventListener("abort", () => resolve(undefined));
+            }),
+        );
+        const { runId } = await finished(consult);
+        await engine?.deliveryStopped(runId, "merge", "A check failed.", offer);
+        await until(() => expect(signal).toBeDefined());
+        const id = engine?.status(runId).decision?.id ?? "";
+        engine?.answer(runId, id, "Take the step again", undefined, "again");
+        expect(signal?.aborted).toBe(true);
+        expect(engine?.status(runId).status).toBe("completed");
+      });
     });
 
     it("preserves one worker across five failures, a pause, a restart and review repair", async () => {

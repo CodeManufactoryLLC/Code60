@@ -209,7 +209,11 @@ function recordFormat(record: RunRecord): number {
   if (record.workflow?.agentTime) {
     if (record.workflow.amendment) return 5;
     const slots = record.workflow.slots;
-    return Array.isArray(slots) && slots.some((slot) => slot?.question?.ownerReview) ? 4 : 3;
+    const hold = record.workflow.hold as { question?: { ownerReview?: unknown } } | undefined;
+    return hold?.question?.ownerReview ||
+      (Array.isArray(slots) && slots.some((slot) => slot?.question?.ownerReview))
+      ? 4
+      : 3;
   }
   return record.parent !== undefined ||
     record.children !== undefined ||

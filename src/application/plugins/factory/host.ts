@@ -1482,7 +1482,7 @@ export class HostFactory {
         ...prepared,
         stoppedAt: held.stoppedAt,
         asked: true,
-        note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
+        note: `Waiting for an answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
       });
       return;
     }
