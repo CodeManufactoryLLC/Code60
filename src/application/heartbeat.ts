@@ -671,9 +671,12 @@ export class HeartbeatService {
               v.availableBytes >= LOW_DISK_PAUSE_BYTES &&
               v.availableBytes < LOW_DISK_WARNING_BYTES,
           );
-          const allAboveResume = results.every(
-            (v) => v.availableBytes === null || v.availableBytes >= LOW_DISK_RESUME_BYTES,
-          );
+          // An unknown reading is not evidence of recovery: only confirmed readings may resume.
+          const allAboveResume =
+            results.length > 0 &&
+            results.every(
+              (v) => v.availableBytes !== null && v.availableBytes >= LOW_DISK_RESUME_BYTES,
+            );
           const sched = this.ports.scheduler.status();
           // Jobs resumed by hand since Heartbeat paused them: the pause is no longer Heartbeat's,
           // so a later pause by the user must not be undone automatically.

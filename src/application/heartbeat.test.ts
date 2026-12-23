@@ -245,6 +245,64 @@ describe("HeartbeatService", () => {
     await service.stop();
   });
 
+  it("keeps the low-disk pause and claims no recovery while every reading is unknown (#944)", async () => {
+    const env = await makeStateEnv();
+    let availableBytes: number | null = 1 * 1024 ** 3;
+    let pausedAll = false;
+    const pauseAll = vi.fn(async () => {
+      pausedAll = true;
+    });
+    const resumeAll = vi.fn(async () => {
+      pausedAll = false;
+    });
+    const service = new HeartbeatService(
+      makePorts(env, {
+        probeVolumes: async (inputs) =>
+          inputs.map((i) => ({
+            id: i.id,
+            label: i.label,
+            path: i.path,
+            availableBytes,
+            totalBytes: availableBytes === null ? null : 100 * 1024 ** 3,
+            freePercent: null,
+          })),
+        scheduler: {
+          status: () => ({
+            version: 1,
+            appVersion: "0.5.0-beta",
+            pid: process.pid,
+            startedAt: "2026-11-27T10:00:00.000Z",
+            revision: 1,
+            pausedAll,
+            block: null,
+            activeExecutionId: null,
+            activeExecutionIds: [],
+          }),
+          executionCount: () => 10,
+          listEnabledJobs: () => [],
+          resolveBlock: async () => true,
+          pauseAll,
+          resumeAll,
+        },
+      }),
+    );
+    await service.start();
+    await service.handle({ action: "run", mode: "maintain" });
+    expect(pauseAll).toHaveBeenCalledTimes(1);
+
+    availableBytes = null;
+    const unknownSnap = await service.handle({ action: "run", mode: "maintain" });
+    expect(resumeAll).not.toHaveBeenCalled();
+    expect(unknownSnap.lowDiskPausedByHeartbeat).toBe(true);
+    expect(JSON.stringify(unknownSnap)).not.toContain("low_disk_resumed");
+
+    availableBytes = 5 * 1024 ** 3;
+    const resumedSnap = await service.handle({ action: "run", mode: "maintain" });
+    expect(resumeAll).toHaveBeenCalledTimes(1);
+    expect(resumedSnap.lowDiskPausedByHeartbeat).toBe(false);
+    await service.stop();
+  });
+
   it("auto-clears verified leftover_agent scheduler block and persists updated policy", async () => {
     const env = await makeStateEnv();
     let block: { reason: "leftover_agent"; executionId: string; runId: string } | null = {
