@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workstream",
-  "recordedAt": "2026-12-23T00:14:28.431Z",
+  "recordedAt": "2026-12-23T06:21:36.170Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -11,10 +11,10 @@
   "prompts": {
     "context.comms-tools": "sha256:c1c29e06adcd9ff0de04b1246461759f2712fdf2c13be136d003a72f20aa1b59",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
-    "contract.workstream": "sha256:928273f9d4a8508beee69eaa982fdd7fc92d1b239fb6067a4e7e16083fe68562",
-    "contract.workstream-assistant": "sha256:7fb8760efbd826f30973ec0bc006f25d2a345519fa3167d9fab1b3652b6d5579",
+    "contract.workstream": "sha256:11102864d83ac03870c6e75004164b1ebd24f13ecedab4c4c4d4d83f3ee4f580",
+    "contract.workstream-assistant": "sha256:6c727a308590e9ca7deeeeb0e431bde87071a2c5ecc3d27f24a20086a053e46c",
     "context.workstream-assistants": "sha256:7186763b3551f5aff547dc67acacc9266705e612a2660c915054b35e73bf395e",
-    "context.workstream-tools": "sha256:95075dd8fdc75add9a734d4aa6f9f5f347034b5a7c7b0aec899d04f43a5e4492",
+    "context.workstream-tools": "sha256:c9c185b5d9430b8a1bcce107817a04c1d347d96c174ea4e1ed964e90920bb210",
     "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.workstream-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
     "context.workstream-event": "sha256:dc747e4b8b2bcac130f1eed43caf8df11cf626ca0392c444cd6db6b899c78849",
@@ -113,6 +113,13 @@
       "errors": 0
     },
     {
+      "id": "contract.workstream/marks-a-step-when-it-finishes",
+      "promptId": "contract.workstream",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "contract.workstream/shows-a-spec-and-waits",
       "promptId": "contract.workstream",
       "passed": 3,
@@ -121,12 +128,12 @@
     }
   ],
   "usage": {
-    "calls": 42,
-    "inputTokens": 510,
-    "outputTokens": 67671,
-    "totalTokens": 6308842,
+    "calls": 45,
+    "inputTokens": 524,
+    "outputTokens": 75356,
+    "totalTokens": 6510319,
     "cost": {
-      "USD": 0.10678954999999998
+      "USD": 0.11377698000000001
     }
   }
 }

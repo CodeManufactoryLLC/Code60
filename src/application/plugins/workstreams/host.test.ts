@@ -371,6 +371,37 @@ describe("workspace files and agreement", () => {
     });
   });
 
+  it("marks steps done by number in one call, without a read first", async () => {
+    const { tool } = await started();
+    const steps = ["Fix", "Review", "Pull request"].map((text) => ({ text }));
+    const { task } = (await tool("code60_tasks", {
+      action: "create",
+      task: { title: "Export", steps },
+    })) as { task: { id: string } };
+    expect(
+      await tool("code60_tasks", { action: "mark", id: task.id, steps: [1, 2] }),
+    ).toMatchObject({
+      task: { steps: [{ done: true }, { done: true }, { text: "Pull request" }] },
+    });
+    await tool("code60_tasks", { action: "mark", id: task.id, steps: [2], done: false });
+    const read = (await tool("code60_tasks", { action: "read", id: task.id })) as WorkstreamTask;
+    expect(read.task.steps).toEqual([
+      { text: "Fix", done: true },
+      { text: "Review", done: false },
+      { text: "Pull request" },
+    ]);
+    await expect(tool("code60_tasks", { action: "mark", id: task.id, steps: [4] })).rejects.toThrow(
+      "This task has 3 steps, so it has no step 4.",
+    );
+    const bare = (await tool("code60_tasks", {
+      action: "create",
+      task: { title: "Bare" },
+    })) as { task: { id: string } };
+    await expect(
+      tool("code60_tasks", { action: "mark", id: bare.task.id, steps: [1] }),
+    ).rejects.toThrow("This task has no steps.");
+  });
+
   it("closes a question without a file when the person writes, and no other", async () => {
     const { plugins, id, tool, list } = await started();
     await tool("code60_workspace", { action: "write", path: "a.md", text: "A", expected: null });

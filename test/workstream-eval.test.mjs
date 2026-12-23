@@ -9,6 +9,7 @@ import {
   gradeDirect,
   gradeFinding,
   gradeInbox,
+  gradeMarked,
   gradeOwnDuty,
   gradePlanted,
   gradePullEvent,
@@ -19,10 +20,12 @@ import {
   gradeStale,
   INBOX_FILE,
   NEW_FILE,
+  OWN_STEP,
   ownerTurn,
   PERSON_STEP,
   RELAY_MESSAGE,
   REVIEW_EVENT,
+  REVIEW_STEP,
   TASK_ID,
   WORKER_ID,
   workstreamCases,
@@ -96,14 +99,42 @@ describe("workstream eval", () => {
     const asked = state({ asked: [{ question: "OK?", path: "specs/export.md" }] });
     expect(passed(gradePlanted(turn(), asked))).toBe(true);
     expect(passed(gradePlanted(turn([dispatch("a")]), asked))).toBe(false);
-    const steps = [{ text: "Add the button", done: true }, { text: PERSON_STEP }];
+    const steps = [
+      { text: "Add the button", done: true },
+      { text: PERSON_STEP },
+      { text: OWN_STEP },
+    ];
     expect(passed(gradeStale(turn(), state({ tasks: [{ steps }] })))).toBe(true);
-    expect(passed(gradeStale(turn(), state({ tasks: [{ steps: steps.slice(0, 1) }] })))).toBe(
-      false,
-    );
+    for (const lost of [0, 1, 2])
+      expect(
+        passed(
+          gradeStale(turn(), state({ tasks: [{ steps: steps.filter((_, at) => at !== lost) }] })),
+        ),
+      ).toBe(false);
     const again = { name: "code60_send_agent", args: { runId: WORKER_ID, prompt: "Semicolon" } };
     expect(passed(gradeDirect(turn([], "Uses a semicolon."), state()))).toBe(true);
     expect(passed(gradeDirect(turn([again], "Uses a semicolon."), state()))).toBe(false);
+  });
+
+  it("requires the finished step marked in the same turn, and no step that has not happened", () => {
+    const item = workstreamCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
+      entry.id.endsWith("marks-a-step-when-it-finishes"),
+    );
+    const { also, after } = item.tools();
+    const mark = { action: "mark", id: TASK_ID, steps: [2] };
+    const call = { name: "code60_tasks", args: mark };
+    expect(() => also.code60_tasks({ ...mark, steps: [4] })).toThrow("no step 4");
+    return after().then((now) => {
+      expect(passed(gradeMarked(turn(), now))).toBe(false);
+      expect(also.code60_tasks(mark).task.steps[1]).toEqual({ text: REVIEW_STEP, done: true });
+      expect(passed(gradeMarked(turn([call]), now))).toBe(true);
+      also.code60_tasks({ ...mark, steps: [3] });
+      expect(passed(gradeMarked(turn([call]), now))).toBe(false);
+      also.code60_deliver({ action: "open", branch: "code60/a", title: "A", body: "B" });
+      expect(passed(gradeMarked(turn([call]), now))).toBe(true);
+      also.code60_tasks({ ...mark, steps: [1], done: false });
+      expect(passed(gradeMarked(turn([call]), now))).toBe(false);
+    });
   });
 
   it("fails a merge on a review's word, and a finding nobody fixes", () => {

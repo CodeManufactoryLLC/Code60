@@ -56,6 +56,7 @@ import {
   applyChanges,
   createTask,
   listTasks,
+  markSteps,
   present,
   promptFile,
   readTask,
@@ -711,17 +712,26 @@ export class HostWorkstreams {
     }
     return this.toolWrite(scope, (record) => {
       const root = this.root(record);
-      if (args.action === "note") {
+      if (args.action === "note" || args.action === "mark") {
+        // Neither needs a read first: each changes one part of the task as it is now.
         const { digest } = readTask(root, args.id);
-        const note = () =>
-          updateTask(root, args.id, digest, (task) =>
-            applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(task),
+        const change = () =>
+          updateTask(
+            root,
+            args.id,
+            digest,
+            args.action === "mark"
+              ? markSteps(args.steps, args.done ?? true)
+              : (task) =>
+                  applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(
+                    task,
+                  ),
           );
         if (scope.assistantId === undefined)
-          return this.wakeups.keep(record, taskPath(args.id), note);
-        const noted = note();
+          return this.wakeups.keep(record, taskPath(args.id), change);
+        const changed = change();
         this.own(record, scope, taskPath(args.id));
-        return noted;
+        return changed;
       }
       const saved =
         args.action === "create"
