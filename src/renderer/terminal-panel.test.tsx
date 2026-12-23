@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient } from "../bridge/index.js";
-import { createTrailing, handleTerminalKeyEvent, TerminalPanel } from "./terminal-panel.js";
+import {
+  createTerminalOutputRouter,
+  createTrailing,
+  handleTerminalKeyEvent,
+  TerminalPanel,
+} from "./terminal-panel.js";
 
 describe("TerminalPanel", () => {
   it("renders accessible terminal header and starting viewport", () => {
@@ -176,5 +181,53 @@ describe("TerminalPanel", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("createTerminalOutputRouter", () => {
+  const data = (id: string, text: string) => ({ id, type: "data" as const, data: text });
+
+  it("replays output that arrived for the new terminal while its open was pending", () => {
+    const router = createTerminalOutputRouter();
+    router.beginOpen();
+    router.handle(data("other", "noise"));
+    router.handle(data("mine", "hello "));
+    expect(router.opened("mine")).toEqual(["hello "]);
+    expect(router.bufferedCount()).toBe(0);
+    expect(router.handle(data("mine", "world"))).toEqual({ kind: "write", data: "world" });
+    expect(router.handle(data("other", "noise"))).toBeNull();
+  });
+
+  it("buffers nothing after the shell exits", () => {
+    const router = createTerminalOutputRouter();
+    router.beginOpen();
+    router.opened("mine");
+    expect(router.handle({ id: "mine", type: "exit", code: 0, signal: null })).toEqual({
+      kind: "exit",
+      code: 0,
+      signal: null,
+    });
+    expect(router.activeId()).toBeNull();
+    for (let index = 0; index < 100; index += 1) router.handle(data("other", "x"));
+    expect(router.bufferedCount()).toBe(0);
+  });
+
+  it("drops the buffer and stops buffering when the open fails", () => {
+    const router = createTerminalOutputRouter();
+    router.beginOpen();
+    router.handle(data("other", "x"));
+    expect(router.bufferedCount()).toBe(1);
+    router.failed();
+    expect(router.bufferedCount()).toBe(0);
+    router.handle(data("other", "x"));
+    expect(router.bufferedCount()).toBe(0);
+  });
+
+  it("ignores exit events for other terminals", () => {
+    const router = createTerminalOutputRouter();
+    router.beginOpen();
+    router.opened("mine");
+    expect(router.handle({ id: "other", type: "exit", code: 1, signal: null })).toBeNull();
+    expect(router.activeId()).toBe("mine");
   });
 });
