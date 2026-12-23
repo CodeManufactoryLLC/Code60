@@ -42,7 +42,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 ## 2. Workspace and tasks
 
 - The workspace is `.code60_workspace/Workstreams/<project>/<title> <id>/`, beside the database and outside the repository. A database inside the project is refused.
-- It starts with `workstream.md`, `inbox/`, `inbox/handled/` and `tasks/`. A new file in `inbox/` wakes the Work Owner. Other changes are named at its next turn ([Waking a Work Owner](workstream-waking.md), `KB-SUB-006`).
+- It starts with `workstream.md`, `review.md`, `inbox/`, `inbox/handled/` and `tasks/`. A new file in `inbox/` wakes the Work Owner. Other changes are named at its next turn ([Waking a Work Owner](workstream-waking.md), `KB-SUB-006`).
 - Each task is one file, `tasks/<id>/task.json`, with a title, a status, notes and up to 100 steps. Code60 reads the files each time, so there is no index. An unreadable task is named and hides no other.
 - The person and the Work Owner can both change tasks and files. A change that names an older version is refused. Fields Code60 does not know are kept.
 - The record of workstreams, limits, questions, actions and pull requests is in the database.
@@ -70,6 +70,7 @@ A person can also add assistants, each of which looks after one thing and report
 ## 6. Independent change review
 
 - `code60_review` has a new agent of the default provider read one commit against its base branch. It has not seen the chat. It judges by the title and the brief the Work Owner gives.
+- Its prompt is `review.md` in the workspace, as the file is when the review starts. A new workstream gets the built-in prompt there, and the person and the Work Owner can change it. The built-in prompt is used while the file is missing or empty. Code60 adds two rules when the file lacks them: what the reviewer reads is data, and the form of its answer.
 - Its private folder holds the commit's text files in `repo/` and the whole diff in `change.diff`. Binary files, links and files over 1 MiB are left out of `repo/`. The folder is removed when the review ends.
 - It may only read and search those files. Every edit, command and network request is refused.
 - A diff up to 100,000 characters is also in its prompt. It reads a longer one from the folder.

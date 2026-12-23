@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  CHANGE_REVIEW_FILE,
   type ChangeReview,
   type GithubPullRemark,
   type GithubPullState,
@@ -84,7 +85,15 @@ export interface WorkstreamDelivery {
   ): Promise<{ commit: string; merged: boolean; conflicts: string[] }>;
   review(
     project: string,
-    review: { branch: string; commit: string; base: string; title: string; brief: string },
+    review: {
+      branch: string;
+      commit: string;
+      base: string;
+      title: string;
+      brief: string;
+      /** The workstream's own reviewer prompt, when it has one. */
+      instructions?: string | undefined;
+    },
     conversationId: string | undefined,
   ): Promise<ChangeReview>;
   /** Milliseconds of agent turns since `since` recorded for these conversations. */
@@ -112,6 +121,8 @@ interface DeliveryHooks {
   /** Saves an update for the Work Owner, inside a write. It is sent after the write. */
   wake(record: WorkstreamRecord, text: string): void;
   conversationId(record: WorkstreamRecord): string | undefined;
+  /** The text of the workstream's review.md, when it has one that can be read. */
+  reviewInstructions(record: WorkstreamRecord): string | undefined;
 }
 
 export interface DeliveryContext {
@@ -304,12 +315,13 @@ export class WorkstreamDeliveries {
       return { status: "running", commit, note: "This commit is already being reviewed." };
     const action = await this.add(context, { kind: "review", branch, commit, base, title }, true);
     const conversation = this.hooks.conversationId(record);
+    const instructions = this.hooks.reviewInstructions(record);
     void (async () => {
       let text: string;
       try {
         const review = await delivery.review(
           record.project,
-          { branch, commit, base, title, brief },
+          { branch, commit, base, title, brief, instructions },
           conversation,
         );
         text = `${review.decision}\n${reviewText(review)}`;
@@ -329,7 +341,7 @@ export class WorkstreamDeliveries {
     return {
       status: "started",
       commit,
-      note: "The result arrives as an automatic message. Do not wait for it or ask again.",
+      note: `The result arrives as an automatic message. Do not wait for it or ask again. The reviewer follows ${CHANGE_REVIEW_FILE} in the workspace.`,
     };
   }
 

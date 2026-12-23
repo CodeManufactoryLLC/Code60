@@ -4,6 +4,8 @@ import {
   type AnswerWorkstream,
   type ArchiveWorkstream,
   type BriefWorkstream,
+  CHANGE_REVIEW_FILE,
+  CHANGE_REVIEW_INSTRUCTIONS,
   type ConfirmWorkstreamAction,
   type CreateWorkstream,
   formatAddress,
@@ -172,6 +174,14 @@ export class HostWorkstreams {
         this.#chats?.notify(project, id, key, renderWorkstreamEvent(text)),
       wake: (record, text) => this.wakeups.add(record, text),
       conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
+      reviewInstructions: (record) => {
+        try {
+          return readCapabilityText(this.root(record), CHANGE_REVIEW_FILE)?.text;
+        } catch {
+          // A file that cannot be read as text leaves the built-in prompt in use.
+          return undefined;
+        }
+      },
     });
   }
 
@@ -323,6 +333,13 @@ export class HostWorkstreams {
           root,
           "workstream.md",
           `# ${request.title}\n\n## Purpose\n\n## How this workstream works\n`,
+          null,
+          storage.onRollback,
+        );
+        writeCapabilityText(
+          root,
+          CHANGE_REVIEW_FILE,
+          `${CHANGE_REVIEW_INSTRUCTIONS}\n`,
           null,
           storage.onRollback,
         );

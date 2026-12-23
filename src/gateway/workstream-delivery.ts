@@ -85,12 +85,12 @@ export function workstreamDelivery({
       const commit = await github.fetchBase(project, base);
       return need(git.mergeBase)(path, branch, commit);
     },
-    async review(project, { branch, commit, base, title, brief }, conversationId) {
+    async review(project, { branch, commit, base, title, brief, instructions }, conversationId) {
       const from = await github.fetchBase(project, base);
       const diff = await need(git.commitDiff)(project, from, commit);
       if (!diff.trim()) throw new Error(`${branch} has no committed changes against ${base}.`);
       return review(
-        { title, intent: brief, requirements: [], notes: "", diff },
+        { instructions, title, intent: brief, requirements: [], notes: "", diff },
         (dest, signal) => need(git.exportTree)(project, commit, dest, signal),
         conversationId,
       );

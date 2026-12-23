@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkstreamTask } from "../../../bridge/index.js";
+import { CHANGE_REVIEW_INSTRUCTIONS, type WorkstreamTask } from "../../../bridge/index.js";
 import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
@@ -72,7 +72,8 @@ const request = (id: string) => ({ ...identity, id });
 describe("workstreams", () => {
   it("creates one private folder, once for a repeated request", async () => {
     const { plugins, id, root } = await started();
-    expect((await readdir(root)).sort()).toEqual(["inbox", "tasks", "workstream.md"]);
+    expect((await readdir(root)).sort()).toEqual(["inbox", "review.md", "tasks", "workstream.md"]);
+    expect(await readFile(join(root, "review.md"), "utf8")).toBe(`${CHANGE_REVIEW_INSTRUCTIONS}\n`);
     await plugins.invoke("workstreams", "create", { ...request(id), title: "Refunds" });
     expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toHaveLength(1);
     expect(await readdir(project)).toEqual([]);
@@ -352,7 +353,7 @@ describe("coming back", () => {
       briefing: () => (asked.length ? "waiting" : null),
     });
     const age = async (path: string, at: Date) => utimes(join(now.root, path), at, at);
-    await age("workstream.md", new Date(0));
+    for (const file of ["workstream.md", "review.md"]) await age(file, new Date(0));
     const visit = () => now.plugins.invoke("workstreams", "visit", request(now.id));
     await visit();
     return { ...now, asked, open, time, age, visit };

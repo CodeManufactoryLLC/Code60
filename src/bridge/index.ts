@@ -224,6 +224,8 @@ import {
 export {
   type AgentAddress,
   asSentence,
+  CHANGE_REVIEW_FILE,
+  CHANGE_REVIEW_INSTRUCTIONS,
   type ChangeReview,
   COMMS_LIMITS,
   COMMS_UNTRUSTED_NOTICE,

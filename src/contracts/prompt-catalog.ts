@@ -843,7 +843,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "utility.factory-review",
     "utility",
     "Change review",
-    "Isolated JSON prompt in which a read-only reviewer reads the diff of a workstream's pull request, and the reviewed commit's files as it needs them, against what was asked for and approves it or lists what to fix.",
+    "Isolated JSON prompt in which a read-only reviewer reads the diff of a workstream's pull request, and the reviewed commit's files as it needs them, against what was asked for and approves it or lists what to fix. A new workstream gets this text, up to the answer format, as review.md in its workspace, and each review uses that file as it is then. The built-in text is used while the file is missing or empty, and the two rules on data and on the answer format are added when the file has lost them.",
     "Workstreams (background)",
     SCHEMA_REASON,
     CHANGE_REVIEW_TEMPLATE,
