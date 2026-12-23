@@ -540,6 +540,181 @@ describe("CodebaseIndexService", () => {
   });
 });
 
+/** Enough files for two index batches: the first batch holds 24. */
+const MIXED_REFRESH_FILES = 25;
+
+/**
+ * Commit A holds `originalWord` in every file and commit B holds `replacementWord`. A is indexed
+ * in full; the folder is left on B, not yet indexed.
+ */
+async function createTwoCommitRepository(): Promise<{
+  repo: string;
+  state: string;
+  commitA: string;
+  commitB: string;
+}> {
+  const repo = await makeTempDir("code60-svc-mixed-");
+  const state = await makeTempDir("code60-svc-state-");
+  await git(["init", "-b", "main"], repo);
+  const writeAll = async (word: string) => {
+    for (let i = 0; i < MIXED_REFRESH_FILES; i++) {
+      const name = `file${String(i).padStart(2, "0")}.ts`;
+      await writeFile(join(repo, name), `export const ${word} = ${i};\n`);
+    }
+  };
+  await writeAll("originalWord");
+  await git(["add", "."], repo);
+  await git(["commit", "-m", "A"], repo);
+  const commitA = (await git(["rev-parse", "HEAD"], repo)).trim();
+  await writeAll("replacementWord");
+  await git(["commit", "-am", "B"], repo);
+  const commitB = (await git(["rev-parse", "HEAD"], repo)).trim();
+  return { repo, state, commitA, commitB };
+}
+
+/** A worker whose next refresh fails on its second batch, after the first batch was written. */
+function createFailingRefreshWorker(dbPath: string, options: { dieOnFailure?: boolean } = {}) {
+  const { embedder } = createFakeEmbedder();
+  let batchesUntilFailure: number | null = null;
+  let dead = false;
+  const worker = createInProcessWorker(dbPath, embedder, {
+    beforeCall: (op) => {
+      if (dead) throw new Error("Codebase sidecar stopped");
+      if (op !== "indexBatch" || batchesUntilFailure === null) return;
+      if (batchesUntilFailure > 0) {
+        batchesUntilFailure--;
+        return;
+      }
+      batchesUntilFailure = null;
+      dead = options.dieOnFailure === true;
+      throw new Error("Codebase index transient failure");
+    },
+  });
+  return {
+    worker,
+    failNextRefreshOnSecondBatch: () => {
+      batchesUntilFailure = 1;
+    },
+  };
+}
+
+function createMixedRefreshService(state: string, worker: CodebaseWorkerClient) {
+  return new CodebaseIndexService(state, state, defaultDeps().git, {
+    // A long cooldown keeps the folder's commit as the only reason to refresh.
+    fetchCooldownMs: 3_600_000,
+    refreshIntervalMs: 0,
+    worker,
+  });
+}
+
+describe("CodebaseIndexService after a refresh fails part-way", () => {
+  it(
+    "rebuilds instead of reporting the mixed index fresh when the folder returns to the previous commit",
+    async () => {
+      const { repo, state, commitA, commitB } = await createTwoCommitRepository();
+      const { worker, failNextRefreshOnSecondBatch } = createFailingRefreshWorker(
+        join(state, "index.sqlite"),
+      );
+      const service = createMixedRefreshService(state, worker);
+      try {
+        await git(["checkout", "-q", commitA], repo);
+        const indexedA = await service.search(repo, { query: "originalWord", limit: 5 });
+        expect(indexedA).toMatchObject({ status: "ready", fresh: true, commit: commitA });
+        const repoKey = (await service.overview()).repositories[0]?.repoKey ?? "";
+
+        await git(["checkout", "-q", commitB], repo);
+        failNextRefreshOnSecondBatch();
+        const failed = await service.search(repo, { query: "replacementWord", limit: 5 });
+        expect(failed.fresh).toBe(false);
+        // 24 of the 25 files now hold commit B: the stored index matches no commit.
+        expect(worker.store.getRepository(repoKey)?.commitSha).toBeNull();
+        expect(worker.store.getRepository(repoKey)?.status).toBe("error");
+
+        await git(["checkout", "-q", commitA], repo);
+        const back = await service.search(repo, { query: "replacementWord", limit: 5 });
+        expect(back).toMatchObject({ status: "ready", fresh: true, commit: commitA });
+        expect(back.totalFiles).toBe(MIXED_REFRESH_FILES);
+        expect(back.hits.filter((hit) => hit.content.includes("replacementWord"))).toEqual([]);
+        const original = await service.search(repo, { query: "originalWord", limit: 5 });
+        expect(original).toMatchObject({ fresh: true, commit: commitA });
+        expect(original.hits[0]?.content).toContain("originalWord");
+        // The successful rebuild clears the invalid state.
+        expect(worker.store.getRepository(repoKey)).toMatchObject({
+          status: "ready",
+          commitSha: commitA,
+          lastError: null,
+        });
+      } finally {
+        await service.close();
+      }
+    },
+    GIT_HEAVY_TEST_BUDGET_MS,
+  );
+
+  it(
+    "finishes the failed commit on retry and reports only its content as fresh",
+    async () => {
+      const { repo, state, commitA, commitB } = await createTwoCommitRepository();
+      const { worker, failNextRefreshOnSecondBatch } = createFailingRefreshWorker(
+        join(state, "index.sqlite"),
+      );
+      const service = createMixedRefreshService(state, worker);
+      try {
+        await git(["checkout", "-q", commitA], repo);
+        await service.search(repo, { query: "originalWord", limit: 5 });
+        await git(["checkout", "-q", commitB], repo);
+        failNextRefreshOnSecondBatch();
+        await expect(service.ensureIndexed(repo)).rejects.toThrow("transient failure");
+        // The index status never names a commit the stored files do not all belong to.
+        expect(await service.status(repo)).toMatchObject({ status: "error", commit: null });
+
+        const retried = await service.search(repo, { query: "originalWord", limit: 5 });
+        expect(retried).toMatchObject({ status: "ready", fresh: true, commit: commitB });
+        expect(retried.totalFiles).toBe(MIXED_REFRESH_FILES);
+        expect(retried.hits.filter((hit) => hit.content.includes("originalWord"))).toEqual([]);
+        const replacement = await service.search(repo, { query: "replacementWord", limit: 5 });
+        expect(replacement).toMatchObject({ fresh: true, commit: commitB });
+        expect(replacement.hits[0]?.content).toContain("replacementWord");
+      } finally {
+        await service.close();
+      }
+    },
+    GIT_HEAVY_TEST_BUDGET_MS,
+  );
+
+  it(
+    "keeps the index invalid across a restart when the refresh died before it could record the failure",
+    async () => {
+      const { repo, state, commitA, commitB } = await createTwoCommitRepository();
+      const dbPath = join(state, "index.sqlite");
+      const first = createFailingRefreshWorker(dbPath, { dieOnFailure: true });
+      const crashed = createMixedRefreshService(state, first.worker);
+      try {
+        await git(["checkout", "-q", commitA], repo);
+        await crashed.search(repo, { query: "originalWord", limit: 5 });
+        await git(["checkout", "-q", commitB], repo);
+        first.failNextRefreshOnSecondBatch();
+        await expect(crashed.ensureIndexed(repo)).rejects.toThrow("transient failure");
+      } finally {
+        await crashed.close();
+      }
+
+      await git(["checkout", "-q", commitA], repo);
+      const second = createFailingRefreshWorker(dbPath);
+      const restarted = createMixedRefreshService(state, second.worker);
+      try {
+        expect((await restarted.status(repo)).commit).toBeNull();
+        const back = await restarted.search(repo, { query: "replacementWord", limit: 5 });
+        expect(back).toMatchObject({ status: "ready", fresh: true, commit: commitA });
+        expect(back.hits.filter((hit) => hit.content.includes("replacementWord"))).toEqual([]);
+      } finally {
+        await restarted.close();
+      }
+    },
+    GIT_HEAVY_TEST_BUDGET_MS,
+  );
+});
+
 class FakeSidecar extends EventEmitter {
   connected = true;
   exitCode: number | null = null;
