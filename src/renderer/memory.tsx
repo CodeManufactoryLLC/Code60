@@ -133,6 +133,7 @@ export function MemoryPage({
       </SettingsHeader>
       {error && <ErrorNotice message={error} />}
       {snapshot?.warning && <div role="status">{snapshot.warning}</div>}
+      {!snapshot?.warning && snapshot?.note && <div role="status">{snapshot.note}</div>}
       {!settings ? (
         <div role="status">Loading memory settings…</div>
       ) : (
