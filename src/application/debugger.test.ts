@@ -345,6 +345,7 @@ function repairHarness(
   let fixes = false;
   let status: HeartbeatActionRecord["status"] = "remediated";
   let failure: Error | undefined;
+  let joined: "inspect" | "unrelated" | undefined;
   let runs = 0;
   const ran: HeartbeatActionId[][] = [];
   const policies: HeartbeatPolicy[] = [];
@@ -397,10 +398,12 @@ function repairHarness(
       if (failure) throw failure;
       if (fixes) current = RELAY_OK();
       runs++;
-      const actionId = actionIds[0] ?? "runtime-self-heal";
+      const actionId =
+        joined === "unrelated" ? "disk-pressure-guard" : (actionIds[0] ?? "runtime-self-heal");
       const run: HeartbeatRunRecord = {
         ...sweep(`44444444-4444-4444-8444-${String(runs).padStart(12, "0")}`, false),
-        trigger: "debugger",
+        trigger: joined ? "schedule" : "debugger",
+        mode: joined === "inspect" ? "inspect" : "maintain",
         actions: [
           {
             actionId,
@@ -455,6 +458,10 @@ function repairHarness(
     hasWake: () => wake !== undefined,
     fixOnRepair() {
       fixes = true;
+    },
+    /** Makes the repair join a sweep it did not start: an inspection, or another action's run. */
+    joinSweep(next: "inspect" | "unrelated" | undefined) {
+      joined = next;
     },
     setStatus(next: HeartbeatActionRecord["status"]) {
       status = next;
@@ -566,6 +573,23 @@ describe("DebuggerService repairs", () => {
       outcome: "failed",
       summary: "Recover Relay and sidecars failed: Maintenance is busy.",
     });
+  });
+
+  it("does not count a repair as run when it joins a sweep that did not run the action (#946)", async () => {
+    for (const joined of ["unrelated", "inspect"] as const) {
+      const env = await privateEnv();
+      const harnessed = repairHarness(env);
+      const { service } = harnessed;
+      harnessed.joinSweep(joined);
+      await service.start();
+      await service.observeHealth(RELAY_DOWN());
+      await vi.waitFor(() => expect(service.snapshot().open[0]?.attempts).toHaveLength(1));
+      await settled(service);
+      expect(service.snapshot().open[0]?.attempts?.[0]).toMatchObject({
+        outcome: "refused",
+        summary: expect.stringContaining("did not run"),
+      });
+    }
   });
 
   it("follows autonomy changes made on the Heartbeat page", async () => {
