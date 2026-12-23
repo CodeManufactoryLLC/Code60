@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAILBOX_LIMITS, MAILBOX_STORE_FORMAT, type MailAddress } from "../bridge/index.js";
 import { privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
 import {
+  MAILBOX_PRUNE_EVERY_MS,
   MAILBOX_STORE_ALERT,
   Mailbox,
   type MailboxPorts,
@@ -32,6 +33,7 @@ const RELAY: MailAddress = "relay";
 const WORKFLOW = `workflow:${randomUUID()}` as const;
 const START = Date.parse("2026-12-18T10:00:00.000Z");
 const SECOND = 1_000;
+const DAY = 24 * 60 * 60 * SECOND;
 
 type Outcome = "ended" | "interrupted" | { failed: string };
 
@@ -74,7 +76,7 @@ class FakeReceiver implements MailReceiver {
 let root: string;
 let path: string;
 let time: number;
-let timers: { at: number; run: () => void }[];
+let timers: { at: number; delayMs: number; run: () => void }[];
 let known: Set<string>;
 let receivers: Map<MailAddress, MailReceiverResult>;
 let chain: Map<MailAddress, MailAddress | null>;
@@ -86,10 +88,13 @@ let open: { store: MailboxStore; mailbox: Mailbox }[];
 let lookups: number;
 /** The addresses whose receiver chooses its own batches. */
 let picking: Set<MailAddress>;
+/** When set, each receiver lookup waits on it before it answers. */
+let lookupGate: Promise<void> | undefined;
 
 const ports = (): MailboxPorts => ({
   receiver: async (address) => {
     lookups++;
+    await lookupGate;
     return receivers.get(address) ?? "gone";
   },
   picks: (address) => picking.has(address),
@@ -111,7 +116,7 @@ const start = () => {
     now: () => new Date(time),
     timers: {
       set: (run, delayMs) => {
-        const timer = { at: time + delayMs, run };
+        const timer = { at: time + delayMs, delayMs, run };
         timers.push(timer);
         return timer;
       },
@@ -124,6 +129,9 @@ const start = () => {
   mailbox.start();
   return { store, mailbox };
 };
+
+/** The timers that wake a mailbox, without the one that removes old mail. */
+const wakers = () => timers.filter((timer) => timer.delayMs !== MAILBOX_PRUNE_EVERY_MS);
 
 /** Lets every delivery run as far as it can without a turn ending or the clock moving. */
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -168,6 +176,7 @@ beforeEach(async () => {
   open = [];
   lookups = 0;
   picking = new Set();
+  lookupGate = undefined;
 });
 
 afterEach(async () => {
@@ -188,7 +197,7 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     expect(chat.turns).toHaveLength(0);
     expect(mailbox.list(CHAT)).toMatchObject([{ id: sent.id, state: "waiting", tries: 0 }]);
     expect(mailbox.tries(sent.id)).toEqual([]);
-    expect(timers).toEqual([]);
+    expect(wakers()).toEqual([]);
 
     // The receiver's turn ended: its adapter kicks, and the mail goes out.
     chat.busy = false;
@@ -384,7 +393,7 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     ]);
     await advance(60 * 60 * SECOND);
     expect(alerts).toHaveLength(1);
-    expect(timers).toEqual([]);
+    expect(wakers()).toEqual([]);
     // Every failed try of every step is on record.
     for (const id of [sent.id, toSpec?.id ?? "", toRelay?.id ?? ""])
       expect(mailbox.tries(id)).toHaveLength(MAILBOX_LIMITS.tries);
@@ -451,6 +460,40 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     await mailbox.settled();
     expect(mailbox.get(toWorker.id)).toMatchObject({ state: "escalated", tries: 0 });
     expect(mailbox.get(toWorker.id)?.escalatedTo).toBe(CHAT);
+  });
+
+  it("passes mail on, and sends no turn, when its conversation ends during the receiver lookup", async () => {
+    let release: () => void = () => {};
+    lookupGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chat = new FakeReceiver();
+    chat.auto = "ended";
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const sent = mailbox.post(post({ kind: "notice" }));
+    await vi.waitFor(() => expect(lookups).toBe(1));
+
+    const closing = mailbox.closed(CHAT);
+    release();
+    await closing;
+    expect(chat.turns).toHaveLength(0);
+    expect(mailbox.get(sent.id)).toMatchObject({ state: "escalated", escalatedTo: MAIL_PERSON });
+    expect(alerts.map((alert) => alert.dedupeKey)).toEqual([mailAlertKey(sent.id)]);
+  });
+
+  it("lets a turn already carrying mail finish when its conversation ends", async () => {
+    const chat = new FakeReceiver();
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const sent = mailbox.post(post({ kind: "notice" }));
+    await vi.waitFor(() => expect(chat.turns).toHaveLength(1));
+
+    const closing = mailbox.closed(CHAT);
+    chat.turns[0]?.end("ended");
+    await closing;
+    expect(mailbox.get(sent.id)).toMatchObject({ state: "delivered" });
+    expect(alerts).toEqual([]);
   });
 
   it("delivers mail again, marked as a repeat, when Code60 stopped during its turn", async () => {
@@ -531,7 +574,7 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     await advance(60 * 60 * SECOND);
     expect(mailbox.get(sent.id)).toMatchObject({ state: "waiting", tries: 0, repeat: false });
     expect(alerts).toEqual([]);
-    expect(timers).toEqual([]);
+    expect(wakers()).toEqual([]);
   });
 
   it("lets a receiver choose its batch, hold it with no try, and take a failed try only for some", async () => {
@@ -576,7 +619,7 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
       { id: first.id, tries: 1 },
       { id: third.id, tries: 0 },
     ]);
-    expect(timers).toHaveLength(1);
+    expect(wakers()).toHaveLength(1);
   });
 
   it("looks up a receiver that does not choose its batches only once the head is due", async () => {
@@ -614,6 +657,79 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     expect(asked).toEqual([routed.id]);
     expect(mailbox.get(routed.id)).toMatchObject({ state: "settled", tries: 6 });
     expect(alerts).toEqual([]);
+  });
+
+  it("removes week-old finished mail at start, so its sender key can be used again", async () => {
+    const chat = new FakeReceiver();
+    chat.auto = "ended";
+    receivers.set(CHAT, chat);
+    const before = start();
+    const first = before.mailbox.post(post({ kind: "notice", key: "build", text: "Build one" }));
+    await before.mailbox.settled();
+    expect(before.mailbox.get(first.id)).toMatchObject({ state: "delivered" });
+    before.mailbox.close();
+
+    time += (MAILBOX_LIMITS.keepDays + 1) * DAY;
+    const { mailbox } = start();
+    await mailbox.settled();
+    expect(mailbox.get(first.id)).toBeUndefined();
+    const second = mailbox.post(post({ kind: "notice", key: "build", text: "Build two" }));
+    expect(second.id).not.toBe(first.id);
+    await mailbox.settled();
+    expect(chat.turns.map((turn) => turn.text.includes("Build two"))).toEqual([false, true]);
+  });
+
+  it("keeps removing old finished mail while Code60 runs, and never waiting or in-turn mail", async () => {
+    const chat = new FakeReceiver();
+    chat.auto = "ended";
+    receivers.set(CHAT, chat);
+    // The worker holds one turn open and has more mail waiting behind it.
+    const worker = new FakeReceiver();
+    receivers.set(WORKER, worker);
+    const { mailbox } = start();
+    const done = mailbox.post(post({ kind: "notice", key: "build", text: "Build one" }));
+    const inTurn = mailbox.post(post({ to: WORKER, text: "in the turn" }));
+    await mailbox.settled(CHAT);
+    await flush();
+    const waiting = mailbox.post(post({ to: WORKER, text: "waiting" }));
+    await flush();
+    expect(mailbox.get(done.id)).toMatchObject({ state: "delivered" });
+    expect(mailbox.get(inTurn.id)).toMatchObject({ state: "in_turn" });
+
+    // No restart and no post: time alone passes.
+    await advance((MAILBOX_LIMITS.keepDays + 1) * DAY);
+    expect(mailbox.get(done.id)).toBeUndefined();
+    expect(mailbox.get(inTurn.id)).toMatchObject({ state: "in_turn" });
+    expect(mailbox.get(waiting.id)).toMatchObject({ state: "waiting" });
+
+    const again = mailbox.post(post({ kind: "notice", key: "build", text: "Build two" }));
+    expect(again.id).not.toBe(done.id);
+    await mailbox.settled(CHAT);
+    expect(chat.turns).toHaveLength(2);
+  });
+
+  it("keeps at most the newest 1,000 finished messages of a mailbox", async () => {
+    const chat = new FakeReceiver();
+    chat.auto = "ended";
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const total = MAILBOX_LIMITS.keepFinished + 5;
+    const ids: string[] = [];
+    for (let sent = 0; sent < total; sent += MAILBOX_LIMITS.batch) {
+      for (let one = sent; one < Math.min(total, sent + MAILBOX_LIMITS.batch); one++)
+        ids.push(mailbox.post(post({ kind: "notice", text: `n${one}` })).id);
+      await mailbox.settled();
+      time += SECOND;
+    }
+    chat.busy = true;
+    const waiting = mailbox.post(post({ text: "still waiting" }));
+    await advance(DAY);
+
+    const kept = mailbox.list(CHAT, ["delivered"]);
+    expect(kept).toHaveLength(MAILBOX_LIMITS.keepFinished);
+    expect(kept[0]?.id).toBe(ids[5]);
+    expect(mailbox.get(ids[4] ?? "")).toBeUndefined();
+    expect(mailbox.get(waiting.id)).toMatchObject({ state: "waiting" });
   });
 
   it("refuses mail and raises one alert while the store is from a newer Code60", async () => {

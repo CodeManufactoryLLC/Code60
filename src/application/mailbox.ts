@@ -106,6 +106,12 @@ export interface MailboxOptions {
   timers?: MailboxTimers;
 }
 
+/**
+ * How often finished mail past `MAILBOX_LIMITS.keepDays` or `keepFinished` is removed while Code60
+ * runs; it is also removed at start and before a post that carries a sender key.
+ */
+export const MAILBOX_PRUNE_EVERY_MS = 60 * 60 * 1000;
+
 /** The dedupe key of the one alert raised while the store cannot be used. */
 export const MAILBOX_STORE_ALERT = "mailbox:store";
 /** The dedupe key of the alert for one message that ended in the Inbox. */
@@ -138,6 +144,8 @@ export class Mailbox {
   private readonly waking = new Map<MailAddress, unknown>();
   /** Conversations that ended in this process: their mail is passed on, never sent. */
   private readonly ended = new Set<MailAddress>();
+  /** The timer of the next removal of old finished mail. */
+  private pruning: unknown;
   private stopped = false;
   private windingDown = false;
 
@@ -163,17 +171,21 @@ export class Mailbox {
 
   /**
    * After a start: mail a turn was carrying when Code60 stopped waits again, marked as a possible
-   * repeat, and every mailbox with waiting mail is looked at.
+   * repeat, every mailbox with waiting mail is looked at, and finished mail past its keeping
+   * limits is removed, then again every {@link MAILBOX_PRUNE_EVERY_MS}.
    */
   start(): void {
     if (this.refused || this.stopped) return;
     for (const address of this.store.recover()) this.kick(address);
+    this.prune();
   }
 
   /** Accepts a message, or throws the reason it was refused. Returns only after it is stored. */
   post(post: MailPost): MailRecord {
     if (this.refused) throw new MailRefusedError("newer-format", this.refused);
     if (this.stopped) throw new Error("The mailbox is closed");
+    // A delivered message past its keeping time must not answer for its sender key.
+    if (post.key !== undefined) this.removeOld();
     const message = this.store.insert(post);
     this.ports.changed(message.to);
     this.kick(message.to);
@@ -271,10 +283,34 @@ export class Mailbox {
   /** Stops timers and new deliveries. Mail in a turn stays `in_turn` and is recovered at start. */
   close(): void {
     this.stopped = true;
+    if (this.pruning !== undefined) this.timers.clear(this.pruning);
+    this.pruning = undefined;
     for (const timer of this.waking.values()) this.timers.clear(timer);
     this.waking.clear();
     this.again.clear();
     this.store.close();
+  }
+
+  /** Removes old finished mail now and arms the next removal. */
+  private prune(): void {
+    if (this.stopped) return;
+    this.removeOld();
+    if (this.pruning !== undefined) this.timers.clear(this.pruning);
+    this.pruning = this.timers.set(() => {
+      this.pruning = undefined;
+      this.prune();
+    }, MAILBOX_PRUNE_EVERY_MS);
+  }
+
+  /** Only finished rows go; a failure leaves them for the next removal and blocks nothing. */
+  private removeOld(): void {
+    try {
+      this.store.prune(this.now());
+    } catch (cause) {
+      process.emitWarning(`Could not remove old mail: ${diagnosticMessage(cause)}`, {
+        code: "CODE60_MAILBOX",
+      });
+    }
   }
 
   private async pump(address: MailAddress): Promise<void> {
@@ -306,7 +342,10 @@ export class Mailbox {
       const receiver = await this.ports
         .receiver(address)
         .catch((cause: unknown) => ({ unreachable: diagnosticMessage(cause) }));
-      if (this.stopped || receiver === "unwired") return;
+      if (this.stopped) return;
+      // The conversation ended while its receiver was looked up: the loop passes the mail on.
+      if (this.ended.has(address)) continue;
+      if (receiver === "unwired") return;
       if (receiver === "gone") {
         this.ended.add(address);
         continue;

@@ -266,6 +266,8 @@ export class Scheduler {
               ).nextRunAt.toISOString()
             : null;
       for (const schedule of state.schedules) book.reconcileOnStart(schedule, this.now());
+      // An older version could leave a finite schedule enabled with nothing left to run.
+      book.retireExhausted(state);
       await this.save(state);
     });
   }

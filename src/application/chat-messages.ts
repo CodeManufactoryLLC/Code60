@@ -226,14 +226,16 @@ export class ChatMessages {
     this.ports.persistChatSoon(session);
   }
 
-  /** Whether the queue's head can be sent now. */
+  /**
+   * Whether the queue's head can be sent now. A restored chat has no live session; its head
+   * continues the saved run, as a typed message would, and the rest follow turn by turn.
+   */
   drainable(session: ChatSession): boolean {
     const run = session.chat?.runs()[0];
     return (
       session.queue.length > 0 &&
       !session.queueHeld &&
       !session.interrupting &&
-      !session.restored &&
       !session.revoked &&
       !session.rewinding &&
       !session.deliveryPending &&
@@ -241,9 +243,9 @@ export class ChatMessages {
       session.checkpoints?.latest?.phase !== "undoing" &&
       !session.checkpoints?.pendingRewind &&
       !this.ports.closing() &&
-      run?.status === "idle" &&
-      !run.stopping &&
-      !run.modeChanging &&
+      (session.restored
+        ? !session.chat && !!session.run
+        : run?.status === "idle" && !run.stopping && !run.modeChanging) &&
       this.ports.conversations().sessions.includes(session)
     );
   }
