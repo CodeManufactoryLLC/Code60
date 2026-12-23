@@ -85,12 +85,21 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(home).toContainText("No pull requests yet");
     await shot(page, "2b-home");
 
-    // A task opens beside Home, and the Work Owner's row opens its chat again.
+    // A task opens as a tab over the Work Owner's chat, whose row then shows the chat again.
     await home.getByRole("button", { name: "Write the export", exact: true }).click();
-    const beside = page.getByRole("complementary", { name: "Task", exact: true });
-    await expect(beside).toBeVisible();
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const taskTab = strip.getByRole("tab", { name: "Write the export", exact: true });
+    const panel = page.getByRole("region", { name: "Document: Write the export", exact: true });
+    await expect(taskTab).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toBeVisible();
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeHidden();
+    await row(/^Work Owner/).click();
+    await expect(message).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(taskTab).toHaveAttribute("aria-selected", "false");
+    await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await beside.getByRole("button", { name: "Close", exact: true }).click();
     await home.getByRole("button", { name: "Work Owner", exact: true }).click();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
@@ -135,7 +144,6 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
 
     // The person edits a task without an agent.
     await task.click();
-    const panel = page.getByRole("complementary", { name: "Task", exact: true });
     await panel.locator(".workstream-task-step").nth(1).locator("label").first().click();
     await expect(panel.getByLabel("Step 2 done")).toBeChecked();
     await panel.getByRole("button", { name: "Add step", exact: true }).click();
@@ -149,7 +157,9 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
 
     // Unsaved typing is still there after closing the task.
     await panel.getByLabel("Notes").fill("Ask about refunds");
-    await panel.getByRole("button", { name: "Close", exact: true }).click();
+    await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(message).toBeVisible();
     await row(/^Write the export/).click();
     await expect(panel.getByLabel("Notes")).toHaveValue("Ask about refunds");
     await panel.getByRole("button", { name: "Discard Changes", exact: true }).click();
@@ -172,7 +182,6 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await row("Workspace").click();
     await row("workstream.md").click();
     const file = page.getByRole("region", { name: "Document: workstream.md", exact: true });
-    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const fileTab = strip.getByRole("tab", { name: "workstream.md", exact: true });
     await expect(fileTab).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".chat-conversations")).toHaveAttribute("data-document-view", "true");
@@ -192,9 +201,11 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await fileTab.click();
     await expect(file.getByLabel("workstream.md")).toHaveValue("Half a thought");
     await file.getByRole("button", { name: "Cancel", exact: true }).click();
-    // Closing the tab shows the chat again; the row opens the file once more.
+    // Closing the tab shows the task's beside it, then the chat; the row opens the file again.
     await strip.getByRole("button", { name: "Close workstream.md", exact: true }).click();
     await expect(fileTab).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
     await expect(message).toBeVisible();
     await row("workstream.md").click();
     await expect(file).toContainText("No specs.");
@@ -414,13 +425,13 @@ test("browser: Workstream Home cuts long names off, shows the rest on request an
     await expect(all).toHaveAttribute("aria-expanded", "false");
     await expect(home.getByRole("progressbar")).toHaveCount(5);
 
-    // Enter on a task's row opens it beside Home.
+    // Enter on a task's row opens it as a tab over the Work Owner's chat.
     await page.keyboard.press("Shift+Tab");
     const row = await focused();
     await page.keyboard.press("Enter");
-    const panel = page.getByRole("complementary", { name: "Task", exact: true });
+    const panel = page.getByRole("region", { name: `Document: ${row}`, exact: true });
     await expect(panel.getByLabel("Title")).toHaveValue(row);
-    await expect(home).toBeVisible();
+    await expect(home).toHaveCount(0);
   } finally {
     await fixture.close();
   }
@@ -611,9 +622,12 @@ test("browser: a merge past the person's limit waits for them, and happens once"
 
     // What was done is on record, with the missing review.
     await section.getByRole("treeitem", { name: /^412 Export orders/ }).click();
-    const record = page.getByRole("complementary", { name: "Pull request 412", exact: true });
+    const record = page.getByRole("region", { name: "Document: PR 412", exact: true });
+    const closeRecord = page.getByRole("button", { name: "Close PR 412", exact: true });
     await expect(record).toContainText("Merged without an independent review of this commit.");
     await shot("9-pull-request");
+    await closeRecord.click();
+    await expect(record).toHaveCount(0);
 
     // The person changes both limits from the workstream's menu.
     await page.getByRole("button", { name: "Actions", exact: true }).click();
@@ -629,7 +643,6 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(limits.getByLabel("Agent hours per day")).toHaveValue("2.5");
     await page.keyboard.press("Escape");
     await expect(limits).toHaveCount(0);
-    await record.getByRole("button", { name: "Close", exact: true }).click();
 
     // Home names the repository, groups the pull requests and counts today's merges.
     const tasks = execFileSync(
@@ -685,7 +698,13 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(pullRow).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(record).toBeVisible();
-    await record.getByRole("button", { name: "Close", exact: true }).click();
+    await closeRecord.click();
+    await expect(record).toHaveCount(0);
+    await section
+      .getByRole("treeitem")
+      .first()
+      .click({ position: { x: 48, y: 12 } });
+    await expect(home).toBeVisible();
     const stats = home.getByRole("region", { name: "Stats", exact: true });
     await expect(stats).toContainText("PRs/day1.0");
     await expect(stats).toContainText("PRs/hour0.04");
@@ -700,9 +719,11 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await home.getByRole("heading", { name: "Stats", exact: true }).scrollIntoViewIfNeeded();
     expect(await home.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await page.setViewportSize({ width: 1600, height: 1000 });
+    await closed.click();
     await home.getByRole("button", { name: "PR 412 - Export orders", exact: true }).click();
     await expect(record).toBeVisible();
-    await record.getByRole("button", { name: "Close", exact: true }).click();
+    await closeRecord.click();
+    await expect(record).toHaveCount(0);
 
     // A workstream with nothing in it yet says so in each part.
     await section.getByRole("button", { name: "Create Workstream", exact: true }).click();

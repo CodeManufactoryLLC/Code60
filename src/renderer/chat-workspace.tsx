@@ -260,7 +260,7 @@ export function ChatWorkspace({
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
-  const filesAvailable = projectFiles && !home && workstreams.panel === null;
+  const filesAvailable = projectFiles && !home;
   const workArea = useWorkAreaTabs({
     shown: selectedHistoryId,
     known: useMemo(
@@ -328,11 +328,11 @@ export function ChatWorkspace({
       };
   // Open with nothing selected, there is no document to show, so the chat stays.
   const documentOpen = host?.open === true && host.files.active !== null;
-  // A Workspace file on show takes the work area from the chat and the session's documents.
+  // A workstream's document on show takes the work area from the chat and the session's documents.
   const extra = home ? undefined : workstreams.documents;
-  const workspaceFile = extra !== undefined && extra.active !== null;
+  const workstreamDocument = extra !== undefined && extra.active !== null;
   const documentView =
-    tabs.active === "chat" && !splash && !home && (documentOpen || workspaceFile);
+    tabs.active === "chat" && !splash && !home && (documentOpen || workstreamDocument);
   const tabChats = useMemo(
     () =>
       stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
@@ -560,10 +560,7 @@ export function ChatWorkspace({
         })}
         {tabs.active === "chat" && workstreams.home}
         {documentView && extra?.view}
-        <section
-          className="project-file-panel-scope"
-          hidden={!projectFiles || home || workstreams.panel !== null}
-        >
+        <section className="project-file-panel-scope" hidden={!projectFiles || home}>
           <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
             <FilePanel
               disabled={!database}
@@ -592,7 +589,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
-              open={filesAvailable && documentOpen && !workspaceFile}
+              open={filesAvailable && documentOpen && !workstreamDocument}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}
             />
@@ -622,12 +619,11 @@ export function ChatWorkspace({
             }
             tabs={panel.tabs}
             setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && documentOpen && !workspaceFile}
+            open={panel === relayPanel && !filesAvailable && documentOpen && !workstreamDocument}
             revisionPreview={panel.id ? undefined : revisionPreview}
           />
         ))}
       </Card>
-      {tabs.active === "chat" && workstreams.panel}
     </div>
   );
 }

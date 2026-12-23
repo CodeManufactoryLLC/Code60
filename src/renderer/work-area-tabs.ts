@@ -64,7 +64,7 @@ export interface DocumentHost {
 
 /**
  * More documents in the strip, listed after the host's and kept by someone else: a workstream's
- * Workspace files. One of them on show takes the work area from the chat and the host alike.
+ * tasks, Workspace files and pull requests. One of them on show takes the work area from the chat and the host alike.
  */
 export interface ExtraDocuments {
   tabs: readonly { id: number }[];
