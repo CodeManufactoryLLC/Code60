@@ -34,14 +34,17 @@ export interface ListedRun {
 
 /**
  * Marks active runs whose owning process is gone as `interrupted`, or as `paused` when the owner
- * died while pausing them. Returns how many changed.
+ * died while pausing them. Returns how many changed. Once `signal` aborts, it changes and stops
+ * nothing more.
  */
 export async function markInterrupted(
   deps: Pick<CommandDeps, "store" | "clock" | "processes">,
   records: RunRecord[],
+  signal?: AbortSignal,
 ): Promise<number> {
   let changed = 0;
   for (const record of records) {
+    if (signal?.aborted) break;
     if (!ACTIVE_STATUSES.has(record.status)) continue;
     const ownerAlive = deps.processes.isAlive(record.ownerPid);
     if (ownerAlive) continue;
@@ -68,6 +71,7 @@ export async function markInterrupted(
     changed += 1;
     // The owner died without stopping its agent, which nothing else can talk to now. Stop it
     // here, on the next start, when it is proven to be this run's; otherwise Heartbeat reports it.
+    if (signal?.aborted) break;
     await stopLeftoverAgent(deps, record, Date.parse(at)).catch(() => undefined);
   }
   return changed;

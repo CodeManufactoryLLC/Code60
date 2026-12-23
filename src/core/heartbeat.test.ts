@@ -736,6 +736,234 @@ describe("core heartbeat engine", () => {
   });
 });
 
+describe("timed-out maintenance never acts on stale state (#963)", () => {
+  const nowMs = Date.parse("2026-11-27T12:00:00.000Z");
+  const oldEnd = "2026-11-25T10:00:00.000Z";
+
+  function held<T>() {
+    let release: (value: T) => void = () => {};
+    const promise = new Promise<T>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  /** Runs one action in a sweep with a short deadline and hands back its abandoned work. */
+  async function sweepThatTimesOut(
+    actionId: string,
+    work: (signal: AbortSignal) => Promise<unknown>,
+  ): Promise<{ settled: Promise<unknown> }> {
+    const def = HEARTBEAT_ACTIONS.find((entry) => entry.id === actionId);
+    if (!def) throw new Error(`missing action ${actionId}`);
+    let abandoned: Promise<unknown> = Promise.resolve();
+    const run = await runHeartbeatSweep({
+      id: randomUUID(),
+      sequence: 1,
+      trigger: "manual",
+      mode: "maintain",
+      policy: DEFAULT_HEARTBEAT_POLICY,
+      now: () => new Date(nowMs),
+      signal: new AbortController().signal,
+      runners: [
+        {
+          definition: { ...def, timeoutMs: 20 },
+          execute(signal) {
+            abandoned = work(signal);
+            return abandoned.then(() => ({ status: "passed", summary: "done" }));
+          },
+        },
+      ],
+    });
+    expect(run.actions[0]?.findings[0]?.code).toBe("action_timeout");
+    // Wrapped, as returning the promise itself would make this wait for the abandoned work.
+    return { settled: abandoned.catch(() => undefined) };
+  }
+
+  async function pruneFixture(paths: string[], probe: (worktree: string) => Promise<unknown[]>) {
+    const root = await makeTempDir("code60-hb-stale-");
+    const removed: Array<{ repoDir: string; path: string; branch: string }> = [];
+    const worktrees = paths.map((name) => ({
+      path: join(root, name),
+      branch: `code60/${name}`,
+      createdAt: oldEnd,
+      sizeBytes: null,
+    }));
+    const deps = makeFakeDeps(root, join(root, ".git"), {
+      nowMs,
+      removed,
+      alivePids: new Set([4242]),
+      worktrees,
+    });
+    deps.git.changedFiles = probe as Git["changedFiles"];
+    const workspace = await openWorkspace(deps, root, {});
+    for (const wt of worktrees) {
+      await workspace.store.save({
+        id: wt.branch.slice("code60/".length),
+        agent: "claude",
+        status: "finished",
+        firstPrompt: "task",
+        turns: 1,
+        base: "a".repeat(40),
+        branch: wt.branch,
+        worktree: wt.path,
+        ownerPid: 1,
+        startedAt: oldEnd,
+        endedAt: oldEnd,
+      });
+    }
+    return { root, deps, workspace, removed, worktrees };
+  }
+
+  it.each(["pinned", "resumed"] as const)(
+    "does not remove a worktree the user %s after the prune timed out",
+    async (change) => {
+      const probe = held<unknown[]>();
+      const pinned = new Set<string>();
+      const pinnedRunIds = new Set<string>();
+      const { root, deps, workspace, removed } = await pruneFixture(["wt-a"], () => probe.promise);
+      const options = (signal?: AbortSignal) => ({
+        mode: "maintain" as const,
+        autoPruneCleanWorktrees: true,
+        minAgeMinutes: 1,
+        pinnedWorktrees: new Set(pinned),
+        pinnedRunIds: new Set(pinnedRunIds),
+        currentPins: () => ({ worktrees: pinned, runIds: pinnedRunIds }),
+        ...(signal ? { signal } : {}),
+      });
+      const { settled: abandoned } = await sweepThatTimesOut("clean-worktree-prune", (signal) =>
+        auditAndPruneWorktrees(deps, root, {}, options(signal)),
+      );
+
+      if (change === "pinned") pinned.add(join(root, "wt-a"));
+      else {
+        const record = await workspace.store.read("wt-a");
+        await workspace.store.save({ ...record, status: "running", ownerPid: 4242 });
+      }
+      probe.release([]);
+      await abandoned;
+
+      expect(removed).toEqual([]);
+      const after = await workspace.store.read("wt-a");
+      expect(after.discardedAt).toBeUndefined();
+      if (change === "resumed") expect(after.status).toBe("running");
+      else {
+        // Once the pin is gone a later sweep still cleans the eligible worktree.
+        pinned.clear();
+        deps.git.changedFiles = async () => [];
+        const later = await auditAndPruneWorktrees(deps, root, {}, options());
+        expect(later.prunedCount).toBe(1);
+        expect(removed.map((entry) => entry.path)).toEqual([join(root, "wt-a")]);
+      }
+    },
+  );
+
+  it("keeps a second sweep off a worktree another sweep is still pruning, and prunes the rest", async () => {
+    const probe = held<unknown[]>();
+    let firstProbe = true;
+    const { root, deps, removed, worktrees } = await pruneFixture(
+      ["wt-a", "wt-b"],
+      async (worktree) => {
+        if (worktree.endsWith("wt-a") && firstProbe) {
+          firstProbe = false;
+          return probe.promise;
+        }
+        return [];
+      },
+    );
+    const options = {
+      mode: "maintain" as const,
+      autoPruneCleanWorktrees: true,
+      minAgeMinutes: 1,
+    };
+    const first = auditAndPruneWorktrees(deps, root, {}, options);
+    await vi.waitFor(() => expect(firstProbe).toBe(false));
+    const second = await auditAndPruneWorktrees(deps, root, {}, options);
+    expect(second.prunedCount).toBe(1);
+    expect(removed.map((entry) => entry.path)).toEqual([join(root, "wt-b")]);
+
+    probe.release([]);
+    expect((await first).prunedCount).toBe(1);
+    expect(removed.map((entry) => entry.path).sort()).toEqual(
+      worktrees.map((wt) => wt.path).sort(),
+    );
+  });
+
+  it("does not interrupt a run that was resumed after dead-owner reconciliation timed out", async () => {
+    const root = await makeTempDir("code60-hb-stale-owner-");
+    const commandLine = held<string | undefined>();
+    const firstCaller: number[] = [];
+    const aliveGroups = new Set([7001, 7002]);
+    const alivePids = new Set<number>();
+    const deps = makeFakeDeps(root, join(root, ".git"), { alivePids, aliveGroups });
+    deps.processes.commandLine = (pid) => {
+      firstCaller.push(pid);
+      return commandLine.promise;
+    };
+    const workspace = await openWorkspace(deps, root, {});
+    for (const [id, agentPid] of [
+      ["run-one", 7001],
+      ["run-two", 7002],
+    ] as const) {
+      await workspace.store.save({
+        id,
+        agent: "claude",
+        status: "running",
+        firstPrompt: "hi",
+        turns: 1,
+        base: "a".repeat(40),
+        branch: `code60/${id}`,
+        worktree: join(root, id),
+        ownerPid: agentPid + 1000,
+        agentPid,
+        agentCommandLine: "claude --acp",
+        startedAt: oldEnd,
+      });
+    }
+
+    const { settled: abandoned } = await sweepThatTimesOut("dead-owner-reconcile", (signal) =>
+      reconcileWorkspaceRuns(deps, root, {}, "maintain", signal),
+    );
+    // The first run's leftover-agent probe is held; resume the other one with a live owner.
+    expect(firstCaller).toHaveLength(1);
+    const otherId = firstCaller[0] === 7001 ? "run-two" : "run-one";
+    const other = await workspace.store.read(otherId);
+    alivePids.add(5150);
+    await workspace.store.save({ ...other, ownerPid: 5150, agentPid: 5151 });
+    commandLine.release(undefined);
+    await abandoned;
+
+    const after = await workspace.store.read(otherId);
+    expect(after.status).toBe("running");
+    expect(after.ownerPid).toBe(5150);
+    expect(after.agentPid).toBe(5151);
+  });
+
+  it("removes no temporary files once its deadline has passed", async () => {
+    const removedPaths: string[] = [];
+    const listing = held<string[]>();
+    const fsOps: TempCleanupFs = {
+      readdir: (dir) => (dir === join("/tmp") ? listing.promise : Promise.resolve([])),
+      async lstat() {
+        return {
+          isDirectory: () => true,
+          isFile: () => false,
+          isSymbolicLink: () => false,
+          mtimeMs: nowMs - 2 * 60 * 60_000,
+        };
+      },
+      async rm(path) {
+        removedPaths.push(path);
+      },
+    };
+    const { settled: abandoned } = await sweepThatTimesOut("temp-and-git-hygiene", (signal) =>
+      cleanStaleTempArtifacts(join("/tmp"), [], nowMs, "maintain", fsOps, signal),
+    );
+    listing.release(["code60-index-old"]);
+    await abandoned;
+    expect(removedPaths).toEqual([]);
+  });
+});
+
 describe("heartbeat finding bounds", () => {
   it("fits free-text findings to the saved schema without losing valid fields", () => {
     const [bounded, kept] = boundHeartbeatFindings([

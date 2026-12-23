@@ -876,13 +876,20 @@ export class HeartbeatService {
       },
       {
         definition: findHeartbeatActionDef("dead-owner-reconcile"),
-        execute: async (): Promise<HeartbeatActionOutcome> => {
+        execute: async (signal): Promise<HeartbeatActionOutcome> => {
           const repos = this.allRepoPaths();
           let reconciled = 0;
           let candidates = 0;
           const findings: HeartbeatFinding[] = [];
           for (const repo of repos) {
-            const res = await reconcileWorkspaceRuns(this.ports.deps, repo, this.ports.env, mode);
+            if (signal.aborted) break;
+            const res = await reconcileWorkspaceRuns(
+              this.ports.deps,
+              repo,
+              this.ports.env,
+              mode,
+              signal,
+            );
             reconciled += res.reconciledCount;
             candidates += res.candidateCount;
             findings.push(...res.findings);
@@ -915,7 +922,7 @@ export class HeartbeatService {
       },
       {
         definition: findHeartbeatActionDef("stuck-execution-watchdog"),
-        execute: async (): Promise<HeartbeatActionOutcome> => {
+        execute: async (signal): Promise<HeartbeatActionOutcome> => {
           const findings: HeartbeatFinding[] = [];
           let remediated = 0;
           let escalated = 0;
@@ -976,6 +983,7 @@ export class HeartbeatService {
             const orphanRes = await checkAndCleanOrphans(this.ports.deps, repo, this.ports.env, {
               mode,
               autoStopVerifiedOrphans: policy.autoStopVerifiedOrphans,
+              signal,
             });
             remediated += orphanRes.stoppedCount;
             escalated += orphanRes.escalatedCount;
@@ -1177,12 +1185,15 @@ export class HeartbeatService {
             privateDirs,
             this.now().getTime(),
             mode,
+            undefined,
+            signal,
           );
           const findings: HeartbeatFinding[] = [...tempRes.findings];
           let prunedRepos = 0;
 
           if (mode === "maintain" && this.ports.deps.git.pruneWorktrees) {
             for (const repo of this.allRepoPaths()) {
+              if (signal.aborted) break;
               try {
                 await this.ports.deps.git.pruneWorktrees(repo, "1.hour.ago", signal);
                 prunedRepos++;
@@ -1215,7 +1226,7 @@ export class HeartbeatService {
       },
       {
         definition: findHeartbeatActionDef("clean-worktree-prune"),
-        execute: async (): Promise<HeartbeatActionOutcome> => {
+        execute: async (signal): Promise<HeartbeatActionOutcome> => {
           const repos = this.allRepoPaths();
           const pinned = this.ports.runtime.pinnedWorktreesAndRuns();
           let pruned = 0;
@@ -1224,12 +1235,15 @@ export class HeartbeatService {
           const findings: HeartbeatFinding[] = [];
 
           for (const repo of repos) {
+            if (signal.aborted) break;
             const res = await auditAndPruneWorktrees(this.ports.deps, repo, this.ports.env, {
               mode,
               autoPruneCleanWorktrees: policy.autoPruneCleanWorktrees,
               minAgeMinutes: policy.cleanWorktreeMinAgeMinutes,
               pinnedWorktrees: pinned.worktrees,
               pinnedRunIds: pinned.runIds,
+              currentPins: () => this.ports.runtime.pinnedWorktreesAndRuns(),
+              signal,
               ...(this.ports.log ? { log: this.ports.log, operationId } : {}),
             });
             pruned += res.prunedCount;

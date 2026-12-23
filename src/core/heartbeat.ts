@@ -32,6 +32,23 @@ const MINUTE_MS = 60_000;
 
 export type HeartbeatMode = "maintain" | "inspect";
 
+/**
+ * Resources a Heartbeat mutation is working on right now. A sweep abandoned at its deadline keeps
+ * running in the background, so a later sweep skips any resource still held here rather than
+ * acting on it at the same time; checks on other resources go on.
+ */
+const mutationsInFlight = new Set<string>();
+
+async function exclusively<T>(key: string, work: () => Promise<T>): Promise<T | undefined> {
+  if (mutationsInFlight.has(key)) return undefined;
+  mutationsInFlight.add(key);
+  try {
+    return await work();
+  } finally {
+    mutationsInFlight.delete(key);
+  }
+}
+
 export function heartbeatTargetHash(path: string): string {
   return createHash("sha256").update(path).digest("hex").slice(0, 16);
 }
@@ -74,13 +91,16 @@ export interface WorkspaceReconcileResult {
 
 /**
  * Reconciles active runs whose owning process is verified gone.
- * In `inspect` mode, reports candidates without mutating run records.
+ * In `inspect` mode, reports candidates without mutating run records. Each run is read again just
+ * before it is changed, and nothing changes once `signal` aborts, so a sweep past its deadline
+ * never overwrites a run that was resumed meanwhile.
  */
 export async function reconcileWorkspaceRuns(
   deps: CoreDeps,
   repoDir: string,
   env: Readonly<Record<string, string | undefined>>,
   mode: HeartbeatMode,
+  signal?: AbortSignal,
 ): Promise<WorkspaceReconcileResult> {
   const workspace = await openWorkspace(deps, repoDir, env);
   const records = await workspace.store.list();
@@ -117,7 +137,18 @@ export async function reconcileWorkspaceRuns(
     };
   }
 
-  const changed = await markInterrupted(commandDeps(deps, workspace), records);
+  const cmdDeps = commandDeps(deps, workspace);
+  let changed = 0;
+  for (const listed of records) {
+    if (!ACTIVE_STATUSES.has(listed.status) || deps.processes.isAlive(listed.ownerPid)) continue;
+    if (signal?.aborted) break;
+    changed +=
+      (await exclusively(`run:${workspace.store.dir}:${listed.id}`, async () => {
+        const current = await workspace.store.read(listed.id).catch(() => null);
+        if (!current || signal?.aborted) return 0;
+        return markInterrupted(cmdDeps, [current], signal);
+      })) ?? 0;
+  }
   return {
     reconciledCount: changed,
     candidateCount: changed,
@@ -160,6 +191,7 @@ export async function checkAndCleanOrphans(
   options: {
     mode: HeartbeatMode;
     autoStopVerifiedOrphans: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<OrphanCleanupResult> {
   const workspace = await openWorkspace(deps, repoDir, env);
@@ -172,6 +204,7 @@ export async function checkAndCleanOrphans(
   let escalatedCount = 0;
 
   for (const record of records) {
+    if (options.signal?.aborted) break;
     if (ACTIVE_STATUSES.has(record.status)) continue;
     if (record.agentPid === undefined) continue;
     const ownership = await recordedAgentOwnership(
@@ -183,6 +216,7 @@ export async function checkAndCleanOrphans(
     if (ownership === "none" || ownership === "stranger") continue;
 
     if (options.mode === "maintain" && options.autoStopVerifiedOrphans) {
+      if (options.signal?.aborted) break;
       try {
         const result = await stopRun(cmdDeps, record.id);
         if (result.stopped) {
@@ -255,7 +289,7 @@ export interface TempArtifactsCleanupResult {
 /**
  * Cleans orphaned `code60-index-*` temporary directories in `tempDir` and stale
  * `*.tmp` staging files in Code60 private state directories older than 1 hour.
- * Never follows symlinks or deletes lock files.
+ * Never follows symlinks or deletes lock files, and removes nothing once `signal` aborts.
  */
 export async function cleanStaleTempArtifacts(
   tempDir: string,
@@ -263,6 +297,7 @@ export async function cleanStaleTempArtifacts(
   nowMs: number,
   mode: HeartbeatMode,
   fsOps: TempCleanupFs = defaultTempCleanupFs,
+  signal?: AbortSignal,
 ): Promise<TempArtifactsCleanupResult> {
   let cleanedCount = 0;
   let candidateCount = 0;
@@ -276,6 +311,7 @@ export async function cleanStaleTempArtifacts(
     if (nowMs - info.mtimeMs < STALE_TEMP_AGE_MS) continue;
     candidateCount++;
     if (mode === "maintain") {
+      if (signal?.aborted) break;
       await fsOps.rm(full, { recursive: true, force: true }).catch(() => {});
       cleanedCount++;
     }
@@ -291,6 +327,7 @@ export async function cleanStaleTempArtifacts(
       if (nowMs - info.mtimeMs < STALE_TEMP_AGE_MS) continue;
       candidateCount++;
       if (mode === "maintain") {
+        if (signal?.aborted) break;
         await fsOps.rm(full, { force: true }).catch(() => {});
         cleanedCount++;
       }
@@ -329,6 +366,10 @@ export interface WorktreePruneOptions {
   minAgeMinutes: number;
   pinnedWorktrees?: ReadonlySet<string>;
   pinnedRunIds?: ReadonlySet<string>;
+  /** Reads the pins again right before each removal; the sets above are only a first filter. */
+  currentPins?: () => { worktrees: ReadonlySet<string>; runIds: ReadonlySet<string> };
+  /** Once aborted, nothing more is removed or stamped. */
+  signal?: AbortSignal;
   log?: LogSink;
   operationId?: string;
 }
@@ -369,6 +410,8 @@ async function isPinnedWorktree(
  * 5. `changedFiles(worktree, base)` is empty OR `record.discardedAt` is already set.
  * 6. Removed via `git.removeWorktree(repoDir, worktree, branch)`.
  * 7. Atomically stamps `discardedAt` on `run.json`, preserving `run.json` and `events.jsonl`.
+ * Guards 2 to 4 are checked again on a fresh read of the run and its pins right before removal,
+ * nothing is removed once `options.signal` aborts, and one sweep at a time works on a worktree.
  */
 export async function auditAndPruneWorktrees(
   deps: CoreDeps,
@@ -381,12 +424,13 @@ export async function auditAndPruneWorktrees(
     return { prunedCount: 0, cleanCandidateCount: 0, dirtyRetainedCount: 0, findings: [] };
   }
 
-  const label = basename(workspace.repo.topLevel) || "repository";
-  const targetHash = heartbeatTargetHash(workspace.repo.topLevel);
+  const topLevel = workspace.repo.topLevel;
+  const label = basename(topLevel) || "repository";
+  const targetHash = heartbeatTargetHash(topLevel);
   const nowMs = deps.clock.now().getTime();
   const minAgeMs = Math.max(1, options.minAgeMinutes) * MINUTE_MS;
   const [worktrees, records] = await Promise.all([
-    deps.git.listWorktrees(workspace.repo.topLevel, { sizes: false }),
+    deps.git.listWorktrees(topLevel, { sizes: false }),
     workspace.store.list(),
   ]);
 
@@ -400,22 +444,32 @@ export async function auditAndPruneWorktrees(
   let dirtyRetainedCount = 0;
   const findings: HeartbeatFinding[] = [];
 
-  for (const wt of worktrees) {
-    // Guard 1: strictly Code60-owned branch naming.
-    if (!wt.branch || !OWN_BRANCH_RE.test(wt.branch)) continue;
-    const record = byBranch.get(wt.branch);
-    // Guard 2: must have a matching terminal run record past minimum age.
+  // Guards 2 to 4, checked on the listed record and again on a fresh read before removal.
+  const prunable = async (record: RunRecord | null, path: string): Promise<boolean> => {
     // A paused run is not terminal: it resumes in this worktree.
-    if (!record || ACTIVE_STATUSES.has(record.status) || record.status === "paused") continue;
-    if (record.base === null || record.branch === null) continue;
-    if (!(await samePath(wt.path, record.worktree))) continue;
+    if (!record || ACTIVE_STATUSES.has(record.status) || record.status === "paused") return false;
+    if (record.base === null || record.branch === null) return false;
+    if (!(await samePath(path, record.worktree))) return false;
     const endedMs = recordTerminalMs(record);
-    if (endedMs === null || nowMs - endedMs < minAgeMs) continue;
+    if (endedMs === null || nowMs - endedMs < minAgeMs) return false;
     // Guard 3: verified dead agent process.
-    if (await recordedAgentAlive(deps.processes, workspace.store, record)) continue;
-    // Guard 4: not pinned by any active review, checkpoint or scheduled job.
-    if (options.pinnedRunIds?.has(record.id)) continue;
-    if (await isPinnedWorktree(wt.path, options.pinnedWorktrees)) continue;
+    if (await recordedAgentAlive(deps.processes, workspace.store, record)) return false;
+    // Guard 4: not pinned by any active review, checkpoint or scheduled job, then or now.
+    if (options.pinnedRunIds?.has(record.id)) return false;
+    if (await isPinnedWorktree(path, options.pinnedWorktrees)) return false;
+    const pins = options.currentPins?.();
+    return !(
+      pins &&
+      (pins.runIds.has(record.id) || (await isPinnedWorktree(path, pins.worktrees)))
+    );
+  };
+
+  const auditOne = async (
+    wt: (typeof worktrees)[number],
+    record: RunRecord,
+  ): Promise<"skipped" | "dirty" | "candidate" | "pruned"> => {
+    if (!(await prunable(record, wt.path))) return "skipped";
+    if (record.base === null || record.branch === null) return "skipped";
 
     // Guard 5: zero unpreserved changes against base, OR already marked discardedAt.
     let clean = record.discardedAt !== undefined;
@@ -425,40 +479,58 @@ export async function auditAndPruneWorktrees(
         clean = files.length === 0;
       } catch {
         // Unreadable diff state fails closed: never remove an unverified worktree.
-        dirtyRetainedCount++;
-        continue;
+        return "dirty";
       }
     }
+    if (!clean) return "dirty";
+    if (options.mode !== "maintain" || !options.autoPruneCleanWorktrees) return "candidate";
 
-    if (!clean) {
-      dirtyRetainedCount++;
-      continue;
-    }
-
-    cleanCandidateCount++;
-    if (options.mode === "maintain" && options.autoPruneCleanWorktrees) {
-      try {
-        // Guard 6: remove via git.removeWorktree (enforces own-branch & samePath under coordinateMetadata).
-        await deps.git.removeWorktree(workspace.repo.topLevel, record.worktree, record.branch);
-        // Guard 7: stamp discardedAt atomically while preserving run.json & events.jsonl.
-        if (!record.discardedAt) {
-          record.discardedAt = deps.clock.now().toISOString();
-          await workspace.store.save(record);
-        }
-        prunedCount++;
-        if (options.log && options.operationId) {
-          emitLog(options.log, {
-            event: "heartbeat.worktree_pruned",
-            operationId: options.operationId,
-            runId: record.id,
-            projectId: targetHash,
-            outcome: "succeeded",
-          });
-        }
-      } catch {
-        // Removal failure is isolated; worktree stays intact.
+    // The checks above may have taken long enough for the run to be resumed or pinned, or for
+    // this sweep to be abandoned at its deadline: decide again from what holds now.
+    if (options.signal?.aborted) return "candidate";
+    const current = await workspace.store.read(record.id).catch(() => null);
+    if (!current || current.branch !== record.branch || !(await prunable(current, wt.path)))
+      return "skipped";
+    // Discarded or restored since it was listed: another sweep or the user already handled it.
+    if (current.discardedAt !== record.discardedAt) return "skipped";
+    if (options.signal?.aborted || current.base === null || current.branch === null)
+      return "candidate";
+    try {
+      // Guard 6: remove via git.removeWorktree (enforces own-branch & samePath under coordinateMetadata).
+      await deps.git.removeWorktree(topLevel, current.worktree, current.branch);
+      // Guard 7: stamp discardedAt atomically while preserving run.json & events.jsonl.
+      if (!current.discardedAt) {
+        current.discardedAt = deps.clock.now().toISOString();
+        await workspace.store.save(current);
       }
+    } catch {
+      // Removal failure is isolated; worktree stays intact.
+      return "candidate";
     }
+    if (options.log && options.operationId) {
+      emitLog(options.log, {
+        event: "heartbeat.worktree_pruned",
+        operationId: options.operationId,
+        runId: current.id,
+        projectId: targetHash,
+        outcome: "succeeded",
+      });
+    }
+    return "pruned";
+  };
+
+  for (const wt of worktrees) {
+    // Guard 1: strictly Code60-owned branch naming.
+    if (!wt.branch || !OWN_BRANCH_RE.test(wt.branch)) continue;
+    // Guard 2: must have a matching terminal run record past minimum age.
+    const record = byBranch.get(wt.branch);
+    if (!record) continue;
+    if (options.signal?.aborted) break;
+    // One sweep at a time per worktree: a later sweep skips one an abandoned sweep still holds.
+    const result = await exclusively(`worktree:${wt.path}`, () => auditOne(wt, record));
+    if (result === "dirty") dirtyRetainedCount++;
+    if (result === "candidate" || result === "pruned") cleanCandidateCount++;
+    if (result === "pruned") prunedCount++;
   }
 
   if (prunedCount > 0) {
