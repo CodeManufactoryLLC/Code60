@@ -183,6 +183,46 @@ describe("UsageStore", () => {
     }
   });
 
+  it("has no workflows grouping and still counts a workflow turn in every other grouping", () => {
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    const store = new UsageStore(tempDir(), { now: () => now });
+    try {
+      expect(store.report({ range: "24h" })).not.toHaveProperty("workflows");
+      store.record(
+        sampleObs({
+          provider: "codex",
+          sessionId: "sess-wf",
+          attribution: { surface: "workflow", workflowId: "wf-1", workflowStep: 2 },
+        }),
+      );
+      store.record(sampleObs({ at: "2026-11-26T10:30:00.000Z" }));
+
+      const report = store.report({ range: "24h" });
+      expect(report).not.toHaveProperty("workflows");
+      expect(report.totals.turns).toBe(2);
+      expect(report.surfaces.find((row) => row.surface === "workflow")?.turns).toBe(1);
+      expect(report.providers.find((row) => row.provider === "codex")?.turns).toBe(1);
+      expect(report.timeline.reduce((sum, bucket) => sum + bucket.turns, 0)).toBe(2);
+      const hotspot = report.hotspots.find((row) => row.surface === "workflow");
+      expect(hotspot).toMatchObject({ workflowId: "wf-1", sessionId: "sess-wf", turns: 1 });
+      const session = report.sessions?.find((row) => row.sessionId === "sess-wf");
+      expect(session).toMatchObject({ workflowId: "wf-1", provider: "codex", turns: 1 });
+
+      const scoped = store.turns({ range: "24h", sessionId: "sess-wf" });
+      expect(scoped.total).toBe(1);
+      expect(scoped.turns[0]?.attribution).toMatchObject({ workflowId: "wf-1", workflowStep: 2 });
+      expect(store.turns({ range: "24h" }).total).toBe(2);
+
+      const exported = JSON.parse(
+        store.exportReport({ range: "24h", format: "json", includeTurns: true }).content,
+      );
+      expect(exported.report).not.toHaveProperty("workflows");
+      expect(exported.turns).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
+
   describe("Peak Fill", () => {
     const now = Date.parse("2026-11-26T12:00:00.000Z");
     const base = sampleObs();
@@ -204,7 +244,6 @@ describe("UsageStore", () => {
         for (const item of turns) store.record(item);
         const report = store.report({ range: "24h" });
         return {
-          workflows: report.workflows?.map((row) => row.peakContextPercent),
           sessions: report.sessions?.map((row) => row.peakContextPercent),
           hotspots: report.hotspots.map((row) => row.peakContextPercent),
         };
@@ -215,7 +254,6 @@ describe("UsageStore", () => {
 
     it("is the highest fill one turn reached when turns have different windows", () => {
       expect(peakFill([turn(1, 9_000, 10_000), turn(2, 10_000, 100_000)])).toEqual({
-        workflows: [90],
         sessions: [90],
         hotspots: [90],
       });
@@ -229,7 +267,7 @@ describe("UsageStore", () => {
           turn(3, 900_000, 0),
           turn(4, null, 1_000_000),
         ]),
-      ).toEqual({ workflows: [25], sessions: [25], hotspots: [25] });
+      ).toEqual({ sessions: [25], hotspots: [25] });
     });
 
     it("is empty for a group with no usable window and rounds to one decimal", () => {
@@ -238,7 +276,7 @@ describe("UsageStore", () => {
         turn(2, null, 10_000, "wf-none"),
         turn(3, 1_000, 3_000, "wf-third"),
       ]);
-      for (const rows of [result.workflows, result.sessions, result.hotspots])
+      for (const rows of [result.sessions, result.hotspots])
         expect([...(rows ?? [])].sort()).toEqual([33.3, null]);
     });
   });

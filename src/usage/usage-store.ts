@@ -229,10 +229,6 @@ function buildFilter(
     parts.push("run_id = ?");
     params.push(query.runId);
   }
-  if (query?.workflowId) {
-    parts.push("workflow_id = ?");
-    params.push(query.workflowId);
-  }
   if (query?.conversationId) {
     parts.push("conversation_id = ?");
     params.push(query.conversationId);
@@ -695,7 +691,6 @@ export class UsageStore {
       providers: [],
       surfaces: [],
       hotspots: [],
-      workflows: [],
       sessions: [],
       timeline: [],
     };
@@ -978,26 +973,6 @@ export class UsageStore {
       mapHotspotRow(row, `${row.surface}:${row.helperKind ?? ""}:${row.provider}:${row.targetKey}`),
     );
 
-    const workflowWhere = where
-      ? `${where} AND workflow_id IS NOT NULL`
-      : "WHERE workflow_id IS NOT NULL";
-    const workflowRows = this.db
-      .prepare(
-        `SELECT
-          workflow_id AS targetKey,
-          ${hotspotColumns}
-        FROM usage_turns
-        ${workflowWhere}
-        GROUP BY workflow_id, provider
-        ORDER BY totalTokens DESC
-        LIMIT 100`,
-      )
-      .all(...params) as HotspotRow[];
-
-    const workflows: UsageHotspot[] = workflowRows.map((row) =>
-      mapHotspotRow(row, `workflow:${row.provider}:${row.targetKey}`),
-    );
-
     const sessionRows = this.db
       .prepare(
         `SELECT
@@ -1043,7 +1018,6 @@ export class UsageStore {
       providers,
       surfaces,
       hotspots,
-      workflows,
       sessions,
       timeline: timelineRows,
     };
