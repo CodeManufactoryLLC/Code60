@@ -174,15 +174,16 @@ export class CodebaseStore {
 
   /**
    * Only one sidecar owns this store (guarded by the private state lock), so an `indexing` row
-   * seen at open time was left by an aborted or crashed job. Rows that completed a prior commit
-   * revert to `ready` (the next sync re-indexes incrementally); rows that never finished revert to
-   * `unindexed`.
+   * seen at open time was left by an aborted or crashed job. That job may have replaced some
+   * files and not others, so the stored chunks no longer belong to the commit completed before
+   * it: the row reverts to `unindexed` with no commit. The chunks stay, so the next sync
+   * re-embeds only the files that differ.
    */
   private recoverInterruptedIndexing(): void {
     this.db
       .prepare(`
         UPDATE repositories
-        SET status = CASE WHEN commit_sha IS NULL THEN 'unindexed' ELSE 'ready' END
+        SET status = 'unindexed', commit_sha = NULL
         WHERE status = 'indexing'
       `)
       .run();
@@ -219,6 +220,11 @@ export class CodebaseStore {
     branch: string;
     ref: string;
     commitSha?: string | null;
+    /**
+     * Records that the stored chunks no longer belong to any one commit (a refresh failed after
+     * replacing some files). Only `finalizeCommit` names a commit again.
+     */
+    invalidateCommit?: boolean;
     lastSyncAt: string;
     lastDurationMs?: number | null;
     fetchStatus: CodebaseFetchStatus;
@@ -246,6 +252,7 @@ export class CodebaseStore {
             branch = excluded.branch,
             ref = excluded.ref,
             commit_sha = CASE
+              WHEN ? = 1 THEN NULL
               WHEN excluded.commit_sha IS NOT NULL THEN excluded.commit_sha
               WHEN repositories.model_id != excluded.model_id OR repositories.chunker_id != excluded.chunker_id THEN NULL
               ELSE repositories.commit_sha
@@ -290,6 +297,7 @@ export class CodebaseStore {
           input.fetchWarning ?? null,
           input.status,
           input.lastError ?? null,
+          input.invalidateCommit === true ? 1 : 0,
         );
       this.db.exec("COMMIT");
     } catch (error) {

@@ -614,6 +614,9 @@ export class CodebaseIndexService {
       signal,
     );
 
+    // Batches commit one by one. Once the first write is sent, the stored chunks may belong to
+    // two commits until `finalizeCommit` succeeds.
+    let wroteChunks = false;
     try {
       const entries = await codebaseGit.listTreeFiles(snapshot.topLevel, snapshot.commit, signal);
       const eligible = entries
@@ -628,12 +631,14 @@ export class CodebaseIndexService {
       const keepPaths = new Set(eligible.map((entry) => entry.path));
       const deletedPaths = [...indexedMap.keys()].filter((path) => !keepPaths.has(path));
       const toIndex = eligible.filter((entry) => indexedMap.get(entry.path) !== entry.oid);
-      const deletePaths = (paths: readonly string[]) =>
-        this.worker.call<number>(
+      const deletePaths = (paths: readonly string[]) => {
+        if (paths.length > 0) wroteChunks = true;
+        return this.worker.call<number>(
           "deletePaths",
           [{ repoKey: resolved.repoKey, paths } satisfies CodebaseDeletePathsInput],
           signal,
         );
+      };
 
       // Remove deleted files before batching so their chunks never consume the chunk budget.
       let totalChunks = await deletePaths(deletedPaths);
@@ -671,6 +676,7 @@ export class CodebaseIndexService {
           totalChunks = await deletePaths(unreadable);
           deletedPaths.push(...unreadable);
         }
+        if (files.length > 0) wroteChunks = true;
         const batchResult = await this.worker.call<CodebaseIndexBatchResult>(
           "indexBatch",
           [
@@ -742,9 +748,14 @@ export class CodebaseIndexService {
               lastDurationMs: Math.max(0, Date.now() - startedAt),
               fetchStatus: effectiveFetchStatus,
               fetchWarning: snapshot.fetchWarning ?? null,
-              // Only keep `ready` when a compatible, completed index survives; an incompatible
-              // upgrade wipe leaves zero chunks and no commit, which must not look searchable.
+              // A refresh that failed after its first write leaves files from two commits. Record
+              // that the index matches no commit, so no search trusts it until a rebuild finishes.
+              invalidateCommit: wroteChunks,
+              // Only keep `ready` when a compatible, completed index survives untouched; an
+              // incompatible upgrade wipe leaves zero chunks and no commit, which must not look
+              // searchable.
               status:
+                !wroteChunks &&
                 existing?.status === "ready" &&
                 isCompatibleIndex(existing) &&
                 existing.commitSha !== null
