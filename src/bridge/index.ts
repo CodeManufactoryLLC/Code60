@@ -14,6 +14,9 @@ import { SCHEDULE_ID_PATTERN, type ScheduleSummary } from "./schedules.js";
 
 export {
   type Actor,
+  AGENT_HANDLE_ANIMALS,
+  AGENT_HANDLE_COLORS,
+  type AgentHandle,
   type AgentMessage,
   APPLICATION_CAPABILITIES,
   actorLabel,
@@ -60,6 +63,7 @@ export {
   formatChord,
   formatKeys,
   formatOwner,
+  generateAgentHandle,
   isAllowedBrowserTool,
   isCodebaseSearchTool,
   isKnowledgeRelativePath,
@@ -1036,6 +1040,8 @@ export interface OrchestrationChat {
   /** Set on the Work Owner of a workstream. */
   workstream?: { id: string };
   title?: string;
+  /** Randomly generated origami handle for project chats; absent for Relay, Custom Assistants, and workflows. */
+  handle?: import("../contracts/index.js").AgentHandle;
   archived?: boolean;
   /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
   selectedAt?: number;

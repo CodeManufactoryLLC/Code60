@@ -1,4 +1,5 @@
 import type {
+  AgentHandle,
   CustomAgentSummary,
   DesktopRun,
   OpenProject,
@@ -28,6 +29,8 @@ export interface ChatHistoryItem {
   assistant?: AssistantRef | undefined;
   /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
   agent?: string | undefined;
+  /** Randomly generated origami handle for project chats and workers; absent for Relay and Custom Assistants. */
+  handle?: AgentHandle | undefined;
   /** The run is starting or taking a turn; a run waiting on an approval is not working. */
   working: boolean;
   unread: number;
@@ -111,11 +114,18 @@ export function buildChatHistorySections({
     const selected = chatOpen && entry.id === selectedId;
     const disabled = pending || (!database && chat?.kind !== "relay" && !worker?.relay);
     const canManage = entry.role === "orchestrator" && chat?.kind !== "relay" && !disabled;
+    const itemKind: ChatHistoryItem["kind"] = entry.role === "worker" ? "worker" : kind;
+    const handle =
+      itemKind === "worker"
+        ? worker?.record.handle
+        : itemKind === "project-chat"
+          ? chat?.handle
+          : undefined;
     return {
       id: entry.id,
       rawLabel: entry.label,
       label: itemLabel(entry.label, entry.role, unread, approvals),
-      kind: entry.role === "worker" ? "worker" : kind,
+      kind: itemKind,
       target: { kind: "conversation", id: entry.id },
       groupLabel,
       selected,
@@ -124,6 +134,7 @@ export function buildChatHistorySections({
       projectId: project?.id ?? chat?.projectId,
       projectPath: project?.path,
       agent: chat?.run?.agent ?? worker?.record.agent ?? worker?.view?.agent,
+      ...(handle ? { handle } : {}),
       working: status === "running" || status === "queued",
       unread,
       approvals,

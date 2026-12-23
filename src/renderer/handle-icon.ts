@@ -1,0 +1,33 @@
+import type { CSSProperties } from "react";
+import type { AgentHandle } from "../bridge/index.js";
+
+const handleIcons = import.meta.glob<string>("./handle-icons/*.svg", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+/** Resolves the bundled origami SVG URL for a handle's animal and color. */
+export function handleIconUrl(handle: Pick<AgentHandle, "animal" | "color">): string | undefined {
+  return handleIcons[`./handle-icons/${handle.animal}-${handle.color}.svg`];
+}
+
+/**
+ * Attributes that paint an origami handle icon before a Carbon history item's `name`
+ * part (see `.carbon-chat-history-shell [data-handle-icon]::part(name)::before` in
+ * application.scss) and expose the handle name exclusively as a hover/focus tooltip.
+ */
+export function handleIconPartProps(handle: AgentHandle | undefined): {
+  "data-handle-icon"?: string;
+  "data-tooltip"?: string;
+  style?: CSSProperties;
+} {
+  if (!handle) return {};
+  const url = handleIconUrl(handle);
+  if (!url) return { "data-tooltip": handle.name };
+  return {
+    "data-handle-icon": "",
+    "data-tooltip": handle.name,
+    style: { "--chat-history-agent-logo": `url("${url.replace(/"/g, "%22")}")` } as CSSProperties,
+  };
+}

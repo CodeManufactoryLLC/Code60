@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   actorSchema,
+  agentHandleSchema,
   agentMessageSchema,
   compactionStatusSchema,
   noticeSeveritySchema,
@@ -83,6 +84,8 @@ export const runRecordSchema = z
       .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
+    /** Randomly generated origami handle for subagents/workers; absent for workstreams and legacy runs. */
+    handle: agentHandleSchema.optional(),
     /**
      * The address of the conversation that dispatched this worker, fixed at dispatch (REQ-1.4).
      * Absent on older records and on runs no conversation dispatched.

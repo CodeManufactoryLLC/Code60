@@ -2,6 +2,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
 import type {
   Actor,
+  AgentHandle,
   DescribedText,
   LogSink,
   MessageTrace,
@@ -325,6 +326,8 @@ export interface RunRequest extends DispatchOrigin {
   orchestrationAutoApproval?: () => boolean;
   /** Internal desktop marker for Relay-owned workers. */
   owner?: "relay";
+  /** Assigns a unique origami handle to each newly created run record. */
+  assignHandle?: () => AgentHandle;
   /** Internal desktop-only saved session-option defaults per provider. */
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
 }
@@ -449,6 +452,7 @@ export async function prepareRuns(
       ...(request.ownerAddress === undefined ? {} : { ownerAddress: request.ownerAddress }),
       ...(request.promptSender === undefined ? {} : { promptSender: request.promptSender }),
       ...(request.trace === undefined ? {} : { trace: request.trace }),
+      ...(request.assignHandle ? { assignHandle: request.assignHandle } : {}),
       ...(request.initialSettings === undefined
         ? {}
         : { initialSettings: request.initialSettings }),

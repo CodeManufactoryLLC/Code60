@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type {
   Action,
   ActionResult,
+  AgentHandle,
   ChatQueueActionType,
   ChatQueueEditResult,
   ChatUndoResult,
@@ -482,6 +483,7 @@ export class RelayService {
     private readonly briefs: RelayBriefs = new RelayBriefs(),
     /** The workstream this assistant belongs to; absent for Relay and other assistants. */
     private readonly workstream?: AssistantWorkstream,
+    private readonly assignHandle?: () => AgentHandle,
   ) {
     const changed = () => this.changed();
     this.activity = new ActivityDisplay({ changed });
@@ -508,6 +510,7 @@ export class RelayService {
         this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1)),
       changed: (targetId) => this.changed(targetId),
       initialSettings: (provider) => this.modelDefaults?.selections(provider, "worker") ?? [],
+      ...(this.assignHandle ? { assignHandle: this.assignHandle } : {}),
       sessionResources: (_owner, target) =>
         composeSessionResources(
           this.connectorResources?.("worker", target.cwd, (warning) => {

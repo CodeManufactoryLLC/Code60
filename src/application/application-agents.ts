@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  type AgentHandle,
   type AssistantGoal,
   type CustomAgent,
   type CustomAgentRequest,
@@ -89,6 +90,7 @@ export class ApplicationAgents {
     private readonly scheduleHub?: ScheduleHub,
     /** The Debugger's brief re-check and count, shared by Relay and every Custom Assistant. */
     private readonly briefs: RelayBriefs = new RelayBriefs(),
+    private readonly assignHandle?: () => AgentHandle,
   ) {
     // A run of an assistant's schedule that comes due while it is closed opens it.
     if (scheduleHub) {
@@ -112,6 +114,8 @@ export class ApplicationAgents {
       codebaseSessionResources,
       scheduleHub,
       briefs,
+      undefined,
+      assignHandle,
     );
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
@@ -203,6 +207,7 @@ export class ApplicationAgents {
       this.scheduleHub,
       this.briefs,
       this.workstreamOf(definition.id),
+      this.assignHandle,
     );
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);

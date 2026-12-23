@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { OwnerAddress } from "../bridge/index.js";
+import type { AgentHandle, OwnerAddress } from "../bridge/index.js";
 import type {
   Config,
   CoreDeps,
@@ -121,6 +121,7 @@ export class ExecutionHost {
       sender?(): { from: Actor; onBehalfOf?: Actor };
       /** The conversation the workers' turns belong to. */
       trace?(): Partial<MessageTrace>;
+      assignHandle?(): AgentHandle;
       checkout?(worker: ExecutionWorker): Promise<void>;
       checkpoint?(
         owner: ExecutionOwner,
@@ -352,6 +353,7 @@ export class ExecutionHost {
         ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
         usageAttribution: { surface: "worker", conversationId: owner.id },
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),
+        ...(this.hooks.assignHandle ? { assignHandle: this.hooks.assignHandle } : {}),
         ...(base === undefined ? {} : { base }),
         ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),
       },

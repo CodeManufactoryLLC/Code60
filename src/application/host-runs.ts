@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type {
   Action,
   ActionResult,
+  AgentHandle,
   DesktopRun,
   DiffIdentity,
   DiffRequest,
@@ -106,6 +107,8 @@ export interface HostRunsPorts {
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
   /** Publishes a new snapshot for the current project, or the one named. */
   changed(projectId?: string | null): void;
+  /** Assigns the next unique origami handle for a project worker. */
+  assignHandle(): AgentHandle;
 }
 
 type RunMemory = Pick<ProjectState, "events" | "pending" | "replies" | "history">;
@@ -626,6 +629,7 @@ export class HostRuns {
           ? { orchestrationAutoApproval: this.ports.orchestrationAutoApproval }
           : {}),
         initialSettings: (provider) => this.ports.modelDefaults.selections(provider, "worker"),
+        assignHandle: () => this.ports.assignHandle(),
       },
       enabledConfig,
     );

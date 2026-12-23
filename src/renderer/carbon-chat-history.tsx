@@ -28,6 +28,7 @@ import {
 import { NewAssistantButton, ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
+import { handleIconPartProps } from "./handle-icon.js";
 import { Icon } from "./icons.js";
 import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
@@ -35,10 +36,14 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
 
 /**
- * Only orchestrator rows (project chats, Relay, Custom Assistants) carry a provider mark.
- * Worker rows keep the empty, aligned gutter, where the working ring still spins.
+ * Project chats and subagent workers with a handle display their origami animal icon
+ * (replacing the provider mark for project chats) with the handle name as a hover tooltip.
+ * Relay and Custom Assistant rows continue to carry their provider mark.
  */
 function historyLogoProps(item: ChatHistoryItem) {
+  if ((item.kind === "project-chat" || item.kind === "worker") && item.handle) {
+    return handleIconPartProps(item.handle);
+  }
   return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
 }
 

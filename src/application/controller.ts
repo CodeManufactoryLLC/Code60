@@ -55,6 +55,7 @@ import {
   setEnvironmentPath,
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
+import { assignAgentHandle } from "./agent-handles.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
 import { ChatIndex } from "./chat-index.js";
@@ -645,6 +646,8 @@ export class ApplicationHost {
       this.codebase,
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
       this.schedules,
+      undefined,
+      () => assignAgentHandle(this.projectHost, this.relay),
     );
     this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => {
       // Feedback follows its messages: taken into a turn, delivered or passed on.
@@ -1029,6 +1032,7 @@ export class ApplicationHost {
       codebaseSessionResources: (path) => this.codebase.workerResources(path, this.connectors),
       exclusive: (operation) => this.exclusive(operation),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
+      assignHandle: () => assignAgentHandle(this.projectHost, this.relay),
     });
     this.chats = new HostChats({
       mailbox: this.mailbox,
