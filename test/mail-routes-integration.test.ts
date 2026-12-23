@@ -828,7 +828,8 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
     });
     const state = () => run.mailbox.list(`worker:${WORKER}`).find((entry) => entry.id === row.id);
     // Each try fails; the waits grow until the tries are spent and the Work Owner gets the notice.
-    for (let step = 0; step < 50 && state()?.state === "waiting"; step++) {
+    const pending = () => state()?.state === "waiting" || state()?.state === "in_turn";
+    for (let step = 0; step < 50 && pending(); step++) {
       await vi.waitFor(() => expect(run.mailbox.list(`worker:${WORKER}`, ["in_turn"])).toEqual([]));
       if (!run.time.next()) await new Promise<void>((resolve) => setImmediate(resolve));
     }
