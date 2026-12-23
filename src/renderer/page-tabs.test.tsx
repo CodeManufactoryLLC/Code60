@@ -80,10 +80,10 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows six rows: Inbox, Projects, Chats, Search, System and Settings", () => {
+  it("shows five rows: Inbox, Projects, Chats, System and Settings", () => {
     const html = navigation(null);
     const items = [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items).toEqual(["inbox", "projects", "chat", "search", "system", "settings"]);
+    expect(items).toEqual(["inbox", "projects", "chat", "system", "settings"]);
     expect(html).not.toContain("data-sidebar-child");
     for (const id of items) expect(html).toContain(`id="tab-${id}"`);
     // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
@@ -100,9 +100,18 @@ describe("database connection navigation", () => {
     expect(html).not.toContain('id="nav-group-');
     expect(html).not.toContain('aria-expanded="true"');
     const labels = [...html.matchAll(/class="page-tab-label">([^<]+)</g)].map((match) => match[1]);
-    expect(labels).toEqual(["Inbox", "Projects", "Chats", "Search", "System", "Settings"]);
+    expect(labels).toEqual(["Inbox", "Projects", "Chats", "System", "Settings"]);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("opens Search from the header, which marks it while its page shows", () => {
+    const button = (html: string) => html.match(/<button[^>]*id="tab-search"[^>]*>/)?.[0];
+    const shown = navigation("/db", undefined, null, "search");
+    expect(shown.indexOf('id="tab-search"')).toBeLessThan(shown.indexOf('id="navigation-sidebar"'));
+    expect(button(shown)).toContain('aria-label="Search"');
+    expect(button(shown)).toContain('aria-current="page"');
+    expect(shown).not.toContain('aria-selected="true"');
+    expect(button(navigation("/db"))).not.toContain("aria-current");
   });
   it.each([
     ["system", null],
@@ -385,7 +394,7 @@ describe("database connection navigation", () => {
     const html = navigation(null);
     expect(html).not.toContain("page-tab-icon");
     expect(html.match(/<button[^>]*role="tab"[^>]*><span class="page-tab-label">/g)).toHaveLength(
-      6,
+      5,
     );
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {

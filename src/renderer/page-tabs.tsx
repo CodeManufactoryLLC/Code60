@@ -435,6 +435,22 @@ export function PageTabBar({
         </HistoryControls>
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
+          <Button
+            // Its page takes its name from this button, as the other pages do from their rows.
+            id={sidebarPageElementId("search")}
+            size="md"
+            kind="ghost"
+            aria-current={tabs.active === "search" ? "page" : undefined}
+            disabled={!pageAvailable("search", database)}
+            onClick={() => {
+              closeNavigation();
+              onSelect("search");
+            }}
+            title="Search"
+            aria-label="Search"
+          >
+            <Icon name="search" className="commands-icon" />
+          </Button>
           {ask && (
             <Button
               size="md"

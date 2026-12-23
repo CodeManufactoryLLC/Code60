@@ -57,7 +57,7 @@ Manage verified providers under **Settings → Providers**.
 After verification Code60 returns to your last available destination for that database and browser; if it is gone, Code60 opens Relay.
 
 - **Workspace** in the header selects the database and theme.
-- The sidebar has six rows: **Inbox**, **Projects** (each project's pull requests, issues and chats), **Chats** (Relay, project chats, workstreams and Custom Assistants), **Search**, **System** and **Settings**. System and Settings list their pages, such as Schedules, Usage, GitHub, MCP Servers and Providers. Before a database is connected, Code60 starts on **Home**.
+- The sidebar has five rows: **Inbox**, **Projects** (each project's pull requests, issues and chats), **Chats** (Relay, project chats, workstreams and Custom Assistants), **System** and **Settings**. **Search** is the magnifying glass at the top right. System and Settings list their pages, such as Schedules, Usage, GitHub, MCP Servers and Providers. Before a database is connected, Code60 starts on **Home**.
 
 ## 5. Workspace roots
 

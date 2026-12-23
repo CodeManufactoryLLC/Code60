@@ -187,13 +187,9 @@ async function start(page: Page, directory: string) {
   await openChat(page);
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
-/** Opens Search from its sidebar row. */
+/** Opens Search from its icon in the header. */
 async function openSearch(page: Page) {
-  const nav = await openNavigation(page);
-  await nav
-    .getByRole("tablist", { name: "Primary", exact: true })
-    .getByRole("tab", { name: "Search", exact: true })
-    .click();
+  await page.getByRole("banner").getByRole("button", { name: "Search", exact: true }).click();
 }
 /** Opens a destination the System or Settings page lists, from that page's sidebar row. */
 async function app(page: Page, name: "Data Viewer" | "Memory" | "Appearance" | "Updates") {
@@ -678,7 +674,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Inbox",
       "Projects",
       "Chats",
-      "Search",
       "System",
       "Settings",
     ]);
@@ -2391,12 +2386,11 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Inbox, Projects, Chats, Search, System and Settings rows, no groups, and no projects tree node.
+    // Left nav has top-level Inbox, Projects, Chats, System and Settings rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Inbox",
       "Projects",
       "Chats",
-      "Search",
       "System",
       "Settings",
     ]);

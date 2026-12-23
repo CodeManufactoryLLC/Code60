@@ -2,10 +2,10 @@ import type { IconName } from "./icons.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
 // Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the projects, then
-// the conversational and lookup destinations, and last the System and Settings pages, which list
-// what shows, maintains and configures Code60 itself. Home leaves the sidebar: its id still opens,
+// the conversations, and last the System and Settings pages, which list what shows, maintains and
+// configures Code60 itself. Search opens from its icon in the header. Home leaves the sidebar: its id still opens,
 // and opens Chats once a database is connected (`openedPage`).
-export const primaryItems = ["inbox", "projects", "chat", "search", "system", "settings"] as const;
+export const primaryItems = ["inbox", "projects", "chat", "system", "settings"] as const;
 
 type PrimaryItem = (typeof primaryItems)[number];
 
@@ -63,14 +63,14 @@ export const topLevelIcons = {
   inbox: "email",
   projects: "folder",
   chat: "chat",
-  search: "search",
   system: "chip",
   settings: "settings",
 } as const satisfies Record<PrimaryItem, IconName>;
 
-// Pages the sidebar reaches through a hub rather than a row of their own.
+// Pages without a sidebar row of their own.
 const hubIcons: Partial<Record<PageId, IconName>> = {
   home: "home",
+  search: "search",
   "custom-agents": "ai-agent",
   automations: "flow",
   files: "folder",

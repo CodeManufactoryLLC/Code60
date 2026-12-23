@@ -169,7 +169,8 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       expect(visited.has(name), `Missing destination: ${name}`).toBe(true);
     }
     for (const name of ["Inbox", "Search", "Chats"]) {
-      await navigate(name);
+      if (name === "Search") await page.locator("#tab-search").click();
+      else await navigate(name);
       await checkLayout(page, panel, name);
     }
     await click("New Assistant");
