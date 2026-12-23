@@ -972,6 +972,13 @@ $product-navigation-width: 12rem;
         flex: 0 1 auto;
         min-inline-size: 0;
       }
+
+      // The Actions menu stays on the title's line; a long title wraps instead.
+      &[data-with-actions] {
+        flex-wrap: nowrap;
+        align-items: center;
+        column-gap: space.$spacing-03;
+      }
     }
     .content-page-state {
       @include type.type-style('body-02');

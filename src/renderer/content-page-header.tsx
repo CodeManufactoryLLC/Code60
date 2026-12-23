@@ -129,6 +129,7 @@ export function ContentPageHeader({
   as: Heading = "h2",
   ownerKey,
   actions = [],
+  actionsBesideTitle = false,
   primaryAction,
   actionBarItems,
   triggerRef: _triggerRef,
@@ -142,6 +143,8 @@ export function ContentPageHeader({
   as?: "h1" | "h2";
   ownerKey: string;
   actions?: readonly PageAction[] | undefined;
+  /** Puts the Actions menu right after the title instead of at the far end. */
+  actionsBesideTitle?: boolean | undefined;
   primaryAction?: PrimaryPageAction | undefined;
   actionBarItems?: ReactNode | undefined;
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
@@ -186,9 +189,10 @@ export function ContentPageHeader({
       reason: owner.disabled ? "Connect to a database first" : action.reason,
     })),
   ];
+  const besideTitle = actionsBesideTitle && menuActions.length > 0;
   const showHeaderControls =
     Boolean(actionBarItems) ||
-    menuActions.length > 0 ||
+    (menuActions.length > 0 && !besideTitle) ||
     (Boolean(primaryAction) && !collapsePrimary);
   const StateElement = typeof state === "string" ? "p" : "div";
   const heading = (
@@ -196,13 +200,27 @@ export function ContentPageHeader({
       <span className="page-title-text">{title}</span>
     </Heading>
   );
+  const actionsMenu = menuActions.length > 0 && (
+    <MenuButton
+      {...menuProps}
+      key={ownerKey}
+      label={compactAlternatives?.label ?? "Actions"}
+      kind={compactAlternatives ? "primary" : "ghost"}
+      size="md"
+      menuAlignment={besideTitle ? "bottom-start" : "bottom-end"}
+      disabled={compactAlternatives ? primaryDisabled : pending}
+    >
+      {renderCarbonMenuItems(menuActions)}
+    </MenuButton>
+  );
   const content = (
     <header ref={ref} className="content-page-heading" inert={pending || undefined}>
       {breadcrumb && <div className="content-page-breadcrumb">{breadcrumb}</div>}
-      {state ? (
-        <div className="content-page-title-group">
+      {state || besideTitle ? (
+        <div className="content-page-title-group" data-with-actions={besideTitle ? "" : undefined}>
           {heading}
-          <StateElement className="content-page-state">{state}</StateElement>
+          {state && <StateElement className="content-page-state">{state}</StateElement>}
+          {besideTitle && actionsMenu}
         </div>
       ) : (
         heading
@@ -210,19 +228,7 @@ export function ContentPageHeader({
       {showHeaderControls && (
         <div className="content-page-header-actions">
           {actionBarItems && <div className="content-page-action-bar">{actionBarItems}</div>}
-          {menuActions.length > 0 && (
-            <MenuButton
-              {...menuProps}
-              key={ownerKey}
-              label={compactAlternatives?.label ?? "Actions"}
-              kind={compactAlternatives ? "primary" : "ghost"}
-              size="md"
-              menuAlignment="bottom-end"
-              disabled={compactAlternatives ? primaryDisabled : pending}
-            >
-              {renderCarbonMenuItems(menuActions)}
-            </MenuButton>
-          )}
+          {!besideTitle && actionsMenu}
           {primaryAction && !collapsePrimary && (
             <div className="page-primary-action">
               <CarbonButton
