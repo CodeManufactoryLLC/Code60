@@ -120,7 +120,7 @@ export function OptionCardForm({
         <h2 id={`${id}-title`}>{single ? questions[0]?.question : card.title}</h2>
         <Button
           kind="ghost"
-          size="lg"
+          size="md"
           hasIconOnly
           renderIcon={Close}
           iconDescription={single ? "Skip" : "Skip All"}
@@ -154,20 +154,20 @@ export function OptionCardForm({
       <div
         className={`cds--modal-footer option-card-footer${single ? "" : " cds--modal-footer--three-button"}`}
       >
-        <Button kind={single ? "secondary" : "ghost"} size="xl" disabled={busy} onClick={skip}>
+        <Button kind={single ? "secondary" : "ghost"} size="lg" disabled={busy} onClick={skip}>
           {single ? "Skip" : "Skip All"}
         </Button>
         {!single && (
           <Button
             kind="secondary"
-            size="xl"
+            size="lg"
             disabled={busy || step === 0}
             onClick={() => go(step - 1)}
           >
             Previous
           </Button>
         )}
-        <Button kind="primary" size="xl" type="submit" disabled={busy}>
+        <Button kind="primary" size="lg" type="submit" disabled={busy}>
           {last ? "Send" : "Next"}
         </Button>
       </div>
@@ -203,8 +203,7 @@ function QuestionFields({
     const props = {
       labelText: (
         <span className="option-card-option">
-          {text}
-          {detail && <span className="option-card-detail">{detail}</span>}
+          {text} {detail && <span className="option-card-detail">{detail}</span>}
         </span>
       ),
       checked: value === "other" ? draft.other : draft.picked.includes(value),
@@ -249,21 +248,23 @@ function QuestionFields({
           each.detail,
         ),
       )}
-      {answer !== "text" && option("other", "Other")}
       {answer === "text" ? (
         <Textarea
           {...written}
-          rows={3}
+          rows={2}
           onChange={(event) => onChange({ ...draft, text: event.target.value })}
         />
       ) : (
-        writing && (
-          <TextInput
-            {...written}
-            className="option-card-other"
-            onChange={(event) => onChange({ ...draft, text: event.target.value })}
-          />
-        )
+        <div className="option-card-other">
+          {option("other", "Other")}
+          {writing && (
+            <TextInput
+              {...written}
+              size="sm"
+              onChange={(event) => onChange({ ...draft, text: event.target.value })}
+            />
+          )}
+        </div>
       )}
       {error && !writing && (
         <p className="option-card-error" role="alert">
