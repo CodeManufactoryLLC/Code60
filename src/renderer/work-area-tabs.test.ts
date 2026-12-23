@@ -3,10 +3,12 @@ import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { type ChatTabs, updateChatTabs } from "./chat-tabs.js";
 import { emptyFileTabs, type FileTabs, updateFileTabs } from "./file-tabs.js";
 import {
+  chatMode,
   type DocumentHost,
   knownChats,
   stripChats,
   stripSelection,
+  withMember,
   workAreaActions,
 } from "./work-area-tabs.js";
 
@@ -147,4 +149,23 @@ it("does nothing with documents for a chat that has none to open", () => {
   actions.leaveDocument();
   actions.openChat("a");
   expect(context.open).not.toHaveBeenCalled();
+});
+
+it("runs the shown chat, pauses other open tabs and drops the rest", () => {
+  expect(chatMode({ selected: true, open: true, busy: false })).toBe("visible");
+  expect(chatMode({ selected: false, open: true, busy: false })).toBe("hidden");
+  expect(chatMode({ selected: false, open: false, busy: false })).toBeUndefined();
+});
+
+it("keeps a chat running while work started in it is unfinished, even with its tab closed", () => {
+  expect(chatMode({ selected: false, open: true, busy: true })).toBe("visible");
+  expect(chatMode({ selected: false, open: false, busy: true })).toBe("visible");
+});
+
+it("changes a set of chats only when membership changes", () => {
+  const set = new Set(["a"]);
+  expect(withMember(set, "a", true)).toBe(set);
+  expect(withMember(set, "b", false)).toBe(set);
+  expect([...withMember(set, "b", true)]).toEqual(["a", "b"]);
+  expect([...withMember(set, "a", false)]).toEqual([]);
 });

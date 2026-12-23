@@ -109,8 +109,11 @@ export function ChatTranscript({
   useEffect(() => {
     if (active) setVisited(true);
   }, [active]);
+  // Only another conversation closes the disclosures; a paused view that shows again keeps them.
+  const expandedFor = useRef(scrollKey);
   useEffect(() => {
-    void scrollKey;
+    if (expandedFor.current === scrollKey) return;
+    expandedFor.current = scrollKey;
     setExpanded(new Set());
   }, [scrollKey]);
   const { pin, unpin } = scroll;
@@ -157,7 +160,11 @@ export function ChatTranscript({
         offset: offsetOf(firstRow) ?? 0,
       };
   });
+  // Only a new request follows again; a paused view that shows again keeps its reading position.
+  const followed = useRef(0);
   useEffect(() => {
+    if (follow === followed.current) return;
+    followed.current = follow;
     if (follow > 0) pin();
   }, [follow, pin]);
   useLayoutEffect(() => {

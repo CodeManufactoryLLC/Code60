@@ -390,6 +390,19 @@ function acquireSharedDraft(key: string): ChatDraft {
   return draft;
 }
 
+/**
+ * Holds a chat's draft open beside a view that may be paused, so text prefilled or a
+ * reference attached from elsewhere still reaches it, and the same draft is there on return.
+ */
+export function ChatDraftHold(props: {
+  draftKey: string;
+  runId?: string | undefined;
+  conversationId?: string | undefined;
+}) {
+  useChatDraft(props.draftKey, props.runId, props.conversationId);
+  return null;
+}
+
 export function useChatDraft(key: string, runId?: string, conversationId?: string) {
   const store = useMemo(() => acquireSharedDraft(key), [key]);
   useEffect(() => {

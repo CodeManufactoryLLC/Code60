@@ -65,6 +65,9 @@ const { initialTabs } = await import("../src/renderer/tabs.js");
 const { WorkerChat } = await import("../src/renderer/worker-chat.js");
 const { ChatTranscript } = await import("../src/renderer/chat-transcript.js");
 const { ChatComposer } = await import("../src/renderer/chat-composer.js");
+const { ChatPage } = await import("../src/renderer/chat-page.js");
+const { ChatDraftHold } = await import("../src/renderer/chat-draft.js");
+const { Activity } = await import("react");
 type PageId = import("../src/renderer/tabs.js").PageId;
 type ShownState = import("../src/renderer/shown-view.js").ShownState;
 
@@ -315,6 +318,44 @@ describe("kept worker chats", () => {
     expect(part<{ draft: string }>("w1", ChatComposer).draft).toBe("");
   });
 
+  it("pauses kept chats that are not shown, and keeps one with unfinished work running", () => {
+    show("w1");
+    show("w2");
+    const modes = () => {
+      runtime.current = root;
+      return Object.fromEntries(
+        elements(root.render(Workspace))
+          .filter((element) => element.type === Activity)
+          .map((element) => {
+            const child = element.props.children as { type: unknown; key: string | null };
+            return [child.type === ChatPage ? "chat" : child.key, element.props.mode];
+          }),
+      );
+    };
+    // The conversation stays running under its shown worker; the worker not shown is paused.
+    expect(modes()).toEqual({ chat: "visible", [key("w1")]: "hidden", [key("w2")]: "visible" });
+    runtime.current = root;
+    const page = elements(root.render(Workspace)).find((element) => element.type === ChatPage)
+      ?.props as { onBusyChange(busy: boolean): void; onCopied(): void };
+    page.onBusyChange(true);
+    page.onCopied();
+    part<{ onSend(text: string): Promise<boolean> }>("w1", ChatComposer).onSend("Follow up");
+    render();
+    expect(modes()[key("w1")]).toBe("visible");
+    // Each kept chat's draft is held beside its view, so pausing the view never closes it.
+    runtime.current = root;
+    const holds = elements(root.render(Workspace)).filter(
+      (element) => element.type === ChatDraftHold,
+    );
+    expect(holds.map((hold) => (hold.props as { draftKey: string }).draftKey)).toEqual(
+      expect.arrayContaining(["code60.workerDraft:w1", "code60.workerDraft:w2"]),
+    );
+    const held = createHookHarness();
+    runtime.current = held;
+    expect(held.render(() => ChatDraftHold(holds[0]?.props as never))).toBeNull();
+    held.unmount();
+    runtime.current = root;
+  });
   it("reopens a released chat at the latest messages, with its draft", () => {
     // Recency, not a run's end, releases w1 here, so its transcript and draft must come back.
     show("w1");
