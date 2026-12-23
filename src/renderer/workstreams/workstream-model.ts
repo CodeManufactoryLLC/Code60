@@ -11,9 +11,10 @@ import {
   type WorkstreamSummary,
   type WorkstreamTaskFile,
 } from "../../bridge/index.js";
+import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId, workerLabel } from "../chats.js";
 
-/** What a person can open beside a workstream's chat. */
+/** What a person can open as a tab over a workstream's chat. */
 export type WorkstreamItem =
   | { kind: "task"; workstreamId: string; taskId: string }
   | { kind: "new-task"; workstreamId: string }
@@ -328,4 +329,105 @@ export function homeWaiting({ agents, assistants }: Pick<WorkstreamView, "agents
       .filter(({ agent, state }) => state === "waiting" && !agent.archived)
       .map(({ agent }) => ({ kind: "assistant" as const, id: agent.id, label: agent.name })),
   ];
+}
+
+/** A workstream's tasks, files and pull requests open as tabs, in the person's order. */
+export interface WorkstreamTabs {
+  entries: readonly WorkstreamTab[];
+  /** The one that fills the work area, if one does. */
+  active: number | null;
+}
+
+interface WorkstreamTab {
+  id: number;
+  item: WorkstreamItem;
+}
+
+export const noWorkstreamTabs: WorkstreamTabs = { entries: [], active: null };
+
+export type WorkstreamTabAction =
+  | { type: "open"; item: WorkstreamItem }
+  /** The new task's form was saved, so its tab becomes that task's. */
+  | { type: "added"; item: WorkstreamItem }
+  | { type: "select" | "close"; id: number }
+  | { type: "move"; id: number; to: number }
+  /** The chat takes the work area back; the tabs stay. */
+  | { type: "leave" };
+
+/** Ids are negative, so they never meet a session document's id in the one tab strip. */
+export function updateWorkstreamTabs(
+  state: WorkstreamTabs,
+  action: WorkstreamTabAction,
+): WorkstreamTabs {
+  const { entries } = state;
+  switch (action.type) {
+    case "open": {
+      const key = rowKey(action.item);
+      const open = entries.find((tab) => rowKey(tab.item) === key);
+      if (open) return open.id === state.active ? state : { ...state, active: open.id };
+      const id = Math.min(0, ...entries.map((tab) => tab.id)) - 1;
+      return { entries: [...entries, { id, item: action.item }], active: id };
+    }
+    case "added":
+      return entries.some((tab) => tab.item.kind === "new-task")
+        ? {
+            ...state,
+            entries: entries.map((tab) =>
+              tab.item.kind === "new-task" ? { ...tab, item: action.item } : tab,
+            ),
+          }
+        : state;
+    case "select":
+      return state.active !== action.id && entries.some((tab) => tab.id === action.id)
+        ? { ...state, active: action.id }
+        : state;
+    case "close": {
+      const index = entries.findIndex((tab) => tab.id === action.id);
+      if (index === -1) return state;
+      return {
+        entries: entries.filter((tab) => tab.id !== action.id),
+        active:
+          state.active === action.id
+            ? (entries[index + 1]?.id ?? entries[index - 1]?.id ?? null)
+            : state.active,
+      };
+    }
+    case "move": {
+      const index = entries.findIndex((tab) => tab.id === action.id);
+      const to = Math.max(0, Math.min(entries.length - 1, action.to));
+      if (index === -1 || to === index) return state;
+      const next = entries.filter((tab) => tab.id !== action.id);
+      next.splice(to, 0, entries[index] as WorkstreamTab);
+      return { ...state, entries: next };
+    }
+    case "leave":
+      return state.active === null ? state : { ...state, active: null };
+  }
+}
+
+/** How a tab names its item; undefined while the workstream does not list it. */
+export function workstreamTab(
+  summary: WorkstreamSummary,
+  item: WorkstreamItem,
+): Omit<StripDocument, "id"> | undefined {
+  switch (item.kind) {
+    case "file":
+      return { label: fileName(item.path), title: item.path, icon: "document" };
+    case "new-task":
+      return { label: "Add task", title: "Add task", icon: "task--complete" };
+    case "task": {
+      const title = summary.tasks.find(({ task }) => task.id === item.taskId)?.task.title;
+      return title === undefined ? undefined : { label: title, title, icon: "task--complete" };
+    }
+    case "pull": {
+      const pull = summary.pullRequests.find(({ number }) => number === item.number);
+      return (
+        pull && {
+          label: `PR ${pull.number}`,
+          title: `PR ${pull.number} - ${pull.title}`,
+          icon: "source-control",
+        }
+      );
+    }
+  }
 }

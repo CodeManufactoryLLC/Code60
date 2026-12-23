@@ -260,7 +260,7 @@ export function ChatWorkspace({
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
-  const filesAvailable = projectFiles && !home && workstreams.panel === null;
+  const filesAvailable = projectFiles && !home;
   const workArea = useWorkAreaTabs({
     shown: selectedHistoryId,
     known: useMemo(
@@ -328,18 +328,27 @@ export function ChatWorkspace({
       };
   // Open with nothing selected, there is no document to show, so the chat stays.
   const documentOpen = host?.open === true && host.files.active !== null;
-  const documentView = tabs.active === "chat" && !splash && !home && documentOpen;
+  // A workstream's document on show takes the work area from the chat and the session's documents.
+  const extra = home ? undefined : workstreams.documents;
+  const workstreamDocument = extra !== undefined && extra.active !== null;
+  const documentView =
+    tabs.active === "chat" && !splash && !home && (documentOpen || workstreamDocument);
   const tabChats = useMemo(
     () =>
       stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
     [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
   );
   const hostEntries = host?.files.entries;
-  const tabDocuments = useMemo(() => fileTabViews(hostEntries ?? []), [hostEntries]);
+  const extraTabs = extra?.tabs;
+  const tabDocuments = useMemo(
+    () => [...fileTabViews(hostEntries ?? []), ...(extraTabs ?? [])],
+    [hostEntries, extraTabs],
+  );
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
     host,
+    extra,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
   });
@@ -374,7 +383,11 @@ export function ChatWorkspace({
           <ChatTabStrip
             chats={tabChats}
             documents={tabDocuments}
-            selected={stripSelection(selectedHistoryId, documentView ? host : undefined)}
+            selected={stripSelection(
+              selectedHistoryId,
+              documentView ? host : undefined,
+              documentView ? extra : undefined,
+            )}
             owner={selectedHistoryId}
             onChat={tabActions.openChat}
             onKeepChat={tabActions.keepChat}
@@ -546,10 +559,8 @@ export function ChatWorkspace({
           );
         })}
         {tabs.active === "chat" && workstreams.home}
-        <section
-          className="project-file-panel-scope"
-          hidden={!projectFiles || home || workstreams.panel !== null}
-        >
+        {documentView && extra?.view}
+        <section className="project-file-panel-scope" hidden={!projectFiles || home}>
           <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
             <FilePanel
               disabled={!database}
@@ -578,7 +589,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
-              open={filesAvailable && documentOpen}
+              open={filesAvailable && documentOpen && !workstreamDocument}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}
             />
@@ -608,12 +619,11 @@ export function ChatWorkspace({
             }
             tabs={panel.tabs}
             setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && documentOpen}
+            open={panel === relayPanel && !filesAvailable && documentOpen && !workstreamDocument}
             revisionPreview={panel.id ? undefined : revisionPreview}
           />
         ))}
       </Card>
-      {tabs.active === "chat" && workstreams.panel}
     </div>
   );
 }

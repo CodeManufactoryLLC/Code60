@@ -1,4 +1,4 @@
-import { Add, Close, TrashCan } from "@carbon/icons-react";
+import { Add, TrashCan } from "@carbon/icons-react";
 import { IconButton } from "@carbon/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -27,25 +27,12 @@ const STATUS: Record<WorkstreamTaskStatus, string> = {
   cancelled: "Cancelled",
 };
 
-function PanelFrame({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose(): void;
-  children: React.ReactNode;
-}) {
+/** Fills the work area under the tab strip; the tab names it and closes it. */
+function DocumentFrame({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <aside className="workstream-panel" aria-label={title}>
-      <div className="workstream-panel-header">
-        <h2>{title}</h2>
-        <IconButton kind="ghost" size="sm" align="left" label="Close" onClick={onClose}>
-          <Close />
-        </IconButton>
-      </div>
-      <div className="workstream-panel-body">{children}</div>
-    </aside>
+    <section className="workstream-document" aria-label={`Document: ${label}`}>
+      {children}
+    </section>
   );
 }
 
@@ -101,7 +88,7 @@ export function taskChanges(
 }
 
 /** A task's own editor. A person changes it without an agent turn (REQ-5.6). */
-export function TaskPanel({
+export function TaskView({
   saved,
   agents,
   kept,
@@ -109,7 +96,6 @@ export function TaskPanel({
   onAgent,
   onFile,
   onPull,
-  onClose,
 }: {
   /** The task as last read; undefined for a new one. */
   saved: WorkstreamTask | undefined;
@@ -119,7 +105,6 @@ export function TaskPanel({
   onAgent(id: string): void;
   onFile(path: string): void;
   onPull(number: number): void;
-  onClose(): void;
 }) {
   // The version this edit was made from. It follows the saved task until the person types.
   const [initial] = useState(
@@ -168,7 +153,7 @@ export function TaskPanel({
   const files = base?.task.files ?? [];
   const pulls = base?.task.pullRequests ?? [];
   return (
-    <PanelFrame title={base ? "Task" : "Add Task"} onClose={onClose}>
+    <DocumentFrame label={base?.task.title ?? "Add task"}>
       <form
         className="workstream-task"
         onSubmit={(event) => {
@@ -296,7 +281,7 @@ export function TaskPanel({
             }
           />
         )}
-        <div className="workstream-panel-actions">
+        <div className="workstream-document-actions">
           <Button
             type="submit"
             variant="primary"
@@ -311,7 +296,7 @@ export function TaskPanel({
           )}
         </div>
       </form>
-    </PanelFrame>
+    </DocumentFrame>
   );
 }
 
@@ -323,14 +308,12 @@ const REVIEW: Record<WorkstreamPull["review"], string> = {
 };
 
 /** What was done with one of the workstream's pull requests (REQ-3.5). */
-export function PullPanel({
+export function PullView({
   pull,
   openLink,
-  onClose,
 }: {
   pull: WorkstreamPull;
   openLink(link: { url: string }): Promise<boolean>;
-  onClose(): void;
 }) {
   const { checks } = pull;
   const unreviewed = pull.state === "merged" && ["none", "earlier"].includes(pull.review);
@@ -350,8 +333,8 @@ export function PullPanel({
     ["Independent review", REVIEW[pull.review]],
   ];
   return (
-    <PanelFrame title={`Pull request ${pull.number}`} onClose={onClose}>
-      <p>{pull.title}</p>
+    <DocumentFrame label={`PR ${pull.number}`}>
+      <h2>{pull.title}</h2>
       {unreviewed && <p>Merged without an independent review of this commit.</p>}
       {(pull.openedOutside || pull.mergedOutside) && (
         <p>
@@ -371,7 +354,7 @@ export function PullPanel({
           </div>
         ))}
       </dl>
-      <div className="workstream-panel-actions">
+      <div className="workstream-document-actions">
         <Button
           variant="secondary"
           onClick={() =>
@@ -381,19 +364,18 @@ export function PullPanel({
           Open on GitHub
         </Button>
       </div>
-    </PanelFrame>
+    </DocumentFrame>
   );
 }
 
-/** One workspace file: read as Markdown, or edited as text. */
-export function FileViewPanel({
+/** One workspace file, filling the work area under the tab strip: read as Markdown, or edited as text. */
+export function WorkspaceFileView({
   path,
   version,
   kept,
   readFile,
   onSave,
   openLink,
-  onClose,
 }: {
   path: string;
   /** Read again when this goes up. */
@@ -402,7 +384,6 @@ export function FileViewPanel({
   readFile(path: string): Promise<WorkstreamFile>;
   onSave(path: string, text: string, expected: string): Promise<WorkstreamFile>;
   openLink(link: { url: string }): Promise<boolean>;
-  onClose(): void;
 }) {
   const [initial] = useState(
     () => kept.get() as { file: WorkstreamFile; draft: string } | undefined,
@@ -451,7 +432,7 @@ export function FileViewPanel({
     }
   };
   return (
-    <PanelFrame title={fileName(path)} onClose={onClose}>
+    <DocumentFrame label={fileName(path)}>
       {error && (
         <ErrorNotice
           message={error}
@@ -469,7 +450,7 @@ export function FileViewPanel({
           ) : (
             <pre className="workstream-file-text">{file.text}</pre>
           )}
-          <div className="workstream-panel-actions">
+          <div className="workstream-document-actions">
             <Button variant="secondary" onClick={() => setDraft(file.text)}>
               Edit
             </Button>
@@ -486,7 +467,7 @@ export function FileViewPanel({
             disabled={busy}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <div className="workstream-panel-actions">
+          <div className="workstream-document-actions">
             <Button variant="primary" disabled={busy} onClick={() => void save()}>
               Save
             </Button>
@@ -496,6 +477,6 @@ export function FileViewPanel({
           </div>
         </>
       )}
-    </PanelFrame>
+    </DocumentFrame>
   );
 }

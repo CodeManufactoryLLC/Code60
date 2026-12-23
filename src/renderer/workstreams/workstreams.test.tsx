@@ -29,7 +29,7 @@ import {
   workspaceEntries,
   workstreamViews,
 } from "./workstream-model.js";
-import { TaskPanel, taskChanges } from "./workstream-panel.js";
+import { TaskView, taskChanges } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
 import { WorkstreamTree, workstreamItems } from "./workstream-tree.js";
 
@@ -373,7 +373,7 @@ describe("a task's editor", () => {
   it("opens a linked agent only while it exists", () => {
     const linked = task("t", { agents: [{ id: "gone", label: "Old writer" }] });
     const html = renderToStaticMarkup(
-      <TaskPanel
+      <TaskView
         saved={linked}
         agents={[]}
         kept={{ get: () => undefined, set: noop }}
@@ -381,7 +381,6 @@ describe("a task's editor", () => {
         onAgent={noop}
         onFile={noop}
         onPull={noop}
-        onClose={noop}
       />,
     );
     expect(html).toContain("<p>Old writer</p>");

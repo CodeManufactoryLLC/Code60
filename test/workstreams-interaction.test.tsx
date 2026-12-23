@@ -32,9 +32,9 @@ import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.
 import { HomeRepository, WorkstreamHome } from "../src/renderer/workstreams/workstream-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
 import {
-  FileViewPanel,
-  PullPanel,
-  TaskPanel,
+  PullView,
+  TaskView,
+  WorkspaceFileView,
 } from "../src/renderer/workstreams/workstream-panel.js";
 import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
 import { WorkstreamTree } from "../src/renderer/workstreams/workstream-tree.js";
@@ -249,10 +249,10 @@ describe("a question", () => {
   });
 });
 
-describe("a task beside the chat", () => {
-  const panel = (props: Partial<Parameters<typeof TaskPanel>[0]>) =>
+describe("a task in the work area", () => {
+  const panel = (props: Partial<Parameters<typeof TaskView>[0]>) =>
     shown(() =>
-      TaskPanel({
+      TaskView({
         saved: task("1"),
         agents: [],
         kept: keeper(),
@@ -260,7 +260,6 @@ describe("a task beside the chat", () => {
         onAgent: vi.fn(),
         onFile: vi.fn(),
         onPull: vi.fn(),
-        onClose: vi.fn(),
         ...props,
       }),
     );
@@ -317,7 +316,7 @@ describe("a task beside the chat", () => {
   });
 });
 
-describe("a file beside the chat", () => {
+describe("a file in the work area", () => {
   it("saves against the version it was opened at and keeps the text when that fails", async () => {
     const kept = keeper();
     const onSave = vi
@@ -326,14 +325,13 @@ describe("a file beside the chat", () => {
       .mockResolvedValue(file("New", "d2"));
     const show = () =>
       shown(() =>
-        FileViewPanel({
+        WorkspaceFileView({
           path: "a.md",
           version: 1,
           kept,
           readFile: async () => file("Old"),
           onSave,
           openLink: vi.fn(),
-          onClose: vi.fn(),
         }),
       );
     click(await show(), "Edit");
@@ -468,6 +466,9 @@ function page(
     },
   };
 }
+/** The view of the tab that fills the work area. */
+const viewed = (parts: { documents: { view: unknown } | undefined }) =>
+  parts.documents?.view as Node;
 const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
 const part = (parts: { header: unknown }, type: unknown) => {
   const found = all(parts.header).find((each) => each.type === type);
@@ -569,8 +570,8 @@ describe("workstreams on the Chats page", () => {
       text: "Confirmed: Merge pull request 412",
     });
     call(tree(await show()), "onItem", { kind: "pull", workstreamId: "w", number: 412 });
-    const panel = (await show()).panel as Node;
-    expect(panel.type).toBe(PullPanel);
+    const panel = viewed(await show());
+    expect(panel.type).toBe(PullView);
     const html = renderToStaticMarkup(panel as never);
     expect(html).toContain("Merged without an independent review");
     expect(html).toContain("Merged outside Code60");
@@ -580,8 +581,8 @@ describe("workstreams on the Chats page", () => {
   it("opens a task, saves it with its version, and opens a file from it", async () => {
     const { show, calls } = page([summary()]);
     call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
-    const panel = (await show()).panel as Node;
-    expect(panel.type).toBe(TaskPanel);
+    const panel = viewed(await show());
+    expect(panel.type).toBe(TaskView);
     await call(panel, "onSave", { title: "New" }, task("1"));
     expect(calls("saveTask")).toEqual([
       {
@@ -594,16 +595,69 @@ describe("workstreams on the Chats page", () => {
       },
     ]);
     call(panel, "onFile", "a.md");
-    const view = (await show()).panel as Node;
-    expect(view.type).toBe(FileViewPanel);
+    // The file opens as a tab next to the task's.
+    const { documents } = await show();
+    expect(documents?.tabs.map(({ id, label }) => [id, label])).toEqual([
+      [-1, task("1").task.title],
+      [-2, "a.md"],
+    ]);
+    expect(documents?.active).toBe(-2);
+    const view = documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
     await call(view, "readFile", "a.md");
     await call(view, "onSave", "a.md", "Text", "d1");
     expect(calls("readFile")).toHaveLength(1);
     expect(calls("writeFile")).toEqual([
       expect.objectContaining({ path: "a.md", text: "Text", expected: "d1" }),
     ]);
-    call(view, "onClose");
-    expect((await show()).panel).toBeNull();
+    // Leaving the file keeps its tab; closing the tab removes it.
+    documents?.act({ type: "leave" });
+    const left = (await show()).documents;
+    expect(left?.active).toBeNull();
+    expect(left?.view).toBeNull();
+    expect(left?.tabs).toHaveLength(2);
+    left?.act({ type: "close", id: -2 });
+    expect((await show()).documents?.tabs).toHaveLength(1);
+  });
+
+  it("turns the form of a new task into that task's tab", async () => {
+    const { show, calls } = page([summary()]);
+    call(tree(await show()), "onItem", { kind: "new-task", workstreamId: "w" });
+    const form = await show();
+    expect(form.documents?.tabs.map(({ label }) => label)).toEqual(["Add task"]);
+    (viewed(form).props.kept as ReturnType<typeof keeper>).set("typed");
+    await call(viewed(form), "onSave", { title: "New" }, undefined);
+    expect(calls("saveTask")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", changes: { title: "New" } },
+    ]);
+    const saved = await show();
+    expect(tree(saved).props.selected).toEqual({ kind: "task", workstreamId: "w", taskId: "t" });
+    expect(saved.documents?.tabs.map(({ id }) => id)).toEqual([-1]);
+    // The next new task starts empty.
+    call(tree(saved), "onItem", { kind: "new-task", workstreamId: "w" });
+    const next = viewed(await show());
+    expect((next.props.kept as ReturnType<typeof keeper>).get()).toBeUndefined();
+  });
+
+  it("shows the chat again when any conversation is opened, and keeps the tab", async () => {
+    const { show, app } = page([summary()]);
+    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    expect((await show()).documents?.active).toBe(-1);
+    // The Work Owner's row, an alert or Relay: the very chat under the task.
+    await app.open({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.documents?.active).toBeNull();
+    expect(parts.documents?.tabs).toHaveLength(1);
+  });
+
+  it("brings up the workstream's chat for an item opened from another one", async () => {
+    const relay = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
+    const { show, app, navigation } = page([summary()], { chat: relay });
+    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    await settle();
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    app.show(app.owner);
+    expect(viewed(await show()).type).toBe(TaskView);
   });
 
   it("renames, archives and reopens, and says why opening failed", async () => {
@@ -711,7 +765,7 @@ describe("Workstream Home", () => {
     expect((await show()).home).toBeNull();
   });
 
-  it("opens a task and a pull request beside it, as the tree does", async () => {
+  it("gives way to its chat when a task or a pull request is opened, as a tab there", async () => {
     const pulls = [{ repository: "acme/shop", number: 7, title: "Change", state: "open" }];
     const { show, navigation } = page([
       summary({ pullRequests: pulls } as unknown as Partial<WorkstreamSummary>),
@@ -719,13 +773,15 @@ describe("Workstream Home", () => {
     call(tree(await show()), "onOpen", "w");
     call(homeOf(await show()) as Node, "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
     const withTask = await show();
-    expect((withTask.panel as Node).type).toBe(TaskPanel);
-    expect(homeOf(withTask)?.type).toBe(WorkstreamHome);
+    expect(withTask.home).toBeNull();
+    expect(viewed(withTask).type).toBe(TaskView);
     expect(rowOf(withTask)).toEqual({ kind: "task", workstreamId: "w", taskId: "t" });
-    call(homeOf(withTask) as Node, "onItem", { kind: "pull", workstreamId: "w", number: 7 });
+    call(tree(withTask), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onItem", { kind: "pull", workstreamId: "w", number: 7 });
     const withPull = await show();
-    expect((withPull.panel as Node).type).toBe(PullPanel);
-    expect(homeOf(withPull)?.type).toBe(WorkstreamHome);
+    expect(withPull.home).toBeNull();
+    expect(viewed(withPull).type).toBe(PullView);
+    expect(withPull.documents?.tabs).toHaveLength(2);
     expect(navigation.open).not.toHaveBeenCalled();
   });
 
@@ -783,14 +839,19 @@ describe("Workstream Home", () => {
     expect(part(back, WorkstreamHeader).props.title).toBe("Orders");
   });
 
-  it("stays while a file is open beside it and nothing opens a conversation", async () => {
+  it("gives way to its chat when a file is opened, which shows as a tab there", async () => {
     const { show } = page([summary()]);
     call(tree(await show()), "onOpen", "w");
-    call(tree(await show()), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
+    const home = await show();
+    expect(homeOf(home)?.type).toBe(WorkstreamHome);
+    // Under Home there is no tab strip, so no documents are listed.
+    expect(home.documents).toBeUndefined();
+    call(tree(home), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
     const parts = await show();
-    expect((parts.panel as Node).type).toBe(FileViewPanel);
-    expect(homeOf(parts)?.type).toBe(WorkstreamHome);
-    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+    expect(parts.home).toBeNull();
+    const view = parts.documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
+    expect(tree(parts).props.selected).toEqual({ kind: "file", workstreamId: "w", path: "a.md" });
   });
 });
 
