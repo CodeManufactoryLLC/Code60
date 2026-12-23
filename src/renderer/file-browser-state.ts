@@ -1,4 +1,9 @@
+import { useEffect } from "react";
+import type { FilePreview } from "../bridge/index.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
+
+/** Previews kept per Explorer; the least recently loaded is dropped first. */
+const keptPreviewLimit = 20;
 
 interface State {
   selected: string | null;
@@ -10,6 +15,8 @@ interface State {
 export class FileBrowserState extends ScopeLifetime {
   private state: State = { selected: null, expanded: [], error: "" };
   private listeners = new Set<() => void>();
+  // Insertion order is recency order: a preview that loads again moves to the end.
+  private previews = new Map<string, FilePreview>();
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -23,6 +30,24 @@ export class FileBrowserState extends ScopeLifetime {
     for (const listener of this.listeners) listener();
   }
   selectFile = (selected: string) => this.update({ selected });
+  /** Remembers a file's loaded contents; a file that stops loading is forgotten. */
+  keepPreview(preview: FilePreview) {
+    this.previews.delete(preview.path);
+    if (preview.text === null || preview.error || !this.capture()()) return;
+    this.previews.set(preview.path, preview);
+    for (const path of this.previews.keys()) {
+      if (this.previews.size <= keptPreviewLimit) break;
+      this.previews.delete(path);
+    }
+  }
+  /** The contents `path` last loaded with in this Explorer, to show while they load again. */
+  keptPreview(path: string): FilePreview | undefined {
+    return this.previews.get(path);
+  }
+  override dispose() {
+    super.dispose();
+    this.previews.clear();
+  }
   setError = (error: string) => this.update({ error });
   setExpanded = (change: string[] | ((previous: string[]) => string[])) => {
     const expanded = typeof change === "function" ? change(this.state.expanded) : change;
@@ -32,4 +57,20 @@ export class FileBrowserState extends ScopeLifetime {
     }
     this.update({ expanded, error: "" });
   };
+}
+
+/**
+ * The previewed file's last loaded contents while its current contents are on their way, so
+ * returning to an open file shows it at once. Never another file's contents.
+ */
+export function useKeptPreview(
+  owner: FileBrowserState,
+  path: string | null,
+  loaded: FilePreview | null | undefined,
+): FilePreview | undefined {
+  const current = loaded?.path === path ? loaded : undefined;
+  useEffect(() => {
+    if (current) owner.keepPreview(current);
+  }, [owner, current]);
+  return current || path === null ? undefined : owner.keptPreview(path);
 }

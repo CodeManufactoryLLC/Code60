@@ -10,7 +10,7 @@ import { randomId } from "./browser-platform.js";
 import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
 import { errorMessage } from "./error-message.js";
-import { FileBrowserState } from "./file-browser-state.js";
+import { FileBrowserState, useKeptPreview } from "./file-browser-state.js";
 import type { FileBrowser } from "./files.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
@@ -172,10 +172,12 @@ export function useRelayFiles(
       preview: files.context.preview,
     }) === requestJson;
   const polling = payload?.filePolling;
+  const kept = useKeptPreview(owner, preview, active && matching ? files?.preview : null);
   return {
     subscriptionId: requestId,
     root,
     preview,
+    kept,
     selectedFile: state.selected,
     expanded: state.expanded,
     setExpanded: owner.setExpanded,
