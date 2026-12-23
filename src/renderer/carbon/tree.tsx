@@ -27,6 +27,8 @@ export interface CarbonTreeProps {
   label: string;
   items: readonly TreeItem[];
   size: "xs" | "sm";
+  /** Where branch chevrons sit: before the name, or at the row's end like the chat list's groups. */
+  chevrons?: "start" | "end";
   className?: string;
   expanded: ReadonlySet<string>;
   onExpandedChange(next: Set<string>): void;
@@ -323,6 +325,7 @@ export function CarbonTree({
   label,
   items,
   size,
+  chevrons = "start",
   className,
   expanded,
   onExpandedChange,
@@ -387,7 +390,9 @@ export function CarbonTree({
         label={label}
         hideLabel
         size={size}
-        className={className ? `code60-tree ${className}` : "code60-tree"}
+        className={["code60-tree", chevrons === "end" && "code60-tree--chevrons-end", className]
+          .filter(Boolean)
+          .join(" ")}
         selected={chosen ? [chosen] : []}
         active={chosen ?? ""}
         onActivate={() => {}}

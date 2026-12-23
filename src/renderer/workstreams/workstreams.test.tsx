@@ -226,23 +226,7 @@ describe("the workstream tree", () => {
         "Pull requests",
       ]),
     );
-    expect(branches.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
-    const withIcon = all.filter((item) => !item.branch && item.icon).map((item) => item.label);
-    expect(withIcon).toEqual(
-      expect.arrayContaining([
-        "Tracker",
-        "Add assistant",
-        "notes.md",
-        "a.md",
-        "Work Owner",
-        "open",
-        "stuck",
-        "x",
-        "Add task",
-        "t",
-        "7 Change",
-      ]),
-    );
+    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
   });
 
   it("leaves the tasks folder out of the workspace", () => {

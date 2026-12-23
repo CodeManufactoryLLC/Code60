@@ -1,12 +1,4 @@
-import {
-  Add,
-  Bot,
-  Document,
-  PullRequest,
-  Task,
-  UserSpeaker,
-  WarningAlt,
-} from "@carbon/icons-react";
+import { Add } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkstreamFileEntry, WorkstreamTaskFile } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
@@ -75,7 +67,6 @@ export function workstreamItems(
                 id: rowKey({ kind: "file", workstreamId, path: entry.path }),
                 label: fileName(entry.path),
                 branch: false,
-                icon: Document,
               },
         )
       : undefined;
@@ -84,7 +75,6 @@ export function workstreamItems(
     id: rowKey({ kind: "task", workstreamId, taskId: task.id }),
     label: task.title,
     branch: false,
-    icon: task.status === "blocked" ? WarningAlt : Task,
     detail:
       task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined,
     mark: task.steps?.length ? <StepBoxes task={task} /> : undefined,
@@ -122,14 +112,12 @@ export function workstreamItems(
                 id: rowKey({ kind: "assistant", workstreamId, assistantId: agent.id }),
                 label: agent.name,
                 branch: false,
-                icon: UserSpeaker,
                 detail: STATE[state],
               })),
             {
               id: rowKey({ kind: "new-assistant", workstreamId }),
               label: "Add assistant",
               branch: false,
-              icon: Add,
             },
             ...(retired.length
               ? [
@@ -169,7 +157,6 @@ export function workstreamItems(
                   id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
                   label: agent.label,
                   branch: false,
-                  icon: Bot,
                   detail: STATE[agent.state],
                 })),
               },
@@ -186,7 +173,6 @@ export function workstreamItems(
               label: id,
               branch: false,
               disabled: true,
-              icon: WarningAlt,
               detail: "Unreadable",
               title: problem,
             })),
@@ -194,7 +180,6 @@ export function workstreamItems(
               id: rowKey({ kind: "new-task", workstreamId }),
               label: "Add task",
               branch: false,
-              icon: Add,
             },
             ...(finished.length
               ? [
@@ -219,7 +204,6 @@ export function workstreamItems(
                   id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
                   label: `${pull.number} ${pull.title}`,
                   branch: false,
-                  icon: PullRequest,
                   detail: pullStatus(pull),
                 })),
               },
@@ -417,6 +401,7 @@ export function WorkstreamTree({
         <CarbonTree
           label="Workstreams"
           size="sm"
+          chevrons="end"
           items={items}
           expanded={expanded}
           onExpandedChange={setExpanded}

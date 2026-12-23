@@ -89,6 +89,45 @@
   }
 }
 
+// Chevrons at the row's end, as the chat list's groups draw them (Carbon's side navigation menu):
+// down while closed, up while open. Names then start at the same edge with or without one.
+.code60-tree.code60-tree--chevrons-end {
+  .cds--tree-parent-node__toggle {
+    flex: none;
+    order: 1;
+    justify-content: center;
+    padding: 0;
+    margin-inline: space.$spacing-02 (-(space.$spacing-02));
+  }
+
+  // Carbon's tree only draws a caret, so its place is taken by a chevron made of two borders. The
+  // content policy blocks images written into styles.
+  .cds--tree-parent-node__toggle-icon {
+    display: none;
+  }
+
+  .cds--tree-parent-node__toggle::before {
+    content: '';
+    box-sizing: border-box;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    border: solid var(--cds-icon-primary);
+    border-width: 0 1px 1px 0;
+    transform: translateY(-25%) rotate(45deg);
+  }
+
+  .cds--tree-node[aria-expanded='true']
+    > .cds--tree-node__label
+    > .cds--tree-parent-node__toggle::before {
+    transform: translateY(25%) rotate(225deg);
+  }
+
+  // Carbon indents leaves past a leading chevron; without one that space is taken back.
+  .cds--tree-leaf-node > .cds--tree-node__label > .cds--tree-node__label__details {
+    margin-inline-start: -(space.$spacing-06);
+  }
+}
+
 // A tree that fills and scrolls its column (the File Explorer).
 .code60-tree.code60-tree--scroll {
   flex: 1;
@@ -121,6 +160,9 @@
   .code60-tree .cds--tree-node__icon,
   .code60-tree .cds--tree-parent-node__toggle-icon {
     fill: ButtonText;
+  }
+  .code60-tree.code60-tree--chevrons-end .cds--tree-parent-node__toggle::before {
+    border-color: ButtonText;
   }
 }
 
