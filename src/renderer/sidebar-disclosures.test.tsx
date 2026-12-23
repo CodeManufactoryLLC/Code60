@@ -119,8 +119,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
-  const props: ComponentProps<typeof PageTabBar> = {
+function shellProps(
+  overrides: Partial<ComponentProps<typeof PageTabBar>> = {},
+): ComponentProps<typeof PageTabBar> {
+  return {
     theme: "system",
     onThemeChange: vi.fn(),
     database: "/db",
@@ -132,6 +134,10 @@ function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
     navigation: { busy: false },
     ...overrides,
   };
+}
+
+function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
+  const props = shellProps(overrides);
   const shell = mount(PageTabBar, props);
   const list = find(
     shell.tree(),
@@ -192,12 +198,18 @@ it("opens the Settings page on its list from its row", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Inbox, Projects and Search from their rows", () => {
+it("opens Inbox and Projects from their rows", () => {
   const onSelect = vi.fn();
   const view = tabList({ onSelect });
-  const ids = ["inbox", "projects", "search"];
+  const ids = ["inbox", "projects"];
   for (const id of ids) click(view.tree(), `tab-${id}`);
   expect(onSelect.mock.calls.map(([id]) => id)).toEqual(ids);
+});
+
+it("opens Search from its icon in the header", () => {
+  const onSelect = vi.fn();
+  click(mount(PageTabBar, shellProps({ onSelect })).tree(), "tab-search");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("search");
 });
 
 it("selects the Settings row for Providers, which has no row of its own", () => {
