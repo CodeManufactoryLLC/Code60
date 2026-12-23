@@ -276,9 +276,12 @@ export function pullStats(
   return { perDay, perHour: perDay / 24 };
 }
 
-/** A stat with one decimal place, or a dash when it is not known. */
-export const statText = (value: number | undefined) =>
-  value === undefined ? "-" : value.toFixed(1);
+/**
+ * A stat as Home shows it, or a dash when it is not known. A day's count has one decimal place;
+ * the count by the hour has two, so that one merge in a day (0.04) does not read as none.
+ */
+export const statText = (value: number | undefined, digits: 1 | 2 = 1) =>
+  value === undefined ? "-" : value.toFixed(digits);
 
 /** The project's repository as Home names it. */
 export const repositoryText = (repository: string) => `github.com/${repository}`;

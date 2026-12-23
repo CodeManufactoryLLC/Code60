@@ -143,16 +143,16 @@ function Stats({ pulls, now }: { pulls: readonly WorkstreamPull[]; now: number |
   const ticked = useTicker(now === undefined, 60_000);
   const stats = pullStats(pulls, now ?? ticked);
   const rows = [
-    ["PRs/hour", stats?.perHour],
-    ["PRs/day", stats?.perDay],
+    ["PRs/hour", stats?.perHour, 2],
+    ["PRs/day", stats?.perDay, 1],
   ] as const;
   return (
     <dl className="workstream-home-stats">
-      {rows.map(([name, value]) => (
+      {rows.map(([name, value, digits]) => (
         <div key={name}>
           <dt>{name}</dt>
           <dd>
-            <span aria-hidden={value === undefined || undefined}>{statText(value)}</span>
+            <span aria-hidden={value === undefined || undefined}>{statText(value, digits)}</span>
             {value === undefined && <span className="cds--visually-hidden">Unknown</span>}
           </dd>
         </div>

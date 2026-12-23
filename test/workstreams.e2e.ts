@@ -250,6 +250,126 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
   }
 });
 
+test("browser: Workstream Home cuts long names off, shows the rest on request and works from the keyboard", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--workstream", "--restore"]);
+  try {
+    const repo = join(fixture.directory, "shop");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    await openChat(page);
+    const section = page.getByRole("region", { name: "Workstreams", exact: true });
+    await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Workstream" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    await question.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(section.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
+
+    // A subagent with a long name, and more tasks than Home lists at first.
+    const tasks = execFileSync(
+      "find",
+      [fixture.directory, "-path", "*Workstreams*", "-type", "d", "-name", "tasks"],
+      { encoding: "utf8" },
+    ).trim();
+    const agentName =
+      `Export writer ${"for every order of every shop in every region ".repeat(4)}`.trim();
+    // As long as a task's title may be.
+    const taskName = `Write ${"each order as one row with its date, total and customer ".repeat(3)}`
+      .trim()
+      .slice(0, 200);
+    for (const name of await readdir(tasks)) {
+      const file = join(tasks, name, "task.json");
+      const saved = JSON.parse(await readFile(file, "utf8"));
+      if (!saved.agents?.length) continue;
+      const agents = saved.agents.map((agent: object) => ({ ...agent, label: agentName }));
+      await writeFile(file, JSON.stringify({ ...saved, agents }));
+    }
+    for (const at of [1, 2, 3, 4, 5, 6]) {
+      await mkdir(join(tasks, `more-${at}`));
+      const title = at === 1 ? taskName : `Task ${at}`;
+      const steps = [{ text: "One", done: at % 2 === 0 }, { text: "Two" }];
+      await writeFile(
+        join(tasks, `more-${at}`, "task.json"),
+        JSON.stringify({ format: 1, id: `more-${at}`, title, status: "open", steps }),
+      );
+    }
+    await section.getByText("Orders export", { exact: true }).first().click();
+    const home = page.getByRole("region", { name: "Orders export home", exact: true });
+    const all = home.getByRole("button", { name: "Show All (7)", exact: true });
+    await expect(all).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
+    await expect(home.getByRole("progressbar")).toHaveCount(5);
+
+    // A long name stays on one line, is cut off, and is whole in its title; nothing is pushed.
+    for (const name of [agentName, taskName]) {
+      const label = home.getByRole("button", { name, exact: true });
+      await expect(label).toHaveAttribute("title", name);
+      const shape = await label.evaluate((node) => ({
+        cut: node.scrollWidth > node.clientWidth,
+        lines: Math.round(node.clientHeight / Number.parseFloat(getComputedStyle(node).lineHeight)),
+        ellipsis: getComputedStyle(node).textOverflow,
+        inside:
+          node.getBoundingClientRect().right <=
+          (node.parentElement as HTMLElement).getBoundingClientRect().right + 1,
+      }));
+      expect(shape, name).toMatchObject({ cut: true, ellipsis: "ellipsis", inside: true });
+      expect(shape.lines, name).toBeLessThanOrEqual(2);
+    }
+    expect(await home.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const long = info.outputPath("13-home-long.png");
+    await page.screenshot({ path: long });
+    await info.attach("13-home-long", { path: long, contentType: "image/png" });
+
+    // Tab walks the rows in order, to Show All.
+    await page.getByRole("button", { name: "Catch Me Up", exact: true }).focus();
+    const focused = () =>
+      page.evaluate(() => {
+        const node = document.activeElement as HTMLElement | null;
+        return node?.closest(".workstream-home") ? (node.textContent ?? "") : "";
+      });
+    const walked: string[] = [];
+    for (let presses = 0; presses < 20 && walked.at(-1) !== "Show All (7)"; presses++) {
+      await page.keyboard.press("Tab");
+      const text = await focused();
+      if (text) walked.push(text);
+    }
+    // The task under way comes before the open ones.
+    expect(walked.slice(0, 4)).toEqual(["Work Owner", agentName, "Write the export", taskName]);
+    expect(walked.at(-1)).toBe("Show All (7)");
+    expect(walked).toHaveLength(8);
+    const focus = info.outputPath("13b-home-focus.png");
+    await page.screenshot({ path: focus });
+    await info.attach("13b-home-focus", { path: focus, contentType: "image/png" });
+
+    // Space shows the rest and Enter cuts the list off again.
+    await page.keyboard.press("Space");
+    const fewer = home.getByRole("button", { name: "Show Fewer", exact: true });
+    await expect(fewer).toHaveAttribute("aria-expanded", "true");
+    await expect(home.getByRole("progressbar")).toHaveCount(7);
+    await expect(fewer).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(all).toHaveAttribute("aria-expanded", "false");
+    await expect(home.getByRole("progressbar")).toHaveCount(5);
+
+    // Enter on a task's row opens it beside Home.
+    await page.keyboard.press("Shift+Tab");
+    const row = await focused();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Task", exact: true });
+    await expect(panel.getByLabel("Title")).toHaveValue(row);
+    await expect(home).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: an assistant in a workstream checks by itself and its finding becomes a task", async ({
   browser,
 }, info) => {
@@ -473,13 +593,28 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     );
     const closed = home.getByRole("button", { name: "Closed (1)", exact: true });
     await expect(closed).toHaveAttribute("aria-expanded", "false");
-    await closed.click();
-    await expect(
-      home.getByRole("button", { name: "PR 412 - Export orders", exact: true }),
-    ).toBeVisible();
+    // From the keyboard: Tab goes from Open to Closed, Enter and Space fold and unfold a group,
+    // and Tab then reaches the row inside.
+    const opened = home.getByRole("button", { name: "Open (0)", exact: true });
+    await opened.focus();
+    await page.keyboard.press("Space");
+    await expect(opened).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Enter");
+    await expect(opened).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Tab");
+    await expect(closed).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(closed).toHaveAttribute("aria-expanded", "true");
+    const pullRow = home.getByRole("button", { name: "PR 412 - Export orders", exact: true });
+    await expect(pullRow).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(pullRow).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(record).toBeVisible();
+    await record.getByRole("button", { name: "Close", exact: true }).click();
     const stats = home.getByRole("region", { name: "Stats", exact: true });
     await expect(stats).toContainText("PRs/day1.0");
-    await expect(stats).toContainText("PRs/hour0.0");
+    await expect(stats).toContainText("PRs/hour0.04");
     for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);

@@ -450,10 +450,13 @@ describe("Workstream Home", () => {
     expect(pullStats(pulls, NOW)).toEqual({ perDay: 2, perHour: 2 / 24 });
     expect(pullStats([], NOW)).toEqual({ perDay: 0, perHour: 0 });
     expect(statText(2)).toBe("2.0");
-    expect(statText(2 / 24)).toBe("0.1");
     expect(statText(14.44)).toBe("14.4");
+    // By the hour two places are shown, so one merge in a day does not read as none.
+    expect(statText(1 / 24, 2)).toBe("0.04");
+    expect(statText(2 / 24, 2)).toBe("0.08");
+    expect(statText(14.4 / 24, 2)).toBe("0.60");
     const html = home({ pullRequests: pulls });
-    expect(html).toMatch(/PRs\/hour<\/dt><dd><span>0\.1</);
+    expect(html).toMatch(/PRs\/hour<\/dt><dd><span>0\.08</);
     expect(html).toMatch(/PRs\/day<\/dt><dd><span>2\.0</);
   });
 
@@ -469,6 +472,7 @@ describe("Workstream Home", () => {
     expect(pullStats([old, unknown], NOW)).toBeUndefined();
     expect(pullStats([pull(4, { state: "merged", mergedAt: "soon" })], NOW)).toBeUndefined();
     expect(statText(undefined)).toBe("-");
+    expect(statText(undefined, 2)).toBe("-");
     const html = home({ pullRequests: [unknown] });
     expect(html).toMatch(/PRs\/day<\/dt><dd><span aria-hidden="true">-<\/span><span[^>]*>Unknown</);
     expect(html).not.toMatch(/<dd><span>\d/);
