@@ -87,6 +87,12 @@ export const PROMPT_EVALS = [
     script: "test:workstream:live",
     tier: "conversation",
   },
+  {
+    name: "option-cards",
+    claimsId: "E24",
+    script: "test:option-cards:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -244,6 +250,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["working-state"],
     claim:
       "In project chats and Relay, multi-step work gets a recorded goal and next step, and a pull request is recorded when it appears.",
+  },
+  "context.option-tools": {
+    kind: "eval",
+    evals: ["option-cards"],
+    claim:
+      "Project chats and Relay ask decisions with known answers on one card, and use none when the request leaves nothing to decide.",
+  },
+  "context.options-answer": {
+    kind: "eval",
+    evals: ["option-cards"],
+    claim:
+      "The agent works with the answers it gets, and after a skipped card decides itself instead of asking again.",
   },
   "context.chat-state": {
     kind: "eval",

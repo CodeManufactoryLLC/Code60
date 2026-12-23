@@ -108,6 +108,7 @@ export function workstreamItems(
       detail: STATE[agent.state],
     });
     const subagents = agents.filter(({ id }) => id !== ownerId);
+    const over = subagents.filter((agent) => agent.archived);
     return {
       id: rowKey({ kind: "workstream", workstreamId }),
       label: summary.title,
@@ -174,7 +175,20 @@ export function workstreamItems(
                           id: group("subagents"),
                           label: "Subagents",
                           branch: true,
-                          children: subagents.map(agentItem),
+                          children: [
+                            ...subagents.filter((agent) => !agent.archived).map(agentItem),
+                            ...(over.length
+                              ? [
+                                  {
+                                    id: group("archived-agents"),
+                                    label: "Archived",
+                                    branch: true,
+                                    detail: String(over.length),
+                                    children: over.map(agentItem),
+                                  },
+                                ]
+                              : []),
+                          ],
                         },
                       ]
                     : []),
@@ -375,6 +389,17 @@ export function WorkstreamTree({
   useEffect(() => {
     if (inQuiet) setExpanded((now) => new Set([...now, rowKey({ kind: "quiet" })]));
   }, [inQuiet]);
+  // So does Archived under Subagents while one of its subagents is shown.
+  const inArchived =
+    selected?.kind === "agent" &&
+    !!open?.agents.some((agent) => agent.id === selected.runId && agent.archived);
+  useEffect(() => {
+    if (!inArchived || !shownId) return;
+    const ids = (["subagents", "archived-agents"] as const).map((group) =>
+      rowKey({ kind: "group", workstreamId: shownId, group }),
+    );
+    setExpanded((now) => new Set([...now, ...ids]));
+  }, [inArchived, shownId]);
   const select = (id: string) => {
     const row = parseRow(id);
     switch (row.kind) {

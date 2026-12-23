@@ -26,6 +26,11 @@ const schema = z.discriminatedUnion("action", [
     id: z.string().regex(SCHEDULE_ID_PATTERN),
     enabled: z.boolean(),
   }),
+  /** The person runs a conversation's schedule now, beside its usual runs. */
+  z.strictObject({
+    action: z.literal("scheduleRunNow"),
+    id: z.string().regex(SCHEDULE_ID_PATTERN),
+  }),
 ]);
 export type AutomationUiRequest = z.infer<typeof schema>;
 export const parseAutomationUiRequest = (value: unknown): AutomationUiRequest =>

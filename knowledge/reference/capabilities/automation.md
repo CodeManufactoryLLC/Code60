@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Schedules, Background Jobs, Debugger and Working State"
+title: "Capabilities: Schedules, Background Jobs, Debugger, Working State and Option Cards"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases and Working State. Heartbeat is in KB-REF-007.
+summary: Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases, Working State and Option Cards. Heartbeat is in KB-REF-007.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -19,7 +19,7 @@ tags:
   - reference
 ---
 
-# Capabilities: Schedules, Background Jobs, Debugger and Working State
+# Capabilities: Schedules, Background Jobs, Debugger, Working State and Option Cards
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -30,11 +30,11 @@ Schema version: 1
 - ID: `schedules`
 - Status: shipped
 - Purpose: One system for everything timed a conversation asks for: Relay, a Custom Assistant or a project chat can set a one-time reminder, a recurring duty whose every run has its own done-when, or a goal it sees through over days or weeks. When a run comes due Code60 sends the conversation one message with the schedule's name and brief through the conversation's mailbox, at its next free turn.
-- Access: Relay, Custom Assistant and project chat agents → code60_set_schedule, code60_list_schedules, code60_report_run and code60_end_schedule; chat header → Timers → a timer’s options → Pause, Resume or End; System → Schedules
+- Access: Relay, Custom Assistant and project chat agents → code60_set_schedule, code60_list_schedules, code60_report_run and code60_end_schedule; chat header → Timers → a timer’s options → Run Now, Pause, Resume or End; System → Schedules
 - Prerequisite: runtime
 - Agent access: existing-tools
 - Confirmation: No confirmation in the chat: a run only sends the conversation a message, and its turn runs under the conversation's usual permissions. End on System → Schedules asks first.
-- Limits: Every orchestrator (Relay, Custom Assistants and project chats), never workers or background jobs; a turn an incident brief started may only list them. At most 10 schedules per conversation, 3 of them with a goal, and 1,000 in all. A single run is 10 seconds to 7 days away; a repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time, and stops after its number of runs (at most 1,000) or when it is ended. Only Relay and Custom Assistants set goals. With only if changed, a run is skipped with no model turn while no worker turn of the conversation has ended since the last run and one is still under way; otherwise it is sent. A run that comes due again before it was sent is merged into it, never queued. A conversation can record the outcome during its scheduled turn. A project chat stops retrying an escalated update until a new run comes due. Schedules are saved with the scheduler's state and resume after a restart; a run missed while Code60 was stopped is not caught up (a missed single run is sent once), and a run that waited is sent after the restart. A Custom Assistant that is not open is opened in the background for its run. Stop or Cancel holds runs, across restarts too, until the person writes again. Undo of a request ends the schedules it set; archiving an assistant ends its schedules. The chat header shows a timer count. Timers shows the countdown, recurrence and name for each schedule. System → Schedules lists the next run, last outcome and skipped quiet runs; one the person pauses, resumes or ends is named in a notice before the conversation's next message.
+- Limits: Every orchestrator (Relay, Custom Assistants and project chats), never workers or background jobs; a turn an incident brief started may only list them. At most 10 schedules per conversation, 3 of them with a goal, and 1,000 in all. A single run is 10 seconds to 7 days away; a repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time, and stops after its number of runs (at most 1,000) or when it is ended. Only Relay and Custom Assistants set goals. With only if changed, a run is skipped with no model turn while no worker turn of the conversation has ended since the last run and one is still under way; otherwise it is sent. A run that comes due again before it was sent is merged into it, never queued. A conversation can record the outcome during its scheduled turn. A project chat stops retrying an escalated update until a new run comes due. Schedules are saved with the scheduler's state and resume after a restart; a run missed while Code60 was stopped is not caught up (a missed single run is sent once), and a run that waited is sent after the restart. A Custom Assistant that is not open is opened in the background for its run. Run Now adds one run at the next free turn, even when nothing changed or the schedule is paused, and leaves its usual runs as they were; a one-time schedule then runs now instead of later. Stop or Cancel holds runs, across restarts too, until the person writes again or chooses Run Now. Undo of a request ends the schedules it set; archiving an assistant ends its schedules. The chat header shows a timer count. Timers shows the countdown, recurrence and name for each schedule. System → Schedules lists the next run, last outcome and skipped quiet runs; one the person pauses, resumes or ends is named in a notice before the conversation's next message.
 - Pages: `schedules`
 - Settings sections: none
 - Tools: `code60_set_schedule`, `code60_list_schedules`, `code60_report_run`, `code60_end_schedule`
@@ -80,3 +80,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_record_state`
+
+## Option Cards
+
+- ID: `option-cards`
+- Status: shipped
+- Purpose: An agent that needs a decision shows a card in its chat with one to five questions. The person picks one option, picks several, or writes a short text, one question per step, and sends all answers at once. Skip leaves the decision to the agent.
+- Access: Relay, Custom Assistant, Work Owner and project chat agents → code60_ask_options; the card is at the end of the chat
+- Prerequisite: project
+- Agent access: existing-tools
+- Confirmation: The person answers or skips; nothing is answered for them.
+- Limits: Never workers or scheduled jobs. A choice has 2 to 8 options, each with an optional line of detail and a recommended mark, and Code60 adds Other with a text field. Nothing is picked in advance. The agent is not paused: the answers arrive as the person's next message, and wait in the queue while a turn runs. A chat can have 5 open cards. A card stays open across restarts and when the person writes something else, until it is answered, skipped or withdrawn by the agent. Undo of the request that asked removes the card, and Undo of the answer opens it again. Cards are kept in the chat's working state record. A file is agreed on with code60_ask_person instead, which only a Work Owner has.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_ask_options`

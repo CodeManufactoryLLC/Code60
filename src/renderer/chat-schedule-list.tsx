@@ -47,6 +47,7 @@ export interface ChatScheduleListProps {
   /** The schedules this conversation owns, next run first. */
   schedules: readonly ScheduleSummary[];
   disabled: boolean;
+  onRun(schedule: ScheduleSummary): void;
   onPause(schedule: ScheduleSummary, paused: boolean): void;
   onEnd(schedule: ScheduleSummary): void;
 }
@@ -93,6 +94,7 @@ export function ChatTimersDialog({
 export function ChatScheduleList({
   schedules,
   disabled,
+  onRun,
   onPause,
   onEnd,
   now,
@@ -128,6 +130,7 @@ export function ChatScheduleList({
                 size="sm"
                 disabled={disabled}
               >
+                <MenuItem label="Run Now" onClick={() => onRun(schedule)} />
                 <MenuItem
                   label={schedule.paused ? "Resume" : "Pause"}
                   disabled={!schedule.paused && !schedule.nextRunAt && !schedule.pending}

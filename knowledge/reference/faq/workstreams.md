@@ -38,6 +38,7 @@ A workstream is a lasting body of work in one project, led by one agent, its **W
 - **Home:** Choosing that row shows the workstream's Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
 - **Its chat:** Choose **Work Owner** under **Agents**, in the tree or on Home.
+- **Archived subagents:** A subagent moves to **Archived** under **Subagents** when all its tasks are finished. You can still open it and write to it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 

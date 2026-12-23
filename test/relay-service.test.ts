@@ -1945,6 +1945,39 @@ it("shows its recorded working state on each turn and drops an undone request's 
   expect(lastPrompt()).not.toContain("Phase: building");
 });
 
+it("keeps a card of questions until it is answered, and opens it again when that is undone", async () => {
+  relay = create(undefined, vi.fn(), async () => true);
+  await connect();
+  const id = () => required(relay.snapshot().run).id;
+  const lastPrompt = () => agents.sessions.at(-1)?.prompts.at(-1) ?? "";
+  const cards = () => (relay.snapshot().optionCards ?? []).map((card) => card.title);
+  const undo = async () => {
+    const checkpointId = required(relay.snapshot().checkpoint).id;
+    await relay.action({ type: "undo-request", id: id(), checkpointId, replacesDraft: false });
+    await relayIdle();
+  };
+  await relay.action({ type: "send", id: id(), text: "Plan the export" });
+  await relayIdle();
+  const { cardId } = (await tool("code60_ask_options", {
+    title: "Export",
+    questions: [{ label: "Name", question: "What is the file called?", answer: "text" }],
+  })) as { cardId: string };
+  // Another message leaves it open.
+  await relay.action({ type: "send", id: id(), text: "One moment" });
+  await relayIdle();
+  expect(cards()).toEqual(["Export"]);
+  await undo();
+  await relay.action({ type: "answer-options", id: id(), cardId });
+  await relayIdle();
+  expect(lastPrompt()).toContain("Export\nSkipped. Use your own judgment.");
+  expect(cards()).toEqual([]);
+  await undo();
+  expect(cards()).toEqual(["Export"]);
+  // Undo of the request that asked removes it.
+  await undo();
+  expect(cards()).toEqual([]);
+});
+
 it("starts a fresh session on the same provider once its context passes the limit", async () => {
   const usage = (used: number) => ({
     type: "sessionState" as const,

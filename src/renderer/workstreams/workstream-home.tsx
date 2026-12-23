@@ -195,7 +195,11 @@ export function WorkstreamHome({
   // A workstream whose Work Owner has no chat yet still lists it, so the chat stays in reach.
   const ownerId = view.owner && conversationId(view.owner);
   const owned = !!ownerId && view.agents.some(({ id }) => id === ownerId);
-  const agents = homeRows(view.agents, [], allAgents);
+  const agents = homeRows(
+    view.agents.filter((agent) => !agent.archived),
+    view.agents.filter((agent) => agent.archived),
+    allAgents,
+  );
   const { open, finished } = splitTasks(summary);
   const tasks = homeRows(open, finished, allTasks);
   const pulls = splitPulls(summary.pullRequests);

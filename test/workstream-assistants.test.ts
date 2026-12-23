@@ -86,10 +86,13 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function add(instructions = "Watch the bug reports."): Promise<CustomAgent> {
+async function add(
+  instructions = "Watch the bug reports.",
+  runNow?: boolean,
+): Promise<CustomAgent> {
   const { agent, problem } = await host.manage({
     ...{ type: "create", name: "Bug Tracker", instructions },
-    ...{ workstream, goal },
+    ...{ workstream, goal: { ...goal, ...(runNow === undefined ? {} : { runNow }) } },
   });
   expect(problem).toBeUndefined();
   if (!agent) throw new Error("Missing the assistant");
@@ -157,6 +160,52 @@ it("opens it for a check-in with news, and starts no turn for a quiet one", asyn
   await next();
   await next();
   expect(session().prompts).toHaveLength(1);
+});
+
+it("checks in as soon as it is added when asked, and keeps its usual interval", async () => {
+  const { id } = await add(undefined, true);
+  await open(id);
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(1), wait);
+  expect(session().prompts[0]).toContain(goal.statement);
+  await vi.waitFor(async () => expect((await hub.list())[0]).toHaveProperty("lastRun"), wait);
+  const [schedule] = await hub.list();
+  expect(schedule).not.toHaveProperty("pending");
+  expect(Date.parse(schedule?.nextRunAt ?? "")).toBeGreaterThan(clock().getTime() + 58 * 60_000);
+  // The first check-in saw everything, so the next one finds nothing new.
+  minutes += 60;
+  await scheduler.tick();
+  expect((await hub.list())[0]?.quietSkips).toBe(1);
+  expect(session().prompts).toHaveLength(1);
+});
+
+it("waits for the first interval when not asked to check in at once", async () => {
+  await add(undefined, false);
+  expect((await hub.list())[0]).not.toHaveProperty("pending");
+  expect(agents.sessions).toHaveLength(1);
+});
+
+it("keeps a new assistant whose first check-in could not start, and says so", async () => {
+  vi.spyOn(hub, "runNow").mockRejectedValue(new Error("Disk full"));
+  const { agent, problem } = await host.manage({
+    ...{ type: "create", name: "Bug Tracker", instructions: "Watch" },
+    ...{ workstream, goal: { ...goal, runNow: true } },
+  });
+  expect(agent?.name).toBe("Bug Tracker");
+  expect(problem).toContain("first check-in could not start now: Disk full");
+  expect(await hub.list()).toHaveLength(1);
+});
+
+it("runs a check-in the person asks for after they stopped it, even with nothing new", async () => {
+  const { id } = await add(undefined, true);
+  const chat = await open(id);
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(1), wait);
+  await vi.waitFor(async () => expect((await hub.list())[0]).toHaveProperty("lastRun"), wait);
+  await vi.waitFor(() => expect(chatOf(id)?.run?.status).toBe("idle"), wait);
+  await host.action({ type: "cancel", id: chat });
+  const scheduleId = (await hub.list())[0]?.scheduleId ?? "";
+  await host.action({ type: "run-schedule", id: chat, scheduleId });
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(2), wait);
+  expect(session().prompts[1]).toContain(goal.statement);
 });
 
 it("starts a subagent only for a task, on a branch of its own in the workstream's project", async () => {

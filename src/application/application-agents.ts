@@ -9,6 +9,7 @@ import {
   type OwnerAddress,
   parseCustomAgentRequest,
   parseRelayHistoryRead,
+  type ScheduleSummary,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths, diagnosticMessage } from "../platform/index.js";
@@ -553,9 +554,10 @@ export class ApplicationAgents {
 
   /** The goal and check-ins the person gave a new assistant. Gives back what went wrong. */
   private async setGoal(agent: CustomAgent, goal: AssistantGoal): Promise<string | undefined> {
+    let created: ScheduleSummary;
     try {
       if (!this.scheduleHub) throw new Error("Schedules are unavailable.");
-      await this.scheduleHub.request({
+      created = await this.scheduleHub.request<ScheduleSummary>({
         action: "scheduleCreate",
         owner: { kind: "assistant", id: agent.id },
         setBy: "person",
@@ -574,9 +576,15 @@ export class ApplicationAgents {
           ...(goal.onlyIfChanged ? { onlyIfChanged: true } : {}),
         },
       });
-      return undefined;
     } catch (cause) {
       return `The assistant was added, but its check-ins could not be set: ${diagnosticMessage(cause)}`;
+    }
+    if (!goal.runNow) return undefined;
+    try {
+      await this.scheduleHub.runNow(created.scheduleId);
+      return undefined;
+    } catch (cause) {
+      return `The assistant was added, but its first check-in could not start now: ${diagnosticMessage(cause)}`;
     }
   }
   action(request: Request<"action">) {

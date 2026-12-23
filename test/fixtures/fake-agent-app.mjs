@@ -351,6 +351,53 @@ export function createFakeAgent(options = {}) {
             inSeconds: 3600,
           });
           steps = [{ message: "Timers set." }];
+        } else if (request === "Ask how to export") {
+          await tool("code60_ask_options", {
+            title: "Export format",
+            questions: [
+              {
+                label: "Columns",
+                question: "Which columns should it include?",
+                answer: "several",
+                options: [{ label: "Order number" }, { label: "Customer name" }],
+              },
+              {
+                label: "Large exports",
+                question: "How should large exports run?",
+                answer: "one",
+                options: [
+                  {
+                    label: "In the background",
+                    detail: "The owner gets an email with a link. Adds a job queue.",
+                    recommended: true,
+                  },
+                  { label: "Streamed to the browser", detail: "The page must stay open." },
+                ],
+              },
+              { label: "File name", question: "What should the file be called?", answer: "text" },
+            ],
+          });
+          steps = [{ message: "I need three decisions." }];
+        } else if (request === "Ask one thing") {
+          await tool("code60_ask_options", {
+            title: "Date format",
+            questions: [
+              {
+                label: "Date format",
+                question: "Which date format?",
+                answer: "one",
+                options: [{ label: "2026-12-23" }, { label: "23/12/2026" }],
+              },
+            ],
+          });
+          steps = [{ message: "One decision left." }];
+        } else if (
+          text.includes("--- New human request ---\nExport format\n- ") ||
+          request.startsWith("Export format\n- ")
+        ) {
+          steps = [{ message: "Building the export with your answers." }];
+        } else if (request.endsWith("Skipped. Use your own judgment.")) {
+          steps = [{ message: "I decided it myself." }];
         } else if (readable) {
           const { scope } = await tool("code60_get_context");
           await tool("code60_dispatch_agent", {
@@ -488,6 +535,8 @@ export function createFakeAgent(options = {}) {
             text: "A name with a comma gets two columns.",
           });
           steps = [{ message: "I told the Work Owner about one bug." }];
+        } else if (request.includes("Each run: No bug report waits a day")) {
+          steps = [{ message: "I checked the bug reports." }];
         } else if (request.includes("--- Reply from ")) {
           steps = [{ message: "The Work Owner has it." }];
         }

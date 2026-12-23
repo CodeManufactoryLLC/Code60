@@ -38,6 +38,7 @@ import type { DetailSubscriptions } from "./detail-subscriptions.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import type { ModelDefaults } from "./model-defaults.js";
+import { optionCardView } from "./option-card-actions.js";
 import { type ProjectDatabase, SCHEMA } from "./projects.js";
 import { promptStates } from "./prompt-templates.js";
 import type { RelayFiles } from "./relay-files.js";
@@ -405,6 +406,7 @@ export class HostSnapshots {
       ),
       ...queueView(session, summary),
       ...(session.schedules?.list.length ? { schedules: session.schedules.list } : {}),
+      ...optionCardView(session.workingState),
       activity: session.activity.snapshot(
         session.chat?.runs()[0] ?? null,
         session.chatError,

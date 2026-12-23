@@ -49,6 +49,7 @@ import { errorMessage } from "./error-message.js";
 import { ExportChatButton } from "./export-chat-button.js";
 import { MailboxTag } from "./mailbox-tag.js";
 import { useOpenPage } from "./open-page.js";
+import { OptionCardForm } from "./option-card.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
 import { QueuedMessages } from "./queued-messages.js";
@@ -250,6 +251,7 @@ export function ChatPage({
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
     ...(questions ? [{ id: "questions", tone: "info" as const, text: "" }] : []),
+    ...(chat?.optionCards?.length ? [{ id: "options", tone: "info" as const, text: "" }] : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
     ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
     ...(relay && chat?.historySaving === "unavailable"
@@ -670,6 +672,9 @@ export function ChatPage({
         busy={busy}
         schedules={schedules}
         disabled={busy || !available}
+        onRun={(schedule) =>
+          void action({ type: "run-schedule", id: run.id, scheduleId: schedule.scheduleId })
+        }
         onPause={(schedule, paused) =>
           void action({
             type: paused ? "pause-schedule" : "resume-schedule",
@@ -682,6 +687,23 @@ export function ChatPage({
         }
       />
     ) : null;
+  const optionCards =
+    run &&
+    chat?.optionCards?.map((card) => (
+      <OptionCardForm
+        key={card.id}
+        card={card}
+        busy={busy || !available}
+        onAnswer={(answers) =>
+          action({
+            type: "answer-options",
+            id: run.id,
+            cardId: card.id,
+            ...(answers ? { answers } : {}),
+          })
+        }
+      />
+    ));
   return (
     <main
       className="orchestration-chat-page"
@@ -780,7 +802,13 @@ export function ChatPage({
               : cards.find((card) => card.key === revisionId)?.content
           }
           noticeContent={(item) =>
-            item.id === "project" ? notice : item.id === "questions" ? questions : undefined
+            item.id === "project"
+              ? notice
+              : item.id === "questions"
+                ? questions
+                : item.id === "options"
+                  ? optionCards
+                  : undefined
           }
           noticeActions={(item) =>
             item.id === "failure" ? (

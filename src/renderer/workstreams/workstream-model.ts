@@ -32,6 +32,7 @@ export type WorkstreamRow =
         | "archived-assistants"
         | "agents"
         | "subagents"
+        | "archived-agents"
         | "tasks"
         | "pulls"
         | "finished";
@@ -54,6 +55,8 @@ export interface AgentView {
   id: string;
   label: string;
   state: "working" | "waiting" | "idle";
+  /** A subagent whose work is over, listed apart; it comes back when it is given more. */
+  archived?: boolean;
 }
 
 interface AssistantView {
@@ -85,6 +88,29 @@ const stateOf = (view: { status: string; pending: readonly unknown[] } | null | 
       ? "working"
       : "idle";
 
+/** A chat with an open card of questions waits on the person, though its agent is not paused. */
+const chatState = (chat: OrchestrationChat | undefined): AgentView["state"] =>
+  chat?.optionCards?.length ? "waiting" : stateOf(chat?.run);
+
+/** A paused run waits to be resumed, so it is not over. */
+const GOING_ON: ReadonlySet<string> = new Set(["queued", "running", "waiting", "paused"]);
+
+/**
+ * Whether a subagent's work is over: it was discarded, or it is not at work and every task it is
+ * linked to is finished. Its tasks decide and not its status, because a restart of Code60 ends an
+ * idle subagent as finished or cancelled in the middle of a task. One without a task is over once
+ * it finished or was cancelled. One with a message waiting goes on.
+ */
+function workOver(run: DesktopRun, tasks: readonly WorkstreamTaskFile[]): boolean {
+  const status = run.view?.status ?? run.record.status;
+  if (run.queued?.length || run.view?.pending.length || GOING_ON.has(status)) return false;
+  if (run.record.discardedAt !== undefined) return true;
+  const own = tasks.filter((task) => task.agents?.some(({ id }) => id === run.record.id));
+  return own.length
+    ? own.every((task) => isFinishedTask(task.status))
+    : status === "finished" || status === "cancelled";
+}
+
 /** Each workstream with its agents, those that need the person first. */
 export function workstreamViews(
   list: readonly WorkstreamSummary[],
@@ -103,9 +129,10 @@ export function workstreamViews(
     const agents: AgentView[] = [];
     const ownerId = owner && conversationId(owner);
     if (owner && ownerId)
-      agents.push({ id: ownerId, label: "Work Owner", state: stateOf(owner.run) });
+      agents.push({ id: ownerId, label: "Work Owner", state: chatState(owner) });
     // Agents linked to a task are known after a restart, when the chat no longer lists them.
-    const linked = summary.tasks.flatMap(({ task }) => task.agents ?? []);
+    const tasks = summary.tasks.map(({ task }) => task);
+    const linked = tasks.flatMap((task) => task.agents ?? []);
     const workers = [
       ...[...(owner ? [owner] : []), ...assistantChats].flatMap((chat) => chat.workers ?? []),
       ...linked.map((agent) => agent.id),
@@ -114,13 +141,13 @@ export function workstreamViews(
       const run = byId.get(id);
       if (!run) continue;
       const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
-      agents.push({ id, label, state: stateOf(run.view) });
+      agents.push({ id, label, state: stateOf(run.view), archived: workOver(run, tasks) });
     }
     const assistants = members
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((agent) => {
-        const run = assistantChats.find((chat) => chat.customAgentId === agent.id)?.run;
-        return { agent, state: stateOf(run), pending: run?.pending.length ?? 0 } as const;
+        const chat = assistantChats.find((each) => each.customAgentId === agent.id);
+        return { agent, state: chatState(chat), pending: chat?.run?.pending.length ?? 0 } as const;
       });
     const approvals =
       assistants.reduce((sum, { pending }) => sum + pending, 0) +
@@ -128,12 +155,16 @@ export function workstreamViews(
       agents
         .filter(({ id }) => id !== ownerId)
         .reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
+    const cards = [...(owner ? [owner] : []), ...assistantChats].reduce(
+      (sum, chat) => sum + (chat.optionCards?.length ?? 0),
+      0,
+    );
     return {
       summary,
       owner,
       agents,
       assistants: assistants.map(({ agent, state }) => ({ agent, state })),
-      waiting: summary.questions.length + summary.confirmations.length + approvals,
+      waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
       held: timeReached(summary),
     };
   });

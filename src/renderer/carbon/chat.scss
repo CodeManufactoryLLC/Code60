@@ -1,3 +1,5 @@
+@use 'sass:map';
+@use '@carbon/react/scss/themes';
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
 
@@ -753,6 +755,11 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // A timer's menu is longer than a dialog with one timer; its body still scrolls by itself.
+  dialog:has(.chat-schedules) {
+    overflow: visible;
+  }
+
   .chat-schedules {
     display: grid;
     grid-template-columns: max-content fit-content(40%) minmax(0, 1fr) auto;
@@ -816,5 +823,156 @@
     margin-inline-start: space.$spacing-03;
     color: var(--cds-text-secondary);
     overflow-wrap: anywhere;
+  }
+
+  // Questions from the agent, laid out as Carbon's progress dialog inside the chat.
+  .option-card {
+    // Fields sit on the card's layer, so they take the next field color.
+    --cds-field: var(--cds-field-02);
+    background: var(--cds-layer-01);
+
+    & + & {
+      margin-block-start: space.$spacing-05;
+    }
+  }
+
+  .option-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+    padding-inline-start: space.$spacing-05;
+
+    h2 {
+      @include type.type-style('heading-compact-02');
+      margin: 0;
+      padding-block: space.$spacing-04 space.$spacing-03;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // The app's light theme draws resting layers in the page color; a dialog keeps Carbon's gray.
+  .carbon-app[data-color-scheme='light'] .option-card {
+    --cds-layer-01: #{map.get(themes.$white, 'layer-01')};
+  }
+
+  .option-card .option-card-steps {
+    margin: 0 space.$spacing-05 space.$spacing-03;
+
+    // Five steps still fit a narrow chat; a long name ends in an ellipsis.
+    .cds--progress-step,
+    .cds--progress-line {
+      min-inline-size: 0;
+    }
+
+    // The app's base button rule centers its content and sets a minimum height.
+    .cds--progress-step-button {
+      align-items: flex-start;
+      justify-content: flex-start;
+      min-block-size: 0;
+    }
+  }
+
+  // Every step takes the height of the tallest, so the buttons stay where they are.
+  .option-card-body {
+    display: grid;
+    padding: space.$spacing-02 space.$spacing-05 space.$spacing-05;
+  }
+
+  .option-card-question {
+    display: flex;
+    grid-area: 1 / 1;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    visibility: hidden;
+
+    &[data-shown] {
+      visibility: visible;
+    }
+
+    .cds--form-item.cds--checkbox-wrapper,
+    .cds--radio-button-wrapper {
+      flex: none;
+      min-block-size: 0;
+      margin: 0;
+    }
+
+    .cds--radio-button__label {
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .cds--checkbox-label-text {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .option-card-question-text {
+    @include type.type-style('body-compact-01');
+    margin: 0;
+    font-weight: 500;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .option-card-option {
+    @include type.type-style('body-01');
+    overflow-wrap: anywhere;
+  }
+
+  .option-card-detail {
+    @include type.type-style('helper-text-01');
+    margin-inline-start: space.$spacing-03;
+    color: var(--cds-text-secondary);
+  }
+
+  // The row is as tall as its field from the start, so picking Other moves nothing.
+  .option-card-other {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-05;
+    min-block-size: 2rem;
+    // Its label keeps the same distance as the options above.
+    margin-block: -0.375rem;
+
+    .cds--form-item:last-child:not(:first-child) {
+      flex: 0 1 26rem;
+      min-inline-size: 0;
+    }
+  }
+
+  .option-card-error {
+    @include type.type-style('helper-text-01');
+    margin: 0;
+    color: var(--cds-text-error);
+  }
+
+  // Skip All leaves the card, so it stands apart from Previous and Next.
+  // Carbon's own field heights; the app's base rules make them taller.
+  .option-card :is(.cds--text-input, .cds--text-area) {
+    min-block-size: 0;
+  }
+
+  .option-card .option-card-footer {
+    block-size: 3rem;
+  }
+
+  .option-card .option-card-footer .cds--btn:not(.cds--skeleton) {
+    align-items: center;
+    block-size: 3rem;
+    min-block-size: 3rem;
+    padding-block: 0;
+  }
+
+  .option-card .option-card-footer .cds--btn--ghost {
+    margin-inline-end: auto;
+  }
+
+  @container (max-width: 30rem) {
+    .option-card-footer.cds--modal-footer--three-button .cds--btn {
+      flex-basis: 33.33%;
+      padding-inline: space.$spacing-04;
+    }
   }
 }

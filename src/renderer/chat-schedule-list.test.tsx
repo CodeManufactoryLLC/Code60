@@ -98,6 +98,7 @@ describe("chat schedule list", () => {
           busy={false}
           disabled={false}
           onClose={vi.fn()}
+          onRun={vi.fn()}
           onPause={vi.fn()}
           onEnd={vi.fn()}
         />,
@@ -118,6 +119,7 @@ describe("chat schedule list", () => {
           now={now}
           schedules={[]}
           disabled={false}
+          onRun={vi.fn()}
           onPause={vi.fn()}
           onEnd={vi.fn()}
         />,
@@ -125,13 +127,14 @@ describe("chat schedule list", () => {
     ).toBe("");
   });
 
-  it("gives each schedule its own Pause or Resume and End", () => {
+  it("gives each schedule its own Run Now, Pause or Resume, and End", () => {
     const schedules = [schedule(), schedule({ scheduleId: "sched-0000000b", paused: true })];
     const html = renderToStaticMarkup(
       <ChatScheduleList
         now={now}
         schedules={schedules}
         disabled={false}
+        onRun={vi.fn()}
         onPause={vi.fn()}
         onEnd={vi.fn()}
       />,
@@ -142,9 +145,12 @@ describe("chat schedule list", () => {
     expect(html).toContain(">Paused<");
     expect(html.match(/Actions for Check the deploy/g)?.length).toBeGreaterThanOrEqual(2);
 
+    const onRun = vi.fn();
     const onPause = vi.fn();
     const onEnd = vi.fn();
-    const items = elements(ChatScheduleList({ now, schedules, disabled: false, onPause, onEnd }));
+    const items = elements(
+      ChatScheduleList({ now, schedules, disabled: false, onRun, onPause, onEnd }),
+    );
     const labelled = (text: string) => items.filter((item) => item.props.label === text);
     expect(labelled("Pause")).toHaveLength(1);
     expect(labelled("Resume")).toHaveLength(1);
@@ -154,6 +160,9 @@ describe("chat schedule list", () => {
       if (!item) throw new Error(`Missing ${text}`);
       (item.props.onClick as () => void)();
     };
+    expect(labelled("Run Now")).toHaveLength(2);
+    click("Run Now");
+    expect(onRun).toHaveBeenCalledWith(schedules[0]);
     click("Resume");
     expect(onPause).toHaveBeenCalledWith(schedules[1], false);
     click("End");
@@ -166,6 +175,7 @@ describe("chat schedule list", () => {
         now,
         schedules: [finished()],
         disabled: false,
+        onRun: vi.fn(),
         onPause: vi.fn(),
         onEnd: vi.fn(),
       }),

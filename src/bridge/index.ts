@@ -9,6 +9,7 @@ import {
 } from "./chat-context.js";
 import { chatImagesSchema, withinAttachmentLimit } from "./chat-images.js";
 import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+import { OPTION_CARD_LIMITS, type OptionCard, optionAnswerSchema } from "./option-cards.js";
 import { SCHEDULE_ID_PATTERN, type ScheduleSummary } from "./schedules.js";
 
 export {
@@ -166,6 +167,7 @@ export * from "./logs.js";
 export * from "./mailbox.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
+export * from "./option-cards.js";
 export * from "./plugins/index.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
 export * from "./projects.js";
@@ -1062,6 +1064,8 @@ export interface OrchestrationChat {
   queueHeld?: boolean;
   /** Schedules the conversation owns, next run first; absent when it has none. */
   schedules?: ScheduleSummary[];
+  /** Cards of questions that wait for the person, oldest first; absent when none do. */
+  optionCards?: OptionCard[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1178,11 +1182,21 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     itemId: z.string().uuid(),
   }),
   z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
-  /** The person ends, pauses or resumes a schedule the conversation owns; it is told once. */
+  /**
+   * The person ends, pauses or resumes a schedule the conversation owns, and it is told once; or
+   * runs one now.
+   */
   z.strictObject({
-    type: z.enum(["end-schedule", "pause-schedule", "resume-schedule"]),
+    type: z.enum(["end-schedule", "pause-schedule", "resume-schedule", "run-schedule"]),
     id: runIdSchema,
     scheduleId: z.string().regex(SCHEDULE_ID_PATTERN),
+  }),
+  /** The person answers a card the conversation showed, or skips it by giving no answers. */
+  z.strictObject({
+    type: z.literal("answer-options"),
+    id: runIdSchema,
+    cardId: z.string().uuid(),
+    answers: z.array(optionAnswerSchema).min(1).max(OPTION_CARD_LIMITS.questions).optional(),
   }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),

@@ -11,6 +11,7 @@ import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
 import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
+import { MCP_OPTION_CARD_TOOL_DEFINITIONS } from "./option-cards.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
 import { isWorkstreamTool, MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
@@ -302,6 +303,7 @@ export type McpToolDefinition =
   | (typeof MCP_SCHEDULE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_COMMS_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_OPTION_CARD_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKSTREAM_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
@@ -743,6 +745,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_SCHEDULE_TOOL_DEFINITIONS,
   ...MCP_COMMS_TOOL_DEFINITIONS,
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
+  ...MCP_OPTION_CARD_TOOL_DEFINITIONS,
   ...MCP_WORKSTREAM_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,

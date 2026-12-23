@@ -33,6 +33,8 @@ const goalSchema = z.strictObject({
     .max(SCHEDULE_LIMITS.maxEveryMinutes),
   /** Skip a check-in when nothing in the workstream or its project changed (REQ-8.2). */
   onlyIfChanged: z.boolean(),
+  /** Check once as soon as it is made, before the first interval has passed. */
+  runNow: z.boolean().optional(),
 });
 const identity = { id: z.string().uuid(), revision: customAgentSchema.shape.revision };
 const requestSchema = z.discriminatedUnion("type", [

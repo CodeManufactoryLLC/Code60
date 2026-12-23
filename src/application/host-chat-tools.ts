@@ -22,6 +22,7 @@ import {
   isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isOptionCardTool,
   isProjectTool,
   isScheduleTool,
   isWorkstreamTool,
@@ -377,6 +378,12 @@ export class HostChatTools {
       if (!session.workingState) throw new Error("Working state is unavailable in this chat");
       // Undo of a request drops what was recorded since it, so each change names that request.
       return session.workingState.record(args, session.checkpoints?.undoTarget?.id);
+    }
+    if (isOptionCardTool(name)) {
+      if (!session.workingState) throw new Error("Questions are unavailable in this chat");
+      const result = await session.workingState.ask(args, session.checkpoints?.undoTarget?.id);
+      this.ports.changed();
+      return result;
     }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];

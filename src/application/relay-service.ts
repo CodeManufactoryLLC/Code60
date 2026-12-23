@@ -42,6 +42,7 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isMemoryTool,
+  isOptionCardTool,
   isProjectTool,
   isScheduleTool,
   isSignInRequired,
@@ -87,6 +88,7 @@ import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
+import { isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
@@ -148,6 +150,7 @@ import {
   turnSettled,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
+import { answerOptionCard, optionCardView } from "./option-card-actions.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { freshSessionNote, needsFreshSession } from "./relay-fresh-session.js";
@@ -443,6 +446,8 @@ export class RelayService {
     (stall) => this.workerStalled(stall),
   );
 
+  /** The connection `sync` is opening now, for another caller that asks for the same one. */
+  private connecting: Promise<void> | undefined;
   /** Schedules this conversation owns; undefined until its store opens. */
   private schedules: ConversationSchedules | undefined;
   private turns: Promise<unknown> = Promise.resolve();
@@ -1517,6 +1522,9 @@ export class RelayService {
             .some((run) => run.status !== "idle" && ACTIVE_STATUSES.has(run.status)),
         );
     schedules.onDue = () => this.wakeMail();
+    schedules.onRelease = () => {
+      if (!this.closing) this.systemHeld = false;
+    };
     schedules.onChange = () => this.changed();
     this.schedules = schedules;
     hub.whenAttached(() => {
@@ -1763,13 +1771,20 @@ export class RelayService {
     }
     const key = JSON.stringify([effective, effective && config?.agents[effective]?.command]);
     this.provider = effective;
-    if (key === this.key) return;
+    // Opened while a run of its schedules is waking it: both callers need the same connection.
+    if (key === this.key) return this.connecting;
     this.key = key;
     if (!effective || !config) {
       await this.stopChat();
       return;
     }
-    await this.connect();
+    const connecting = this.connect();
+    this.connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this.connecting === connecting) this.connecting = undefined;
+    }
   }
 
   /**
@@ -2142,6 +2157,7 @@ export class RelayService {
       },
       ...queueView(this.messages, summary),
       ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
+      ...optionCardView(this.workingState),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
         this.error,
@@ -2256,19 +2272,19 @@ export class RelayService {
     if (request.type === "send" && request.delivery === "interrupt")
       return this.interrupt(undefined, request);
     if (isChatQueueAction(request)) return this.queueAction(request);
-    if (
-      request.type === "end-schedule" ||
-      request.type === "pause-schedule" ||
-      request.type === "resume-schedule"
-    ) {
+    if (isScheduleAction(request)) {
       const schedules = this.schedules;
       if (this.closing || !schedules || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
-      return (
-        request.type === "end-schedule"
-          ? schedules.end(request.scheduleId)
-          : schedules.setEnabled(request.scheduleId, request.type === "resume-schedule")
-      ).then(() => undefined);
+      return runScheduleAction(schedules, request);
+    }
+    if (request.type === "answer-options") {
+      if (this.closing || request.id !== this.chat?.runs()[0]?.id)
+        return Promise.reject(new Error("This session is no longer current"));
+      return answerOptionCard(request, {
+        session: () => ({ workingState: this.workingState, checkpoints: this.checkpoints }),
+        send: (text) => this.action({ type: "send", id: request.id, text }),
+      }).finally(() => this.changed());
     }
     if (request.type === "permission") {
       const chat = this.chat;
@@ -3124,6 +3140,12 @@ export class RelayService {
       // Undo of a request drops what was recorded since it, so each change names that request.
       return this.workingState.record(args, this.checkpoints?.undoTarget?.id);
     }
+    if (isOptionCardTool(name)) {
+      if (!this.workingState) throw new Error("Questions are unavailable");
+      const result = await this.workingState.ask(args, this.checkpoints?.undoTarget?.id);
+      this.changed();
+      return result;
+    }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
       return this.knowledge.call(name, args, this.knowledgeCaller());
@@ -3667,6 +3689,7 @@ export class RelayService {
     this.refuseBatch(MAIL_NOT_CONNECTED);
     if (this.schedules) {
       this.schedules.onDue = undefined;
+      this.schedules.onRelease = undefined;
       this.schedules.onChange = undefined;
     }
     const results = await Promise.allSettled([

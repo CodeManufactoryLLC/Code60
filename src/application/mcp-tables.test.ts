@@ -42,11 +42,13 @@ describe("Code60 table tools", () => {
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "comms").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state").length +
+        MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "options").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workstream").length +
         MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "knowledge").length,
     );
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule")).toHaveLength(4);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state")).toHaveLength(1);
+    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "options")).toHaveLength(1);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workstream")).toHaveLength(5);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "browser")).toHaveLength(1);
