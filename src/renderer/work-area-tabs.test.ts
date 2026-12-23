@@ -2,7 +2,13 @@ import { expect, it, vi } from "vitest";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { type ChatTabs, updateChatTabs } from "./chat-tabs.js";
 import { emptyFileTabs, type FileTabs, updateFileTabs } from "./file-tabs.js";
-import { knownChats, stripChats, stripSelection, workAreaActions } from "./work-area-tabs.js";
+import {
+  type DocumentHost,
+  knownChats,
+  stripChats,
+  stripSelection,
+  workAreaActions,
+} from "./work-area-tabs.js";
 
 const tabs: ChatTabs = {
   entries: [
@@ -13,27 +19,26 @@ const tabs: ChatTabs = {
 type Context = Parameters<typeof workAreaActions>[0];
 const files = (...paths: string[]): FileTabs =>
   paths.reduce((state, path) => updateFileTabs(state, { type: "file", path }), emptyFileTabs());
+const hostOf = (change: Partial<DocumentHost> = {}) => ({
+  files: files("one.txt", "two.txt"),
+  open: false,
+  act: vi.fn(),
+  setOpen: vi.fn(),
+  ...change,
+});
 
 function setup(
-  change: Partial<Pick<Context, "tabs" | "files" | "documentView" | "explorerOpen">> & {
-    open?: Context["open"];
-  } = {},
+  change: { tabs?: ChatTabs; open?: Context["open"]; host?: Partial<DocumentHost> | null } = {},
 ) {
-  const { open = async () => true, ...rest } = change;
+  const host = change.host === null ? undefined : hostOf(change.host);
   const context = {
-    tabs,
+    tabs: change.tabs ?? tabs,
     shown: "a" as string | undefined,
-    files: files("one.txt", "two.txt"),
-    documentView: false,
-    explorerOpen: false,
+    host,
     dispatch: vi.fn(),
-    open: vi.fn(open),
-    fileAction: vi.fn(),
-    setExplorerOpen: vi.fn(),
-    setMaximized: vi.fn(),
-    ...rest,
+    open: vi.fn(change.open ?? (async () => true)),
   };
-  return { context, actions: workAreaActions(context) };
+  return { context, host: host ?? hostOf(), actions: workAreaActions(context) };
 }
 
 it("names each open chat tab, and a chat it cannot name is just Chat", () => {
@@ -56,22 +61,28 @@ it("knows every chat a tab may point at: unarchived conversations and all runs",
 
 it("marks the chat as selected unless a document fills the work area", () => {
   const open = files("one.txt");
-  expect(stripSelection("a", open, false)).toEqual({ kind: "chat", id: "a" });
-  expect(stripSelection("a", open, true)).toEqual({ kind: "document", id: open.active });
-  expect(stripSelection("a", emptyFileTabs(), true)).toEqual({ kind: "chat", id: "a" });
-  expect(stripSelection(undefined, open, false)).toBeUndefined();
+  expect(stripSelection("a", hostOf({ files: open }))).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection("a", hostOf({ files: open, open: true }))).toEqual({
+    kind: "document",
+    id: open.active,
+  });
+  expect(stripSelection("a", hostOf({ files: emptyFileTabs(), open: true }))).toEqual({
+    kind: "chat",
+    id: "a",
+  });
+  expect(stripSelection("a", undefined)).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection(undefined, undefined)).toBeUndefined();
 });
 
 it("opens another chat's tab, and only leaves a document for the chat already on show", () => {
-  const { context, actions } = setup();
+  const { context, host, actions } = setup();
   actions.openChat("b");
   expect(context.open).toHaveBeenCalledWith("b");
-  expect(context.setExplorerOpen).not.toHaveBeenCalled();
-  const document = setup({ documentView: true, explorerOpen: true });
+  expect(host.setOpen).not.toHaveBeenCalled();
+  const document = setup({ host: { open: true } });
   document.actions.openChat("a");
   expect(document.context.open).not.toHaveBeenCalled();
-  expect(document.context.setMaximized).toHaveBeenCalledWith(false);
-  expect(document.context.setExplorerOpen).toHaveBeenCalledWith(false);
+  expect(document.host.setOpen).toHaveBeenCalledWith(false);
 });
 
 it("keeps a tab and closes one that is not on show at once", () => {
@@ -99,43 +110,41 @@ it("closes the shown chat's tab only once the tab taking its place is on show", 
   expect(last.context.open).not.toHaveBeenCalled();
 });
 
-it("fills the work area with a document, or selects it beside the chat when the panel is open", () => {
-  const { context, actions } = setup();
+it("moves a chat tab and a document tab among their own kind", () => {
+  const { context, host, actions } = setup();
+  actions.moveChat("b", 0);
+  actions.moveDocument(2, 0);
+  expect(context.dispatch).toHaveBeenCalledWith({ type: "move", id: "b", to: 0 });
+  expect(host.act).toHaveBeenCalledWith({ type: "move", id: 2, to: 0 });
+});
+
+it("fills the work area with the chosen document, or with a new tab", () => {
+  const { host, actions } = setup();
   actions.openDocument(2);
-  expect(context.fileAction).toHaveBeenCalledWith({ type: "select", id: 2 });
-  expect(context.setExplorerOpen).toHaveBeenCalledWith(true);
-  expect(context.setMaximized).toHaveBeenCalledWith(true);
-  const beside = setup({ explorerOpen: true });
-  beside.actions.openDocument(2);
-  beside.actions.openFiles();
-  expect(beside.context.fileAction).toHaveBeenLastCalledWith({ type: "explorer" });
-  expect(beside.context.setMaximized).not.toHaveBeenCalled();
+  expect(host.act).toHaveBeenCalledWith({ type: "select", id: 2 });
+  expect(host.setOpen).toHaveBeenCalledWith(true);
   const fresh = setup();
-  fresh.actions.openFiles();
-  expect(fresh.context.setMaximized).toHaveBeenCalledWith(true);
+  fresh.actions.newDocument();
+  expect(fresh.host.act).toHaveBeenCalledWith({ type: "blank" });
+  expect(fresh.host.setOpen).toHaveBeenCalledWith(true);
 });
 
 it("returns to the chat when the last document closes", () => {
-  const view = { documentView: true, explorerOpen: true };
-  const many = setup(view);
+  const many = setup({ host: { open: true } });
   many.actions.closeDocument(1);
-  expect(many.context.fileAction).toHaveBeenCalledWith({ type: "close", id: 1 });
-  expect(many.context.setMaximized).not.toHaveBeenCalled();
-  const one = setup({ ...view, files: files("one.txt") });
+  expect(many.host.act).toHaveBeenCalledWith({ type: "close", id: 1 });
+  expect(many.host.setOpen).not.toHaveBeenCalled();
+  const one = setup({ host: { open: true, files: files("one.txt") } });
   one.actions.closeDocument(1);
-  expect(one.context.setMaximized).toHaveBeenCalledWith(false);
-  expect(one.context.setExplorerOpen).toHaveBeenCalledWith(false);
+  expect(one.host.setOpen).toHaveBeenCalledWith(false);
 });
 
-it("toggles the panel beside the chat, and from a document brings the chat back beside it", () => {
-  const closed = setup();
-  closed.actions.togglePanel();
-  expect(closed.context.setExplorerOpen).toHaveBeenCalledWith(true);
-  const beside = setup({ explorerOpen: true });
-  beside.actions.togglePanel();
-  expect(beside.context.setExplorerOpen).toHaveBeenCalledWith(false);
-  const document = setup({ documentView: true, explorerOpen: true });
-  document.actions.togglePanel();
-  expect(document.context.setMaximized).toHaveBeenCalledWith(false);
-  expect(document.context.setExplorerOpen).not.toHaveBeenCalled();
+it("does nothing with documents for a chat that has none to open", () => {
+  const { context, actions } = setup({ host: null });
+  actions.openDocument(1);
+  actions.closeDocument(1);
+  actions.newDocument();
+  actions.leaveDocument();
+  actions.openChat("a");
+  expect(context.open).not.toHaveBeenCalled();
 });

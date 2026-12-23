@@ -22,7 +22,7 @@ import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
-import { fileTabViews } from "./file-tabs.js";
+import { emptyFileTabs, type FileTabs, fileTabViews, updateFileTabs } from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPanel } from "./relay-panel.js";
@@ -32,6 +32,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import {
+  type DocumentHost,
   knownChats,
   stripChats,
   stripSelection,
@@ -42,6 +43,7 @@ import { WorkerChat } from "./worker-chat.js";
 import { useWorkstreamViews } from "./workstreams/use-workstream-views.js";
 
 const message = errorMessage;
+const noFileTabs = emptyFileTabs();
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"
@@ -108,7 +110,6 @@ export function ChatWorkspace({
     snapshot?.runs.find((run) => run.record.id === workerId)?.relay?.conversationId ??
     snapshot?.chat.conversationId ??
     "";
-  const relayPanelOpen = panelOpen[panelKey] ?? false;
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -265,45 +266,73 @@ export function ChatWorkspace({
       [allChats, navigationRuns],
     ),
     ready: snapshot !== undefined && !selectionPending,
-    available: filesAvailable && tabs.active === "chat",
-    explorerOpen,
-    setExplorerOpen,
   });
+  // Relay and each of its workers keep their own documents, apart from any project's.
+  const [relayTabs, setRelayTabs] = useState<Record<string, FileTabs>>({});
+  const relayPanels = (snapshot?.chats ?? [])
+    .filter((chat) => chat.kind === "relay")
+    .flatMap((owner) =>
+      [
+        undefined,
+        ...workerViews
+          .filter(({ run }) => {
+            const worker = run?.relay;
+            return (
+              worker &&
+              worker.conversationId === owner.conversationId &&
+              worker.generation === owner.generation
+            );
+          })
+          .map(({ id }) => id),
+      ].map((id) => {
+        const key = `${owner.conversationId}:${owner.generation}:${id ?? "relay"}`;
+        return {
+          key,
+          owner,
+          id,
+          tabs: relayTabs[key] ?? noFileTabs,
+          setTabs: (update: (tabs: FileTabs) => FileTabs) =>
+            setRelayTabs((all) => ({ ...all, [key]: update(all[key] ?? noFileTabs) })),
+          open: panelOpen[owner.conversationId ?? ""] ?? false,
+          setOpen: (open: boolean) =>
+            setPanelOpen((all) => ({ ...all, [owner.conversationId ?? ""]: open })),
+          active:
+            !splash &&
+            conversationActive &&
+            owner.conversationId === relay?.conversationId &&
+            (id ? relayWorkerActive && workerId === id : relayActive) &&
+            !projectFiles,
+        };
+      }),
+    );
+  const relayPanel = relayPanels.find((panel) => panel.active);
+  const host: DocumentHost | undefined = filesAvailable
+    ? { files: currentFileTabs, open: explorerOpen, act: fileAction, setOpen: setExplorerOpen }
+    : relayPanel && {
+        files: relayPanel.tabs,
+        open: relayPanel.open,
+        act: (action) => relayPanel.setTabs((current) => updateFileTabs(current, action)),
+        setOpen: relayPanel.setOpen,
+      };
+  // Open with nothing selected, there is no document to show, so the chat stays.
+  const documentOpen = host?.open === true && host.files.active !== null;
+  const documentView = tabs.active === "chat" && !splash && !home && documentOpen;
   const tabChats = useMemo(
     () =>
       stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
     [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
   );
-  const tabDocuments = useMemo(
-    () => (filesAvailable ? fileTabViews(currentFileTabs.entries) : []),
-    [filesAvailable, currentFileTabs.entries],
-  );
+  const hostEntries = host?.files.entries;
+  const tabDocuments = useMemo(() => fileTabViews(hostEntries ?? []), [hostEntries]);
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
-    files: currentFileTabs,
-    documentView: workArea.documentView,
-    explorerOpen,
+    host,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
-    fileAction,
-    setExplorerOpen,
-    setMaximized: workArea.setMaximized,
   });
   return (
-    <div
-      className="chat-workspace-body"
-      data-document-view={workArea.documentView || undefined}
-      data-file-panel-open={
-        home
-          ? undefined
-          : projectFiles
-            ? explorerOpen
-            : relayActive || relayWorkerActive
-              ? relayPanelOpen
-              : undefined
-      }
-    >
+    <div className="chat-workspace-body">
       <ChatHistoryPanel
         chatOpen={tabs.active === "chat"}
         conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
@@ -320,26 +349,29 @@ export function ChatWorkspace({
         onConnectDatabase={connectDatabase}
         assistants={assistants}
         workstreams={workstreams.tree}
-        onTabIntent={workArea.intend}
+        onTabIntent={(how, id) => {
+          // Any choice of a chat shows the chat, not the document that was over it.
+          tabActions.leaveDocument();
+          workArea.intend(how, id);
+        }}
       />
       {assistantEditor}
       {workstreams.dialog}
-      <Card className="chat-conversations">
-        <div id="workspace-panel-actions" />
+      <Card className="chat-conversations" data-document-view={documentView || undefined}>
         {tabs.active === "chat" && !splash && !home && tabChats.length > 0 && (
           <ChatTabStrip
             chats={tabChats}
             documents={tabDocuments}
-            selected={stripSelection(selectedHistoryId, currentFileTabs, workArea.documentView)}
-            besideChat={
-              filesAvailable && explorerOpen ? (currentFileTabs.active ?? undefined) : undefined
-            }
+            selected={stripSelection(selectedHistoryId, documentView ? host : undefined)}
+            owner={selectedHistoryId}
             onChat={tabActions.openChat}
             onKeepChat={tabActions.keepChat}
             onCloseChat={tabActions.closeChat}
+            onMoveChat={tabActions.moveChat}
             onDocument={tabActions.openDocument}
             onCloseDocument={tabActions.closeDocument}
-            onOpenFiles={filesAvailable ? tabActions.openFiles : undefined}
+            onMoveDocument={tabActions.moveDocument}
+            onNewDocument={host ? tabActions.newDocument : undefined}
           />
         )}
         {workstreams.header}
@@ -465,94 +497,74 @@ export function ChatWorkspace({
           );
         })}
         {tabs.active === "chat" && workstreams.home}
+        <section
+          className="project-file-panel-scope"
+          hidden={!projectFiles || home || workstreams.panel !== null}
+        >
+          <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
+            <FilePanel
+              disabled={!database}
+              api={api}
+              changedFiles={changedFiles}
+              recallSource={recallSource}
+              terminalSource={terminalSource}
+              reviews={reviewSummaries}
+              changeReviews={changeReviews}
+              project={directory ?? ""}
+              targetLabel={
+                project.explicitProjectFiles && snapshot?.chat.kind === "relay"
+                  ? (directory ?? undefined)
+                  : undefined
+              }
+              knowledgeOwner={
+                snapshot?.projectId && snapshot.databaseEpoch !== undefined
+                  ? {
+                      kind: "project",
+                      projectId: snapshot.projectId,
+                      databaseEpoch: snapshot.databaseEpoch,
+                    }
+                  : undefined
+              }
+              key={filePanel.identity}
+              tabs={currentFileTabs}
+              onAction={fileAction}
+              browser={fileBrowser}
+              open={filesAvailable && documentOpen}
+              active={!splash && conversationActive && projectFiles}
+              onOpenProject={openProjectFolder}
+            />
+          </RetainedProjectPanels>
+        </section>
+        {relayPanels.map((panel) => (
+          <RelayPanel
+            key={panel.key}
+            snapshot={snapshot && { ...snapshot, chat: panel.owner }}
+            api={api}
+            conversationId={panel.owner.conversationId}
+            generation={panel.owner.generation}
+            active={panel.active}
+            recallSource={recallSource}
+            terminalSource={
+              panel.id
+                ? selectedTerminalSource(state, panel.id)
+                : {
+                    target: {
+                      kind: "relay",
+                      ...(panel.owner.conversationId
+                        ? { conversationId: panel.owner.conversationId }
+                        : {}),
+                    },
+                    label: panel.owner.title?.trim() || "Relay",
+                  }
+            }
+            tabs={panel.tabs}
+            setTabs={panel.setTabs}
+            open={panel === relayPanel && !filesAvailable && documentOpen}
+            revisionPreview={panel.id ? undefined : revisionPreview}
+          />
+        ))}
       </Card>
       {tabs.active === "chat" && workstreams.panel}
-      <section
-        className="project-file-panel-scope"
-        hidden={!projectFiles || home || workstreams.panel !== null}
-      >
-        <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
-          <FilePanel
-            disabled={!database}
-            api={api}
-            changedFiles={changedFiles}
-            recallSource={recallSource}
-            terminalSource={terminalSource}
-            reviews={reviewSummaries}
-            changeReviews={changeReviews}
-            project={directory ?? ""}
-            targetLabel={
-              project.explicitProjectFiles && snapshot?.chat.kind === "relay"
-                ? (directory ?? undefined)
-                : undefined
-            }
-            knowledgeOwner={
-              snapshot?.projectId && snapshot.databaseEpoch !== undefined
-                ? {
-                    kind: "project",
-                    projectId: snapshot.projectId,
-                    databaseEpoch: snapshot.databaseEpoch,
-                  }
-                : undefined
-            }
-            key={filePanel.identity}
-            tabs={currentFileTabs}
-            onAction={fileAction}
-            browser={fileBrowser}
-            open={explorerOpen}
-            onToggle={tabActions.togglePanel}
-            active={!splash && conversationActive && projectFiles}
-            onOpenProject={openProjectFolder}
-          />
-        </RetainedProjectPanels>
-      </section>
-      {snapshot?.chats
-        .filter((chat) => chat.kind === "relay")
-        .flatMap((owner) =>
-          [
-            undefined,
-            ...workerViews
-              .filter(({ run }) => {
-                const worker = run?.relay;
-                return (
-                  worker &&
-                  worker.conversationId === owner.conversationId &&
-                  worker.generation === owner.generation
-                );
-              })
-              .map(({ id }) => id),
-          ].map((id) => (
-            <RelayPanel
-              key={`${owner.conversationId}:${owner.generation}:${id ?? "relay"}`}
-              snapshot={{ ...snapshot, chat: owner }}
-              api={api}
-              conversationId={owner.conversationId}
-              generation={owner.generation}
-              active={
-                !splash &&
-                conversationActive &&
-                owner.conversationId === relay?.conversationId &&
-                (id ? relayWorkerActive && workerId === id : relayActive) &&
-                !projectFiles
-              }
-              recallSource={recallSource}
-              terminalSource={
-                id
-                  ? selectedTerminalSource(state, id)
-                  : {
-                      target: {
-                        kind: "relay",
-                        ...(owner.conversationId ? { conversationId: owner.conversationId } : {}),
-                      },
-                      label: owner.title?.trim() || "Relay",
-                    }
-              }
-              open={panelOpen[owner.conversationId ?? ""] ?? false}
-              onOpen={(open) => setPanelOpen((s) => ({ ...s, [owner.conversationId ?? ""]: open }))}
-              revisionPreview={id ? undefined : revisionPreview}
-            />
-          )),
-        )}
     </div>
   );
 }

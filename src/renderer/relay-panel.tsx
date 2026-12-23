@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { FilePanel } from "./file-panel.js";
-import { emptyFileTabs, type FileTabAction, updateFileTabs } from "./file-tabs.js";
+import { type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
 import type { RecallSource } from "./memory-recall.js";
 import { RelayChanges } from "./relay-changes.js";
 import { useRelayFiles } from "./relay-files.js";
@@ -17,7 +17,8 @@ export function RelayPanel({
   generation,
   active,
   open,
-  onOpen,
+  tabs,
+  setTabs,
   snapshot,
   recallSource,
   terminalSource,
@@ -28,15 +29,19 @@ export function RelayPanel({
   generation?: number | undefined;
   active: boolean;
   open: boolean;
-  onOpen(value: boolean): void;
+  /** The panel's tabs live with the work area, whose tab strip lists and chooses them. */
+  tabs: FileTabs;
+  setTabs(update: (tabs: FileTabs) => FileTabs): void;
   snapshot: ShownSnapshot | undefined;
   recallSource?: RecallSource | undefined;
   terminalSource?: TerminalSource | undefined;
   revisionPreview?: { id: number; preview: ReviewPreview } | undefined;
 }) {
   const inactivePanelId = useId();
-  const [tabs, setTabs] = useState(() => emptyFileTabs());
   const [root, setRoot] = useState("workspace");
+  // The owner hands a new updater each render; only a new preview may open a tab.
+  const updateTabs = useRef(setTabs);
+  updateTabs.current = setTabs;
   useEffect(() => {
     if (!revisionPreview) return;
     const { preview } = revisionPreview;
@@ -46,7 +51,7 @@ export function RelayPanel({
       preview.scope.generation !== generation
     )
       return;
-    setTabs((tabs) =>
+    updateTabs.current((tabs) =>
       updateFileTabs(
         tabs,
         preview.application
@@ -62,11 +67,7 @@ export function RelayPanel({
       ),
     );
   }, [revisionPreview, conversationId, generation]);
-  const act = (action: FileTabAction) => {
-    const next = updateFileTabs(tabs, action);
-    setTabs(next);
-    return next.active;
-  };
+  const act = (action: FileTabAction) => setTabs((tabs) => updateFileTabs(tabs, action));
   const selected = tabs.entries.find((tab) => tab.id === tabs.active);
   const browser = useRelayFiles(
     api,
@@ -111,7 +112,6 @@ export function RelayPanel({
         browser={browser}
         open={open}
         active={active}
-        onToggle={() => onOpen(!open)}
         onOpenProject={() => {}}
         api={api}
         recallSource={recallSource}

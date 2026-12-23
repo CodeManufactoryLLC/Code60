@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
-import { openChat } from "./fixtures/browser-actions.js";
+import { openChat, showDocument } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -184,16 +184,13 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
     await createDatabase(page, fixture.directory);
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
     const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
-    const selector = page.getByRole("combobox", { name: "Files view", exact: true });
+    const strip = page.locator(".chat-tab-strip");
     const tree = explorer.getByRole("tree");
     const folder = tree.getByRole("treeitem", { name: "src", exact: true });
     const entry = tree.getByRole("treeitem", { name: file, exact: true });
     const preview = page.getByRole("complementary", { name: "File preview" });
     const row = (item: Locator) => item.locator(".cds--tree-node__label").first();
-    const showExplorer = async () => {
-      await selector.click();
-      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
-    };
+    const showExplorer = () => showDocument(page, "File Explorer");
     for (const name of ["alpha", "beta"]) {
       await openProject(page, fixture.directory, name);
       await newProjectSession(page, name);
@@ -204,21 +201,12 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
         .first();
       await chat.click();
       await expect(chat).toHaveAttribute("selected", "");
-      const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-      if (!(await selector.isVisible()))
-        await toggle.and(page.locator('[aria-expanded="false"]')).click();
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      const grip = page.getByRole("button", { name: "Resize files panel", exact: true });
-      await expect(grip).toBeVisible();
-      const panel = page.getByRole("complementary", { name: "Files panel", exact: true });
-      const divider = await page
-        .locator(".chat-history-rail")
-        .evaluate((rail) => getComputedStyle(rail).borderInlineEnd);
-      await expect(panel).toHaveCSS("border-inline-start", divider);
-      const bounds = await grip.boundingBox();
-      expect(bounds?.width).toBeLessThanOrEqual(8);
-      expect(bounds?.height).toBeGreaterThan(100);
       await showExplorer();
+      // The explorer is a document: it fills the work area under the strip, in the chat's place.
+      const card = await page.locator(".chat-conversations").boundingBox();
+      const panel = await page.locator(".file-panel:visible").boundingBox();
+      expect(panel?.width).toBeCloseTo(card?.width ?? 0, 0);
+      expect(panel?.height).toBeGreaterThan(100);
       // A single click selects without expanding; the chevron toggles, and a double-click on the
       // chevron toggles only once.
       await row(folder).click();
@@ -259,9 +247,7 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await expect(folder).toHaveAttribute("aria-expanded", "true");
       await entry.dblclick();
       await expect(preview).toContainText(`${name} project contents`);
-      await selector.click();
-      await expect(page.getByRole("option", { name: file, exact: true })).toHaveCount(1);
-      await selector.press("Escape");
+      await expect(strip.getByRole("tab", { name: file, exact: true })).toHaveCount(1);
     }
     // Expanded folders and the selected file survive switching back to the first project.
     const first = page
@@ -279,7 +265,7 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
   }
 });
 
-test("browser: file tabs of one panel share a single preview editor", async ({ browser }) => {
+test("browser: file tabs of one chat share a single preview editor", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const repo = join(fixture.directory, "alpha");
@@ -293,14 +279,7 @@ test("browser: file tabs of one panel share a single preview editor", async ({ b
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "alpha");
     await newProjectSession(page, "alpha");
-    const selector = page.getByRole("combobox", { name: "Files view", exact: true });
-    const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-    if (!(await selector.isVisible()))
-      await toggle.and(page.locator('[aria-expanded="false"]')).click();
-    const show = async (name: string) => {
-      await selector.click();
-      await page.getByRole("option", { name, exact: true }).click();
-    };
+    const show = (name: string) => showDocument(page, name);
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const preview = page.getByRole("complementary", { name: "File preview" });
     const editor = page.locator(".file-preview-editor-host");
@@ -487,12 +466,7 @@ test("browser: File Explorer stays responsive with a 2,000-entry folder", async 
       )
       .first();
     await chat.click();
-    const selector = page.getByRole("combobox", { name: "Files view", exact: true });
-    const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-    if (!(await selector.isVisible()))
-      await toggle.and(page.locator('[aria-expanded="false"]')).click();
-    await selector.click();
-    await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+    await showDocument(page, "File Explorer");
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const folder = tree.getByRole("treeitem", { name: "big", exact: true });
     const chevron = folder.locator(".cds--tree-parent-node__toggle").first();

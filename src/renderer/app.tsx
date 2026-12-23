@@ -464,7 +464,12 @@ export function App({
         toggleNavigation: toggleNavigationPanel,
         filePanelReason:
           tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
-        toggleFilePanel: () => setExplorerOpen(!project.explorerOpen),
+        toggleFilePanel: () => {
+          // With no document open there is none to switch to, so a new tab offers the choices.
+          if (!project.explorerOpen && project.fileTabs.active === null)
+            fileAction({ type: "blank" });
+          setExplorerOpen(!project.explorerOpen);
+        },
         stepConversation: (direction) => itemCommands.step("conversation", direction),
         openChat: () => selectPage("chat"),
         focusComposer,

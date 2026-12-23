@@ -54,12 +54,12 @@ Schema version: 1
 
 - ID: `files`
 - Status: shipped
-- Purpose: Browse files and bounded read-only previews in tabs owned by the individual chat or worker session. Select a tree row with one click. Double-click or press Enter to open a file or toggle a folder; the chevron also toggles it. The Files view dropdown selects among open views; File Explorer, Changes and Memory Recall remain available alongside its + New Tab item. File/document views have Close current tab below the header.
-- Access: Chat → upper-right corner of main content card → Toggle files panel
+- Purpose: Browse files and bounded read-only previews in tabs owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window, then the shown chat's documents. A document tab fills the work area in the chat's place; the chat's tab, or choosing a chat in the history, brings the chat back. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. Select a tree row with one click. Double-click or press Enter to open a file or toggle a folder; the chevron also toggles it. New tab offers File Explorer, Changes and Memory Recall, and a terminal where the chat has one.
+- Access: Chat → tab strip over the conversation → a document tab, or New tab
 - Prerequisite: runtime
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Tab sets, order and selection are independent per session, retained during navigation until project close or renderer reload. Inactive panels release file subscriptions. Archived reviews remain read-only in a reachable panel. The Files view dropdown has no search field. Arrow keys/Home/End and first-letter navigation highlight choices; Enter/Space commits. Delete closes the selected view and Alt+Left/Right reorders it while the closed selector is focused. Tabs cannot be dragged. Closing the final tab leaves the panel open with the selector enabled for the main pages and + New Tab. Close appears only on file/document views, at the upper right below the header. Main-page choices do not load content until selected. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
+- Limits: Tab sets, order and selection are independent per session for documents, retained during navigation until project close or renderer reload. Chat tabs belong to the window and are not kept across a reload. One thing fills the work area at a time: a chat and a document are not shown side by side. Documents that are not on show release file subscriptions. Archived reviews remain read-only in a reachable tab. Arrow keys/Home/End move between tabs; Enter/Space chooses. Delete closes the focused tab and Alt+Left/Right reorders it among its own kind. Tabs cannot be dragged. Every document tab can be closed; the last chat tab cannot. Closing the final document brings the chat back. A new tab loads nothing until a choice is made in it. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
 - Pages: `files`
 - Settings sections: none
 - Tools: none
@@ -68,8 +68,8 @@ Schema version: 1
 
 - ID: `terminal`
 - Status: shipped
-- Purpose: Open an interactive shell tab in the right sidebar rooted in the selected agent's worktree or workspace directory.
-- Access: Relay, project or worker chat → right sidebar → Open Terminal (or Command Palette → Open terminal)
+- Purpose: Open an interactive shell as a document tab of the chat, rooted in the selected agent's worktree or workspace directory.
+- Access: Relay, project or worker chat → tab strip over the conversation → New tab → Open Terminal (or Command Palette → Open terminal)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Human-only; agents cannot open, read, or write interactive terminals.
@@ -83,7 +83,7 @@ Schema version: 1
 - ID: `memory-recall`
 - Status: shipped
 - Purpose: Inspect memories recorded as used by the displayed chat in a collapsed list of dispatched turns, each showing its memory count; select a memory to open its full details.
-- Access: Relay, project or worker chat → right sidebar → Files view dropdown → Memory Recall
+- Access: Relay, project or worker chat → tab strip over the conversation → New tab → Open Memory Recall
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only; no retrieval or provider dispatch.

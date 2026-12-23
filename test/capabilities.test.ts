@@ -274,9 +274,9 @@ describe("browser capability catalog", () => {
       "Double-click or press Enter",
     );
   });
-  it("locates the file panel toggle in the main content card corner", () => {
+  it("locates documents in the tab strip over the conversation", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")).toMatchObject({
-      access: "Chat → upper-right corner of main content card → Toggle files panel",
+      access: "Chat → tab strip over the conversation → a document tab, or New tab",
       purpose: expect.stringContaining("File Explorer, Changes and Memory Recall"),
       limitations: expect.stringContaining("Alt+Left/Right reorders"),
       prerequisite: "runtime",
@@ -503,7 +503,9 @@ describe("browser capability catalog", () => {
 
   it("describes bounded active file subscriptions and reachable archived review evidence", () => {
     const files = APPLICATION_CAPABILITIES.find((capability) => capability.id === "files");
-    expect(files?.limitations).toContain("Inactive panels release file subscriptions");
+    expect(files?.limitations).toContain(
+      "Documents that are not on show release file subscriptions",
+    );
     expect(files?.limitations).toContain("exact active file subscription");
     expect(files?.limitations).toContain("Archived reviews remain read-only");
   });

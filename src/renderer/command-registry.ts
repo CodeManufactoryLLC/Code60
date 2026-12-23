@@ -148,7 +148,7 @@ const project: CommandDefinition[] = [
   },
   {
     command: "files.toggle",
-    title: "Toggle file panel",
+    title: "Switch between chat and documents",
     group: "Project",
     scope: "global",
     keys: ["Mod+Alt+B"],

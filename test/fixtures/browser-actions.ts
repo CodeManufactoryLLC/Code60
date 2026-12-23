@@ -211,3 +211,31 @@ export async function newProjectSession(page: Page, name: string) {
   await expect(row).toBeVisible();
   await row.getByRole("button", { name: "New Session", exact: true }).click();
 }
+
+const documentChoices = {
+  "File Explorer": "Open Files",
+  Changes: "Open Changes",
+  "Memory Recall": "Open Memory Recall",
+  Terminal: "Open Terminal",
+} as const;
+
+/** Shows a document of the chat on show: its open tab, or else a new tab opened to it. */
+export async function showDocument(page: Page, name: string) {
+  const strip = page.locator(".chat-tab-strip");
+  await expect(strip).toBeVisible();
+  const tab = strip.getByRole("tab", { name, exact: true });
+  if ((await tab.count()) > 0) {
+    await tab.click();
+    return;
+  }
+  await strip.getByRole("button", { name: "New tab", exact: true }).click();
+  const choice = documentChoices[name as keyof typeof documentChoices];
+  await page.getByRole("button", { name: choice, exact: true }).click();
+}
+
+/** Brings back the chat whose document fills the work area. */
+export async function showChat(page: Page) {
+  await page
+    .locator(".chat-tab-strip .chat-tab:is([data-owner], [data-selected]) [data-chat-tab]")
+    .click();
+}

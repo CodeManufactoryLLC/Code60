@@ -3,12 +3,12 @@ import type { ApplicationClient, KnowledgeOwner, ReviewSummary } from "../bridge
 import { Button as AppButton } from "./carbon/button.js";
 import { ChangedFilesStore } from "./changed-files.js";
 import { ChangedFiles } from "./changed-files-view.js";
-import { type FileTabAction, type FileTabs, fileMainViews, fileTabViews } from "./file-tabs.js";
+import { type FileTabAction, type FileTabs, fileTabViews } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
-import { type PanelPage, PanelShell } from "./panel-shell.js";
+import { PanelShell } from "./panel-shell.js";
 import { PreviewEditorContext, PreviewEditorHost } from "./preview-editor-host.js";
 import { ReviewFilePreview } from "./review-content.js";
 import { ReviewPanelLoader } from "./review-panel.js";
@@ -23,7 +23,6 @@ export function FilePanel({
   open,
   active,
   onOpenProject,
-  onToggle,
   disabled = false,
   api,
   reviews = [],
@@ -44,7 +43,6 @@ export function FilePanel({
   open: boolean;
   active: boolean;
   onOpenProject(): void;
-  onToggle(): void;
   disabled?: boolean;
   api?: ApplicationClient;
   reviews?: ReviewSummary[];
@@ -100,49 +98,19 @@ export function FilePanel({
   }, [tabs.entries]);
   const panelTabs = useMemo(() => fileTabViews(tabs.entries), [tabs.entries]);
   const act = onAction;
-  // Offer unopened destinations without mounting readers or changing stored tabs.
-  const pages: PanelPage[] = [];
-  for (const kind of ["explorer", "changes", "recall"] as const) {
-    const { label, icon } = fileMainViews[kind];
-    if (!tabs.entries.some((tab) => tab.kind === kind))
-      pages.push({
-        id: `page-${kind}`,
-        label,
-        icon,
-        select: () => {
-          act({ type: kind });
-        },
-      });
-  }
-  if (terminalSource?.target) {
-    const target = terminalSource.target;
-    const label = terminalSource.label;
-    pages.push({
-      id: "page-terminal",
-      label: "Terminal",
-      icon: "terminal",
-      select: () => {
-        act({ type: "terminal", target, label });
-      },
-    });
-  }
   const terminalTabs = tabs.entries.filter(
     (tab): tab is Extract<FileTabs["entries"][number], { kind: "terminal" }> =>
       tab.kind === "terminal",
   );
   return (
     <PanelShell
-      disabled={disabled}
       id={panelId}
-      name="Files"
-      emptyLabel="Open files"
+      name="Document"
+      emptyLabel="Open a document"
       tabs={panelTabs}
-      pages={pages}
       selectedId={tabs.active}
-      onAction={(action) => act(action.type === "add" ? { type: "blank" } : action)}
       open={open}
       active={active}
-      onToggle={onToggle}
     >
       {(focusActiveTab) => (
         <PreviewEditorContext value={previewEditor}>
@@ -176,7 +144,18 @@ export function FilePanel({
           ) : !selected || selected.kind === "blank" ? (
             <div className="file-panel-empty">
               <div className="file-panel-empty-actions">
-                {emptyContent}
+                {emptyContent ?? (
+                  <AppButton
+                    type="button"
+                    className="file-open-link"
+                    onClick={() => {
+                      focusActiveTab();
+                      act({ type: "changes" });
+                    }}
+                  >
+                    Open Changes
+                  </AppButton>
+                )}
                 <AppButton
                   type="button"
                   className="file-open-link"

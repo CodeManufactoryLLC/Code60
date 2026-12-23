@@ -270,7 +270,7 @@ it("opens multiple concurrent terminal tabs, replaces blank tabs, and numbers du
   expect(fileTabLabel(two, state.entries)).toBe("Terminal: Relay (2)");
 });
 
-it("lists each open tab with its label, icon and whether it can be closed", () => {
+it("lists each open tab with its label, title and icon", () => {
   const tabs = [
     { type: "explorer" } as const,
     { type: "changes" } as const,
@@ -278,18 +278,11 @@ it("lists each open tab with its label, icon and whether it can be closed", () =
     { type: "terminal", target: { kind: "relay" }, label: "Relay" } as const,
     { type: "revision", reviewId: "r", revisionId: "v", title: "Revision 1" } as const,
   ].reduce(updateFileTabs, emptyFileTabs());
-  expect(
-    fileTabViews(tabs.entries).map(({ label, title, icon, closeButton }) => [
-      label,
-      title,
-      icon,
-      closeButton,
-    ]),
-  ).toEqual([
-    ["File Explorer", "File Explorer", "folder", false],
-    ["Changes", "Changes", "task--tools", false],
-    ["one.txt", "src/one.txt", "document", true],
-    ["Terminal: Relay", "Terminal: Relay", "terminal", true],
-    ["Revision 1", "Revision 1", "file--diff", true],
+  expect(fileTabViews(tabs.entries).map(({ label, title, icon }) => [label, title, icon])).toEqual([
+    ["File Explorer", "File Explorer", "folder"],
+    ["Changes", "Changes", "task--tools"],
+    ["one.txt", "src/one.txt", "document"],
+    ["Terminal: Relay", "Terminal: Relay", "terminal"],
+    ["Revision 1", "Revision 1", "file--diff"],
   ]);
 });

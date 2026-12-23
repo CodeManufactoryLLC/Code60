@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { showDocument } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -33,7 +34,7 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await expect(chats).toHaveCount(2);
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
-    const body = page.locator(".chat-workspace-body");
+    const card = page.locator(".chat-conversations");
     const composer = page.locator(".chat-conversations .chat-surface:visible");
 
     // Plain choices share the one preview tab.
@@ -94,8 +95,8 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await expect(tabs.nth(1)).toBeFocused();
 
     // The File Explorer opens as a document that fills the work area in the chat's place.
-    await page.getByRole("button", { name: "Open File Explorer in a tab", exact: true }).click();
-    await expect(body).toHaveAttribute("data-document-view", "true");
+    await showDocument(page, "File Explorer");
+    await expect(card).toHaveAttribute("data-document-view", "true");
     await expect(composer).toHaveCount(0);
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     await tree.getByRole("treeitem", { name: "one.txt", exact: true }).press("Enter");
@@ -104,26 +105,36 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     const document = strip.getByRole("tab", { name: "one.txt", exact: true });
     await expect(document).toHaveAttribute("aria-selected", "true");
     // The document takes the whole work area under the strip, beside the history.
-    const panel = await page
-      .getByRole("complementary", { name: "Files panel", exact: true })
-      .boundingBox();
-    const card = await page.locator(".chat-conversations").boundingBox();
+    const panel = await page.getByRole("region", { name: "Document: one.txt" }).boundingBox();
+    const area = await card.boundingBox();
+    const bar = await strip.boundingBox();
     const history = await page.getByRole("complementary", { name: "Chat history" }).boundingBox();
-    expect(panel?.x).toBeCloseTo(card?.x ?? 0, 0);
-    expect(panel?.width).toBeCloseTo(card?.width ?? 0, 0);
+    expect(panel?.x).toBeCloseTo(area?.x ?? 0, 0);
+    expect(panel?.width).toBeCloseTo(area?.width ?? 0, 0);
+    expect(Math.abs((panel?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0))).toBeLessThanOrEqual(1);
     expect(panel?.x).toBeCloseTo((history?.x ?? 0) + (history?.width ?? 0), 0);
     expect((panel?.x ?? 0) + (panel?.width ?? 0)).toBeCloseTo(1440, 0);
+    // Nothing is left of the side panel: no toggle, no dropdown of views, no resize grip.
+    await expect(page.getByRole("button", { name: "Toggle files panel" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Files view" })).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("document-view.png") });
 
     // The chat's tab brings the chat back; its documents stay in the strip.
     await tabs.nth(0).click();
-    await expect(body).not.toHaveAttribute("data-document-view", "true");
+    await expect(card).not.toHaveAttribute("data-document-view", "true");
     await expect(composer).toHaveCount(1);
     await expect(document).toHaveAttribute("aria-selected", "false");
 
     // Closing a document tab and a chat tab.
     await document.click();
-    await expect(body).toHaveAttribute("data-document-view", "true");
+    await expect(card).toHaveAttribute("data-document-view", "true");
+    // Alt+Left moves the focused document tab before the File Explorer.
+    await document.press("Alt+ArrowLeft");
+    await expect(strip.locator("[data-document-tab]").first()).toHaveText("one.txt");
+    // Choosing a chat in the history shows that chat, not the document that was over it.
+    await chats.nth(1).click();
+    await expect(composer).toHaveCount(1);
+    await document.click();
     await strip.getByRole("button", { name: "Close one.txt", exact: true }).click();
     await expect(document).toHaveCount(0);
     await tabs.nth(0).click();

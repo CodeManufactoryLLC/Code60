@@ -3,7 +3,8 @@ import type { IconName } from "./icons.js";
 import type { ReviewPreview, ReviewScope } from "./review-actions.js";
 import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
-export const fileMainViews = {
+
+const fileMainViews = {
   explorer: { label: "File Explorer", icon: "folder" },
   changes: { label: "Changes", icon: "task--tools" },
   recall: { label: "Memory Recall", icon: "document" },
@@ -143,7 +144,10 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
       ),
     };
   }
-  if ((kind === "explorer" || kind === "recall") && active?.kind === "blank") {
+  if (
+    (kind === "explorer" || kind === "recall" || kind === "changes") &&
+    active?.kind === "blank"
+  ) {
     return {
       ...state,
       entries: state.entries.map((tab) => (tab.id === active.id ? { id: tab.id, kind } : tab)),
@@ -220,17 +224,11 @@ export function fileTabViews(entries: FileTab[]): {
   label: string;
   title: string;
   icon: IconName;
-  closeButton: boolean;
 }[] {
   return entries.map((tab) => ({
     id: tab.id,
     label: fileTabLabel(tab, entries),
     title: tab.kind === "file" ? tab.path : fileTabLabel(tab, entries),
-    closeButton:
-      tab.kind === "file" ||
-      tab.kind === "revision" ||
-      tab.kind === "application" ||
-      tab.kind === "terminal",
     icon:
       tab.kind === "changes" || tab.kind === "explorer" || tab.kind === "recall"
         ? fileMainViews[tab.kind].icon

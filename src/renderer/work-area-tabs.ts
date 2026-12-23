@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import type { StripChat, StripSelection } from "./chat-tab-strip.js";
 import {
@@ -29,67 +29,60 @@ export function knownChats(
   ]);
 }
 
+/** The shown chat's documents: its tabs, and whether one fills the work area in the chat's place. */
+export interface DocumentHost {
+  files: FileTabs;
+  open: boolean;
+  act(action: FileTabAction): void;
+  setOpen(open: boolean): void;
+}
+
 interface ActionContext {
   tabs: ChatTabs;
   /** The chat on show, as the history names it. */
   shown: string | undefined;
-  files: FileTabs;
-  /** A document fills the work area in place of the chat. */
-  documentView: boolean;
-  /** The files panel is open, beside the chat or as the document view. */
-  explorerOpen: boolean;
+  /** Absent for a chat that has no documents to open. */
+  host: DocumentHost | undefined;
   dispatch(action: ChatTabAction): void;
   open(id: string): Promise<boolean>;
-  fileAction(action: FileTabAction): void;
-  setExplorerOpen(open: boolean): void;
-  setMaximized(maximized: boolean): void;
 }
 
-/** What each choice in the tab strip does to the chats, the documents and the layout. */
-export function workAreaActions(context: ActionContext) {
-  const { tabs, shown, files, documentView, explorerOpen, dispatch, fileAction } = context;
+/** What each choice in the tab strip does to the chats, the documents and what fills the area. */
+export function workAreaActions({ tabs, shown, host, dispatch, open }: ActionContext) {
   const leaveDocument = () => {
-    if (!documentView) return;
-    context.setMaximized(false);
-    context.setExplorerOpen(false);
-  };
-  // A document opens beside the chat when the panel already is, else it fills the work area.
-  const showDocument = () => {
-    if (explorerOpen) return;
-    context.setExplorerOpen(true);
-    context.setMaximized(true);
+    if (host?.open) host.setOpen(false);
   };
   return {
+    leaveDocument,
     openChat(id: string) {
       leaveDocument();
-      if (id !== shown) void context.open(id);
+      if (id !== shown) void open(id);
     },
     keepChat: (id: string) => dispatch({ type: "keep", id }),
+    moveChat: (id: string, to: number) => dispatch({ type: "move", id, to }),
     /** The shown chat's tab closes only once the tab taking its place is on show. */
     closeChat(id: string) {
       if (id !== shown) return dispatch({ type: "close", id });
       const next = tabAfterClose(tabs, id);
       if (next === undefined) return;
-      void context.open(next).then((opened) => {
+      void open(next).then((opened) => {
         if (opened) dispatch({ type: "close", id });
       });
     },
     openDocument(id: number) {
-      fileAction({ type: "select", id });
-      showDocument();
+      host?.act({ type: "select", id });
+      host?.setOpen(true);
     },
+    moveDocument: (id: number, to: number) => host?.act({ type: "move", id, to }),
+    /** Closing the last document brings the chat back. */
     closeDocument(id: number) {
-      fileAction({ type: "close", id });
-      if (files.entries.every((tab) => tab.id === id)) leaveDocument();
+      host?.act({ type: "close", id });
+      if (host?.files.entries.every((tab) => tab.id === id)) leaveDocument();
     },
-    openFiles() {
-      fileAction({ type: "explorer" });
-      showDocument();
-    },
-    /** The panel toggle: from the document view it brings the chat back beside the document. */
-    togglePanel() {
-      if (documentView) context.setMaximized(false);
-      else context.setExplorerOpen(!explorerOpen);
+    /** A new tab lists what the chat can open: files, changes, memory recall, a terminal. */
+    newDocument() {
+      host?.act({ type: "blank" });
+      host?.setOpen(true);
     },
   };
 }
@@ -97,66 +90,42 @@ export function workAreaActions(context: ActionContext) {
 /** Which tab the strip marks as filling the work area. */
 export function stripSelection(
   shown: string | undefined,
-  files: FileTabs,
-  documentView: boolean,
+  host: DocumentHost | undefined,
 ): StripSelection | undefined {
-  if (documentView && files.active !== null) return { kind: "document", id: files.active };
+  if (host?.open && host.files.active !== null) return { kind: "document", id: host.files.active };
   return shown === undefined ? undefined : { kind: "chat", id: shown };
 }
 
 /**
- * The window's chat tabs and whether a document fills the work area. Tabs follow the chat on
- * show, however it was chosen; `intend` says what the next choice in the history asks for.
+ * The window's chat tabs. They follow the chat on show, however it was chosen; `intend` says
+ * what the next choice in the history asks for.
  */
 export function useWorkAreaTabs({
   shown,
   known,
   ready,
-  available,
-  explorerOpen,
-  setExplorerOpen,
 }: {
   shown: string | undefined;
   /** `knownChats`, joined, so an unchanged set reruns nothing. */
   known: string;
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
-  /** The shown chat's files panel can be shown at all. */
-  available: boolean;
-  explorerOpen: boolean;
-  setExplorerOpen(open: boolean): void;
 }) {
   const [tabs, dispatch] = useReducer(updateChatTabs, emptyChatTabs);
-  const [maximized, setMaximized] = useState(false);
-  const documentView = maximized && explorerOpen && available;
   const intent = useRef<TabIntent | undefined>(undefined);
-  const last = useRef<{ shown: string | undefined; documentView: boolean }>({
-    shown: undefined,
-    documentView: false,
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a newly shown chat moves the tabs; the layout it leaves is read as it was.
+  const last = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (shown === undefined) return;
-    dispatch({ type: "show", id: shown, from: last.current.shown, how: intent.current });
+    dispatch({ type: "show", id: shown, from: last.current, how: intent.current });
     intent.current = undefined;
-    // Another chat never opens over a document: its own chat shows first.
-    if (last.current.shown !== undefined && last.current.documentView) {
-      setMaximized(false);
-      setExplorerOpen(false);
-    }
-    last.current.shown = shown;
+    last.current = shown;
   }, [shown]);
-  useEffect(() => {
-    last.current.documentView = documentView;
-  }, [documentView]);
   useEffect(() => {
     if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
   }, [ready, known, shown]);
   return {
     tabs,
     dispatch,
-    documentView,
-    setMaximized,
     /** A choice in the history: plain, kept, or in a new tab. The shown chat is kept at once. */
     intend(how: TabIntent | undefined, id: string) {
       if (how && id === shown) dispatch({ type: "keep", id });

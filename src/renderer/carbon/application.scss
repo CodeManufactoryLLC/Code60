@@ -1157,14 +1157,8 @@ $product-navigation-width: 12rem;
       .page-panel { margin-inline: 0; padding: 0; }
     }
     .chat-workspace-body {
-      --file-panel-gap: 0px;
       margin: 0;
       padding: 0;
-      @media (width > 42rem) {
-        .file-panel:not([data-minimized=true]) {
-          border-inline-start: 1px solid var(--cds-border-subtle-01);
-        }
-      }
     }
     .chat-history-rail {
       position: relative;
@@ -1229,17 +1223,6 @@ $product-navigation-width: 12rem;
       padding: 0;
       background: var(--cds-background);
     }
-    .chat-conversations #workspace-panel-actions {
-      inset-block-start: space.$spacing-03;
-      inset-inline-end: space.$spacing-03;
-    }
-    .chat-conversations #workspace-panel-actions .file-panel-toggle {
-      min-inline-size: 2rem;
-      inline-size: 2rem;
-      min-block-size: 2rem;
-      block-size: 2rem;
-      background: transparent;
-    }
   }
   .app[data-product-screen] {
     .chat-prompt-controls {
@@ -1273,8 +1256,6 @@ $product-navigation-width: 12rem;
       position: relative;
       z-index: 1;
     }
-    #workspace-panel-actions {position:absolute;z-index:3;inset-inline-end:0;inset-block-start:var(--page-heading-inset);}
-    .file-panel {--right-panel-rise:0px; margin-block-start:0; box-shadow:none;}
   }
   // In the desktop app the header stands in for the system title bar: it drags the window, and it
   // leaves the area the window controls cover (--titlebar-*, from title-bar-area.ts) free on
@@ -1766,11 +1747,6 @@ $product-navigation-width: 12rem;
       border-inline-end: 0;
       border-block-end: 1px solid var(--cds-border-subtle-01);
       .chat-history-resize { display: none; }
-    }
-    .app[data-product-screen] .chat-workspace-body[data-file-panel-open=true] {
-      .chat-conversations { flex:0 0 auto; min-block-size: calc(2rem + 2 * space.$spacing-03); }
-      .chat-conversations > :not(#workspace-panel-actions, .chat-tab-strip) {display:none;}
-      .file-panel:not([data-minimized=true]) {flex:1;min-height:0;margin:0;}
     }
   }
 }

@@ -33,7 +33,6 @@ it("offers recall beside Files without opening it automatically and never mounts
         open={open}
         active={active}
         onOpenProject={() => {}}
-        onToggle={() => {}}
         api={api}
         recallSource={{ owner: "owner", runId: "run", events: [] }}
       />,
@@ -62,7 +61,6 @@ it.each(["empty", "blank"])("groups %s tab choices in one centered action list",
       open
       active
       onOpenProject={() => {}}
-      onToggle={() => {}}
       emptyContent={<button type="button">Open Changes</button>}
     />,
   );
@@ -88,7 +86,6 @@ it("lists Changes by file without reading reviews during render", () => {
         api={api}
         reviews={reviews}
         onOpenProject={() => {}}
-        onToggle={() => {}}
       />,
     );
   const html = render([review("current", "Current task", "chat")]);
@@ -108,7 +105,6 @@ it.each(["blank", "recall", "changes"] as const)("omits Close from the %s page",
       open
       active={false}
       onOpenProject={() => {}}
-      onToggle={() => {}}
     />,
   );
   expect(html).not.toContain('aria-label="Close current tab"');
@@ -126,7 +122,6 @@ it("offers Open Terminal in blank actions and keeps open terminal slots mounted 
       api={api}
       terminalSource={{ target: { kind: "relay" }, label: "Relay" }}
       onOpenProject={() => {}}
-      onToggle={() => {}}
     />,
   );
   expect(blankHtml).toContain(">Open Terminal</button>");
@@ -147,7 +142,6 @@ it("offers Open Terminal in blank actions and keeps open terminal slots mounted 
       api={api}
       terminalSource={{ target: { kind: "relay" }, label: "Relay" }}
       onOpenProject={() => {}}
-      onToggle={() => {}}
     />,
   );
   expect(switchedHtml).toContain('class="file-panel-terminal-slot" hidden=""');

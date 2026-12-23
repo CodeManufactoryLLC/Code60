@@ -24,8 +24,7 @@
   }
 
   .sidebar-navigation-card,
-  .sidebar-section::before,
-  .file-panel-toolbar {
+  .sidebar-section::before {
     background: Canvas;
   }
 
@@ -275,8 +274,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-workspace,
-  .chat-workspace-body .file-panel {
+  .app-workspace {
     transition: none;
   }
 }
@@ -337,7 +335,6 @@
   .workspace-breadcrumbs,
   .page-panel:not(#panel-chat),
   .chat-conversations,
-  .file-panel,
   .settings-card,
   .settings-group {
     outline: 1px solid CanvasText;
