@@ -37,6 +37,11 @@ export function ChangesTagButton({ totals, onOpen }: { totals: ChangeTotals; onO
           <>
             <span className="chat-changes-tag-added">+{totals.additions}</span>
             <span className="chat-changes-tag-removed">−{totals.deletions}</span>
+            {totals.uncountedFiles > 0 && (
+              <span className="chat-changes-tag-uncounted">
+                {fileCount(totals.uncountedFiles)} not counted
+              </span>
+            )}
           </>
         )}
       </Button>
