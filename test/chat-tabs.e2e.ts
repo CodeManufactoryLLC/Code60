@@ -70,6 +70,34 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await expect(message).toHaveValue("a draft that waits");
     await message.fill("");
 
+    // A reading position waits in its tab too, and behind a document.
+    await message.fill(Array.from({ length: 30 }, (_, line) => `line ${line}`).join("\n"));
+    await message.press("Enter");
+    const transcript = card.locator("main.orchestration-chat-page:visible .chat-transcript");
+    await expect(transcript.getByRole("article").first()).toContainText("line 29");
+    await transcript.evaluate((element) => {
+      element.style.maxHeight = "120px";
+    });
+    await expect
+      .poll(() => transcript.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(40);
+    await transcript.evaluate((element) => element.scrollTo(0, 40));
+    await expect(card.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+    await tabs.nth(0).click();
+    await expect(chats.nth(1)).toHaveAttribute("selected", "");
+    await tabs.nth(1).click();
+    await expect(chats.nth(0)).toHaveAttribute("selected", "");
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(40);
+    await showDocument(page, "File Explorer");
+    await expect(card).toHaveAttribute("data-document-view", "true");
+    await tabs.nth(1).click();
+    await expect(card).not.toHaveAttribute("data-document-view", "true");
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(40);
+    await strip.getByRole("button", { name: "Close File Explorer", exact: true }).click();
+    await transcript.evaluate((element) => {
+      element.style.maxHeight = "";
+    });
+
     // In the history, a double-click keeps the chosen chat's tab and a Ctrl or Command click
     // opens a chat in a new tab, leaving the preview tab alone.
     await chats.nth(0).dblclick();
