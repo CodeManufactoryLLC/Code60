@@ -9,7 +9,9 @@ import {
   type MemoryBrowse,
   type MemoryCandidate,
   type MemoryDetail,
+  type MemoryFailureCategory,
   type MemoryGeneration,
+  type MemoryLearningFailure,
   type MemoryPage,
   type MemoryRecord,
   type MemorySettings,
@@ -49,6 +51,68 @@ export const MEMORY_IDLE_MS = 5 * 60_000;
 /** Retention is measured in days; hourly maintenance is ample. */
 export const MEMORY_MAINTENANCE_MS = 60 * 60_000;
 
+/** Consecutive failed learning jobs before "Learning is unavailable" is raised. */
+export const MEMORY_FAILURE_THRESHOLD = 3;
+
+const failureCategories = new WeakMap<object, MemoryFailureCategory>();
+async function stage<T>(category: MemoryFailureCategory, run: () => Promise<T> | T): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error && typeof error === "object" && !failureCategories.has(error))
+      failureCategories.set(error, category);
+    throw error;
+  }
+}
+function classifyFailure(error: unknown): MemoryFailureCategory {
+  const message = error instanceof Error ? error.message : String(error);
+  const tagged = error && typeof error === "object" ? failureCategories.get(error) : undefined;
+  if (/timed out|timeout/i.test(message)) return "timeout";
+  if (
+    tagged !== "provider" &&
+    tagged !== "validation" &&
+    /ENOSPC|EDQUOT|EROFS|EACCES|EPERM|EIO|no space|disk|read-only|database or disk is full|readonly database/i.test(
+      message,
+    )
+  )
+    return "storage";
+  return tagged ?? "provider";
+}
+/** Keeps the cause readable without leaking paths, addresses or secrets. */
+export function redactFailureReason(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const line = raw.split(/\r?\n/).find((entry) => entry.trim()) ?? "";
+  const text = line
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "<email>")
+    .replace(/(^|[\s'"(=])((?:[A-Za-z]:)?(?:[\\/][^\s'"():,;]+)+)/g, "$1<path>")
+    .replace(/\b(?:sk|pk|ghp|gho|xox[a-z])[-_][\w-]{8,}/gi, "<secret>")
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, "<secret>")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > 200 ? `${text.slice(0, 197)}...` : text || "No further detail";
+}
+function failureAdvice(category: MemoryFailureCategory, provider: string | undefined): string {
+  switch (category) {
+    case "provider":
+      return `Check that ${provider ? `the verified provider (${provider})` : "a verified provider"} is installed, signed in and within its limits.`;
+    case "timeout":
+      return "The provider or the Memory service was too slow; try again later.";
+    case "validation":
+      return "The provider's answer was rejected. Memory retries with new conversation text.";
+    case "storage":
+      return "Check available disk space and write access to Code60's data folder.";
+    case "sidecar":
+      return "Restart Code60 if this continues.";
+  }
+}
+const CATEGORY_LABEL: Record<MemoryFailureCategory, string> = {
+  provider: "the provider failed",
+  timeout: "learning timed out",
+  validation: "the provider's output was rejected",
+  storage: "saving to storage failed",
+  sidecar: "the Memory service failed",
+};
+
 /** Application-owned service; all SQLite/model/search work is outside Electron main. */
 export class MemoryService {
   private child: ChildProcess | undefined;
@@ -73,6 +137,7 @@ export class MemoryService {
   }
   private closed = false;
   private warning: string | null = null;
+  private learningFailure: MemoryLearningFailure | null = null;
   private availabilityWarning: string | null = null;
   private providerKey = "";
   private mutating = 0;
@@ -131,6 +196,24 @@ export class MemoryService {
         listener();
       } catch {}
     }
+  }
+  private failureNote(failure: MemoryLearningFailure) {
+    return `The last learning attempt failed (${failure.category}): ${failure.reason}. One failure is not treated as a problem; this is shown if it repeats.`;
+  }
+  private recordFailure(error: unknown) {
+    const category = classifyFailure(error);
+    const failure: MemoryLearningFailure = {
+      category,
+      reason: redactFailureReason(error),
+      count: (this.learningFailure?.count ?? 0) + 1,
+      at: new Date().toISOString(),
+    };
+    this.learningFailure = failure;
+    if (failure.count >= MEMORY_FAILURE_THRESHOLD)
+      this.report(
+        `Learning is unavailable: ${CATEGORY_LABEL[category]} ${failure.count} times in a row (${failure.reason}). ${failureAdvice(category, this.provider()?.name)}`,
+      );
+    else this.changed();
   }
   report(message: string) {
     this.warning = message;
@@ -360,6 +443,8 @@ export class MemoryService {
     return {
       ...snapshot,
       provider: this.provider()?.name ?? null,
+      note: this.learningFailure && !this.warning ? this.failureNote(this.learningFailure) : null,
+      learningFailure: this.learningFailure,
       warning:
         this.warning ??
         this.availabilityWarning ??
@@ -409,7 +494,7 @@ export class MemoryService {
   async rememberMemory(cid: string, candidate: Omit<MemoryCandidate, "citations">) {
     if (!this.learning)
       throw new Error(
-        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in Knowledge, Memory.",
+        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in System > Memory.",
       );
     const stored = await this.call<MemoryRecord | undefined>(
       "remember",
@@ -544,15 +629,19 @@ export class MemoryService {
     const provider = this.provider();
     if (!provider) throw new Error("Select a verified orchestration provider to prepare context");
     const cwd = await this.helpers.use();
-    const value = await generateAgentMemory(
-      this.deps.agents,
-      { name: provider.name, command: provider.command, cwd },
-      memoryGenerationPrompt(sources, previous, learning),
-      signal,
+    const value = await stage("provider", () =>
+      generateAgentMemory(
+        this.deps.agents,
+        { name: provider.name, command: provider.command, cwd },
+        memoryGenerationPrompt(sources, previous, learning),
+        signal,
+      ),
     );
-    const result = fitCheckpoint(
-      validateMemoryGeneration(value, sources, previous),
-      this.limits.checkpointTokens,
+    const result = await stage("validation", () =>
+      fitCheckpoint(
+        validateMemoryGeneration(value, sources, previous),
+        this.limits.checkpointTokens,
+      ),
     );
     if (!learning) result.memories = [];
     return result;
@@ -574,24 +663,31 @@ export class MemoryService {
     const done = this.enqueue(cid, async (signal) => {
       if (!this.learning) return;
       const revision = this.revision;
-      const range = await this.call<Range>("range", cid);
+      const range = await stage("sidecar", () => this.call<Range>("range", cid));
       if (!range.sources.length || !this.learning) return;
       const provider = this.provider();
-      if (!provider) throw new Error("Select a verified orchestration provider to generate memory");
+      if (!provider) {
+        const missing = new Error("Select a verified orchestration provider to generate memory");
+        failureCategories.set(missing, "provider");
+        throw missing;
+      }
       const result = await this.extract(range.sources, range.previous, signal, true);
       signal.throwIfAborted();
       if (!this.learning || revision !== this.revision)
         throw new Error("Memory generation was superseded");
-      await this.call(
-        "publish",
-        cid,
-        range.cursor,
-        range.boundary,
-        result,
-        provider.name,
-        range.previous,
+      await stage("sidecar", () =>
+        this.call(
+          "publish",
+          cid,
+          range.cursor,
+          range.boundary,
+          result,
+          provider.name,
+          range.previous,
+        ),
       );
       this.warning = null;
+      this.learningFailure = null;
       return { result, sources: range.sources, previous: range.previous };
     });
     const abort = this.jobs.get(cid)?.abort;
@@ -600,8 +696,7 @@ export class MemoryService {
     const cancelledOnPurpose = () =>
       Boolean(abort?.signal.aborted) || this.revision !== startRevision;
     return done.catch((error: unknown) => {
-      if (this.learning && !cancelledOnPurpose())
-        this.report("Learning is unavailable. Check the verified provider and available storage.");
+      if (this.learning && !cancelledOnPurpose()) this.recordFailure(error);
       throw error;
     });
   }

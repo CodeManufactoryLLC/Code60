@@ -582,11 +582,15 @@ export class DebuggerService {
     if (!heartbeat) return null;
     return async () => {
       const snapshot = await heartbeat([actionId]);
-      const action = snapshot.lastCompletedRun?.actions.find(
-        (entry) => entry.actionId === actionId,
-      );
+      const run = snapshot.lastCompletedRun;
+      const action = run?.actions.find((entry) => entry.actionId === actionId);
       await this.observeHeartbeat(snapshot);
-      return action?.status === "skipped"
+      // A request made during another sweep returns that sweep. Only a maintain run that
+      // included this action counts as the repair; anything else is deferred, not run.
+      if (!action || run?.mode !== "maintain") {
+        return "skipped:Maintenance was busy with another check and did not run this repair. Try again shortly.";
+      }
+      return action.status === "skipped"
         ? `skipped:${action.summary || "Maintenance skipped this repair."}`
         : "ran";
     };

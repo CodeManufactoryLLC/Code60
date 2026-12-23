@@ -31,6 +31,8 @@ export class LogViewer {
   private cursors: (string | undefined)[] = [undefined];
   private query: LogQuery = parseLogQuery({ scope: "current" });
   private invalidated = false;
+  /** A page request was cut off by leaving Logs, so the shown page may not match the cursors. */
+  private interrupted = false;
   private context = "";
   constructor(private readonly api: Pick<ApplicationClient, "queryLogs">) {}
   snapshot = () => this.state;
@@ -44,6 +46,10 @@ export class LogViewer {
   }
   activate(active: boolean): void {
     this.active = active;
+    if (active && this.interrupted && this.state.page && !this.state.pending) {
+      void this.load();
+      return;
+    }
     if (
       active &&
       !this.state.pending &&
@@ -51,6 +57,7 @@ export class LogViewer {
     )
       void this.refresh();
     if (!active) {
+      if (this.state.pending) this.interrupted = true;
       this.generation++;
       this.update({ pending: false });
     }
@@ -125,6 +132,7 @@ export class LogViewer {
     const generation = ++this.generation;
     const unseen = this.state.newRecords;
     this.invalidated = false;
+    this.interrupted = false;
     this.update({ pending: true, error: "" });
     try {
       const page = await this.api.queryLogs({

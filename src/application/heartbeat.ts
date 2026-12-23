@@ -135,6 +135,9 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "git-toolchain":
       return "Install Git 2.36 or newer, or update it, and make sure it is on your PATH, then rerun Health Check.";
     case "database-health":
+      if (check.status === "warning") {
+        return "The database is fine. Restore or move back the project folder named in the summary, or close that project and reopen it from its new location.";
+      }
       return "Connect or repair your workspace database in Settings.";
     case "storage-safety":
       return "Fix directory permissions or symlink issues shown in Health Check.";
@@ -671,9 +674,12 @@ export class HeartbeatService {
               v.availableBytes >= LOW_DISK_PAUSE_BYTES &&
               v.availableBytes < LOW_DISK_WARNING_BYTES,
           );
-          const allAboveResume = results.every(
-            (v) => v.availableBytes === null || v.availableBytes >= LOW_DISK_RESUME_BYTES,
-          );
+          // An unknown reading is not evidence of recovery: only confirmed readings may resume.
+          const allAboveResume =
+            results.length > 0 &&
+            results.every(
+              (v) => v.availableBytes !== null && v.availableBytes >= LOW_DISK_RESUME_BYTES,
+            );
           const sched = this.ports.scheduler.status();
           // Jobs resumed by hand since Heartbeat paused them: the pause is no longer Heartbeat's,
           // so a later pause by the user must not be undone automatically.
@@ -848,7 +854,8 @@ export class HeartbeatService {
                 howToFix,
                 remediation: "user_action",
                 targetLabel: job.name,
-                targetHash: heartbeatTargetHash(job.repositoryPath),
+                // Identify the job, not its repository: jobs sharing a repository are separate cases.
+                targetHash: heartbeatTargetHash(`scheduled-job:${job.id}`),
                 deepLink: { kind: "page", id: "schedules", label: "Open Schedules" },
               });
             }
@@ -1092,7 +1099,7 @@ export class HeartbeatService {
               title: canRestart ? "Sidecar warning" : "Sidecar restart limit reached",
               summary: issue,
               howToFix: canRestart
-                ? "Inspect Memory and sidecar health in Health Check."
+                ? "See the cause in System > Memory, or inspect sidecar health in Health Check."
                 : "Automatic restarts are paused to prevent a crash loop. Check Health Check or Services for the underlying error.",
               remediation: canRestart ? "user_action" : "escalate",
               deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },

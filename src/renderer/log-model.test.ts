@@ -134,6 +134,57 @@ describe("diagnostic viewer request lifetime", () => {
     model.pause(true);
     expect(subscriber).not.toHaveBeenCalled();
   });
+  it("requeries the pending page when Next is interrupted by leaving Logs", async () => {
+    const one = page([{ id: "one" } as LogRecord], "cursor-1");
+    const two = page([{ id: "two" } as LogRecord], null);
+    const late = deferred<LogPage>();
+    const queryLogs = vi
+      .fn()
+      .mockResolvedValueOnce(one)
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(two);
+    const model = new LogViewer({ queryLogs });
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(one));
+    const next = model.next();
+    model.activate(false);
+    late.resolve(page([{ id: "ignored" } as LogRecord]));
+    await next;
+    model.notice();
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(two));
+    expect(model.snapshot().pageNumber).toBe(2);
+    expect(model.snapshot().hasPrevious).toBe(true);
+    expect(queryLogs).toHaveBeenCalledTimes(3);
+    expect(queryLogs.mock.lastCall?.[0]).toMatchObject({ cursor: "cursor-1" });
+  });
+  it("requeries the pending page when Previous is interrupted by leaving Logs", async () => {
+    const one = page([{ id: "one" } as LogRecord], "cursor-1");
+    const two = page([{ id: "two" } as LogRecord], "cursor-2");
+    const late = deferred<LogPage>();
+    const queryLogs = vi
+      .fn()
+      .mockResolvedValueOnce(one)
+      .mockResolvedValueOnce(two)
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(one);
+    const model = new LogViewer({ queryLogs });
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(one));
+    await model.next();
+    expect(model.snapshot().page).toBe(two);
+    const previous = model.previous();
+    model.activate(false);
+    late.resolve(page());
+    await previous;
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(one));
+    expect(model.snapshot().pageNumber).toBe(1);
+    expect(model.snapshot().hasPrevious).toBe(false);
+    expect(queryLogs.mock.lastCall?.[0].cursor).toBeUndefined();
+    await model.next();
+    expect(queryLogs.mock.lastCall?.[0]).toMatchObject({ cursor: "cursor-1" });
+  });
   it("can read beyond 128 pages while retaining only a bounded back stack", async () => {
     const model = new LogViewer({
       queryLogs: vi.fn().mockResolvedValue(page([], crypto.randomUUID())),

@@ -585,6 +585,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     detectProvider: (id, signal) => application.health.detectProvider(id, signal),
     probeProvider: (id, signal) => application.health.probeProvider(id, signal),
     projectGitStatuses: () => application.health.projectGitStatuses(),
+    projectFolderProblems: () => application.health.projectFolderProblems(),
     memorySnapshot: () => application.memory.snapshot(),
     embeddingModelRoot: () => application.health.ragModelRoot(),
     mcpSummary: () => application.mcpOperations.healthSummary(),

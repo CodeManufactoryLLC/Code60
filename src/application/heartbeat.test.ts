@@ -2,8 +2,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_HEARTBEAT_POLICY, type HealthSnapshot } from "../bridge/index.js";
+import {
+  DEBUG_STATE_FORMAT,
+  DEFAULT_HEARTBEAT_POLICY,
+  type DebugPersistedState,
+  type HealthSnapshot,
+} from "../bridge/index.js";
 import { defaultDeps } from "../core/index.js";
+import { applyDebugObservations, heartbeatObservations } from "../debugger/index.js";
 import { type HeartbeatPorts, HeartbeatService } from "./heartbeat.js";
 
 const tempDirs: string[] = [];
@@ -237,6 +243,64 @@ describe("HeartbeatService", () => {
     availableBytes = 3 * 1024 ** 3;
     await service.handle({ action: "run", mode: "maintain" });
     expect(resumeAll).not.toHaveBeenCalled();
+
+    availableBytes = 5 * 1024 ** 3;
+    const resumedSnap = await service.handle({ action: "run", mode: "maintain" });
+    expect(resumeAll).toHaveBeenCalledTimes(1);
+    expect(resumedSnap.lowDiskPausedByHeartbeat).toBe(false);
+    await service.stop();
+  });
+
+  it("keeps the low-disk pause and claims no recovery while every reading is unknown (#944)", async () => {
+    const env = await makeStateEnv();
+    let availableBytes: number | null = 1 * 1024 ** 3;
+    let pausedAll = false;
+    const pauseAll = vi.fn(async () => {
+      pausedAll = true;
+    });
+    const resumeAll = vi.fn(async () => {
+      pausedAll = false;
+    });
+    const service = new HeartbeatService(
+      makePorts(env, {
+        probeVolumes: async (inputs) =>
+          inputs.map((i) => ({
+            id: i.id,
+            label: i.label,
+            path: i.path,
+            availableBytes,
+            totalBytes: availableBytes === null ? null : 100 * 1024 ** 3,
+            freePercent: null,
+          })),
+        scheduler: {
+          status: () => ({
+            version: 1,
+            appVersion: "0.5.0-beta",
+            pid: process.pid,
+            startedAt: "2026-11-27T10:00:00.000Z",
+            revision: 1,
+            pausedAll,
+            block: null,
+            activeExecutionId: null,
+            activeExecutionIds: [],
+          }),
+          executionCount: () => 10,
+          listEnabledJobs: () => [],
+          resolveBlock: async () => true,
+          pauseAll,
+          resumeAll,
+        },
+      }),
+    );
+    await service.start();
+    await service.handle({ action: "run", mode: "maintain" });
+    expect(pauseAll).toHaveBeenCalledTimes(1);
+
+    availableBytes = null;
+    const unknownSnap = await service.handle({ action: "run", mode: "maintain" });
+    expect(resumeAll).not.toHaveBeenCalled();
+    expect(unknownSnap.lowDiskPausedByHeartbeat).toBe(true);
+    expect(JSON.stringify(unknownSnap)).not.toContain("low_disk_resumed");
 
     availableBytes = 5 * 1024 ** 3;
     const resumedSnap = await service.handle({ action: "run", mode: "maintain" });
@@ -605,6 +669,67 @@ describe("HeartbeatService reliability", () => {
     ).toBe(false);
     expect(resumeAll).toHaveBeenCalledOnce();
     expect(pausedAll).toBe(false);
+    await service.stop();
+  });
+});
+
+describe("HeartbeatService scheduler drift identity", () => {
+  it("tracks two jobs in one repository as separate Debugger cases", async () => {
+    const env = await makeStateEnv();
+    const jobs = ["job-a", "job-b"].map((id) => ({
+      id,
+      name: `Job ${id}`,
+      enabled: true,
+      repositoryPath: "/tmp/shared-repo",
+      baseBranch: "main",
+      providerName: "claude",
+      providerHash: "0000000000000000",
+    }));
+    let missing = new Set(["job-a", "job-b"]);
+    const base = makePorts(env);
+    const service = new HeartbeatService(
+      makePorts(env, {
+        scheduler: {
+          ...base.scheduler,
+          listEnabledJobs: () => jobs,
+          verifyJobDrift: async (job) => (missing.has(job.id) ? "base_missing" : "ok"),
+        },
+      }),
+    );
+    await service.start();
+    const audit = async () => {
+      const snap = await service.handle({ action: "run", mode: "maintain" });
+      if (!snap.lastCompletedRun) throw new Error("Expected a completed run");
+      return heartbeatObservations(snap.lastCompletedRun);
+    };
+    let next = 0;
+    const newId = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+    let state: DebugPersistedState = {
+      format: DEBUG_STATE_FORMAT,
+      revision: 0,
+      lastHeartbeatRunId: null,
+      relayEscalation: true,
+      relayBriefs: [],
+      cases: [],
+    };
+    const apply = async (minutes: number) => {
+      const applied = applyDebugObservations(state, await audit(), {
+        now: new Date(Date.UTC(2026, 10, 27, 12, minutes)),
+        newId,
+      });
+      state = { ...state, ...applied.state };
+    };
+    await apply(0);
+    expect(state.cases).toHaveLength(2);
+    await apply(1);
+    expect(state.cases).toHaveLength(2);
+    expect(state.cases.map((item) => item.symptoms.length)).toEqual([1, 1]);
+
+    missing = new Set(["job-b"]);
+    await apply(2);
+    const byTitle = (id: string) => state.cases.find((item) => item.title.includes(`Job ${id}`));
+    expect(byTitle("job-a")).toMatchObject({ state: "resolved", resolution: "cleared" });
+    expect(byTitle("job-b")).toMatchObject({ state: "open" });
     await service.stop();
   });
 });
