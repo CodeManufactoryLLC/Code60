@@ -54,6 +54,9 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 ## 3. Subagents
 
 - The Work Owner starts subagents with the ordinary worker tools. With `workstreamTask`, Code60 links the subagent to that task.
+- It can start them in any turn, including one Code60 began for a merged pull request or other event. Those subagents join the chat's latest task.
+- After Code60 restarts, a Work Owner still owns the subagents its saved tasks record, so it can read, resume and stop them. A tool call may run for up to 30 minutes, which covers a review or a delivery.
+- A delivery that is still running when its turn is cut short tells the Work Owner how it ended. A subagent's waiting report is withdrawn once the Work Owner has read that subagent to the end or acted on it.
 - Each subagent works on its own `code60/` branch and worktree. Code60 never merges it into the project folder.
 - A person can message a subagent directly. The Work Owner is told at its next turn.
 

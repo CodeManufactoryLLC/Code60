@@ -521,6 +521,21 @@ export class ConversationCoordinator {
     }
   }
 
+  /**
+   * The chat read this worker to the end or acted on it itself, so a result still waiting to be
+   * delivered would only tell it what it already knows. One already in a turn is left alone.
+   */
+  heard(session: ChatSession, runId: string): void {
+    const mail = this.deps.mail?.();
+    for (const row of this.openWorkerMail(session, runId))
+      if (row.state !== "in_turn")
+        try {
+          mail?.settle(row.id);
+        } catch {
+          // The mailbox is off; nothing of it can be delivered either.
+        }
+  }
+
   /** Withdraws the chat's open worker results: the workers are no longer its own (rewind). */
   private withdrawWorkerMail(session: ChatSession): void {
     const mail = this.deps.mail?.();
@@ -560,6 +575,24 @@ export class ConversationCoordinator {
     )
       throw new Error("No worker with this ID was dispatched by this chat in the open project");
     return worker;
+  }
+
+  /**
+   * A chat loaded from its file owns the workers its tasks record. Without this a restart left
+   * every earlier worker unknown to its chat, so it could not be read, resumed or stopped.
+   */
+  adopt(session: ChatSession): void {
+    for (const task of session.tasks) {
+      if (!task.project) continue;
+      for (const entry of task.workers)
+        if (!session.retiredWorkers.has(entry.runId) && !this.origins.has(entry))
+          this.origins.set(entry, {
+            generation: session.chatGeneration,
+            directory: task.project,
+            // The saved entry does not say; readers fall back to the run's own record.
+            provider: "",
+          });
+    }
   }
 
   /** A dispatched worker by ID: its registration, or the record its chat's saved tasks keep. */

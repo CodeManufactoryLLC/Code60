@@ -246,6 +246,12 @@ const MCP_CONTROL_TOOLS = [
 export type McpControlTool = (typeof MCP_CONTROL_TOOLS)[number];
 
 /** Input limits shared by the tool schemas and the main-process validation. */
+/**
+ * How long one Code60 tool call may take. A review or a delivery runs for minutes, so a shorter
+ * limit told the agent its call failed while the work carried on, and it started the work again.
+ */
+export const MCP_CALL_TIMEOUT_MS = 30 * 60_000;
+
 export const MCP_CONTROL_LIMITS = {
   prompt: 100_000,
   requestId: 128,

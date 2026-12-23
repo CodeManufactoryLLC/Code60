@@ -3057,19 +3057,19 @@ describe("retained project runtimes", {
     read.mockRestore();
   });
 
-  it("refuses project dispatch before a human Send and preserves a failed close for retry", async () => {
+  it("dispatches before any human Send and preserves a failed close for retry", async () => {
     await prepareRelay();
     const a = await project("a");
     const chat = await newChat(a.id);
     const context = await call(chat.run?.id as string, "code60_get_context");
-    await expect(
-      call(chat.run?.id as string, "code60_dispatch_agent", {
-        scope: context.scope,
-        requestId: "not-authorized",
-        prompt: "Do not execute",
-      }),
-    ).rejects.toThrow("human task");
-    expect(git.worktrees).toEqual([]);
+    // A turn nobody sent has no task, so the worker's own prompt names one.
+    const worker = await call(chat.run?.id as string, "code60_dispatch_agent", {
+      scope: context.scope,
+      requestId: "no-human-turn",
+      prompt: "Carry on",
+    });
+    expect(worker.runId).toEqual(expect.any(String));
+    expect(git.worktrees).toHaveLength(1);
     const shutdown = vi
       .spyOn(controller as unknown as { shutdownBatches(): Promise<void> }, "shutdownBatches")
       .mockRejectedValueOnce(new Error("Could not stop"));

@@ -668,13 +668,18 @@ export class HostWorkstreams {
     readTask(this.root(this.record(scope.project, scope.workstreamId)), taskId);
   }
 
-  async tool(name: WorkstreamTool, args: unknown, scope: WorkstreamToolScope): Promise<unknown> {
+  async tool(
+    name: WorkstreamTool,
+    args: unknown,
+    scope: WorkstreamToolScope,
+    caller?: AbortSignal,
+  ): Promise<unknown> {
     if (name === "code60_tasks") return this.taskTool(args, scope);
     if (name === "code60_workspace") return this.workspaceTool(args, scope);
     if (name === "code60_deliver") {
       const parsed = parseWorkstreamToolArgs("code60_deliver", args);
       if (parsed.action === "open" && parsed.task) this.requireTask(scope, parsed.task);
-      return this.deliveries.deliver(this.deliveryScope(scope), parsed);
+      return this.deliveries.deliver({ ...this.deliveryScope(scope), caller }, parsed);
     }
     if (name === "code60_review") {
       const parsed = parseWorkstreamToolArgs("code60_review", args);
