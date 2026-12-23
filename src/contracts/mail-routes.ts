@@ -158,6 +158,7 @@ export const MAIL_ROUTES = {
     receivers: {
       chat: agentItem("agent.message", "message", RANK.note),
       relay: agentItem("agent.message", "message", RANK.system),
+      assistant: agentItem("agent.message", "message", RANK.system),
     },
   },
   /**
@@ -169,6 +170,7 @@ export const MAIL_ROUTES = {
     group: { mode: "alone" },
     receivers: {
       relay: agentItem("agent.reply", "reply", RANK.system),
+      assistant: agentItem("agent.reply", "reply", RANK.system),
       chat: agentItem("agent.reply", "reply", RANK.note),
     },
   },

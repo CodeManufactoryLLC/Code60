@@ -17,7 +17,13 @@ import {
 } from "../bridge/index.js";
 
 export type KnowledgeCaller =
-  | { kind: "relay"; conversationId: string; generation: number; assistant?: true }
+  | {
+      kind: "relay";
+      conversationId: string;
+      generation: number;
+      /** A Custom Assistant, and whether it belongs to a workstream. */
+      assistant?: "assistant" | "workstream-assistant";
+    }
   | {
       kind: "project";
       projectId: string;
@@ -364,7 +370,7 @@ export class DesktopKnowledge {
     }
     const references = capabilityReferences(cap.id);
     const callable = new Set(
-      mcpToolsForRole(caller.kind === "relay" && caller.assistant ? "assistant" : caller.kind).map(
+      mcpToolsForRole(caller.kind === "relay" ? (caller.assistant ?? "relay") : caller.kind).map(
         (tool) => tool.name,
       ),
     );

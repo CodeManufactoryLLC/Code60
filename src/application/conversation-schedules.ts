@@ -32,6 +32,8 @@ export class ScheduleHub implements ScheduleSignals {
   private readonly waiting: (() => void)[] = [];
   /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
   onWake: ((owner: ScheduleOwner) => void) | undefined;
+  /** What a workstream's assistant watches that changed; undefined for any other owner. */
+  news: ((owner: ScheduleOwner, scheduleId: string) => Promise<string[] | undefined>) | undefined;
   /** Supply the scheduler with the occurrence the mailbox is actually carrying. */
   inFlight(owner: ScheduleOwner, id: string) {
     return this.owners
@@ -43,6 +45,11 @@ export class ScheduleHub implements ScheduleSignals {
   /** Whether a worker of the owner is in a turn; an owner that is not open has none. */
   workersBusy(owner: ScheduleOwner): boolean {
     return this.owners.get(ownerKey(owner))?.workersBusy?.() ?? false;
+  }
+
+  /** Asked before a run that waits for changes, so a quiet one starts no turn. */
+  async changes(owner: ScheduleOwner, scheduleId: string): Promise<string[] | undefined> {
+    return this.news?.(owner, scheduleId);
   }
 
   /** The scheduler is running; every open conversation reads what waits for it. */

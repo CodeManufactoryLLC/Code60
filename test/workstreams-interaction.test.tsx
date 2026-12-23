@@ -19,10 +19,13 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
+import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
+import { AgentEditor } from "../src/renderer/custom-agents.js";
 import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { CreateWorkstreamDialog } from "../src/renderer/workstreams/create-workstream.js";
 import { useWorkstreamViews } from "../src/renderer/workstreams/use-workstream-views.js";
+import { AssistantHeader, GoalFields } from "../src/renderer/workstreams/workstream-assistant.js";
 import { WorkstreamBrief } from "../src/renderer/workstreams/workstream-brief.js";
 import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
 import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
@@ -56,7 +59,9 @@ const words = (node: unknown): string =>
         : "";
 const button = (node: unknown, label: string) => {
   const found = all(node).find(
-    (each) => "onClick" in each.props && (words(each) === label || each.props.label === label),
+    (each) =>
+      ("onClick" in each.props || each.props.type === "submit") &&
+      (words(each) === label || each.props.label === label),
   );
   if (!found) throw new Error(`No button ${label}`);
   return found;
@@ -76,6 +81,11 @@ const notices = (node: unknown) =>
   all(node)
     .filter((each) => typeof each.props.message === "string")
     .map((each) => each.props.message);
+/** Runs one of a heading's actions. */
+const action = (node: unknown, id: string) => {
+  const actions = all(node).find((each) => Array.isArray(each.props.actions))?.props.actions;
+  (actions as { id: string; run(): void }[]).find((each) => each.id === id)?.run();
+};
 const submit = (node: unknown) => {
   const form = all(node).find((each) => each.type === "form");
   if (!form) throw new Error("No form");
@@ -165,11 +175,6 @@ describe("the workstream's name", () => {
           onArchive: onArchive as never,
         }),
       );
-  const action = (node: unknown, id: string) => {
-    const actions = all(node).find((each) => Array.isArray(each.props.actions))?.props.actions;
-    (actions as { id: string; run(): void }[]).find((each) => each.id === id)?.run();
-  };
-
   it("keeps the dialog open with the reason when a rename fails", async () => {
     const rename = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
     const show = view(rename, vi.fn());
@@ -359,7 +364,16 @@ const summary = (change: Partial<WorkstreamSummary> = {}) =>
   }) as unknown as WorkstreamSummary;
 
 /** The page's workstream parts over a fake client. */
-function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded?: boolean } = {}) {
+function page(
+  list: WorkstreamSummary[],
+  options: {
+    shownOwner?: boolean;
+    loaded?: boolean;
+    assistants?: AssistantManager;
+    chat?: object;
+    customAgents?: object[];
+  } = {},
+) {
   const owner = {
     id: "chat",
     kind: "project",
@@ -394,7 +408,8 @@ function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded
       { id: "stored", path: "/shop", ...(loaded ? { instanceId: "live", loaded: {} } : {}) },
     ],
     chats: options.shownOwner === false ? [] : [owner],
-    chat: options.shownOwner === false ? { id: "other" } : owner,
+    chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
+    customAgents: options.customAgents ?? [],
   } as unknown as ShownSnapshot;
   const client = {
     pluginCall,
@@ -411,6 +426,7 @@ function page(list: WorkstreamSummary[], options: { shownOwner?: boolean; loaded
         workerId: undefined,
         navigation: navigation as unknown as NavigationActions,
         shown: true,
+        assistants: options.assistants,
         onOpenProject: vi.fn(),
         notify,
       }),
@@ -629,6 +645,94 @@ describe("coming back to a workstream", () => {
   });
 });
 
+describe("a workstream's assistants", () => {
+  const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, workstream: "w" };
+
+  it("opens one from the tree, and adds and restores through the assistant editor", async () => {
+    const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
+    const { show, navigation } = page([summary()], { assistants, customAgents: [agent] });
+    call(tree(await show()), "onAssistant", "bugs");
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "custom-agent", id: "bugs" });
+    call(tree(await show()), "onNewAssistant", "w");
+    const [workstream, created] = assistants.createIn.mock.calls[0] as [string, Fn];
+    expect(workstream).toBe("w");
+    created({ id: "new" });
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
+    call(tree(await show()), "onRestoreAssistant", "bugs");
+    expect(assistants.run).toHaveBeenCalledWith("Restore", agent);
+  });
+
+  it("names the shown assistant above its chat, with Edit and Archive", async () => {
+    const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
+    const { show } = page([summary()], {
+      assistants,
+      customAgents: [agent],
+      chat: { id: "chat-2", kind: "relay", customAgentId: "bugs" },
+    });
+    await show();
+    await settle();
+    const parts = await show();
+    expect(tree(parts).props.selected).toEqual({
+      kind: "assistant",
+      workstreamId: "w",
+      assistantId: "bugs",
+    });
+    const header = part(parts, AssistantHeader);
+    const heading = (AssistantHeader as unknown as Fn)(header.props);
+    action(heading, "edit");
+    action(heading, "archive");
+    expect(assistants.run.mock.calls).toEqual([
+      ["Edit", agent],
+      ["Archive", agent],
+    ]);
+  });
+
+  it("asks for a goal with a new one, and says when its check-ins were not set", async () => {
+    const customAgent = vi.fn(async () => ({ agent, problem: "No schedules." }));
+    const onCreated = vi.fn();
+    const onProblem = vi.fn();
+    const onClose = vi.fn();
+    const show = () =>
+      shown(() =>
+        AgentEditor({
+          agent: { workstream: "w", onCreated },
+          api: { customAgent } as unknown as ApplicationClient,
+          onProblem,
+          onClose,
+        }),
+      );
+    const goal = async () => {
+      const drawn = all(await show()).find((each) => each.type === GoalFields) as Node;
+      return (GoalFields as unknown as Fn)(drawn.props);
+    };
+    const input = async (tag: string) =>
+      all(await show()).find((each) => String(each.props.id ?? "").endsWith(tag)) as Node;
+    call(await input("-name"), "onChange", { target: { value: "Bug Tracker" } });
+    call(await input("-instructions"), "onChange", { target: { value: "Watch the issues." } });
+    expect(button(await show(), "Add").props.disabled).toBe(true);
+    type(await goal(), "Goal", "No bug report waits a day");
+    type(await goal(), "Check in every", "1440");
+    call(
+      field(await goal(), "Skip when nothing in the workstream or its project changed"),
+      "onChange",
+      { target: { checked: false } },
+    );
+    expect(button(await show(), "Add").props.disabled).toBe(false);
+    submit(await show());
+    await settle();
+    expect(customAgent).toHaveBeenCalledWith({
+      type: "create",
+      name: "Bug Tracker",
+      instructions: "Watch the issues.",
+      workstream: "w",
+      goal: { statement: "No bug report waits a day", everyMinutes: 1_440, onlyIfChanged: false },
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onProblem).toHaveBeenCalledWith("No schedules.");
+    expect(onCreated).toHaveBeenCalledWith(agent);
+  });
+});
+
 describe("the tree", () => {
   it("lists a folder when it opens and sends each row to its place", async () => {
     const handlers = {
@@ -636,6 +740,9 @@ describe("the tree", () => {
       onOpen: vi.fn(),
       onReopen: vi.fn(),
       onAgent: vi.fn(),
+      onAssistant: vi.fn(),
+      onNewAssistant: vi.fn(),
+      onRestoreAssistant: vi.fn(),
       onItem: vi.fn(),
     };
     const files = vi
@@ -647,6 +754,10 @@ describe("the tree", () => {
         summary: summary(),
         owner: undefined,
         agents: [{ id: "owner", label: "Work Owner", state: "idle" as const }],
+        assistants: [
+          { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
+          { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
+        ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, workstream: "w" } })),
         waiting: 0,
         held: false,
       },
@@ -654,6 +765,7 @@ describe("the tree", () => {
         summary: summary({ id: "old", archived: true }),
         owner: undefined,
         agents: [],
+        assistants: [],
         waiting: 0,
         held: false,
       },
@@ -688,26 +800,32 @@ describe("the tree", () => {
     };
     // The shown workstream is open with its agents, tasks and pull requests.
     const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
-    expect((carbon.props.expanded as Set<string>).size).toBe(4);
+    expect((carbon.props.expanded as Set<string>).size).toBe(5);
     await choose("Workspace");
     await show();
     expect(files).toHaveBeenCalledWith("w", "");
     await choose("specs");
     expect(notices(await show())).toEqual(["No access."]);
+    await choose("Bug Tracker");
+    await choose("Add assistant");
+    await choose("Old watcher");
     await choose("Work Owner");
     await choose("Write");
     await choose("Add task");
     await choose("Archived");
     await choose("Orders");
-    const archive = find(
-      (all(await show()).find((each) => each.props.onSelect) as Node).props.items as Item[],
-      "Archived",
-    );
+    // The last group: the workstream's own archived assistants have one with the same name.
+    const archive = (
+      (all(await show()).find((each) => each.props.onSelect) as Node).props.items as Item[]
+    ).at(-1);
     call(
       all(await show()).find((each) => each.props.onSelect) as Node,
       "onSelect",
       archive?.children?.[0]?.id,
     );
+    expect(handlers.onAssistant).toHaveBeenCalledWith("bugs");
+    expect(handlers.onNewAssistant).toHaveBeenCalledWith("w");
+    expect(handlers.onRestoreAssistant).toHaveBeenCalledWith("old");
     expect(handlers.onAgent).toHaveBeenCalledWith("owner");
     expect(handlers.onItem.mock.calls.map(([item]) => (item as { kind: string }).kind)).toEqual([
       "task",

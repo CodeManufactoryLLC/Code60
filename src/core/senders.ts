@@ -121,9 +121,11 @@ export function mailSender(): PromptSender {
   };
 }
 
-/** The actor an address names: the built-in Relay, or the Work Owner of a workstream. */
+/** The actor an address names: the built-in Relay, or a workstream's Work Owner or assistant. */
 const addressActor = (address: AgentAddress): Actor =>
-  address.type === "relay" ? agentActor("relay") : agentActor("chat", formatAddress(address));
+  address.type === "relay"
+    ? agentActor("relay")
+    : agentActor(address.type === "assistant" ? "assistant" : "chat", formatAddress(address));
 
 /**
  * A message or a reply another agent sent through Code60 (`code60_send`, `code60_reply`). `from`

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseValue } from "../contracts/index.js";
+import { parseValue, SCHEDULE_LIMITS } from "../contracts/index.js";
 
 z.config({ jitless: true });
 const fields = {
@@ -20,11 +20,29 @@ export const customAgentSchema = z.strictObject({
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   ...fields,
   archived: z.boolean(),
+  /** The workstream it belongs to; absent for one that works across projects. */
+  workstream: z.string().uuid().optional(),
+});
+/** What a new assistant looks after, and how often it checks (REQ-8.1). */
+const goalSchema = z.strictObject({
+  statement: z.string().trim().min(1).max(SCHEDULE_LIMITS.statement),
+  everyMinutes: z
+    .number()
+    .int()
+    .min(SCHEDULE_LIMITS.minGoalEveryMinutes)
+    .max(SCHEDULE_LIMITS.maxEveryMinutes),
+  /** Skip a check-in when nothing in the workstream or its project changed (REQ-8.2). */
+  onlyIfChanged: z.boolean(),
 });
 const identity = { id: z.string().uuid(), revision: customAgentSchema.shape.revision };
 const requestSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read"), id: identity.id }),
-  z.strictObject({ type: z.literal("create"), ...fields }),
+  z.strictObject({
+    type: z.literal("create"),
+    ...fields,
+    workstream: customAgentSchema.shape.workstream,
+    goal: goalSchema.optional(),
+  }),
   z.strictObject({ type: z.literal("edit"), ...identity, ...fields }),
   z.strictObject({ type: z.enum(["archive", "restore"]), ...identity }),
   z.strictObject({ type: z.literal("open"), id: identity.id }),
@@ -32,8 +50,11 @@ const requestSchema = z.discriminatedUnion("type", [
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 export type CustomAgentSummary = Omit<CustomAgent, "instructions">;
 export type CustomAgentRequest = z.infer<typeof requestSchema>;
+export type AssistantGoal = z.infer<typeof goalSchema>;
 export interface CustomAgentResponse {
   agent?: CustomAgent;
+  /** The assistant was made, but not everything asked for with it. */
+  problem?: string;
   conversationId?: string;
 }
 export const parseCustomAgentRequest = (value: unknown): CustomAgentRequest =>

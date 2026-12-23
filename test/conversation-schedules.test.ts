@@ -181,6 +181,44 @@ describe("conversation schedules", () => {
     expect(await hub.list()).toEqual([]);
   });
 
+  it("skips a quiet run by what its owner watches, and never when that cannot be told", async () => {
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const assistant = { kind: "assistant", id: "bugs" } as const;
+    await hub.request({
+      action: "scheduleCreate",
+      owner: assistant,
+      setBy: "person",
+      draft: {
+        name: "Check-in",
+        brief: "Look at the bugs",
+        when: { type: "interval", everyMinutes: 15, anchor: new Date(START).toISOString() },
+        onlyIfChanged: true,
+      },
+    });
+    const news = vi.fn(async (): Promise<string[] | undefined> => []);
+    hub.news = news;
+    const onWake = vi.fn();
+    hub.onWake = onWake;
+    const next = () => {
+      now += 15 * 60_000;
+      return scheduler.tick();
+    };
+    await next();
+    expect(news).toHaveBeenCalledExactlyOnceWith(assistant, expect.stringMatching(/^sched-/));
+    expect(onWake).not.toHaveBeenCalled();
+    news.mockResolvedValueOnce(["file notes.md changed"]);
+    await next();
+    expect(onWake).toHaveBeenCalledOnce();
+    const inbox = await hub.for(assistant).take();
+    if (!inbox) throw new Error("Missing the run");
+    expect(inbox.text).toContain("notes.md");
+    await hub.for(assistant).delivered(inbox);
+    news.mockRejectedValueOnce(new Error("git is missing"));
+    await next();
+    expect((await hub.for(assistant).take())?.text).toContain("could not check what changed");
+  });
+
   it("wakes a closed assistant whose only-if-changed goal has no worker in a turn", async () => {
     const hub = new ScheduleHub();
     const { scheduler } = attachMemoryScheduler(hub, clock);

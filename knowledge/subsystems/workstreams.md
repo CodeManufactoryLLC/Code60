@@ -20,6 +20,7 @@ related:
   - KB-SUB-003
   - KB-SUB-004
   - KB-SUB-006
+  - KB-SUB-007
   - KB-ARCH-009
   - KB-REF-026
 tags:
@@ -36,7 +37,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 - A person creates a workstream with what they want to do, a project and the two limits. The limits start at the person's defaults.
 - The Work Owner is a project chat of its own, one per workstream. It names the workstream and fills in `workstream.md`.
 - A person or the Work Owner can rename it. The folder keeps its first name.
-- Only a person archives a workstream. That closes the Work Owner and stops its subagents. Files, tasks and branches stay. The person can open it again.
+- Only a person archives a workstream. That closes the Work Owner and its assistants and stops their subagents. Files, tasks and branches stay. The person can open it again.
 
 ## 2. Workspace and tasks
 
@@ -51,6 +52,8 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 - The Work Owner starts subagents with the ordinary worker tools. With `workstreamTask`, Code60 links the subagent to that task.
 - Each subagent works on its own `code60/` branch and worktree. Code60 never merges it into the project folder.
 - A person can message a subagent directly. The Work Owner is told at its next turn.
+
+A person can also add assistants, each of which looks after one thing and reports to the Work Owner ([Assistants in a Workstream](workstream-assistants.md), `KB-SUB-007`).
 
 ## 4. Agreement
 
@@ -77,7 +80,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 ## 7. Relay and other Work Owners
 
 - Relay lists the workstreams that are not archived with `code60_list_workstreams`, which also names each one's ten newest pull requests and their last read state, and messages a Work Owner with `code60_send` to `workstream:<id>`. It cannot create, archive or limit one.
-- Work Owners can message Relay and each other. Custom Assistants and other chats cannot send. A message is information and grants no authority.
+- Work Owners can message Relay, each other and their own assistants. Custom Assistants outside workstreams and other chats cannot send. A message is information and grants no authority.
 - A message to a Work Owner that has not started is refused. The person starts it by writing in the workstream.
 
 ## 8. Quiet

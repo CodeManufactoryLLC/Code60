@@ -343,8 +343,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/custom-agent-store.ts", "format: z.literal(1)")],
-    mismatch: "A file in another format fails validation.",
+    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2]")],
+    mismatch:
+      "Format 1 is read as it is; format 2, written once an assistant belongs to a workstream, adds it. A newer format is refused and left unchanged.",
   },
   {
     id: "mcp-configuration",

@@ -51,6 +51,8 @@ export interface WorkstreamDelivery {
   ): Promise<{ commit: string; uncommitted: boolean }>;
   /** Pushes the branch, which must still be at `commit`. `force` replaces GitHub's history of it. */
   push(project: string, branch: string, commit: string, force?: boolean): Promise<void>;
+  /** The project's local and remote branches and the commit each is at. */
+  heads(project: string): Promise<ReadonlyMap<string, string>>;
   repository(project: string): Promise<GithubRepositoryDefaults>;
   /** Pull requests from the branch, newest first. */
   find(project: string, branch: string): Promise<FoundPull[]>;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type CommsToolArgs,
+  type MailAddress,
   type OwnerAddress,
   parseAddress,
   parseMailAddress,
@@ -39,6 +40,7 @@ const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("n
 
 const PROJECT = "/project";
 const STREAM = "01900000-0000-4000-8000-0000000000a1";
+const ASSISTANT = "7a1c3e5b-2d4f-4a6b-8c9d-0e1f2a3b4c5d";
 const OTHER = "01900000-0000-4000-8000-0000000000a2";
 const MISSING = "01900000-0000-4000-8000-0000000000ff";
 const RELAY: AgentCaller = { type: "relay" };
@@ -244,6 +246,7 @@ function harness(saved: { store?: AgentMessageStore; mailFile?: string } = {}) {
       title: id === STREAM ? "Checkout" : "Search",
       working: runs.get(chat)?.run.status === "running" && id === STREAM,
       pulls: id === STREAM ? PULLS : [],
+      assistants: id === STREAM ? [{ id: ASSISTANT, name: "Bug Tracker" }] : [],
     })),
   );
   const open = vi.fn(async (_projectId: string) => {
@@ -297,7 +300,7 @@ function harness(saved: { store?: AgentMessageStore; mailFile?: string } = {}) {
 }
 
 /** The open and delivered rows of one mailbox. */
-const rows = (h: ReturnType<typeof harness>, address: "relay" | `chat:${string}`): MailRecord[] =>
+const rows = (h: ReturnType<typeof harness>, address: MailAddress): MailRecord[] =>
   h.mailbox.list(address, ["waiting", "in_turn", "delivered"]);
 
 /** Relay asks the Work Owner, whose turn takes the message at once and then ends. */
@@ -374,13 +377,45 @@ describe.skipIf(!sqliteAvailable())("AgentMessages.send", () => {
     });
   });
 
+  it("carries a finding to the assistant's own Work Owner, and an answer back to it", async () => {
+    const h = harness();
+    const tracker: AgentCaller = { type: "assistant", id: ASSISTANT, workstreamId: STREAM };
+    await h.messages.send(tracker, PROJECT, send(STREAM, "request", "Refunds fail on Safari."));
+    const [asked] = h.store.openFor(`assistant:${ASSISTANT}`);
+    const id = asked?.id ?? "";
+    expect(asked).toMatchObject({
+      from: `assistant:${ASSISTANT}`,
+      to: `workstream:${STREAM}`,
+    });
+    await h.messages.reply(OWNER, { messageId: id, text: "Task added." });
+    expect(rows(h, `assistant:${ASSISTANT}`)).toHaveLength(1);
+  });
+
+  it("keeps assistants to their own workstream, in both directions", async () => {
+    const h = harness();
+    const tracker: AgentCaller = { type: "assistant", id: ASSISTANT, workstreamId: STREAM };
+    const toTracker = {
+      ...send(STREAM, "request", "Look."),
+      address: { type: "assistant" as const, id: ASSISTANT },
+    };
+    await expect(
+      h.messages.send(tracker, PROJECT, send(OTHER, "request", "Look.")),
+    ).rejects.toThrow("The route is not open");
+    await expect(
+      h.messages.send({ type: "chat", workstreamId: OTHER }, PROJECT, toTracker),
+    ).rejects.toThrow("No assistant of your workstream");
+    expect(h.store.undelivered()).toEqual([]);
+    await h.messages.send(OWNER, PROJECT, toTracker);
+    expect(rows(h, `assistant:${ASSISTANT}`)).toHaveLength(1);
+  });
+
   it("refuses a send the route table does not allow before anything else", async () => {
     const h = harness();
     const closed: [AgentCaller, CommsToolArgs<"code60_send">][] = [
       [OWNER, send(STREAM, "request", "Self message.")],
       // A project chat that leads no workstream and a Custom Assistant have no address at all.
       [{ type: "chat" }, send(STREAM, "request", "I am Relay.")],
-      [{ type: "assistant" }, send(STREAM, "notice", "From relay.")],
+      [{ type: "assistant", id: ASSISTANT }, send(STREAM, "notice", "From relay.")],
       // The route is checked before the receiver: an unknown workstream reads the same.
       [{ type: "chat" }, send(MISSING, "request", "Anyone?")],
     ];
@@ -647,7 +682,7 @@ describe.skipIf(!sqliteAvailable())("AgentMessages.reply", () => {
     const strangers: AgentCaller[] = [
       { type: "chat", workstreamId: OTHER },
       { type: "chat" },
-      { type: "assistant" },
+      { type: "assistant", id: ASSISTANT },
       // The sender cannot answer its own message.
       RELAY,
     ];

@@ -32,7 +32,7 @@ This page covers schedule runs, workstream updates and Debugger incidents. These
 - Only the built-in Relay and Custom Assistants set a schedule with a goal.
 - A change a person made to a schedule is named to the conversation once, before its next message.
 - A run is saved as waiting before its owner is told, and it is delivered through the conversation's mailbox (`KB-ARCH-009`). It starts no turn while the conversation runs one. A run that comes due again before it was sent is merged into the waiting one, not queued.
-- A schedule set to run only if something changed skips a run while one of the conversation's workers is still in a turn and none has ended a turn since the last run. A skipped run starts no model turn.
+- A schedule set to run only if something changed skips a run while one of the conversation's workers is still in a turn and none has ended a turn since the last run. A skipped run starts no model turn. For an assistant in a workstream Code60 looks at more than its workers (`KB-SUB-007`).
 - A run can start a turn after a restart before the person has written. Relay and Custom Assistants run it under a task of its own.
 - Repeating runs missed while the backend was stopped are not caught up. A missed single run is sent once.
 

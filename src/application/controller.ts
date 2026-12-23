@@ -732,6 +732,10 @@ export class ApplicationHost {
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
     });
+    this.relay.attachWorkstreams({
+      workstreams: () => this.plugins.workstreams,
+      databaseEpoch: () => this.projectHost.databaseEpoch,
+    });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
       stopRun: (runId) => this.runs.action({ type: "stop", id: runId }),
@@ -965,13 +969,12 @@ export class ApplicationHost {
     };
     this.relay.attachProjectTools({
       list: () => this.knownProjects.map((entry) => entry.path),
-      message: async (name, args, type) => {
+      message: async (name, args, caller) => {
         const messages = this.chats.agentMessages;
-        if (name === "code60_reply")
-          return messages.reply({ type }, parseCommsToolArgs(name, args));
+        if (name === "code60_reply") return messages.reply(caller, parseCommsToolArgs(name, args));
         if (name === "code60_send")
-          return messages.send({ type }, "", parseCommsToolArgs(name, args));
-        if (type !== "relay") throw new Error("Only Relay lists workstreams.");
+          return messages.send(caller, "", parseCommsToolArgs(name, args));
+        if (caller.type !== "relay") throw new Error("Only Relay lists workstreams.");
         parseCommsToolArgs(name, args);
         return messages.listWorkstreams();
       },

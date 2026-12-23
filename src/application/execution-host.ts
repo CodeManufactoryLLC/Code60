@@ -350,6 +350,7 @@ export class ExecutionHost {
         ownerAddress: owner.address,
         ...(this.hooks.sender ? { promptSender: this.hooks.sender() } : {}),
         ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
+        usageAttribution: { surface: "worker", conversationId: owner.id },
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),
         ...(base === undefined ? {} : { base }),
         ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),

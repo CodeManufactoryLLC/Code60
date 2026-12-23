@@ -24,7 +24,7 @@ tags:
 
 # Waking a Work Owner
 
-A Work Owner's turn starts for the person's message, a subagent's or review's result, a schedule, a new inbox file, or an event on one of its pull requests. The last two are covered here. [Workstreams](workstreams.md) (`KB-SUB-005`) covers the rest.
+A Work Owner's turn starts for the person's message, a subagent's or review's result, a message from an assistant, a schedule, a new inbox file, or an event on one of its pull requests. The last two are covered here. [Workstreams](workstreams.md) (`KB-SUB-005`) covers the rest.
 
 ## 1. Looks
 

@@ -113,6 +113,15 @@ async function sourceFrame(file: Awaited<ReturnType<typeof relayFile>>, cursor: 
  * locates one bounded JSON record, so startup never scans the lifetime journal.
  * Core's original run transcripts remain untouched in workspace/.code60/runs.
  */
+/** The id a saved conversation's turns are recorded under; undefined before it was first opened. */
+export async function savedConversationId(root: string): Promise<string | undefined> {
+  try {
+    return stateSchema.parse(await readRelayState(join(root, "state.json"))).id;
+  } catch {
+    return undefined;
+  }
+}
+
 export class RelayStore {
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;

@@ -184,13 +184,17 @@ export function ChatHistoryPanel({
 
   const apart = workstreams !== undefined;
   const sections = useMemo(() => {
-    const owners = apart ? chats.filter((chat) => chat.workstream) : [];
+    // A workstream's agents show only in its own tree.
+    const members = new Set(customAgents.flatMap(({ id, workstream }) => (workstream ? [id] : [])));
+    const inside = (chat: OrchestrationChat) =>
+      !!chat.workstream || (!!chat.customAgentId && members.has(chat.customAgentId));
+    const owners = apart ? chats.filter(inside) : [];
     const theirs = new Set(owners.flatMap((chat) => chat.workers ?? []));
     return buildChatHistorySections({
-      chats: owners.length ? chats.filter((chat) => !chat.workstream) : chats,
+      chats: owners.length ? chats.filter((chat) => !inside(chat)) : chats,
       runs: theirs.size ? runs.filter((run) => !theirs.has(run.record.id)) : runs,
       loadedProjects,
-      customAgents,
+      customAgents: apart ? customAgents.filter(({ id }) => !members.has(id)) : customAgents,
       selectedId,
       chatOpen,
       database,

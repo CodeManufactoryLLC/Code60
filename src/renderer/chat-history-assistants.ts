@@ -1,4 +1,4 @@
-import type { CustomAgentRequest } from "../bridge/index.js";
+import type { CustomAgent, CustomAgentRequest } from "../bridge/index.js";
 import type { AssistantRef, ChatHistoryItem } from "./chat-history-model.js";
 
 /** What a Custom Assistant's row offers in its Chats history menu. */
@@ -12,6 +12,8 @@ export interface AssistantManager {
   /** An assistant action or editor is in flight; the history's assistant actions wait. */
   pending: boolean;
   create(): void;
+  /** Adds one to a workstream; `onCreated` hears of it once it is saved. */
+  createIn(workstream: string, onCreated: (agent: CustomAgent) => void): void;
   run(action: AssistantAction, assistant: AssistantRef): void;
 }
 

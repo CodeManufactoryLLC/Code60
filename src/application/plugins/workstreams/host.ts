@@ -6,6 +6,7 @@ import {
   type BriefWorkstream,
   type ConfirmWorkstreamAction,
   type CreateWorkstream,
+  formatAddress,
   type GithubWrite,
   type LimitWorkstream,
   parseValue,
@@ -56,13 +57,28 @@ import {
 } from "./files.js";
 import { readable } from "./readable.js";
 import { type WorkstreamRecord, workstreamStore } from "./store.js";
-import { WorkstreamWakeups } from "./wakeups.js";
+import { versions, WorkstreamWakeups } from "./wakeups.js";
+import { WorkstreamWatch, watched } from "./watch.js";
 
 /** The Work Owner's own workstream, as its session names it. */
 export interface WorkstreamToolScope {
   project: string;
   epoch: number;
   workstreamId: string;
+  /** The assistant that calls; absent for the Work Owner. */
+  assistantId?: string | undefined;
+}
+
+/** The workstreams' assistants, as the application holds them. */
+export interface WorkstreamAssistants {
+  /** Those that are not archived. */
+  list(workstreamId: string): { id: string; name: string }[];
+  /** The conversations their turns are recorded under, and when the running ones began. */
+  turns(workstreamId: string): { conversationIds: string[]; running: number[] };
+  /** Mail that waited for the daily limit is looked at again. */
+  limitsChanged(workstreamId: string): void;
+  /** Stops them when their workstream is archived; they start again with it. */
+  archived(workstreamId: string): Promise<void>;
 }
 
 /** The Work Owners' chats, as the open projects hold them. */
@@ -100,6 +116,7 @@ export interface ActiveWorkstream {
   working: boolean;
   /** Its pull requests, newest first, as Code60 last read them. */
   pulls: Pick<WorkstreamPull, "number" | "title" | "base" | "state" | "updatedAt">[];
+  assistants: { id: string; name: string }[];
 }
 
 /** The start of the local day `at` is in, and of the next one. */
@@ -119,6 +136,8 @@ export class HostWorkstreams {
   /** Answers given on a card and not yet sent on by the browser. */
   private readonly answers = new Set<string>();
   #chats: WorkstreamChats | undefined;
+  #assistants: WorkstreamAssistants | undefined;
+  private readonly watch = new WorkstreamWatch();
   #delivery: WorkstreamDelivery | undefined;
   private readonly deliveries: WorkstreamDeliveries;
   private readonly wakeups: WorkstreamWakeups;
@@ -163,6 +182,44 @@ export class HostWorkstreams {
 
   attachChats(chats: WorkstreamChats): void {
     this.#chats = chats;
+  }
+
+  attachAssistants(assistants: WorkstreamAssistants): void {
+    this.#assistants = assistants;
+  }
+
+  /** The assistants a Work Owner is told of, with the address of each. */
+  assistants(id: string | undefined): { name: string; address: string }[] {
+    const list = id === undefined ? undefined : this.#assistants?.list(id);
+    return (list ?? []).map((assistant) => ({
+      name: assistant.name,
+      address: formatAddress({ type: "assistant", id: assistant.id }),
+    }));
+  }
+
+  /** What an assistant can see that changed since this schedule's last check-in (REQ-8.2). */
+  async watched(
+    scope: WorkstreamToolScope & { assistantId: string },
+    scheduleId: string,
+  ): Promise<string[]> {
+    const record = this.scoped(scope);
+    const heads = (await this.#delivery?.heads(record.project)) ?? new Map<string, string>();
+    const own = new Set(
+      this.tasks(record).flatMap(({ task }) => (task.agents ?? []).map(({ id }) => id)),
+    );
+    // Other workstreams' subagents work in the same project, on branches of their own.
+    const branches = new Map(
+      [...heads].filter(([name]) => {
+        const agent = /(?:^|\/)code60\/(.+)$/.exec(name)?.[1];
+        return agent === undefined || own.has(agent);
+      }),
+    );
+    this.ports.assertDatabase(scope.epoch);
+    return this.watch.look(
+      scope.assistantId,
+      scheduleId,
+      watched(versions(this.root(record)), this.deliveries.pulls(record), branches),
+    );
   }
 
   listAll(request: AllWorkstreamsRequest): WorkstreamSummary[] {
@@ -232,8 +289,10 @@ export class HostWorkstreams {
         const { id, project, title, archived } = record;
         const projectId = known.get(project);
         if (archived || !projectId) return [];
-        const working = (this.#chats?.turns(project, id).running.length ?? 0) > 0;
-        return [{ id, project, projectId, title, working, pulls: this.deliveries.pulls(record) }];
+        const working = this.turns(record).running.length > 0;
+        const assistants = this.#assistants?.list(id) ?? [];
+        const pulls = this.deliveries.pulls(record);
+        return [{ id, project, projectId, title, working, pulls, assistants }];
       });
   }
 
@@ -289,7 +348,13 @@ export class HostWorkstreams {
       return this.summary(this.record(project, request.id), request.projectId);
     });
     // After the write: closing the chat takes the queue the write held.
-    if (request.archived) await this.#chats?.archived(request.projectId, request.id);
+    if (request.archived) {
+      const stopped = await Promise.allSettled([
+        this.#chats?.archived(request.projectId, request.id),
+        this.#assistants?.archived(request.id),
+      ]);
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    }
     return summary;
   }
 
@@ -311,6 +376,7 @@ export class HostWorkstreams {
       return this.summary(this.record(project, request.id), request.projectId);
     });
     this.#chats?.limitsChanged(this.ports.project(request));
+    this.#assistants?.limitsChanged(request.id);
     return summary;
   }
 
@@ -498,6 +564,7 @@ export class HostWorkstreams {
           }),
         ),
       );
+      if (scope.assistantId !== undefined) this.own(record, scope, taskPath(taskId));
     });
   }
 
@@ -583,17 +650,21 @@ export class HostWorkstreams {
       const root = this.root(record);
       if (args.action === "note") {
         const { digest } = readTask(root, args.id);
-        return this.wakeups.keep(record, taskPath(args.id), () =>
+        const note = () =>
           updateTask(root, args.id, digest, (task) =>
             applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(task),
-          ),
-        );
+          );
+        if (scope.assistantId === undefined)
+          return this.wakeups.keep(record, taskPath(args.id), note);
+        const noted = note();
+        this.own(record, scope, taskPath(args.id));
+        return noted;
       }
       const saved =
         args.action === "create"
           ? createTask(root, args.task, record.project)
           : updateTask(root, args.id, args.expected, applyChanges(args.changes));
-      this.wakeups.own(record, taskPath(saved.task.id));
+      this.own(record, scope, taskPath(saved.task.id));
       return saved;
     });
   }
@@ -624,7 +695,7 @@ export class HostWorkstreams {
       if (args.action === "handled") return this.wakeups.handled(record, args.paths);
       if (args.action === "write") {
         const saved = this.saveFile(record, args.path, args.text, args.expected, at);
-        this.wakeups.own(record, args.path);
+        this.own(record, scope, args.path);
         return saved;
       }
       for (const path of [args.path, args.to]) this.assertNotTask(path);
@@ -632,7 +703,7 @@ export class HostWorkstreams {
       const parent = args.to.split("/").slice(0, -1).join("/");
       if (parent) capabilityDirectory(root, parent, true);
       moveCapabilityFile(root, args.path, root, args.to, args.expected);
-      this.wakeups.own(record, args.path, args.to);
+      this.own(record, scope, args.path, args.to);
       return { path: args.to };
     });
   }
@@ -741,14 +812,34 @@ export class HostWorkstreams {
     const at = this.ports.now();
     const now = Date.parse(at);
     const start = since ?? dayOf(at).start;
-    const turns = this.#chats?.turns(record.project, record.id);
-    if (!turns) return 0;
+    const turns = this.turns(record);
     const running = turns.running.reduce((sum, from) => sum + now - Math.max(start, from), 0);
     return (
       (this.#delivery?.turnTime(turns.conversationIds, start) ?? 0) +
       running +
       this.deliveries.reviewing(record, start, now)
     );
+  }
+
+  /** The turns of everyone in it: the Work Owner, its assistants and their subagents (REQ-9.4). */
+  private turns({ project, id }: WorkstreamRecord) {
+    const all = [this.#chats?.turns(project, id), this.#assistants?.turns(id)];
+    return {
+      conversationIds: all.flatMap((turns) => turns?.conversationIds ?? []),
+      running: all.flatMap((turns) => turns?.running ?? []),
+    };
+  }
+
+  /**
+   * An agent changed these files with its tools. The Work Owner is told of what an assistant
+   * changed, as of any change that is not its own.
+   */
+  private own(record: WorkstreamRecord, scope: WorkstreamToolScope, ...paths: string[]): void {
+    const { assistantId } = scope;
+    if (assistantId === undefined) this.wakeups.own(record, ...paths);
+    else
+      for (const path of paths)
+        this.watch.own(assistantId, path, this.wakeups.version(record, path));
   }
 
   private tasks(record: WorkstreamRecord): WorkstreamTask[] {

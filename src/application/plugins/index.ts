@@ -27,7 +27,13 @@ export {
   sqliteStore,
 } from "./store.js";
 export type { WorkstreamDelivery } from "./workstreams/delivery.js";
-export type { ActiveWorkstream, HostWorkstreams, WorkstreamChats } from "./workstreams/host.js";
+export type {
+  ActiveWorkstream,
+  HostWorkstreams,
+  WorkstreamAssistants,
+  WorkstreamChats,
+  WorkstreamToolScope,
+} from "./workstreams/host.js";
 
 /**
  * Every plugin's table migrations, applied when a database is opened. The tables of the removed

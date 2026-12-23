@@ -1,4 +1,5 @@
 import {
+  type CustomAgentSummary,
   type DesktopRun,
   isFinishedTask,
   type OrchestrationChat,
@@ -25,10 +26,20 @@ export type WorkstreamRow =
   | {
       kind: "group";
       workstreamId: string;
-      group: "workspace" | "agents" | "tasks" | "pulls" | "finished";
+      group:
+        | "workspace"
+        | "assistants"
+        | "archived-assistants"
+        | "agents"
+        | "tasks"
+        | "pulls"
+        | "finished";
     }
   | { kind: "folder"; workstreamId: string; path: string }
   | { kind: "agent"; workstreamId: string; runId: string }
+  | { kind: "assistant"; workstreamId: string; assistantId: string }
+  | { kind: "archived-assistant"; workstreamId: string; assistantId: string }
+  | { kind: "new-assistant"; workstreamId: string }
   | { kind: "unreadable"; workstreamId: string; taskId: string }
   | { kind: "quiet" }
   | { kind: "archive" }
@@ -44,10 +55,16 @@ export interface AgentView {
   state: "working" | "waiting" | "idle";
 }
 
+interface AssistantView {
+  agent: CustomAgentSummary;
+  state: AgentView["state"];
+}
+
 export interface WorkstreamView {
   summary: WorkstreamSummary;
   owner: OrchestrationChat | undefined;
   agents: AgentView[];
+  assistants: AssistantView[];
   /** Questions and approvals that wait on the person. */
   waiting: number;
   /** Today's agent time is used up. */
@@ -72,29 +89,49 @@ export function workstreamViews(
   list: readonly WorkstreamSummary[],
   chats: readonly OrchestrationChat[],
   runs: readonly DesktopRun[],
+  customAgents: readonly CustomAgentSummary[] = [],
 ): WorkstreamView[] {
   const byId = new Map(runs.map((run) => [run.record.id, run]));
   const views = list.map((summary) => {
     const owner = ownerChat(chats, summary.id);
+    const members = customAgents.filter((agent) => agent.workstream === summary.id);
+    const memberIds = new Set(members.map(({ id }) => id));
+    const assistantChats = chats.filter(
+      ({ customAgentId }) => customAgentId !== undefined && memberIds.has(customAgentId),
+    );
     const agents: AgentView[] = [];
     const ownerId = owner && conversationId(owner);
     if (owner && ownerId)
       agents.push({ id: ownerId, label: "Work Owner", state: stateOf(owner.run) });
     // Agents linked to a task are known after a restart, when the chat no longer lists them.
     const linked = summary.tasks.flatMap(({ task }) => task.agents ?? []);
-    for (const id of new Set([...(owner?.workers ?? []), ...linked.map((agent) => agent.id)])) {
+    const workers = [
+      ...[...(owner ? [owner] : []), ...assistantChats].flatMap((chat) => chat.workers ?? []),
+      ...linked.map((agent) => agent.id),
+    ];
+    for (const id of new Set(workers)) {
       const run = byId.get(id);
       if (!run) continue;
       const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
       agents.push({ id, label, state: stateOf(run.view) });
     }
+    const assistants = members
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((agent) => {
+        const run = assistantChats.find((chat) => chat.customAgentId === agent.id)?.run;
+        return { agent, state: stateOf(run), pending: run?.pending.length ?? 0 } as const;
+      });
     const approvals =
+      assistants.reduce((sum, { pending }) => sum + pending, 0) +
       (owner?.run?.pending.length ?? 0) +
-      agents.slice(1).reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
+      agents
+        .filter(({ id }) => id !== ownerId)
+        .reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
     return {
       summary,
       owner,
       agents,
+      assistants: assistants.map(({ agent, state }) => ({ agent, state })),
       waiting: summary.questions.length + summary.confirmations.length + approvals,
       held: timeReached(summary),
     };
@@ -144,7 +181,7 @@ export function splitTasks(summary: Pick<WorkstreamSummary, "tasks">) {
  * Whether nothing in a workstream goes on or waits (REQ-1.5): no unfinished tasks, no agent at
  * work and nothing for the person. What cannot be read is not taken for finished.
  */
-export function isQuiet({ summary, agents, waiting }: WorkstreamView): boolean {
+export function isQuiet({ summary, agents, assistants, waiting }: WorkstreamView): boolean {
   return (
     waiting === 0 &&
     !summary.problem &&
@@ -152,18 +189,20 @@ export function isQuiet({ summary, agents, waiting }: WorkstreamView): boolean {
     !summary.reviewing &&
     summary.unreadable.length === 0 &&
     summary.tasks.every(({ task }) => isFinishedTask(task.status)) &&
-    agents.every(({ state }) => state === "idle")
+    [...agents, ...assistants].every(({ state }) => state === "idle")
   );
 }
 
-/** Workstreams whose name or a task's title holds the search text. */
+/** Workstreams whose name, a task's title or an assistant's name holds the search text. */
 export function matchingViews(views: readonly WorkstreamView[], query: string) {
   const text = query.trim().toLowerCase();
   if (!text) return [...views];
-  return views.filter(({ summary }) =>
-    [summary.title, ...summary.tasks.map(({ task }) => task.title)].some((entry) =>
-      entry.toLowerCase().includes(text),
-    ),
+  return views.filter(({ summary, assistants }) =>
+    [
+      summary.title,
+      ...summary.tasks.map(({ task }) => task.title),
+      ...assistants.map(({ agent }) => agent.name),
+    ].some((entry) => entry.toLowerCase().includes(text)),
   );
 }
 

@@ -54,17 +54,58 @@ export function splitProjectArgument(args: unknown): {
   return { project, args: rest };
 }
 
+export const MCP_ROLES = [
+  "relay",
+  "assistant",
+  "workstream-assistant",
+  "work-owner",
+  "project",
+] as const;
+/** What a conversation is to Code60's tool server: it decides which tools it is offered. */
+export type McpRole = (typeof MCP_ROLES)[number];
+
+/** What a workstream's agents are told of `workstreamTask`. */
+const TASK_ID =
+  "The id code60_tasks returned for the task this subagent is for. Code60 refuses an id it does not know.";
+
+/** Its answers go to the Work Owner's chat, so an assistant asks in its own chat or that agent. */
+const OWNER_ONLY = new Set<string>(["code60_ask_person", "code60_review"]);
+
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
  * person never has to find the assistant that can do something, except `code60_list_workstreams`,
  * which only the built-in Relay gets. The other messaging tools (`comms`) go to every role: who may
  * message whom is decided only by the route table in `agent-routes.ts`. The roles differ only in
  * how a call names its target: a project chat's project tools act on its own project, while Relay
- * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`.
+ * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`. An
+ * assistant in a workstream also gets its tasks, workspace and delivery, and starts its subagents
+ * for one of its tasks, always in the workstream's own project. A Work Owner gets a project chat's
+ * tools, and is told of the task where it starts a subagent.
  */
-export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
+export function mcpToolsForRole(role: McpRole) {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal.
-  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));
+  if (role === "project" || role === "work-owner") {
+    const tools = MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));
+    return role === "project"
+      ? tools
+      : tools.map((tool) => {
+          if (tool.name !== "code60_dispatch_agent") return tool;
+          const { properties: all, ...schema } = tool.inputSchema;
+          const { exploratory: _exploratory, ...properties } = all;
+          return {
+            ...tool,
+            description:
+              "Starts one subagent for a task of this workstream with a self-contained prompt. First create the task with code60_tasks, then pass its id as workstreamTask, so the person sees who works on what. The subagent works on its own code60/ branch in its own worktree of the project, and Code60 never merges that branch into the project folder. Returns its run ID as soon as it is accepted, not when the work completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another subagent.",
+            inputSchema: {
+              ...schema,
+              properties: {
+                ...properties,
+                workstreamTask: { ...properties.workstreamTask, description: TASK_ID },
+              },
+            },
+          };
+        });
+  }
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
@@ -81,7 +122,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
       (name) =>
         !projectChatControl.has(name) &&
-        !isWorkstreamTool(name) &&
+        (!isWorkstreamTool(name) || (role === "workstream-assistant" && !OWNER_ONLY.has(name))) &&
         (role === "relay" || !isRelayOnlyTool(name)),
     ),
   );
@@ -102,6 +143,23 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
         },
       } as unknown as typeof tool;
     }
+    if (role === "workstream-assistant" && tool.name === "code60_set_schedule") {
+      const { properties, ...schema } = tool.inputSchema as McpInputSchema;
+      return {
+        ...tool,
+        inputSchema: {
+          ...schema,
+          properties: {
+            ...properties,
+            onlyIfChanged: {
+              type: "boolean",
+              description:
+                "Before each run Code60 looks, in code, at whether anything changed since the last one: the workstream's files, tasks and pull requests, the project's branches, and your subagents' turns. When nothing did, the run is skipped without waking you. Leave it out when you watch something else.",
+            },
+          },
+        },
+      } as unknown as typeof tool;
+    }
     if (tool.name !== "code60_dispatch_agent")
       return {
         ...tool,
@@ -110,7 +168,26 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
           "across Relay's execution targets",
         ),
       };
-    const { reviewId: _review, workstreamTask: _task, ...properties } = tool.inputSchema.properties;
+    const { reviewId: _review, workstreamTask, ...properties } = tool.inputSchema.properties;
+    if (role === "workstream-assistant") {
+      const { exploratory: _exploratory, ...own } = properties;
+      return {
+        ...tool,
+        description:
+          "Start one subagent for a task of your workstream. It works on its own code60/ branch in its own worktree of the workstream's project, and Code60 never merges that branch into the project folder. Add the task with code60_tasks first and pass its id as workstreamTask, so the person and the Work Owner see the work.",
+        inputSchema: {
+          ...tool.inputSchema,
+          properties: {
+            ...own,
+            workstreamTask: {
+              ...workstreamTask,
+              description: TASK_ID,
+            },
+          },
+          required: [...(tool.inputSchema.required ?? []), "workstreamTask"],
+        },
+      };
+    }
     return {
       ...tool,
       description:

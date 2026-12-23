@@ -29,6 +29,11 @@ export interface ScheduleSignals {
    * nothing can report a change to the owner's schedules.
    */
   workersBusy?(owner: ScheduleOwner): boolean;
+  /**
+   * What the owner watches outside its own workers that changed since this was last asked for the
+   * schedule, or undefined when it watches only them.
+   */
+  changes?(owner: ScheduleOwner, scheduleId: string): Promise<readonly string[] | undefined>;
   /** The owner's schedules changed; `due` is true when a run now waits for its next free turn. */
   changed(owner: ScheduleOwner, due: boolean): void;
 }
@@ -143,16 +148,25 @@ export function newSchedule(
  * A schedule came due: sends nothing when it watches for changes and none happened, otherwise
  * saves a pending run or merges into the one still waiting. A quiet run is skipped only while
  * `workersBusy`: with no worker in a turn no change could ever be seen, and the schedule would
- * never run again. Returns whether a run now waits.
+ * never run again. An owner that watches more gives what changed as `watched`, and its quiet runs
+ * are always skipped. Returns whether a run now waits.
  */
-export function runDue(schedule: ConversationSchedule, now: Date, workersBusy = false): boolean {
+export function runDue(
+  schedule: ConversationSchedule,
+  now: Date,
+  workersBusy = false,
+  watched?: readonly string[],
+): boolean {
   const dueAt = schedule.nextRunAt ?? now.toISOString();
   const after = new Date(Math.max(now.getTime(), Date.parse(dueAt)));
   if (schedule.onlyIfChanged) {
-    const changes = schedule.workerTurns
-      ? [`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`]
-      : [];
-    if (!changes.length && workersBusy) {
+    const changes = [
+      ...(schedule.workerTurns
+        ? [`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`]
+        : []),
+      ...(watched ?? []).map((change) => change.slice(0, 500)),
+    ];
+    if (!changes.length && (workersBusy || watched)) {
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
       return false;

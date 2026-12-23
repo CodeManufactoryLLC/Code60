@@ -50,7 +50,7 @@ interface WakeHooks {
 }
 
 /** Every file below `folder` with its version, leaving out `skip`. */
-function versions(root: string, folder = "", skip?: string): Map<string, string> {
+export function versions(root: string, folder = "", skip?: string): Map<string, string> {
   const found = new Map<string, string>();
   const visit = (path: string) => {
     for (const entry of listCapabilityFiles(root, path)) {
@@ -241,7 +241,7 @@ export class WorkstreamWakeups {
     }
   }
 
-  private version(record: WorkstreamRecord, path: string): string | undefined {
+  version(record: WorkstreamRecord, path: string): string | undefined {
     const folder = path.split("/").slice(0, -1).join("/");
     try {
       const entry = listCapabilityFiles(this.hooks.root(record), folder).find(

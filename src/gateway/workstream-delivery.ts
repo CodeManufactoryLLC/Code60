@@ -20,6 +20,7 @@ export interface WorkstreamDeliveryPorts {
     | "mergeBase"
     | "commitDiff"
     | "exportTree"
+    | "branchHeads"
   >;
   review: ChangeReviewRun;
   usage: Pick<UsageStore, "turnTime">;
@@ -57,6 +58,7 @@ export function workstreamDelivery({
     async push(project, branch, commit, force) {
       await github.pushBranch(project, branch, branch, commit, force);
     },
+    heads: (project) => need(git.branchHeads)(project),
     repository: (project) => use(project, (service) => service.repositoryDefaults(project)),
     find: (project, branch) => use(project, (service) => service.branchPulls(project, branch)),
     branches: (project) => use(project, (service) => service.pullBranches(project)),
