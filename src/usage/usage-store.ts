@@ -104,6 +104,10 @@ CREATE INDEX IF NOT EXISTS idx_usage_turns_conversation ON usage_turns (conversa
 `;
 
 const PRUNE_EVERY_WRITES = 250;
+// Peak Fill of a group: the highest fill any single turn reached against its own window.
+// A turn with no peak or no usable window has no ratio and is left out.
+const PEAK_FILL_PERCENT_SQL =
+  "MAX(CASE WHEN window_size > 0 THEN peak_used * 100.0 / window_size END)";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface UsageStoreOptions {
@@ -884,6 +888,7 @@ export class UsageStore {
       netContextDelta: number;
       peakContextUsed: number | null;
       contextWindowSize: number | null;
+      peakContextPercent: number | null;
       maxToolWaves: number;
       totalToolWaves: number;
       totalToolCalls: number;
@@ -916,9 +921,7 @@ export class UsageStore {
       peakContextUsed: row.peakContextUsed,
       contextWindowSize: row.contextWindowSize,
       peakContextPercent:
-        row.peakContextUsed !== null && row.contextWindowSize && row.contextWindowSize > 0
-          ? Number(((row.peakContextUsed / row.contextWindowSize) * 100).toFixed(1))
-          : null,
+        row.peakContextPercent === null ? null : Number(row.peakContextPercent.toFixed(1)),
       maxToolWaves: row.maxToolWaves,
       totalToolWaves: row.totalToolWaves,
       totalToolCalls: row.totalToolCalls,
@@ -949,6 +952,7 @@ export class UsageStore {
           COALESCE(SUM(COALESCE(net_context_delta, 0)), 0) AS netContextDelta,
           MAX(peak_used) AS peakContextUsed,
           MAX(window_size) AS contextWindowSize,
+          ${PEAK_FILL_PERCENT_SQL} AS peakContextPercent,
           COALESCE(MAX(tool_waves), 0) AS maxToolWaves,
           COALESCE(SUM(tool_waves), 0) AS totalToolWaves,
           COALESCE(SUM(tool_calls), 0) AS totalToolCalls,
