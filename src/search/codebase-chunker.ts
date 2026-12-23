@@ -216,15 +216,19 @@ export function isIndexableCodeFile(path: string, size: number): boolean {
 /** Deterministic lowercase language label inferred from a repository-relative path. */
 export function detectCodeLanguage(path: string): string {
   const base = (path.split("/").at(-1) ?? "").toLowerCase();
-  const byName = LANGUAGE_BY_FILENAME[base];
+  const byName = ownLabel(LANGUAGE_BY_FILENAME, base);
   if (byName) return byName;
   const dot = base.lastIndexOf(".");
   if (dot > 0) {
-    const ext = base.slice(dot);
-    const byExt = LANGUAGE_BY_EXT[ext];
+    const byExt = ownLabel(LANGUAGE_BY_EXT, base.slice(dot));
     if (byExt) return byExt;
   }
   return "text";
+}
+
+/** Reads only the table's own entries, so a file named `constructor` matches nothing inherited. */
+function ownLabel(table: Readonly<Record<string, string>>, key: string): string | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
 const BOUNDARY_LINE =
