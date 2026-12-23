@@ -183,6 +183,66 @@ describe("UsageStore", () => {
     }
   });
 
+  describe("Peak Fill", () => {
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    const base = sampleObs();
+    const turn = (
+      turnNumber: number,
+      peakUsed: number | null,
+      windowSize: number | null,
+      workflowId = "wf-1",
+    ): UsageTurnObservation =>
+      sampleObs({
+        turn: turnNumber,
+        sessionId: `sess-${workflowId}`,
+        attribution: { surface: "workflow", workflowId, runId: `run-${workflowId}` },
+        context: { ...base.context, peakUsed, windowSize, snapshots: [] },
+      });
+    const peakFill = (turns: UsageTurnObservation[]) => {
+      const store = new UsageStore(tempDir(), { now: () => now });
+      try {
+        for (const item of turns) store.record(item);
+        const report = store.report({ range: "24h" });
+        return {
+          workflows: report.workflows?.map((row) => row.peakContextPercent),
+          sessions: report.sessions?.map((row) => row.peakContextPercent),
+          hotspots: report.hotspots.map((row) => row.peakContextPercent),
+        };
+      } finally {
+        store.close();
+      }
+    };
+
+    it("is the highest fill one turn reached when turns have different windows", () => {
+      expect(peakFill([turn(1, 9_000, 10_000), turn(2, 10_000, 100_000)])).toEqual({
+        workflows: [90],
+        sessions: [90],
+        hotspots: [90],
+      });
+    });
+
+    it("leaves out turns whose window is unknown or zero", () => {
+      expect(
+        peakFill([
+          turn(1, 50_000, 200_000),
+          turn(2, 900_000, null),
+          turn(3, 900_000, 0),
+          turn(4, null, 1_000_000),
+        ]),
+      ).toEqual({ workflows: [25], sessions: [25], hotspots: [25] });
+    });
+
+    it("is empty for a group with no usable window and rounds to one decimal", () => {
+      const result = peakFill([
+        turn(1, 9_000, null, "wf-none"),
+        turn(2, null, 10_000, "wf-none"),
+        turn(3, 1_000, 3_000, "wf-third"),
+      ]);
+      for (const rows of [result.workflows, result.sessions, result.hotspots])
+        expect([...(rows ?? [])].sort()).toEqual([33.3, null]);
+    });
+  });
+
   it("filters unknown-model turns and keeps hotspot keys unique per helper kind", () => {
     const dir = tempDir();
     const now = Date.parse("2026-11-26T12:00:00.000Z");
