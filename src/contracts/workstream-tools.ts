@@ -249,7 +249,7 @@ export const MCP_WORKSTREAM_TOOL_DEFINITIONS = [
   definition(
     "code60_ask_person",
     "Ask the person",
-    "Only for a workstream's Work Owner. Show the person a question in this chat, with a workspace file when path is given. With a file, the person can approve, disagree or ask for changes, and Code60 keeps the exact version they approved. It returns at once and nothing is paused. The answer arrives as the person's next message. Until then, continue only with work that does not depend on it.",
+    "Only for a workstream's Work Owner. Show the person a question in this chat, with a workspace file when path is given. Without a file, ask with code60_ask_options instead when you can name the likely answers, also for a yes or no. With a file, the person can approve, disagree or ask for changes, and Code60 keeps the exact version they approved. It returns at once and nothing is paused. The answer arrives as the person's next message. Until then, continue only with work that does not depend on it.",
     properties({
       question: { type: "string", maxLength: WORKSTREAM_LIMITS.question },
       path: { type: "string", description: "A workspace file to show with the question." },

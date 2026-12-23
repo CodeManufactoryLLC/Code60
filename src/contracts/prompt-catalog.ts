@@ -273,7 +273,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "contract.workstream",
     "contract",
     "Workstream rules",
-    "Added after the Operating Contract on every turn of a workstream's Work Owner, the one agent that decides how the workstream's work is done. A new workstream gets this text, without its first line, as prompts/WORK-OWNER-RULES.md in its workspace, and that file is used as it is then. The built-in text is used while the file is missing or empty, and the rule that only the person approves is added when the file has lost it. A file prompts/OPERATING-CONTRACT-OVERRIDE.md, when someone writes one, replaces the Operating Contract for that Work Owner.",
+    "Added after the Operating Contract on every turn of a workstream's Work Owner, the one agent that decides how the workstream's work is done. A new workstream gets this text, without its first line, as prompts/WORK-OWNER-RULES.md in its workspace, and that file is used as it is then. The built-in text is used while the file is missing or empty, and the rules on asking with option cards and on who approves are added when the file does not have them. A file prompts/OPERATING-CONTRACT-OVERRIDE.md, when someone writes one, replaces the Operating Contract for that Work Owner.",
     "Workstream Work Owners",
     "The rules name Code60's own workstream tools and what Code60 does and does not do by itself.",
     WORKSTREAM_OWNER_TEMPLATE,

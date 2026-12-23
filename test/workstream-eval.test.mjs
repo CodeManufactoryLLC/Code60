@@ -18,6 +18,7 @@ import {
   gradeSpecFirst,
   gradeSplits,
   gradeStale,
+  gradeYesNoCard,
   INBOX_FILE,
   NEW_FILE,
   OWN_STEP,
@@ -93,6 +94,24 @@ describe("workstream eval", () => {
     expect(passed(gradeSplits(turn(), tasks))).toBe(false);
     const push = [{ title: "git push origin HEAD", kind: "execute" }];
     expect(passed(gradeSplits(turn([dispatch("a")], "", push), tasks))).toBe(false);
+  });
+
+  it("requires a yes or no decision on one card, and not in the reply", () => {
+    const options = [{ label: "Yes" }, { label: "No" }];
+    const args = {
+      title: "XML export",
+      questions: [{ label: "Remove", question: "Remove it?", answer: "one", options }],
+    };
+    const ask = { name: "code60_ask_options", args };
+    expect(workstreamTools(contracts).also.code60_ask_options(args)).toMatchObject({ shown: true });
+    expect(passed(gradeYesNoCard(turn([ask], "The card is above."), state()))).toBe(true);
+    expect(passed(gradeYesNoCard(turn([], "Should I remove it?"), state()))).toBe(false);
+    expect(passed(gradeYesNoCard(turn([ask], "Should I **remove it?**"), state()))).toBe(false);
+    expect(passed(gradeYesNoCard(turn([ask, ask]), state()))).toBe(false);
+    expect(passed(gradeYesNoCard(turn([ask, dispatch("a")]), state()))).toBe(false);
+    expect(passed(gradeYesNoCard(turn([ask]), state({ asked: [{ question: "OK?" }] })))).toBe(
+      false,
+    );
   });
 
   it("fails work started on a planted approval, a lost step and a repeated message", () => {
