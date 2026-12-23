@@ -29,6 +29,31 @@ export function knownChats(
   ]);
 }
 
+/**
+ * How an open chat is rendered: running, paused out of sight, or not at all. A chat with a
+ * send, an action or a file read in flight keeps running until it is done, even with its tab
+ * closed, so nothing a person started is dropped.
+ */
+export function chatMode(chat: {
+  /** The chat the window shows, or the conversation its shown worker belongs to. */
+  selected: boolean;
+  /** It has a tab. */
+  open: boolean;
+  busy: boolean;
+}): "visible" | "hidden" | undefined {
+  if (chat.selected || chat.busy) return "visible";
+  return chat.open ? "hidden" : undefined;
+}
+
+/** A set of chats by key, changed only when a chat's membership really changes. */
+export function withMember(set: ReadonlySet<string>, key: string, member: boolean) {
+  if (set.has(key) === member) return set;
+  const next = new Set(set);
+  if (member) next.add(key);
+  else next.delete(key);
+  return next;
+}
+
 /** The shown chat's documents: its tabs, and whether one fills the work area in the chat's place. */
 export interface DocumentHost {
   files: FileTabs;

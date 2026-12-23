@@ -56,6 +56,20 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await page.screenshot({ path: test.info().outputPath("chat-tabs.png") });
 
+    // Only the chats with a tab are rendered, and a draft waits in its tab while another shows.
+    const rendered = card.locator("main.orchestration-chat-page");
+    await expect(rendered).toHaveCount(2);
+    await expect(card.locator("main.orchestration-chat-page:visible")).toHaveCount(1);
+    const message = composer.getByRole("textbox", { name: "Message" });
+    await message.fill("a draft that waits");
+    await tabs.nth(0).click();
+    await expect(chats.nth(1)).toHaveAttribute("selected", "");
+    await expect(message).toHaveValue("");
+    await tabs.nth(1).click();
+    await expect(chats.nth(0)).toHaveAttribute("selected", "");
+    await expect(message).toHaveValue("a draft that waits");
+    await message.fill("");
+
     // In the history, a double-click keeps the chosen chat's tab and a Ctrl or Command click
     // opens a chat in a new tab, leaving the preview tab alone.
     await chats.nth(0).dblclick();

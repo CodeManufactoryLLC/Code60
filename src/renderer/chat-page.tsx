@@ -113,6 +113,7 @@ export function ChatPage({
   changes,
   page,
   continueTemplate,
+  onBusyChange,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
@@ -152,6 +153,8 @@ export function ChatPage({
     | undefined;
   /** The effective `task.continue-after-limit` template; the built-in text when absent. */
   continueTemplate?: string | undefined;
+  /** Reports work this view must stay running to finish: a send, an action or a file read. */
+  onBusyChange?: ((busy: boolean) => void) | undefined;
 }) {
   const openPage = useOpenPage();
   const showChat = useShowChat();
@@ -181,6 +184,14 @@ export function ChatPage({
     revision: number;
     targetId: string;
   } | null>(null);
+  // The latest callback, so a new function from the owner never re-reports the same state.
+  const busyChange = useRef(onBusyChange);
+  busyChange.current = onBusyChange;
+  const unfinished = busy || queuedSend !== null;
+  useEffect(() => {
+    busyChange.current?.(unfinished);
+  }, [unfinished]);
+  useEffect(() => () => busyChange.current?.(false), []);
   const [composerFocus, setComposerFocus] = useState(0);
   const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
@@ -322,8 +333,11 @@ export function ChatPage({
       notices,
     }),
   ];
+  const resetKey = useRef(key);
   useEffect(() => {
-    void key;
+    // Only another chat resets these; a paused view that shows again keeps them.
+    if (resetKey.current === key) return;
+    resetKey.current = key;
     setError("");
     setVisible(300);
     setQueuedSend(null);
