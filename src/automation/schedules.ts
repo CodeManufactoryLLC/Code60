@@ -48,11 +48,19 @@ const MAX_WORKER_TURNS = 100_000;
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/**
+ * Whether a one-time schedule has had its one check: a run waits or was delivered, or its check
+ * found nothing to watch. A quiet check is consumed, so it never stays due or fires on a later
+ * change.
+ */
+const spentOnce = (schedule: ConversationSchedule) =>
+  !!schedule.pending || !!schedule.lastRun || (!!schedule.onlyIfChanged && schedule.quietSkips > 0);
+
 /** When a schedule runs next after `after`, or null when it runs no more. */
 export function nextScheduleRun(schedule: ConversationSchedule, after: Date): string | null {
   if (!schedule.enabled || schedule.runsLeft === 0) return null;
   if (schedule.when.type === "once")
-    return schedule.pending || schedule.lastRun
+    return spentOnce(schedule)
       ? null
       : new Date(Math.max(Date.parse(schedule.when.at), after.getTime())).toISOString();
   return nextOccurrence(schedule.when, after).toISOString();
@@ -242,8 +250,7 @@ function addRun(schedule: ConversationSchedule, dueAt: string, changes: string[]
 export function reconcileOnStart(schedule: ConversationSchedule, now: Date): void {
   if (schedule.when.type === "once") {
     // Its time may have passed while the backend was stopped; the next tick delivers it.
-    schedule.nextRunAt =
-      schedule.enabled && !schedule.pending && !schedule.lastRun ? schedule.when.at : null;
+    schedule.nextRunAt = schedule.enabled && !spentOnce(schedule) ? schedule.when.at : null;
     return;
   }
   if (!schedule.enabled || !schedule.nextRunAt) {
