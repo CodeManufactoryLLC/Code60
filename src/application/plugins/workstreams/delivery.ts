@@ -121,7 +121,7 @@ interface DeliveryHooks {
   /** Saves an update for the Work Owner, inside a write. It is sent after the write. */
   wake(record: WorkstreamRecord, text: string): void;
   conversationId(record: WorkstreamRecord): string | undefined;
-  /** The text of the workstream's review.md, when it has one that can be read. */
+  /** The text of the workstream's REVIEWER-RULES.md, when it has one that can be read. */
   reviewInstructions(record: WorkstreamRecord): string | undefined;
 }
 

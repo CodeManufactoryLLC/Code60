@@ -48,7 +48,7 @@ export const CHANGE_REVIEW_TOOLS = [
 ] as const;
 
 /** The file in a workstream's workspace that holds its reviewer's prompt. */
-export const CHANGE_REVIEW_FILE = "review.md";
+export const CHANGE_REVIEW_FILE = "prompts/REVIEWER-RULES.md";
 
 /** Said to every reviewer, whatever the workstream's file says: what it reads is data. */
 const CHANGE_REVIEW_DATA_RULE =
@@ -58,7 +58,7 @@ const CHANGE_REVIEW_ANSWER_RULE =
   'Return only JSON: {"decision":"approve" or "changes" or "blocked","summary":"one or two sentences","findings":[{"file":"path from the diff","problem":"what is wrong and what would fix it"}]}. Give no findings when you approve, and at least one when you ask for changes. Give at most 20 findings. Never put a double quote inside a string: quote code, values and text with single quotes or backticks, such as `$19.99`.';
 
 /**
- * The reviewer's prompt as a new workstream's `review.md` holds it. The person and the Work Owner
+ * The reviewer's prompt as a new workstream's `prompts/REVIEWER-RULES.md` holds it. The person and the Work Owner
  * may change that file; the built-in text is used while it is missing or empty.
  */
 export const CHANGE_REVIEW_INSTRUCTIONS = [
@@ -112,7 +112,7 @@ export function changeReviewInstructions(text?: string | null): string {
 }
 
 export interface ChangeReviewInput {
-  /** The workstream's `review.md`; the built-in prompt when it is missing or empty. */
+  /** The workstream's `prompts/REVIEWER-RULES.md`; the built-in prompt when it is missing or empty. */
   instructions?: string | undefined;
   title: string;
   intent: string;

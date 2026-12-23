@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   renderWorkstreamEvent,
+  WORKSTREAM_PROMPT_FILES,
   type WorkstreamChanges,
   type WorkstreamTask,
 } from "../../../bridge/index.js";
@@ -12,7 +13,7 @@ import {
   readCapabilityText,
 } from "../../../platform/index.js";
 import type { PluginHostPorts } from "../ports.js";
-import { listTasks } from "./files.js";
+import { listTasks, promptFile } from "./files.js";
 import { readable } from "./readable.js";
 import type { WorkstreamRecord } from "./store.js";
 import { wakeStore } from "./wake-store.js";
@@ -82,7 +83,8 @@ export class WorkstreamWakeups {
 
   /** Saves an update, inside a write. */
   add(record: WorkstreamRecord, text: string): void {
-    this.store(record).add(randomUUID(), renderWorkstreamEvent(text), this.hooks.ports.now());
+    const own = promptFile(() => this.hooks.root(record), WORKSTREAM_PROMPT_FILES.update);
+    this.store(record).add(randomUUID(), renderWorkstreamEvent(text, own), this.hooks.ports.now());
   }
 
   /** Looks at the inbox. A file is told of once it is the same in two looks. */
