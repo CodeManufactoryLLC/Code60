@@ -55,6 +55,15 @@ const schemas = {
       id: workstreamTaskId,
       note: z.string().trim().min(1).max(4_000),
     }),
+    z.strictObject({
+      action: z.literal("mark"),
+      id: workstreamTaskId,
+      steps: z
+        .array(z.number().int().min(1).max(WORKSTREAM_LIMITS.steps))
+        .min(1)
+        .max(WORKSTREAM_LIMITS.steps),
+      done: z.boolean().optional(),
+    }),
   ]),
   code60_workspace: z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("list"), path: z.string().max(1_024).optional() }),
@@ -193,13 +202,23 @@ export const MCP_WORKSTREAM_TOOL_DEFINITIONS = [
   definition(
     "code60_tasks",
     "Workstream tasks",
-    "Only for a workstream's Work Owner. List, read, create or update this workstream's tasks, or append a note to one. The person sees each task with one box per step, filled when the step is done, so keep steps short and current. Choose the steps yourself and change them whenever the work changes. update needs expected, the digest from your last read, and is refused when someone changed the task since. Then read it again and apply your change to that version.",
+    "Only for a workstream's Work Owner. List, read, create or update this workstream's tasks, mark steps of one done, or append a note to one. The person sees each task with one box per step, filled when the step is done, and judges progress by those boxes. So keep steps short, and mark a step in the same turn it finishes: mark needs only the task's id and the steps' numbers, with no read first. Choose the steps yourself and change them whenever the work changes. update needs expected, the digest from your last read, and is refused when someone changed the task since. Then read it again and apply your change to that version.",
     properties({
-      action: { type: "string", enum: ["list", "read", "create", "update", "note"] },
-      id: { type: "string", description: "Task id, for read, update and note." },
+      action: { type: "string", enum: ["list", "read", "create", "update", "mark", "note"] },
+      id: { type: "string", description: "Task id, for read, update, mark and note." },
       expected: { type: "string", description: "Digest from the last read, for update." },
       task: { ...taskFields, required: ["title"], description: "The new task, for create." },
       changes: { ...taskFields, description: "Only the fields that change, for update." },
+      steps: {
+        type: "array",
+        minItems: 1,
+        items: { type: "integer", minimum: 1 },
+        description: "For mark: the numbers of the steps, counted from 1 in the task's order.",
+      },
+      done: {
+        type: "boolean",
+        description: "For mark: false clears the boxes instead. Omit to fill them.",
+      },
       note: { type: "string", description: "Text to add to the task's notes, for note." },
     }),
     ["action"],

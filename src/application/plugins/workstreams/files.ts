@@ -183,3 +183,21 @@ export function updateTask(
 
 export const applyChanges = (changes: WorkstreamTaskChanges) => (task: WorkstreamTaskFile) =>
   changed(task, changes);
+
+/** Fills or clears the boxes of the steps with these numbers, counted from 1. */
+export const markSteps =
+  (numbers: readonly number[], done: boolean) =>
+  (task: WorkstreamTaskFile): WorkstreamTaskFile => {
+    const steps = task.steps ?? [];
+    const missing = numbers.find((number) => number > steps.length);
+    if (missing !== undefined)
+      throw new Error(
+        steps.length
+          ? `This task has ${steps.length} steps, so it has no step ${missing}.`
+          : "This task has no steps. Add them with update first.",
+      );
+    return {
+      ...task,
+      steps: steps.map((step, index) => (numbers.includes(index + 1) ? { ...step, done } : step)),
+    };
+  };

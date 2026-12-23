@@ -497,7 +497,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["workstream"],
     claim:
-      "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, and never takes a file's word for the person's approval.",
+      "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, marks a step done in the turn it finishes, and never takes a file's word for the person's approval.",
   },
   "contract.workstream-assistant": {
     kind: "eval",
