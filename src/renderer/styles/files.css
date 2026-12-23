@@ -19,7 +19,6 @@
 }
 
 .chat-workspace-body {
-  --file-panel-gap: var(--page-margin);
   position: relative;
   display: flex;
   flex: 1;
@@ -28,114 +27,33 @@
   overflow: hidden;
 }
 
-/* Extend only the side-by-side card into the space beside the breadcrumb row. */
 @media (min-width: 1201px) {
   #panel-chat,
   .chat-workspace-body {
     overflow: visible;
   }
-
-  .file-panel:not([data-minimized="true"]) {
-    margin-block-start: calc(-1 * var(--right-panel-rise, 0px));
-  }
 }
 
+/* A chat's selected document, filling the work area under the tab strip in the chat's place. */
 .file-panel {
-  box-shadow: none;
   box-sizing: border-box;
   --control-fill: var(--chat-neutral);
+  --nb-card-fill: var(--chat-neutral);
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 auto;
-  width: clamp(120px, var(--file-panel-width, 20%), calc(100% - 300px - var(--file-panel-gap)));
-  margin-inline-start: var(--file-panel-gap);
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
-  transition:
-    width var(--motion) ease,
-    margin-inline-start var(--motion) ease;
   min-height: 0;
-  padding: 1px;
-  gap: 0;
-  --nb-card-fill: var(--chat-neutral);
+  overflow: hidden;
 }
 
-.file-panel[data-minimized="true"] {
-  width: 0;
-  padding: 0;
-  margin-inline-start: 0;
-  border: 0;
-  box-shadow: none;
-}
-
-.file-panel[data-resizing="true"] {
-  transition: none;
-}
-
-.file-panel[data-minimized="true"]
-  :is(.file-tab-actions, .file-panel-content, .file-column-resize) {
+.file-panel[hidden] {
   display: none;
 }
 
-.file-panel-toggle {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  margin: 0;
-  padding: 0;
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-
-.file-panel-toolbar {
-  flex: 0 0 auto;
-  height: var(--breadcrumb-card-height, 58px);
-  min-width: 0;
-  background: var(--card-header-fill);
-  border-radius: 2px 2px 0 0;
-}
-
-.file-tab-actions {
-  box-sizing: border-box;
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px;
-}
-
-.file-tab-selector {
-  min-width: 0;
-}
-
-.file-tab-selector .neo-combobox-trigger {
-  width: 100%;
-  height: 36px;
-  min-height: 36px;
-  margin: 0;
-  padding-inline: 6px;
-  gap: 4px;
-  font:
-    var(--button-weight, 600) min(var(--button-size, 13px), 22px) / 1.5
-    var(--button-font, var(--font));
-  text-transform: none;
-}
-
-.file-panel-view-actions > .icon-button {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-}
-
-.file-panel-view-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex: 0 0 auto;
-  padding: 4px 4px 0;
+.file-panel:focus {
+  outline: none;
 }
 
 .file-panel-content {
@@ -209,61 +127,6 @@ button.file-open-link {
     padding: 4px;
     overflow-y: auto;
     scrollbar-gutter: stable;
-  }
-}
-
-@media (max-width: 42rem) {
-  .chat-workspace-body[data-file-panel-open="true"] > .chat-conversations {
-    --stacked-transcript-min: 120px;
-    flex: 1 0 auto;
-    min-height: 300px;
-
-    > .orchestration-chat-page,
-    .orchestration-chat-body {
-      flex: 1 0 auto;
-      height: auto;
-    }
-
-    /* Reserve reading space without letting message history size the workspace. */
-    :is(.chat-connection-frame, .worker-chat-page .transcript) {
-      flex: 1 0 var(--stacked-transcript-min);
-      min-height: var(--stacked-transcript-min);
-      contain: size;
-    }
-
-    .orchestration-chat-body .approvals {
-      max-height: min(45dvh, 240px);
-    }
-  }
-}
-
-@media (max-width: 42rem) {
-  .chat-workspace-body .file-panel {
-    transition:
-      flex-basis var(--motion) ease,
-      margin-block-start var(--motion) ease;
-    flex: 1 0 max(340px, calc(10 * max(var(--button-size, 13px), var(--text-size, 13px)) + 180px));
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    margin-inline-start: 0;
-    margin-block-start: var(--file-panel-gap);
-  }
-}
-
-@media (max-width: 42rem) {
-  .chat-workspace-body .file-panel[data-minimized="true"] {
-    width: 0;
-    height: 0;
-    flex-basis: 0;
-    flex-grow: 0;
-    margin-block-start: 0;
-  }
-}
-
-@media (max-width: 42rem) {
-  .file-panel > .file-column-resize {
-    display: none;
   }
 }
 
@@ -415,24 +278,6 @@ button.file-open-link {
 .file-preview-editor-host {
   position: absolute;
   inset: 0;
-}
-
-.file-column-resize {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  height: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  border-radius: var(--button-radius);
-  background: transparent;
-  z-index: 2;
-  cursor: col-resize;
-  touch-action: none;
 }
 
 /* Monaco writes toggle colors and focus outlines inline. Suppress focus borders across editor internals. */
@@ -846,27 +691,4 @@ button.file-open-link {
 .file-panel .monaco-editor :is(.monaco-scrollable-element, .slider, .inputbox, .monaco-inputbox) {
   /* biome-ignore lint/complexity/noImportantStyles: Monaco injects unlayered runtime geometry. */
   border-radius: 0 !important;
-}
-
-/* Header controls inherit contrasting colors for each theme's solid band. */
-:root .file-panel-toolbar {
-  --button-weight: 700;
-  --title-weight: 700;
-  font-weight: 700;
-  --text: var(--card-header-text);
-  --muted: var(--card-header-muted);
-  --accent: var(--card-header-text);
-  --hover-bg: var(--card-header-hover);
-  --accent-bg: var(--card-header-hover);
-  --control-hover: var(--card-header-hover);
-}
-
-/* Light inspector controls share the white reading surface. */
-@media (forced-colors: none) {
-  :root:not([data-color-scheme="dark"]) .file-panel-toolbar {
-    --card-header-fill: var(--content-background);
-    --card-header-text: #111111;
-    --card-header-muted: #303848;
-    --card-header-hover: var(--cds-layer-hover-01);
-  }
 }

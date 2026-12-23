@@ -1,0 +1,206 @@
+import { type KeyboardEvent, useState } from "react";
+import { Icon, type IconName } from "./icons.js";
+
+export interface StripChat {
+  id: string;
+  label: string;
+  kept: boolean;
+}
+
+export interface StripDocument {
+  id: number;
+  label: string;
+  title: string;
+  icon: IconName;
+}
+
+/** Which tab fills the work area: a chat, or one of the shown chat's documents. */
+export type StripSelection = { kind: "chat"; id: string } | { kind: "document"; id: number };
+
+/** The tab an arrow, Home or End key moves focus to, or undefined for any other key. */
+export function stripFocusTarget(key: string, index: number, count: number): number | undefined {
+  if (count === 0) return undefined;
+  if (key === "ArrowRight") return (index + 1) % count;
+  if (key === "ArrowLeft") return (index - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return undefined;
+}
+
+/**
+ * One row of tabs over the work area: the chats open in this window, then the shown chat's
+ * documents. Presentation only; the owner holds every tab and decides what a choice does.
+ */
+export function ChatTabStrip({
+  chats,
+  documents,
+  selected,
+  owner,
+  onChat,
+  onKeepChat,
+  onCloseChat,
+  onMoveChat,
+  onDocument,
+  onCloseDocument,
+  onMoveDocument,
+  onNewDocument,
+}: {
+  chats: readonly StripChat[];
+  documents: readonly StripDocument[];
+  selected: StripSelection | undefined;
+  /** The chat the listed documents belong to; marked while one of them fills the work area. */
+  owner?: string | undefined;
+  onChat(id: string): void;
+  onKeepChat(id: string): void;
+  onCloseChat(id: string): void;
+  onMoveChat(id: string, to: number): void;
+  onDocument(id: number): void;
+  onCloseDocument(id: number): void;
+  onMoveDocument(id: number, to: number): void;
+  /** Opens a new tab that lists what the shown chat can open; absent when it has no documents. */
+  onNewDocument?: (() => void) | undefined;
+}) {
+  const isSelected = (kind: StripSelection["kind"], id: string | number) =>
+    selected?.kind === kind && selected.id === id;
+  const focusedTab = (element: Element) => {
+    const chat = element.getAttribute("data-chat-tab");
+    const chatIndex = chats.findIndex((entry) => entry.id === chat);
+    if (chatIndex !== -1) return { kind: "chat" as const, id: chat as string, index: chatIndex };
+    const document = element.getAttribute("data-document-tab");
+    const index = documents.findIndex((entry) => String(entry.id) === document);
+    const id = documents[index]?.id;
+    return id === undefined ? undefined : { kind: "document" as const, id, index };
+  };
+  const [announcement, setAnnouncement] = useState("");
+  // Alt+Left/Right reorders a tab among its own kind: chats with chats, documents with documents.
+  const move = (tab: NonNullable<ReturnType<typeof focusedTab>>, by: number) => {
+    const count = tab.kind === "chat" ? chats.length : documents.length;
+    const to = tab.index + by;
+    if (to < 0 || to >= count) return;
+    if (tab.kind === "chat") onMoveChat(tab.id, to);
+    else onMoveDocument(tab.id, to);
+    setAnnouncement(`Tab moved to position ${to + 1} of ${count}.`);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const focused = event.target as Element;
+    if (focused.getAttribute("role") !== "tab") return;
+    const tab = focusedTab(focused);
+    if (event.key === "Delete") {
+      event.preventDefault();
+      if (tab?.kind === "chat" && chats.length > 1) onCloseChat(tab.id);
+      else if (tab?.kind === "document") onCloseDocument(tab.id);
+      return;
+    }
+    if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (tab) move(tab, event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
+    const tabs = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const target = stripFocusTarget(event.key, tabs.indexOf(focused as HTMLElement), tabs.length);
+    if (target === undefined) return;
+    event.preventDefault();
+    tabs[target]?.focus();
+  };
+  return (
+    <div className="chat-tab-strip">
+      <div
+        className="chat-tab-list"
+        role="tablist"
+        aria-label="Open tabs"
+        aria-orientation="horizontal"
+        onKeyDown={onKeyDown}
+      >
+        {chats.map((chat) => {
+          const active = isSelected("chat", chat.id);
+          return (
+            <div
+              key={`chat:${chat.id}`}
+              className="chat-tab"
+              data-selected={active || undefined}
+              data-owner={(!active && chat.id === owner) || undefined}
+              data-preview={!chat.kept || undefined}
+            >
+              <button
+                type="button"
+                role="tab"
+                className="chat-tab-button"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                data-chat-tab={chat.id}
+                title={
+                  chat.kept ? chat.label : `${chat.label} (preview; double-click to keep this tab)`
+                }
+                onClick={() => onChat(chat.id)}
+                onDoubleClick={() => onKeepChat(chat.id)}
+              >
+                <Icon name="chat" />
+                <span className="chat-tab-label">{chat.label}</span>
+              </button>
+              {chats.length > 1 && (
+                <button
+                  type="button"
+                  className="chat-tab-close"
+                  aria-label={`Close ${chat.label}`}
+                  tabIndex={-1}
+                  onClick={() => onCloseChat(chat.id)}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {documents.length > 0 && <span className="chat-tab-divider" aria-hidden="true" />}
+        {documents.map((document) => {
+          const active = isSelected("document", document.id);
+          return (
+            <div
+              key={`document:${document.id}`}
+              className="chat-tab"
+              data-selected={active || undefined}
+            >
+              <button
+                type="button"
+                role="tab"
+                className="chat-tab-button"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                data-document-tab={document.id}
+                title={`${document.title} (Delete to close; Alt+Left/Right to reorder)`}
+                onClick={() => onDocument(document.id)}
+              >
+                <Icon name={document.icon} />
+                <span className="chat-tab-label">{document.label}</span>
+              </button>
+              <button
+                type="button"
+                className="chat-tab-close"
+                aria-label={`Close ${document.label}`}
+                tabIndex={-1}
+                onClick={() => onCloseDocument(document.id)}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {onNewDocument && (
+        <button
+          type="button"
+          className="chat-tab-add"
+          aria-label="New tab"
+          title="New tab: files, changes, memory recall or a terminal"
+          onClick={onNewDocument}
+        >
+          <Icon name="add" />
+        </button>
+      )}
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
+    </div>
+  );
+}

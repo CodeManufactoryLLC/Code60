@@ -1,0 +1,155 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { ChatTabStrip, stripFocusTarget } from "./chat-tab-strip.js";
+
+// The strip is called as a function here, outside a render, so its one state hook is stubbed.
+const announce = vi.hoisted(() => vi.fn());
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useState: (initial: unknown) => [initial, announce],
+}));
+
+type StripProps = Parameters<typeof ChatTabStrip>[0];
+const handlers = () => ({
+  onChat: vi.fn(),
+  onKeepChat: vi.fn(),
+  onCloseChat: vi.fn(),
+  onMoveChat: vi.fn(),
+  onDocument: vi.fn(),
+  onCloseDocument: vi.fn(),
+  onMoveDocument: vi.fn(),
+  onNewDocument: vi.fn(),
+});
+const props = (change: Partial<StripProps> = {}): StripProps => ({
+  chats: [
+    { id: "a", label: "Plan", kept: true },
+    { id: "b", label: "Build", kept: false },
+  ],
+  documents: [
+    { id: 1, label: "File Explorer", title: "File Explorer", icon: "folder" },
+    { id: 2, label: "one.txt", title: "src/one.txt", icon: "document" },
+  ],
+  selected: { kind: "chat", id: "b" },
+  ...handlers(),
+  ...change,
+});
+type AnyProps = Record<string, unknown> & { children?: ReactNode };
+function elements(node: ReactNode): ReactElement<AnyProps>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<AnyProps>(node)) return [];
+  return [node, ...elements(node.props.children)];
+}
+const find = (value: StripProps, match: (props: AnyProps) => boolean) => {
+  const found = elements(ChatTabStrip(value)).find((element) => match(element.props));
+  if (!found) throw new Error("No such element");
+  return found.props as Record<string, (...values: unknown[]) => void>;
+};
+
+it("lists open chats, then the shown chat's documents, and marks what fills the work area", () => {
+  const html = renderToStaticMarkup(<ChatTabStrip {...props()} />);
+  expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("File Explorer"));
+  expect(html).toMatch(/data-selected="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
+  expect(html).toMatch(/aria-selected="true" tabindex="0" data-chat-tab="b"/);
+  expect(html).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="a"/);
+  expect(html).toContain("Build (preview; double-click to keep this tab)");
+  expect(html).toContain('aria-label="Close one.txt"');
+  expect(html).toContain('aria-label="Close File Explorer"');
+  expect(html).toContain('aria-label="New tab"');
+});
+
+it("selects a document, leaves out what has nothing to offer, and never closes the last chat", () => {
+  const html = renderToStaticMarkup(
+    <ChatTabStrip
+      {...props({
+        chats: [{ id: "a", label: "Plan", kept: true }],
+        documents: [],
+        selected: undefined,
+        onNewDocument: undefined,
+      })}
+    />,
+  );
+  expect(html).not.toContain("chat-tab-divider");
+  expect(html).not.toContain("Close Plan");
+  expect(html).not.toContain('aria-label="New tab"');
+  const shown = renderToStaticMarkup(
+    <ChatTabStrip {...props({ selected: { kind: "document", id: 2 }, owner: "b" })} />,
+  );
+  expect(shown).toMatch(/aria-selected="true" tabindex="0" data-document-tab="2"/);
+  expect(shown).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="b"/);
+  expect(shown).toMatch(/data-owner="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
+});
+
+it("reports each choice to its owner", () => {
+  const value = props();
+  find(value, (p) => p["data-chat-tab"] === "a").onClick?.();
+  find(value, (p) => p["data-chat-tab"] === "a").onDoubleClick?.();
+  find(value, (p) => p["aria-label"] === "Close Plan").onClick?.();
+  find(value, (p) => p["data-document-tab"] === 2).onClick?.();
+  find(value, (p) => p["aria-label"] === "Close one.txt").onClick?.();
+  find(value, (p) => p.className === "chat-tab-add").onClick?.();
+  expect(value.onChat).toHaveBeenCalledWith("a");
+  expect(value.onKeepChat).toHaveBeenCalledWith("a");
+  expect(value.onCloseChat).toHaveBeenCalledWith("a");
+  expect(value.onDocument).toHaveBeenCalledWith(2);
+  expect(value.onCloseDocument).toHaveBeenCalledWith(2);
+  expect(value.onNewDocument).toHaveBeenCalledOnce();
+});
+
+it("moves focus with the arrow keys and closes the focused tab with Delete", () => {
+  expect(stripFocusTarget("ArrowRight", 2, 3)).toBe(0);
+  expect(stripFocusTarget("ArrowLeft", 0, 3)).toBe(2);
+  expect(stripFocusTarget("Home", 2, 3)).toBe(0);
+  expect(stripFocusTarget("End", 0, 3)).toBe(2);
+  expect(stripFocusTarget("a", 0, 3)).toBeUndefined();
+  expect(stripFocusTarget("End", 0, 0)).toBeUndefined();
+
+  const value = props();
+  const tab = (attributes: Record<string, string>) => ({
+    focus: vi.fn(),
+    getAttribute: (name: string) => attributes[name] ?? null,
+  });
+  const tabs = [
+    tab({ role: "tab", "data-chat-tab": "a" }),
+    tab({ role: "tab", "data-document-tab": "1" }),
+    tab({ role: "tab", "data-document-tab": "2" }),
+  ];
+  const press = (key: string, target: unknown, altKey = false) => {
+    const event = {
+      key,
+      altKey,
+      target,
+      currentTarget: { querySelectorAll: () => tabs },
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    };
+    find(value, (p) => p.role === "tablist").onKeyDown?.(event);
+    return event;
+  };
+  expect(press("ArrowRight", tabs[0]).preventDefault).toHaveBeenCalled();
+  expect(tabs[1]?.focus).toHaveBeenCalled();
+  expect(press("Enter", tabs[0]).preventDefault).not.toHaveBeenCalled();
+  expect(press("ArrowRight", tab({ role: "button" })).preventDefault).not.toHaveBeenCalled();
+  press("Delete", tabs[0]);
+  press("Delete", tabs[1]);
+  press("Delete", tabs[2]);
+  expect(value.onCloseChat).toHaveBeenCalledWith("a");
+  expect(vi.mocked(value.onCloseDocument).mock.calls).toEqual([[1], [2]]);
+  // Alt+Left/Right reorders a tab among its own kind, and stops at either end.
+  press("ArrowRight", tabs[0], true);
+  press("ArrowRight", tabs[1], true);
+  press("ArrowLeft", tabs[1], true);
+  press("ArrowRight", tabs[2], true);
+  expect(value.onMoveChat).toHaveBeenCalledWith("a", 1);
+  expect(vi.mocked(value.onMoveDocument).mock.calls).toEqual([[1, 1]]);
+  expect(announce).toHaveBeenLastCalledWith("Tab moved to position 2 of 2.");
+  const single = props({ chats: [{ id: "a", label: "Plan", kept: true }] });
+  find(single, (p) => p.role === "tablist").onKeyDown?.({
+    key: "Delete",
+    altKey: false,
+    target: tabs[0],
+    currentTarget: { querySelectorAll: () => tabs },
+    preventDefault: vi.fn(),
+  });
+  expect(single.onCloseChat).not.toHaveBeenCalled();
+});

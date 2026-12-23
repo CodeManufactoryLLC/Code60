@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { createDatabase, onboard, openChat, openProject } from "./browser-actions.js";
+import { createDatabase, onboard, openChat, openProject, showChat } from "./browser-actions.js";
 import { commitFixture } from "./git-repository.js";
 
 interface GoldenApplication {
@@ -92,16 +92,19 @@ export async function goldenJourney(fixture: GoldenApplication, setupDatabase?: 
     const completed = await page.evaluate(() => window.code60.snapshot());
     const worker = completed.runs.find((run) => run.relay);
     expect(worker?.record.worktree).toBeTruthy();
+    await composer.fill("An existing unsent draft.");
+    // The diff opens as a document in the chat's place.
     await chat.getByRole("button", { name: "1 file changed", exact: true }).click();
     const panel = page.locator("#relay-panel");
     await expect(panel.locator(".review-panel .review-diff-editor")).toContainText(
       "requested target",
     );
-    await composer.fill("An existing unsent draft.");
     const editor = panel.locator(".modified .inputarea").last();
     await editor.press("Control+Home");
     await editor.press("Shift+End");
     await panel.getByRole("button", { name: "Add to chat", exact: true }).click();
+    // The chat's tab brings back the chat, its draft kept and the selection attached.
+    await showChat(page);
     await expect(composer).toHaveValue("An existing unsent draft.");
     await expect(page.getByRole("list", { name: "Attachments", exact: true })).toContainText(
       "result.txt:1-1",

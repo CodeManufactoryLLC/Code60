@@ -31,7 +31,9 @@ describe("shortcut reference", () => {
     const all = groups.flatMap((group) => group.rows.map((row) => row.command));
     expect(all).toContain("page.home");
     expect(all).toContain("page.chat");
-    expect(referenceGroups(keymap, "toggle file").flatMap((group) => group.rows)).toHaveLength(1);
+    expect(
+      referenceGroups(keymap, "chat and documents").flatMap((group) => group.rows),
+    ).toHaveLength(1);
     expect(referenceGroups(keymap, "nothing matches this")).toEqual([]);
   });
 

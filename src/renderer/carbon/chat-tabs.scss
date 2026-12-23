@@ -1,0 +1,137 @@
+// The tab strip over the Chats work area, and the layout in which a document tab fills it.
+@use '@carbon/react/scss/spacing' as space;
+@use '@carbon/react/scss/type' as type;
+
+@layer carbon-app {
+  .chat-tab-strip {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: stretch;
+    min-inline-size: 0;
+    block-size: 2.5rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-01);
+  }
+
+  .chat-tab-list {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .chat-tab {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: stretch;
+    min-inline-size: 5rem;
+    max-inline-size: 14rem;
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    box-shadow: inset 0 2px 0 transparent;
+    color: var(--cds-text-secondary);
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-text-primary);
+    }
+
+    &[data-selected] {
+      background: var(--cds-background);
+      box-shadow: inset 0 2px 0 var(--cds-border-interactive);
+      color: var(--cds-text-primary);
+    }
+
+    // While a document fills the work area, its chat's tab says whose documents the strip lists.
+    &[data-owner] {
+      box-shadow: inset 0 2px 0 var(--cds-border-strong-01);
+    }
+
+    &[data-preview] .chat-tab-label {
+      font-style: italic;
+    }
+  }
+
+  .carbon-app .chat-tab-strip :is(.chat-tab-button, .chat-tab-close, .chat-tab-add) {
+    display: flex;
+    align-items: center;
+    min-block-size: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    svg {
+      flex: 0 0 auto;
+      inline-size: 1rem;
+      block-size: 1rem;
+      fill: currentColor;
+    }
+  }
+
+  .carbon-app .chat-tab-strip .chat-tab-button {
+    @include type.type-style('body-compact-01');
+    flex: 1 1 auto;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    padding-inline: space.$spacing-04 space.$spacing-03;
+    text-transform: none;
+  }
+
+  .chat-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .carbon-app .chat-tab-strip .chat-tab-close {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: 1.5rem;
+    margin-inline-end: space.$spacing-02;
+    opacity: 0;
+
+    &:hover {
+      color: var(--cds-text-primary);
+      opacity: 1;
+    }
+  }
+
+  .chat-tab:is(:hover, :focus-within, [data-selected]) .chat-tab-close {
+    opacity: 0.7;
+  }
+
+  .chat-tab-divider {
+    flex: 0 0 auto;
+    inline-size: space.$spacing-03;
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-layer-accent-01);
+  }
+
+  .carbon-app .chat-tab-strip .chat-tab-add {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: 2.5rem;
+    color: var(--cds-icon-secondary);
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-icon-primary);
+    }
+  }
+
+  // A document tab fills the work area in the chat's place: under the strip, only the open
+  // document shows. The chat stays mounted, so it is as it was left.
+  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .project-file-panel-scope) {
+    display: none;
+  }
+}

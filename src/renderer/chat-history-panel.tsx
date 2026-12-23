@@ -25,6 +25,7 @@ import {
   maxChatHistoryWidth,
   minChatHistoryWidth,
 } from "./chat-history-width.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { conversationId, hasConversationRun } from "./chats.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
@@ -55,6 +56,8 @@ export interface ChatHistoryPanelProps {
   assistants?: AssistantManager | undefined;
   /** Workstreams above the other chats, for the search text. Their chats show only there. */
   workstreams?: ((query: string) => ReactNode) | undefined;
+  /** What a choice of a chat asks of the window's tabs; undefined for a plain choice. */
+  onTabIntent?: ((how: TabIntent | undefined, id: string) => void) | undefined;
 }
 
 export function ChatHistoryPanel({
@@ -78,6 +81,7 @@ export function ChatHistoryPanel({
   onNewChatStarted,
   assistants,
   workstreams,
+  onTabIntent,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
   const markers = useRef(new Map<string, number>());
@@ -106,6 +110,20 @@ export function ChatHistoryPanel({
     };
     rail.addEventListener("cds-side-nav-menu-toggled", onToggle);
     return () => rail.removeEventListener("cds-side-nav-menu-toggled", onToggle);
+  }, [open]);
+  const tabIntent = useRef(onTabIntent);
+  tabIntent.current = onTabIntent;
+  const openConversation = useRef(navigation.open);
+  openConversation.current = navigation.open;
+  useEffect(() => {
+    if (!open) return;
+    const rail = railRef.current;
+    if (!rail) return;
+    return watchTabChoices(
+      rail,
+      (how, id) => tabIntent.current?.(how, id),
+      (id) => void openConversation.current({ kind: "conversation", id }),
+    );
   }, [open]);
   const relayChats = useMemo(() => chats.filter((chat) => chat.kind === "relay"), [chats]);
   const markerScope = (id: string) => {
@@ -263,4 +281,49 @@ export function ChatHistoryPanel({
       />
     </aside>
   );
+}
+
+/**
+ * Reports each choice of a chat in the history before the history acts on it. Returns the
+ * function that stops watching.
+ */
+export function watchTabChoices(
+  rail: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  intend: (how: TabIntent | undefined, id: string) => void,
+  open: (id: string) => void,
+) {
+  const listen = (event: Event) => {
+    const choice = historyTabChoice(event as MouseEvent);
+    if (!choice) return;
+    intend(choice.how, choice.id);
+    // A middle click selects nothing by itself, so it opens the conversation here.
+    if (choice.open) open(choice.id);
+  };
+  const types = ["click", "dblclick", "auxclick"] as const;
+  for (const type of types) rail.addEventListener(type, listen, true);
+  return () => {
+    for (const type of types) rail.removeEventListener(type, listen, true);
+  };
+}
+
+/**
+ * What a click on a history item asks of the window's tabs: a double-click keeps the chat's tab,
+ * a Ctrl, Command or middle click opens it in a new one, and a plain click asks for nothing.
+ */
+export function historyTabChoice(
+  event: Pick<MouseEvent, "type" | "button" | "metaKey" | "ctrlKey" | "composedPath">,
+): { how: TabIntent | undefined; id: string; open: boolean } | undefined {
+  const item = event
+    .composedPath()
+    .find(
+      (node): node is Element =>
+        typeof (node as Element).getAttribute === "function" &&
+        (node as Element).getAttribute("data-command-item") === "conversation",
+    );
+  const id = item?.getAttribute("data-command-item-id");
+  if (!id) return undefined;
+  if (event.type === "dblclick") return { how: "keep", id, open: false };
+  if (event.type === "auxclick")
+    return event.button === 1 ? { how: "new", id, open: true } : undefined;
+  return { how: event.metaKey || event.ctrlKey ? "new" : undefined, id, open: false };
 }

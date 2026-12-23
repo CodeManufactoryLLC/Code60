@@ -5,6 +5,7 @@ import {
   closeNavigationOverlay,
   openNavigation,
   openSystemPage,
+  showDocument,
 } from "./fixtures/browser-actions.js";
 import {
   browserApp,
@@ -28,10 +29,8 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
     await openProject(page, fixture.directory, projectName);
     await newProjectSession(page, projectName);
 
-    // Open the right sidebar on the open project's chat.
-    const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-    await toggle.click();
-    await page.getByRole("button", { name: "Open Terminal", exact: true }).click();
+    // Open a terminal as a document of the open project's chat.
+    await showDocument(page, "Terminal");
 
     const terminalRegion = page.locator(".terminal-panel").first();
     await expect(terminalRegion).toBeVisible();

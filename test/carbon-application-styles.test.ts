@@ -53,12 +53,10 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).not.toContain("@font-face");
   expect(css).not.toContain("all: revert");
   expect(css).not.toMatch(/(?:url\(|@import)[^;\n]*https?:/);
-  // Chat omits a header bar/spacer and floats the files-panel toggle over the conversation.
+  // Chat omits a header bar/spacer, and nothing floats over the conversation.
   expect(css).not.toContain(".chat-heading-space");
   expect(css).not.toContain(".chat-conversations > .content-page-header-slot");
-  expect(css).toMatch(
-    /\.app\[data-product-screen\] \.chat-conversations #workspace-panel-actions \.file-panel-toggle\s*\{[^}]*background:\s*transparent;/,
-  );
+  expect(css).not.toContain("#workspace-panel-actions");
   // Desktop pages align to 96px (6rem / 1in) left padding (UX-1.1.1) and reserve stable scrollbar gutters (UX-1.1.2).
   expect(css).toContain("padding-inline-start: calc(6rem - var(--cds-grid-gutter-start))");
   expect(css).not.toMatch(/\.chat-workspace-body\s*\{[^}]*scrollbar-gutter:\s*auto/);

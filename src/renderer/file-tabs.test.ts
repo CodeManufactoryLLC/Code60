@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyFileTabs, fileTabLabel, updateFileTabs } from "./file-tabs.js";
+import { emptyFileTabs, fileTabLabel, fileTabViews, updateFileTabs } from "./file-tabs.js";
 import { ProjectScope } from "./project-scope.js";
 
 describe("Chat file tabs", () => {
@@ -268,4 +268,21 @@ it("opens multiple concurrent terminal tabs, replaces blank tabs, and numbers du
   if (!one || !two) throw new Error("Missing numbered terminal tabs");
   expect(fileTabLabel(one, state.entries)).toBe("Terminal: Relay (1)");
   expect(fileTabLabel(two, state.entries)).toBe("Terminal: Relay (2)");
+});
+
+it("lists each open tab with its label, title and icon", () => {
+  const tabs = [
+    { type: "explorer" } as const,
+    { type: "changes" } as const,
+    { type: "file", path: "src/one.txt" } as const,
+    { type: "terminal", target: { kind: "relay" }, label: "Relay" } as const,
+    { type: "revision", reviewId: "r", revisionId: "v", title: "Revision 1" } as const,
+  ].reduce(updateFileTabs, emptyFileTabs());
+  expect(fileTabViews(tabs.entries).map(({ label, title, icon }) => [label, title, icon])).toEqual([
+    ["File Explorer", "File Explorer", "folder"],
+    ["Changes", "Changes", "task--tools"],
+    ["one.txt", "src/one.txt", "document"],
+    ["Terminal: Relay", "Terminal: Relay", "terminal"],
+    ["Revision 1", "Revision 1", "file--diff"],
+  ]);
 });

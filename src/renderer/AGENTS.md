@@ -100,7 +100,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   guards, never polling. Human edits, pinning, conflict resolution, promotion and
   forgetting must use revision-checked bridge actions; global sharing and
   forgetting remain confirmed in the browser. Memory used notes belong to their turn.
-- Memory Recall is a read-only shared sidebar tab for the displayed Relay,
+- Memory Recall is a read-only document tab for the displayed Relay,
   project or worker chat, including Relay workers without a database. Validate
   IDs from turn-associated Memory used notes only; never retrieve or browse.
   Page all available recall turns, retain current/zero-hit turn indicators, and
@@ -117,8 +117,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Relay never offers New global chat, rename or archive. Connection Retry does
   not resume tasks. Show the live conversation without a separate historical
   transcript panel, history paging buttons or historical message Copy controls.
-  Its file panel must not silently follow any project; hide that panel
-  until an explicit Relay workspace/target view is selected.
+  Its document tabs must not silently follow any project; they list a
+  project's files only after an explicit Relay workspace/target view is selected.
 - Show unavailable Relay history saving as a nonblocking status warning:
   “History isn’t being saved. Recent messages may be unavailable after restart.”
   Keep it separate from connection errors and activity state. An absent
@@ -127,8 +127,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Bind each visible file context to its detail subscription and increasing
   sequence; never synthesize a project FileContext or send an absolute root.
   Keep Relay tabs and file state outside database/project lifetimes.
-- Retained inactive panels keep their content but expose no toggle action. Only
-  the active panel offers a Files toggle, including Relay without a database.
+- Retained inactive document panels keep their content and stay hidden. Only the
+  shown chat's documents are listed in the tab strip, including Relay without a database.
 - Relay Changes groups bounded review pages by target and labels direct edits
   separately. Send only opaque review/revision/file IDs with its captured Relay
   generation. Keep historical evidence read-only, without historical execution
@@ -236,16 +236,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Use 6px outer vertical spacing and 6px inner vertical padding
   to retain icon alignment; keep wrapping and focus outlines unclipped,
   and use Canvas/CanvasText in forced colors.
-  While Chat is active, track the actual conversation column with a ResizeObserver
-  so the breadcrumb card ends at the conversation edge before the right-panel gap through opening, closing,
-  dragging and sidebar/window resizing. Restore full width for stacked panels or
-  other pages. Read geometry only on resize/media changes; disconnect observers,
-  remove listeners and clear workspace geometry when Chat hides or disposes.
-  Observe header resizing too and measure the open right panel's upward extension
-  from the chat body to the breadcrumb card top. Above 1200px, let only the right
-  card extend into that reserved area, keeping its top aligned with the card and
-  its bottom at the footer inset. Preserve transcript clipping and normal-flow
-  chat positioning. Stacked panels retain their gap above and no upward extension.
+  The conversation Card is the only card in the Chat work area: nothing sits
+  beside it, so the breadcrumb card needs no right-edge or upward-extension tracking.
   Reserve header space in normal flow; wrapping and oversized artwork never
   shift the sidebar. Disable scroll anchoring in the tab list and avoid refocusing
   an already focused destination. Preserve keyboard and external destination reveal.
@@ -319,7 +311,8 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Command Builder/Prompt Builder drafts survive same-database project replacement.
   Project-instance state owns worker views, retained session panels, transcript caches,
   table selections, menus and project dialogs. Each chat or worker session owns
-  its right-panel tabs, selection and file reads. Keep form/draft/scroll state local.
+  its document tabs, selection and file reads; the window owns the open chat
+  tabs. Keep form/draft/scroll state local.
 - Hiding a page/panel or returning to splash is activation, not disposal.
   Replacing today's single project disposes its scope. Use generation captures,
   not path equality alone, for delayed reads/actions, including A → B → A.
@@ -369,7 +362,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   saved-chat-stopped warning from Chat. Preserve database connection, Cancel,
   Relay Retry connection, connection errors and current history-saving warnings.
 
-- Orchestrator and worker chats use distinct message bubbles: human fills are pale blue in Light and plum in Dark; agent fills are warm neutral in Light and olive-charcoal in Dark, with contrasting text. Activity/tool disclosures remain distinct. Copy uses a 16px Carbon icon without a fill or border, outside message bubbles, with glyph highlighting on keyboard focus and a 24px hit target. Keep a single resizable file panel after the conversation, opening at 20% of Chat width with a 120px panel minimum and 300px conversation minimum, stacking below Chat at 1200px and below. In the stacked layout, size the conversation for its visible notices, approvals and complete composer, with a 300px conversation minimum and a 120px independently scrolling transcript minimum. Enclose it in an opaque card with a 1px outline, the shared hard shadow, 5px corners and a 12px gap from the conversation/breadcrumb column. The gap moves above the panel when stacked and collapses to zero when closed. Include the gap in both CSS and pointer/keyboard resize bounds to preserve the 300px conversation minimum. Give the tab-header row the same solid `--card-header-fill` as sidebar cards, using Canvas in forced colors. Keep the resize grip transparent so it does not mask that row. Keep content and Monaco on the main app surface, and a Carbon drawer toggle in the main conversation Card’s upper-right corner. Close to zero width with no divider or rail, and zero height on narrow layouts. Keep the toggle in that same corner when closed, reserving control-row space so actions do not overlap it. Keep hidden contents inert; preserve toggle focus, tabs, preview state and expanded width. Animate expansion/closing with reduced-motion support. Keep the resize grip borderless at rest, with visible keyboard focus.
+- Orchestrator and worker chats use distinct message bubbles: human fills are pale blue in Light and plum in Dark; agent fills are warm neutral in Light and olive-charcoal in Dark, with contrasting text. Activity/tool disclosures remain distinct. Copy uses a 16px Carbon icon without a fill or border, outside message bubbles, with glyph highlighting on keyboard focus and a 24px hit target. Show a chat's documents in the conversation Card itself, under the tab strip, never in a panel beside or below the conversation: the selected document fills the Card at every width, with no gap, divider, resize grip or toggle. Keep content and Monaco on the main app surface. Keep hidden documents and the hidden conversation mounted and inert; preserve tabs, preview state, drafts and scroll.
 - Conversation rows show numeric unread and approval counts, not visible activity, completion or error labels. Keep status in accessible descriptions and tooltips. Keep counts in a separate reserved column; ellipsize names before they overlap those indicators. Count each turn once at its first nonempty agent text. Opening Chat marks all present replies read regardless of scroll; open-chat streams stay read. Persist only database/run-scoped read markers in session storage, never message content; use pushed events without polling or new IPC.
 
 `src/renderer` is the React interface, built by Vite into `dist/renderer`.
@@ -419,7 +412,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 - Match the resting Last Message, return and database glyphs to the footer text.
   Independent actions retain shared glyph highlighting and disabled semantics.
 
-- Enclose repository identity and page navigation in one square-edged sidebar without borders or divider overlays, with rows filling the navigation area inside a 12px right gutter and wider in-row label indents. Align its top and bottom with the desktop right file panel, leaving the shared 12px bottom inset above the footer. Keep the native-control drag strip separate, without extending the sidebar fill into it. Place a labelled icon toggle at the main content Card’s upper-left corner, outside the sidebar; keep the breadcrumb header in the same content grid column through opening and closing, driven by the shared sidebar reveal animation; center the trail inside its card when closed. Match the main card edges without discrete column or negative-margin changes, preserving the measured inspector inset. Remember open/closed state locally; collapse its track to zero and make the mounted navigation inert and hidden, without disposing drafts, selection, scroll, disclosures or saved width. Keep the toggle and footer actions reachable when closed. Do not add hover expansion. Provide a borderless right-edge resize handle with visible keyboard focus and Left/Right adjustment. Default to 220px, constrain to 180–480px while reserving content space, and remember the width locally. Preserve navigation, conversations, drafts and disclosure state when resizing. Keep matching 12px workspace insets. Resting labeled controls match the sidebar fill. Enabled hover uses blue. Mark the selected page with a contrasting fill and accessible selection state, without an underline or bottom border. Preserve system selection outlines in forced colors. The tab list scrolls within the available height and uses the full sidebar width. Its full left background region, including gaps between buttons, remains interactive in transparent windows even at zero background opacity.
+- Enclose repository identity and page navigation in one square-edged sidebar without borders or divider overlays, with rows filling the navigation area inside a 12px right gutter and wider in-row label indents. Leave the shared 12px bottom inset above the footer. Keep the native-control drag strip separate, without extending the sidebar fill into it. Place a labelled icon toggle at the main content Card’s upper-left corner, outside the sidebar; keep the breadcrumb header in the same content grid column through opening and closing, driven by the shared sidebar reveal animation; center the trail inside its card when closed. Match the main card edges without discrete column or negative-margin changes, preserving the measured inspector inset. Remember open/closed state locally; collapse its track to zero and make the mounted navigation inert and hidden, without disposing drafts, selection, scroll, disclosures or saved width. Keep the toggle and footer actions reachable when closed. Do not add hover expansion. Provide a borderless right-edge resize handle with visible keyboard focus and Left/Right adjustment. Default to 220px, constrain to 180–480px while reserving content space, and remember the width locally. Preserve navigation, conversations, drafts and disclosure state when resizing. Keep matching 12px workspace insets. Resting labeled controls match the sidebar fill. Enabled hover uses blue. Mark the selected page with a contrasting fill and accessible selection state, without an underline or bottom border. Preserve system selection outlines in forced colors. The tab list scrolls within the available height and uses the full sidebar width. Its full left background region, including gaps between buttons, remains interactive in transparent windows even at zero background opacity.
 
 - Use each project chat's own provider logo for its sidebar entry and leading worker disclosure, and the drone animation for workers. The top-level Relay item uses its own icon. Use local Phosphor duotone icons for pages and navigation groups and the folder animation for each project accordion. Clicking the project name selects its home without changing its accordion. Only its dedicated chevron changes expansion; row background clicks do not toggle. Preserve the official paths and 20% secondary layer from @phosphor-icons/core 2.1.1, its MIT license/provenance, and the CSP without adding a dependency or runtime fetch. Let decorative icons inherit the label color, including hover, selection and forced colors. Keep these SVGs non-focusable, with an 8px label gap and at least 12px of leading space. Expand the gutter and shared 40px rows together only for larger saved text, retaining hierarchy alignment and avoiding clipping; clicking never resizes a row. Center the project selector with equal horizontal padding. Size Carbon chevrons and action glyphs to match navigation text. Keep chevrons on the dedicated sidebar-card and project disclosure controls, with accessible names. Use labels for nested page-group disclosures, including Settings; use the dedicated circular chevron for project disclosures; retain aria-expanded, arrow-key controls and motion. Use a separate agent-icon toggle for owned workers so collapsing them preserves the open conversation. Project chats use separate labelled circular Rename and Archive `icon-button` controls; retain Open, Rename and Archive in the right-click/Shift+F10 context menu. New chat uses a separate labelled Carbon plus action. Stack sidebar rows without gaps, preserving labels, keyboard order, selection, disclosure semantics, unread counts, errors and approvals. The application footer database icon remains separate.
 
@@ -460,23 +453,23 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
 - Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep renderer-only blank, Explorer and file tabs separate from page navigation; clear them on project/database changes and reloads. Hide the panel outside Chat while preserving tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only for the selected Explorer/file tab while the panel is visible; discard stale reads.
 
-- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes action. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
+- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The strip's New tab button creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files, Open Changes, Open Memory Recall and any Open Terminal action. A choice replaces the blank tab with its view; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. Every document tab has a Close button in the strip, and Delete closes the focused tab. Use keyboard-only Alt+Left/Right reordering among tabs of the same kind; arrow/Home/End move focus for explicit Enter/Space selection. Closing the last document brings the chat back. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
 - Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Stored projects are listed in the command palette (Open project, Forget project, Forget all projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
 - Chat File Explorer always opens the chat's own project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
-- Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and shared file panel. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
+- Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and document tabs. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
 - Use per-conversation current-project owned worker IDs for aggregate activity, not the global worker list or process existence. Keep sendability and Stop tied to the orchestrator alone.
 - Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active turn, the live status row shows the activity and its timer instead of a duplicate Working for line; retain completed Worked for summaries on the step summary. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.
 - Put a compact relative message age immediately before Copy, using the original prompt or first response-chunk timestamp, never replay time. Agent message ages align left with their message text and use their natural content width, without blank reserved width before Copy. Both message types share an 8px timestamp-to-button gap and 4px Copy glyph padding (12px visible text-to-icon spacing), retaining the 24px hit target. Human-message ages keep their existing reserved width and right alignment. Keep failure feedback out of flow so Copy actions, success, failure or toast dismissal/expiry do not move the icon. Reveal the entire row on message or controls hover without a fade, with keyboard focus also revealing it. Keep its layout space while hidden, stop local clocks in hidden chats/documents, and do not announce clock ticks. Give every mouse/keyboard Copy activation a brief glyph-only depression without moving the hit target. Respect reduced motion.
 
 - Search follows a web search page. One query box (Enter or the search button) searches conversations, memories, files, help (the capability catalog) and projects. Underlined result-type toggle buttons below it (All, Conversations, Memories, Files, Help, Projects, Thinking; plain buttons with `aria-pressed`, because Carbon Tabs observe their own size and re-render the hidden page during navigation) show counts; the tabs and query stay fixed while everything below scrolls as one 48rem column with no nested scroll areas. All leaves out Thinking. The column holds the result count with Sort beside it, the AI overview (long text clamped behind Show more, never scrolled), then the results. Each result shows its breadcrumb (type › project › label), a link-styled title that opens it, and a snippet with matched words in bold. A conversation is one result whose matches sit under it like site links, each opening that match; Show more expands any result's full text in place. Changing tab or sort rereads the submitted search without rescanning and collapses results. Help opens its page or Settings section and memories open Memories; opening an archived conversation explains it is read-only. Overview citations are inline links that expand and scroll to their result, or open evidence outside the list; overview failures stay separate from usable results. Never render generated markup or links. Start an overview even without literal matches and use relevant saved context for natural-language questions. Cancel stale requests and preserve page-switch state.
 
-- PanelShell owns only layout, tab interactions and focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while Changes or a project chat showing its changes tag is visible, and keeps expanded rows across tab switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
+- ChatTabStrip presents the open chats and the shown chat's documents; `work-area-tabs.ts` decides what each choice does. PanelShell owns only the document area and its focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while Changes or a project chat showing its changes tag is visible, and keeps expanded rows across tab switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
 
 - Chat owns guided Git setup with selectable files and bounded previews. Preserve conversation/drafts, require explicit initial-commit confirmation and explicit task continuation. Show failures and partial completion honestly; never replay dispatch or suggest Refresh can recover a non-isolated run baseline.
 
-- Changes lives beside orchestrator Chat in the shared panel. Preserve revision selection and
+- Changes is a document tab of the orchestrator Chat. Preserve revision selection and
   view state on incoming captures. Keep worker sources distinct, including same-path files.
   The tab never changes files, review decisions or feedback. Source-aware
   review file tabs show saved content rather than silently opening project files.
@@ -504,11 +497,10 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
   mouse down; keep pressed fills and visible keyboard focus. Conversation rows
   retain their hover fill and text color on mouse down.
 
-- Left-navigation fills and shared right-panel tab fills use the same 20ms delay
-  and 175ms background fade on hover and off hover, except reduced motion and
-  forced colors make them instant. Keep keyboard focus immediate. Paint each
-  right-panel tab's selected/hovered background underneath its label and Close
-  action; both controls stay separate and transparent, with glyph-only icon focus.
+- Left-navigation fills use a 20ms delay and 175ms background fade on hover and
+  off hover, except reduced motion and forced colors make them instant. Keep
+  keyboard focus immediate. Paint each strip tab's selected/hovered background
+  underneath its label and Close action; both controls stay separate and transparent.
 - Give human prompt bubbles in both chats 5px corners, 2px theme-aware outlines
   and solid pale-blue Light or dark-plum Dark/System-dark fills with contrasting
   text, through the local Bubble primitive, without a shadow. Keep automatic prompts
@@ -601,8 +593,7 @@ selector, bridge API, setting, prerequisite or execution capability.
 Light uses a flat pale blue app canvas (`#f4f8fe`), white surfaces, near-black
 text/outlines (`#111111`) and electric-blue actions (`#2563eb`) with white labels.
 Solid blue (`#5494fd`) bands with white, bold text and light focus outlines fill
-navigation-card artwork. The Light file-panel toolbar and selector use white
-reading surfaces with dark text and action icons. The Light page-selector
+navigation-card artwork. The Light page-selector
 header and its dropdown trigger use white #ffffff fill with dark text; Dark retains its
 plum header. Muted text (`#303848`) and focus/link accents (`#1e40af`) remain
 readable over the Light canvas.
@@ -646,10 +637,10 @@ Sans Regular (400); Button Text and Table Headings use IBM Plex Sans Semibold
 role overrides. Do not advance appearance/typography migration markers or reset
 preferences. The wordmark and all animated navigation artwork/playback remain.
 
-Keep the existing panel widths, row heights, card gaps, retained views, transcript
-scrolling and responsive inspector stacking. Account for panel borders inside
+Keep the existing panel widths, row heights, card gaps, retained views and transcript
+scrolling. Account for panel borders inside
 existing padding; leave clearance for hard shadows. On Chat, frame the conversation
-and right inspector separately; the outer Chat layout remains transparent and
+Card only; the outer Chat layout remains transparent and
 shadowless. The 5px page top margin and 11px sidebar-card gaps remain.
 
 Window opacity/blur affects the full-window background live; never paint an opaque
@@ -692,7 +683,7 @@ Breadcrumb right-edge measurement also follows the stacked transcript scrollbar
 gutter, keeping its card aligned with the conversation at narrow widths.
 
 Keep breadcrumb and conversation right edges aligned in stacked layouts too,
-accounting for the transcript scrollport gutter without raising the inspector.
+accounting for the transcript scrollport gutter.
 
 ## Settings action icons and spacing
 
@@ -767,10 +758,10 @@ runtime fetching, Base UI, app-wide button changes or appearance migrations.
 This presentation-only migration adds no capability and needs no catalog change.
 
 
-Primary/content and inspector adapters use a 1px Card outline plus 1px inner
-padding; breadcrumb Cards also use a 1px outline with their existing padding. Keep the breadcrumb portal, motion ownership and
-right-edge/upward-extension observers unchanged. The outer Chat tabpanel stays
-transparent and unframed: only its conversation and inspector are surface Cards.
+Primary/content adapters use a 1px Card outline plus 1px inner
+padding; breadcrumb Cards also use a 1px outline with their existing padding. Keep the breadcrumb portal and motion ownership
+unchanged. The outer Chat tabpanel stays
+transparent and unframed: only its conversation is a surface Card.
 All retained tabpanels, landmarks, refs, inert/hidden state and native controls
 keep their existing DOM identity and behavior. Composer Cards use the existing
 quiet inset fill, control edge and no decorative shadow; their embedded Textarea
@@ -827,7 +818,7 @@ The current-page combobox supersedes earlier descriptions of visible breadcrumb
 parents, chevron separators, icon-only Home and underlined current labels. The
 existing breadcrumb-named classes, single-item structural primitives and observers
 remain internal layout/motion adapters. Preserve their owner-bound portal and
-conversation/inspector alignment; only one current-page control is visible.
+conversation alignment; only one current-page control is visible.
 Popup options belong to its current path, and hidden retained pages cannot retain
 a popup. The self-knowledge catalog describes this human-only navigation path.
 
@@ -893,16 +884,10 @@ and Services page cards. Use the shared product shell and Carbon tables describe
 Retain existing fills, shadows, focus indicators, padding and borderless retained
 wrappers. This presentation change adds no capability or availability rule.
 
-Panel toggles share a stationary row at the top of the main content Card: sidebar
-open/close at the upper left, Files open/close at the upper right when an active
-file-panel owner exists. The row overlays the Card's grid cell and follows the
-measured conversation inset through sidebar and inspector resizing. Share an in-flow header row of at least 44px with the centered content title and
-actions. Larger text grows that row; do not reserve a second empty toggle row. Keep the native window strip and
-breadcrumb Card free of panel toggles. The active PanelShell portals its existing action into the shared
-right slot in both open/closed states, preserving labels, disabled state, tab
-order, focus, draft/scroll state and read ownership. Inactive retained panels
-never publish a toggle. Closing panels leaves both corner actions reachable;
-stacked inspectors keep their action at the main conversation Card's corner.
+The Chat work area has no panel toggle. Its first row is the tab strip
+(`chat-tab-strip.tsx`), 2.5rem high: the window's open chat tabs, a divider, the
+shown chat's document tabs, then New tab. Keep the native window strip and
+breadcrumb Card free of tab or panel controls.
 
 Icon contrast in Appearance → Icons is a 0–200% slider, enabled with Monochrome,
 applying and saving immediately alongside its color. Default/missing/invalid
@@ -921,35 +906,27 @@ popup list trades 2px of vertical padding (6px to 4px) for 2px vertical margins;
 horizontal padding remains 6px. Preserve popup anchoring, viewport bounds,
 parent-only choices, focus, keyboard/typeahead and open/close animation.
 
-The right Files panel uses a no-search Files view combobox listing all open views
-in existing order, with icons and a current-selection checkmark. A final selectable
-“+ New Tab” item creates and selects a blank view; it is an action, never a saved tab.
-File Explorer, Changes and Memory Recall are always offered, including before
-opening their views; selecting a missing destination creates it through existing
-actions, without eager reads or cached fake tabs. Close appears only for file,
-revision and application document views, at the upper right below the header.
-Blank and main views have no close symbol. The
-header follows the measured breadcrumb Card height, including text/window changes.
-The selector stays centered and fills the header, including narrow panels. It fills
-available width at 36px height with 5px corners/1px borders; long labels ellipsize,
-with full titles in tooltips.
-Native popover keyboard/highlight/commit/dismiss behavior matches breadcrumbs.
-Delete closes the selected view; Alt+Left/Right reorders it from the closed
-selector, prevents browser navigation and announces the new position. Drag
-reordering and the horizontal strip are removed. Adding focuses the selector;
-closing selects the next neighbor, otherwise previous, and focuses the selector.
-The final close keeps the empty panel open and focuses the enabled No open tabs
-selector, which still offers the main pages and + New Tab. Content uses a named region rather than
-obsolete tabpanel semantics. Keep all IDs, state, cached previews, reader and
-conversation ownership, panel sizing and main-card corner toggle unchanged.
+Documents open as tabs in the strip, never in a side panel or a dropdown. A chat
+tab is a preview tab (italic label) until it is kept: a plain choice in the
+history reuses the one preview tab, a double-click on the history item or the tab
+keeps it, and a Ctrl, Command or middle click opens the chat in a new kept tab.
+The last chat tab has no Close. A document tab fills the work area under the
+strip in the chat's place; the chat stays mounted. The chat's tab, or any choice
+of a chat in the history, brings the chat back. While a document is on show, mark
+its chat's tab as the owner of the listed documents. New tab creates and selects a
+blank tab; File Explorer, Changes, Memory Recall and a terminal are offered there
+without eager reads. Every document tab can be closed; closing selects the next
+neighbor, otherwise previous, and closing the last one shows the chat.
+Arrow/Home/End move focus along the strip, Delete closes the focused tab, and
+Alt+Left/Right reorders it among its own kind, prevents browser navigation and
+announces the new position. Tabs cannot be dragged. Long labels ellipsize, with
+full titles in tooltips. The document area is a named region rather than a
+tabpanel per tab. Keep all IDs, state, cached previews, reader and
+conversation ownership unchanged.
 The shared combobox accepts optional trigger ref/keyboard handler, list label
-and empty placeholder; existing breadcrumb defaults stay intact. Files options preserve filename case independently of saved Button Text case. Bound Files closed-trigger text to 22px with 1.5 line height inside the fixed control, while popup rows grow for the full saved size. Scroll the popup to its highlight only on opening or a highlight change; unrelated streamed updates preserve manual scrolling. Highlight reveal scrolls only the popup list, accounting for entrance scaling and oversized rows; never scroll the owning page or trigger its anchor-movement dismissal. The Files
+and empty placeholder; existing breadcrumb defaults stay intact. Tab labels preserve filename case independently of saved Button Text case. Scroll the popup to its highlight only on opening or a highlight change; unrelated streamed updates preserve manual scrolling. Highlight reveal scrolls only the popup list, accounting for entrance scaling and oversized rows; never scroll the owning page or trigger its anchor-movement dismissal. The Files
 catalog describes this UI without granting any new execution or read authority.
 
-In Light mode the right Files panel toolbar and selector share the white content
-surface with dark text/icons, replacing their blue header band. Preserve Dark
-and forced-color behavior, keyboard controls and dropdown geometry. This is a
-presentation-only change with no capability, availability or ownership change.
 
 ## Shared content page headers
 
@@ -979,9 +956,7 @@ bridge API, setting or schema is introduced.
 Move existing header commands (including table-appended page commands) into that
 menu. Keep table Search/Filters/Columns/Settings, scope selectors, paging, grid add
 rows, creation cards, forms, composer/message controls, card/row menus, service
-lifecycle controls and recovery buttons in context. Navigation and Files toggles
-remain directly clickable in the main Card corners; their overlay is transparent
-and only its corner targets intercept clicks. Breadcrumb Rename moves to the chat
+lifecycle controls and recovery buttons in context. Breadcrumb Rename moves to the chat
 content-header menu. Nested Files views, dialogs and section headings retain their
 own layouts. Update capability access paths without granting new availability.
 
@@ -1080,7 +1055,7 @@ IDs for settings controls. Ordinary action tooltips and status icons remain.
 
 The outer main content Cards (including chat conversation Cards) and left sidebar
 Card have no drop shadow. Apply this directly to those shells so nested cards,
-right inspectors and button/focus treatments retain their existing presentation.
+button/focus treatments retain their existing presentation.
 Sidebar section borders span the full inner width from the left to the right
 outline; keep the 4px horizontal row inset on the sections rather than on the
 outer Card. Accordions, scroll ownership and retained state stay unchanged.
@@ -1096,7 +1071,7 @@ preference, bridge or persisted-format change, so no catalog change is needed.
 
 ## Flush selected navigation and history placeholders
 
-The right Files inspector joins the main and sidebar shells without a drop shadow.
+The document area sits inside the main shell and has no frame or shadow of its own.
 Keep nested cards, button treatments and focus rings independent. Left sidebar
 sections and rows have no outer padding, inter-row margins or accordion-heading
 gaps, so selected backgrounds fill to the inner Card border and adjoining rows.

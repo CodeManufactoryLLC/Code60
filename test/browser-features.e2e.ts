@@ -16,6 +16,8 @@ import {
   openSystem,
   openSystemPage,
   pickerLabel,
+  showChat,
+  showDocument,
 } from "./fixtures/browser-actions.js";
 import {
   browserApp,
@@ -1281,13 +1283,11 @@ test("browser: chats and workers of different projects open without moving the b
     // The File Explorer lists the shown chat's own project.
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const files = async (shown: string, hidden: string) => {
-      const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-      const view = page.getByRole("combobox", { name: "Files view", exact: true });
-      if (!(await view.isVisible())) await toggle.click();
-      await view.click();
-      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+      await showDocument(page, "File Explorer");
       await expect(tree.getByRole("treeitem", { name: `${shown}-notes.txt` })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: `${hidden}-notes.txt` })).toHaveCount(0);
+      // Back to the chat, whose composer the rest of the journey types into.
+      await showChat(page);
     };
     await select("alpha");
     await files("alpha", "beta");
@@ -1840,7 +1840,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       const lastControl = (await mode.boundingBox())!;
       expect(frame.x + frame.width - lastControl.x - lastControl.width).toBeLessThan(72);
       const surface = chat.locator(".chat-surface");
-      const panelToggle = page.locator("#workspace-panel-actions").getByRole("button");
+      const newTab = page.getByRole("button", { name: "New tab", exact: true });
       const assertChatEdges = () =>
         expect
           .poll(() =>
@@ -1851,9 +1851,6 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               const historyRail = document
                 .querySelector(".chat-history-rail")
                 ?.getBoundingClientRect();
-              const inspector = document.querySelector(
-                '.file-panel[data-minimized="false"]:not([inert])',
-              );
               // Stacked in a narrow window, the chat body scrolls and keeps its scrollbar's
               // space free, so its contents end where that space starts.
               const body = document.querySelector<HTMLElement>(".chat-workspace-body");
@@ -1863,11 +1860,13 @@ test("browser: Carbon project commands retain arguments after a rejected send an
                 historyRail && historyRail.width > 0 && historyRail.width < contentWidth - 2
                   ? historyRail.right
                   : column.left;
+              // The tab strip is the work area's first row; the chat starts right under it.
+              const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
               const top =
-                historyRail && historyRail.width >= contentWidth - 2
+                (historyRail && historyRail.width >= contentWidth - 2
                   ? historyRail.bottom
-                  : header.bottom;
-              const right = inspector?.getBoundingClientRect().left ?? window.innerWidth - gutter;
+                  : header.bottom) + (strip?.height ?? 0);
+              const right = window.innerWidth - gutter;
               return [
                 box.left - left,
                 box.top - top,
@@ -1879,20 +1878,17 @@ test("browser: Carbon project commands retain arguments after a rejected send an
           .toEqual([0, 0, 0, 0]);
       await assertChatEdges();
       if (name === "light" || name === "tablet" || name === "dark") {
-        await panelToggle.click();
-        await expect(panelToggle).toHaveAttribute("aria-expanded", "true");
-        await expect(page.locator('.file-panel[data-minimized="false"]:visible')).toBeInViewport();
-        if (width > 672) {
-          await assertChatEdges();
-          await page.screenshot({
-            animations: "disabled",
-            path: test.info().outputPath(`carbon-chat-${name}-inspector.png`),
-          });
-        } else {
-          await expect(input).toBeHidden();
-        }
-        await panelToggle.click();
-        await expect(panelToggle).toHaveAttribute("aria-expanded", "false");
+        // A new tab takes the chat's place at every width, and closing it brings the chat back.
+        await newTab.click();
+        await expect(page.locator(".file-panel:visible")).toBeInViewport();
+        await expect(input).toBeHidden();
+        await page.screenshot({
+          animations: "disabled",
+          path: test.info().outputPath(`carbon-chat-${name}-document.png`),
+        });
+        await page.getByRole("button", { name: "Close New tab", exact: true }).click();
+        await expect(input).toBeVisible();
+        await assertChatEdges();
       }
       await page.screenshot({
         animations: "disabled",
@@ -2199,9 +2195,9 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const modelButton = chat.getByRole("button", { name: "Model", exact: true });
       await modelButton.focus();
       await expectNoFocusBorder(`${scheme} chat Model button`);
-      const filesToggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
-      await filesToggle.focus();
-      await expectNoFocusBorder(`${scheme} Toggle files panel button`);
+      const newTab = page.getByRole("button", { name: "New tab", exact: true });
+      await newTab.focus();
+      await expectNoFocusBorder(`${scheme} New tab button`);
       await input.fill("");
 
       await page.keyboard.press("Tab");
