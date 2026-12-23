@@ -7,6 +7,7 @@ import type {
   WorkstreamSummary,
   WorkstreamTask,
 } from "../../bridge/index.js";
+import type { TreeItem } from "../carbon/tree.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
 import {
   isQuiet,
@@ -168,6 +169,80 @@ describe("the workstream tree", () => {
     expect(isQuiet({ ...view, agents })).toBe(false);
     // A search shows what it found, not a closed group.
     expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
+  });
+
+  it("gives no row that opens an icon, and keeps the icons of the rows inside", () => {
+    const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
+      ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
+    const [view] = workstreamViews(
+      [
+        summary("one", {
+          tasks: [
+            task("open"),
+            task("stuck", { status: "blocked" }),
+            task("t", { status: "done" }),
+          ],
+          unreadable: [{ id: "x", problem: "bad" }],
+          pullRequests: [{ number: 7, title: "Change" }],
+        } as unknown as Partial<WorkstreamSummary>),
+      ],
+      [],
+      [],
+      [agent("Tracker"), agent("Old", { archived: true })],
+    );
+    if (!view) throw new Error("no view");
+    const agents = [{ id: "a", label: "Work Owner", state: "working" as const }];
+    const folders = new Map([
+      [
+        "one:",
+        [
+          { path: "docs", directory: true, modified: "" },
+          { path: "notes.md", directory: false, modified: "" },
+        ],
+      ],
+      [
+        "one:docs",
+        [
+          { path: "docs/deep", directory: true, modified: "" },
+          { path: "docs/a.md", directory: false, modified: "" },
+        ],
+      ],
+    ]);
+    const items = workstreamItems([{ ...view, agents }], folders);
+    const rows = (list: readonly TreeItem[]): TreeItem[] =>
+      list.flatMap((item) => [item, ...rows(item.children ?? [])]);
+    const all = rows(items);
+    const branches = all.filter((item) => item.branch);
+    expect(branches.map((item) => item.label)).toEqual(
+      expect.arrayContaining([
+        "Assistants",
+        "Archived",
+        "Workspace",
+        "docs",
+        "deep",
+        "Agents",
+        "Tasks",
+        "Finished",
+        "Pull requests",
+      ]),
+    );
+    expect(branches.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
+    const withIcon = all.filter((item) => !item.branch && item.icon).map((item) => item.label);
+    expect(withIcon).toEqual(
+      expect.arrayContaining([
+        "Tracker",
+        "Add assistant",
+        "notes.md",
+        "a.md",
+        "Work Owner",
+        "open",
+        "stuck",
+        "x",
+        "Add task",
+        "t",
+        "7 Change",
+      ]),
+    );
   });
 
   it("leaves the tasks folder out of the workspace", () => {
