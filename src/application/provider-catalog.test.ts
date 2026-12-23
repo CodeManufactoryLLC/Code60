@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { DEFAULT_CONFIG, parseConfig } from "../core/index.js";
-import { detectProvider, executableExists, PROVIDERS } from "./provider-catalog.js";
+import {
+  detectProvider,
+  executableExists,
+  PROVIDERS,
+  ProviderMissingError,
+} from "./provider-catalog.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -42,6 +47,17 @@ it.each(["claude", "codex"])("does not detect %s from npx alone", async (id) => 
     detectProvider(id, ["/custom/adapter", "acp"], {}, async (file) => file === "/custom/adapter"),
   ).resolves.toBeUndefined();
 });
+it.each(PROVIDERS.map((provider) => [provider.id, provider.name] as const))(
+  "reports a missing %s launch command as a missing provider",
+  async (id, name) => {
+    // The built-in agent's own command needs no lookup, so its case is a command the person set.
+    const standard = PROVIDERS.find((p) => p.id === id)?.command ?? ["missing"];
+    const command = id === "code60" ? (["/custom/agent"] as const) : standard;
+    const missing = detectProvider(id, command, {}, async () => false);
+    await expect(missing).rejects.toBeInstanceOf(ProviderMissingError);
+    await expect(missing).rejects.toThrow(`${name} launch command was not found.`);
+  },
+);
 it("discovers executable absolute/PATH overrides on POSIX and rechecks newly installed tools", async () => {
   const dir = await mkdtemp(join(tmpdir(), "code60-executables-"));
   directories.push(dir);

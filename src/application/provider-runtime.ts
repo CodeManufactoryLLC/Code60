@@ -337,7 +337,14 @@ export function createProviderRuntime(
           };
           version.stdout.on("data", capture);
           version.stderr.resume();
-          await waitExit(version, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+          // An installed program whose version check fails is the wrong copy, not a failed install.
+          await waitExit(
+            version,
+            AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+            "unsupported",
+          );
+          // The exit can be known before the pipe is read to its end.
+          await outputEnd(version.stdout, VERSION_OUTPUT_GRACE_MS);
           await release(version);
           if (!text.match(/\d+\.\d+\.\d+/)?.includes(PROVIDER_RELEASES[id]?.version ?? ""))
             throw new ProviderSetupError("unsupported");
@@ -378,7 +385,30 @@ export function createProviderRuntime(
   }
   return { policies, environment, executable, valid };
 }
-async function waitExit(child: OwnedProcess, signal: AbortSignal) {
+/** How long an exited version check's output may stay open, as when a descendant still holds it. */
+const VERSION_OUTPUT_GRACE_MS = 1_000;
+/** Waits until `stream` has been read to its end, or `graceMs` has passed, whichever is first. */
+function outputEnd(stream: OwnedProcess["stdout"], graceMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (stream.readableEnded || stream.destroyed) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      for (const event of ["end", "close", "error"]) stream.off(event, done);
+      resolve();
+    };
+    const timer = setTimeout(done, graceMs);
+    for (const event of ["end", "close", "error"]) stream.once(event, done);
+  });
+}
+/** Waits for `child` to exit; an exit with an error is reported as `failure`. */
+async function waitExit(
+  child: OwnedProcess,
+  signal: AbortSignal,
+  failure: ProviderSetupError["reason"] = "install",
+) {
   let abort: () => void = () => {};
   try {
     const interrupted = new Promise<never>((_, reject) => {
@@ -387,7 +417,7 @@ async function waitExit(child: OwnedProcess, signal: AbortSignal) {
       if (signal.aborted) abort();
     });
     const result = await Promise.race([child.exited, interrupted]);
-    if (result.code !== 0) throw new ProviderSetupError("install");
+    if (result.code !== 0) throw new ProviderSetupError(failure);
   } finally {
     signal.removeEventListener("abort", abort);
   }

@@ -174,6 +174,83 @@ posixOnly(
     ).rejects.toMatchObject({ reason: "unsupported" });
   },
 );
+/** A stand-in for the provider's `--version` run, with its output and its exit under the test's control. */
+async function versionChild(code: number) {
+  const { PassThrough } = await import("node:stream");
+  return {
+    pid: 1,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    exited: Promise.resolve({ code, signal: null }),
+    hasExited: () => true,
+    stop: vi.fn(async () => {}),
+  };
+}
+/**
+ * Signs in to Copilot with `child` as the version run. The sign-in program that follows an
+ * accepted version cannot start, which is reported as "missing"; a refused version never gets
+ * that far.
+ */
+async function loginWithVersionChild(child: Awaited<ReturnType<typeof versionChild>>) {
+  const f = await fixture();
+  await writeFile(join(f.HOME, "tools/copilot"), "", { mode: 0o700 });
+  const spawn = vi.fn(async () => {
+    if (spawn.mock.calls.length > 1) throw new Error("sign-in started");
+    return child;
+  });
+  const runtime = createProviderRuntime(f.env, { download: syntheticProviderDownload, spawn });
+  const login = runtime.policies.copilot?.login({
+    signal: new AbortController().signal,
+    method: "default",
+    challenge: () => {},
+    input: vi.fn(),
+  });
+  return { login, spawn };
+}
+const pinnedCopilot = PROVIDER_RELEASES.copilot?.version ?? "";
+posixOnly("reads the whole version output even when the program has already exited", async () => {
+  const child = await versionChild(0);
+  const { login, spawn } = await loginWithVersionChild(child);
+  // The exit is already known; the output arrives only afterwards, as it can from a real pipe.
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(child.stdout.listenerCount("data")).toBeGreaterThan(0));
+  await Promise.resolve();
+  child.stdout.end(`copilot ${pinnedCopilot}\n`);
+  await expect(login).rejects.toMatchObject({ reason: "missing" });
+  expect(spawn).toHaveBeenCalledTimes(2);
+});
+posixOnly("stops waiting for version output that an exited program never closes", async () => {
+  const child = await versionChild(0);
+  child.stdout.write(`copilot ${pinnedCopilot}\n`);
+  const { login, spawn } = await loginWithVersionChild(child);
+  await expect(login).rejects.toMatchObject({ reason: "missing" });
+  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(child.stdout.readableEnded).toBe(false);
+});
+posixOnly(
+  "does not call a failed version check of an installed program a failed installation",
+  async () => {
+    const child = await versionChild(1);
+    child.stdout.end(`copilot ${pinnedCopilot}\n`);
+    const { login, spawn } = await loginWithVersionChild(child);
+    await expect(login).rejects.toMatchObject({ reason: "unsupported" });
+    expect(spawn).toHaveBeenCalledOnce();
+    // A real installed program that exits with an error is reported the same way.
+    const f = await fixture();
+    await writeFile(join(f.HOME, "tools/copilot"), "#!/usr/bin/env node\nprocess.exit(3)\n", {
+      mode: 0o700,
+    });
+    await expect(
+      f.runtime.policies.copilot?.login({
+        signal: new AbortController().signal,
+        method: "default",
+        challenge: () => {},
+        input: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ reason: "unsupported" });
+  },
+);
 posixOnly(
   "retains uncertain resources after failed cleanup and retries only its own staging",
   async () => {
