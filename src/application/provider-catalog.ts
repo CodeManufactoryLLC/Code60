@@ -12,8 +12,9 @@ import {
 
 type Command = readonly [string, ...string[]];
 export class ProviderMissingError extends Error {
-  constructor(name: string) {
-    super(`${name} was not found.`);
+  /** @param what The provider, or the part of it, that is missing. */
+  constructor(what: string) {
+    super(`${what} was not found.`);
   }
 }
 interface Provider extends SetupProvider {
@@ -133,7 +134,7 @@ export async function detectProvider(
   // The built-in agent ships inside Code60 and runs with its own Node.
   if (id === "code60" && commandIdentity(command) === commandIdentity(provider.command)) return;
   if (!(await exists(command[0])))
-    throw new Error(`${provider.name} launch command was not found.`);
+    throw new ProviderMissingError(`${provider.name} launch command`);
   // Overrides can launch standalone adapters, Node scripts, or private executables.
   if (
     commandIdentity(command) !== commandIdentity(provider.command) &&
