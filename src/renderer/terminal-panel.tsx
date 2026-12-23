@@ -5,6 +5,7 @@ import {
   type ApplicationClient,
   abbreviateTerminalPath,
   type KeyPress,
+  type TerminalEvent,
   type TerminalTarget,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
@@ -191,6 +192,55 @@ export function handleTerminalKeyEvent(
   return true;
 }
 
+export type TerminalOutputAction =
+  { kind: "write"; data: string } | { kind: "exit"; code: number | null; signal: string | null };
+
+/**
+ * Routes terminal events to one panel. Output that arrives before `openTerminal` resolves is
+ * held only while that open is pending; after exit or a failed open nothing is buffered.
+ */
+export function createTerminalOutputRouter() {
+  let active: string | null = null;
+  let pending = false;
+  let buffered: { id: string; data: string }[] = [];
+  return {
+    activeId: () => active,
+    bufferedCount: () => buffered.length,
+    beginOpen() {
+      active = null;
+      pending = true;
+      buffered = [];
+    },
+    /** Marks the terminal open and returns its output that arrived while the open was pending. */
+    opened(id: string): string[] {
+      const early = buffered.filter((chunk) => chunk.id === id).map((chunk) => chunk.data);
+      active = id;
+      pending = false;
+      buffered = [];
+      return early;
+    },
+    failed() {
+      pending = false;
+      buffered = [];
+    },
+    close() {
+      active = null;
+      pending = false;
+      buffered = [];
+    },
+    handle(event: TerminalEvent): TerminalOutputAction | null {
+      if (!active) {
+        if (pending && event.type === "data") buffered.push({ id: event.id, data: event.data });
+        return null;
+      }
+      if (event.id !== active) return null;
+      if (event.type === "data") return { kind: "write", data: event.data };
+      active = null;
+      return { kind: "exit", code: event.code, signal: event.signal };
+    },
+  };
+}
+
 /** Interactive xterm.js panel pinned to one opaque agent/project terminal target. */
 export function TerminalPanel({
   api,
@@ -305,29 +355,26 @@ export function TerminalPanel({
       flushWrites();
     });
 
-    const bufferedBeforeOpen: { id: string; data: string }[] = [];
+    const output = createTerminalOutputRouter();
+    output.beginOpen();
     const unsubscribeEvents = api.onTerminalEvent((event) => {
       if (disposed) return;
-      const activeId = sessionIdRef.current;
-      if (!activeId) {
-        if (event.type === "data") bufferedBeforeOpen.push({ id: event.id, data: event.data });
+      const action = output.handle(event);
+      if (!action) return;
+      if (action.kind === "write") {
+        terminal.write(action.data);
         return;
       }
-      if (event.id !== activeId) return;
-      if (event.type === "data") {
-        terminal.write(event.data);
-      } else if (event.type === "exit") {
-        sessionIdRef.current = null;
-        pendingWrite = "";
-        setPhase((current) => ({
-          state: "exited",
-          cwd: current.state === "running" ? current.cwd : "",
-          displayCwd: current.state === "running" ? current.displayCwd : "",
-          shell: current.state === "running" ? current.shell : "",
-          code: event.code,
-          signal: event.signal,
-        }));
-      }
+      sessionIdRef.current = null;
+      pendingWrite = "";
+      setPhase((current) => ({
+        state: "exited",
+        cwd: current.state === "running" ? current.cwd : "",
+        displayCwd: current.state === "running" ? current.displayCwd : "",
+        shell: current.state === "running" ? current.shell : "",
+        code: action.code,
+        signal: action.signal,
+      }));
     });
 
     const themeObserver = new MutationObserver(() => {
@@ -349,15 +396,14 @@ export function TerminalPanel({
           return;
         }
         sessionIdRef.current = info.id;
+        const early = output.opened(info.id);
         setPhase({
           state: "running",
           cwd: info.cwd,
           displayCwd: info.displayCwd ?? abbreviateTerminalPath(info.cwd),
           shell: info.shell,
         });
-        for (const chunk of bufferedBeforeOpen.splice(0)) {
-          if (chunk.id === info.id) terminal.write(chunk.data);
-        }
+        for (const chunk of early) terminal.write(chunk);
         const fitted = measure();
         if (fitted.cols !== initial.cols || fitted.rows !== initial.rows) {
           lastSizeRef.current = fitted;
@@ -367,6 +413,7 @@ export function TerminalPanel({
         }
       })
       .catch((cause) => {
+        output.failed();
         if (disposed) return;
         setPhase({
           state: "error",
@@ -385,6 +432,7 @@ export function TerminalPanel({
       container.removeEventListener("mousedown", focusOnPointerDown);
       themeObserver.disconnect();
       unsubscribeEvents();
+      output.close();
       dataDisposable.dispose();
       const id = sessionIdRef.current;
       sessionIdRef.current = null;

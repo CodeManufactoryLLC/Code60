@@ -129,6 +129,7 @@ new loopback listeners.
   Pin journal identity and nanosecond change stamps. Bounded source reads and
   owned appends share storage I/O serialization, never the conversation queue.
   Outside changes invalidate exact Copy; only verified owned appends advance stamps.
+  A ctime-only change is re-adopted after the owned tail re-reads byte-exact; others stay fatal.
 - Keep historical gaps distinct from damaged storage. A valid journal with the
   persisted incomplete flag can connect and accept new messages. Preserve its
   warning and clear transient write-failure state only after successful validation.

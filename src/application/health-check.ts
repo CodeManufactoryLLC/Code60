@@ -1150,14 +1150,21 @@ export class HealthCheckService {
           };
         }
         if (historyIssue) {
-          return {
-            status: "warning",
-            summary: `Relay is ${runStatus}, with a history-saving warning or recorded gap.`,
-            detail:
-              relay.historySaving === "unavailable"
-                ? "Relay history saving is currently unavailable. See knowledge/operations/runbooks/relay-history.md."
-                : "A historical gap is recorded in the Relay journal. See knowledge/operations/runbooks/relay-history.md.",
-          };
+          // A gap stays recorded in the journal for good, so every sweep would see it again.
+          // Name it as the same earlier gap, apart from a failure in the current session.
+          return relay.historySaving === "unavailable"
+            ? {
+                status: "warning",
+                summary: `Relay is ${runStatus} and stopped saving history in this session.`,
+                detail:
+                  "Relay could not save its history, or its history file changed outside Code60, so saving stopped. Check storage, then Retry the Relay connection. See knowledge/operations/runbooks/relay-history.md.",
+              }
+            : {
+                status: "warning",
+                summary: `Relay is ${runStatus}; an earlier history gap is still recorded (not a new failure).`,
+                detail:
+                  "A historical gap is recorded in the Relay journal. New messages are being saved. See knowledge/operations/runbooks/relay-history.md.",
+              };
         }
         if (!relay.run) {
           return {

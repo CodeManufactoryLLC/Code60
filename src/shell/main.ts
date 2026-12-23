@@ -28,6 +28,7 @@ import {
 import { alertAddress, nextAttention, pollAttention, readAttention } from "./attention.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
 import { drainBackendOutput } from "./backend-output.js";
+import { HeldNotifications } from "./held-notifications.js";
 import {
   statusPage,
   TITLE_BAR_OVERLAY,
@@ -100,7 +101,8 @@ let checkForUpdates = false;
 // The attention summary is held in memory only and never logged.
 let attentionSeen: Set<string> | null = null;
 let needsYou = 0;
-const notifications = new Set<Notification>();
+/** Shown notifications kept for their click; capped because `close` may never arrive. */
+const notifications = new HeldNotifications<Notification>(32);
 
 const supervisor = new BackendSupervisor(
   {
@@ -209,13 +211,13 @@ function announceUpdate(version: string): void {
     title: `Code60 ${version} is available`,
     body: "Click to download it, or choose it later from the Code60 menu.",
   });
-  notifications.add(shown);
-  const forget = () => notifications.delete(shown);
+  const forget = notifications.hold(shown);
   shown.on("click", () => {
     forget();
     requestUpdate("ask").catch(() => refreshTray());
   });
   shown.on("close", forget);
+  shown.on("failed", forget);
   shown.show();
 }
 const createUpdater = async () =>
@@ -419,18 +421,19 @@ async function refreshAttention(): Promise<void> {
   }
   const notice = view.notification;
   if (!notice || !Notification.isSupported()) return;
-  // Kept until clicked or closed, so the click still arrives after garbage collection.
+  // Held until clicked, closed or failed (or pushed out by newer ones), so the click still
+  // arrives after garbage collection.
   const shown = new Notification({
     title: notice.title,
     ...(notice.body ? { body: notice.body } : {}),
   });
-  notifications.add(shown);
-  const forget = () => notifications.delete(shown);
+  const forget = notifications.hold(shown);
   shown.on("click", () => {
     forget();
     openAlert(notice.id);
   });
   shown.on("close", forget);
+  shown.on("failed", forget);
   shown.show();
 }
 

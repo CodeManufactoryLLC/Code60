@@ -316,10 +316,23 @@ export async function startGateway(options: GatewayOptions = {}) {
   let pairingChange: Promise<void> | undefined;
   let attachedController: string | undefined;
   let connectionWritten = false;
+  /**
+   * Ends a page's authority once its stream has stayed closed for the reconnect grace window.
+   * Every path that drops a stream must call this, or the page's owners, clients, confirmations,
+   * receipts and detail subscriptions stay behind (#685).
+   */
+  const scheduleDetach = (session: string) => {
+    const timer = setTimeout(() => {
+      if (!stopped && !streams.has(session))
+        void detach(session).catch(devTelemetry().swallowed("gateway.detach"));
+    }, 1500);
+    timer.unref();
+  };
   const closeStream = (session: string, mode: "end" | "destroy", expected?: ServerResponse) => {
     const response = streams.get(session);
     if (!response || (expected && response !== expected)) return;
     streams.delete(session);
+    scheduleDetach(session);
     if (mode === "destroy") {
       if (!response.destroyed) response.destroy();
     } else if (!response.writableEnded && !response.destroyed) {
@@ -331,6 +344,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (!response) return;
     if (response.writableEnded || response.destroyed) {
       streams.delete(session);
+      scheduleDetach(session);
       return;
     }
     const frame: GatewayFrame = { sequence: ++sequence, event, value };
@@ -1457,11 +1471,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               clearInterval(heartbeat);
               if (streams.get(session) !== response) return;
               streams.delete(session);
-              const timer = setTimeout(() => {
-                if (!streams.has(session))
-                  void detach(session).catch(devTelemetry().swallowed("gateway.detach"));
-              }, 1500);
-              timer.unref();
+              scheduleDetach(session);
             });
             return;
           }

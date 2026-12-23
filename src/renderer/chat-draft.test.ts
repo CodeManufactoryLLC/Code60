@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
 import {
@@ -6,6 +8,7 @@ import {
   ChatDraft,
   chatDraftKey,
   MAX_SAVED_ATTACHMENTS_LENGTH,
+  useChatDraft,
 } from "./chat-draft.js";
 
 const attachment = {
@@ -450,5 +453,29 @@ describe("files read for a shared draft", () => {
     finish("unknown");
     expect(draft.snapshot()).toMatchObject({ text: "", attachments: [] });
     expect(draft.snapshot().unsent).toEqual([expect.objectContaining({ text: "caption" })]);
+  });
+});
+
+const discardedDraftKey = "code60.orchestrationDraft:discarded-render";
+function Draft() {
+  return createElement("p", null, useChatDraft(discardedDraftKey).draft);
+}
+
+describe("shared drafts", () => {
+  it("keeps nothing from a render that never committed", () => {
+    // Server rendering runs render and memo but never effects, like a discarded render.
+    const saved = storage();
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("sessionStorage", saved);
+    const key = discardedDraftKey;
+    try {
+      saved.setItem(key, "first");
+      expect(renderToStaticMarkup(createElement(Draft))).toBe("<p>first</p>");
+      saved.setItem(key, "second");
+      // A draft left behind by the first render would still show its stale text.
+      expect(renderToStaticMarkup(createElement(Draft))).toBe("<p>second</p>");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -518,35 +518,41 @@ export function createBrowserClient(
         throw new Error("Connection lost. Pair again if the backend restarted.");
       }
       const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      retry = 250;
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        if (buffer.length > GATEWAY_LIMITS.streamBytes)
-          throw new Error("Event stream exceeded its limit.");
-        for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-          const line = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          if (!line.startsWith("data: ")) continue;
-          const frame = JSON.parse(line.slice(6)) as GatewayFrame;
-          if (frame.event === "resync" || (sequence && frame.sequence !== sequence + 1)) {
-            void api
-              .appSummary?.()
-              .then((snapshot) => events.emit("update", snapshot))
-              .catch(() => {});
-            void api
-              .alerts?.({ action: "list" })
-              .then((snapshot) => events.emit("alerts-changed", snapshot))
-              .catch(() => {});
+      // A bad frame, an oversized stream or a throwing handler ends this attempt; cancel the
+      // reader so its connection closes before the next attempt opens another.
+      try {
+        const decoder = new TextDecoder();
+        let buffer = "";
+        retry = 250;
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buffer += decoder.decode(chunk.value, { stream: true });
+          if (buffer.length > GATEWAY_LIMITS.streamBytes)
+            throw new Error("Event stream exceeded its limit.");
+          for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
+            const line = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            if (!line.startsWith("data: ")) continue;
+            const frame = JSON.parse(line.slice(6)) as GatewayFrame;
+            if (frame.event === "resync" || (sequence && frame.sequence !== sequence + 1)) {
+              void api
+                .appSummary?.()
+                .then((snapshot) => events.emit("update", snapshot))
+                .catch(() => {});
+              void api
+                .alerts?.({ action: "list" })
+                .then((snapshot) => events.emit("alerts-changed", snapshot))
+                .catch(() => {});
+            }
+            if (frame.event === "resync") ready();
+            sequence = frame.sequence;
+            events.emit(frame.event, frame.value);
+            onFrame(frame);
           }
-          if (frame.event === "resync") ready();
-          sequence = frame.sequence;
-          events.emit(frame.event, frame.value);
-          onFrame(frame);
         }
+      } finally {
+        void reader.cancel().catch(() => {});
       }
     } catch {
       if (!abort.signal.aborted) onFrame({ sequence, event: "disconnected" });
