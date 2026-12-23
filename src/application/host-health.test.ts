@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { GitReadiness, Snapshot } from "../bridge/index.js";
 import { HostHealth, type HostHealthPorts } from "./host-health.js";
@@ -69,5 +72,33 @@ describe("HostHealth", () => {
       providerCommand,
     });
     expect(Array.isArray(host.providers())).toBe(true);
+  });
+
+  it("reports only open projects whose folder is missing or not a folder", async () => {
+    const root = mkdtempSync(join(tmpdir(), "host-health-"));
+    try {
+      const file = join(root, "a-file");
+      writeFileSync(file, "x");
+      const paths = [root, join(root, "gone"), file];
+      const { host } = health({
+        summary: () =>
+          ({
+            knownProjects: paths.map((path, index) => ({
+              id: `p${index}`,
+              instanceId: `p${index}`,
+              unsaved: true as const,
+              path,
+              openedAt: "",
+              loaded: { active: false, chatIds: [], workerIds: [] },
+            })),
+          }) as unknown as Snapshot,
+      });
+      await expect(host.projectFolderProblems()).resolves.toEqual([
+        { label: "gone", problem: "the folder is missing" },
+        { label: "a-file", problem: "the path is not a folder" },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

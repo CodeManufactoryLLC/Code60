@@ -3,7 +3,12 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MEMORY_MAINTENANCE_MS, MemoryService } from "../src/application/memory-service.js";
+import {
+  MEMORY_FAILURE_THRESHOLD,
+  MEMORY_MAINTENANCE_MS,
+  MemoryService,
+  redactFailureReason,
+} from "../src/application/memory-service.js";
 import { MemoryStore } from "../src/application/memory-store.js";
 import { MemoryToolHost } from "../src/application/memory-tool-host.js";
 import { memorySearch } from "../src/application/memory-worker.js";
@@ -556,6 +561,80 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(settled.count).toBeGreaterThan(0);
     first.dispose();
     second.dispose();
+  });
+  describe("learning failures", () => {
+    async function conversation() {
+      service.limits.capacity = 32000;
+      const m = runtime();
+      exchange(m);
+      await m.prepare(turn(), new AbortController().signal);
+      return { m, cid: must(store.snapshot().conversations[0]).id };
+    }
+    async function failOnce(cid: string, reason: string) {
+      helpers.startError = new Error(reason);
+      await expect(service.generate(cid)).rejects.toThrow();
+    }
+    it("does not raise the warning for one failed job, and shows a note with the cause", async () => {
+      const { m, cid } = await conversation();
+      await failOnce(cid, "provider exploded at /Users/someone/secret/path");
+      const snapshot = await service.snapshot();
+      expect(snapshot.warning).toBeNull();
+      expect(snapshot.learningFailure).toMatchObject({ category: "provider", count: 1 });
+      expect(snapshot.learningFailure?.reason).not.toContain("/Users/someone");
+      expect(snapshot.note).toContain("provider");
+      m.dispose();
+    });
+    it("raises a cause-specific warning after repeated failures and clears it on success", async () => {
+      const { m, cid } = await conversation();
+      const original = must(vi.mocked(service.call).getMockImplementation());
+      vi.mocked(service.call).mockImplementation(async (op: string, ...args: unknown[]) => {
+        if (op === "publish") throw new Error("ENOSPC: no space left on device");
+        return original(op, ...args);
+      });
+      for (let i = 0; i < MEMORY_FAILURE_THRESHOLD; i++)
+        await expect(service.generate(cid)).rejects.toThrow("ENOSPC");
+      const warned = await service.snapshot();
+      expect(warned.learningFailure).toMatchObject({
+        category: "storage",
+        count: MEMORY_FAILURE_THRESHOLD,
+      });
+      expect(warned.warning).toContain("Learning is unavailable");
+      expect(warned.warning).toContain("disk space");
+      expect(warned.warning).not.toContain("verified provider");
+      vi.mocked(service.call).mockImplementation(original);
+      expect(await service.generate(cid)).toBeDefined();
+      const cleared = await service.snapshot();
+      expect(cleared.warning).toBeNull();
+      expect(cleared.learningFailure).toBeNull();
+      m.dispose();
+    });
+    it("a success among failures resets the count", async () => {
+      const { m, cid } = await conversation();
+      await failOnce(cid, "provider down");
+      await failOnce(cid, "provider down");
+      helpers.startError = undefined;
+      expect(await service.generate(cid)).toBeDefined();
+      exchange(m, "A second exchange about deploys.");
+      await m.prepare(turn(), new AbortController().signal);
+      await failOnce(cid, "provider down");
+      expect((await service.snapshot()).warning).toBeNull();
+      expect((await service.snapshot()).learningFailure?.count).toBe(1);
+      m.dispose();
+    });
+    it("names the provider only for provider failures", async () => {
+      const { m, cid } = await conversation();
+      for (let i = 0; i < MEMORY_FAILURE_THRESHOLD; i++) await failOnce(cid, "login required");
+      const warning = (await service.snapshot()).warning ?? "";
+      expect(warning).toContain("fixture");
+      expect(warning).not.toContain("disk");
+      m.dispose();
+    });
+    it("redacts paths, emails and long tokens", () => {
+      const reason = redactFailureReason(
+        new Error(`failed for a@b.com at /home/x/y.db with ${"k".repeat(40)}\nstack`),
+      );
+      expect(reason).toBe("failed for <email> at <path> with <secret>");
+    });
   });
   it("rejects a stale recall preparation if Off is saved while search is in flight", async () => {
     const m = runtime();

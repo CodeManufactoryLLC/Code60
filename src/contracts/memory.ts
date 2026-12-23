@@ -105,10 +105,30 @@ export const memoryActionSchema = z.discriminatedUnion("type", [
 ]);
 export type MemoryAction = z.infer<typeof memoryActionSchema>;
 export type MemoryBrowse = z.infer<typeof memoryBrowseSchema>;
+/** Why the last learning attempts failed: a category and a redacted reason. */
+export const MEMORY_FAILURE_CATEGORIES = [
+  "provider",
+  "validation",
+  "storage",
+  "sidecar",
+  "timeout",
+] as const;
+export type MemoryFailureCategory = (typeof MEMORY_FAILURE_CATEGORIES)[number];
+export interface MemoryLearningFailure {
+  category: MemoryFailureCategory;
+  /** Redacted: no paths, emails or long tokens. */
+  reason: string;
+  /** Consecutive failed learning jobs since the last successful publish. */
+  count: number;
+  at: string;
+}
 export interface MemorySnapshot {
   settings: MemorySettings;
   provider: string | null;
   warning: string | null;
+  /** Lower-level note for failures that have not yet formed a pattern. */
+  note?: string | null;
+  learningFailure?: MemoryLearningFailure | null;
   busy: boolean;
   count: number;
   bytes: number;
