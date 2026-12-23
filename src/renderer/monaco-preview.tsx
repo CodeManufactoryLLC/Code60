@@ -1,25 +1,22 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { fileLanguage, monaco, useMonacoTheme } from "./monaco-runtime.js";
+import {
+  type PreviewBackend,
+  PreviewEditorContext,
+  PreviewEditorHost,
+} from "./preview-editor-host.js";
 import { monospaceFont } from "./typography.js";
 
 export type PreviewViewState = monaco.editor.ICodeEditorViewState;
 
-export default function MonacoPreview({
-  text,
-  path,
-  viewState,
-}: {
-  text: string;
-  path: string;
-  viewState?: { current: PreviewViewState | null } | undefined;
-}) {
-  useMonacoTheme();
-  const container = useRef<HTMLDivElement>(null);
-  const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const retainedView = useRef(viewState);
-  useEffect(() => {
-    if (!container.current) return;
-    const instance = monaco.editor.create(container.current, {
+const backend: PreviewBackend = {
+  createElement() {
+    const element = document.createElement("div");
+    element.className = "file-preview-editor-host";
+    return element;
+  },
+  createEditor(element) {
+    const instance = monaco.editor.create(element, {
       readOnly: true,
       domReadOnly: true,
       automaticLayout: true,
@@ -33,33 +30,44 @@ export default function MonacoPreview({
       stickyScroll: { enabled: false },
       ariaLabel: "Read-only file content",
     });
-    editor.current = instance;
-    return () => {
-      if (retainedView.current) retainedView.current.current = instance.saveViewState();
-      instance.dispose();
-      editor.current = null;
+    return {
+      // The host only hands back models and view states this backend made.
+      setModel: (model) => instance.setModel(model as monaco.editor.ITextModel | null),
+      saveViewState: () => instance.saveViewState(),
+      restoreViewState: (view) => instance.restoreViewState(view as PreviewViewState),
+      dispose: () => instance.dispose(),
     };
-  }, []);
+  },
+  createModel: (text, path) => monaco.editor.createModel(text, fileLanguage(path)),
+};
+
+export default function MonacoPreview({
+  text,
+  path,
+  document: key = path,
+  viewState,
+}: {
+  text: string;
+  path: string;
+  /** Identifies the document within its panel when a path alone does not. Defaults to `path`. */
+  document?: string;
+  viewState?: { current: PreviewViewState | null } | undefined;
+}) {
+  useMonacoTheme();
+  const container = useRef<HTMLDivElement>(null);
+  const retainedView = useRef(viewState);
+  const shared = useContext(PreviewEditorContext);
+  const [own] = useState(() => new PreviewEditorHost());
+  const host = shared ?? own;
   useEffect(() => {
-    const instance = editor.current;
-    if (!instance) return;
-    const language = fileLanguage(path);
-    const model = monaco.editor.createModel("", language);
-    instance.setModel(model);
-    return () => {
-      if (editor.current === instance) instance.setModel(null);
-      model.dispose();
-    };
-  }, [path]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A path change creates a new model that also needs its contents.
+    const element = container.current;
+    if (!element) return;
+    return () => host.release(element, retainedView.current);
+  }, [host]);
+  useEffect(() => () => own.dispose(), [own]);
   useEffect(() => {
-    const instance = editor.current;
-    const model = instance?.getModel();
-    if (!instance || !model) return;
-    const view = retainedView.current?.current ?? instance.saveViewState();
-    if (retainedView.current) retainedView.current.current = null;
-    model.setValue(text);
-    if (view) instance.restoreViewState(view);
-  }, [text, path]);
+    if (!container.current) return;
+    host.show(backend, container.current, { key, path, text }, retainedView.current);
+  }, [host, key, path, text]);
   return <div className="file-preview-editor" ref={container} />;
 }

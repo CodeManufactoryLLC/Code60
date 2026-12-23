@@ -405,9 +405,16 @@ button.file-open-link {
 .file-preview-editor {
   --letter-spacing: normal;
   text-transform: none;
+  position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;
+}
+
+/* The shared editor's own element: it moves between previews, so each one only places it. */
+.file-preview-editor-host {
+  position: absolute;
+  inset: 0;
 }
 
 .file-column-resize {

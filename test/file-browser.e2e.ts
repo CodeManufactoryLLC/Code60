@@ -279,6 +279,65 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
   }
 });
 
+test("browser: file tabs of one panel share a single preview editor", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "alpha");
+    await mkdir(repo, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    for (const name of ["one", "two"]) await writeFile(join(repo, `${name}.txt`), `${name} text\n`);
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    await newProjectSession(page, "alpha");
+    const selector = page.getByRole("combobox", { name: "Files view", exact: true });
+    const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
+    if (!(await selector.isVisible()))
+      await toggle.and(page.locator('[aria-expanded="false"]')).click();
+    const show = async (name: string) => {
+      await selector.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const preview = page.getByRole("complementary", { name: "File preview" });
+    const editor = page.locator(".file-preview-editor-host");
+    await show("File Explorer");
+    await tree.getByRole("treeitem", { name: "one.txt", exact: true }).press("Enter");
+    await expect(preview).toContainText("one text");
+    // A mark on the editor's element survives only if later tabs reuse that same editor.
+    await editor.evaluate((element) => element.setAttribute("data-kept", "true"));
+    await show("File Explorer");
+    await tree.getByRole("treeitem", { name: "two.txt", exact: true }).press("Enter");
+    await expect(preview).toContainText("two text");
+    // Returning to an open file shows its kept contents at once: no loading status in between.
+    await page.evaluate(() => {
+      const seen = { loading: false };
+      Object.assign(window, { previewLoading: seen });
+      new MutationObserver(() => {
+        if (document.querySelector(".file-inspector .files-status")) seen.loading = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await show("one.txt");
+    await expect(preview).toContainText("one text");
+    await expect(preview).not.toContainText("two text");
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { previewLoading: { loading: boolean } }).previewLoading,
+      ),
+    ).toEqual({ loading: false });
+    await expect(editor).toHaveCount(1);
+    await expect(editor).toHaveAttribute("data-kept", "true");
+    const bounds = await editor.boundingBox();
+    expect(bounds?.width).toBeGreaterThan(100);
+    expect(bounds?.height).toBeGreaterThan(100);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: Add Project opens 3 sibling projects, the tree reopens at their parent, and a new folder can be made", async ({
   browser,
 }) => {

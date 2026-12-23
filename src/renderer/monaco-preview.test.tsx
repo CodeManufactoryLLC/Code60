@@ -1,0 +1,165 @@
+import type { DependencyList } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import MonacoPreview from "./monaco-preview.js";
+import { PreviewEditorHost } from "./preview-editor-host.js";
+
+type Slot = { value?: unknown; dependencies?: DependencyList; cleanup?: unknown };
+const hooks = vi.hoisted(() => ({
+  slots: [] as Slot[],
+  index: 0,
+  context: null as unknown,
+  container: undefined as unknown,
+}));
+const monaco = vi.hoisted(() => {
+  const state = {
+    editors: [] as {
+      element: unknown;
+      model: unknown;
+      scroll: number;
+      disposed: boolean;
+    }[],
+    models: [] as { text: string; language: string; disposed: boolean }[],
+  };
+  return {
+    state,
+    editor: {
+      create(element: unknown) {
+        const editor = { element, model: null as unknown, scroll: 0, disposed: false };
+        state.editors.push(editor);
+        return {
+          setModel(model: unknown) {
+            editor.model = model;
+            editor.scroll = 0;
+          },
+          saveViewState: () => ({ scroll: editor.scroll }),
+          restoreViewState(view: { scroll: number }) {
+            editor.scroll = view.scroll;
+          },
+          dispose() {
+            editor.disposed = true;
+          },
+        };
+      },
+      createModel(text: string, language: string) {
+        const model = { text, language, disposed: false };
+        state.models.push(model);
+        return {
+          ...model,
+          setValue(next: string) {
+            model.text = next;
+          },
+          dispose() {
+            model.disposed = true;
+          },
+        };
+      },
+    },
+  };
+});
+
+// Supporting lifecycle test only. The real editor, DOM and layout are covered by the browser test.
+vi.mock("./monaco-runtime.js", () => ({
+  monaco,
+  useMonacoTheme: () => {},
+  fileLanguage: (path: string) => path.split(".").at(-1),
+}));
+vi.mock("react", async (original) => {
+  const slot = () => {
+    const index = hooks.index++;
+    hooks.slots[index] ??= {};
+    return hooks.slots[index];
+  };
+  return {
+    ...(await original<typeof import("react")>()),
+    useContext: () => hooks.context,
+    useState: (initial: () => unknown) => {
+      const state = slot();
+      if (!Object.hasOwn(state, "value")) state.value = initial();
+      return [state.value];
+    },
+    useRef: (initial: unknown) => {
+      const state = slot();
+      // The container ref is the only one that starts empty; React would attach it before effects.
+      state.value ??= { current: initial === null ? hooks.container : initial };
+      return state.value;
+    },
+    useEffect: (effect: () => unknown, dependencies: DependencyList) => {
+      const state = slot();
+      const before = state.dependencies;
+      if (before && dependencies.every((value, index) => Object.is(value, before[index]))) return;
+      if (typeof state.cleanup === "function") state.cleanup();
+      state.dependencies = dependencies;
+      state.cleanup = effect();
+    },
+  };
+});
+
+class FakeElement {
+  className = "";
+  parent: FakeElement | undefined;
+  appendChild(child: FakeElement) {
+    child.parent = this;
+  }
+  remove() {
+    this.parent = undefined;
+  }
+}
+
+const container = new FakeElement();
+function render(props: Parameters<typeof MonacoPreview>[0]) {
+  hooks.index = 0;
+  MonacoPreview(props);
+}
+function onlyEditor() {
+  const [editor] = monaco.state.editors;
+  if (!editor) throw new Error("No editor was created");
+  return { editor, element: editor.element as FakeElement };
+}
+function unmount() {
+  for (const slot of hooks.slots) if (typeof slot.cleanup === "function") slot.cleanup();
+  hooks.slots = [];
+}
+
+beforeEach(() => {
+  hooks.slots = [];
+  hooks.context = null;
+  hooks.container = container;
+  monaco.state.editors.length = 0;
+  monaco.state.models.length = 0;
+  vi.stubGlobal("document", { createElement: () => new FakeElement() });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("shows a file in a read-only editor of its own and frees it when it leaves", () => {
+  const viewState = { current: null };
+  render({ text: "one", path: "a.ts", viewState });
+  const { editor, element } = onlyEditor();
+  expect(element.className).toBe("file-preview-editor-host");
+  expect(element.parent).toBe(container);
+  expect(monaco.state.models).toEqual([{ text: "one", language: "ts", disposed: false }]);
+  render({ text: "two", path: "a.ts", viewState });
+  expect(monaco.state.models).toEqual([{ text: "two", language: "ts", disposed: false }]);
+  editor.scroll = 30;
+  unmount();
+  expect(viewState.current).toEqual({ scroll: 30 });
+  expect(editor.disposed).toBe(true);
+  expect(monaco.state.models[0]?.disposed).toBe(true);
+});
+
+it("borrows its panel's editor, keeps it alive and tells two sources of a path apart", () => {
+  hooks.context = new PreviewEditorHost();
+  const viewState = { current: null };
+  render({ text: "now", path: "a.ts", document: "file:a.ts", viewState });
+  const { editor, element } = onlyEditor();
+  editor.scroll = 12;
+  unmount();
+  expect(element.parent).toBeUndefined();
+  expect(editor.disposed).toBe(false);
+  render({ text: "then", path: "a.ts", document: "review:1:a.ts" });
+  unmount();
+  render({ text: "now", path: "a.ts", document: "file:a.ts", viewState });
+  expect(monaco.state.editors).toHaveLength(1);
+  expect(monaco.state.models.map((model) => model.text)).toEqual(["now", "then"]);
+  expect(editor.scroll).toBe(12);
+  expect(viewState.current).toBeNull();
+});

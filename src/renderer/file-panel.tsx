@@ -9,6 +9,7 @@ import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 import { type PanelPage, PanelShell } from "./panel-shell.js";
+import { PreviewEditorContext, PreviewEditorHost } from "./preview-editor-host.js";
 import { ReviewFilePreview } from "./review-content.js";
 import { ReviewPanelLoader } from "./review-panel.js";
 import { ReviewPreviewPanel } from "./review-preview.js";
@@ -76,6 +77,9 @@ export function FilePanel({
   }, []);
   const [hiddenFiles, setHiddenFiles] = useState(false);
   const views = useRef(new Map<number, { current: PreviewViewState | null }>());
+  // File tabs share one editor: switching tabs swaps its model instead of building an editor.
+  const [previewEditor] = useState(() => new PreviewEditorHost());
+  useEffect(() => () => previewEditor.dispose(), [previewEditor]);
   const selected = tabs.entries.find((tab) => tab.id === tabs.active);
   const selectedReview =
     selected?.kind === "revision"
@@ -162,7 +166,7 @@ export function FilePanel({
       onToggle={onToggle}
     >
       {(focusActiveTab) => (
-        <>
+        <PreviewEditorContext value={previewEditor}>
           {changesContent && (
             <div className="file-panel-changes" hidden={selected?.kind !== "changes"}>
               {changesContent}
@@ -312,7 +316,7 @@ export function FilePanel({
               viewState={views.current.get(selected.id)}
             />
           ) : null}
-        </>
+        </PreviewEditorContext>
       )}
     </PanelShell>
   );
