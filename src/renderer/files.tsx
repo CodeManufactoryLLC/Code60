@@ -14,6 +14,7 @@ import type {
   FileContext,
   FileDirectory,
   FileEntry,
+  FilePreview,
   FileSnapshot,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -23,7 +24,7 @@ import { CarbonTree, type TreeItem } from "./carbon/tree.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
-import { FileBrowserState } from "./file-browser-state.js";
+import { FileBrowserState, useKeptPreview } from "./file-browser-state.js";
 import { sameFileContext } from "./file-navigation.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
@@ -118,9 +119,11 @@ export function useFiles(
       ? directorySnapshot
       : null;
   const roots = project ? [{ path: project, label: `Project: ${pathLabel(project)}` }] : [];
+  const kept = useKeptPreview(owner, preview, files?.preview);
   return {
     root,
     preview,
+    kept,
     selectedFile,
     expanded,
     setExpanded,
@@ -143,6 +146,8 @@ export interface FileBrowser {
   expanded: string[];
   setExpanded(change: string[] | ((previous: string[]) => string[])): void;
   files: Pick<FileSnapshot, "directories" | "preview"> | null;
+  /** The previewed file's last loaded contents, while `files` does not yet hold its current ones. */
+  kept?: FilePreview | undefined;
   directories: FileDirectory[];
   roots: { path: string; label: string }[];
   setRoot?: (root: string) => void;
@@ -356,6 +361,15 @@ function FileTree({
   );
 }
 
+/** What the inspector shows for the open file: its current contents, else its last loaded ones. */
+export function shownPreview(
+  browser: Pick<FileBrowser, "preview" | "files" | "kept">,
+): FilePreview | null {
+  const path = browser.preview;
+  if (browser.files?.preview?.path === path) return browser.files.preview;
+  return browser.kept?.path === path ? browser.kept : null;
+}
+
 export function FileInspector({
   browser,
   viewState,
@@ -365,7 +379,7 @@ export function FileInspector({
 }) {
   const path = browser.preview;
   if (path === null) return null;
-  const preview = browser.files?.preview?.path === path ? browser.files.preview : null;
+  const preview = shownPreview(browser);
   return (
     <aside className="file-inspector" aria-label="File preview">
       <div className="file-inspector-context">
@@ -395,7 +409,12 @@ export function FileInspector({
             </p>
           }
         >
-          <MonacoPreview text={preview.text} path={path} viewState={viewState} />
+          <MonacoPreview
+            text={preview.text}
+            path={path}
+            document={`file:${browser.root}:${path}`}
+            viewState={viewState}
+          />
         </Suspense>
       ) : (
         <p className="files-status" role="status">

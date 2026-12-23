@@ -125,6 +125,7 @@ export function ReviewFilePreview({
               : result.content.modified
           }
           path={result.content.file.path}
+          document={`review:${address.reviewId}:${address.revisionId}:${address.fileKey}`}
           viewState={viewState}
         />
       </Suspense>

@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: How a workstream's branches are reviewed, pushed and merged, what waits for the person, how the daily limit counts time, and what happens after a restart.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/application/plugins/workstreams/delivery.ts
   - src/application/plugins/workstreams/delivery-store.ts
@@ -31,6 +31,7 @@ The Work Owner decides when to review, push, open and merge. Code60 fixes no ord
 - Only `code60/` branches are pushed. The Work Owner may force a push, which replaces that branch on GitHub. A push, an opened pull request and a merge each name the exact commit.
 - Merging is not held back by checks or a missing review. GitHub's own branch rules decide. The record says when a merge had no independent review of its commit.
 - A pull request opened from a subagent's branch is linked to the task that names the subagent.
+- A pull request's record keeps the time GitHub gives for its merge, from the read that first finds it merged. Workstream Home counts the merges of the last 24 hours from it. A record an earlier release saved as merged has no such time; Home shows a dash for its counts until that record is a day old, and never a guessed number.
 
 ## 2. How far agents go
 

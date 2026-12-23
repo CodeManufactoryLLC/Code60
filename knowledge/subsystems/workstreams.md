@@ -66,7 +66,6 @@ A person can also add assistants, each of which looks after one thing and report
 ## 4. Agreement
 
 - `code60_ask_person` shows a question, or a file with approve, disagree and request changes. It pauses nothing. The answer arrives as the person's next message.
-- Any other decision can be asked with `code60_ask_options`, a card of questions with options that every orchestrator chat has.
 - Code60 keeps the exact text the person approved. When the file changes later, the Work Owner reads both versions.
 - A new question about the same file replaces the one that waits.
 
@@ -109,6 +108,11 @@ A person can also add assistants, each of which looks after one thing and report
 - A brief is written past the daily limit and after an earlier Stop, because the person asked for it by coming back. Stop takes back one that is being written.
 - If the Work Owner's chat is not open, nothing is asked and the visit is not recorded, so the next visit asks again.
 
-## 10. Verification
+## 10. Home
 
-`src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts`, `src/application/brief-reader.test.ts`, `test/workstreams.e2e.ts` and `test/workstream-delivery.test.ts` cover this behaviour.
+- Choosing a workstream's own row shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only that row does; creating or reopening one opens the Work Owner's chat.
+- **Work Owner** under Agents opens the chat. Home ends when any conversation is opened.
+
+## 11. Verification
+
+`src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts`, `src/application/brief-reader.test.ts`, `src/renderer/workstreams/workstreams.test.tsx`, `test/workstreams.e2e.ts` and `test/workstream-delivery.test.ts` cover this behaviour.

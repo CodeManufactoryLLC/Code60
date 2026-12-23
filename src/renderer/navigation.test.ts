@@ -110,13 +110,13 @@ describe("navigation registry", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
     // Chat has its own commands, so Chats' row is not a page command here.
-    expect(labels.slice(0, 5)).toEqual(["Inbox", "Projects", "Search", "System", "Settings"]);
+    expect(labels.slice(0, 2)).toEqual(["Projects", "System"]);
     // Custom Assistants has no row, but its command still opens Chats at its assistants.
     expect(labels).toContain("Custom Assistants");
     // The retired pages have no commands: each only opens the page that took it over.
     for (const id of retired)
       expect(commands.map((command) => command.id)).not.toContain(pageCommandId(id));
-    const rest = labels.slice(5);
+    const rest = labels.slice(2);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");

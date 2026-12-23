@@ -16,6 +16,7 @@ import type { FoundPull, WorkstreamDelivery } from "./delivery.js";
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 const BRANCH = "code60/claude-1";
+const MERGED_AT = "2026-12-23T10:00:00Z";
 const commitOf = (n: number) => String(n).repeat(40);
 
 let home: string;
@@ -74,10 +75,11 @@ function github() {
     branches: async () => pulls.map(({ branch }) => branch),
     pull: (_project, number) =>
       step("read", () => {
-        const { state, head, branch, base, inQueue = false } = get(number);
+        const { state, head, branch, base, inQueue = false, mergedAt } = get(number);
         return {
           ...{ id: "PR", state, head, branch, base, queue: false, inQueue },
           mergeCommit: null,
+          mergedAt: mergedAt ?? null,
           mergeable: "yes" as const,
           checks: { ...checks },
           required: null,
@@ -102,6 +104,7 @@ function github() {
         const pull = get(number);
         if (pull.head !== head || pull.state !== "open") throw new Error("conflict");
         pull.state = "merged";
+        pull.mergedAt = MERGED_AT;
         sent.push(`merge ${number}`);
         return { queued: false };
       }),
@@ -253,8 +256,9 @@ describe("delivering a workstream's branch", () => {
       status: "done",
       note: "Merged without an independent review of this commit.",
     });
+    // GitHub's own merge time is kept, for what Workstream Home counts by the day.
     expect((await work.summary()).pullRequests).toMatchObject([
-      { state: "merged", mergedOutside: false, review: "none" },
+      { state: "merged", mergedOutside: false, review: "none", mergedAt: MERGED_AT },
     ]);
     // Relay learns of the merge from here.
     expect(work.host().active()).toMatchObject([{ pulls: [{ number: 412, state: "merged" }] }]);
@@ -305,10 +309,26 @@ describe("delivering a workstream's branch", () => {
     expect((await work.summary()).pullRequests).toMatchObject([
       { number: 7, openedOutside: true, mergedOutside: false },
     ]);
+    expect((await work.summary()).pullRequests[0]).not.toHaveProperty("mergedAt");
     work.remote.get(7).state = "merged";
     await work.deliver({ action: "status" });
+    // GitHub gave no merge time: none is made up.
     expect((await work.summary()).pullRequests).toMatchObject([
       { state: "merged", mergedOutside: true },
+    ]);
+    expect((await work.summary()).pullRequests[0]).not.toHaveProperty("mergedAt");
+  });
+
+  it("keeps the merge time of a pull request first seen after its merge", async () => {
+    const work = await started();
+    await work.deliver({ action: "push", branch: BRANCH });
+    work.remote.pulls.push({
+      ...{ repository: "acme/shop", number: 7, title: "By hand", branch: BRANCH },
+      ...{ base: "main", head: commitOf(1), state: "merged", mergedAt: MERGED_AT },
+    });
+    await work.invoke("workstreams", "refresh", { ...identity, id: work.id });
+    expect((await work.summary()).pullRequests).toMatchObject([
+      { number: 7, state: "merged", mergedOutside: true, mergedAt: MERGED_AT },
     ]);
   });
 });

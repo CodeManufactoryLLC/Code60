@@ -2,7 +2,15 @@ import { Folder, FolderOpen } from "@carbon/icons-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, FileDirectory, FileSnapshot } from "../bridge/index.js";
-import { type FileBrowser, FilesPage, fileTreeItems, useFiles } from "./files.js";
+import { FileBrowserState } from "./file-browser-state.js";
+import {
+  type FileBrowser,
+  FileInspector,
+  FilesPage,
+  fileTreeItems,
+  shownPreview,
+  useFiles,
+} from "./files.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
 const context = { project: "/project", root: "/project", directories: [""], preview: "a.ts" };
@@ -16,16 +24,24 @@ function Probe({
   preview,
   active,
   capture,
+  owner,
 }: {
   snapshot: ShownSnapshot;
   preview: string | null;
   active: boolean;
   capture(browser: FileBrowser): void;
+  owner?: FileBrowserState | undefined;
 }) {
-  capture(useFiles({} as ApplicationClient, snapshot, active, preview));
+  capture(useFiles({} as ApplicationClient, snapshot, active, preview, owner));
   return null;
 }
-function read(current: FileSnapshot, preview: string | null, active = true, project = "/project") {
+function read(
+  current: FileSnapshot,
+  preview: string | null,
+  active = true,
+  project = "/project",
+  owner?: FileBrowserState,
+) {
   let browser: FileBrowser | undefined;
   const snapshot = {
     database: "/db",
@@ -38,6 +54,7 @@ function read(current: FileSnapshot, preview: string | null, active = true, proj
       snapshot={snapshot}
       active={active}
       preview={preview}
+      owner={owner}
       capture={(value) => {
         browser = value;
       }}
@@ -51,6 +68,34 @@ describe("active file snapshots", () => {
     expect(read(files, "a.ts")?.files?.preview?.text).toBe("old file");
     expect(read(files, "b.ts")?.files).toBeNull();
     expect(read(files, null)?.files).toBeNull();
+  });
+  it("shows a reopened file's last loaded contents while its current ones load", () => {
+    const owner = new FileBrowserState("/db:/project");
+    const b = { path: "b.ts", text: "b before", size: 8, modifiedAt: null, error: null };
+    owner.keepPreview(b);
+    const reopened = read(files, "b.ts", true, "/project", owner);
+    expect(reopened?.files).toBeNull();
+    expect(reopened?.kept).toBe(b);
+    expect(reopened && shownPreview(reopened)).toBe(b);
+    // Current contents replace the kept ones, and a file never shows another file's contents.
+    const loaded = read(files, "a.ts", true, "/project", owner);
+    expect(loaded?.kept).toBeUndefined();
+    expect(loaded && shownPreview(loaded)).toBe(files.preview);
+    expect(shownPreview({ preview: "c.ts", files: null, kept: b })).toBeNull();
+    expect(read(files, null, true, "/project", owner)?.kept).toBeUndefined();
+  });
+  it("describes a reopened file from its kept contents instead of only a loading status", () => {
+    const kept = { path: "b.ts", text: "b before", size: 1234, modifiedAt: null, error: null };
+    const inspector = (change: Partial<FileBrowser>) =>
+      renderToStaticMarkup(
+        <FileInspector
+          browser={
+            { root: "/project", roots: [], error: "", files: null, ...change } as FileBrowser
+          }
+        />,
+      );
+    expect(inspector({ preview: "b.ts", kept })).toContain("1,234 bytes");
+    expect(inspector({ preview: "b.ts" })).not.toContain("File information");
   });
   it("rejects late results from another project or an inactive panel", () => {
     expect(read(files, "a.ts", true, "/other-project")?.files).toBeNull();

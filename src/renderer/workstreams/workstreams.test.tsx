@@ -4,18 +4,27 @@ import type {
   CustomAgentSummary,
   DesktopRun,
   OrchestrationChat,
+  WorkstreamPull,
   WorkstreamSummary,
   WorkstreamTask,
 } from "../../bridge/index.js";
 import type { TreeItem } from "../carbon/tree.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
 import {
+  HOME_ROWS,
+  homeRows,
+  homeWaiting,
   isQuiet,
   matchingViews,
   parseRow,
   provisionalTitle,
+  pullStats,
   rowKey,
+  splitPulls,
+  statText,
   stepMarks,
+  taskBar,
   type WorkstreamView,
   workspaceEntries,
   workstreamViews,
@@ -70,6 +79,12 @@ describe("the workstream list", () => {
     ]);
     expect(views[0]?.agents).toEqual([]);
     expect(views[1]?.agents).toHaveLength(2);
+    // The Work Owner sits right under Agents, and the agents it started have a group there.
+    const agents = workstreamItems(views, new Map())
+      .find((item) => item.label === "one")
+      ?.children?.find((item) => item.label === "Agents")?.children;
+    expect(agents?.map((item) => item.label)).toEqual(["Work Owner", "Subagents"]);
+    expect(agents?.[1]?.children?.map((item) => JSON.parse(item.id).runId)).toEqual(["run-1"]);
   });
 
   it("finds a workstream by its name or by a task", () => {
@@ -121,7 +136,16 @@ describe("the workstream tree", () => {
     expect(isQuiet({ ...(first as WorkstreamView), waiting: 0 })).toBe(false);
     // A card of questions needs the person too.
     const asking = { ...chat, optionCards: [{ id: "c" }] } as unknown as OrchestrationChat;
-    expect(workstreamViews([summary("one")], [asking], [], [agent("Tracker")])[0]?.waiting).toBe(2);
+    const [held] = workstreamViews([summary("one")], [asking], [], [agent("Tracker")]);
+    expect(held?.waiting).toBe(2);
+    const idle = { ...asking, run: { id: "r", status: "idle", pending: [] } };
+    const [open] = workstreamViews(
+      [summary("one")],
+      [idle as unknown as OrchestrationChat],
+      [],
+      [agent("Tracker")],
+    );
+    expect(homeWaiting(open as WorkstreamView)).toMatchObject([{ label: "Tracker" }]);
     const group = workstreamItems(views, new Map())[0]?.children?.[0];
     expect(group?.label).toBe("Assistants");
     expect(group?.children?.map(({ label }) => label)).toEqual([
@@ -157,11 +181,12 @@ describe("the workstream tree", () => {
         workstreamViews([summary("one", { tasks: linked })], [owner], [run]),
         new Map(),
       );
-      const rows = items[0]?.children?.find(({ label }) => label === "Agents")?.children ?? [];
+      const agents = items[0]?.children?.find(({ label }) => label === "Agents")?.children ?? [];
       // The Work Owner is never archived, and the subagent has one row in either place.
-      expect(rows[0]?.label).toBe("Work Owner");
+      expect(agents.map(({ label }) => label)).toEqual(["Work Owner", "Subagents"]);
+      const rows = agents[1]?.children ?? [];
       const group = rows.find(({ label }) => label === "Archived");
-      expect([...rows.slice(1).filter((row) => !row.branch), ...(group?.children ?? [])]).toEqual([
+      expect([...rows.filter((row) => !row.branch), ...(group?.children ?? [])]).toEqual([
         expect.objectContaining({ id: expect.stringContaining("run-1") }),
       ]);
       if (group) expect(group.detail).toBe("1");
@@ -225,7 +250,7 @@ describe("the workstream tree", () => {
     expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
   });
 
-  it("gives no row that opens an icon, and keeps the icons of the rows inside", () => {
+  it("gives icons only to the files and folders of the workspace", () => {
     const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
       ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
     const [view] = workstreamViews(
@@ -280,23 +305,12 @@ describe("the workstream tree", () => {
         "Pull requests",
       ]),
     );
-    expect(branches.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
-    const withIcon = all.filter((item) => !item.branch && item.icon).map((item) => item.label);
-    expect(withIcon).toEqual(
-      expect.arrayContaining([
-        "Tracker",
-        "Add assistant",
-        "notes.md",
-        "a.md",
-        "Work Owner",
-        "open",
-        "stuck",
-        "x",
-        "Add task",
-        "t",
-        "7 Change",
-      ]),
-    );
+    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([
+      "docs",
+      "deep",
+      "a.md",
+      "notes.md",
+    ]);
   });
 
   it("leaves the tasks folder out of the workspace", () => {
@@ -401,4 +415,166 @@ it("asks for a project folder when none is open", () => {
     />,
   );
   expect(html).toContain("Open Project Folder");
+});
+
+describe("Workstream Home", () => {
+  const NOW = Date.parse("2026-12-23T12:00:00Z");
+  const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+  const pull = (number: number, change: Partial<WorkstreamPull> = {}) =>
+    ({
+      repository: "acme/shop",
+      number,
+      title: `Change ${number}`,
+      state: "open",
+      updatedAt: hoursAgo(1),
+      ...change,
+    }) as WorkstreamPull;
+  const home = (change: Partial<WorkstreamSummary> = {}, view: Partial<WorkstreamView> = {}) => {
+    const [made] = workstreamViews([summary("Orders", change)], [], []);
+    if (!made) throw new Error("no view");
+    return renderToStaticMarkup(
+      <WorkstreamHome
+        view={{ ...made, ...view }}
+        now={NOW}
+        onOwner={noop}
+        onAgent={noop}
+        onAssistant={noop}
+        onItem={noop}
+      />,
+    );
+  };
+
+  it("fills a task's bar by its steps, and says what an empty bar means", () => {
+    const steps = [{ text: "Read", done: true }, { text: "Write" }, { text: "Tell" }];
+    expect(taskBar({ status: "open", steps })).toEqual({
+      value: 1,
+      max: 3,
+      text: "1 of 3 steps done",
+    });
+    expect(taskBar({ status: "blocked", steps }).text).toBe("Blocked, 1 of 3 steps done");
+    expect(taskBar({ status: "open" })).toEqual({ value: 0, max: 1, text: "No steps" });
+    expect(taskBar({ status: "done" })).toEqual({ value: 1, max: 1, text: "Done" });
+    const html = home({ tasks: [task("Write rows", { steps })] });
+    expect(html).toMatch(/role="progressbar"[^>]*aria-valuenow="1"/);
+    expect(html).toMatch(/aria-valuemax="3"/);
+    expect(html).toContain("Progress of Write rows");
+    expect(html).toContain("1 of 3 steps done");
+  });
+
+  it("shows open tasks first and cuts a long list off until Show All", () => {
+    const open = Array.from({ length: HOME_ROWS + 2 }, (_, at) => `open-${at}`);
+    expect(homeRows(open, ["done"], false)).toEqual({ rows: open.slice(0, HOME_ROWS), hidden: 3 });
+    expect(homeRows(open, ["done"], true)).toEqual({ rows: [...open, "done"], hidden: 0 });
+    const html = home({
+      tasks: [...open.map((id) => task(id)), task("finished", { status: "done" })],
+    });
+    expect(html).toContain("open-4");
+    expect(html).not.toContain("open-5");
+    expect(html).not.toContain("finished");
+    expect(html).toContain(`Show All (${HOME_ROWS + 3})`);
+    expect(home({ tasks: [task("finished", { status: "done" })] })).toContain("No open tasks");
+  });
+
+  it("groups pull requests into open and closed, with a count on each", () => {
+    const pulls = [
+      pull(9, { state: "queued" }),
+      pull(8),
+      pull(7, { state: "merged" }),
+      pull(6, { state: "closed" }),
+      pull(5, { state: "merged" }),
+    ];
+    const split = splitPulls(pulls);
+    expect(split.open.map(({ number }) => number)).toEqual([9, 8]);
+    expect(split.closed.map(({ number }) => number)).toEqual([7, 6, 5]);
+    const html = home({ pullRequests: pulls });
+    expect(html).toContain("Open (2)");
+    expect(html).toContain("Closed (3)");
+    expect(html).toContain("PR 8 - Change 8");
+    expect(html).toContain("In merge queue");
+    // Open starts unfolded and Closed folded.
+    expect([...html.matchAll(/aria-expanded="(true|false)"/g)].map(([, open]) => open)).toEqual([
+      "true",
+      "false",
+    ]);
+  });
+
+  it("counts the merges of the last 24 hours, by the day and by the hour", () => {
+    const pulls = [
+      pull(1, { state: "merged", mergedAt: hoursAgo(1) }),
+      pull(2, { state: "merged", mergedAt: hoursAgo(23) }),
+      pull(3, { state: "merged", mergedAt: hoursAgo(25), updatedAt: hoursAgo(1) }),
+      pull(4, { state: "closed" }),
+      pull(5),
+    ];
+    expect(pullStats(pulls, NOW)).toEqual({ perDay: 2, perHour: 2 / 24 });
+    expect(pullStats([], NOW)).toEqual({ perDay: 0, perHour: 0 });
+    expect(statText(2)).toBe("2.0");
+    expect(statText(14.44)).toBe("14.4");
+    // By the hour two places are shown, so one merge in a day does not read as none.
+    expect(statText(1 / 24, 2)).toBe("0.04");
+    expect(statText(2 / 24, 2)).toBe("0.08");
+    expect(statText(14.4 / 24, 2)).toBe("0.60");
+    const html = home({ pullRequests: pulls });
+    expect(html).toMatch(/PRs\/hour<\/dt><dd><span>0\.08</);
+    expect(html).toMatch(/PRs\/day<\/dt><dd><span>2\.0</);
+  });
+
+  it("shows a dash and no number when a merge time is not known", () => {
+    // Merged before merge times were kept. Its record never changes before the merge, so one
+    // that last changed more than a day ago is known not to count.
+    const old = pull(1, { state: "merged", updatedAt: hoursAgo(30) });
+    expect(pullStats([old, pull(2, { state: "merged", mergedAt: hoursAgo(2) })], NOW)).toEqual({
+      perDay: 1,
+      perHour: 1 / 24,
+    });
+    const unknown = pull(3, { state: "merged", updatedAt: hoursAgo(2) });
+    expect(pullStats([old, unknown], NOW)).toBeUndefined();
+    expect(pullStats([pull(4, { state: "merged", mergedAt: "soon" })], NOW)).toBeUndefined();
+    expect(statText(undefined)).toBe("-");
+    expect(statText(undefined, 2)).toBe("-");
+    const html = home({ pullRequests: [unknown] });
+    expect(html).toMatch(/PRs\/day<\/dt><dd><span aria-hidden="true">-<\/span><span[^>]*>Unknown</);
+    expect(html).not.toMatch(/<dd><span>\d/);
+  });
+
+  it("says so in each part of a workstream that has nothing yet, and keeps its Work Owner", () => {
+    const html = home();
+    expect(html).toContain("No tasks yet");
+    expect(html).toContain("No pull requests yet");
+    expect(html).toContain("Work Owner");
+    expect(html).not.toContain("Needs You");
+    for (const name of ["Agents", "Tasks", "Pull Requests", "Stats"])
+      expect(html).toMatch(new RegExp(`<h3 id="[^"]+">${name}</h3>`));
+    expect(html).toContain('aria-label="Orders home"');
+  });
+
+  it("names the repository, and nothing until it is known", () => {
+    expect(renderToStaticMarkup(<HomeRepository repository="acme/shop" />)).toContain(
+      "github.com/acme/shop",
+    );
+    expect(renderToStaticMarkup(<HomeRepository repository={undefined} />)).toBe("");
+  });
+
+  it("points at who waits on the person, and at a used-up day", () => {
+    const agent = { id: "Tracker", name: "Tracker", revision: 1, archived: false };
+    const view = {
+      agents: [
+        { id: "owner", label: "Work Owner", state: "waiting" as const },
+        { id: "run", label: "Writer", state: "working" as const },
+      ],
+      assistants: [
+        { agent: { ...agent, workstream: "Orders" }, state: "waiting" as const },
+        { agent: { ...agent, id: "Old", archived: true }, state: "waiting" as const },
+      ],
+    };
+    expect(homeWaiting(view)).toEqual([
+      { kind: "agent", id: "owner", label: "Work Owner" },
+      { kind: "assistant", id: "Tracker", label: "Tracker" },
+    ]);
+    const html = home({}, { ...view, held: true, waiting: 2 });
+    expect(html).toContain("Needs You");
+    expect(html).toContain("Daily limit reached");
+    expect(html).toContain("Needs you");
+    expect(html).toContain("Working");
+  });
 });

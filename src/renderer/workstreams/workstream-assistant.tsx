@@ -98,6 +98,7 @@ export function AssistantHeader({
         ownerKey={`workstream-assistant-${id}`}
         title={name}
         actionBarItems={<span ref={timers} />}
+        actionsBesideTitle
         actions={[
           { id: "edit", label: "Edit", run: () => onAction("Edit") },
           { id: "archive", label: "Archive", danger: true, run: () => onAction("Archive") },

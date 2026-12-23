@@ -1,11 +1,11 @@
 import type { IconName } from "./icons.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
-// Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the projects, then
-// the conversational and lookup destinations, and last the System and Settings pages, which list
-// what shows, maintains and configures Code60 itself. Home leaves the sidebar: its id still opens,
-// and opens Chats once a database is connected (`openedPage`).
-export const primaryItems = ["inbox", "projects", "chat", "search", "system", "settings"] as const;
+// Conceptual order (UX-1.2.3): the projects, then the conversations, and last the System page,
+// which lists what shows and maintains Code60 itself. Search and Settings open from their icons in
+// the header, and the Inbox from View all in its Alerts. Home leaves the sidebar: its id still
+// opens, and opens Chats once a database is connected (`openedPage`).
+export const primaryItems = ["projects", "chat", "system"] as const;
 
 type PrimaryItem = (typeof primaryItems)[number];
 
@@ -48,7 +48,7 @@ export const hubPages = {
     "token-vision",
     "updates",
   ],
-} as const satisfies Partial<Record<PrimaryItem, readonly (PageId | SettingsSectionId)[]>>;
+} as const satisfies Partial<Record<PageId, readonly (PageId | SettingsSectionId)[]>>;
 type Hub = keyof typeof hubPages;
 
 /** The hub whose page lists a destination, or undefined for one the sidebar reaches directly. */
@@ -58,19 +58,19 @@ export function hubOf(id: string): Hub | undefined {
   );
 }
 
-/** The IBM Carbon icon left of each top-level row. */
+/** The IBM Carbon icon of each top-level row and of the Settings page. */
 export const topLevelIcons = {
-  inbox: "email",
   projects: "folder",
   chat: "chat",
-  search: "search",
   system: "chip",
   settings: "settings",
-} as const satisfies Record<PrimaryItem, IconName>;
+} as const satisfies Record<PrimaryItem | "settings", IconName>;
 
-// Pages the sidebar reaches through a hub rather than a row of their own.
+// Pages without a sidebar row of their own.
 const hubIcons: Partial<Record<PageId, IconName>> = {
   home: "home",
+  inbox: "email",
+  search: "search",
   "custom-agents": "ai-agent",
   automations: "flow",
   files: "folder",

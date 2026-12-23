@@ -184,6 +184,9 @@ export const workstreamPullSchema = z.strictObject({
    */
   review: z.enum(["approved", "changes", "earlier", "none"]),
   taskId: workstreamTaskId.optional(),
+  /** When GitHub says it was merged. Absent for one not merged, or merged before this was kept. */
+  mergedAt: z.string().optional(),
+  /** When Code60 last saved a change to this record, which is never before its merge. */
   updatedAt: z.string(),
 });
 export type WorkstreamPull = z.infer<typeof workstreamPullSchema>;

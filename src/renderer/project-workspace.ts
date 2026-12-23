@@ -33,6 +33,8 @@ type WorkspaceProps = Pick<
   onChatNavigation?: ChatNavigation;
   /** Shows a chat in this window, as `chatEventKey` names it; none follows the backend's. */
   onShowChat?(key: string | undefined): void;
+  /** A worker's chat, or the chat in its place, is chosen; also when it is the one shown. */
+  onOpenConversation?(): void;
 };
 export function useProjectWorkspace({
   api,
@@ -47,6 +49,7 @@ export function useProjectWorkspace({
   navigationPending,
   onChatNavigation,
   onShowChat,
+  onOpenConversation,
 }: WorkspaceProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -126,6 +129,7 @@ export function useProjectWorkspace({
     projectId?: string | null,
     navigationCurrent: () => boolean = () => true,
   ) => {
+    onOpenConversation?.();
     navigation.current.version++;
     setRequestedProjectWorker(undefined);
     if (id === undefined && projectId !== undefined) {

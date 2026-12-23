@@ -60,13 +60,14 @@ export async function closeNavigationOverlay(page: Page) {
   await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
 }
 
-/** Opens the System or Settings page, on its list of destinations, from its sidebar row. */
+/** Opens System from its sidebar row, or Settings from its header icon, on its destinations. */
 async function openHub(page: Page, hub: "System" | "Settings") {
-  const nav = await openNavigation(page);
-  await nav
-    .getByRole("tablist", { name: "Primary", exact: true })
-    .getByRole("tab", { name: hub, exact: true })
-    .click();
+  if (hub === "Settings") await page.locator("#tab-settings").click();
+  else
+    await (await openNavigation(page))
+      .getByRole("tablist", { name: "Primary", exact: true })
+      .getByRole("tab", { name: hub, exact: true })
+      .click();
   const list = page.locator(hub === "System" ? "#panel-system" : "#panel-settings");
   await expect(list.locator(".navigation-list")).toBeVisible();
   return list;
@@ -83,7 +84,7 @@ export async function openSystemPage(page: Page, label: string) {
   await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
-/** Opens the Settings page on its list of destinations from its sidebar row. */
+/** Opens the Settings page on its list of destinations from its header icon. */
 export async function openSettings(page: Page) {
   await openHub(page, "Settings");
 }

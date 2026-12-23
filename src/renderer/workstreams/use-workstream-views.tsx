@@ -21,11 +21,18 @@ import { AssistantHeader } from "./workstream-assistant.js";
 import { WorkstreamBrief } from "./workstream-brief.js";
 import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
+import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
 import { provisionalTitle, type WorkstreamItem, workstreamViews } from "./workstream-model.js";
 import { FileViewPanel, PullPanel, TaskPanel } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
 import { WorkstreamTree } from "./workstream-tree.js";
-import { usePullRefresh, useVisits, useWorkstreams, workstreamsApi } from "./workstreams-api.js";
+import {
+  usePullRefresh,
+  useRepository,
+  useVisits,
+  useWorkstreams,
+  workstreamsApi,
+} from "./workstreams-api.js";
 
 interface Context {
   api: ApplicationClient;
@@ -33,6 +40,8 @@ interface Context {
   runs: readonly DesktopRun[];
   workerId: string | undefined;
   navigation: NavigationActions;
+  /** Goes up at every open of a conversation, wherever it starts; each one ends Home. */
+  conversationOpens: number;
   /** The Chats page is on screen. */
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
@@ -48,6 +57,8 @@ export interface WorkstreamParts {
   /** Where the shown chat puts its timers; undefined when no header is shown for it. */
   timerTarget: HTMLElement | null | undefined;
   questions: ReactNode;
+  /** Workstream Home, shown in the chat's place; null while a chat is shown. */
+  home: ReactNode;
   /** The task or file open beside the shown chat. */
   panel: ReactNode;
   dialog: ReactNode;
@@ -59,6 +70,7 @@ export function useWorkstreamViews({
   runs,
   workerId,
   navigation,
+  conversationOpens,
   shown,
   assistants,
   onOpenProject,
@@ -87,13 +99,29 @@ export function useWorkstreamViews({
   const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
   const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const shownAssistant = workerId ? undefined : snapshot?.chat.customAgentId;
-  const view = views?.find(
-    ({ agents, assistants }) =>
-      (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
-      assistants.some(({ agent }) => agent.id === shownAssistant),
-  );
-  const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
-  const ownerShown = !workerId && !assistant && snapshot?.chat.workstream?.id === view?.summary.id;
+  // The workstream whose Home takes the chat's place, with the conversation it was opened over
+  // and the count of opens then. Any open of a conversation since ends it, also of that same
+  // one, and so does another conversation being shown; it is then forgotten, so it never comes
+  // back by itself.
+  const [home, setHome] = useState<{ id: string; over: string; opens: number }>();
+  const over = JSON.stringify([shownAssistant, shownId]);
+  const homeStands = home?.over === over && home.opens === conversationOpens;
+  if (home && !homeStands) setHome(undefined);
+  const homeView = homeStands
+    ? views?.find(({ summary }) => summary.id === home.id && !summary.archived)
+    : undefined;
+  const view =
+    homeView ??
+    views?.find(
+      ({ agents, assistants }) =>
+        (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
+        assistants.some(({ agent }) => agent.id === shownAssistant),
+    );
+  const assistant = homeView
+    ? undefined
+    : view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  const ownerShown =
+    !homeView && !workerId && !assistant && snapshot?.chat.workstream?.id === view?.summary.id;
   const headed = !!assistant || !!(view && ownerShown && !view.summary.archived);
   const openItem = item && view?.summary.id === item.workstreamId ? item : undefined;
 
@@ -154,6 +182,17 @@ export function useWorkstreamViews({
       : undefined;
   usePullRefresh(api, present);
   useVisits(api, present);
+  // A pull request names the repository; without one, GitHub is asked once Home is shown.
+  const named = summary?.pullRequests[0]?.repository;
+  const storedProject = snapshot?.knownProjects?.find(
+    (entry) => entry.id === summary?.projectId || entry.instanceId === summary?.projectId,
+  )?.id;
+  const repository = useRepository(
+    client,
+    homeView && !named && shown && storedProject && epoch !== undefined
+      ? { projectId: storedProject, databaseEpoch: epoch }
+      : undefined,
+  );
   // A brief the person closed stays closed; a newer one opens.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
@@ -255,6 +294,58 @@ export function useWorkstreamViews({
       />
     );
 
+  const questions: ReactNode =
+    summary &&
+    (ownerShown || homeView) &&
+    (summary.questions.length > 0 ||
+      summary.confirmations.length > 0 ||
+      unsent?.id === summary.id) ? (
+      <>
+        {unsent?.id === summary.id && (
+          <ErrorNotice
+            title="Your answer is saved but did not reach the Work Owner."
+            message={unsent.error}
+            action={{
+              label: "Send Again",
+              onClick: () => void deliver(unsent.id, unsent.message),
+            }}
+          />
+        )}
+        <WorkstreamConfirmations
+          confirmations={summary.confirmations}
+          openLink={openLink}
+          onConfirm={async (action, confirmed) => {
+            const { message } = await api.confirm({
+              ...identity(summary),
+              actionId: action.id,
+              confirmed,
+            });
+            await deliver(summary.id, message);
+            await refresh();
+          }}
+        />
+        <WorkstreamQuestions
+          questions={summary.questions}
+          readFile={readFile}
+          openLink={openLink}
+          onOpenFile={(path) => open({ kind: "file", workstreamId: summary.id, path })}
+          onAnswer={async (
+            question: WorkstreamQuestion,
+            answer: WorkstreamAnswer,
+            note: string,
+          ) => {
+            const { message } = await api.answer({
+              ...identity(summary),
+              questionId: question.id,
+              answer,
+              ...(note ? { note } : {}),
+            });
+            await deliver(summary.id, message);
+            await refresh();
+          }}
+        />
+      </>
+    ) : null;
   // A project that is not loaded is loaded when its Work Owner starts.
   const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
   return {
@@ -270,7 +361,7 @@ export function useWorkstreamViews({
             (summary && assistant
               ? { kind: "assistant", workstreamId: summary.id, assistantId: assistant.id }
               : summary && shownId
-                ? ownerShown
+                ? ownerShown || homeView
                   ? { kind: "workstream", workstreamId: summary.id }
                   : { kind: "agent", workstreamId: summary.id, runId: shownId }
                 : undefined)
@@ -287,8 +378,7 @@ export function useWorkstreamViews({
           }}
           onOpen={(id) => {
             setItem(undefined);
-            const target = find(id);
-            if (target) attempt(() => show(target));
+            setHome({ id, over, opens: conversationOpens });
           }}
           onReopen={(id) => {
             const target = find(id);
@@ -322,7 +412,7 @@ export function useWorkstreamViews({
         name={assistant.name}
         onAction={(action) => assistants?.run(action, assistant)}
       />
-    ) : summary && ownerShown && !summary.archived ? (
+    ) : summary && (ownerShown || homeView) && !summary.archived ? (
       <>
         <WorkstreamHeader
           key={summary.id}
@@ -351,6 +441,7 @@ export function useWorkstreamViews({
             await refresh();
           }}
         />
+        {homeView && <HomeRepository repository={named ?? repository} />}
         <WorkstreamBrief
           brief={summary.brief}
           briefing={summary.briefing}
@@ -367,58 +458,18 @@ export function useWorkstreamViews({
         />
       </>
     ) : null,
-    questions:
-      summary &&
-      ownerShown &&
-      (summary.questions.length > 0 ||
-        summary.confirmations.length > 0 ||
-        unsent?.id === summary.id) ? (
-        <>
-          {unsent?.id === summary.id && (
-            <ErrorNotice
-              title="Your answer is saved but did not reach the Work Owner."
-              message={unsent.error}
-              action={{
-                label: "Send Again",
-                onClick: () => void deliver(unsent.id, unsent.message),
-              }}
-            />
-          )}
-          <WorkstreamConfirmations
-            confirmations={summary.confirmations}
-            openLink={openLink}
-            onConfirm={async (action, confirmed) => {
-              const { message } = await api.confirm({
-                ...identity(summary),
-                actionId: action.id,
-                confirmed,
-              });
-              await deliver(summary.id, message);
-              await refresh();
-            }}
-          />
-          <WorkstreamQuestions
-            questions={summary.questions}
-            readFile={readFile}
-            openLink={openLink}
-            onOpenFile={(path) => open({ kind: "file", workstreamId: summary.id, path })}
-            onAnswer={async (
-              question: WorkstreamQuestion,
-              answer: WorkstreamAnswer,
-              note: string,
-            ) => {
-              const { message } = await api.answer({
-                ...identity(summary),
-                questionId: question.id,
-                answer,
-                ...(note ? { note } : {}),
-              });
-              await deliver(summary.id, message);
-              await refresh();
-            }}
-          />
-        </>
-      ) : null,
+    questions,
+    home: homeView ? (
+      <WorkstreamHome
+        key={homeView.summary.id}
+        view={homeView}
+        questions={questions}
+        onOwner={() => attempt(() => show(homeView.summary))}
+        onAgent={openAgent}
+        onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
+        onItem={open}
+      />
+    ) : null,
     panel,
     dialog: creating ? (
       <CreateWorkstreamDialog

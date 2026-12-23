@@ -2,7 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openNavigation, openSettingsPage, openSystemPage } from "./fixtures/browser-actions.js";
+import {
+  openNavigation,
+  openSettings,
+  openSettingsPage,
+  openSystemPage,
+} from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
@@ -141,7 +146,8 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     };
     const visited = new Set<string>();
     for (const hub of ["Settings", "System"]) {
-      await navigate(hub);
+      if (hub === "Settings") await openSettings(page);
+      else await navigate(hub);
       const destinations = panel.locator(".navigation-destination");
       await expect(destinations.first()).toBeVisible();
       for (const name of await destinations.allTextContents()) {
@@ -169,7 +175,11 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       expect(visited.has(name), `Missing destination: ${name}`).toBe(true);
     }
     for (const name of ["Inbox", "Search", "Chats"]) {
-      await navigate(name);
+      if (name === "Search") await page.locator("#tab-search").click();
+      else if (name === "Inbox") {
+        await page.getByRole("button", { name: /^Alerts/ }).click();
+        await page.getByRole("button", { name: "View all", exact: true }).click();
+      } else await navigate(name);
       await checkLayout(page, panel, name);
     }
     await click("New Assistant");

@@ -35,7 +35,7 @@ export function WorkstreamBrief({
         </p>
       )}
       {brief && (
-        <Accordion align="start" size="sm">
+        <Accordion size="sm">
           <AccordionItem
             title={`Brief from ${briefDate(brief.at)}`}
             open={open}
