@@ -214,7 +214,6 @@ export const usageTurnsQuerySchema = usageReportQuerySchema.extend({
   method: usageMethodSchema.optional(),
   sessionId: modelLabel.optional(),
   runId: opaqueId.optional(),
-  workflowId: opaqueId.optional(),
   conversationId: opaqueId.optional(),
   limit: z.number().int().min(1).max(USAGE_MAX_TURN_PAGE_LIMIT).optional(),
   offset: z.number().int().min(0).max(USAGE_RETENTION_MAX_ROWS).optional(),
@@ -338,7 +337,6 @@ export interface UsageReport {
   providers: UsageProviderSummary[];
   surfaces: UsageSurfaceSummary[];
   hotspots: UsageHotspot[];
-  workflows?: UsageHotspot[];
   sessions?: UsageHotspot[];
   timeline: UsageTimelineBucket[];
 }
