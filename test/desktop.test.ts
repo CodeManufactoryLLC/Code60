@@ -857,7 +857,16 @@ describe("retained project runtimes", {
       // Startup lists the chats of known projects it did not restore, without loading them.
       await vi.waitFor(() =>
         expect(knownEntry(closed.path)?.chats).toEqual([
-          { id: closedChat, archived: false, selectedAt: expect.any(Number) },
+          {
+            id: closedChat,
+            archived: false,
+            selectedAt: expect.any(Number),
+            handle: expect.objectContaining({
+              name: expect.any(String),
+              animal: expect.any(String),
+              color: expect.any(String),
+            }),
+          },
         ]),
       );
       expect(knownEntry(a.path)?.chats).toBeUndefined();

@@ -9,6 +9,7 @@ import type {
 } from "../agents/index.js";
 import {
   type Actor,
+  type AgentHandle,
   DEFAULT_PROMPT_TEMPLATES,
   type DescribedText,
   type LogSink,
@@ -117,6 +118,8 @@ export interface OrchestratorOptions {
   owner?: "relay";
   /** Recorded on new runs: the conversation that dispatched them (REQ-1.4). */
   ownerAddress?: OwnerAddress;
+  /** Assigns a unique origami handle to each newly created run record. */
+  assignHandle?: () => AgentHandle;
   /** Interactive only: saved session-option defaults for each provider's new sessions. */
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
   /** Internal usage attribution for runs started by this orchestrator. */
@@ -327,6 +330,7 @@ export async function createOrchestrator(
           ownerPid: deps.ownerPid,
           ...(options.owner === undefined ? {} : { owner: options.owner }),
           ...(options.ownerAddress === undefined ? {} : { ownerAddress: options.ownerAddress }),
+          ...(options.assignHandle ? { handle: options.assignHandle() } : {}),
           startedAt,
         };
         return new Run(record, runDeps, runSettings(name, config));

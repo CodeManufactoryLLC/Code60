@@ -34,6 +34,7 @@ async function readChats(database: string, project: string): Promise<ProjectChat
       .map((saved) => ({
         id: saved.runId,
         ...(saved.title ? { title: saved.title } : {}),
+        ...(saved.handle ? { handle: saved.handle } : {}),
         archived: savedArchived(saved),
         selectedAt: saved.selectedAt,
       }))

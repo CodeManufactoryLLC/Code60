@@ -633,7 +633,7 @@ $product-navigation-width: 12rem;
         position: relative;
         padding-inline-start: space.$spacing-06;
       }
-      &[data-agent]::part(name)::before {
+      &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
         position: absolute;
         inset-inline-start: 0.125rem;

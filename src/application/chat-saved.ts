@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { basename } from "node:path";
 import type { SavedChat } from "../bridge/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import { restoreQueue, savedQueue } from "./message-queue.js";
@@ -21,6 +23,7 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
       : {}),
     ...(session.integration ? { integration: session.integration } : {}),
     ...(session.workstream ? { workstream: session.workstream } : {}),
+    ...(session.handle ? { handle: session.handle } : {}),
     ...(session.directNotes.length ? { directNotes: session.directNotes } : {}),
     ...(queue.length ? { queue } : {}),
   };
@@ -32,6 +35,25 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
  */
 export const savedArchived = (saved: SavedChat): boolean =>
   saved.archived || saved.spec !== undefined || saved.workflow !== undefined;
+
+/** Builds a `SavedChat` from a live session and its provider command. */
+export function buildSavedChat(
+  session: ChatSession,
+  runId: string,
+  provider: string,
+  commandHash?: string,
+  command?: readonly string[],
+): SavedChat {
+  return savedChatOf(session, {
+    directoryId: basename(session.chatDirectory ?? ""),
+    runId,
+    provider,
+    commandHash:
+      commandHash ??
+      session.saved?.commandHash ??
+      createHash("sha256").update(JSON.stringify(command)).digest("hex"),
+  });
+}
 
 /** Takes a saved chat's file into its new session. */
 export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
@@ -45,6 +67,7 @@ export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
   for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
   session.taskId = saved.taskId;
   session.workstream = saved.workstream;
+  session.handle = saved.handle;
   session.directNotes = saved.directNotes ?? [];
   session.integration = saved.integration;
   session.selectedAt = saved.selectedAt;

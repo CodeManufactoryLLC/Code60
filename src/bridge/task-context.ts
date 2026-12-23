@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { runIdSchema } from "../contracts/index.js";
+import { agentHandleSchema, runIdSchema } from "../contracts/index.js";
 import { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
 // Chats saved while Code60 had tactics, plans, specs or workflows carry their fields. They are read
@@ -66,6 +66,8 @@ export const savedChatSchema = z
     workflow: legacy,
     /** The Work Owner of the workstream `id`. */
     workstream: z.strictObject({ id: z.string().uuid() }).optional(),
+    /** Randomly generated origami handle for project chats; absent in older records or workstreams. */
+    handle: agentHandleSchema.optional(),
     /** Direct messages to subagents that the Work Owner has not heard of yet. */
     directNotes: z
       .array(

@@ -412,6 +412,64 @@ describe("Carbon chat history", () => {
       expect(items.get(worker)?.["data-working"]).toBe("");
     }
   });
+
+  it("replaces provider marks with origami handle icons and hover tooltips for project chats and workers", () => {
+    hookState.slots = [];
+    const chatHandle = { name: "humble-dragonfly", animal: "dragonfly", color: "red" } as const;
+    const workerHandle = { name: "calm-fox", animal: "fox", color: "blue" } as const;
+    const relayWorkerHandle = { name: "wise-swan", animal: "swan", color: "green" } as const;
+    const handleSections = buildChatHistorySections({
+      chats: chats.map((chat, index) => {
+        if (index === 0) return { ...chat, run: relayRun } as unknown as OrchestrationChat;
+        if (chat.run?.id === "chat-1")
+          return { ...chat, handle: chatHandle } as unknown as OrchestrationChat;
+        return chat;
+      }),
+      runs: runs.map((run) => {
+        if (run.record.id === "worker-1")
+          return { ...run, record: { ...run.record, handle: workerHandle } };
+        if (run.record.id === "relay-worker")
+          return { ...run, record: { ...run.record, handle: relayWorkerHandle } };
+        return run;
+      }),
+      loadedProjects: [projectA],
+      customAgents,
+      selectedId: "relay-1",
+      chatOpen: true,
+      database: "default",
+      pending: false,
+    });
+    hookState.index = 0;
+    const items = historyItems(
+      CarbonChatHistory({ ...props, sections: handleSections }) as ReactNode,
+      "HistoryPanelItem",
+    );
+
+    // Relay and Custom Assistants keep provider logos and no handle tooltips.
+    expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("relay-1")).not.toHaveProperty("data-handle-icon");
+    expect(items.get("relay-1")).not.toHaveProperty("data-tooltip");
+    expect(items.get("custom-run-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("custom-run-1")).not.toHaveProperty("data-handle-icon");
+
+    // Project chat replaces provider logo with handle icon and exposes handle only via tooltip.
+    expect(items.get("chat-1")).not.toHaveProperty("data-agent");
+    expect(items.get("chat-1")?.["data-handle-icon"]).toBe("");
+    expect(items.get("chat-1")?.["data-tooltip"]).toBe("humble-dragonfly");
+    expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
+    expect(String(items.get("chat-1")?.name)).not.toContain("humble-dragonfly");
+
+    // Project worker and Relay worker render handle icon and hover tooltip.
+    expect(items.get("worker-1")?.["data-handle-icon"]).toBe("");
+    expect(items.get("worker-1")?.["data-tooltip"]).toBe("calm-fox");
+    expect(items.get("worker-1")?.style).toHaveProperty("--chat-history-agent-logo");
+    expect(String(items.get("worker-1")?.name)).not.toContain("calm-fox");
+
+    expect(items.get("relay-worker")?.["data-handle-icon"]).toBe("");
+    expect(items.get("relay-worker")?.["data-tooltip"]).toBe("wise-swan");
+    expect(items.get("relay-worker")?.style).toHaveProperty("--chat-history-agent-logo");
+    expect(String(items.get("relay-worker")?.name)).not.toContain("wise-swan");
+  });
 });
 
 describe("Carbon chat history assistants", () => {
