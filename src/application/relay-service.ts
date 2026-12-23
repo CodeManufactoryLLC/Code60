@@ -42,6 +42,7 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isMemoryTool,
+  isOptionCardTool,
   isProjectTool,
   isScheduleTool,
   isSignInRequired,
@@ -149,6 +150,7 @@ import {
   turnSettled,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
+import { answerOptionCard, optionCardView } from "./option-card-actions.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { freshSessionNote, needsFreshSession } from "./relay-fresh-session.js";
@@ -2155,6 +2157,7 @@ export class RelayService {
       },
       ...queueView(this.messages, summary),
       ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
+      ...optionCardView(this.workingState),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
         this.error,
@@ -2274,6 +2277,16 @@ export class RelayService {
       if (this.closing || !schedules || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
       return runScheduleAction(schedules, request);
+    }
+    if (request.type === "answer-options") {
+      if (this.closing || request.id !== this.chat?.runs()[0]?.id)
+        return Promise.reject(new Error("This session is no longer current"));
+      return answerOptionCard(
+        this.workingState,
+        request,
+        (text) => this.action({ type: "send", id: request.id, text }),
+        () => this.checkpoints?.undoTarget?.id,
+      ).finally(() => this.changed());
     }
     if (request.type === "permission") {
       const chat = this.chat;
@@ -3128,6 +3141,12 @@ export class RelayService {
       if (!this.workingState) throw new Error("Working state is unavailable");
       // Undo of a request drops what was recorded since it, so each change names that request.
       return this.workingState.record(args, this.checkpoints?.undoTarget?.id);
+    }
+    if (isOptionCardTool(name)) {
+      if (!this.workingState) throw new Error("Questions are unavailable");
+      const result = await this.workingState.ask(args, this.checkpoints?.undoTarget?.id);
+      this.changed();
+      return result;
     }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,6 +6,10 @@ import {
   CHAT_STATE_LIMITS,
   CHAT_STATE_UNAVAILABLE,
   type ChatState,
+  OPTION_CARD_LIMITS,
+  type OptionCard,
+  optionCardSchema,
+  parseAskOptions,
   parseRecordState,
   type RecordStateArgs,
   renderChatState,
@@ -21,10 +26,15 @@ const CHAT_STATE_FORMAT = 1;
 /**
  * One saved line. `scope` names the Undo checkpoint that was latest when the change was
  * recorded; a `rewind` line drops every earlier change of its scope, as Undo of that request.
+ * `ask` shows the person a card of questions and `close` ends it, so Undo of the request that
+ * asked removes the card, and Undo of the person's answer opens it again.
  */
 type StateLine =
   | { format: 1; at: string; type: "record"; scope?: string; change: RecordStateArgs }
+  | { format: 1; at: string; type: "ask"; scope?: string; card: OptionCard }
+  | { format: 1; at: string; type: "close"; scope?: string; cardId: string }
   | { format: 1; at: string; type: "rewind"; scope: string };
+type KeptLine = Exclude<StateLine, { type: "rewind" }>;
 
 const emptyState = (): ChatState => ({ tried: [], artifacts: [] });
 
@@ -59,13 +69,33 @@ function apply(state: ChatState, change: RecordStateArgs, at: string): ChatState
 
 /** The state a log describes: every change in order, less those a later rewind dropped. */
 export function foldChatState(lines: readonly StateLine[]): ChatState {
-  let kept: Extract<StateLine, { type: "record" }>[] = [];
-  for (const line of lines) {
-    if (line.type === "record") kept.push(line);
-    else kept = kept.filter((entry) => entry.scope !== line.scope);
-  }
-  return kept.reduce((state, line) => apply(state, line.change, line.at), emptyState());
+  return keptLines(lines).reduce(
+    (state, line) => (line.type === "record" ? apply(state, line.change, line.at) : state),
+    emptyState(),
+  );
 }
+
+/** Every line in order, less those a later rewind dropped. */
+function keptLines(lines: readonly StateLine[]): KeptLine[] {
+  let kept: KeptLine[] = [];
+  for (const line of lines) {
+    if (line.type === "rewind") kept = kept.filter((entry) => entry.scope !== line.scope);
+    else kept.push(line);
+  }
+  return kept;
+}
+
+/** The cards a log leaves open, oldest first. */
+function foldOptionCards(lines: readonly StateLine[]): OptionCard[] {
+  const open = new Map<string, OptionCard>();
+  for (const line of keptLines(lines)) {
+    if (line.type === "ask") open.set(line.card.id, line.card);
+    else if (line.type === "close") open.delete(line.cardId);
+  }
+  return [...open.values()];
+}
+
+export const CARD_CLOSED = "This card is no longer open.";
 
 class StateDamaged extends Error {}
 
@@ -103,10 +133,17 @@ export function parseStateLog(text: string): StateLine[] {
       );
     if (typeof entry.at !== "string")
       throw new StateDamaged("A line of the working state has no time");
+    const scope = typeof entry.scope === "string" ? { scope: entry.scope } : {};
     if (entry.type === "record") {
       const change = parseRecordState(entry.change);
-      const scope = typeof entry.scope === "string" ? { scope: entry.scope } : {};
       lines.push({ format: 1, at: entry.at, type: "record", ...scope, change });
+    } else if (entry.type === "ask") {
+      const card = optionCardSchema.safeParse(entry.card);
+      if (!card.success) throw new StateDamaged("A saved question card is not valid");
+      lines.push({ format: 1, at: entry.at, type: "ask", ...scope, card: card.data });
+    } else if (entry.type === "close") {
+      if (typeof entry.cardId !== "string") throw new StateDamaged("A closed card has no ID");
+      lines.push({ format: 1, at: entry.at, type: "close", ...scope, cardId: entry.cardId });
     } else if (entry.type === "rewind") {
       if (typeof entry.scope !== "string") throw new StateDamaged("A rewind line has no scope");
       lines.push({ format: 1, at: entry.at, type: "rewind", scope: entry.scope });
@@ -120,12 +157,13 @@ export function parseStateLog(text: string): StateLine[] {
 
 /**
  * The saved working state of one orchestrator chat, at `<root>/.code60/state.jsonl`: an
- * append-only log of `code60_record_state` changes and Undo rewinds, folded into the current
- * state. A log that cannot be read is never changed; the chat is told its state is unavailable.
+ * append-only log of `code60_record_state` changes, the cards of `code60_ask_options` and Undo
+ * rewinds, folded into the current state and the cards still open. A log that cannot be read is never changed; the chat is told its state is unavailable.
  */
 export class ChatStateLog {
   private lines: StateLine[] = [];
   private state: ChatState = emptyState();
+  private cards: OptionCard[] = [];
   /** Bytes of the file that hold whole lines; anything after them is a torn append. */
   private size = 0;
   /** Whether the file is longer than `size`, after an append a crash cut short. */
@@ -166,6 +204,54 @@ export class ChatStateLog {
     return this.failure === undefined ? this.state : undefined;
   }
 
+  /** The cards that wait for the person, oldest first. */
+  openCards(): readonly OptionCard[] {
+    return this.cards;
+  }
+
+  /** Runs one `code60_ask_options` call under `scope`: shows a card, or takes one back. */
+  async ask(args: unknown, scope: string | undefined): Promise<unknown> {
+    const parsed = parseAskOptions(args);
+    if ("withdraw" in parsed) {
+      await this.close(parsed.withdraw, scope);
+      return { withdrawn: parsed.withdraw };
+    }
+    return this.serial(async () => {
+      if (this.cards.length >= OPTION_CARD_LIMITS.open)
+        throw new Error(
+          `${OPTION_CARD_LIMITS.open} cards already wait for the person. Withdraw one first: ${this.cards.map(({ id, title }) => `${id} (${title})`).join(", ")}`,
+        );
+      const at = this.now().toISOString();
+      const card = { id: randomUUID(), ...parsed, askedAt: at };
+      await this.append({
+        format: CHAT_STATE_FORMAT,
+        at,
+        type: "ask",
+        ...(scope === undefined ? {} : { scope }),
+        card,
+      });
+      return {
+        shown: true,
+        cardId: card.id,
+        note: "The person sees this card in the chat. Their answers arrive as their next message.",
+      };
+    });
+  }
+
+  /** Ends an open card under `scope`; one that is not open is an error. */
+  close(cardId: string, scope: string | undefined): Promise<void> {
+    return this.serial(async () => {
+      if (!this.cards.some(({ id }) => id === cardId)) throw new Error(CARD_CLOSED);
+      await this.append({
+        format: CHAT_STATE_FORMAT,
+        at: this.now().toISOString(),
+        type: "close",
+        ...(scope === undefined ? {} : { scope }),
+        cardId,
+      });
+    });
+  }
+
   /** The text shown to the chat at the start of a turn. */
   snapshot(): string {
     return this.failure === undefined
@@ -192,7 +278,7 @@ export class ChatStateLog {
   /** Drops what was recorded under `scope`, as Undo of the request that opened it. */
   rewind(scope: string): Promise<void> {
     return this.serial(async () => {
-      if (!this.lines.some((line) => line.type === "record" && line.scope === scope)) return;
+      if (!this.lines.some((line) => line.type !== "rewind" && line.scope === scope)) return;
       await this.append({
         format: CHAT_STATE_FORMAT,
         at: this.now().toISOString(),
@@ -248,6 +334,7 @@ export class ChatStateLog {
       const text = bytes.toString("utf8");
       this.lines = parseStateLog(text);
       this.state = foldChatState(this.lines);
+      this.cards = foldOptionCards(this.lines);
       // A last line without its newline is whole when it parses, and torn when it does not.
       const tail = text.slice(text.lastIndexOf("\n") + 1);
       const whole = !tail.trim() || parses(tail);
@@ -286,5 +373,6 @@ export class ChatStateLog {
     this.unterminated = false;
     this.lines.push(line);
     this.state = foldChatState(this.lines);
+    this.cards = foldOptionCards(this.lines);
   }
 }

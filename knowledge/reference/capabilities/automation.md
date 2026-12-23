@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Schedules, Background Jobs, Debugger and Working State"
+title: "Capabilities: Schedules, Background Jobs, Debugger, Working State and Option Cards"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases and Working State. Heartbeat is in KB-REF-007.
+summary: Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases, Working State and Option Cards. Heartbeat is in KB-REF-007.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -19,7 +19,7 @@ tags:
   - reference
 ---
 
-# Capabilities: Schedules, Background Jobs, Debugger and Working State
+# Capabilities: Schedules, Background Jobs, Debugger, Working State and Option Cards
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -80,3 +80,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_record_state`
+
+## Option Cards
+
+- ID: `option-cards`
+- Status: shipped
+- Purpose: An agent that needs a decision shows a card in its chat with one to five questions. The person picks one option, picks several, or writes a short text, one question per step, and sends all answers at once. Skip leaves the decision to the agent.
+- Access: Relay, Custom Assistant, Work Owner and project chat agents → code60_ask_options; the card is at the end of the chat
+- Prerequisite: project
+- Agent access: existing-tools
+- Confirmation: The person answers or skips; nothing is answered for them.
+- Limits: Never workers or scheduled jobs. A choice has 2 to 8 options, each with an optional line of detail and a recommended mark, and Code60 adds Other with a text field. Nothing is picked in advance. The agent is not paused: the answers arrive as the person's next message, and wait in the queue while a turn runs. A chat can have 5 open cards. A card stays open across restarts and when the person writes something else, until it is answered, skipped or withdrawn by the agent. Undo of the request that asked removes the card, and Undo of the answer opens it again. Cards are kept in the chat's working state record. A file is agreed on with code60_ask_person instead, which only a Work Owner has.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_ask_options`

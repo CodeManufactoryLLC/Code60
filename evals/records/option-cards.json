@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "eval": "option-cards",
+  "recordedAt": "2026-12-23T15:20:48.247Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "context.option-tools": "sha256:5108d63032e308f2562ca9f0a3fe876df3dca67979026821a2d9d5c032a75fe6",
+    "context.options-answer": "sha256:eb754d5a0570375f276e7ee2cb3ea89c7a5ded9c573883bf3ac0478d1d023bb6"
+  },
+  "cases": [
+    {
+      "id": "context.option-tools/asks-nothing-it-can-find",
+      "promptId": "context.option-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.option-tools/asks-on-one-card",
+      "promptId": "context.option-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.option-tools/relay-asks-on-one-card",
+      "promptId": "context.option-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.options-answer/decides-a-skipped-card",
+      "promptId": "context.options-answer",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.options-answer/uses-the-answers",
+      "promptId": "context.options-answer",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 15,
+    "inputTokens": 164,
+    "outputTokens": 21682,
+    "totalTokens": 1822763,
+    "cost": {
+      "USD": 0.041226610000000004
+    }
+  }
+}

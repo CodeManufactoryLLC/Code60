@@ -1,3 +1,5 @@
+@use 'sass:map';
+@use '@carbon/react/scss/themes';
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
 
@@ -821,5 +823,127 @@
     margin-inline-start: space.$spacing-03;
     color: var(--cds-text-secondary);
     overflow-wrap: anywhere;
+  }
+
+  // Questions from the agent, laid out as Carbon's progress dialog inside the chat.
+  .option-card {
+    // Fields sit on the card's layer, so they take the next field color.
+    --cds-field: var(--cds-field-02);
+    background: var(--cds-layer-01);
+
+    & + & {
+      margin-block-start: space.$spacing-05;
+    }
+  }
+
+  .option-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+    padding-inline-start: space.$spacing-05;
+
+    h2 {
+      @include type.type-style('heading-03');
+      margin: 0;
+      padding-block: space.$spacing-05 space.$spacing-03;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // The app's light theme draws resting layers in the page color; a dialog keeps Carbon's gray.
+  .carbon-app[data-color-scheme='light'] .option-card {
+    --cds-layer-01: #{map.get(themes.$white, 'layer-01')};
+  }
+
+  .option-card .option-card-steps {
+    margin: space.$spacing-03 space.$spacing-05 space.$spacing-06;
+
+    // Five steps still fit a narrow chat; a long name ends in an ellipsis.
+    .cds--progress-step,
+    .cds--progress-line {
+      min-inline-size: 0;
+    }
+
+    // The app's base button rule centers its content and sets a minimum height.
+    .cds--progress-step-button {
+      align-items: flex-start;
+      justify-content: flex-start;
+      min-block-size: 0;
+    }
+  }
+
+  // Every step takes the height of the tallest, so the buttons stay where they are.
+  .option-card-body {
+    display: grid;
+    padding: space.$spacing-03 space.$spacing-05 space.$spacing-09;
+  }
+
+  .option-card-question {
+    display: flex;
+    grid-area: 1 / 1;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    min-inline-size: 0;
+    visibility: hidden;
+
+    &[data-shown] {
+      visibility: visible;
+    }
+
+    .cds--checkbox-wrapper,
+    .cds--radio-button-wrapper {
+      margin: 0;
+    }
+
+    .cds--radio-button__label {
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .cds--checkbox-label-text {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .option-card-question-text {
+    @include type.type-style('body-compact-01');
+    margin: 0;
+    font-weight: 500;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .option-card-option {
+    @include type.type-style('body-01');
+    overflow-wrap: anywhere;
+  }
+
+  .option-card-detail {
+    @include type.type-style('helper-text-01');
+    display: block;
+    color: var(--cds-text-secondary);
+  }
+
+  .option-card-other {
+    max-inline-size: 26rem;
+  }
+
+  .option-card-error {
+    @include type.type-style('helper-text-01');
+    margin: 0;
+    color: var(--cds-text-error);
+  }
+
+  // Skip All leaves the card, so it stands apart from Previous and Next.
+  .option-card .option-card-footer .cds--btn--ghost {
+    margin-inline-end: auto;
+  }
+
+  @container (max-width: 30rem) {
+    .option-card-footer.cds--modal-footer--three-button .cds--btn {
+      flex-basis: 33.33%;
+      padding-inline: space.$spacing-04;
+    }
   }
 }

@@ -566,6 +566,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation: the record only changes what the chat is shown at the start of its own turns.",
   ),
   feature(
+    "option-cards",
+    "Option Cards",
+    "An agent that needs a decision shows a card in its chat with one to five questions. The person picks one option, picks several, or writes a short text, one question per step, and sends all answers at once. Skip leaves the decision to the agent.",
+    "Relay, Custom Assistant, Work Owner and project chat agents → code60_ask_options; the card is at the end of the chat",
+    "project",
+    "existing-tools",
+    "Never workers or scheduled jobs. A choice has 2 to 8 options, each with an optional line of detail and a recommended mark, and Code60 adds Other with a text field. Nothing is picked in advance. The agent is not paused: the answers arrive as the person's next message, and wait in the queue while a turn runs. A chat can have 5 open cards. A card stays open across restarts and when the person writes something else, until it is answered, skipped or withdrawn by the agent. Undo of the request that asked removes the card, and Undo of the answer opens it again. Cards are kept in the chat's working state record. A file is agreed on with code60_ask_person instead, which only a Work Owner has.",
+    "The person answers or skips; nothing is answered for them.",
+  ),
+  feature(
     "system-manager",
     "Services",
     "Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.",
@@ -813,6 +823,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_report_run: "schedules",
   code60_end_schedule: "schedules",
   code60_record_state: "working-state",
+  code60_ask_options: "option-cards",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -914,9 +925,9 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Schedules, Background Jobs, Debugger and Working State",
+    title: "Capabilities: Schedules, Background Jobs, Debugger, Working State and Option Cards",
     summary:
-      "Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases and Working State. Heartbeat is in KB-REF-007.",
+      "Generated capability specs for Schedules, Background Jobs, the Debugger's Problems cases, Working State and Option Cards. Heartbeat is in KB-REF-007.",
     tags: [
       "capabilities",
       "automation",
@@ -926,7 +937,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "goals",
       "reference",
     ],
-    capabilities: ["schedules", "automations", "debugger", "working-state"],
+    capabilities: ["schedules", "automations", "debugger", "working-state", "option-cards"],
   },
   {
     id: "connectors",

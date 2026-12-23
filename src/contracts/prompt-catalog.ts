@@ -17,6 +17,7 @@ import {
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { renderCommsToolText } from "./comms-tools.js";
+import { renderOptionsAnswer, renderOptionsSkipped } from "./option-cards.js";
 import { PAGE_CONTEXT_TEMPLATE } from "./page-prompts.js";
 import {
   AUTHORED_TEMPLATE,
@@ -63,6 +64,7 @@ import {
 } from "./schedule-prompts.js";
 import {
   renderMemoryToolText,
+  renderOptionCardToolText,
   renderScheduleToolText,
   renderStateToolText,
   renderWorkstreamToolText,
@@ -101,6 +103,8 @@ export const READONLY_PROMPT_IDS = [
   "contract.workstream-assistant",
   "context.desktop-awareness",
   "context.chat-state",
+  "context.option-tools",
+  "context.options-answer",
   "context.turn-delimiter",
   "context.relay-history",
   "context.incident-brief",
@@ -594,6 +598,39 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay, Custom Assistants and project chats",
     "The tool description states the limits and rules Code60 enforces on the record: a phase change needs a reason, and done stands alone.",
     renderStateToolText(),
+  ),
+  readOnlyEntry(
+    "context.option-tools",
+    "context",
+    "Option card tool description",
+    "Describes the tool that shows the person a card of questions they answer by picking options.",
+    "Relay, Custom Assistants, Work Owners and project chats",
+    "The tool description states what Code60 shows, adds and returns, and when the answers arrive.",
+    renderOptionCardToolText(),
+  ),
+  readOnlyEntry(
+    "context.options-answer",
+    "context",
+    "Answer to an option card",
+    "Sent as the person's message when they answer a card, or skip it: the second form.",
+    "Relay, Custom Assistants, Work Owners and project chats",
+    "The person's picks and words fill in the message, and a skipped card leaves the decision to the agent.",
+    [
+      renderOptionsAnswer(
+        {
+          title: "{{title}}",
+          questions: [
+            { label: "{{label1}}", question: "{{question1}}", answer: "text" },
+            { label: "{{label2}}", question: "{{question2}}", answer: "text" },
+          ],
+        },
+        [
+          { picked: [], text: "{{answer1}}" },
+          { picked: [], text: "{{answer2}}" },
+        ],
+      ),
+      renderOptionsSkipped("{{title}}"),
+    ].join("\n\n"),
   ),
 
   // Task

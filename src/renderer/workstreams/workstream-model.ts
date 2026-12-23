@@ -150,12 +150,16 @@ export function workstreamViews(
       agents
         .filter(({ id }) => id !== ownerId)
         .reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
+    const cards = [...(owner ? [owner] : []), ...assistantChats].reduce(
+      (sum, chat) => sum + (chat.optionCards?.length ?? 0),
+      0,
+    );
     return {
       summary,
       owner,
       agents,
       assistants: assistants.map(({ agent, state }) => ({ agent, state })),
-      waiting: summary.questions.length + summary.confirmations.length + approvals,
+      waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
       held: timeReached(summary),
     };
   });

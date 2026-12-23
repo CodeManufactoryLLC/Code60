@@ -73,6 +73,7 @@ import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import { completeChatAction } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
+import { answerOptionCard } from "./option-card-actions.js";
 import type { HostWorkstreams } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
@@ -1345,6 +1346,18 @@ export class HostChats {
       return Promise.resolve()
         .then(() => runScheduleAction(this.chatSession(request.id).schedules, request))
         .then(() => void this.ports.changed());
+    if (request.type === "answer-options")
+      return Promise.resolve()
+        .then(() => {
+          const session = this.chatSession(request.id);
+          return answerOptionCard(
+            session.workingState,
+            request,
+            (text) => this.chatAction({ type: "send", id: request.id, text }),
+            () => session.checkpoints?.undoTarget?.id,
+          );
+        })
+        .finally(() => this.ports.changed());
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
     if (isChatQueueAction(request)) return this.messages.queueAction(request);

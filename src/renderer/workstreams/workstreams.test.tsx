@@ -119,6 +119,9 @@ describe("the workstream tree", () => {
     expect(first?.summary.id).toBe("one");
     expect(first?.waiting).toBe(1);
     expect(isQuiet({ ...(first as WorkstreamView), waiting: 0 })).toBe(false);
+    // A card of questions needs the person too.
+    const asking = { ...chat, optionCards: [{ id: "c" }] } as unknown as OrchestrationChat;
+    expect(workstreamViews([summary("one")], [asking], [], [agent("Tracker")])[0]?.waiting).toBe(2);
     const group = workstreamItems(views, new Map())[0]?.children?.[0];
     expect(group?.label).toBe("Assistants");
     expect(group?.children?.map(({ label }) => label)).toEqual([

@@ -48,6 +48,7 @@
     "test:relay-targeting:live": "npm run build && node scripts/evaluate-relay-targeting.mjs",
     "test:factory-review:live": "npm run build && node scripts/evaluate-factory-review.mjs",
     "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
+    "test:option-cards:live": "npm run build && node scripts/evaluate-option-cards.mjs",
     "test:working-state:live": "npm run build && node scripts/evaluate-working-state.mjs",
     "measure:code-mode:live": "npm run build && node scripts/measure-code-mode.mjs",
     "check:unused": "knip",

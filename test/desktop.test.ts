@@ -4619,6 +4619,36 @@ describe("app-wide orchestration chat", {
     expect(chatAgents()[0]?.prompts.at(-1)).toContain("Next: Reproduce it");
   });
 
+  it("shows a card of questions, sends the answers as a message and closes it", async () => {
+    const id = await ready();
+    const call = tableCaller();
+    const ask = {
+      title: "Export",
+      questions: [
+        {
+          label: "Format",
+          question: "Which format?",
+          answer: "one",
+          options: [{ label: "CSV" }, { label: "JSON" }],
+        },
+      ],
+    };
+    expect((await call("code60_ask_options", { ...ask, questions: [] })).status).toBe(400);
+    const { cardId } = (await call("code60_ask_options", ask)).body.result;
+    const cards = () => shownChat().optionCards ?? [];
+    expect(cards()).toMatchObject([{ id: cardId, ...ask }]);
+    const answer = { type: "answer-options", id, cardId } as const;
+    // An answer that does not fit sends nothing and leaves the card open.
+    await expect(chatAction({ ...answer, answers: [{ picked: [7] }] })).rejects.toThrow("answer");
+    expect(cards()).toHaveLength(1);
+    await chatAction({ ...answer, answers: [{ picked: [1] }] });
+    await vi.waitFor(() =>
+      expect(chatAgents()[0]?.prompts.at(-1)).toContain("Which format?\nJSON"),
+    );
+    expect(cards()).toEqual([]);
+    await expect(chatAction({ ...answer })).rejects.toThrow("no longer open");
+  });
+
   it("replays identical human runtime requests without another confirmation or publication and rejects changed arguments", async () => {
     await configureMcp();
     const target = (await controller.mcpOperations.targets()).targets.find(

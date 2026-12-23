@@ -243,6 +243,32 @@ describe("ChatStateLog", () => {
     expect((await open(root)).current()).toMatchObject({ goal: "Ship v2" });
   });
 
+  it("keeps cards across a reopen, closes them once and follows Undo", async () => {
+    const root = await folder();
+    const log = await open(root);
+    const card = (title: string) => ({
+      title,
+      questions: [{ label: "Name", question: "Which name?", answer: "text" }],
+    });
+    const { cardId } = (await log.ask(card("A"), "c1")) as { cardId: string };
+    const other = (await log.ask(card("B"), "c2")) as { cardId: string };
+    const titles = (from: ChatStateLog) => from.openCards().map(({ title }) => title);
+    const reopened = await open(root);
+    expect(titles(reopened)).toEqual(["A", "B"]);
+    // Cards are not working state.
+    expect(reopened.snapshot()).toBe(CHAT_STATE_EMPTY);
+    await reopened.close(cardId, "c3");
+    await expect(reopened.close(cardId, "c3")).rejects.toThrow("no longer open");
+    await reopened.ask({ withdraw: other.cardId }, "c3");
+    expect(titles(await open(root))).toEqual([]);
+    await reopened.rewind("c3");
+    expect(titles(reopened)).toEqual(["A", "B"]);
+    await reopened.rewind("c1");
+    expect(titles(await open(root))).toEqual(["B"]);
+    for (const title of ["C", "D", "E", "F"]) await reopened.ask(card(title), undefined);
+    await expect(reopened.ask(card("G"), undefined)).rejects.toThrow("Withdraw one first");
+  });
+
   it("refuses bad arguments without writing", async () => {
     const root = await folder();
     const log = await open(root);

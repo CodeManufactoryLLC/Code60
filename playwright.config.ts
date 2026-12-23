@@ -34,6 +34,7 @@ const testMatch = applyQuarantine(
     "web-server.e2e.ts",
     "terminal.e2e.ts",
     "navigation-performance.e2e.ts",
+    "option-cards.e2e.ts",
     "projects-page.e2e.ts",
     "workstreams.e2e.ts",
   ],

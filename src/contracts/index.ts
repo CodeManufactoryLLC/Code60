@@ -11,6 +11,7 @@ export * from "./mailbox.js";
 export * from "./memory.js";
 export * from "./memory-tools.js";
 export * from "./mission-control.js";
+export * from "./option-cards.js";
 export * from "./page-prompts.js";
 export * from "./review-prompts.js";
 export * from "./schedule-prompts.js";
