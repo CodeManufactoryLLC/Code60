@@ -6,6 +6,7 @@ import { CarbonTree, type TreeItem } from "../carbon/tree.js";
 import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
+import { handleIconUrl } from "../handle-icon.js";
 import {
   type AgentView,
   fileName,
@@ -101,12 +102,17 @@ export function workstreamItems(
     const retired = assistants.filter(({ agent }) => agent.archived);
     const { open, finished } = splitTasks(summary);
     const ownerId = owner && conversationId(owner);
-    const agentItem = (agent: AgentView): TreeItem => ({
-      id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
-      label: agent.label,
-      branch: false,
-      detail: STATE[agent.state],
-    });
+    const agentItem = (agent: AgentView): TreeItem => {
+      const iconUrl = agent.handle ? handleIconUrl(agent.handle) : undefined;
+      return {
+        id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
+        label: agent.label,
+        branch: false,
+        detail: STATE[agent.state],
+        ...(iconUrl ? { iconUrl } : {}),
+        ...(agent.handle ? { tooltip: agent.handle.name } : {}),
+      };
+    };
     const subagents = agents.filter(({ id }) => id !== ownerId);
     const over = subagents.filter((agent) => agent.archived);
     return {
