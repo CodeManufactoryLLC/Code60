@@ -120,12 +120,14 @@ describe("chat message queue", () => {
         },
       ],
       [
-        "restored",
+        "restored with no saved run",
         () => {
           h.session.restored = true;
+          h.session.chat = undefined;
         },
         () => {
           h.session.restored = false;
+          h.session.chat = { runs: () => [h.run] } as Orchestrator;
         },
       ],
       [
@@ -239,6 +241,110 @@ describe("chat message queue", () => {
     expect(h.coordinator.mailFree(h.session)).toBe(true);
     expect(h.session.queue).toHaveLength(1);
     h.coordinator.stop();
+  });
+
+  it("resumes a restarted chat's held queue: continues the saved run, then sends the rest in order", async () => {
+    vi.useFakeTimers();
+    const live = { id: "chat", status: "running", turns: 3, stopping: false } as RunView;
+    const deliver = vi.fn(() => Promise.resolve(true));
+    let messages!: ChatMessages;
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver,
+      drainQueue: (session) => messages.drain(session),
+    });
+    const session = coordinator.current;
+    // Restored after a restart: a saved run, no live provider session, two held messages.
+    session.restored = true;
+    session.historyRun = {
+      id: "chat",
+      status: "interrupted",
+      turns: 2,
+      stopping: false,
+    } as RunView;
+    restoreQueue(session, [
+      { ...item("first"), id: "00000000-0000-4000-8000-000000000001" },
+      { ...item("second"), id: "00000000-0000-4000-8000-000000000002" },
+    ]);
+    session.checkpoints = {
+      begin: async () => "checkpoint",
+      abandon: async () => {},
+      rewound: false,
+    } as unknown as ChatCheckpoints;
+    const delivered: string[] = [];
+    let failContinue = true;
+    const continueChat = vi.fn(async (target: ChatSession, text: string) => {
+      if (failContinue) throw new Error("Provider unavailable");
+      delivered.push(text);
+      target.chat = { runs: () => [live] } as Orchestrator;
+      target.restored = false;
+      return undefined;
+    });
+    vi.spyOn(coordinator, "send").mockImplementation(async (_target, text) => {
+      delivered.push(text);
+      live.status = "running";
+      return true;
+    });
+    messages = new ChatMessages({
+      exclusive: <T>(operation: () => Promise<T>) => operation(),
+      settleImage: (_, operation) => operation(),
+      conversations: () => coordinator,
+      session: () => session,
+      command: () => undefined,
+      references: async () => "",
+      checkpointWorkers: () => [],
+      workspaceDir: () => "/project",
+      ensureChatHistory: async () => {},
+      chatCheckpoints: async () => session.checkpoints as ChatCheckpoints,
+      saveChat: async () => {},
+      persistChatSoon: vi.fn(),
+      continueChat,
+      imageReplied: vi.fn(),
+      closing: () => false,
+      changed: vi.fn(),
+    });
+    // Before Resume nothing is sent, and the held queue does not block the chat's mail.
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(continueChat).not.toHaveBeenCalled();
+    expect(messages.drainable(session)).toBe(false);
+    expect(coordinator.mailFree(session)).toBe(true);
+    // A failed continuation leaves both messages queued and held, ready to resume again.
+    await messages.queueAction({ type: "resume-queue", id: "chat" });
+    await vi.waitFor(() => expect(session.queueDraining).toBe(false));
+    expect(continueChat).toHaveBeenCalledOnce();
+    expect(session.queue.map((entry) => [entry.text, entry.state])).toEqual([
+      ["first", "failed"],
+      ["second", "held"],
+    ]);
+    expect(session.queueHeld).toBe(true);
+    expect(coordinator.mailFree(session)).toBe(true);
+    // Resume continues the saved run with the first message.
+    failContinue = false;
+    await messages.queueAction({ type: "resume-queue", id: "chat" });
+    await vi.waitFor(() => expect(delivered).toEqual(["first"]));
+    await vi.waitFor(() => expect(session.queueDraining).toBe(false));
+    expect(session.queue.map((entry) => entry.text)).toEqual(["second"]);
+    expect(coordinator.mailFree(session)).toBe(false);
+    // The turn ends: the second message goes next, with no manual message in between.
+    live.status = "idle";
+    coordinator.scheduleUpdates();
+    await vi.waitFor(() => expect(delivered).toEqual(["first", "second"]));
+    await vi.waitFor(() => expect(session.queueDraining).toBe(false));
+    expect(session.queue).toEqual([]);
+    live.status = "idle";
+    coordinator.scheduleUpdates();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(delivered).toEqual(["first", "second"]);
+    expect(continueChat).toHaveBeenCalledTimes(2);
+    // The queue is empty, so incoming mail may take the next turn.
+    expect(coordinator.mailFree(session)).toBe(true);
+    coordinator.stop();
+    vi.useRealTimers();
   });
 
   it("restores saved and restarted queues held, keeping a failure's error", () => {
