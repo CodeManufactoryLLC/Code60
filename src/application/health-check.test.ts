@@ -371,6 +371,48 @@ describe("HealthCheckService", () => {
     service.dispose();
   });
 
+  it("ignores unrelated warnings containing 'unavailable' for the project database check", async () => {
+    const service = new HealthCheckService(
+      makePorts({
+        appSnapshot: () =>
+          makeAppSnapshot({
+            warnings: [
+              "Reviews unavailable: could not read the review store.",
+              "Plan execution time could not be saved. Recent timing may be unavailable after restart.",
+            ],
+          }),
+        projectFolderProblems: async () => [],
+      }),
+    );
+    const result = await service.handle({
+      action: "run",
+      scope: { kind: "all", includeActive: false },
+    });
+    expect(result.checks.find((c) => c.id === "database-health")?.status).toBe("healthy");
+    service.dispose();
+  });
+
+  it("names the project with a missing folder and counts only affected projects", async () => {
+    const service = new HealthCheckService(
+      makePorts({
+        projectFolderProblems: async () => [
+          { label: "gone-app", problem: "the folder is missing" },
+        ],
+      }),
+    );
+    const result = await service.handle({
+      action: "run",
+      scope: { kind: "all", includeActive: false },
+    });
+    const check = result.checks.find((c) => c.id === "database-health");
+    expect(check?.status).toBe("warning");
+    expect(check?.summary).toContain("gone-app");
+    expect(check?.summary).toContain("the folder is missing");
+    expect(check?.summary).toContain("1 of ");
+    expect(check?.detail).toBe("gone-app: the folder is missing");
+    service.dispose();
+  });
+
   it("handles Relay error, missing Git, disabled Memory, and incomplete embeddings", async () => {
     const service = new HealthCheckService(
       makePorts({
