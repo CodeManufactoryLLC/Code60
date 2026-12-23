@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import type { GitReadiness, Snapshot } from "../bridge/index.js";
 import { loadedProjects } from "../bridge/index.js";
@@ -79,5 +80,26 @@ export class HostHealth {
         }
       }),
     );
+  }
+
+  /** Open projects whose folder is missing or not a readable directory, from the file system. */
+  async projectFolderProblems(): Promise<Array<{ label: string; problem: string }>> {
+    const open = loadedProjects(this.ports.summary());
+    const found = await Promise.all(
+      open.map(async (project) => {
+        const label = basename(project.path);
+        try {
+          const info = await stat(project.path);
+          return info.isDirectory() ? null : { label, problem: "the path is not a folder" };
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          return {
+            label,
+            problem: code === "ENOENT" ? "the folder is missing" : "the folder cannot be reached",
+          };
+        }
+      }),
+    );
+    return found.filter((entry) => entry !== null);
   }
 }

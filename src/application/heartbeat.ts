@@ -135,6 +135,9 @@ function healthCheckFixHint(check: HealthCheckItem): string {
     case "git-toolchain":
       return "Install Git 2.36 or newer, or update it, and make sure it is on your PATH, then rerun Health Check.";
     case "database-health":
+      if (check.status === "warning") {
+        return "The database is fine. Restore or move back the project folder named in the summary, or close that project and reopen it from its new location.";
+      }
       return "Connect or repair your workspace database in Settings.";
     case "storage-safety":
       return "Fix directory permissions or symlink issues shown in Health Check.";

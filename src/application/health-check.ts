@@ -139,6 +139,8 @@ export interface HealthCheckPorts {
       status: "ready" | "no_commits" | "not_repository" | "error";
     }>
   >;
+  /** Open projects whose folder is missing or unreachable, read from the file system. */
+  projectFolderProblems?(): Promise<Array<{ label: string; problem: string }>>;
   memorySnapshot(): Promise<MemorySnapshot>;
   /** Folder of the bundled embedding model the Codebase Index and Memory load. */
   embeddingModelRoot(): string;
@@ -1187,15 +1189,15 @@ export class HealthCheckService {
           };
         }
         const openCount = loadedProjects(app)?.length ?? 0;
-        const missingWarnings = app.warnings.filter((warning) =>
-          /missing|unavailable/i.test(warning),
-        );
-        const firstWarning = missingWarnings[0];
-        if (firstWarning) {
+        const folderProblems = await (this.ports.projectFolderProblems?.() ?? Promise.resolve([]));
+        if (folderProblems.length > 0) {
+          const detail = folderProblems
+            .map((entry) => `${entry.label}: ${entry.problem}`)
+            .join("; ");
           return {
             status: "warning",
-            summary: `Connected (schema ${app.versions?.databaseSchema ?? "5"}), ${openCount} open project(s) with folder warning(s).`,
-            detail: firstWarning,
+            summary: `Database connected, but ${folderProblems.length} of ${openCount} open project(s) have a folder problem (${detail}).`,
+            detail,
             hostDetail: `Database file: ${basename(app.database)}`,
           };
         }
