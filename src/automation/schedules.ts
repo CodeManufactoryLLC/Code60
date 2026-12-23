@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   type AutomationState,
   type ConversationSchedule,
+  type PendingRun,
   SCHEDULE_LIMITS,
   type ScheduleDraft,
   type ScheduleInbox,
@@ -410,7 +411,34 @@ export function end(
   return schedule;
 }
 
-/** The person pauses or resumes a schedule; a paused schedule keeps no run waiting. */
+/**
+ * A schedule with a set number of runs that has spent them all and has none waiting: it can never
+ * run again, whether enabled or paused.
+ */
+const exhausted = (schedule: ConversationSchedule) => schedule.runsLeft === 0 && !schedule.pending;
+
+/**
+ * Whether a waiting run was counted against the runs left. A run the person asked for is extra
+ * and not counted, but a due run merged into it is; a due run waits from one of its occurrences.
+ */
+const countedRun = (schedule: ConversationSchedule, pending: PendingRun) =>
+  schedule.when.type !== "once" &&
+  (pending.merged > 0 ||
+    nextOccurrence(schedule.when, new Date(Date.parse(pending.dueAt) - 1)).toISOString() ===
+      pending.dueAt);
+
+/** Ends every exhausted schedule, so none is ever shown that cannot run. Returns how many. */
+export function retireExhausted(state: AutomationState): number {
+  const before = state.schedules.length;
+  state.schedules = state.schedules.filter((schedule) => !exhausted(schedule));
+  return before - state.schedules.length;
+}
+
+/**
+ * The person pauses or resumes a schedule; a paused schedule keeps no run waiting. A waiting run
+ * was already counted against the runs left, so pausing gives that run back and resuming delivers
+ * it at the next due time. A schedule resumed with no runs left ends, and its owner is told.
+ */
 export function setEnabled(
   state: AutomationState,
   id: string,
@@ -420,7 +448,16 @@ export function setEnabled(
   const schedule = find(state, id);
   if (schedule.enabled === enabled) return schedule;
   schedule.enabled = enabled;
-  if (!enabled) schedule.pending = null;
+  if (!enabled && schedule.pending) {
+    if (schedule.runsLeft !== undefined && countedRun(schedule, schedule.pending))
+      schedule.runsLeft = Math.min(SCHEDULE_LIMITS.maxRuns, schedule.runsLeft + 1);
+    schedule.pending = null;
+  }
+  if (exhausted(schedule)) {
+    state.schedules = state.schedules.filter((entry) => entry !== schedule);
+    notice(state, schedule, "ended", now);
+    return schedule;
+  }
   schedule.nextRunAt = nextScheduleRun(schedule, now);
   notice(state, schedule, enabled ? "resumed" : "paused", now);
   return schedule;

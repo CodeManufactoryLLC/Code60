@@ -469,6 +469,88 @@ describe("conversation schedules", () => {
     expect((await t.list(assistant))[0]?.paused).toBe(true);
   });
 
+  describe("pausing a finite schedule before its last run is delivered (#928)", () => {
+    const setEnabled = (t: ReturnType<typeof setup>, id: string, enabled: boolean) =>
+      t.scheduler.request({ action: "scheduleSetEnabled", id, enabled });
+    const lastRunWaiting = async () => {
+      const t = setup();
+      const draft = { name: "Last", brief: "Go", when: every(1), times: 1 };
+      const { scheduleId } = await t.create(chat, draft);
+      t.advance(MINUTE);
+      // The conversation is busy, so the run stays undelivered.
+      await t.scheduler.tick();
+      expect(await t.list(chat)).toMatchObject([{ runsLeft: 0, pending: { merged: 0 } }]);
+      await setEnabled(t, scheduleId, false);
+      return { t, scheduleId };
+    };
+    const deliverAll = async (t: ReturnType<typeof setup>) => {
+      const { runs, notices } = await t.inbox(chat);
+      await t.scheduler.request({
+        action: "scheduleDelivered",
+        owner: chat,
+        runs: runs.map((run) => ({ id: run.scheduleId, dueAt: run.dueAt, merged: run.merged })),
+        notices,
+      });
+      return runs;
+    };
+
+    it("puts the run back on pause, so resuming delivers it", async () => {
+      const { t, scheduleId } = await lastRunWaiting();
+      expect(await t.list(chat)).toMatchObject([{ paused: true, runsLeft: 1 }]);
+      expect((await t.inbox(chat)).runs).toEqual([]);
+      t.advance(2 * MINUTE);
+      await setEnabled(t, scheduleId, true);
+      expect((await t.list(chat))[0]?.nextRunAt).not.toBeNull();
+      t.advance(5 * MINUTE);
+      await t.scheduler.tick();
+      expect((await t.inbox(chat)).runs.map((run) => run.name)).toEqual(["Last"]);
+      expect(await deliverAll(t)).toHaveLength(1);
+      // Its one run was delivered, so it ends instead of sitting enabled with nothing to run.
+      expect(await t.list(chat)).toEqual([]);
+    });
+
+    it("gives back no run for an extra one the person asked for", async () => {
+      const t = setup();
+      const draft = { name: "Two", brief: "Go", when: every(60), times: 2 };
+      const { scheduleId } = await t.create(chat, draft);
+      t.advance(MINUTE);
+      await t.scheduler.request({ action: "scheduleRunNow", id: scheduleId });
+      await setEnabled(t, scheduleId, false);
+      expect(await t.list(chat)).toMatchObject([{ paused: true, runsLeft: 2 }]);
+    });
+
+    it("keeps the run across a restart while paused", async () => {
+      const { t, scheduleId } = await lastRunWaiting();
+      const restarted = setup(t.store.state);
+      restarted.advance(10 * MINUTE);
+      await restarted.scheduler.initialize();
+      await setEnabled(restarted, scheduleId, true);
+      restarted.advance(5 * MINUTE);
+      await restarted.scheduler.tick();
+      expect(await deliverAll(restarted)).toHaveLength(1);
+      expect(await restarted.list(chat)).toEqual([]);
+    });
+
+    it("never shows an enabled schedule that cannot run", async () => {
+      // A schedule saved stuck by an older version: enabled, no runs left, nothing waiting.
+      const t = setup();
+      const draft = { name: "Stuck", brief: "Go", when: every(1), times: 1 };
+      const { scheduleId } = await t.create(chat, draft);
+      const saved = structuredClone(t.store.state);
+      const stuck = saved.schedules.find((entry) => entry.id === scheduleId);
+      Object.assign(stuck ?? {}, { runsLeft: 0, nextRunAt: null, pending: null });
+      const restarted = setup(saved);
+      await restarted.scheduler.initialize();
+      expect(await restarted.list(chat)).toEqual([]);
+      // Resuming a paused one with nothing left ends it too, and its owner is told.
+      const paused = setup(saved);
+      Object.assign(paused.store.state.schedules[0] ?? {}, { enabled: false });
+      await setEnabled(paused, scheduleId, true);
+      expect(await paused.list(chat)).toEqual([]);
+      expect((await paused.inbox(chat)).notices.map((notice) => notice.change)).toEqual(["ended"]);
+    });
+  });
+
   it("saves a hold across restarts", async () => {
     const t = setup();
     await t.scheduler.request({ action: "scheduleHold", owner: relay, held: true });
