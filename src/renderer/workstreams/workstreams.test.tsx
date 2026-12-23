@@ -177,7 +177,7 @@ describe("the workstream tree", () => {
     expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
   });
 
-  it("gives no row an icon", () => {
+  it("gives icons only to the files and folders of the workspace", () => {
     const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
       ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
     const [view] = workstreamViews(
@@ -232,7 +232,12 @@ describe("the workstream tree", () => {
         "Pull requests",
       ]),
     );
-    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
+    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([
+      "docs",
+      "deep",
+      "a.md",
+      "notes.md",
+    ]);
   });
 
   it("leaves the tasks folder out of the workspace", () => {

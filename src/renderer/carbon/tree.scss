@@ -122,6 +122,11 @@
     transform: translateY(25%) rotate(225deg);
   }
 
+  .code60-tree__icon {
+    margin-inline: 0 space.$spacing-03;
+    vertical-align: text-bottom;
+  }
+
   // Carbon indents leaves past a leading chevron; without one that space is taken back.
   .cds--tree-leaf-node > .cds--tree-node__label > .cds--tree-node__label__details {
     margin-inline-start: -(space.$spacing-06);

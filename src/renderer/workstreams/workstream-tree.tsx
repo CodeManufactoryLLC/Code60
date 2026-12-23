@@ -1,4 +1,4 @@
-import { Add } from "@carbon/icons-react";
+import { Add, Document, Folder } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkstreamFileEntry, WorkstreamTaskFile } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
@@ -63,12 +63,14 @@ export function workstreamItems(
                 id: rowKey({ kind: "folder", workstreamId, path: entry.path }),
                 label: fileName(entry.path),
                 branch: true,
+                icon: Folder,
                 children: files(workstreamId, entry.path),
               }
             : {
                 id: rowKey({ kind: "file", workstreamId, path: entry.path }),
                 label: fileName(entry.path),
                 branch: false,
+                icon: Document,
               },
         )
       : undefined;

@@ -338,6 +338,9 @@ export function CarbonTree({
   const tree = useId();
   const controller = useMemo(() => new TreeController(), []);
   const rows = new Map<string, TreeRow>();
+  // Carbon indents a row by whether it has an icon and a leading chevron. Without that chevron the
+  // icon goes in the label, so rows with and without one start at the same edge.
+  const inlineIcon = chevrons === "end";
   const placeholder = (kind: "loading" | "empty" | "closed", item: TreeItem, text: string) => (
     <TreeNode key={`:${kind}`} id={syntheticId(tree, kind, item.id)} label={text} disabled />
   );
@@ -364,15 +367,25 @@ export function CarbonTree({
     const id = rowId(tree, item.id);
     rows.set(id, { item });
     const children = branchChildren(item);
+    const Icon = item.icon;
     return (
       <TreeNode
         key={item.id}
         id={id}
-        label={rowLabel(item)}
+        label={
+          inlineIcon && Icon ? (
+            <>
+              <Icon className="cds--tree-node__icon code60-tree__icon" />
+              {rowLabel(item)}
+            </>
+          ) : (
+            rowLabel(item)
+          )
+        }
         aria-label={[item.label, item.detail, item.spoken].filter(Boolean).join(", ")}
         disabled={item.disabled === true}
         {...(item.title ? { title: item.title } : {})}
-        {...(item.icon ? { renderIcon: item.icon } : {})}
+        {...(Icon && !inlineIcon ? { renderIcon: Icon } : {})}
         isExpanded={children !== undefined && expanded.has(item.id)}
         onToggle={(open?: boolean) => onExpandedChange(toggled(expanded, item.id, open === true))}
       >
