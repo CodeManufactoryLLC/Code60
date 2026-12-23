@@ -218,3 +218,79 @@ export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 /** Tasks have their own group, so their files are not listed twice. */
 export const workspaceEntries = (path: string, entries: readonly WorkstreamFileEntry[]) =>
   path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;
+
+/** Rows a list on Workstream Home shows before Show All. */
+export const HOME_ROWS = 5;
+
+/** The rows a list shows: the first few of `first`, or everything once Show All is chosen. */
+export function homeRows<T>(first: readonly T[], rest: readonly T[], all: boolean) {
+  const rows = all ? [...first, ...rest] : first.slice(0, HOME_ROWS);
+  return { rows, hidden: first.length + rest.length - rows.length };
+}
+
+/** A task's bar on Home: steps done out of all steps, in numbers and in words. */
+export function taskBar(task: Pick<WorkstreamTaskFile, "steps" | "status">) {
+  const { done, total } = taskProgress(task);
+  const state =
+    task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined;
+  // Without steps there is nothing to count: the bar is empty until the task is done.
+  const steps = total
+    ? `${done} of ${total} steps done`
+    : task.status === "done"
+      ? "Done"
+      : "No steps";
+  return {
+    value: total ? done : task.status === "done" ? 1 : 0,
+    max: total || 1,
+    text: state ? `${state}, ${steps}` : steps,
+  };
+}
+
+/** A workstream's pull requests as Home groups them; closed holds merged ones too. */
+export function splitPulls<T extends Pick<WorkstreamPull, "state">>(pulls: readonly T[]) {
+  const open = (pull: T) => pull.state === "open" || pull.state === "queued";
+  return { open: pulls.filter(open), closed: pulls.filter((pull) => !open(pull)) };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How many of the workstream's pull requests were merged in the 24 hours before `now`, and that
+ * number by the hour. Undefined when one may or may not count: it is merged without a known
+ * merge time, and its record changed within those hours. A record never changes before its
+ * merge, so an older one was merged earlier.
+ */
+export function pullStats(
+  pulls: readonly Pick<WorkstreamPull, "state" | "mergedAt" | "updatedAt">[],
+  now: number,
+): { perDay: number; perHour: number } | undefined {
+  const since = now - DAY_MS;
+  let perDay = 0;
+  for (const pull of pulls) {
+    if (pull.state !== "merged") continue;
+    const merged = pull.mergedAt === undefined ? Number.NaN : Date.parse(pull.mergedAt);
+    if (!Number.isNaN(merged)) {
+      if (merged > since) perDay += 1;
+    } else if (!(Date.parse(pull.updatedAt) <= since)) return undefined;
+  }
+  return { perDay, perHour: perDay / 24 };
+}
+
+/** A stat with one decimal place, or a dash when it is not known. */
+export const statText = (value: number | undefined) =>
+  value === undefined ? "-" : value.toFixed(1);
+
+/** The project's repository as Home names it. */
+export const repositoryText = (repository: string) => `github.com/${repository}`;
+
+/** Agents and assistants of a workstream that wait on the person, for Home's links to them. */
+export function homeWaiting({ agents, assistants }: Pick<WorkstreamView, "agents" | "assistants">) {
+  return [
+    ...agents
+      .filter(({ state }) => state === "waiting")
+      .map(({ id, label }) => ({ kind: "agent" as const, id, label })),
+    ...assistants
+      .filter(({ agent, state }) => state === "waiting" && !agent.archived)
+      .map(({ agent }) => ({ kind: "assistant" as const, id: agent.id, label: agent.name })),
+  ];
+}

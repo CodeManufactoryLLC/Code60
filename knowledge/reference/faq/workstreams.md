@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on workstreams, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/application/plugins/workstreams/host.ts
   - src/gateway/workstream-delivery.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workstreams and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-23`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workstreams
@@ -35,6 +35,9 @@ A workstream is a lasting body of work in one project, led by one agent, its **W
 
 - **Create one:** Open **Chats** and choose **Create Workstream**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
 - **What it holds:** Its row in Chat History opens its agents, tasks, pull requests and files.
+- **Home:** Choosing that row shows the workstream's Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
+- **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
+- **Its chat:** Choose **Work Owner** under **Agents**, in the tree or on Home.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 

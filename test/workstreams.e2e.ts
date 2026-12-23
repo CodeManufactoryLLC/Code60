@@ -63,6 +63,40 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(row(/^Export writer/)).toBeVisible();
     await expect(task.locator(".workstream-step")).toHaveCount(2);
 
+    // The workstream's own row shows its Home in the chat's place, and stays the selected row.
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(message).toBeVisible();
+    await section.getByText("Orders export", { exact: true }).first().click();
+    const home = page.getByRole("region", { name: "Orders export home", exact: true });
+    await expect(home).toBeVisible();
+    await expect(message).toBeHidden();
+    await expect(row(/^Orders export/)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    for (const name of ["Agents", "Tasks", "Pull Requests", "Stats"])
+      await expect(home.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(home.getByRole("button", { name: "Export writer", exact: true })).toBeVisible();
+    const bar = home.getByRole("progressbar", { name: "Progress of Write the export" });
+    await expect(bar).toHaveAttribute("aria-valuenow", "1");
+    await expect(bar).toHaveAttribute("aria-valuemax", "2");
+    await expect(home).toContainText("1 of 2 steps done");
+    await expect(home).toContainText("No pull requests yet");
+    await shot(page, "2b-home");
+
+    // A task opens beside Home, and the Work Owner's row opens its chat again.
+    await home.getByRole("button", { name: "Write the export", exact: true }).click();
+    const beside = page.getByRole("complementary", { name: "Task", exact: true });
+    await expect(beside).toBeVisible();
+    await expect(home).toBeVisible();
+    await beside.getByRole("button", { name: "Close", exact: true }).click();
+    await home.getByRole("button", { name: "Work Owner", exact: true }).click();
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await section.getByText("Orders export", { exact: true }).first().click();
+    await expect(home).toBeVisible();
+    await row(/^Work Owner/).click();
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeVisible();
+
     // Its change stays on its own branch.
     await expect
       .poll(() =>
@@ -143,6 +177,10 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     const tree = again.getByRole("region", { name: "Workstreams", exact: true });
     // The first conversation shown can be another one, so choose the workstream by its own label.
     await tree.getByText("Orders export", { exact: true }).first().click();
+    const ownerRow = again
+      .getByRole("region", { name: "Orders export home", exact: true })
+      .getByRole("button", { name: "Work Owner", exact: true });
+    await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: /^Write the export, 2 of 3/ })).toBeVisible();
     await expect(tree.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
@@ -195,6 +233,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await shot(again, "8-quiet");
     await quiet.click();
     await tree.getByText("Orders export", { exact: true }).click();
+    await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
 
     // Archiving closes it; choosing it in Archived opens it again.
@@ -321,6 +360,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
               ...{ id: "PR_412", state: pull.state, headRefOid: head, headRefName: branch },
               ...{ baseRefName: "main", isInMergeQueue: false, isMergeQueueEnabled: false },
               ...{ mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: null },
+              mergedAt: pull.state === "MERGED" ? new Date().toISOString() : null,
               statusCheckRollup: null,
             },
           },
@@ -393,6 +433,83 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await page.getByRole("button", { name: "Actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Limits", exact: true }).click();
     await expect(limits.getByLabel("Agent hours per day")).toHaveValue("2.5");
+    await page.keyboard.press("Escape");
+    await expect(limits).toHaveCount(0);
+    await record.getByRole("button", { name: "Close", exact: true }).click();
+
+    // Home names the repository, groups the pull requests and counts today's merges.
+    const tasks = execFileSync(
+      "find",
+      [fixture.directory, "-path", "*Workstreams*", "-type", "d", "-name", "tasks"],
+      { encoding: "utf8" },
+    ).trim();
+    const steps = (done: number, total: number) =>
+      Array.from({ length: total }, (_, at) => ({ text: `Step ${at + 1}`, done: at < done }));
+    for (const [id, title, done, total] of [
+      ["columns", "Agree on the columns", 3, 4],
+      ["dates", "Write dates as ISO 8601 in every exported row of the file", 1, 5],
+      ["notes", "Collect open questions", 0, 0],
+    ] as const) {
+      await mkdir(join(tasks, id));
+      await writeFile(
+        join(tasks, id, "task.json"),
+        JSON.stringify({ format: 1, id, title, status: "open", steps: steps(done, total) }),
+      );
+    }
+    // The first row is the workstream's own; its children fill the rest of the item.
+    await section
+      .getByRole("treeitem")
+      .first()
+      .click({ position: { x: 48, y: 12 } });
+    const home = page.getByRole("region", { name: / home$/ });
+    await expect(home).toBeVisible();
+    await expect(page.getByText("github.com/acme/shop", { exact: true })).toBeVisible();
+    await expect(
+      home.getByRole("progressbar", { name: "Progress of Agree on the columns" }),
+    ).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
+    await expect(home.getByRole("button", { name: "Open (0)", exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const closed = home.getByRole("button", { name: "Closed (1)", exact: true });
+    await expect(closed).toHaveAttribute("aria-expanded", "false");
+    await closed.click();
+    await expect(
+      home.getByRole("button", { name: "PR 412 - Export orders", exact: true }),
+    ).toBeVisible();
+    const stats = home.getByRole("region", { name: "Stats", exact: true });
+    await expect(stats).toContainText("PRs/day1.0");
+    await expect(stats).toContainText("PRs/hour0.0");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(`11-home-${colorScheme}`);
+    }
+    // A short window scrolls Home itself, the one scroll area of the page.
+    await page.setViewportSize({ width: 1600, height: 360 });
+    expect(await home.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    await home.getByRole("heading", { name: "Stats", exact: true }).scrollIntoViewIfNeeded();
+    expect(await home.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await home.getByRole("button", { name: "PR 412 - Export orders", exact: true }).click();
+    await expect(record).toBeVisible();
+    await record.getByRole("button", { name: "Close", exact: true }).click();
+
+    // A workstream with nothing in it yet says so in each part.
+    await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
+    await dialog.getByLabel("What do you want to do?").fill("Plan the next release");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await section.getByText("Plan the next release", { exact: true }).first().click();
+    const empty = page.getByRole("region", { name: "Plan the next release home", exact: true });
+    await expect(empty.getByRole("button", { name: "Work Owner", exact: true })).toBeVisible();
+    await expect(empty).toContainText("No tasks yet");
+    await expect(empty).toContainText("No pull requests yet");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(`12-home-empty-${colorScheme}`);
+    }
   } finally {
     await fixture.close();
   }

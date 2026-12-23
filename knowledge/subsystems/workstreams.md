@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What a workstream holds, what its Work Owner and subagents do, how the person agrees, sets limits and comes back, how the change review works, and how Relay reaches a Work Owner.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/application/plugins/workstreams/host.ts
   - src/application/plugins/workstreams/files.ts
@@ -107,6 +107,11 @@ A person can also add assistants, each of which looks after one thing and report
 - A brief is written past the daily limit and after an earlier Stop, because the person asked for it by coming back. Stop takes back one that is being written.
 - If the Work Owner's chat is not open, nothing is asked and the visit is not recorded, so the next visit asks again.
 
-## 10. Verification
+## 10. Home
 
-`src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts`, `src/application/brief-reader.test.ts`, `test/workstreams.e2e.ts` and `test/workstream-delivery.test.ts` cover this behaviour.
+- Choosing a workstream's own row shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only that row does; creating or reopening one opens the Work Owner's chat.
+- **Work Owner** under Agents opens the chat. Home ends when any conversation is opened.
+
+## 11. Verification
+
+`src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts`, `src/application/brief-reader.test.ts`, `src/renderer/workstreams/workstreams.test.tsx`, `test/workstreams.e2e.ts` and `test/workstream-delivery.test.ts` cover this behaviour.

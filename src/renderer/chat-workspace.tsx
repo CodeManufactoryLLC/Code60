@@ -73,7 +73,23 @@ export function ChatWorkspace({
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
-  const conversationActive = tabs.active === "chat" && !selectionPending;
+  const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
+    notify(text, "error"),
+  );
+  const workstreams = useWorkstreamViews({
+    api,
+    snapshot,
+    runs: navigationRuns,
+    workerId,
+    navigation,
+    shown: tabs.active === "chat" && !splash,
+    assistants,
+    onOpenProject: openProjectFolder,
+    notify,
+  });
+  // Workstream Home takes the conversation's place, so no chat or file panel is active under it.
+  const home = workstreams.home !== null;
+  const conversationActive = tabs.active === "chat" && !selectionPending && !home;
   const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
   const panelKey =
     snapshot?.runs.find((run) => run.record.id === workerId)?.relay?.conversationId ??
@@ -214,9 +230,6 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
-    notify(text, "error"),
-  );
   // The Custom Assistants and Assistants page ids open Chats on its assistants: the history, at
   // New Assistant.
   const assistantsAsked =
@@ -228,37 +241,32 @@ export function ChatWorkspace({
       cancel: (frame) => cancelAnimationFrame(frame),
     });
   }, [assistantsAsked]);
-  const workstreams = useWorkstreamViews({
-    api,
-    snapshot,
-    runs: navigationRuns,
-    workerId,
-    navigation,
-    shown: tabs.active === "chat" && !splash,
-    assistants,
-    onOpenProject: openProjectFolder,
-    notify,
-  });
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
       data-file-panel-open={
-        projectFiles ? explorerOpen : relayActive || relayWorkerActive ? relayPanelOpen : undefined
+        home
+          ? undefined
+          : projectFiles
+            ? explorerOpen
+            : relayActive || relayWorkerActive
+              ? relayPanelOpen
+              : undefined
       }
     >
       <ChatHistoryPanel
         chatOpen={tabs.active === "chat"}
-        conversationVisible={tabs.active === "chat" && !navigation.projectPending}
+        conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
         chats={snapshot?.chats ?? []}
         runs={navigationRuns}
         loadedProjects={loadedProjects(snapshot ?? {})}
         customAgents={snapshot?.customAgents ?? []}
-        selectedId={selectedHistoryId}
+        selectedId={home ? undefined : selectedHistoryId}
         database={database}
         eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
         busy={busy}
-        navigation={navigation}
+        navigation={workstreams.navigation}
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}
@@ -294,7 +302,7 @@ export function ChatWorkspace({
             api={api}
             notice={chat?.kind === "relay" ? null : projectNotice}
             questions={
-              !workerId && isSelectedConversation(chat, snapshot?.chat)
+              !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
                 ? workstreams.questions
                 : undefined
             }
@@ -305,7 +313,10 @@ export function ChatWorkspace({
               isSelectedConversation(chat, snapshot?.chat) ? workstreams.timerTarget : undefined
             }
             hidden={
-              tabs.active !== "chat" || !!workerId || !isSelectedConversation(chat, snapshot?.chat)
+              tabs.active !== "chat" ||
+              home ||
+              !!workerId ||
+              !isSelectedConversation(chat, snapshot?.chat)
             }
             selectionPending={selectionPending}
             events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
@@ -372,7 +383,7 @@ export function ChatWorkspace({
                   : (events ?? transcripts.events[id] ?? [])
               }
               active={current && !splash && conversationActive && workerId === id}
-              hidden={!current || splash || tabs.active !== "chat" || workerId !== id}
+              hidden={!current || splash || home || tabs.active !== "chat" || workerId !== id}
               selectionPending={selectionPending}
               request={chatRequest}
               loading={
@@ -387,11 +398,12 @@ export function ChatWorkspace({
             />
           );
         })}
+        {tabs.active === "chat" && workstreams.home}
       </Card>
       {tabs.active === "chat" && workstreams.panel}
       <section
         className="project-file-panel-scope"
-        hidden={!projectFiles || workstreams.panel !== null}
+        hidden={!projectFiles || home || workstreams.panel !== null}
       >
         <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
           <FilePanel

@@ -29,6 +29,7 @@ import { AssistantHeader, GoalFields } from "../src/renderer/workstreams/workstr
 import { WorkstreamBrief } from "../src/renderer/workstreams/workstream-brief.js";
 import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
 import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
+import { HomeRepository, WorkstreamHome } from "../src/renderer/workstreams/workstream-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
 import {
   FileViewPanel,
@@ -411,11 +412,16 @@ function page(
     chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
     customAgents: options.customAgents ?? [],
   } as unknown as ShownSnapshot;
+  const githubProjects = vi.fn(async () => ({
+    databaseEpoch: 3,
+    projects: [{ repository: { owner: "acme", name: "shop" } }],
+  }));
   const client = {
     pluginCall,
     orchestrationChatAction: chatAction,
     openProject,
     openWebLink: vi.fn(),
+    githubProjects,
   } as unknown as ApplicationClient;
   const show = () =>
     shown(() =>
@@ -433,7 +439,7 @@ function page(
     );
   const calls = (method: string) =>
     pluginCall.mock.calls.filter(([, name]) => name === method).map(([, , input]) => input);
-  return { show, calls, pluginCall, chatAction, openProject, navigation, notify };
+  return { show, calls, pluginCall, chatAction, openProject, navigation, notify, githubProjects };
 }
 const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
 const part = (parts: { header: unknown }, type: unknown) => {
@@ -476,7 +482,11 @@ describe("workstreams on the Chats page", () => {
       shownOwner: false,
       loaded: false,
     });
+    // Its row shows Home without loading anything; the Work Owner's row there starts the chat.
     call(tree(await show()), "onOpen", "w");
+    await settle();
+    expect(openProject).not.toHaveBeenCalled();
+    call((await show()).home as Node, "onOwner");
     await settle();
     expect(openProject).toHaveBeenCalledWith("/shop", 3);
     expect(chatAction).toHaveBeenCalledWith(
@@ -593,6 +603,121 @@ describe("workstreams on the Chats page", () => {
     const props = tree(await show()).props;
     expect(props.error).toBe("Disconnected.");
     expect(props.views).toHaveLength(1);
+  });
+});
+
+describe("Workstream Home", () => {
+  const rowOf = (parts: { tree(query: string): unknown }) => tree(parts).props.selected;
+  const homeOf = (parts: { home: unknown }) => parts.home as Node | null;
+  const viewOf = (parts: { home: unknown }) =>
+    homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
+
+  it("takes the chat's place when the workstream's own row is chosen, and opens no chat", async () => {
+    // Another conversation is shown: choosing the row must not move the person to the Work Owner.
+    const { show, navigation, chatAction, githubProjects } = page([summary()], {
+      chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
+    });
+    expect((await show()).home).toBeNull();
+    call(tree(await show()), "onOpen", "w");
+    const parts = await show();
+    expect(homeOf(parts)?.type).toBe(WorkstreamHome);
+    expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
+    expect(navigation.open).not.toHaveBeenCalled();
+    expect(navigation.chatAction).not.toHaveBeenCalled();
+    expect(chatAction).not.toHaveBeenCalled();
+    // Its name, what a person may do with it and the repository stand above it.
+    expect(part(parts, WorkstreamHeader).props.title).toBe("Orders");
+    expect(githubProjects).toHaveBeenCalledWith({ projectIds: ["stored"], databaseEpoch: 3 });
+    expect(part(parts, HomeRepository).props.repository).toBe("acme/shop");
+    // No chat shows its timers there.
+    expect(parts.timerTarget).toBeUndefined();
+  });
+
+  it("takes the repository from a pull request without asking GitHub", async () => {
+    const pulls = [{ repository: "acme/web", number: 7, title: "Change", state: "open" }];
+    const { show, githubProjects } = page([
+      summary({ pullRequests: pulls } as unknown as Partial<WorkstreamSummary>),
+    ]);
+    call(tree(await show()), "onOpen", "w");
+    expect(part(await show(), HomeRepository).props.repository).toBe("acme/web");
+    expect(githubProjects).not.toHaveBeenCalled();
+  });
+
+  it("opens the Work Owner's chat from its row, also when that chat is the one under Home", async () => {
+    const { show, navigation } = page([summary()]);
+    call(tree(await show()), "onOpen", "w");
+    const shownHome = await show();
+    expect(viewOf(shownHome).agents).toEqual([{ id: "owner", label: "Work Owner", state: "idle" }]);
+    call(homeOf(shownHome) as Node, "onAgent", "owner");
+    await settle();
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
+    expect(part(parts, WorkstreamHeader).props.title).toBe("Orders");
+  });
+
+  it("stays when the chat could not be opened", async () => {
+    const { show, navigation } = page([summary()]);
+    navigation.open.mockResolvedValue(false);
+    call(tree(await show()), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onAgent", "owner");
+    await settle();
+    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+  });
+
+  it("starts the Work Owner of a workstream that has no chat yet", async () => {
+    const { show, navigation, chatAction } = page([summary()], { shownOwner: false });
+    navigation.open.mockResolvedValue(false);
+    call(tree(await show()), "onOpen", "w");
+    const shownHome = await show();
+    expect(viewOf(shownHome).agents).toEqual([]);
+    call(homeOf(shownHome) as Node, "onOwner");
+    await vi.waitFor(() =>
+      expect(navigation.chatAction).toHaveBeenCalledWith({
+        type: "new",
+        projectId: "live",
+        workstream: { id: "w" },
+      }),
+    );
+    expect(chatAction.mock.calls.map(([request]) => request.type)).toEqual(["new", "open"]);
+    expect((await show()).home).toBeNull();
+  });
+
+  it("opens a task and a pull request beside it, as the tree does", async () => {
+    const pulls = [{ repository: "acme/shop", number: 7, title: "Change", state: "open" }];
+    const { show, navigation } = page([
+      summary({ pullRequests: pulls } as unknown as Partial<WorkstreamSummary>),
+    ]);
+    call(tree(await show()), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    const withTask = await show();
+    expect((withTask.panel as Node).type).toBe(TaskPanel);
+    expect(homeOf(withTask)?.type).toBe(WorkstreamHome);
+    expect(rowOf(withTask)).toEqual({ kind: "task", workstreamId: "w", taskId: "t" });
+    call(homeOf(withTask) as Node, "onItem", { kind: "pull", workstreamId: "w", number: 7 });
+    const withPull = await show();
+    expect((withPull.panel as Node).type).toBe(PullPanel);
+    expect(homeOf(withPull)?.type).toBe(WorkstreamHome);
+    expect(navigation.open).not.toHaveBeenCalled();
+  });
+
+  it("shows what waits on the person, and ends when another conversation is opened", async () => {
+    const question = { id: "q", question: "Right?", askedAt: "" };
+    const { show, navigation } = page([
+      summary({ questions: [question] } as unknown as Partial<WorkstreamSummary>),
+    ]);
+    call(tree(await show()), "onOpen", "w");
+    const parts = await show();
+    const cards = all(homeOf(parts)?.props.questions).find(
+      (each) => each.type === WorkstreamQuestions,
+    );
+    expect(cards?.props.questions).toEqual([question]);
+    expect(viewOf(parts).waiting).toBe(1);
+    // The rest of the Chats page navigates through this, so any chat it opens ends Home.
+    await parts.navigation.open({ kind: "conversation", id: "elsewhere" });
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "elsewhere" });
+    expect((await show()).home).toBeNull();
   });
 });
 
