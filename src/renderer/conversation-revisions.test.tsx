@@ -167,8 +167,10 @@ it("surfaces failed and waiting captures without claiming worker success", () =>
       ],
     },
   ]);
-  expect(failed).toContain("Login worker: Failed");
-  expect(failed).not.toContain("conversation-changes");
+  // The agent that started a worker hears how it ended; the chat keeps no list of it.
+  expect(failed).toBe("");
+  const unread = { id: "unread", at: "2026-11-15T01:05:00Z", fileCount: 0, incomplete: true };
+  expect(render([{ ...summary, revisions: [unread] }])).toBe("");
 });
 it("labels direct Relay work without offering isolated revision/application actions", () => {
   const api = { relayReview: vi.fn() };
@@ -195,13 +197,13 @@ it("labels direct Relay work without offering isolated revision/application acti
   );
   expect(html).toContain("Direct edits");
   expect(html).toContain("/direct");
-  expect(html).toContain("Failed");
+  expect(html).not.toContain("Failed");
   expect(html).not.toContain("Not isolated or reversible");
   expect(html).not.toContain("Preview application");
   expect(html).not.toContain("Undo application");
   expect(api.relayReview).not.toHaveBeenCalled();
 });
-it("shows later capture failures and freezes failed/cancelled outcomes on their captured revisions", () => {
+it("shows later capture failures without listing how each worker ended", () => {
   const [first, second] = summary.revisions;
   if (!first || !second) throw new Error("Missing fixture revisions");
   const html = render([
@@ -215,8 +217,7 @@ it("shows later capture failures and freezes failed/cancelled outcomes on their 
     },
   ]);
   expect(html).toContain("2 files changed");
-  expect(html).not.toContain("Login worker: Failed");
-  expect(html).toContain("Login worker: Cancelled");
+  expect(html).not.toContain("Login worker");
   expect(html).toContain("Later capture failed");
   expect(render([summary])).not.toContain("success");
 });
