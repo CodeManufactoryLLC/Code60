@@ -31,7 +31,8 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     const chats = page.locator(
       'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
     );
-    await expect(chats).toHaveCount(2);
+    // The project opens with a chat, and each new session adds one.
+    await expect(chats).toHaveCount(3);
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
     const card = page.locator(".chat-conversations");
