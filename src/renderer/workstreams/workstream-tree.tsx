@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkstreamFileEntry, WorkstreamTaskFile } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { CarbonTree, type TreeItem } from "../carbon/tree.js";
+import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import {
+  type AgentView,
   fileName,
   isQuiet,
   matchingViews,
@@ -85,6 +87,7 @@ export function workstreamItems(
   const archived = views.filter(({ summary }) => summary.archived);
   const workstreamItem = ({
     summary,
+    owner,
     agents,
     assistants,
     waiting,
@@ -95,6 +98,14 @@ export function workstreamItems(
       rowKey({ kind: "group", workstreamId, group: name });
     const retired = assistants.filter(({ agent }) => agent.archived);
     const { open, finished } = splitTasks(summary);
+    const ownerId = owner && conversationId(owner);
+    const agentItem = (agent: AgentView): TreeItem => ({
+      id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
+      label: agent.label,
+      branch: false,
+      detail: STATE[agent.state],
+    });
+    const subagents = agents.filter(({ id }) => id !== ownerId);
     return {
       id: rowKey({ kind: "workstream", workstreamId }),
       label: summary.title,
@@ -153,12 +164,19 @@ export function workstreamItems(
                 id: group("agents"),
                 label: "Agents",
                 branch: true,
-                children: agents.map((agent) => ({
-                  id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
-                  label: agent.label,
-                  branch: false,
-                  detail: STATE[agent.state],
-                })),
+                children: [
+                  ...agents.filter(({ id }) => id === ownerId).map(agentItem),
+                  ...(subagents.length
+                    ? [
+                        {
+                          id: group("subagents"),
+                          label: "Subagents",
+                          branch: true,
+                          children: subagents.map(agentItem),
+                        },
+                      ]
+                    : []),
+                ],
               },
             ]
           : []),
@@ -340,7 +358,7 @@ export function WorkstreamTree({
           new Set([
             ...now,
             rowKey({ kind: "workstream", workstreamId }),
-            ...(["assistants", "agents", "tasks", "pulls"] as const).map((group) =>
+            ...(["assistants", "agents", "subagents", "tasks", "pulls"] as const).map((group) =>
               rowKey({ kind: "group", workstreamId, group }),
             ),
           ]),

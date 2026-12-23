@@ -807,7 +807,7 @@ describe("the tree", () => {
     };
     // The shown workstream is open with its agents, tasks and pull requests.
     const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
-    expect((carbon.props.expanded as Set<string>).size).toBe(5);
+    expect((carbon.props.expanded as Set<string>).size).toBe(6);
     await choose("Workspace");
     await show();
     expect(files).toHaveBeenCalledWith("w", "");
