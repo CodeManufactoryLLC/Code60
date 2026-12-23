@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
+  ChatImage,
   ChatUndoResult,
   OrchestrationChatAction,
   OrchestrationChatResult,
@@ -36,14 +37,14 @@ import {
 import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
-import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { ChatMessages } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { savedChatOf, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
-import { releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
+import { recoverySummary, releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
@@ -70,6 +71,7 @@ import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
+import { completeChatAction } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import type { HostWorkstreams } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
@@ -168,6 +170,7 @@ export class HostChats {
     saveChat: (session) => this.saveChat(session),
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
+    imageReplied: (id, text, at) => this.ports.workstreams().replied(id, text, at),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
@@ -774,7 +777,8 @@ export class HostChats {
     origin: "automatic" | PromptSender | undefined,
     deliveredText: string | undefined,
     taskId: string,
-  ): Promise<void> {
+    images?: ChatImage[],
+  ) {
     if (
       !this.ports.projects.current.state.chatStore ||
       !session.saved ||
@@ -818,6 +822,21 @@ export class HostChats {
       throw cause;
     }
     let chat: Orchestrator | undefined;
+    const previousRun = session.run;
+    const rollback = async () => {
+      // An unstarted recovery retains its historical final status. It has no
+      // process to stop and its live-run completion promise has never started.
+      if (chat?.runs().some((run) => ACTIVE_STATUSES.has(run.status))) await chat.shutdown();
+      for (const dispose of session.chatDisposers) dispose();
+      session.chatDisposers = [];
+      session.historyRun = previousRun;
+      session.chat = undefined;
+      await this.closeMcpGateway(session);
+      session.restored = true;
+      session.taskId = previousTask;
+      task.deliveries = deliveries;
+      this.persistChatSoon(session);
+    };
     try {
       for (const dispose of session.chatDisposers) dispose();
       session.chatDisposers = [];
@@ -862,40 +881,37 @@ export class HostChats {
       const recovery = session.checkpoints?.rewound
         ? { type: "handoff-required" as const, reason: "The conversation was rewound" }
         : await chat.restore(record.id);
+      let dispatched: Promise<boolean> | undefined;
       if (recovery.type === "handoff-required") {
-        const summary = buildHandoffPrompt(
-          session.checkpoints?.rewound
-            ? {
-                ...record,
-                firstPrompt: "",
-                reason: "",
-                turns: events.filter(
-                  (event, index) =>
-                    event.type === "prompt" && session.checkpoints?.visible(record.id, index),
-                ).length,
-              }
-            : record,
-          events.filter((_, index) => session.checkpoints?.visible(record.id, index) !== false),
+        const summary = recoverySummary(
+          session,
+          record,
+          events,
           this.ports.activePrompts()["handoff.summary"],
         );
-        await chat.handoff(
+        const handoff = await chat.handoff(
           record.id,
           summary,
           text,
           recovery.reason,
           taskDelivery(task, deliveredText ?? text),
           origin,
+          images,
         );
-      } else
-        this.ports.projects.current.state.conversations.send(
+        dispatched = handoff?.dispatched;
+      } else {
+        const receipt = this.ports.projects.current.state.conversations.send(
           session,
           text,
           origin,
           deliveredText,
           taskId,
+          images,
         );
+        if (images?.length) dispatched = receipt;
+      }
       session.restored = false;
-      if (session.checkpoints?.rewound) await session.checkpoints.continued();
+      if (!dispatched && session.checkpoints?.rewound) await session.checkpoints.continued();
       session.chatError = null;
       session.historyRun = undefined;
       // Recovery does not authorize saved feedback or historical workers.
@@ -903,18 +919,9 @@ export class HostChats {
         session.updatesPaused = false;
         if (chat.runs()[0]?.status === "idle") this.titles.titleChat(session);
       }
+      if (dispatched) return { dispatched, rollback };
     } catch (cause) {
-      // An unstarted recovery retains its historical final status. It has no
-      // process to stop and its live-run completion promise has never started.
-      if (chat?.runs().some((run) => ACTIVE_STATUSES.has(run.status))) await chat.shutdown();
-      for (const dispose of session.chatDisposers) dispose();
-      session.chatDisposers = [];
-      session.chat = undefined;
-      await this.closeMcpGateway(session);
-      session.restored = true;
-      session.taskId = previousTask;
-      task.deliveries = deliveries;
-      this.persistChatSoon(session);
+      await rollback();
       throw cause;
     }
   }
@@ -1115,24 +1122,17 @@ export class HostChats {
     // the real saved one rather than the empty placeholder of a chat that was never opened.
     await this.ensureChatHistory(session);
     const checkpoints = await this.chatCheckpoints(session);
-    const checkpoint = checkpoints.undoTarget;
+    const checkpoint = session.imageDelivery ? null : checkpoints.undoTarget;
     if (!checkpoint || checkpoint.id !== request.checkpointId)
       throw new Error("This request is no longer the latest checkpoint");
-    const targets = [
-      ...new Set([
-        ...checkpoint.operations.map((entry) => entry.project),
-        ...[
-          ...this.ports.projects.current.state.conversations.generationWorkers(session).values(),
-        ].map((worker) => worker.directory),
-      ]),
-    ];
-    if (
-      !(await this.ports.dialogs.confirm(
-        "undo-request",
-        `Rewind to before “${checkpoint.text.slice(0, 240)}” and restore this conversation's changes.\n${targets.join("\n") || "No recorded file changes."}${request.replacesDraft ? "\nYour unsent composer draft will be replaced with the original request." : ""}`,
-      ))
-    )
-      return;
+    const active = this.ports.projects.current.state.conversations.generationWorkers(session);
+    const detail = undoDetail(
+      checkpoint,
+      [...active.values()].map((worker) => worker.directory),
+      request.replacesDraft,
+    );
+    if (!(await this.ports.dialogs.confirm("undo-request", detail))) return;
+    const images = await checkpoints.restoreImages(checkpoint);
     session.rewinding = true;
     session.titleTask?.abort.abort();
     session.workerScope = randomUUID();
@@ -1155,6 +1155,9 @@ export class HostChats {
       ]);
       for (const task of session.tasks)
         if (task.reviewId) await this.ports.diffReads.cancel(undefined, `capture:${task.reviewId}`);
+      // Undo already has the complete transcript. Reloading it on the next send
+      // would publish earlier turns again with new revisions.
+      session.historyLoaded = true;
       session.restored = true;
       this.ports.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
@@ -1196,13 +1199,7 @@ export class HostChats {
       await this.saveChat(session);
       await checkpoints.complete(checkpoint.id);
       this.ports.changed();
-      return {
-        type: "rewound",
-        checkpointId: checkpoint.id,
-        text: restored.text,
-        ...(restored.references.length ? { references: restored.references } : {}),
-        ...(restored.files.length ? { files: restored.files } : {}),
-      };
+      return undoDraft(restored, images);
     } finally {
       session.rewinding = false;
       this.ports.changed();
@@ -1415,9 +1412,10 @@ export class HostChats {
         else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
         const at = new Date().toISOString();
-        await this.messages.send(session, request);
-        if (session.workstream)
+        const delivery = await this.messages.send(session, request);
+        if (session.workstream && !request.images?.length)
           this.ports.workstreams().replied(session.workstream.id, request.text ?? "", at);
+        if (delivery) return delivery;
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {
         this.messages.hold(session);
@@ -1439,7 +1437,7 @@ export class HostChats {
       }
       this.ports.changed();
     });
-    return action;
+    return action.then((result) => completeChatAction(result ?? undefined));
   }
 
   requireScope(scope: string, session: ChatSession): Workspace {

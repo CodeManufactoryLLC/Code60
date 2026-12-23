@@ -326,6 +326,8 @@ export class Code60Session {
   // ---------------------------------------------------------------- prompting
 
   async prompt(text: string, images: ImageContent[]): Promise<PromptResult> {
+    if (images.length && !this.pi.model?.input.includes("image"))
+      throw new ControlError("Choose a model that accepts images.");
     const budget = this.usage.checkBudget();
     if (budget.blockedReason) {
       await this.notice("error", "Budget exceeded", budget.blockedReason);
@@ -358,6 +360,8 @@ export class Code60Session {
           await this.flush();
           throw new AuthError(error);
         }
+        if (images.length)
+          throw new ControlError("Could not send images. Check the model and try again.");
         await this.say(`\n\nError: ${error}`);
       }
     }
@@ -378,6 +382,8 @@ export class Code60Session {
         await this.flush();
         throw new AuthError(error);
       }
+      if (images.length)
+        throw new ControlError("Could not send images. Check the model and try again.");
       await this.say(`\n\nModel error: ${error}`);
     }
     await this.flush();
@@ -533,7 +539,22 @@ export class Code60Session {
     this.pi.setSessionName(name.trim());
   }
 
-  exportHtml(path?: string): Promise<string> {
+  async exportHtml(path?: string): Promise<string> {
+    // pi exports the full session tree, including branches no longer in the model context.
+    if (
+      this.pi.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "message" &&
+            entry.message.role === "user" &&
+            Array.isArray(entry.message.content) &&
+            entry.message.content.some((block) => block.type === "image"),
+        )
+    )
+      throw new ControlError(
+        "Could not export this session with private images. Use Export transcript in chat.",
+      );
     return this.pi.exportToHtml(path);
   }
 
@@ -620,6 +641,7 @@ export class Code60Session {
         category: "model",
         type: "select",
         currentValue: current,
+        _meta: { code60: { image: this.pi.model?.input.includes("image") === true } },
         options: modelOptions,
       });
     }

@@ -7,6 +7,7 @@ import {
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
+import { chatImagesSchema, withinAttachmentLimit } from "./chat-images.js";
 import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
 import { SCHEDULE_ID_PATTERN, type ScheduleSummary } from "./schedules.js";
 
@@ -129,6 +130,7 @@ export type {
   ChatUndoResult,
 } from "./chat-context.js";
 export { isChatQueueAction } from "./chat-context.js";
+export * from "./chat-images.js";
 export type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
 export { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
@@ -1138,6 +1140,7 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
         .array(chatReferenceSchema)
         .max(MAX_CHAT_ATTACHMENTS, attachmentLimit)
         .optional(),
+      images: chatImagesSchema.optional(),
       files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS, attachmentLimit).optional(),
       /** The page the person sent it from; Relay and Custom Assistants read it, chats ignore it. */
       page: chatPageSchema.optional(),
@@ -1145,14 +1148,13 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
       /** Used only while a turn runs; a busy chat defaults to `queue`. */
       delivery: chatDeliverySchema.optional(),
     })
+    .refine(withinAttachmentLimit, attachmentLimit)
     .refine(
       (request) =>
-        (request.references?.length ?? 0) + (request.files?.length ?? 0) <= MAX_CHAT_ATTACHMENTS,
-      attachmentLimit,
-    )
-    .refine(
-      (request) =>
-        request.text.trim().length > 0 || !!request.references?.length || !!request.files?.length,
+        request.text.trim().length > 0 ||
+        !!request.references?.length ||
+        !!request.files?.length ||
+        !!request.images?.length,
       "The message is empty",
     ),
   z.strictObject({

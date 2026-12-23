@@ -12,6 +12,7 @@ const PENDING_PROMPT_GRACE_MS = 10_000;
 export function usePendingPrompt(events: readonly RunEvent[], key: string) {
   const [pending, setPending] = useState<(PendingPrompt & { key: string }) | undefined>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sequence = useRef(0);
   const recorded = lastUserTurn(events);
   const clear = useCallback(() => {
     if (timer.current !== undefined) clearTimeout(timer.current);
@@ -28,9 +29,11 @@ export function usePendingPrompt(events: readonly RunEvent[], key: string) {
       if (timer.current !== undefined) clearTimeout(timer.current);
       timer.current = undefined;
       setPending({ key, text, afterTurn: recorded });
+      return ++sequence.current;
     },
     /** A refused prompt leaves at once; an accepted one waits briefly for its record. */
-    settle(accepted: boolean) {
+    settle(accepted: boolean, id = sequence.current) {
+      if (id !== sequence.current) return;
       if (!accepted) clear();
       else timer.current = setTimeout(clear, PENDING_PROMPT_GRACE_MS);
     },

@@ -44,10 +44,16 @@ export class OrchestratorActions extends ScopeLifetime {
   action = async (
     request: OrchestrationChatAction,
     receive?: (result: NonNullable<OrchestrationChatResult>) => void,
+    queuedImage = false,
   ): Promise<boolean> => {
     const current = this.capture();
     if (!this.enabled || !current() || this.state.pending !== null) return false;
-    this.publish({ pending: request.type, error: "" });
+    // Image receipts can take a whole turn. Leave Stop and subsequent messages
+    // available, including when the image came from the queue.
+    const detached =
+      (request.type === "send" && !!request.images?.length) ||
+      (request.type === "send-queued-now" && queuedImage);
+    this.publish({ pending: detached ? null : request.type, error: "" });
     try {
       const result = await this.api.orchestrationChatAction(request);
       if (current() && result) receive?.(result);
@@ -56,7 +62,7 @@ export class OrchestratorActions extends ScopeLifetime {
       if (current()) this.setError(errorMessage(cause));
       return false;
     } finally {
-      if (current()) this.publish({ ...this.state, pending: null });
+      if (!detached && current()) this.publish({ ...this.state, pending: null });
     }
   };
 }

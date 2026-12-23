@@ -46,6 +46,7 @@ export async function createHarness(opts: HarnessOptions = {}) {
       {
         id: "faux-free",
         name: "Faux Free",
+        input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 100_000,
       },

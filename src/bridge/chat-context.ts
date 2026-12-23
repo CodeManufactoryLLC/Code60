@@ -1,6 +1,5 @@
 import { z } from "zod";
-
-z.config({ jitless: true });
+import { attachmentName, type ChatImage } from "./chat-images.js";
 
 /** References identify saved evidence, never filesystem paths or execution authority. */
 export const chatReferenceSchema = z
@@ -24,22 +23,15 @@ export interface ChatUndoResult {
   text: string;
   references?: ChatReference[];
   files?: ChatFile[];
+  images?: ChatImage[];
 }
 
-export const MAX_CHAT_ATTACHMENTS = 8;
+export { MAX_CHAT_ATTACHMENTS } from "./chat-images.js";
 export const MAX_CHAT_FILE_CHARACTERS = 8000;
 
 /** Attached file text read in the renderer. Only the base name travels; never a local path. */
 export const chatFileSchema = z.strictObject({
-  name: z
-    .string()
-    .min(1)
-    .max(255)
-    .refine(
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: Names must be single-line labels.
-      (name) => !/[/\\\u0000-\u001f\u007f]/.test(name),
-      "File names cannot contain path separators or control characters",
-    ),
+  name: attachmentName,
   text: z
     .string()
     .min(1)

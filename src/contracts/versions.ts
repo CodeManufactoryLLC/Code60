@@ -496,14 +496,27 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "A line written by a newer Code60 leaves the record unreadable and unchanged, and the chat is told its working state is unavailable; line types a reader does not know are skipped.",
   },
   {
+    id: "chat-images",
+    label: "Project chat metadata and Undo checkpoints",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/bridge/task-context.ts", "format: z.literal([1, 2])"),
+      source("src/application/chat-checkpoints.ts", "format: z.literal([1, 2])"),
+    ],
+    mismatch:
+      "Format 2 carries queued images or private checkpoint blob references. Read format 1, preserve unknown formats.",
+  },
+  {
     id: "relay-queue",
     label: "Queued Relay messages (queue.json)",
     kind: "store",
-    scheme: "none",
+    scheme: "format",
     public: false,
-    sources: [source("src/application/relay-service.ts", '"queue.json"')],
-    mismatch: "An unreadable queue is preserved and reported.",
-    gap: "No format stamp found in the owning module (VER-4.1.1).",
+    sources: [source("src/application/message-queue.ts", "format: z.literal([1, 2])")],
+    mismatch:
+      "Format 2 carries queued images. Format 1 remains readable. An unreadable queue is preserved and reported.",
   },
   {
     id: "chat-goals",

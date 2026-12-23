@@ -355,11 +355,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "chat-attachments",
     "Chat file attachments",
-    "Attach local text or code files to a project chat or Relay message; their text is delivered as labeled untrusted file content.",
+    "Attach text files, PNG or JPEG images to project chats, Relay and assistants. Paste screenshots into the composer or choose files.",
     "Chat composer → bottom left → Attach files (paperclip)",
     "runtime",
     "human-only",
-    "UTF-8 text only (no images or binary). At most eight attachments per message, files and saved code references combined, and 8,000 characters per file; larger, empty or non-text files are refused by name, never truncated. Text is read once when chosen and kept with the draft until Send, Remove or app restart. Only the file name and text are sent; local paths never leave the picker. History shows attached file names. Undo returns attached files unsent.",
+    "Up to eight files, images and saved code references combined. UTF-8 text files are limited to 8,000 characters and delivered as quoted, untrusted content. PNG and JPEG input is limited to 24 MiB and 32 megapixels. The composer labels images resized to fit 480 KiB each. Images total at most 672 KiB per message and require an image-capable provider and model. Send images alone or with text. History shows names only. Local paths stay private. Undo and queue editing restore the attachments.",
   ),
   feature(
     "apply-undo",

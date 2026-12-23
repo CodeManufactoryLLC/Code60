@@ -40,43 +40,48 @@ const chatIntegrationSchema = z.strictObject({
 });
 export type ChatIntegration = z.infer<typeof chatIntegrationSchema>;
 
-export const savedChatSchema = z.strictObject({
-  format: z.literal(1),
-  directoryId: z.string().uuid(),
-  runId: runIdSchema,
-  provider: z.string().min(1).max(128),
-  commandHash: z.string().regex(/^[a-f0-9]{64}$/),
-  title: z.string().max(120).optional(),
-  /** Who set `title`. Absent in chats saved before titles recorded their source. */
-  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
-  archived: z.boolean(),
-  selectedAt: z.number().nonnegative(),
-  tactic: legacy,
-  tasks: z.array(taskContextSchema).max(1_000),
-  taskId: z.string().uuid().optional(),
-  /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
-  retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
-  /**
-   * A separate working tree that earlier builds merged the chat's workers into. Read only to land
-   * its changes in the project once; never written for new chats.
-   */
-  integration: chatIntegrationSchema.optional(),
-  spec: legacy,
-  workflow: legacy,
-  /** The Work Owner of the workstream `id`. */
-  workstream: z.strictObject({ id: z.string().uuid() }).optional(),
-  /** Direct messages to subagents that the Work Owner has not heard of yet. */
-  directNotes: z
-    .array(
-      z.strictObject({
-        runId: runIdSchema,
-        text: z.string().max(4_000),
-        turn: z.number().int().nonnegative().optional(),
-      }),
-    )
-    .max(20)
-    .optional(),
-  /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
-  queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
-});
+export const savedChatSchema = z
+  .strictObject({
+    format: z.literal([1, 2]),
+    directoryId: z.string().uuid(),
+    runId: runIdSchema,
+    provider: z.string().min(1).max(128),
+    commandHash: z.string().regex(/^[a-f0-9]{64}$/),
+    title: z.string().max(120).optional(),
+    /** Who set `title`. Absent in chats saved before titles recorded their source. */
+    titleSource: z.enum(["person", "agent", "fallback"]).optional(),
+    archived: z.boolean(),
+    selectedAt: z.number().nonnegative(),
+    tactic: legacy,
+    tasks: z.array(taskContextSchema).max(1_000),
+    taskId: z.string().uuid().optional(),
+    /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
+    retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
+    /**
+     * A separate working tree that earlier builds merged the chat's workers into. Read only to land
+     * its changes in the project once; never written for new chats.
+     */
+    integration: chatIntegrationSchema.optional(),
+    spec: legacy,
+    workflow: legacy,
+    /** The Work Owner of the workstream `id`. */
+    workstream: z.strictObject({ id: z.string().uuid() }).optional(),
+    /** Direct messages to subagents that the Work Owner has not heard of yet. */
+    directNotes: z
+      .array(
+        z.strictObject({
+          runId: runIdSchema,
+          text: z.string().max(4_000),
+          turn: z.number().int().nonnegative().optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+    /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
+    queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
+  })
+  .refine(
+    (chat) => chat.format === (chat.queue?.some((item) => item.images?.length) ? 2 : 1),
+    "Unexpected saved chat format",
+  );
 export type SavedChat = z.infer<typeof savedChatSchema>;

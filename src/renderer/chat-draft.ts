@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { ChatFile, ChatReference, OrchestrationChat } from "../bridge/index.js";
-import { chatFileSchema, chatReferenceSchema, MAX_CHAT_ATTACHMENTS } from "../bridge/index.js";
+import type { ChatFile, ChatImage, ChatReference, OrchestrationChat } from "../bridge/index.js";
+import {
+  chatFileSchema,
+  chatImageSchema,
+  chatReferenceSchema,
+  imagesFit,
+  MAX_CHAT_ATTACHMENTS,
+} from "../bridge/index.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 export { MAX_CHAT_ATTACHMENTS };
@@ -13,20 +19,30 @@ export { MAX_CHAT_ATTACHMENTS };
  */
 export const MAX_SAVED_ATTACHMENTS_LENGTH = MAX_CHAT_ATTACHMENTS * 128 * 1024;
 
-/** Saved code references and attached text files share one draft list and one limit. */
+/** Saved code references and attached files share one draft list and one limit. */
 export type ChatAttachment =
-  { kind?: "reference"; reference: ChatReference; label: string } | ({ kind: "file" } & ChatFile);
+  | { kind?: "reference"; reference: ChatReference; label: string }
+  | ({ kind: "file" } & ChatFile)
+  | ({ kind: "image" } & ChatImage);
 
 export function attachmentLabel(attachment: ChatAttachment): string {
-  return attachment.kind === "file" ? attachment.name : attachment.label;
+  return "name" in attachment ? attachment.name : attachment.label;
 }
 export function attachmentKey(attachment: ChatAttachment): string {
+  if (attachment.kind === "image") return attachment.data;
   return attachment.kind === "file"
     ? JSON.stringify(["file", attachment.name, attachment.text])
     : JSON.stringify(attachment.reference);
 }
+export function imageOf({ kind: _, ...image }: ChatAttachment & { kind: "image" }): ChatImage {
+  return image;
+}
 function savedAttachment(value: unknown): ChatAttachment {
   if (!value || typeof value !== "object") throw new Error("Invalid saved attachment");
+  if ("kind" in value && value.kind === "image") {
+    const { kind: _, ...image } = value;
+    return { kind: "image", ...chatImageSchema.parse(image) };
+  }
   if ("kind" in value && value.kind === "file") {
     const { kind: _, ...file } = value as Record<string, unknown>;
     return { kind: "file", ...chatFileSchema.parse(file) };
@@ -43,7 +59,7 @@ function savedAttachment(value: unknown): ChatAttachment {
 }
 export type AttachResult =
   | { ok: true; duplicate?: boolean }
-  | { ok: false; reason: "not-open" | "limit-reached"; limit?: number };
+  | { ok: false; reason: "not-open" | "limit-reached" | "too-large"; limit?: number };
 const drafts = new Map<string, ChatDraft>();
 export function chatDraftKey(chat: OrchestrationChat | undefined): string {
   if (chat?.kind === "relay")
@@ -74,15 +90,27 @@ export function prefillChatDraft(key: string, text: string): boolean {
   return false;
 }
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+function readAttachments(values: unknown): ChatAttachment[] {
+  if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
+    throw new Error("Invalid saved references");
+  const attachments = values.map(savedAttachment);
+  if (!imagesFit(attachments.filter((item) => item.kind === "image")))
+    throw new Error("Saved images exceed their limit");
+  return attachments;
+}
+
 interface DraftSnapshot {
+  unsent?: readonly ImageDraft[];
   text: string;
   storageError: string;
   attachments: readonly ChatAttachment[];
 }
-interface SentDraft {
+interface ImageDraft {
   text: string;
   attachments: readonly ChatAttachment[];
   revision: number;
+}
+interface SentDraft extends ImageDraft {
   current: () => boolean;
 }
 
@@ -90,6 +118,7 @@ interface SentDraft {
 export class ChatDraft extends ScopeLifetime {
   private state: DraftSnapshot = { text: "", storageError: "", attachments: [] };
   private revision = 0;
+  private pending = new Set<ImageDraft>();
   private listeners = new Set<() => void>();
   constructor(
     private key: string,
@@ -102,10 +131,22 @@ export class ChatDraft extends ScopeLifetime {
       if (saved) {
         if (saved.length > MAX_SAVED_ATTACHMENTS_LENGTH)
           throw new Error("Saved references exceed their limit");
-        const values: unknown = JSON.parse(saved);
-        if (!Array.isArray(values) || values.length > MAX_CHAT_ATTACHMENTS)
-          throw new Error("Invalid saved references");
-        this.state = { ...this.state, attachments: values.map(savedAttachment) };
+        this.state = { ...this.state, attachments: readAttachments(JSON.parse(saved)) };
+      }
+      // The outcome of a send interrupted by reload is unknown. Only offer manual recovery.
+      const backup = key ? storage?.getItem(`${key}:imageSends`) : null;
+      if (backup) {
+        const items: unknown = JSON.parse(backup);
+        if (!Array.isArray(items)) throw new Error("Invalid saved drafts");
+        const unsent = items.map(({ text, attachments }) => {
+          if (
+            typeof text !== "string" ||
+            JSON.stringify(attachments).length > MAX_SAVED_ATTACHMENTS_LENGTH
+          )
+            throw new Error("Invalid saved draft");
+          return { revision: ++this.revision, text, attachments: readAttachments(attachments) };
+        });
+        this.state = { ...this.state, unsent };
       }
     } catch {
       this.warn();
@@ -157,7 +198,7 @@ export class ChatDraft extends ScopeLifetime {
   });
   clear = (sent: SentDraft) => {
     if (!sent.current() || this.revision !== sent.revision || this.state.text !== sent.text) return;
-    this.publish({ text: "", storageError: "", attachments: [] });
+    this.publish({ ...this.state, text: "", storageError: "", attachments: [] });
     try {
       if (this.key && this.storage?.getItem(this.key) === sent.text)
         this.storage.removeItem(this.key);
@@ -170,6 +211,52 @@ export class ChatDraft extends ScopeLifetime {
       this.warn();
     }
   };
+  private saveImageDrafts() {
+    if (!this.key || !this.storage) return;
+    try {
+      const drafts = [...this.pending, ...(this.state.unsent ?? [])];
+      const key = `${this.key}:imageSends`;
+      if (drafts.length)
+        this.storage.setItem(
+          key,
+          JSON.stringify(drafts.map(({ text, attachments }) => ({ text, attachments }))),
+        );
+      else this.storage.removeItem(key);
+    } catch {
+      this.warn();
+    }
+  }
+  /** Give the next message its own draft before awaiting an image receipt. */
+  submitImages = (sent: SentDraft) => {
+    this.pending.add(sent);
+    this.clear(sent);
+    const revision = ++this.revision;
+    this.saveImageDrafts();
+    return (accepted: boolean) => {
+      if (!sent.current() || !this.pending.delete(sent)) return;
+      if (!accepted) {
+        if (this.revision === revision) {
+          this.replaceDraft(sent);
+        } else {
+          // Never silently attach a refused screenshot to a newer message.
+          this.publish({ ...this.state, unsent: [...(this.state.unsent ?? []), sent] });
+        }
+      }
+      this.saveImageDrafts();
+    };
+  };
+  private replaceDraft({ text, attachments }: ImageDraft) {
+    this.revision++;
+    this.publish({ ...this.state, text, attachments });
+    this.persist();
+  }
+  recoverImages = (sent: ImageDraft, discard = false) => {
+    if (!this.capture()() || !this.state.unsent?.includes(sent)) return;
+    if (!discard && (this.state.text || this.state.attachments.length)) return;
+    this.publish({ ...this.state, unsent: this.state.unsent.filter((item) => item !== sent) });
+    if (!discard) this.replaceDraft(sent);
+    this.saveImageDrafts();
+  };
   attach = (attachment: ChatAttachment): AttachResult => {
     if (!this.capture()()) return { ok: false, reason: "not-open" };
     const key = attachmentKey(attachment);
@@ -177,8 +264,15 @@ export class ChatDraft extends ScopeLifetime {
       return { ok: true, duplicate: true };
     if (this.state.attachments.length >= MAX_CHAT_ATTACHMENTS)
       return { ok: false, reason: "limit-reached", limit: MAX_CHAT_ATTACHMENTS };
+    const attachments = [...this.state.attachments, attachment];
+    const images = attachments.filter((item) => item.kind === "image");
+    if (
+      images.length &&
+      (!imagesFit(images) || JSON.stringify(attachments).length > MAX_SAVED_ATTACHMENTS_LENGTH)
+    )
+      return { ok: false, reason: "too-large" };
     this.revision++;
-    this.publish({ ...this.state, attachments: [...this.state.attachments, attachment] });
+    this.publish({ ...this.state, attachments });
     this.persist();
     return { ok: true };
   };
@@ -198,6 +292,7 @@ export class ChatDraft extends ScopeLifetime {
     text: string,
     references: readonly ChatReference[] = [],
     files: readonly ChatFile[] = [],
+    images: readonly ChatImage[] = [],
   ): boolean => {
     if (!sent.current() || sent.revision !== this.revision) return false;
     this.edit(text);
@@ -208,6 +303,7 @@ export class ChatDraft extends ScopeLifetime {
           reference,
           label: `Saved code${reference.side ? ` (${reference.side})` : ""}${reference.start ? `, lines ${reference.start}-${reference.end}` : ""}`,
         })),
+        ...images.map((image) => ({ kind: "image" as const, ...image })),
         ...files.map((file) => ({ kind: "file" as const, name: file.name, text: file.text })),
       ],
     });
@@ -310,5 +406,8 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     edit: store.edit,
     sent: store.sent,
     clear: store.clear,
+    submitImages: store.submitImages,
+    unsent: state.unsent,
+    recoverImages: store.recoverImages,
   };
 }

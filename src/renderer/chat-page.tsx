@@ -25,9 +25,11 @@ import {
   attachmentLabel,
   type ChatAttachment,
   chatDraftKey,
+  imageOf,
   useChatDraft,
 } from "./chat-draft.js";
 import { readChatFiles } from "./chat-files.js";
+import { ImagePreview } from "./chat-image.js";
 import {
   chatFailureReason,
   continueAfterLimitText,
@@ -56,13 +58,15 @@ import { SessionInfo } from "./session-info.js";
 import { showOpened, useShowChat } from "./shown-view.js";
 import { transcript } from "./transcript.js";
 
-/** Splits draft attachments into the send request's saved references and attached file text. */
+/** Keep native images separate from saved references and attached text. */
 export function attachmentFields(attachments: readonly ChatAttachment[]) {
-  const references = attachments.flatMap((item) => (item.kind === "file" ? [] : [item.reference]));
+  const references = attachments.flatMap((item) => ("reference" in item ? [item.reference] : []));
+  const images = attachments.flatMap((item) => (item.kind === "image" ? [imageOf(item)] : []));
   const files = attachments.flatMap((item) =>
     item.kind === "file" ? [{ name: item.name, text: item.text }] : [],
   );
   return {
+    ...(images.length ? { images } : {}),
     ...(references.length ? { references } : {}),
     ...(files.length ? { files } : {}),
   };
@@ -164,10 +168,16 @@ export function ChatPage({
     action,
   } = useOrchestratorActions(api, database, key, relay);
   const [opening, setOpening] = useState(false);
-  const busy = opening || pending !== null;
+  const [reading, setReading] = useState(false);
+  const busy = opening || pending !== null || reading;
+  const hasImages = draftState.attachments.some((item) => item.kind === "image");
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
-  const [queuedSend, setQueuedSend] = useState<string | null>(null);
+  const [queuedSend, setQueuedSend] = useState<{
+    text: string;
+    revision: number;
+    targetId: string;
+  } | null>(null);
   const [composerFocus, setComposerFocus] = useState(0);
   const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
@@ -332,22 +342,40 @@ export function ChatPage({
     }
   }, [shown, key, draftState.attachments.length]);
   async function attachFiles(files: readonly File[]) {
-    const { added, refused } = await readChatFiles(files, draftState.room());
+    if (busy) {
+      setError("Could not attach images. Wait for the current action to finish and try again.");
+      return;
+    }
+    setReading(true);
+    const current = draftState.sent().current;
+    const { added, refused } = await readChatFiles(files, draftState.room()).finally(() =>
+      setReading(false),
+    );
+    if (!current()) return;
     const notices = refused.map((item) => item.message);
     for (const file of added) {
-      const result = draftState.attach({ kind: "file", ...file });
+      const result = draftState.attach(
+        "data" in file ? { kind: "image", ...file } : { kind: "file", ...file },
+      );
+      if (!result.ok && result.reason === "too-large")
+        notices.push(
+          `Could not attach ${file.name}. Keep images within 672 KiB combined or remove another attachment.`,
+        );
+      if (result.ok && result.duplicate && "data" in file)
+        notices.push(`${file.name} is already attached.`);
       if (!result.ok && result.reason === "limit-reached")
         notices.push(
           `Attachment limit reached (${result.limit} max). ${file.name} was not attached.`,
         );
     }
-    setFileNotices(notices);
+    setFileNotices([...new Set(notices)]);
   }
   async function send(submitted: string, delivery?: ChatDelivery) {
     if (busy || (!run && !startOnSend) || (!submitted.trim() && !draftState.attachments.length))
       return false;
     if (!startOnSend && !ready && !turnRunning) {
-      if (connecting && !chat?.restored) setQueuedSend(submitted);
+      if (connecting && run && !chat?.restored)
+        setQueuedSend({ text: submitted, revision: draftState.sent().revision, targetId: run.id });
       return false;
     }
     setQueuedSend(null);
@@ -356,8 +384,9 @@ export function ChatPage({
     const command = relay ? undefined : invokedCommand(commands, text);
     // A queued message is not a prompt yet: it shows in the queue tray, never as a sent bubble.
     const queueing = turnRunning && delivery !== "interrupt";
+    let echoId: number | undefined;
     if (!queueing) {
-      echo.begin(text);
+      echoId = echo.begin(text || sent.attachments.map(attachmentLabel).join(", "));
       setFollow((count) => count + 1);
     }
     // Use the returned run, even if a snapshot arrives before the open request resolves.
@@ -368,15 +397,22 @@ export function ChatPage({
       setError("");
       try {
         targetId = await startOnSend.open();
+        // A newly opened Work Owner cannot advertise image support until ACP connects.
+        if (hasImages) {
+          echo.settle(false, echoId);
+          if (sent.current()) setQueuedSend({ text: submitted, revision: sent.revision, targetId });
+          return false;
+        }
       } catch (cause) {
         setError(errorMessage(cause, "Could not start the Work Owner."));
-        echo.settle(false);
+        echo.settle(false, echoId);
         return false;
       } finally {
         setOpening(false);
       }
     }
     if (!targetId) return false;
+    const finishImages = hasImages ? draftState.submitImages(sent) : undefined;
     const accepted = await action({
       type: "send",
       id: targetId,
@@ -386,9 +422,10 @@ export function ChatPage({
       ...(command ? { command: command.name } : {}),
       ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
-    if (!queueing) echo.settle(accepted);
+    if (!queueing) echo.settle(accepted, echoId);
+    finishImages?.(accepted);
     if (accepted) {
-      draftState.clear(sent);
+      if (!finishImages) draftState.clear(sent);
       setFileNotices([]);
     }
     return accepted;
@@ -396,11 +433,17 @@ export function ChatPage({
   const sendRef = useRef(send);
   sendRef.current = send;
   useEffect(() => {
-    if (!ready || busy || !queuedSend || !run) return;
+    if (!ready || busy || queuedSend === null || !run) return;
     const next = queuedSend;
     setQueuedSend(null);
-    void sendRef.current(next);
-  }, [ready, busy, queuedSend, run]);
+    if (next.targetId !== run.id || next.revision !== draftState.sent().revision) {
+      setError(
+        "The draft or chat changed while connecting. Review your message and send it again.",
+      );
+      return;
+    }
+    void sendRef.current(next.text);
+  }, [ready, busy, queuedSend, run, draftState.sent, setError]);
   async function continueAfterLimit() {
     if (!limited || !run || busy || !ready || continuing.current) return;
     continuing.current = true;
@@ -426,7 +469,7 @@ export function ChatPage({
       },
       (result) => {
         if (result.type !== "rewound") return;
-        if (!draftState.restore(sent, result.text, result.references, result.files))
+        if (!draftState.restore(sent, result.text, result.references, result.files, result.images))
           setError("Undo finished, but a newer draft was preserved.");
       },
     );
@@ -437,7 +480,7 @@ export function ChatPage({
     void action({ type: "edit-queued", id: run.id, itemId: item.id }, (result) => {
       if (result.type !== "queue-edited") return;
       const { text, references, files } = result.item;
-      if (!draftState.restore(sent, text, references, files))
+      if (!draftState.restore(sent, text, references, files, result.item.images))
         setError(`A newer draft was kept. The queued message you took out was: ${text}`);
     });
   }
@@ -489,8 +532,9 @@ export function ChatPage({
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
     (relay && page) ||
+    draftState.unsent?.length ||
     queued.length ||
-    queuedSend ||
+    queuedSend !== null ||
     draftState.attachments.length > 0 ||
     fileNotices.length > 0 ? (
       <>
@@ -512,13 +556,17 @@ export function ChatPage({
             onEdit={editQueued}
             onRemove={(item) => void action({ type: "remove-queued", id: run.id, itemId: item.id })}
             onSendNow={(item) =>
-              void action({ type: "send-queued-now", id: run.id, itemId: item.id })
+              void action(
+                { type: "send-queued-now", id: run.id, itemId: item.id },
+                undefined,
+                !!item.images?.length,
+              )
             }
             onClear={() => void action({ type: "clear-queue", id: run.id })}
             onResume={() => void action({ type: "resume-queue", id: run.id })}
           />
         )}
-        {queuedSend && (
+        {queuedSend !== null && (
           <p className="composer-connecting-status" role="status">
             Your message will send once connected.{" "}
             <Button
@@ -531,6 +579,26 @@ export function ChatPage({
             </Button>
           </p>
         )}
+        {draftState.unsent?.map((sent) => (
+          <div className="chat-attachment-notice" key={sent.revision}>
+            Check delivery before retrying {sent.attachments.map(attachmentLabel).join(", ")}.
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={busy || !!draft || draftState.attachments.length > 0}
+              onClick={() => draftState.recoverImages(sent)}
+            >
+              Restore draft
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              onClick={() => draftState.recoverImages(sent, true)}
+            >
+              Discard
+            </Button>
+          </div>
+        ))}
         {fileNotices.map((notice) => (
           <p className="chat-attachment-notice" role="status" key={notice}>
             {notice}
@@ -541,11 +609,22 @@ export function ChatPage({
             {draftState.attachments.map((attachment, index) => {
               const label = attachmentLabel(attachment);
               return (
-                <li key={attachmentKey(attachment)}>
+                <li
+                  key={
+                    attachment.kind === "image"
+                      ? `image-${index}-${label}`
+                      : attachmentKey(attachment)
+                  }
+                >
+                  {attachment.kind === "image" && <ImagePreview image={attachment} />}
                   <DismissibleTag
                     size="sm"
                     type="gray"
-                    text={label}
+                    text={
+                      attachment.kind === "image" && attachment.resized
+                        ? `Resized: ${label}`
+                        : label
+                    }
                     title={`Remove ${label}`}
                     dismissTooltipLabel={`Remove ${label}`}
                     disabled={busy}
@@ -556,7 +635,7 @@ export function ChatPage({
             })}
           </ul>
         )}
-        {!!draftState.attachments.length && !draft.trim() && (
+        {!hasImages && !!draftState.attachments.length && !draft.trim() && (
           <Button
             type="button"
             className="chat-attachments-send"
@@ -783,6 +862,8 @@ export function ChatPage({
           busy={turnRunning}
           disabled={!available || (!run && !startOnSend) || pending === "undo-request"}
           commands={relay ? undefined : commands}
+          hasImages={hasImages}
+          onImages={attachFiles}
           onEdit={draftState.edit}
           onSend={send}
           stop={

@@ -7,6 +7,7 @@ import {
   methods,
   type NewSessionRequest,
   PROTOCOL_VERSION,
+  type PromptResponse,
   RequestError,
   type SessionUpdate,
   type Stream,
@@ -38,6 +39,7 @@ import {
   type AgentUpdate,
   type PermissionAnswer,
   type PermissionHandler,
+  type PromptImage,
   type RawAcpUpdate,
   type StopReason,
   TOOL_KINDS,
@@ -64,7 +66,8 @@ export interface AcpSession {
   readonly sessionState: SessionState;
   setMode(change: ModeChange): Promise<void>;
   readonly closed: Promise<void>;
-  prompt(text: string): Promise<StopReason>;
+  readonly imageSupported: boolean;
+  prompt(text: string, images?: readonly PromptImage[], accepted?: () => void): Promise<StopReason>;
   cancel(): Promise<void>;
   close(): void;
   /**
@@ -341,7 +344,9 @@ export const RAW_UPDATE_LIMIT = 256 * 1024;
 
 /** Keeps an ACP update verbatim, clipping its JSON text so one update cannot grow the log unbounded. */
 export function rawUpdate(update: SessionUpdate): RawAcpUpdate {
-  const payload = JSON.stringify(update);
+  const payload = JSON.stringify(update, (_key, value) =>
+    value?.type === "image" ? { ...value, data: "[image omitted]" } : value,
+  );
   const bytes = new TextEncoder().encode(payload);
   const name = (update as { sessionUpdate?: unknown }).sessionUpdate;
   const raw = {
@@ -524,6 +529,14 @@ async function connectSession(
   });
   startupAuth.catch(() => {});
   let busy = false;
+  let imageCapable = false;
+  let modelAllowsImages = true;
+  let imageTurn = false;
+  let acknowledge: (() => void) | undefined;
+  function trackModel(options: readonly { id: string; _meta?: unknown }[] | null | undefined) {
+    const model = options?.find((option) => option.id === "model");
+    if (model) modelAllowsImages = object(object(model._meta).code60).image !== false;
+  }
   let turnCancelled = false;
   let suppressUpdates = false;
   const state = new SessionStateTracker();
@@ -555,6 +568,7 @@ async function connectSession(
   const trackState = (update: SessionUpdate) => {
     const previous = state.state;
     state.update(update);
+    if (update.sessionUpdate === "config_option_update") trackModel(update.configOptions);
     if (
       update.sessionUpdate === "config_option_update" ||
       update.sessionUpdate === "current_mode_update"
@@ -585,6 +599,13 @@ async function connectSession(
         return;
       }
       if (params.sessionId !== sessionId) return;
+      // A message, thought or plan may just explain a subsequent refusal.
+      // Some adapters report a native tool only through its update.
+      if (
+        params.update.sessionUpdate === "tool_call" ||
+        params.update.sessionUpdate === "tool_call_update"
+      )
+        acknowledge?.();
       trackState(params.update);
       // Tool-call state must track replayed history even when the replay itself is suppressed.
       const update = mapUpdate(params.update, toolCalls, compactions);
@@ -640,6 +661,7 @@ async function connectSession(
     })
     .onRequest(methods.client.session.requestPermission, async ({ params, signal }) => {
       if (params.sessionId !== sessionId || permissionHandler === undefined) return CANCELLED;
+      acknowledge?.();
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal.addEventListener("abort", abort, { once: true });
@@ -705,7 +727,8 @@ async function connectSession(
       ctx.request as (method: string, params: unknown, ...rest: unknown[]) => Promise<unknown>
     ).call(ctx, method, params, ...rest);
     const telemetry = devTelemetry();
-    if (!telemetry.enabled) return pending;
+    if (!telemetry.enabled || (imageTurn && method === methods.agent.session.prompt))
+      return pending;
     const span = telemetry.span(
       "acp.request",
       { agent: options.agentName, method, params: telemetryPreview(params, 64 * 1024) },
@@ -735,7 +758,8 @@ async function connectSession(
       return await Promise.race([promise, terminated, startupAuth]);
     } catch (error) {
       // The user sees a fixed message below; the contributor's agent sees the original error.
-      devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
+      if (!imageTurn)
+        devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
       if (isAuthError(error)) throw new AcpError(authMessage(options.agentName), true);
       if (error instanceof AcpError) throw error;
       // Keep the SDK's fixed closure diagnostic and our own numeric process-exit context.
@@ -753,7 +777,7 @@ async function connectSession(
       throw new AcpError(
         "ACP request failed; check the agent's connection and configuration",
         false,
-        providerDetail(error),
+        imageTurn ? undefined : providerDetail(error),
       );
     }
   };
@@ -791,6 +815,7 @@ async function connectSession(
         `agent '${options.agentName}' answered ACP protocol version ${Number(init.protocolVersion)}; Code60 supports ${ACP_PROTOCOL_VERSIONS.join(", ")}. Update Code60 or use a provider release that supports ACP v${PROTOCOL_VERSION}.`,
       );
     }
+    imageCapable = init.agentCapabilities?.promptCapabilities?.image === true;
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
     // `{}` advertises support; null or omitted does not.
     closeSupported = init.agentCapabilities?.sessionCapabilities?.close != null;
@@ -828,6 +853,7 @@ async function connectSession(
         }
       early.length = 0;
       state.setup(session);
+      trackModel(session.configOptions);
     } else {
       const method = restoreMethod(init.agentCapabilities ?? {});
       if (method === undefined) {
@@ -845,6 +871,7 @@ async function connectSession(
           }).catch(restoreGone),
         );
         state.setup(response);
+        trackModel(response.configOptions);
       } else {
         // session/load replays the full prior transcript before responding. Those notifications
         // are already present in the append-only run log, so do not append them again.
@@ -858,6 +885,7 @@ async function connectSession(
             }).catch(restoreGone),
           );
           state.setup(response);
+          trackModel(response.configOptions);
         } finally {
           suppressUpdates = false;
         }
@@ -903,6 +931,7 @@ async function connectSession(
             ),
           );
           const previous = state.state;
+          trackModel(response.configOptions);
           state.config(response.configOptions);
           publishState(previous);
         } else {
@@ -936,10 +965,17 @@ async function connectSession(
       }
     },
     closed: connection.closed,
-    async prompt(text) {
+    get imageSupported() {
+      return imageCapable && modelAllowsImages && !transportEnded;
+    },
+    async prompt(text, images, accepted) {
+      if (images?.length && (!imageCapable || !modelAllowsImages || transportEnded))
+        throw new Error("This session cannot receive images.");
       if (busy) throw new Error("a turn is already in progress");
       if (modeRequest) throw new Error("the session is busy");
       busy = true;
+      imageTurn = !!images?.length;
+      acknowledge = accepted;
       turnCancelled = false;
       emitMissionControlEvent(options.telemetry, "turn_started", {
         ...baseTelemetryMeta(id),
@@ -951,11 +987,20 @@ async function connectSession(
       let rawResponse: unknown;
       try {
         const response = await call(
-          request(methods.agent.session.prompt, {
+          request<PromptResponse>(methods.agent.session.prompt, {
             sessionId: id,
-            prompt: [{ type: "text", text }],
+            prompt: [
+              ...(text || !images?.length ? [{ type: "text" as const, text }] : []),
+              ...(images ?? []).map(({ mimeType, data }) => ({
+                type: "image" as const,
+                mimeType,
+                data,
+              })),
+            ],
           }),
         );
+        if (response.stopReason !== "refusal" && response.stopReason !== "cancelled")
+          acknowledge?.();
         rawResponse = response;
         stopReason = response.stopReason;
         return response.stopReason;
@@ -964,6 +1009,8 @@ async function connectSession(
         throw error;
       } finally {
         busy = false;
+        imageTurn = false;
+        acknowledge = undefined;
         emitMissionControlEvent(options.telemetry, "turn_ended", {
           ...baseTelemetryMeta(id),
           status: stopReason,

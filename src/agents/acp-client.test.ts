@@ -165,6 +165,11 @@ function fakeAgent(
     stream,
     seen,
     received,
+    async finishPrompt(stopReason: "refusal" | "end_turn") {
+      const id = received.findLast((request) => request.method === "session/prompt")?.id;
+      if (id === undefined) throw new Error("Missing prompt");
+      await writer.write({ jsonrpc: "2.0", id, result: { stopReason } });
+    },
     async toolUpdate(update: SessionUpdate) {
       await writer.write({
         jsonrpc: "2.0",
@@ -1147,6 +1152,79 @@ it("carries a Code Mode script on its permission request and on nothing else", a
       ["script-1", { key }],
       ["other-1", undefined],
     ]);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("delivers native image-only and mixed prompts exactly once and suppresses echoed image payloads", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    expect(session.imageSupported).toBe(true);
+    await session.prompt("", [image]);
+    await session.prompt("caption", [image]);
+    const block = { type: "image" as const, ...image };
+    expect(
+      agent.received
+        .filter((item) => item.method === "session/prompt")
+        .map((item) => item.params?.prompt),
+    ).toEqual([[block], [{ type: "text", text: "caption" }, block]]);
+    expect(
+      rawUpdate({ sessionUpdate: "user_message_chunk", content: block }).payload,
+    ).not.toContain(image.data);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("does not acknowledge a refused image on the agent's explanation, thoughts or plan", async () => {
+  const agent = fakeAgent({ promptCapabilities: { image: true } }, undefined, false, 1, "unknown", {
+    "session/prompt": "hang",
+  });
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const image = { mimeType: "image/png" as const, data: "aW1hZ2U=" };
+  try {
+    const accepted = vi.fn();
+    const send = session.prompt("Read this", [image], accepted);
+    await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+    await agent.toolUpdate({
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "Checking input" },
+    });
+    await agent.toolUpdate({ sessionUpdate: "plan", entries: [] });
+    await agent.toolUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "I cannot process this image." },
+    });
+    await agent.finishPrompt("refusal");
+    expect(await send).toBe("refusal");
+    expect(accepted).not.toHaveBeenCalled();
+    const retry = session.prompt("Retry", [image], accepted);
+    await vi.waitFor(() =>
+      expect(agent.seen.filter((method) => method === "session/prompt")).toHaveLength(2),
+    );
+    await agent.finishPrompt("end_turn");
+    expect(await retry).toBe("end_turn");
+    expect(accepted).toHaveBeenCalledOnce();
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("refuses image input before a text-only session sees any prompt", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  try {
+    await expect(
+      session.prompt("caption", [{ mimeType: "image/jpeg", data: "aW1hZ2U=" }]),
+    ).rejects.toThrow("cannot receive images");
+    expect(agent.seen).not.toContain("session/prompt");
+    expect(await session.prompt("ordinary text")).toBe("end_turn");
   } finally {
     session.close();
     agent.close();

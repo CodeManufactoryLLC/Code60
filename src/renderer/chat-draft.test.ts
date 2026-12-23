@@ -33,6 +33,97 @@ function storage() {
   };
 }
 describe("conversation drafts", () => {
+  const image = {
+    kind: "image",
+    name: "capture.png",
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  } as const;
+  it("isolates submitted screenshots from newer edits before and after acceptance and reload", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    draft.edit("caption");
+    draft.attach(image);
+    draft.attach(attachment);
+    const finish = draft.submitImages(draft.sent());
+    expect(draft.sent()).toMatchObject({ text: "", attachments: [] });
+    draft.edit("next message");
+    draft.attach({ kind: "file", name: "next.txt", text: "new" });
+    const next = draft.sent();
+    expect(next.attachments).toEqual([{ kind: "file", name: "next.txt", text: "new" }]);
+    expect(new ChatDraft("key", saved).snapshot()).toMatchObject({
+      text: "next message",
+      attachments: next.attachments,
+      unsent: [{ text: "caption", attachments: [image, attachment] }],
+    });
+    finish(true);
+    expect(saved.getItem("key:imageSends")).toBeNull();
+    expect(draft.sent().attachments).toEqual(next.attachments);
+    expect(new ChatDraft("key", saved).snapshot()).toMatchObject({
+      text: "next message",
+      attachments: next.attachments,
+    });
+    expect(saved.getItem("key:references")).not.toContain(image.data);
+  });
+  it("offers interrupted images for explicit recovery or discard after reload", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    draft.attach(image);
+    draft.edit("first");
+    const finish = draft.submitImages(draft.sent());
+    draft.attach(image);
+    draft.edit("second");
+    draft.submitImages(draft.sent());
+    draft.dispose();
+    const reopened = new ChatDraft("key", saved);
+    finish(true);
+    expect(reopened.sent()).toMatchObject({ text: "", attachments: [] });
+    const [first, second] = reopened.snapshot().unsent ?? [];
+    if (!first || !second) throw new Error("Missing interrupted submissions");
+    expect(first.text).toBe("first");
+    expect(second.text).toBe("second");
+    reopened.recoverImages(first, true);
+    reopened.recoverImages(second);
+    expect(new ChatDraft("key", saved).sent()).toMatchObject({
+      text: "second",
+      attachments: [image],
+    });
+    expect(saved.getItem("key:imageSends")).toBeNull();
+  });
+  it("returns refused images without attaching them to a concurrent follow-up", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    draft.edit("caption");
+    draft.attach(image);
+    draft.submitImages(draft.sent())(false);
+    expect(new ChatDraft("key", saved).snapshot()).toMatchObject({
+      text: "caption",
+      attachments: [image],
+    });
+    const sent = draft.sent();
+    const finish = draft.submitImages(sent);
+    draft.edit("next message");
+    finish(false);
+    draft.recoverImages(sent);
+    expect(draft.sent()).toMatchObject({ text: "next message", attachments: [] });
+    expect(draft.snapshot().unsent).toEqual([sent]);
+    draft.clear(draft.sent());
+    draft.recoverImages(sent);
+    expect(draft.sent()).toMatchObject({ text: "caption", attachments: [image] });
+    expect(draft.snapshot().unsent).toEqual([]);
+  });
+  it("reloads an unsent screenshot, ignores duplicates and removes only the selected attachment", () => {
+    const saved = storage();
+    const draft = new ChatDraft("key", saved);
+    draft.attach(attachment);
+    expect(draft.attach(image)).toEqual({ ok: true });
+    expect(draft.attach({ ...image, name: "copy.png" })).toEqual({ ok: true, duplicate: true });
+    const reloaded = new ChatDraft("key", saved);
+    expect(reloaded.snapshot().attachments).toEqual([attachment, image]);
+    reloaded.remove(1);
+    expect(new ChatDraft("key", saved).snapshot().attachments).toEqual([attachment]);
+    expect(saved.getItem("key:references")).not.toContain(image.data);
+  });
   it("keeps the Relay draft owner stable as its conversation identity appears", () => {
     const beforeConnection = {
       kind: "relay",
