@@ -119,18 +119,11 @@ export function ChatHistoryPanel({
     if (!open) return;
     const rail = railRef.current;
     if (!rail) return;
-    const listen = (event: Event) => {
-      const choice = historyTabChoice(event as MouseEvent);
-      if (!choice) return;
-      tabIntent.current?.(choice.how, choice.id);
-      // A middle click selects nothing by itself, so it opens the conversation here.
-      if (choice.open) void openConversation.current({ kind: "conversation", id: choice.id });
-    };
-    const types = ["click", "dblclick", "auxclick"] as const;
-    for (const type of types) rail.addEventListener(type, listen, true);
-    return () => {
-      for (const type of types) rail.removeEventListener(type, listen, true);
-    };
+    return watchTabChoices(
+      rail,
+      (how, id) => tabIntent.current?.(how, id),
+      (id) => void openConversation.current({ kind: "conversation", id }),
+    );
   }, [open]);
   const relayChats = useMemo(() => chats.filter((chat) => chat.kind === "relay"), [chats]);
   const markerScope = (id: string) => {
@@ -288,6 +281,29 @@ export function ChatHistoryPanel({
       />
     </aside>
   );
+}
+
+/**
+ * Reports each choice of a chat in the history before the history acts on it. Returns the
+ * function that stops watching.
+ */
+export function watchTabChoices(
+  rail: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  intend: (how: TabIntent | undefined, id: string) => void,
+  open: (id: string) => void,
+) {
+  const listen = (event: Event) => {
+    const choice = historyTabChoice(event as MouseEvent);
+    if (!choice) return;
+    intend(choice.how, choice.id);
+    // A middle click selects nothing by itself, so it opens the conversation here.
+    if (choice.open) open(choice.id);
+  };
+  const types = ["click", "dblclick", "auxclick"] as const;
+  for (const type of types) rail.addEventListener(type, listen, true);
+  return () => {
+    for (const type of types) rail.removeEventListener(type, listen, true);
+  };
 }
 
 /**

@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { historyTabChoice } from "./chat-history-panel.js";
+import { expect, it, vi } from "vitest";
+import { historyTabChoice, watchTabChoices } from "./chat-history-panel.js";
 
 const item = (kind: string, id: string) => ({
   getAttribute: (name: string) =>
@@ -43,4 +43,31 @@ it("keeps the tab on a double-click and opens a new one on a modified or middle 
 it("ignores clicks that are not on a chat", () => {
   expect(historyTabChoice(event("click", [{}, item("project", "p")]))).toBeUndefined();
   expect(historyTabChoice(event("dblclick", []))).toBeUndefined();
+});
+
+it("reports choices while it watches the history, and opens a middle-clicked chat itself", () => {
+  const listeners = new Map<string, (event: Event) => void>();
+  const rail = {
+    addEventListener: (type: string, listener: unknown) =>
+      listeners.set(type, listener as (event: Event) => void),
+    removeEventListener: (type: string) => listeners.delete(type),
+  };
+  const intend = vi.fn();
+  const open = vi.fn();
+  const stop = watchTabChoices(rail, intend, open);
+  const send = (type: string, path: unknown[], button = 0) =>
+    listeners.get(type)?.(event(type, path, { button }) as unknown as Event);
+  send("click", chat);
+  send("dblclick", chat);
+  send("auxclick", chat, 1);
+  send("click", [{}]);
+  expect(intend.mock.calls).toEqual([
+    [undefined, "chat-1"],
+    ["keep", "chat-1"],
+    ["new", "chat-1"],
+  ]);
+  expect(open.mock.calls).toEqual([["chat-1"]]);
+  stop();
+  send("dblclick", chat);
+  expect(intend).toHaveBeenCalledTimes(3);
 });

@@ -44,6 +44,18 @@ export function createHookHarness() {
       });
       return [state.value, state.set] as const;
     },
+    useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S) {
+      const state = slot(() => {
+        const cell = {
+          value: initial,
+          dispatch(action: A) {
+            cell.value = reducer(cell.value, action);
+          },
+        };
+        return cell;
+      });
+      return [state.value, state.dispatch] as const;
+    },
     useRef<T>(initial: T) {
       return slot(() => ({ current: initial }));
     },

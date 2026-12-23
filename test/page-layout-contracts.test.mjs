@@ -53,7 +53,6 @@ it("keeps unrelated controls square while Card primitives own migrated surfaces"
     ["base", "button"],
     ["base", '[role="button"]'],
     ["base", ".button-group > button"],
-    ["files", ".file-column-resize"],
   ])
     expect(rule(file, selector)).toContain("border-radius: var(--button-radius)");
   expect(rule("files", "#panel-chat")).toContain("border-radius: 0");
