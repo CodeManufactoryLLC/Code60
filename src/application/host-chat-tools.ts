@@ -304,7 +304,7 @@ export class HostChatTools {
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
     if (isWorkstreamTool(name))
-      return this.ports.workstreams().tool(name, args, this.workstreamScope(session));
+      return this.ports.workstreams().tool(name, args, this.workstreamScope(session), signal);
     // The workstream a chat leads comes from the session Code60 keeps, never from the call.
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: "chat", workstreamId: session.workstream?.id });
@@ -628,7 +628,7 @@ export class HostChatTools {
     const stopReason = view?.lastStopReason ?? listed?.record.lastStopReason;
     return {
       runId: id,
-      provider: worker?.provider ?? listed?.record.agent ?? "",
+      provider: worker?.provider || listed?.record.agent || "",
       status,
       ...(reason === undefined ? {} : { reason }),
       turns: view?.turns ?? listed?.record.turns ?? 0,
@@ -739,6 +739,8 @@ export class HostChatTools {
             ? Math.max(0, entries.length - limit)
             : Math.min(request.cursor ?? 0, entries.length);
           const page = entries.slice(cursor, cursor + limit);
+          if (cursor + limit >= entries.length)
+            this.ports.projects.current.state.conversations.heard(session, request.runId);
           return {
             worker: this.workerInfo(request.runId),
             cursor,
@@ -888,7 +890,6 @@ export class HostChatTools {
         // overshoot capacity while they wait their turn.
         const reserved = 1;
         this.ports.requireScope(request.scope, session);
-        if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
         this.requireTime(session);
         if (request.workstreamTask !== undefined)
           this.ports
@@ -902,6 +903,13 @@ export class HostChatTools {
         return this.ports
           .chatExclusive(session, async () => {
             this.ports.requireScope(request.scope, session);
+            // A turn Code60 started (a merged pull request, say) carries no task of its own.
+            // Its workers join the chat's latest task, so a Work Owner can keep work moving
+            // while the person is away.
+            const latest = session.tasks.findLast(
+              (task) => task.project === (this.ports.projects.current.state.workspace?.dir ?? null),
+            );
+            if (!session.taskId && latest) session.taskId = latest.id;
             if (!session.taskId) {
               const task = captureTask(
                 session.reviewTask?.title ?? request.prompt,
@@ -1084,6 +1092,8 @@ export class HostChatTools {
         session,
       );
       const id = request.runId;
+      // Acting on a worker answers what its waiting result would ask the chat to decide.
+      this.ports.projects.current.state.conversations.heard(session, id);
       const batch = this.ports.liveBatch(id);
       const view = batch?.runs().find((run) => run.id === id);
       const live = view !== undefined && ACTIVE_STATUSES.has(view.status);
@@ -1133,7 +1143,7 @@ export class HostChatTools {
         await this.ports.git.requireGitRun(id);
         await this.ports.enabledConfig();
         this.ports.requireEnabled(
-          this.ports.projects.current.state.conversations.worker(id)?.provider ?? "",
+          this.ports.projects.current.state.conversations.worker(id)?.provider || view.agent,
         );
         // A worker released while ended and restarted elsewhere is registered again, so the
         // task change is kept and its turns report to this chat.

@@ -520,6 +520,7 @@ export class HostChats {
         for (const saved of chats) {
           const session = this.ports.projects.current.state.conversations.create();
           takeSavedChat(session, saved);
+          this.ports.projects.current.state.conversations.adopt(session);
           try {
             session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
               saved.directoryId,

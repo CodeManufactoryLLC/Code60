@@ -43,7 +43,10 @@ export function workstreamDelivery({
     return operation;
   };
   const worktree = async (project: string, branch: string) => {
-    const found = (await git.listWorktrees(project)).find((entry) => entry.branch === branch);
+    // Only the path is wanted. Sizing every worktree walks all their files, which took minutes.
+    const found = (await git.listWorktrees(project, { sizes: false })).find(
+      (entry) => entry.branch === branch,
+    );
     return found?.path;
   };
   return {

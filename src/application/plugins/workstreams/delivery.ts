@@ -128,6 +128,8 @@ interface DeliveryHooks {
 export interface DeliveryContext {
   record: WorkstreamRecord;
   epoch: number;
+  /** Aborted once the caller stopped waiting for the answer, as when its turn was cut short. */
+  caller?: AbortSignal | undefined;
 }
 
 const STOPPED = "Code60 stopped before this finished.";
@@ -574,8 +576,19 @@ export class WorkstreamDeliveries {
           note: `Waiting for the person. Nothing was sent. Code60 shows them "${actionTitle(request)}" to confirm, and their answer arrives as their next message.`,
         };
       const { status, detail, number } = await this.send(context, action);
-      if (status !== "done") throw new Error(detail ?? "This could not be done.");
       const pull = number === undefined ? undefined : this.store(context.record).pull(number);
+      // The turn that asked was cut short, so its answer reaches nobody: say how it ended.
+      if (context.caller?.aborted)
+        this.hooks.notify(
+          context.record,
+          `delivery:${action.id}`,
+          `"${actionTitle(request)}" was still running when the turn that asked for it ended. ${
+            status === "done"
+              ? `It is done${pull ? `: pull request ${pull.number}, ${pullUrl(pull.repository, pull.number)}` : ""}.`
+              : `It was not done: ${detail ?? "it failed."}`
+          }`,
+        );
+      if (status !== "done") throw new Error(detail ?? "This could not be done.");
       return {
         status: "done",
         ...("commit" in request ? { commit: request.commit } : {}),

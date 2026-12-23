@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  MCP_CALL_TIMEOUT_MS,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
   MCP_ROLES,
@@ -70,7 +71,7 @@ async function callGateway(name: string, args: unknown, signal: AbortSignal): Pr
       "content-type": "application/json",
     },
     body: JSON.stringify({ name, arguments: args }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(125_000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(MCP_CALL_TIMEOUT_MS + 5_000)]),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {

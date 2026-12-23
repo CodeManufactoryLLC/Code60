@@ -255,6 +255,53 @@ describe("conversation coordination", () => {
     expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:2:finished"]);
     h.coordinator.stop();
   });
+  it("withdraws a worker's waiting result once its chat has read or acted on it", () => {
+    vi.useFakeTimers();
+    const h = ended();
+    h.finish();
+    expect(posts(h.mail, h.session)).toHaveLength(1);
+    h.coordinator.heard(h.session, "another");
+    expect(posts(h.mail, h.session)).toHaveLength(1);
+    h.coordinator.heard(h.session, "worker");
+    expect(posts(h.mail, h.session)).toEqual([]);
+    // One already in a turn stays: that turn is carrying it.
+    const again = ended();
+    again.finish();
+    const [row] = again.mail.open(again.session);
+    expect(again.store.takeBatch(row?.to as never)).toBeDefined();
+    again.coordinator.heard(again.session, "worker");
+    expect(again.mail.open(again.session).map(({ state }) => state)).toEqual(["in_turn"]);
+  });
+
+  it("gives a chat loaded from its file the workers its tasks record", () => {
+    vi.useFakeTimers();
+    const h = ended();
+    h.finish();
+    // After a restart the tasks come from the saved file, and no worker is registered.
+    const loaded = h.coordinator.create();
+    loaded.tasks = structuredClone(h.session.tasks);
+    expect(() => h.coordinator.ownedWorker("worker", loaded)).toThrow("No worker with this ID");
+    h.coordinator.forgetWorkers(h.session);
+    h.coordinator.adopt(loaded);
+    expect(h.coordinator.ownedWorker("worker", loaded)).toMatchObject({
+      taskId: h.task.id,
+      generation: loaded.chatGeneration,
+      directory: "/project",
+      label: "builder",
+    });
+    expect(h.coordinator.ownedWorkerIds(loaded, "/project")).toEqual(["worker"]);
+    // A worker the chat retired stays retired, and a task of no project grants nothing.
+    const other = h.coordinator.create();
+    other.tasks = structuredClone(h.session.tasks);
+    other.retiredWorkers.add("worker");
+    h.coordinator.adopt(other);
+    const none = h.coordinator.create();
+    none.tasks = structuredClone(h.session.tasks).map((task) => ({ ...task, project: null }));
+    h.coordinator.adopt(none);
+    for (const session of [other, none])
+      expect(() => h.coordinator.ownedWorker("worker", session)).toThrow("No worker with this ID");
+  });
+
   it("keeps an ended worker registered while a queued update or an open review needs it", () => {
     const h = ended();
     h.finish();

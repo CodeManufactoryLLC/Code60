@@ -263,6 +263,22 @@ describe("delivering a workstream's branch", () => {
     ]);
   });
 
+  it("tells the Work Owner how a delivery ended when the turn that asked was cut short", async () => {
+    const work = await started();
+    await work.open();
+    // An answered call needs no message.
+    expect(work.notify).not.toHaveBeenCalled();
+    const cut = new AbortController();
+    cut.abort();
+    await work
+      .host()
+      .tool("code60_deliver", { action: "push", branch: BRANCH }, work.scope, cut.signal);
+    expect(work.notify).toHaveBeenCalledOnce();
+    const [, , key, text] = work.notify.mock.calls[0] as string[];
+    expect(key).toMatch(/^delivery:/);
+    expect(text).toContain("was still running when the turn that asked for it ended. It is done");
+  });
+
   it("updates a branch from its base and names the files in conflict", async () => {
     const work = await started("report");
     expect(await work.deliver({ action: "update", branch: BRANCH })).toMatchObject({

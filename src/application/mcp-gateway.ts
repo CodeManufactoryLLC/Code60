@@ -1,10 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { MCP_CALL_TIMEOUT_MS } from "../bridge/index.js";
 import { diagnosticText, registerPrivateListener } from "../platform/index.js";
 
 // Worker prompts can be up to 100,000 characters, which is at most 400 KB of UTF-8 plus JSON.
 const MAX_REQUEST_BYTES = 512 * 1024;
-// A dispatch can wait for the user's native confirmation before the worker is accepted.
+// How long a caller may take to send its request.
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_CONCURRENT_REQUESTS = 8;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -137,7 +138,7 @@ export async function createMcpGateway(
           result = await handler(
             name,
             args,
-            AbortSignal.any([cancellation.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+            AbortSignal.any([cancellation.signal, AbortSignal.timeout(MCP_CALL_TIMEOUT_MS)]),
           );
         } catch (error) {
           seen(
@@ -161,7 +162,8 @@ export async function createMcpGateway(
   });
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.headersTimeout = 10_000;
-  server.setTimeout(REQUEST_TIMEOUT_MS, (socket) => socket.destroy());
+  // The connection is silent while a call runs, so it may stay silent as long as a call may run.
+  server.setTimeout(MCP_CALL_TIMEOUT_MS + 5_000, (socket) => socket.destroy());
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

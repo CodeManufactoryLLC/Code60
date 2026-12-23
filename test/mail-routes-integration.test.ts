@@ -322,6 +322,55 @@ describe("project chats and Work Owners through the mailbox (application host, f
     expect(turns[2]).toEqual({ text: message.text, sender: message.sender });
     expect(turns[2]?.sender.from).toEqual({ kind: "agent", role: "relay" });
   });
+
+  it("lets a Work Owner start a worker in a turn Code60 began, under its latest task", async () => {
+    const { session, provider } = await start(await addWorkstream("Event dispatch"));
+    const id = session.run?.id as string;
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the bugs" });
+    await vi.waitFor(() => {
+      expect(session.tasks.length).toBeGreaterThan(0);
+      expect(provider.turnActive).toBe(false);
+    }, settled);
+    const asked = session.tasks.at(-1);
+    const before = session.tasks.length;
+    // A merged pull request, say: the turn it starts carries no task of its own.
+    const event = golden("workstream.event", "chat");
+    hangOn = event.text.split("\n")[0];
+    postAutomatic(
+      "workstream.event",
+      `chat:${id}`,
+      { text: event.text, key: "workstream:merged-1" },
+      controller.mailbox,
+    );
+    await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
+    expect(session.taskId).toBeUndefined();
+    const call = async (name: string, args: unknown = {}) => {
+      const server = provider.spec?.mcpServers?.find((entry) => entry.name === "code60");
+      if (!server || !("env" in server)) throw new Error("No chat gateway");
+      const env = Object.fromEntries(server.env?.map(({ name, value }) => [name, value]) ?? []);
+      const response = await fetch(String(env.CODE60_MCP_GATEWAY_URL), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.CODE60_MCP_GATEWAY_TOKEN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name, arguments: args }),
+      });
+      const body = (await response.json()) as { result?: Record<string, unknown>; error?: string };
+      if (!body.result) throw new Error(body.error);
+      return body.result;
+    };
+    const { scope } = await call("code60_get_context");
+    const worker = await call("code60_dispatch_agent", {
+      scope,
+      requestId: "after-merge",
+      prompt: "Fix the next bug",
+    });
+    expect(worker.runId).toEqual(expect.any(String));
+    expect(session.taskId).toBe(asked?.id);
+    expect(session.tasks).toHaveLength(before);
+    provider.endTurn("end_turn");
+  });
 });
 
 describe("Relay through the mailbox (fake provider)", () => {
