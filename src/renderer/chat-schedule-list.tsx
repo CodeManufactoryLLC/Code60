@@ -122,6 +122,9 @@ export function ChatScheduleList({
                 label={`Actions for ${schedule.name}`}
                 menuAlignment="bottom-end"
                 autoAlign
+                // Beside the button and fixed, so it never widens the dialog's scrolling body.
+                tooltipAlignment="left"
+                tooltipAutoAlign
                 size="sm"
                 disabled={disabled}
               >

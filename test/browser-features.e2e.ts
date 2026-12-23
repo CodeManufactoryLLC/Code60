@@ -62,6 +62,22 @@ test("browser: Relay manages its timers in a dialog and keeps the draft", async 
     await expect(countdown).toHaveText(/\dm \d+s/);
     await expect(countdown).not.toHaveText((await countdown.textContent()) ?? "");
     const deploy = dialog.getByRole("button", { name: "Actions for Check the deploy" });
+    // A row's tooltip shows whole and leaves the dialog without scrollbars.
+    const tooltipFits = async (row: typeof rows) => {
+      await row.getByRole("button").hover();
+      await expect(row.locator(".cds--popover--open")).toHaveCount(1);
+      const tip = row.getByRole("tooltip", { includeHidden: true });
+      await expect(tip).toBeVisible();
+      await expect(tip).toBeInViewport({ ratio: 1 });
+      expect(
+        await dialog.locator(".cds--modal-content").evaluate((body) => ({
+          across: body.scrollWidth - body.clientWidth,
+          down: body.scrollHeight - body.clientHeight,
+        })),
+      ).toEqual({ across: 0, down: 0 });
+    };
+    await tooltipFits(rows.first());
+    await tooltipFits(rows.last());
     await deploy.click();
     await dialog.getByRole("menuitem", { name: "Pause" }).click();
     await expect(rows.filter({ hasText: "Check the deploy" })).toContainText("Paused");
@@ -85,6 +101,7 @@ test("browser: Relay manages its timers in a dialog and keeps the draft", async 
     await expect(rows).toHaveCount(1);
     await page.setViewportSize({ width: 1600, height: 1000 });
     await expect(timers).toHaveText("1");
+    await tooltipFits(rows.first());
     await deploy.click();
     await dialog.getByRole("menuitem", { name: "End" }).click();
     await expect(dialog).toHaveCount(0);
