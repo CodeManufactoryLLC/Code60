@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  CustomAgentSummary,
   DesktopRun,
   OrchestrationChat,
   WorkstreamSummary,
@@ -14,6 +15,7 @@ import {
   provisionalTitle,
   rowKey,
   stepMarks,
+  type WorkstreamView,
   workspaceEntries,
   workstreamViews,
 } from "./workstream-model.js";
@@ -98,6 +100,35 @@ describe("the workstream list", () => {
 });
 
 describe("the workstream tree", () => {
+  it("lists a workstream's assistants with their state, and archived ones apart", () => {
+    const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
+      ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
+    const chat = {
+      id: "chat-1",
+      customAgentId: "Tracker",
+      run: { id: "r", status: "waiting", pending: [{}] },
+    } as unknown as OrchestrationChat;
+    const views = workstreamViews(
+      [summary("one"), summary("two")],
+      [chat],
+      [],
+      [agent("Tracker"), agent("Old", { archived: true }), agent("Else", { workstream: "two" })],
+    );
+    const [first] = views;
+    expect(first?.summary.id).toBe("one");
+    expect(first?.waiting).toBe(1);
+    expect(isQuiet({ ...(first as WorkstreamView), waiting: 0 })).toBe(false);
+    const group = workstreamItems(views, new Map())[0]?.children?.[0];
+    expect(group?.label).toBe("Assistants");
+    expect(group?.children?.map(({ label }) => label)).toEqual([
+      "Tracker",
+      "Add assistant",
+      "Archived",
+    ]);
+    expect(group?.children?.[2]?.children?.map(({ label }) => label)).toEqual(["Old"]);
+    expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
+  });
+
   it("shows one box per step, and Archived apart", () => {
     const steps = [{ text: "Read", done: true }, { text: "Write" }];
     expect(stepMarks({ steps })).toMatchObject({ next: "Write" });
@@ -159,6 +190,9 @@ describe("the workstream tree", () => {
       onOpen: noop,
       onReopen: noop,
       onAgent: noop,
+      onAssistant: noop,
+      onNewAssistant: noop,
+      onRestoreAssistant: noop,
       onItem: noop,
     };
     expect(renderToStaticMarkup(<WorkstreamTree {...props} query="" />)).toContain(

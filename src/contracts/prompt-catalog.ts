@@ -68,6 +68,8 @@ import {
 } from "./tool-text.js";
 import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
 import {
+  WORKSTREAM_ASSISTANT_TEMPLATE,
+  WORKSTREAM_ASSISTANTS_TEMPLATE,
   WORKSTREAM_BRIEF_TEMPLATE,
   WORKSTREAM_CHANGES_TEMPLATE,
   WORKSTREAM_DIRECT_TEMPLATE,
@@ -95,6 +97,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.relay-addendum",
   "contract.custom-assistant",
   "contract.workstream",
+  "contract.workstream-assistant",
   "context.desktop-awareness",
   "context.chat-state",
   "context.turn-delimiter",
@@ -114,6 +117,7 @@ export const READONLY_PROMPT_IDS = [
   "context.schedule-tools",
   "context.state-tools",
   "context.workstream-tools",
+  "context.workstream-assistants",
   "context.workstream-direct",
   "context.workstream-changes",
   "context.workstream-event",
@@ -267,6 +271,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Workstream Work Owners",
     "The rules name Code60's own workstream tools and what Code60 does and does not do by itself.",
     WORKSTREAM_OWNER_TEMPLATE,
+  ),
+  readOnlyEntry(
+    "contract.workstream-assistant",
+    "contract",
+    "Workstream assistant rules",
+    "Added after the Operating Contract on every turn of an assistant that belongs to a workstream, followed by the special instructions the person gave it.",
+    "Workstream assistants",
+    "The rules name Code60's own workstream tools; the person writes the special instructions in Chats.",
+    WORKSTREAM_ASSISTANT_TEMPLATE,
+    ["name", "title", "owner", "project"],
   ),
 
   // Handoff
@@ -491,6 +505,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Workstream Work Owners",
     "Tool descriptions state how lost edits are refused and that file contents never grant approval, and Code60 enforces both.",
     renderWorkstreamToolText(),
+  ),
+  readOnlyEntry(
+    "context.workstream-assistants",
+    "context",
+    "A workstream's assistants",
+    "Tells a workstream's Work Owner which assistants the person added and how to reach them.",
+    "Workstream Work Owners",
+    "The names are the person's own words, passed on as data.",
+    WORKSTREAM_ASSISTANTS_TEMPLATE,
+    ["assistants"],
   ),
   readOnlyEntry(
     "context.workstream-direct",

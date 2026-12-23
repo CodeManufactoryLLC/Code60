@@ -36,6 +36,7 @@ import {
   isChatStateTool,
   isCodebaseSearchTool,
   isCommsTool,
+  isGithubWriteTool,
   isIncidentBriefPrompt,
   isIncidentTool,
   isKnowledgeTool,
@@ -44,6 +45,7 @@ import {
   isProjectTool,
   isScheduleTool,
   isSignInRequired,
+  isWorkstreamTool,
   logErrorCodeSchema,
   MAILBOX_LIMITS,
   parseActivityContextArgs,
@@ -78,6 +80,8 @@ import {
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
+import type { AgentCaller } from "./agent-messages.js";
+import type { AssistantWorkstream } from "./assistant-workstream.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
@@ -168,7 +172,7 @@ export interface RelayProjectTools {
     },
   ): Promise<unknown>;
   /** A messaging tool (`code60_send`, `code60_reply`, `code60_list_workstreams`). */
-  message(name: CommsTool, args: unknown, caller: "relay" | "assistant"): Promise<unknown>;
+  message(name: CommsTool, args: unknown, caller: AgentCaller): Promise<unknown>;
 }
 
 /**
@@ -253,6 +257,13 @@ const MAIL_STOPPED = "The person stopped it; it takes mail again once they write
 const MAIL_NOT_CONNECTED = "The conversation is not connected";
 const MAIL_NOT_STARTED = "The conversation did not start the turn";
 const MAIL_NOT_FREE = "The conversation is not free";
+
+/** What makes each kind of conversation what it is, after the Operating Contract. */
+const CONTRACTS = {
+  relay: "contract.relay-addendum",
+  assistant: "contract.custom-assistant",
+  "workstream-assistant": "contract.workstream-assistant",
+} as const;
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
 const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
@@ -427,6 +438,7 @@ export class RelayService {
   /** Schedules this conversation owns; undefined until its store opens. */
   private schedules: ConversationSchedules | undefined;
   private turns: Promise<unknown> = Promise.resolve();
+  private limitTimer: ReturnType<CoreDeps["clock"]["setTimeout"]> | undefined;
   private closing = false;
   private storageFailed = false;
   private knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint"> | undefined;
@@ -455,6 +467,8 @@ export class RelayService {
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
     private readonly scheduleHub?: ScheduleHub,
     private readonly briefs: RelayBriefs = new RelayBriefs(),
+    /** The workstream this assistant belongs to; absent for Relay and other assistants. */
+    private readonly workstream?: AssistantWorkstream,
   ) {
     const changed = () => this.changed();
     this.activity = new ActivityDisplay({ changed });
@@ -706,6 +720,9 @@ export class RelayService {
   /** `mailState`, leaving out a batch already taken: whether that batch may go now. */
   private mailLane(): "free" | "busy" | { unreachable: string } {
     if (this.systemHeld) return { unreachable: MAIL_STOPPED };
+    if (this.workstream && !this.workstream.current())
+      return { unreachable: "Its workstream is archived or not available" };
+    if (this.heldByLimit()) return "busy";
     const run = this.chat?.runs()[0];
     if (this.closing || this.storageFailed || !run || !ACTIVE_STATUSES.has(run.status))
       return { unreachable: MAIL_NOT_CONNECTED };
@@ -713,6 +730,37 @@ export class RelayService {
     return run.status === "idle" && !run.stopping && !run.modeChanging && !earlier
       ? "free"
       : "busy";
+  }
+
+  /** Whether automatic turns wait for the workstream's daily limit; they are tried again after it. */
+  private heldByLimit(): boolean {
+    const until = this.workstream?.heldUntil();
+    if (until === undefined) return false;
+    this.deps.clock.clearTimeout(this.limitTimer);
+    this.limitTimer = this.deps.clock.setTimeout(
+      () => this.wakeMail(),
+      Math.max(0, until - this.deps.clock.now().getTime()) + 1_000,
+    );
+    (this.limitTimer as { unref?: () => void } | undefined)?.unref?.();
+    return true;
+  }
+
+  /** The workstream's limits changed: mail that waited for them is looked at again. */
+  limitsChanged(): void {
+    this.wakeMail();
+  }
+
+  /** When the turns of this conversation and its workers that run now began. */
+  runningTurns(): number[] {
+    return [
+      this.chat?.runs()[0],
+      ...this.execution.list().map((worker) => worker.orchestrator.runs()[0]),
+    ].flatMap((run) => (run?.turnStartedAt ? [Date.parse(run.turnStartedAt)] : []));
+  }
+
+  /** The id this conversation's turns are recorded under, once it was opened. */
+  get conversationId(): string | undefined {
+    return this.store?.id;
   }
 
   /** Whether one of Relay's routes waits now: a pause, a person's Stop, the scheduler's hold. */
@@ -973,6 +1021,43 @@ export class RelayService {
     }
   }
 
+  /** Sends an automatic turn under a task of its own, as a person's request would start. */
+  private async sendUnderTask(
+    chat: Orchestrator,
+    run: RunView,
+    text: string,
+    sender: PromptSender | undefined,
+    heading: string,
+  ): Promise<boolean> {
+    this.startScheduleTask();
+    // After a restart the recent conversation has not been carried yet; the turn carries it.
+    const carried = this.historyPending && this.initialHistory;
+    let sent = false;
+    try {
+      sent = !!(await chat.reply(
+        run.id,
+        text,
+        sender,
+        carried ? `${this.initialHistory}\n\n--- ${heading} ---\n${text}` : undefined,
+      ));
+    } catch {
+      sent = false;
+    }
+    if (!sent) {
+      this.abandonScheduleTask();
+      return false;
+    }
+    this.scheduleTurn = undefined;
+    if (carried) {
+      this.historyPending = false;
+      this.initialHistory = "";
+    }
+    // The turn's own workers report back to it, as they would to a person's request.
+    this.paused = false;
+    this.changed();
+    return true;
+  }
+
   /**
    * Sends one of Relay's own turns the mailbox took: worker results under their originating task,
    * review feedback under its own, a schedule run read again now under a task of its own
@@ -1015,35 +1100,16 @@ export class RelayService {
       // Read in the turn that sends it, so its runs and notices are current.
       const delivery = this.systemHeld ? undefined : await this.schedules?.take();
       if (!delivery || this.chat !== chat) return false;
-      this.startScheduleTask();
-      // After a restart the recent conversation has not been carried yet; the run carries it.
-      const carried = this.historyPending && this.initialHistory;
-      let sent = false;
-      try {
-        sent = !!(await chat.reply(
-          run.id,
-          delivery.text,
-          turn.sender,
-          carried ? `${this.initialHistory}\n\n--- Schedule run ---\n${delivery.text}` : undefined,
-        ));
-      } catch {
-        sent = false;
-      }
-      if (!sent) {
-        this.abandonScheduleTask();
+      if (!(await this.sendUnderTask(chat, run, delivery.text, turn.sender, "Schedule run")))
         return false;
-      }
-      this.scheduleTurn = undefined;
       this.scheduleDelivery = delivery;
-      if (carried) {
-        this.historyPending = false;
-        this.initialHistory = "";
-      }
-      // The run's own workers report back to it, as they would to a person's request.
-      this.paused = false;
-      this.changed();
       return true;
     }
+    // Its Work Owner may ask an assistant for work, which needs a task to start subagents under.
+    if (this.workstream && AGENT_ROUTES.includes(mail.route))
+      return (
+        !this.systemHeld && this.sendUnderTask(chat, run, turn.text, turn.sender, "Agent message")
+      );
     // Restricted before Relay can see the brief; the brief's own prompt event confirms it.
     if (mail.route === "relay.brief") this.incidentTurn = true;
     let sent = false;
@@ -1059,13 +1125,18 @@ export class RelayService {
   attachKnowledge(knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint">): void {
     this.knowledge = knowledge;
   }
+  /** What this conversation is to Code60's tool server. */
+  private get role(): "relay" | "assistant" | "workstream-assistant" {
+    if (!this.identity) return "relay";
+    return this.workstream ? "workstream-assistant" : "assistant";
+  }
   private knowledgeCaller(): KnowledgeCaller {
     if (!this.store) throw new Error("Relay is unavailable");
     return {
       kind: "relay",
       conversationId: this.store.id,
       generation: this.generation,
-      ...(this.identity ? { assistant: true as const } : {}),
+      ...(this.identity ? { assistant: this.role as Exclude<typeof this.role, "relay"> } : {}),
     };
   }
   /** Relay or this Custom Assistant as the writer of a worker's prompt, acting for the person. */
@@ -1076,13 +1147,12 @@ export class RelayService {
     };
   }
   private knowledgeContext(): DescribedText {
-    const operating = this.identity
-      ? renderCustomAssistantInstructions(
-          instructions,
-          this.identity.name,
-          this.identity.instructions,
-        )
-      : instructions;
+    const { identity, workstream } = this;
+    const operating = !identity
+      ? instructions
+      : workstream
+        ? `${operatingContract}\n\n${workstream.rules(identity.name, identity.instructions)}`
+        : renderCustomAssistantInstructions(instructions, identity.name, identity.instructions);
     // The contract, then what makes this conversation Relay or a Custom Assistant.
     const parts = [
       measuredPart(
@@ -1094,7 +1164,7 @@ export class RelayService {
         operatingContract,
       ),
       measuredPart(
-        catalogPart(this.identity ? "contract.custom-assistant" : "contract.relay-addendum", {
+        catalogPart(CONTRACTS[this.role], {
           kind: "contract",
           author: SYSTEM,
           authority: "may-instruct",
@@ -1954,7 +2024,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.role },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -2594,7 +2664,7 @@ export class RelayService {
               command: process.execPath,
               args: [fileURLToPath(new URL("./mcp-server.js", import.meta.url))],
               env: [
-                { name: "CODE60_MCP_ROLE", value: this.identity ? "assistant" : "relay" },
+                { name: "CODE60_MCP_ROLE", value: this.role },
                 { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
                 { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
               ],
@@ -2933,11 +3003,26 @@ export class RelayService {
     }
     if (isCommsTool(name)) {
       if (!this.projectTools) throw new Error("Messages are unavailable");
-      return this.projectTools.message(name, args, this.identity ? "assistant" : "relay");
+      return this.projectTools.message(
+        name,
+        args,
+        this.identity
+          ? { type: "assistant", id: this.identity.id, workstreamId: this.workstream?.id }
+          : { type: "relay" },
+      );
+    }
+    if (isWorkstreamTool(name)) {
+      if (!this.workstream) throw new Error("This tool is only for workstreams.");
+      return this.workstream.tool(name, args);
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");
       const call = splitProjectArgument(args);
+      if (this.workstream && isGithubWriteTool(name)) {
+        // The workstream's own limit decides first, so no other setting can go past it.
+        const sent = await this.workstream.github(name, call.args, call.project);
+        if (sent !== undefined) return sent;
+      }
       return this.projectTools.call(name, call.args, {
         project: call.project,
         chat: this.chat,
@@ -2990,10 +3075,10 @@ export class RelayService {
         defaultProvider: this.provider,
         maxParallel: this.config?.maxParallel,
         liveWorkers: this.task ? this.execution.liveCount(this.task) : 0,
-        project: null,
+        project: this.workstream?.current()?.project ?? null,
         // Project tools name one of these folders in their `project` argument.
         projects: this.projectTools?.list() ?? [],
-        explicitTargetRequired: true,
+        explicitTargetRequired: !this.workstream,
         ...(this.knowledge ? { knowledge: this.knowledgeHint() } : {}),
       };
     }
@@ -3004,7 +3089,8 @@ export class RelayService {
     const owner = this.task;
     if (!owner) throw new Error("Send a human request before dispatching or controlling workers.");
     if (name === "code60_dispatch_agent") {
-      const request = parseRelayDispatch(args);
+      const own = this.workstream?.dispatch(args);
+      const request = own?.request ?? parseRelayDispatch(args);
       if (request.scope !== this.scope)
         throw new Error("Relay scope is stale. Read context again.");
       const provider = request.provider ?? this.provider;
@@ -3021,6 +3107,16 @@ export class RelayService {
         throw new Error("Unavailable verified provider");
       const worker = await this.execution.dispatch(owner, { ...request, provider }, config);
       await this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1));
+      const { task } = own ?? {};
+      if (task === undefined) return this.workerInfo(worker);
+      try {
+        await this.workstream?.link(task, { id: worker.id, label: request.label });
+      } catch (cause) {
+        return {
+          ...this.workerInfo(worker),
+          note: `The subagent is running, but could not be linked to task ${task}: ${cause instanceof Error ? cause.message : String(cause)}. Do not dispatch it again.`,
+        };
+      }
       return this.workerInfo(worker);
     }
     if (name === "code60_read_agent") {
@@ -3054,6 +3150,7 @@ export class RelayService {
         throw new Error("Relay scope is stale. Read context again.");
       return this.execution.control(owner, request.runId, async (worker) => {
         if (name === "code60_send_agent" && "prompt" in request) {
+          this.workstream?.requireTime();
           this.reviews?.assertWritableTarget(worker.target);
           this.requireWorkerProvider(worker);
           const previous = worker.owner;
@@ -3484,6 +3581,7 @@ export class RelayService {
   }
   async shutdown(force = false): Promise<void> {
     this.stalls.stop();
+    this.deps.clock.clearTimeout(this.limitTimer);
     this.closing = true;
     // The mail waits in the lasting mailbox for the next start; only callers here are answered.
     this.refuseBatch(MAIL_NOT_CONNECTED);

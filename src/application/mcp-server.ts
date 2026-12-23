@@ -1,6 +1,11 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSIONS, mcpToolsForRole } from "../bridge/index.js";
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_PROTOCOL_VERSIONS,
+  MCP_ROLES,
+  mcpToolsForRole,
+} from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
 import { diagnosticText } from "../platform/index.js";
 
@@ -9,7 +14,7 @@ const cancellations = new Map<unknown, { abort: AbortController; browser: boolea
 
 const toolDefinitions = () => {
   const role = process.env.CODE60_MCP_ROLE;
-  return mcpToolsForRole(role === "relay" || role === "assistant" ? role : "project");
+  return mcpToolsForRole(MCP_ROLES.find((known) => known === role) ?? "project");
 };
 
 interface RpcRequest {

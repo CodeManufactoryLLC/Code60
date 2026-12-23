@@ -15,12 +15,13 @@ const id = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
 const otherId = "7d6c5b4a-3f2e-4d1c-9b8a-7f6e5d4c3b2a";
 
 describe("addresses (REQ-2.1)", () => {
-  it("parses relay and workstream:<id>, and formats them back", () => {
+  it("parses relay, workstream:<id> and assistant:<id>, and formats them back", () => {
     expect(parseAddress("relay")).toEqual({ type: "relay" });
     expect(parseAddress(`workstream:${id}`)).toEqual({ type: "workstream", id });
     expect(formatAddress({ type: "relay" })).toBe("relay");
     expect(formatAddress({ type: "workstream", id })).toBe(`workstream:${id}`);
-    for (const address of ["relay", `workstream:${id}`])
+    expect(parseAddress(`assistant:${id}`)).toEqual({ type: "assistant", id });
+    for (const address of ["relay", `workstream:${id}`, `assistant:${id}`])
       expect(formatAddress(parseAddress(address))).toBe(address);
   });
 
@@ -39,7 +40,7 @@ describe("addresses (REQ-2.1)", () => {
     `workstream:${id}x`,
     `workstream: ${id}`,
     `chat:${id}`,
-    `assistant:${id}`,
+    `assistant:${id}x`,
     id,
     "relay workstream",
     // Work Owners of removed specs had this form.
@@ -53,7 +54,10 @@ describe("addresses (REQ-2.1)", () => {
     expect(() => parseAddress("workstream:12")).toThrow(
       "workstream: is followed by the workstream's id (a UUID)",
     );
-    expect(() => parseAddress("everyone")).toThrow("use relay or workstream:<id>");
+    expect(() => parseAddress("assistant:12")).toThrow(
+      "assistant: is followed by the assistant's id (a UUID)",
+    );
+    expect(() => parseAddress("everyone")).toThrow("use relay, workstream:<id> or assistant:<id>");
   });
 
   it("refuses a value that is not text, and quotes at most 80 characters of a bad one", () => {
@@ -75,10 +79,10 @@ describe("message kinds", () => {
 
 describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
   it("covers every address type", () => {
-    expect([...ADDRESS_TYPES].sort()).toEqual(["relay", "workstream"]);
+    expect([...ADDRESS_TYPES].sort()).toEqual(["assistant", "relay", "workstream"]);
   });
 
-  it("opens direct communication among Work Owners and Relay", () => {
+  it("opens direct communication among Work Owners, Relay and assistants", () => {
     const allowed: string[] = [];
     for (const from of ADDRESS_TYPES)
       for (const to of ADDRESS_TYPES)
@@ -94,14 +98,22 @@ describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
       "workstream to workstream request",
       "workstream to workstream question",
       "workstream to workstream notice",
+      "workstream to assistant request",
+      "workstream to assistant question",
+      "workstream to assistant notice",
+      "assistant to workstream request",
+      "assistant to workstream question",
+      "assistant to workstream notice",
     ]);
   });
 
-  it("has only the Work Owner and Relay routes", () => {
+  it("has only the Work Owner, Relay and assistant routes", () => {
     expect(AGENT_ROUTES).toEqual([
       { from: "relay", to: "workstream", kinds: MESSAGE_KINDS },
       { from: "workstream", to: "relay", kinds: MESSAGE_KINDS },
       { from: "workstream", to: "workstream", kinds: MESSAGE_KINDS },
+      { from: "assistant", to: "workstream", kinds: MESSAGE_KINDS },
+      { from: "workstream", to: "assistant", kinds: MESSAGE_KINDS },
     ]);
   });
 

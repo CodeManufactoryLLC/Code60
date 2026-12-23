@@ -81,6 +81,8 @@ export interface Git {
   listWorktrees(repoDir: string, options?: WorktreeReadOptions): Promise<GitWorktree[]>;
   /** Resolves a revision to a full commit hash. */
   resolveCommit(repoDir: string, rev: string): Promise<string>;
+  /** Every local and remote branch, by its name without `refs/heads/` or `refs/remotes/`. */
+  branchHeads?(repoDir: string): Promise<Map<string, string>>;
   /**
    * Every path that differs between two commits. A rename gives both its old and its new path,
    * so a rule about a path cannot be passed by moving the file.
@@ -544,6 +546,19 @@ export function createGit(options: CreateGitOptions = {}): Git {
       } catch {
         throw new Error(`unknown revision '${rev}'`);
       }
+    },
+
+    async branchHeads(repoDir) {
+      const out = await runGit(
+        ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes"],
+        repoDir,
+      );
+      return new Map(
+        out.split("\n").flatMap((line) => {
+          const [name = "", commit] = line.split(" ");
+          return commit ? [[name.replace(/^refs\/(?:heads|remotes)\//, ""), commit] as const] : [];
+        }),
+      );
     },
 
     async addWorktree({ repoDir, path, branch, base }, signal) {

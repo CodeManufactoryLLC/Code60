@@ -23,17 +23,21 @@ import type { ActiveWorkstream, AgentMessageRecord, AgentMessageStore } from "./
 
 /**
  * The conversation that calls a messaging tool, as Code60 knows it from its own state: the
- * built-in Relay, a Custom Assistant, or a project chat with the workstream it leads when it is a
+ * built-in Relay, a Custom Assistant with the workstream it belongs to, or a project chat with the workstream it leads when it is a
  * Work Owner. Never built from a tool's arguments or from message text.
  */
 export type AgentCaller =
-  { type: "relay" } | { type: "assistant" } | { type: "chat"; workstreamId?: string | undefined };
+  | { type: "relay" }
+  | { type: "assistant"; id: string; workstreamId?: string | undefined }
+  | { type: "chat"; workstreamId?: string | undefined };
 
 /** The caller's address. A conversation without one can send nothing and is sent nothing. */
 function addressOf(caller: AgentCaller): AgentAddress | undefined {
   if (caller.type === "relay") return { type: "relay" };
   if (caller.type === "chat" && caller.workstreamId)
     return { type: "workstream", id: caller.workstreamId };
+  if (caller.type === "assistant" && caller.workstreamId)
+    return { type: "assistant", id: caller.id };
   return undefined;
 }
 
@@ -110,10 +114,12 @@ export class AgentMessages {
     if (
       !from ||
       formatAddress(from) === formatAddress(to) ||
-      !routeAllows(from.type, to.type, args.kind)
+      !routeAllows(from.type, to.type, args.kind) ||
+      // An assistant reports to the Work Owner of its own workstream, never to another's.
+      (caller.type === "assistant" && to.type === "workstream" && to.id !== caller.workstreamId)
     )
       throw new Error(
-        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Only Relay and Work Owners can message one another.`,
+        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants.`,
       );
     const store = this.ports.store();
     const sender = formatAddress(from);
@@ -135,6 +141,14 @@ export class AgentMessages {
       if (!this.ports.workOwner(workstream, () => true))
         throw new Error(
           `The Work Owner of "${workstream.title}" has not started, so nothing was sent. The person starts it by writing in the workstream.`,
+        );
+      folder = workstream.project;
+    }
+    if (to.type === "assistant") {
+      const workstream = this.workstreamWith(to.id);
+      if (!workstream || from.type !== "workstream" || workstream.id !== from.id)
+        throw new Error(
+          `No assistant of your workstream has the id ${to.id}, so nothing was sent. It may be archived.`,
         );
       folder = workstream.project;
     }
@@ -289,8 +303,8 @@ export class AgentMessages {
     let rows: MailRecord[];
     try {
       const address: MailAddress | undefined =
-        to.type === "relay"
-          ? "relay"
+        to.type !== "workstream"
+          ? (formatAddress(to) as MailAddress)
           : this.ports.workOwner({ project: this.projectOf(record, to.id), id: to.id }, (at) => at);
       rows = address ? this.ports.mail.list(address) : [];
     } catch {
@@ -304,6 +318,13 @@ export class AgentMessages {
           row.state === "in_turn" ||
           (delivered && row.state === "delivered")),
     );
+  }
+
+  /** The open workstream an assistant belongs to; undefined once either is archived. */
+  private workstreamWith(assistantId: string): ActiveWorkstream | undefined {
+    return this.ports
+      .workstreams()
+      .find(({ assistants }) => assistants.some(({ id }) => id === assistantId));
   }
 
   /** A reply is recorded under its message's project, so a Work Owner's own is looked up. */
@@ -339,6 +360,11 @@ export class AgentMessages {
         const free = this.ports.relayFree();
         post("relay", this.ports.mail);
         return free ? "now" : "queued";
+      }
+      if (to.type === "assistant") {
+        // Its mailbox opens an assistant that is closed.
+        if (this.workstreamWith(to.id)) post(`assistant:${to.id}`, this.ports.mail);
+        return "queued";
       }
       const workstream = this.ports.workstreams().find(({ id }) => id === to.id);
       // An archived workstream is not woken; its messages wait until it is opened again.

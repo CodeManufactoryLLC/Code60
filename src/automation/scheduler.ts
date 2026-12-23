@@ -6,6 +6,7 @@ import {
   type AutomationRequest,
   type AutomationState,
   automationDraftSchema,
+  type ConversationSchedule,
   type Execution,
   type ExecutionArtifact,
   type ExecutionReason,
@@ -563,6 +564,22 @@ export class Scheduler {
     });
   }
 
+  /** For each due run that waits for changes: what its owner watches that changed, if it can tell. */
+  private async watchedChanges(due: readonly ConversationSchedule[]) {
+    const found = new Map<string, readonly string[]>();
+    for (const { id, owner, onlyIfChanged } of due) {
+      if (!onlyIfChanged) continue;
+      try {
+        const changes = await this.signals?.changes?.(owner, id);
+        if (changes) found.set(id, changes);
+      } catch {
+        // The run goes: its owner can look for itself.
+        found.set(id, ["Code60 could not check what changed"]);
+      }
+    }
+    return found;
+  }
+
   /** Saves a pending run for each due conversation schedule, then tells its owner. */
   private async tickSchedules(): Promise<void> {
     const now = this.now();
@@ -573,6 +590,7 @@ export class Scheduler {
         Date.parse(schedule.nextRunAt) <= now.getTime(),
     );
     if (!due.length) return;
+    const watched = await this.watchedChanges(due);
     const state = structuredClone(this.store.state);
     const waiting: ScheduleOwner[] = [];
     const quiet: ScheduleOwner[] = [];
@@ -580,7 +598,9 @@ export class Scheduler {
       const schedule = state.schedules.find((entry) => entry.id === saved.id);
       if (!schedule) continue;
       const busy = this.signals?.workersBusy?.(schedule.owner) ?? false;
-      (book.runDue(schedule, now, busy) ? waiting : quiet).push(schedule.owner);
+      (book.runDue(schedule, now, busy, watched.get(schedule.id)) ? waiting : quiet).push(
+        schedule.owner,
+      );
     }
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);

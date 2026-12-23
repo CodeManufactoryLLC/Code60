@@ -7,6 +7,7 @@ import {
   PullRequest,
   Task,
   UserMultiple,
+  UserSpeaker,
   WarningAlt,
 } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -96,10 +97,17 @@ export function workstreamItems(
   const active = views.filter((view) => !view.summary.archived && !quiet(view));
   const resting = views.filter((view) => !view.summary.archived && quiet(view));
   const archived = views.filter(({ summary }) => summary.archived);
-  const workstreamItem = ({ summary, agents, waiting, held }: WorkstreamView): TreeItem => {
+  const workstreamItem = ({
+    summary,
+    agents,
+    assistants,
+    waiting,
+    held,
+  }: WorkstreamView): TreeItem => {
     const workstreamId = summary.id;
-    const group = (name: "workspace" | "agents" | "tasks" | "pulls" | "finished") =>
+    const group = (name: Extract<WorkstreamRow, { kind: "group" }>["group"]) =>
       rowKey({ kind: "group", workstreamId, group: name });
+    const retired = assistants.filter(({ agent }) => agent.archived);
     const { open, finished } = splitTasks(summary);
     return {
       id: rowKey({ kind: "workstream", workstreamId }),
@@ -107,6 +115,48 @@ export function workstreamItems(
       branch: true,
       detail: waiting ? STATE.waiting : held ? "Daily limit reached" : undefined,
       children: [
+        {
+          id: group("assistants"),
+          label: "Assistants",
+          branch: true,
+          icon: UserSpeaker,
+          children: [
+            ...assistants
+              .filter(({ agent }) => !agent.archived)
+              .map(({ agent, state }) => ({
+                id: rowKey({ kind: "assistant", workstreamId, assistantId: agent.id }),
+                label: agent.name,
+                branch: false,
+                icon: UserSpeaker,
+                detail: STATE[state],
+              })),
+            {
+              id: rowKey({ kind: "new-assistant", workstreamId }),
+              label: "Add assistant",
+              branch: false,
+              icon: Add,
+            },
+            ...(retired.length
+              ? [
+                  {
+                    id: group("archived-assistants"),
+                    label: "Archived",
+                    branch: true,
+                    children: retired.map(({ agent }) => ({
+                      id: rowKey({
+                        kind: "archived-assistant",
+                        workstreamId,
+                        assistantId: agent.id,
+                      }),
+                      label: agent.name,
+                      branch: false,
+                      title: "Restore",
+                    })),
+                  },
+                ]
+              : []),
+          ],
+        },
         {
           id: group("workspace"),
           label: "Workspace",
@@ -231,6 +281,9 @@ export interface WorkstreamTreeProps {
   onOpen(workstreamId: string): void;
   onReopen(workstreamId: string): void;
   onAgent(runId: string): void;
+  onAssistant(assistantId: string): void;
+  onNewAssistant(workstreamId: string): void;
+  onRestoreAssistant(assistantId: string): void;
   onItem(item: WorkstreamItem): void;
 }
 
@@ -246,6 +299,9 @@ export function WorkstreamTree({
   onOpen,
   onReopen,
   onAgent,
+  onAssistant,
+  onNewAssistant,
+  onRestoreAssistant,
   onItem,
 }: WorkstreamTreeProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -302,7 +358,7 @@ export function WorkstreamTree({
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  // Opening a workstream shows what is in it: its agents and its tasks.
+  // Opening a workstream shows what is in it: its assistants, agents and tasks.
   const unfold = useCallback(
     (workstreamId: string) =>
       setExpanded(
@@ -310,7 +366,7 @@ export function WorkstreamTree({
           new Set([
             ...now,
             rowKey({ kind: "workstream", workstreamId }),
-            ...(["agents", "tasks", "pulls"] as const).map((group) =>
+            ...(["assistants", "agents", "tasks", "pulls"] as const).map((group) =>
               rowKey({ kind: "group", workstreamId, group }),
             ),
           ]),
@@ -341,6 +397,12 @@ export function WorkstreamTree({
         return disabled ? undefined : onReopen(row.workstreamId);
       case "agent":
         return onAgent(row.runId);
+      case "assistant":
+        return disabled ? undefined : onAssistant(row.assistantId);
+      case "new-assistant":
+        return disabled ? undefined : onNewAssistant(row.workstreamId);
+      case "archived-assistant":
+        return disabled ? undefined : onRestoreAssistant(row.assistantId);
       case "unreadable":
         return;
       default:

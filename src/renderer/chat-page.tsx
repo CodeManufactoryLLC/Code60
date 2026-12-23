@@ -117,7 +117,7 @@ export function ChatPage({
   selectionPending?: boolean;
   compact?: boolean;
   /** Embedded chats can place their timer button in the surrounding header. */
-  timerTarget?: HTMLElement | null;
+  timerTarget?: HTMLElement | null | undefined;
   events: readonly RunEvent[];
   database: string | null;
   active: boolean;

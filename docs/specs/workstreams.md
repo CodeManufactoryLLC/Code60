@@ -1,6 +1,6 @@
 # Workstreams
 
-Status: approved 2026-12-21. Stages 1 to 3 are built. It records the design interview of that day and replaces the [task records draft](task-records.md).
+Status: approved 2026-12-21. Stages 1 to 4 are built. It records the design interview of that day and replaces the [task records draft](task-records.md).
 
 ## 1. Intent
 

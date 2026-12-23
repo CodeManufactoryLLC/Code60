@@ -441,3 +441,76 @@ describe("coming back", () => {
     await expect(plugins.invoke("workstreams", "brief", request(id))).rejects.toThrow("archived");
   });
 });
+
+describe("a workstream's assistants", () => {
+  const bugs = { id: "7a1c3e5b-2d4f-4a6b-8c9d-0e1f2a3b4c5d", name: "Bug Tracker" };
+  async function withAssistant() {
+    const made = await started();
+    const { plugins, id, scope } = made;
+    const assistants = {
+      list: vi.fn(() => [bugs]),
+      turns: vi.fn(() => ({ conversationIds: ["bugs-chat"], running: [] as number[] })),
+      limitsChanged: vi.fn(),
+      archived: vi.fn(async () => undefined),
+    };
+    plugins.workstreams.attachAssistants(assistants);
+    const own = { ...scope, assistantId: bugs.id };
+    const call = (name: string, args: unknown) =>
+      plugins.workstreams.tool(name as never, args, own) as Promise<never>;
+    const news = (schedule = "one") => plugins.workstreams.watched(own, schedule);
+    return { ...made, id, assistants, call, news };
+  }
+
+  it("sees what others changed once per schedule, and never its own changes", async () => {
+    const { call, news, root } = await withAssistant();
+    expect(await news()).toEqual(["First check-in since Code60 started"]);
+    expect(await news()).toEqual([]);
+    await writeFile(join(root, "notes.md"), "New");
+    // Another schedule of the same assistant starts from its own first look.
+    expect(await news("two")).toHaveLength(1);
+    expect(await news()).toEqual(["file notes.md changed"]);
+    await call("code60_tasks", { action: "create", task: { title: "Fix refunds" } });
+    expect(await news()).toEqual([]);
+    await rm(join(root, "notes.md"));
+    expect(await news()).toEqual(["file notes.md changed"]);
+    expect(await news("two")).toEqual(["file notes.md changed"]);
+  });
+
+  it("tells the Work Owner of a task its assistant added", async () => {
+    const { plugins, call, id } = await withAssistant();
+    plugins.workstreams.changes(id, 1);
+    const made: WorkstreamTask = await call("code60_tasks", {
+      action: "create",
+      task: { title: "Fix refunds" },
+    });
+    const { tasks } = plugins.workstreams.changes(id, 2);
+    expect(tasks).toEqual([{ id: made.task.id, title: "Fix refunds" }]);
+  });
+
+  it("counts them as working, tells them of limits, and stops them with the workstream", async () => {
+    const { plugins, id, assistants } = await withAssistant();
+    expect(plugins.workstreams.assistants(id)).toEqual([
+      { name: bugs.name, address: `assistant:${bugs.id}` },
+    ]);
+    expect(plugins.workstreams.assistants(undefined)).toEqual([]);
+    expect(plugins.workstreams.active()[0]).toMatchObject({ working: false, assistants: [bugs] });
+    assistants.turns.mockReturnValue({ conversationIds: [], running: [Date.UTC(2026, 11, 21)] });
+    expect(plugins.workstreams.active()[0]?.working).toBe(true);
+    const limits = { autonomy: "merge" as const, dailyMinutes: 60 };
+    await plugins.invoke("workstreams", "setLimits", { ...request(id), limits, asDefault: false });
+    expect(assistants.limitsChanged).toHaveBeenCalledWith(id);
+    await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
+    expect(assistants.archived).toHaveBeenCalledExactlyOnceWith(id);
+  });
+
+  it("holds the whole workstream once its assistants used the day's time", async () => {
+    const { plugins, id, scope, assistants, wait } = await withAssistant();
+    const limits = { autonomy: "merge" as const, dailyMinutes: 60 };
+    await plugins.invoke("workstreams", "setLimits", { ...request(id), limits, asDefault: false });
+    expect(plugins.workstreams.heldUntil(id)).toBeUndefined();
+    assistants.turns.mockReturnValue({ conversationIds: [], running: [Date.UTC(2026, 11, 21)] });
+    wait(2);
+    expect(plugins.workstreams.heldUntil(id)).toBeGreaterThan(Date.UTC(2026, 11, 21));
+    expect(() => plugins.workstreams.requireTime(scope)).toThrow();
+  });
+});

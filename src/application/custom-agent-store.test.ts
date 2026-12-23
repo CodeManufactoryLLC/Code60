@@ -115,3 +115,31 @@ it("reads instruction bodies lazily and preserves a damaged definition without b
   expect((await store.get(b.id)).instructions).toBe("Only B");
   expect(await readFile(definition, "utf8")).toBe("{bad");
 });
+
+it("keeps format 1 until an assistant has a workstream, then writes format 2", async () => {
+  let store = await open();
+  const path = join(store.root, "agents.json");
+  const format = async () => JSON.parse(await readFile(path, "utf8")).format;
+  const plain = await store.save({ name: "Reviewer", instructions: "Review" });
+  expect(await format()).toBe(1);
+  await store.close();
+  // A catalog an earlier Code60 wrote opens unchanged.
+  store = await open();
+  expect(await store.get(plain.id)).toEqual(plain);
+  const workstream = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+  const own = await store.save({ name: "Tracker", instructions: "Track", workstream });
+  expect(await format()).toBe(2);
+  const edited = await store.save({ name: "Bugs", instructions: "Track" }, own.id, 1);
+  expect(edited).toMatchObject({ name: "Bugs", workstream });
+  await store.close();
+  store = await open();
+  expect(store.list()).toContainEqual({
+    ...{ id: own.id, revision: 2, name: "Bugs", archived: false },
+    workstream,
+  });
+  await store.close();
+  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 3 });
+  await writeFile(path, newer);
+  await expect(open()).rejects.toThrow(/newer/i);
+  expect(await readFile(path, "utf8")).toBe(newer);
+});

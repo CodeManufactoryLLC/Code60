@@ -1724,9 +1724,8 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   expect(assistant.systemReady()).toBe(false);
   expect(await assistant.systemBrief("Incident brief")).toBe(false);
-  // Only the built-in Relay has an address, so no route sends an assistant agent messages.
-  expect(mailReceiver("agent.message", "assistant")).toBeUndefined();
-  expect(mailReceiver("agent.reply", "assistant")).toBeUndefined();
+  // Only a workstream's assistant has an address; which one a message goes to, the host checks.
+  expect(mailReceiver("agent.message", "assistant")).toBeDefined();
   const env = agents.specs
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
@@ -1865,7 +1864,7 @@ it("sends Relay's messages through the project tools, and offers it the workstre
   for (const [name, args] of calls) {
     // The answer comes back unchanged, and the arguments go as the agent gave them.
     expect(await tool(name, args)).toEqual({ name, args });
-    expect(tools.message).toHaveBeenLastCalledWith(name, args, "relay");
+    expect(tools.message).toHaveBeenLastCalledWith(name, args, { type: "relay" });
   }
   expect(tools.message).toHaveBeenCalledTimes(calls.length);
   // They name no project, so they are never project calls.
@@ -1882,13 +1881,14 @@ it("offers a Custom Assistant messages but not the workstream list, and names it
   const project = mcpToolsForRole("project").map((entry) => entry.name);
   expect(project).toEqual(expect.arrayContaining(["code60_send", "code60_reply"]));
   expect(project).not.toContain("code60_list_workstreams");
+  const caller = expect.objectContaining({ type: "assistant", workstreamId: undefined });
   const send = { address: "relay", kind: "notice", text: "The report is ready." };
   await tool("code60_send", send);
-  expect(tools.message).toHaveBeenLastCalledWith("code60_send", send, "assistant");
+  expect(tools.message).toHaveBeenLastCalledWith("code60_send", send, caller);
   // An agent that calls it anyway is named as an assistant, which the port refuses.
   tools.message.mockRejectedValueOnce(new Error("Only Relay lists workstreams."));
   await expect(tool("code60_list_workstreams")).rejects.toThrow("Only Relay lists workstreams.");
-  expect(tools.message).toHaveBeenLastCalledWith("code60_list_workstreams", {}, "assistant");
+  expect(tools.message).toHaveBeenLastCalledWith("code60_list_workstreams", {}, caller);
   // Its project tools work as Relay's do.
   await tool("code60_github_issues", { project: "/work/app" });
   expect(tools.call).toHaveBeenCalledExactlyOnceWith(

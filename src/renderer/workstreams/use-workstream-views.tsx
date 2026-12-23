@@ -10,12 +10,14 @@ import {
   type WorkstreamTask,
   type WorkstreamTaskChanges,
 } from "../../bridge/index.js";
+import type { AssistantManager } from "../chat-history-assistants.js";
 import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { AssistantHeader } from "./workstream-assistant.js";
 import { WorkstreamBrief } from "./workstream-brief.js";
 import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
@@ -33,6 +35,8 @@ interface Context {
   navigation: NavigationActions;
   /** The Chats page is on screen. */
   shown: boolean;
+  /** Adds, edits, archives and restores assistants. */
+  assistants: AssistantManager | undefined;
   onOpenProject(): void;
   notify(text: string, tone?: "error"): void;
 }
@@ -41,6 +45,8 @@ interface Context {
 export interface WorkstreamParts {
   tree(query: string): ReactNode;
   header: ReactNode;
+  /** Where the shown chat puts its timers; undefined when no header is shown for it. */
+  timerTarget: HTMLElement | null | undefined;
   questions: ReactNode;
   /** The task or file open beside the shown chat. */
   panel: ReactNode;
@@ -54,6 +60,7 @@ export function useWorkstreamViews({
   workerId,
   navigation,
   shown,
+  assistants,
   onOpenProject,
   notify,
 }: Context): WorkstreamParts {
@@ -67,18 +74,27 @@ export function useWorkstreamViews({
     shown,
   );
   const chats = snapshot?.chats;
+  const customAgents = snapshot?.customAgents;
   const views = useMemo(
-    () => workstreams && workstreamViews(workstreams, chats ?? [], runs),
-    [workstreams, chats, runs],
+    () => workstreams && workstreamViews(workstreams, chats ?? [], runs, customAgents),
+    [workstreams, chats, runs, customAgents],
   );
   // The limits the open Create dialog starts with.
   const [creating, setCreating] = useState<WorkstreamLimits>();
   const [item, setItem] = useState<WorkstreamItem>();
+  const [timerTarget, setTimerTarget] = useState<HTMLElement | null>(null);
   // An answer Code60 recorded but could not deliver; its card is gone, so it is offered here.
   const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
   const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  const view = views?.find(({ agents }) => agents.some((agent) => agent.id === shownId));
-  const ownerShown = !workerId && snapshot?.chat.workstream?.id === view?.summary.id;
+  const shownAssistant = workerId ? undefined : snapshot?.chat.customAgentId;
+  const view = views?.find(
+    ({ agents, assistants }) =>
+      (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
+      assistants.some(({ agent }) => agent.id === shownAssistant),
+  );
+  const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  const ownerShown = !workerId && !assistant && snapshot?.chat.workstream?.id === view?.summary.id;
+  const headed = !!assistant || !!(view && ownerShown && !view.summary.archived);
   const openItem = item && view?.summary.id === item.workstreamId ? item : undefined;
 
   /** The folder's runtime, loaded first when no window has it open. */
@@ -251,11 +267,13 @@ export function useWorkstreamViews({
           query={query}
           selected={
             openItem ??
-            (summary && shownId
-              ? ownerShown
-                ? { kind: "workstream", workstreamId: summary.id }
-                : { kind: "agent", workstreamId: summary.id, runId: shownId }
-              : undefined)
+            (summary && assistant
+              ? { kind: "assistant", workstreamId: summary.id, assistantId: assistant.id }
+              : summary && shownId
+                ? ownerShown
+                  ? { kind: "workstream", workstreamId: summary.id }
+                  : { kind: "agent", workstreamId: summary.id, runId: shownId }
+                : undefined)
           }
           disabled={navigation.pending}
           files={(id, path) => {
@@ -282,54 +300,73 @@ export function useWorkstreamViews({
             });
           }}
           onAgent={openAgent}
+          onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
+          onNewAssistant={(id) =>
+            assistants?.createIn(id, (agent) => {
+              void navigation.open({ kind: "custom-agent", id: agent.id });
+            })
+          }
+          onRestoreAssistant={(id) => {
+            const agent = customAgents?.find((entry) => entry.id === id);
+            if (agent) assistants?.run("Restore", agent);
+          }}
           onItem={open}
         />
       ) : null,
-    header:
-      summary && ownerShown && !summary.archived ? (
-        <>
-          <WorkstreamHeader
-            key={summary.id}
-            briefing={!!summary.briefing}
-            onCatchUp={() =>
-              attempt(async () => {
-                await api.brief(identity(summary));
-                await refresh();
-              })
-            }
-            ownerKey={`workstream-${summary.id}`}
-            title={summary.title}
-            limits={summary.limits}
-            onLimits={async (limits, asDefault) => {
-              await api.setLimits({ ...identity(summary), limits, asDefault });
+    timerTarget: headed ? timerTarget : undefined,
+    header: assistant ? (
+      <AssistantHeader
+        timers={setTimerTarget}
+        key={assistant.id}
+        id={assistant.id}
+        name={assistant.name}
+        onAction={(action) => assistants?.run(action, assistant)}
+      />
+    ) : summary && ownerShown && !summary.archived ? (
+      <>
+        <WorkstreamHeader
+          key={summary.id}
+          timers={setTimerTarget}
+          briefing={!!summary.briefing}
+          onCatchUp={() =>
+            attempt(async () => {
+              await api.brief(identity(summary));
               await refresh();
-            }}
-            onRename={async (title) => {
-              await api.rename({ ...identity(summary), title });
-              await refresh();
-            }}
-            onArchive={async () => {
-              await api.archive({ ...identity(summary), archived: true });
-              setItem(undefined);
-              await refresh();
-            }}
-          />
-          <WorkstreamBrief
-            brief={summary.brief}
-            briefing={summary.briefing}
-            open={!closed.has(briefKey)}
-            onToggle={(open) =>
-              setClosed((now) => {
-                const next = new Set(now);
-                if (open) next.delete(briefKey);
-                else next.add(briefKey);
-                return next;
-              })
-            }
-            openLink={openLink}
-          />
-        </>
-      ) : null,
+            })
+          }
+          ownerKey={`workstream-${summary.id}`}
+          title={summary.title}
+          limits={summary.limits}
+          onLimits={async (limits, asDefault) => {
+            await api.setLimits({ ...identity(summary), limits, asDefault });
+            await refresh();
+          }}
+          onRename={async (title) => {
+            await api.rename({ ...identity(summary), title });
+            await refresh();
+          }}
+          onArchive={async () => {
+            await api.archive({ ...identity(summary), archived: true });
+            setItem(undefined);
+            await refresh();
+          }}
+        />
+        <WorkstreamBrief
+          brief={summary.brief}
+          briefing={summary.briefing}
+          open={!closed.has(briefKey)}
+          onToggle={(open) =>
+            setClosed((now) => {
+              const next = new Set(now);
+              if (open) next.delete(briefKey);
+              else next.add(briefKey);
+              return next;
+            })
+          }
+          openLink={openLink}
+        />
+      </>
+    ) : null,
     questions:
       summary &&
       ownerShown &&

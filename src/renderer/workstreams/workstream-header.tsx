@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import { WORKSTREAM_LIMITS, type WorkstreamLimits } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { TextInput } from "../carbon/fields.js";
@@ -14,6 +14,7 @@ export function WorkstreamHeader({
   title,
   limits,
   briefing,
+  timers,
   onCatchUp,
   onRename,
   onLimits,
@@ -24,6 +25,8 @@ export function WorkstreamHeader({
   limits: WorkstreamLimits;
   /** A brief is being written already. */
   briefing: boolean;
+  /** Receives the place for the chat's timers. */
+  timers?: Ref<HTMLElement>;
   onCatchUp(): void;
   onRename(title: string): Promise<void>;
   onLimits(limits: WorkstreamLimits, asDefault: boolean): Promise<void>;
@@ -60,9 +63,12 @@ export function WorkstreamHeader({
         ownerKey={ownerKey}
         title={title}
         actionBarItems={
-          <Button variant="quiet" disabled={briefing} onClick={onCatchUp}>
-            Catch Me Up
-          </Button>
+          <>
+            <span ref={timers} />
+            <Button variant="quiet" disabled={briefing} onClick={onCatchUp}>
+              Catch Me Up
+            </Button>
+          </>
         }
         actions={[
           { id: "rename", label: "Rename", run: () => show("rename") },

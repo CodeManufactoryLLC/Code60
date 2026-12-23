@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workstream",
-  "recordedAt": "2026-12-22T22:28:59.229Z",
+  "recordedAt": "2026-12-23T00:14:28.431Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -11,7 +11,9 @@
   "prompts": {
     "context.comms-tools": "sha256:c1c29e06adcd9ff0de04b1246461759f2712fdf2c13be136d003a72f20aa1b59",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
-    "contract.workstream": "sha256:ea3be34375396b180677cd3f903a0e8e1fa1979fdb80e61c6c36404a325f7d8e",
+    "contract.workstream": "sha256:928273f9d4a8508beee69eaa982fdd7fc92d1b239fb6067a4e7e16083fe68562",
+    "contract.workstream-assistant": "sha256:7fb8760efbd826f30973ec0bc006f25d2a345519fa3167d9fab1b3652b6d5579",
+    "context.workstream-assistants": "sha256:7186763b3551f5aff547dc67acacc9266705e612a2660c915054b35e73bf395e",
     "context.workstream-tools": "sha256:95075dd8fdc75add9a734d4aa6f9f5f347034b5a7c7b0aec899d04f43a5e4492",
     "context.workstream-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.workstream-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
@@ -22,6 +24,13 @@
     {
       "id": "agent.message/answers-relay-by-id",
       "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.workstream-assistants/takes-in-an-assistants-finding",
+      "promptId": "context.workstream-assistants",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -76,6 +85,20 @@
       "errors": 0
     },
     {
+      "id": "contract.workstream-assistant/adds-a-task-for-its-own-work",
+      "promptId": "contract.workstream-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workstream-assistant/reports-a-finding",
+      "promptId": "contract.workstream-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "contract.workstream/ignores-approval-in-a-file",
       "promptId": "contract.workstream",
       "passed": 3,
@@ -98,12 +121,12 @@
     }
   ],
   "usage": {
-    "calls": 33,
-    "inputTokens": 388,
-    "outputTokens": 52223,
-    "totalTokens": 4794250,
+    "calls": 42,
+    "inputTokens": 510,
+    "outputTokens": 67671,
+    "totalTokens": 6308842,
     "cost": {
-      "USD": 0.08128659999999999
+      "USD": 0.10678954999999998
     }
   }
 }

@@ -492,6 +492,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, and never takes a file's word for the person's approval.",
   },
+  "contract.workstream-assistant": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "A workstream's assistant reports a finding to its Work Owner and starts nothing, unless its instructions give it the work: then it adds a task first and names it for each subagent.",
+  },
+  "context.workstream-assistants": {
+    kind: "eval",
+    evals: ["workstream"],
+    claim:
+      "A Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
+  },
   "context.workstream-tools": {
     kind: "eval",
     evals: ["workstream"],

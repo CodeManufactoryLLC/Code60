@@ -67,6 +67,7 @@ function github() {
         for (const pull of pulls)
           if (pull.branch === branch && pull.state === "open") pull.head = commit;
       }),
+    heads: async () => new Map(),
     repository: async () => ({ defaultBranch: "main", mergeMethods: ["squash"] }),
     find: async (_project, branch) => pulls.filter((pull) => pull.branch === branch).reverse(),
     branches: async () => pulls.map(({ branch }) => branch),

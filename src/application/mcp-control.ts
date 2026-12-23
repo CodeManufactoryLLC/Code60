@@ -132,6 +132,20 @@ export function parseRelayDispatch(args: unknown) {
   return result.data;
 }
 
+const assistantDispatchSchema = controlSchemas.code60_dispatch_agent
+  .omit({ reviewId: true, exploratory: true })
+  .required({ workstreamTask: true });
+/** A workstream's assistant starts subagents only for a task, and only in its own project. */
+export function parseAssistantDispatch(args: unknown) {
+  const result = assistantDispatchSchema.safeParse(args, { jitless: true });
+  if (result.success) return result.data;
+  if (result.error.issues.some((issue) => issue.path[0] === "workstreamTask"))
+    throw new Error(
+      "Add a task with code60_tasks first, then pass its id as workstreamTask. Nothing was started.",
+    );
+  throw new Error("Invalid dispatch arguments");
+}
+
 /** Validates worker tool arguments. Errors name the field, never echo the supplied value. */
 export function parseControlArgs<T extends McpControlTool>(tool: T, args: unknown): ControlArgs<T> {
   const result = controlSchemas[tool].safeParse(args ?? {}, { jitless: true });

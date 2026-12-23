@@ -50,7 +50,7 @@ The Work Owner decides when to review, push, open and merge. Code60 fixes no ord
 
 ## 4. Agent time per day
 
-- Time is the sum of turns since local midnight for the Work Owner and its subagents, running turns and reviews included.
+- Time is the sum of turns since local midnight for the Work Owner, its assistants and their subagents, running turns and reviews included.
 - At the limit no turn starts by itself and no subagent or review can be started. Turns that already run are not stopped. The person is still answered.
 - Waiting messages are delivered after midnight, or when the person raises the limit.
 - Finished time comes from the usage records. When those cannot be read it counts as zero.

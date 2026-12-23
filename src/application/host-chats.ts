@@ -201,6 +201,7 @@ export class HostChats {
         workingState: session.workingState,
         directNotes: takeDirectNotes(session, turn),
         changes: this.ports.workstreams().changes(session.workstream?.id, turn),
+        assistants: this.ports.workstreams().assistants(session.workstream?.id),
       },
       contract,
       this.ports.knowledgeModel.knowledgeContext(session),
@@ -386,6 +387,7 @@ export class HostChats {
         env: [
           { name: "CODE60_MCP_GATEWAY_URL", value: session.mcpGateway.url },
           { name: "CODE60_MCP_GATEWAY_TOKEN", value: session.mcpGateway.token },
+          ...(session.workstream ? [{ name: "CODE60_MCP_ROLE", value: "work-owner" }] : []),
         ],
       },
     ];

@@ -13,6 +13,13 @@ import type { AssistantRef } from "./chat-history-model.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
+import { GoalFields, NEW_GOAL } from "./workstreams/workstream-assistant.js";
+
+/** One being added to a workstream, and who hears of it once it is saved. */
+interface NewAssistant {
+  workstream: string;
+  onCreated(agent: CustomAgent): void;
+}
 
 /**
  * Creates and changes Custom Assistants from Chats: `manager` runs the history's assistant
@@ -22,7 +29,7 @@ export function useAssistantManager(
   api: ApplicationClient,
   onError: (message: string) => void,
 ): { manager: AssistantManager | undefined; editor: ReactNode } {
-  const [editor, setEditor] = useState<CustomAgent | "new">();
+  const [editor, setEditor] = useState<CustomAgent | NewAssistant | "new">();
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -51,6 +58,9 @@ export function useAssistantManager(
           create: () => {
             if (!busy) setEditor("new");
           },
+          createIn: (workstream, onCreated) => {
+            if (!busy) setEditor({ workstream, onCreated });
+          },
           run: (action, assistant) => {
             if (!busy) void run(action, assistant);
           },
@@ -58,9 +68,10 @@ export function useAssistantManager(
       : undefined,
     editor: editor && (
       <AgentEditor
-        key={editor === "new" ? "new" : editor.id}
+        key={editor === "new" ? "new" : "id" in editor ? editor.id : editor.workstream}
         agent={editor}
         api={api}
+        onProblem={onError}
         onClose={() => setEditor(undefined)}
       />
     ),
@@ -68,15 +79,21 @@ export function useAssistantManager(
 }
 
 export function AgentEditor({
-  agent,
+  agent: edited,
   api,
+  onProblem,
   onClose,
 }: {
-  agent: CustomAgent | "new";
+  agent: CustomAgent | NewAssistant | "new";
   api: ApplicationClient;
+  /** The assistant is saved, but something asked for with it failed. */
+  onProblem?(message: string): void;
   onClose(): void;
 }) {
   const id = useId();
+  const added = edited !== "new" && !("id" in edited) ? edited : undefined;
+  const agent = edited !== "new" && "id" in edited ? edited : "new";
+  const [goal, setGoal] = useState(NEW_GOAL);
   const [name, setName] = useState(agent === "new" ? "" : agent.name);
   const [instructions, setInstructions] = useState(agent === "new" ? "" : agent.instructions);
   const [busy, setBusy] = useState(false);
@@ -93,14 +110,20 @@ export function AgentEditor({
             variant="primary"
             form={id}
             type="submit"
-            disabled={busy || !changed || !name.trim() || !instructions.trim()}
+            disabled={
+              busy ||
+              !changed ||
+              !name.trim() ||
+              !instructions.trim() ||
+              (!!added && !goal.statement.trim())
+            }
           >
-            Save
+            {added ? "Add" : "Save"}
           </AppButton>
         </>
       }
       className="custom-agent-editor"
-      title={agent === "new" ? "New Assistant" : "Edit Assistant"}
+      title={added ? "Add Assistant" : agent === "new" ? "New Assistant" : "Edit Assistant"}
       busy={busy}
       onClose={onClose}
     >
@@ -114,13 +137,25 @@ export function AgentEditor({
           void api
             .customAgent(
               agent === "new"
-                ? { type: "create", name, instructions }
+                ? {
+                    type: "create",
+                    name,
+                    instructions,
+                    ...(added ? { workstream: added.workstream, goal } : {}),
+                  }
                 : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
             )
-            .then(onClose, (cause: unknown) => {
-              setError(errorMessage(cause, "Could not save assistant."));
-              setBusy(false);
-            });
+            .then(
+              ({ agent: saved, problem }) => {
+                onClose();
+                if (problem) onProblem?.(problem);
+                if (saved) added?.onCreated(saved);
+              },
+              (cause: unknown) => {
+                setError(errorMessage(cause, "Could not save assistant."));
+                setBusy(false);
+              },
+            );
         }}
       >
         <label htmlFor={`${id}-name`}>Name</label>
@@ -133,6 +168,7 @@ export function AgentEditor({
           disabled={busy}
           onChange={(e) => setName(e.target.value)}
         />
+        {added && <GoalFields value={goal} disabled={busy} onChange={setGoal} />}
         <label htmlFor={`${id}-instructions`}>Special instructions</label>
         <CarbonTextArea
           id={`${id}-instructions`}

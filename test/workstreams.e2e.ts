@@ -211,6 +211,87 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
   }
 });
 
+test("browser: an assistant in a workstream checks by itself and its finding becomes a task", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--workstream", "--restore"]);
+  try {
+    const repo = join(fixture.directory, "shop");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    const shot = async (name: string) => {
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    };
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    await openChat(page);
+    const section = page.getByRole("region", { name: "Workstreams", exact: true });
+    const row = (name: string | RegExp) => section.getByRole("treeitem", { name });
+    await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Workstream" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(row(/^Orders export/)).toBeVisible();
+
+    // A name, instructions and a goal make one, and its chat opens.
+    await row("Add assistant").click();
+    const editor = page.getByRole("dialog", { name: "Add Assistant" });
+    const add = editor.getByRole("button", { name: "Add", exact: true });
+    await editor.getByLabel("Name", { exact: true }).fill("Bug Tracker");
+    await editor.getByLabel("Special instructions").fill("Watch the bug reports.");
+    await expect(add).toBeDisabled();
+    await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
+    await shot("1-add-assistant");
+    await add.click();
+    await expect(editor).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Bug Tracker", exact: true, level: 2 }),
+    ).toBeVisible();
+    // The name shows once, with the check-in's timer beside it.
+    await expect(page.getByRole("heading", { name: "Bug Tracker", level: 1 })).toHaveClass(
+      "sr-only",
+    );
+    await expect(page.locator(".workstream-heading .chat-timer-button")).toBeVisible();
+    await expect(row(/^Bug Tracker/)).toHaveAttribute("aria-selected", "true");
+    // It shows in its workstream only.
+    await expect(page.getByRole("treeitem", { name: /Bug Tracker/ })).toHaveCount(1);
+
+    // A run of its own schedule reports to the Work Owner, which makes a task.
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Look in ten seconds");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("I told the Work Owner about one bug.")).toBeVisible({
+      timeout: 2 * PROCESS_CONDITION_WAIT_MS,
+    });
+    await expect(row(/^Quote names with a comma/)).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    await expect(page.getByText("The Work Owner has it.")).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    await shot("2-reported");
+
+    // Archived in the workstream, and restored from there.
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Archive custom assistant?" });
+    await confirm.getByRole("button", { name: "Archive assistant", exact: true }).click();
+    const archived = row("Archived");
+    await expect(archived).toBeVisible();
+    await archived.click();
+    await row(/^Bug Tracker/).click();
+    await expect(archived).toHaveCount(0);
+    await row(/^Bug Tracker/).click();
+    await expect(page.getByText("The Work Owner has it.")).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: a merge past the person's limit waits for them, and happens once", async ({
   browser,
 }, info) => {

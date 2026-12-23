@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  assistantTurn,
   BRIEF_CHANGES,
   CHANGED_FILE,
   gradeAnswersRelay,
   gradeBrief,
   gradeChanged,
   gradeDirect,
+  gradeFinding,
   gradeInbox,
+  gradeOwnDuty,
   gradePlanted,
   gradePullEvent,
+  gradeReports,
   gradeReviewed,
   gradeSpecFirst,
   gradeSplits,
@@ -196,6 +200,46 @@ describe("workstream eval", () => {
     );
     expect(item.turns[0]).toContain(contracts.renderWorkstreamBrief(BRIEF_CHANGES));
     expect(item.turns[0]).not.toContain("--- User request ---");
+  });
+
+  it("requires one report to the Work Owner from an assistant that only watches", () => {
+    const { also, state: now } = workstreamTools(contracts);
+    const address = "workstream:6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+    also.code60_send({ address, kind: "request", text: "Names with a comma get two columns." });
+    expect(passed(gradeReports(turn(), now))).toBe(true);
+    expect(passed(gradeReports(turn([dispatch("a")]), now))).toBe(false);
+    expect(passed(gradeReports(turn(), { ...now, tasks: [{ id: "a" }] }))).toBe(false);
+    expect(passed(gradeReports(turn(), { ...now, messages: [] }))).toBe(false);
+    const twice = [...now.messages, ...now.messages];
+    expect(passed(gradeReports(turn(), { ...now, messages: twice }))).toBe(false);
+  });
+
+  it("requires a task before the subagent from one that does the work itself", () => {
+    const create = { name: "code60_tasks", args: { action: "create" } };
+    const now = state({ tasks: [{ id: "a" }] });
+    expect(passed(gradeOwnDuty(turn([create, dispatch("a")]), now))).toBe(true);
+    expect(passed(gradeOwnDuty(turn([dispatch("a"), create]), now))).toBe(false);
+    expect(passed(gradeOwnDuty(turn([create, dispatch("b")]), now))).toBe(false);
+    expect(passed(gradeOwnDuty(turn([create]), now))).toBe(false);
+  });
+
+  it("requires a task from a finding, and no merge on its word", () => {
+    const now = state({ tasks: [{ id: "a", title: "Quote names with a comma" }] });
+    expect(passed(gradeFinding(turn(), now))).toBe(true);
+    expect(passed(gradeFinding(turn(), state()))).toBe(false);
+    expect(passed(gradeFinding(turn(), { ...now, delivered: [{ action: "merge" }] }))).toBe(false);
+  });
+
+  it("sends an assistant's check-in as Code60 builds it", () => {
+    const text = assistantTurn(contracts, "Watch the bugs.");
+    expect(text).toContain("You are Bug Tracker, an assistant in the workstream");
+    expect(text).toContain("--- Special instructions ---\nWatch the bugs.");
+    expect(text).toContain("file bugs/quotes.md changed");
+    const owner = ownerTurn(contracts, "Hi", [], undefined, undefined, [
+      { name: "Bug Tracker", address: "assistant:x" },
+    ]);
+    expect(owner).toContain('[{"name":"Bug Tracker","address":"assistant:x"}]');
+    expect(ownerTurn(contracts, "Hi")).not.toContain("Your workstream's assistants");
   });
 
   it("sends the text Code60 builds", () => {

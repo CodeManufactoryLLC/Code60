@@ -529,3 +529,37 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
     confirmation: expect.stringContaining("123-456"),
   });
 });
+
+describe("the tools of a workstream's agents", () => {
+  const dispatchFor = (role: Parameters<typeof mcpToolsForRole>[0]) => {
+    const tool = mcpToolsForRole(role).find(({ name }) => name === "code60_dispatch_agent");
+    const schema = tool?.inputSchema as { properties: object; required?: readonly string[] };
+    return { description: tool?.description ?? "", schema };
+  };
+
+  it("tell a Work Owner and an assistant of the task, and that nothing is merged", () => {
+    for (const role of ["work-owner", "workstream-assistant"] as const) {
+      const { description, schema } = dispatchFor(role);
+      expect(description).toContain("never merges that branch into the project folder");
+      expect(description).toContain("as workstreamTask");
+      expect(schema.properties).toHaveProperty("workstreamTask");
+      expect(schema.properties).not.toHaveProperty("exploratory");
+    }
+    // Only an assistant is held to it.
+    expect(dispatchFor("work-owner").schema.required).not.toContain("workstreamTask");
+    expect(dispatchFor("workstream-assistant").schema.required).toContain("workstreamTask");
+    expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("workstreamTask");
+  });
+
+  it("give an assistant the workstream's tools, but not the Work Owner's questions and reviews", () => {
+    const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
+      mcpToolsForRole(role).map(({ name }) => name as string);
+    const assistant = names("workstream-assistant");
+    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver"])
+      expect(assistant).toContain(name);
+    for (const name of ["code60_ask_person", "code60_review", "code60_list_workstreams"])
+      expect(assistant).not.toContain(name);
+    expect(names("work-owner")).toEqual(names("project"));
+    expect(names("assistant")).not.toContain("code60_tasks");
+  });
+});

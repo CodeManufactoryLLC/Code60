@@ -235,6 +235,7 @@ export function ChatWorkspace({
     workerId,
     navigation,
     shown: tabs.active === "chat" && !splash,
+    assistants,
     onOpenProject: openProjectFolder,
     notify,
   });
@@ -299,6 +300,9 @@ export function ChatWorkspace({
             }
             chat={
               chat ? { ...chat, title: conversationTitle(snapshot?.chats ?? [], chat) } : undefined
+            }
+            timerTarget={
+              isSelectedConversation(chat, snapshot?.chat) ? workstreams.timerTarget : undefined
             }
             hidden={
               tabs.active !== "chat" || !!workerId || !isSelectedConversation(chat, snapshot?.chat)

@@ -426,7 +426,7 @@ describe("Carbon chat history assistants", () => {
     pending: false,
     manageAssistants: true,
   });
-  const assistants = { pending: false, create: vi.fn(), run: vi.fn() };
+  const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
   const render = (manage: boolean) => {
     hookState.index = 0;
     hookState.slots = [];

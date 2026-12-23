@@ -15,9 +15,12 @@ import {
 const entrySchema = customAgentSchema
   .omit({ instructions: true })
   .extend({ definition: z.string().uuid() });
+/** Format 2 adds an assistant's workstream; it is written only once one has it. */
+const FORMATS = [1, 2] as const;
 const schema = z
-  .strictObject({ format: z.literal(1), agents: z.array(entrySchema).max(64) })
+  .strictObject({ format: z.literal(FORMATS), agents: z.array(entrySchema).max(64) })
   .refine((s) => new Set(s.agents.map((a) => a.id)).size === s.agents.length);
+const newerSchema = z.looseObject({ format: z.number().int().gt(2) });
 const definitionSchema = customAgentSchema.pick({ name: true, instructions: true });
 const LIMIT = 65_536;
 const DEFINITION_LIMIT = 256 * 1024;
@@ -43,6 +46,8 @@ export class CustomAgentStore {
         state = { format: 1, agents: [] };
         await writeRelayState(join(root, "agents.json"), state, undefined, LIMIT);
       }
+      if (newerSchema.safeParse(state, { jitless: true }).success)
+        throw new Error("A newer version of Code60 wrote the assistants. Update Code60.");
       return new CustomAgentStore(root, schema.parse(state), release);
     } catch (error) {
       await release();
@@ -70,14 +75,21 @@ export class CustomAgentStore {
       throw new Error("Custom assistant definition changed. Existing data was preserved.");
     return { ...content, ...agent };
   }
-  async save(value: Pick<CustomAgent, "name" | "instructions">, id?: string, revision?: number) {
+  async save(
+    value: Pick<CustomAgent, "name" | "instructions" | "workstream">,
+    id?: string,
+    revision?: number,
+  ) {
     const previous = id ? this.entry(id, revision) : undefined;
+    // An assistant stays in the workstream it was made in.
+    const workstream = previous ? previous.workstream : value.workstream;
     const agent = customAgentSchema.parse({
       name: value.name,
       instructions: value.instructions,
       id: id ?? randomUUID(),
       revision: (previous?.revision ?? 0) + 1,
       archived: previous?.archived ?? false,
+      ...(workstream ? { workstream } : {}),
     });
     const { instructions, ...summary } = agent;
     const definition = randomUUID();
@@ -100,12 +112,10 @@ export class CustomAgentStore {
     await this.commit(this.next({ ...previous, archived, revision: previous.revision + 1 }));
   }
   private next(agent: z.infer<typeof entrySchema>) {
-    return schema.parse({
-      format: 1,
-      agents: this.state.agents.some((a) => a.id === agent.id)
-        ? this.state.agents.map((a) => (a.id === agent.id ? agent : a))
-        : [...this.state.agents, agent],
-    });
+    const agents = this.state.agents.some((a) => a.id === agent.id)
+      ? this.state.agents.map((a) => (a.id === agent.id ? agent : a))
+      : [...this.state.agents, agent];
+    return schema.parse({ format: agents.some((a) => a.workstream) ? 2 : 1, agents });
   }
   private async commit(next: z.infer<typeof schema>) {
     await writeRelayState(join(this.root, "agents.json"), next, this.state, LIMIT);

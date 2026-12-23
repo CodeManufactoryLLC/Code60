@@ -375,6 +375,14 @@ export function createFakeAgent(options = {}) {
               message: "**Needs you:** tell Dana the export is ready.\n\n- The export is written.",
             },
           ];
+        } else if (request.includes("--- Message from assistant:")) {
+          const { id } = JSON.parse(/^\{"from":.*\}$/m.exec(request)[0]);
+          const { task } = await tool("code60_tasks", {
+            action: "create",
+            task: { title: "Quote names with a comma", steps: [{ text: "Fix it" }] },
+          });
+          await tool("code60_reply", { messageId: id, text: `Task ${task.id} covers it.` });
+          steps = [{ message: "The Bug Tracker's finding is a task now." }];
         } else if (request.includes('"path":"inbox/')) {
           const paths = [...request.matchAll(/"path":"(inbox\/[^"]+)"/g)].map(([, path]) => path);
           const { handled } = await tool("code60_workspace", { action: "handled", paths });
@@ -425,6 +433,27 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: `The merge is ${status}.` }];
         } else if (request.startsWith("Confirmed: Merge pull request 412")) {
           steps = [{ message: "The export is merged." }];
+        }
+      }
+      if (options.workstream && gateway.CODE60_MCP_ROLE === "workstream-assistant") {
+        const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        if (request.startsWith("Look in ten seconds")) {
+          await tool("code60_set_schedule", {
+            name: "Look once",
+            brief: "Look at the bugs",
+            inSeconds: 10,
+          });
+          steps = [{ message: "I will look soon." }];
+        } else if (request.includes("Look at the bugs")) {
+          const [, address] = /code60_send to (workstream:[0-9a-f-]+)/.exec(text);
+          await tool("code60_send", {
+            address,
+            kind: "request",
+            text: "A name with a comma gets two columns.",
+          });
+          steps = [{ message: "I told the Work Owner about one bug." }];
+        } else if (request.includes("--- Reply from ")) {
+          steps = [{ message: "The Work Owner has it." }];
         }
       }
       if (options.reviewWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
