@@ -342,7 +342,10 @@ export class Mailbox {
       const receiver = await this.ports
         .receiver(address)
         .catch((cause: unknown) => ({ unreachable: diagnosticMessage(cause) }));
-      if (this.stopped || receiver === "unwired") return;
+      if (this.stopped) return;
+      // The conversation ended while its receiver was looked up: the loop passes the mail on.
+      if (this.ended.has(address)) continue;
+      if (receiver === "unwired") return;
       if (receiver === "gone") {
         this.ended.add(address);
         continue;

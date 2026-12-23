@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAILBOX_LIMITS, MAILBOX_STORE_FORMAT, type MailAddress } from "../bridge/index.js";
 import { privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
@@ -88,10 +88,13 @@ let open: { store: MailboxStore; mailbox: Mailbox }[];
 let lookups: number;
 /** The addresses whose receiver chooses its own batches. */
 let picking: Set<MailAddress>;
+/** When set, each receiver lookup waits on it before it answers. */
+let lookupGate: Promise<void> | undefined;
 
 const ports = (): MailboxPorts => ({
   receiver: async (address) => {
     lookups++;
+    await lookupGate;
     return receivers.get(address) ?? "gone";
   },
   picks: (address) => picking.has(address),
@@ -173,6 +176,7 @@ beforeEach(async () => {
   open = [];
   lookups = 0;
   picking = new Set();
+  lookupGate = undefined;
 });
 
 afterEach(async () => {
@@ -456,6 +460,40 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     await mailbox.settled();
     expect(mailbox.get(toWorker.id)).toMatchObject({ state: "escalated", tries: 0 });
     expect(mailbox.get(toWorker.id)?.escalatedTo).toBe(CHAT);
+  });
+
+  it("passes mail on, and sends no turn, when its conversation ends during the receiver lookup", async () => {
+    let release: () => void = () => {};
+    lookupGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chat = new FakeReceiver();
+    chat.auto = "ended";
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const sent = mailbox.post(post({ kind: "notice" }));
+    await vi.waitFor(() => expect(lookups).toBe(1));
+
+    const closing = mailbox.closed(CHAT);
+    release();
+    await closing;
+    expect(chat.turns).toHaveLength(0);
+    expect(mailbox.get(sent.id)).toMatchObject({ state: "escalated", escalatedTo: MAIL_PERSON });
+    expect(alerts.map((alert) => alert.dedupeKey)).toEqual([mailAlertKey(sent.id)]);
+  });
+
+  it("lets a turn already carrying mail finish when its conversation ends", async () => {
+    const chat = new FakeReceiver();
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const sent = mailbox.post(post({ kind: "notice" }));
+    await vi.waitFor(() => expect(chat.turns).toHaveLength(1));
+
+    const closing = mailbox.closed(CHAT);
+    chat.turns[0]?.end("ended");
+    await closing;
+    expect(mailbox.get(sent.id)).toMatchObject({ state: "delivered" });
+    expect(alerts).toEqual([]);
   });
 
   it("delivers mail again, marked as a repeat, when Code60 stopped during its turn", async () => {
