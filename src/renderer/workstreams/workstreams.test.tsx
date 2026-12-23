@@ -8,7 +8,7 @@ import type {
   WorkstreamSummary,
   WorkstreamTask,
 } from "../../bridge/index.js";
-import type { TreeItem } from "../carbon/tree.js";
+import { CarbonTree, type TreeItem } from "../carbon/tree.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
 import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
 import {
@@ -85,6 +85,75 @@ describe("the workstream list", () => {
       ?.children?.find((item) => item.label === "Agents")?.children;
     expect(agents?.map((item) => item.label)).toEqual(["Work Owner", "Subagents"]);
     expect(agents?.[1]?.children?.map((item) => JSON.parse(item.id).runId)).toEqual(["run-1"]);
+  });
+
+  it("displays origami handle icons and hover tooltips on workstream subagents only", () => {
+    const owner = {
+      id: "chat-1",
+      state: "idle",
+      run: { id: "owner-1", status: "idle", pending: [] },
+      workstream: { id: "one" },
+      workers: ["run-active", "run-done"],
+      workerLabels: { "run-active": "Test runner", "run-done": "Docs writer" },
+    } as unknown as OrchestrationChat;
+    const activeRun = {
+      record: {
+        id: "run-active",
+        status: "running",
+        handle: { name: "humble-dragonfly", animal: "dragonfly", color: "red" },
+      },
+      view: { id: "run-active", status: "running", pending: [] },
+    } as unknown as DesktopRun;
+    const archivedRun = {
+      record: {
+        id: "run-done",
+        status: "finished",
+        handle: { name: "calm-fox", animal: "fox", color: "blue" },
+      },
+    } as unknown as DesktopRun;
+    const views = workstreamViews([summary("one")], [owner], [activeRun, archivedRun]);
+    const items = workstreamItems(views, new Map());
+    const agentsGroup = items
+      .find((item) => item.label === "one")
+      ?.children?.find((item) => item.label === "Agents")?.children;
+
+    // Work Owner has no origami icon or handle tooltip.
+    const workOwner = agentsGroup?.find((item) => item.label === "Work Owner");
+    expect(workOwner?.iconUrl).toBeUndefined();
+    expect(workOwner?.tooltip).toBeUndefined();
+
+    // Active and archived subagents both carry their origami icon and hover tooltip.
+    const subagents = agentsGroup?.find((item) => item.label === "Subagents")?.children;
+    const activeItem = subagents?.find((item) => item.label === "Test runner");
+    expect(activeItem?.iconUrl).toBeTruthy();
+    expect(activeItem?.tooltip).toBe("humble-dragonfly");
+
+    const archivedItem = subagents
+      ?.find((item) => item.label === "Archived")
+      ?.children?.find((item) => item.label === "Docs writer");
+    expect(archivedItem?.iconUrl).toBeTruthy();
+    expect(archivedItem?.tooltip).toBe("calm-fox");
+
+    // CarbonTree renders the leading img icon and data-tooltip without showing the handle inline.
+    const expanded = new Set([
+      rowKey({ kind: "workstream", workstreamId: "one" }),
+      rowKey({ kind: "group", workstreamId: "one", group: "agents" }),
+      rowKey({ kind: "group", workstreamId: "one", group: "subagents" }),
+    ]);
+    const html = renderToStaticMarkup(
+      <CarbonTree
+        label="Workstreams"
+        items={items}
+        size="sm"
+        chevrons="end"
+        expanded={expanded}
+        onExpandedChange={noop}
+        onSelect={noop}
+      />,
+    );
+    expect(html).toContain('data-tooltip="humble-dragonfly"');
+    expect(html).toContain('class="cds--tree-node__icon code60-tree__icon"');
+    expect(html).not.toContain(">humble-dragonfly<");
   });
 
   it("finds a workstream by its name or by a task", () => {
