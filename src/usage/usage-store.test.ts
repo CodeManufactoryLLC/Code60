@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { UsageTurnObservation } from "../contracts/index.js";
+import { type UsageTurnObservation, usageTurnsQuerySchema } from "../contracts/index.js";
 import { openUsageStoreReadOnly, UsageStore } from "./usage-store.js";
 
 const dirs: string[] = [];
@@ -221,6 +221,15 @@ describe("UsageStore", () => {
     } finally {
       store.close();
     }
+  });
+
+  it("refuses a turn query scoped by workflow ID and keeps the session scope", () => {
+    expect(usageTurnsQuerySchema.safeParse({ range: "24h", workflowId: "wf-1" }).success).toBe(
+      false,
+    );
+    expect(usageTurnsQuerySchema.safeParse({ range: "24h", sessionId: "sess-wf" }).success).toBe(
+      true,
+    );
   });
 
   describe("Peak Fill", () => {
