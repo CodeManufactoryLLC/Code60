@@ -614,6 +614,11 @@ export class CodebaseIndexService {
       signal,
     );
 
+    // Batches commit one by one, so a refresh that fails after a write leaves files from two
+    // commits. A rejected write call does not say whether it committed (the reply can be lost
+    // after the transaction), so the error handler compares the stored files with this record.
+    let writeAttempted = false;
+    let indexedBefore: ReadonlyMap<string, string> | undefined;
     try {
       const entries = await codebaseGit.listTreeFiles(snapshot.topLevel, snapshot.commit, signal);
       const eligible = entries
@@ -625,15 +630,18 @@ export class CodebaseIndexService {
         signal,
       );
       const indexedMap = new Map(indexedEntries);
+      indexedBefore = indexedMap;
       const keepPaths = new Set(eligible.map((entry) => entry.path));
       const deletedPaths = [...indexedMap.keys()].filter((path) => !keepPaths.has(path));
       const toIndex = eligible.filter((entry) => indexedMap.get(entry.path) !== entry.oid);
-      const deletePaths = (paths: readonly string[]) =>
-        this.worker.call<number>(
+      const deletePaths = (paths: readonly string[]) => {
+        if (paths.length > 0) writeAttempted = true;
+        return this.worker.call<number>(
           "deletePaths",
           [{ repoKey: resolved.repoKey, paths } satisfies CodebaseDeletePathsInput],
           signal,
         );
+      };
 
       // Remove deleted files before batching so their chunks never consume the chunk budget.
       let totalChunks = await deletePaths(deletedPaths);
@@ -671,6 +679,7 @@ export class CodebaseIndexService {
           totalChunks = await deletePaths(unreadable);
           deletedPaths.push(...unreadable);
         }
+        if (files.length > 0) writeAttempted = true;
         const batchResult = await this.worker.call<CodebaseIndexBatchResult>(
           "indexBatch",
           [
@@ -730,6 +739,8 @@ export class CodebaseIndexService {
         const message = diagnosticText(
           error instanceof Error ? error.message : "Codebase indexing failed",
         ).slice(0, 240);
+        const wroteChunks =
+          writeAttempted && !(await this.indexedFilesMatch(resolved.repoKey, indexedBefore));
         await this.worker
           .call("upsertRepository", [
             {
@@ -742,9 +753,16 @@ export class CodebaseIndexService {
               lastDurationMs: Math.max(0, Date.now() - startedAt),
               fetchStatus: effectiveFetchStatus,
               fetchWarning: snapshot.fetchWarning ?? null,
-              // Only keep `ready` when a compatible, completed index survives; an incompatible
-              // upgrade wipe leaves zero chunks and no commit, which must not look searchable.
+              // A refresh that failed after a write leaves files from two commits. Record that
+              // the index matches no commit, so no search trusts it until a rebuild finishes. A
+              // failure that wrote nothing (the model could not embed the first batch) keeps the
+              // complete previous snapshot searchable.
+              invalidateCommit: wroteChunks,
+              // Only keep `ready` when a compatible, completed index survives untouched; an
+              // incompatible upgrade wipe leaves zero chunks and no commit, which must not look
+              // searchable.
               status:
+                !wroteChunks &&
                 existing?.status === "ready" &&
                 isCompatibleIndex(existing) &&
                 existing.commitSha !== null
@@ -756,6 +774,24 @@ export class CodebaseIndexService {
           .catch(() => {});
       }
       throw error;
+    }
+  }
+
+  /**
+   * Whether the stored files are exactly those recorded before a refresh, so the refresh wrote
+   * nothing. Every write a refresh makes changes a file's blob or removes the file. An index
+   * that cannot be read counts as changed.
+   */
+  private async indexedFilesMatch(
+    repoKey: string,
+    before: ReadonlyMap<string, string> | undefined,
+  ): Promise<boolean> {
+    if (!before) return false;
+    try {
+      const now = await this.worker.call<Array<[string, string]>>("indexedFiles", [repoKey]);
+      return now.length === before.size && now.every(([path, oid]) => before.get(path) === oid);
+    } catch {
+      return false;
     }
   }
 
@@ -781,6 +817,8 @@ export class CodebaseIndexService {
     const before = await this.requireCodebaseGit().folderState(resolved.topLevel, signal);
     const needsSync =
       !hasUsableIndex ||
+      // A row a refresh left unfinished (its failure could not be recorded) is never trusted as is.
+      existing.status !== "ready" ||
       existing.commitSha !== before.commit ||
       this.activeJobs.has(resolved.repoKey) ||
       Date.now() - lastFetch >= this.fetchCooldownMs;

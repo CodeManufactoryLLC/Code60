@@ -359,7 +359,7 @@ describe("CodebaseStore and codebase-worker", () => {
     }
   });
 
-  it("recovers repositories left indexing by an interrupted job when reopened", async () => {
+  it("invalidates repositories left indexing by an interrupted job when reopened", async () => {
     const root = await mkdtemp(join(tmpdir(), "code60-codebase-recover-"));
     dirs.push(root);
     const dbPath = join(root, "index.sqlite");
@@ -390,9 +390,11 @@ describe("CodebaseStore and codebase-worker", () => {
     const reopened = new CodebaseStore(dbPath);
     try {
       expect(reopened.getRepository("c".repeat(64))?.status).toBe("unindexed");
-      const completed = reopened.getRepository("d".repeat(64));
-      expect(completed?.status).toBe("ready");
-      expect(completed?.commitSha).toBe("e".repeat(40));
+      // A refresh that was interrupted may have replaced some files and not others, so the
+      // stored index no longer belongs to the commit it last completed.
+      const interrupted = reopened.getRepository("d".repeat(64));
+      expect(interrupted?.status).toBe("unindexed");
+      expect(interrupted?.commitSha).toBeNull();
     } finally {
       reopened.close();
     }
