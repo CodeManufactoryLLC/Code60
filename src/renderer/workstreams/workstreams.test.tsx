@@ -148,6 +148,51 @@ describe("the workstream list", () => {
     expect(names(cardTab(views[0] as WorkstreamView, "chats"))).toEqual(["Work Owner"]);
   });
 
+  it("displays origami handle icons and hover tooltips on workstream subagents only", () => {
+    const owner = {
+      id: "chat-1",
+      state: "idle",
+      run: { id: "owner-1", status: "idle", pending: [] },
+      workstream: { id: "one" },
+      workers: ["run-active", "run-done"],
+      workerLabels: { "run-active": "Test runner", "run-done": "Docs writer" },
+    } as unknown as OrchestrationChat;
+    const activeRun = {
+      record: {
+        id: "run-active",
+        status: "running",
+        handle: { name: "humble-dragonfly", animal: "dragonfly", color: "red" },
+      },
+      view: { id: "run-active", status: "running", pending: [] },
+    } as unknown as DesktopRun;
+    const archivedRun = {
+      record: {
+        id: "run-done",
+        status: "finished",
+        handle: { name: "calm-fox", animal: "fox", color: "blue" },
+      },
+    } as unknown as DesktopRun;
+    const views = workstreamViews([summary("one")], [owner], [activeRun, archivedRun]);
+    const [view] = views;
+    if (!view) throw new Error("no view");
+    // The archived one is chosen, which opens its group.
+    const selected = { kind: "agent", workstreamId: "one", runId: "run-done" } as const;
+    const html = cardTab(view, "chats", { subagents: true, selected });
+    const row = (name: string) =>
+      html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "";
+
+    // Active and archived subagents both carry their origami icon and hover tooltip.
+    expect(row("Test runner")).toContain('data-tooltip="humble-dragonfly"');
+    expect(row("Test runner")).toContain('class="workstream-row-icon"');
+    expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
+    expect(row("Docs writer")).toContain('class="workstream-row-icon"');
+    expect(html).not.toContain(">humble-dragonfly<");
+
+    // The Work Owner has neither.
+    expect(row("Work Owner")).not.toContain("data-tooltip");
+    expect(row("Work Owner")).not.toContain("<img");
+  });
+
   it("finds a workstream by its name or by a task", () => {
     const views = workstreamViews(
       [summary("Orders", { tasks: [task("Write rows")] }), summary("Login")],

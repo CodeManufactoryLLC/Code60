@@ -89,6 +89,10 @@
     white-space: nowrap;
   }
 
+  .workstream-row-icon {
+    flex: none;
+  }
+
   .workstream-row-detail {
     @include type.type-style('helper-text-01');
     flex: none;

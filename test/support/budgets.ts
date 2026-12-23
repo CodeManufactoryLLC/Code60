@@ -29,6 +29,11 @@ export const NAVIGATION_SETTLE_BUDGET_MS = 120_000;
 /** The whole navigation performance journey, from onboarding through every measured step. */
 export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;
 /**
+ * One workstream journey in the browser. The longest follows a workstream from its creation through
+ * a restart to its archive, which takes 55 to 60 s on a CI host.
+ */
+export const WORKSTREAM_JOURNEY_BUDGET_MS = 90_000;
+/**
  * The File Explorer opening, scrolling or closing a folder of 2,000 entries (the backend's
  * per-folder listing cap), including the listing round trip. Generous so slow CI hosts pass;
  * the measured times are recorded as test annotations.

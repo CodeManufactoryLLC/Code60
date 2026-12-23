@@ -1,4 +1,5 @@
 import {
+  type AgentHandle,
   type CustomAgentSummary,
   type DesktopRun,
   isFinishedTask,
@@ -35,6 +36,8 @@ export interface AgentView {
   id: string;
   label: string;
   state: "working" | "waiting" | "idle";
+  /** Randomly generated origami handle for subagents; absent for Work Owner. */
+  handle?: AgentHandle | undefined;
   /** A subagent whose work is over, listed apart; it comes back when it is given more. */
   archived?: boolean;
 }
@@ -121,7 +124,13 @@ export function workstreamViews(
       const run = byId.get(id);
       if (!run) continue;
       const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
-      agents.push({ id, label, state: stateOf(run.view), archived: workOver(run, tasks) });
+      agents.push({
+        id,
+        label,
+        state: stateOf(run.view),
+        ...(run.record.handle ? { handle: run.record.handle } : {}),
+        archived: workOver(run, tasks),
+      });
     }
     const assistants = members
       .sort((a, b) => a.name.localeCompare(b.name))

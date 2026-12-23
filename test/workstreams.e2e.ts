@@ -12,13 +12,15 @@ import {
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
+import { PROCESS_CONDITION_WAIT_MS, WORKSTREAM_JOURNEY_BUDGET_MS } from "./support/budgets.js";
 import { fakeGithub, json, pullFixture, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 /** Shows one of the tabs of the open workstream card. */
 const openTab = (list: Locator, name: string) =>
   list.getByRole("tab", { name, exact: true }).click();
+
+test.describe.configure({ timeout: WORKSTREAM_JOURNEY_BUDGET_MS });
 
 test("browser: a workstream is created, agreed on, worked on and kept across a restart", async ({
   browser,

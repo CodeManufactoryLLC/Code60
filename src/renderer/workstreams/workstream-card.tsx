@@ -11,10 +11,11 @@ import {
 } from "@carbon/icons-react";
 import { Checkbox, IconTab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useId } from "react";
-import type { WorkstreamPull, WorkstreamTaskFile } from "../../bridge/index.js";
+import type { AgentHandle, WorkstreamPull, WorkstreamTaskFile } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
+import { handleIconUrl } from "../handle-icon.js";
 import { WorkspaceFiles } from "./workstream-files.js";
 import { Group } from "./workstream-group.js";
 import type { WorkstreamHandlers } from "./workstream-list.js";
@@ -61,26 +62,32 @@ const named = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("
 function ChatRow({
   label,
   detail,
+  handle,
   selected,
   disabled,
   onOpen,
 }: {
   label: string;
   detail: string | undefined;
+  /** A subagent's handle: its icon before the name, and its own name on hover. */
+  handle?: AgentHandle | undefined;
   selected: boolean;
   disabled?: boolean;
   onOpen(): void;
 }) {
+  const icon = handle && handleIconUrl(handle);
   return (
     <li>
       <button
         type="button"
         className="workstream-row"
+        data-tooltip={handle?.name}
         aria-label={named(label, detail)}
         aria-current={selected || undefined}
         disabled={disabled}
         onClick={onOpen}
       >
+        {icon && <img className="workstream-row-icon" src={icon} alt="" width={16} height={16} />}
         <span className="workstream-row-name">{label}</span>
         {detail && <span className="workstream-row-detail">{detail}</span>}
       </button>
@@ -261,6 +268,7 @@ export function WorkstreamCard({
       key={agent.id}
       label={agent.label}
       detail={STATE[agent.state]}
+      handle={agent.handle}
       selected={isAgent(agent)}
       onOpen={() => onAgent(agent.id)}
     />
