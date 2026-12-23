@@ -34,8 +34,11 @@ export interface ScheduleSignals {
    * schedule, or undefined when it watches only them.
    */
   changes?(owner: ScheduleOwner, scheduleId: string): Promise<readonly string[] | undefined>;
-  /** The owner's schedules changed; `due` is true when a run now waits for its next free turn. */
-  changed(owner: ScheduleOwner, due: boolean): void;
+  /**
+   * The owner's schedules changed; `due` is true when a run now waits for its next free turn, and
+   * `released` when the person asked for that run, which ends the hold their Stop left.
+   */
+  changed(owner: ScheduleOwner, due: boolean, released?: boolean): void;
 }
 
 /** How late a recurring run may come after a restart before it counts as missed. */
@@ -160,12 +163,7 @@ export function runDue(
   const dueAt = schedule.nextRunAt ?? now.toISOString();
   const after = new Date(Math.max(now.getTime(), Date.parse(dueAt)));
   if (schedule.onlyIfChanged) {
-    const changes = [
-      ...(schedule.workerTurns
-        ? [`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`]
-        : []),
-      ...(watched ?? []).map((change) => change.slice(0, 500)),
-    ];
+    const changes = changesSeen(schedule, watched);
     if (!changes.length && (workersBusy || watched)) {
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
@@ -178,6 +176,39 @@ export function runDue(
   if (schedule.runsLeft !== undefined) schedule.runsLeft = Math.max(0, schedule.runsLeft - 1);
   schedule.nextRunAt = nextScheduleRun(schedule, after);
   return true;
+}
+
+/** What changed for a schedule since its last run, one line each. */
+const changesSeen = (schedule: ConversationSchedule, watched: readonly string[] | undefined) => [
+  ...(schedule.workerTurns
+    ? [`${plural(schedule.workerTurns, "worker turn")} ended in this conversation`]
+    : []),
+  ...(watched ?? []).map((change) => change.slice(0, 500)),
+];
+
+/**
+ * The person runs a schedule now: a run waits even when nothing changed or the schedule is paused.
+ * It is extra, so the next run and the runs left stay as they were; a one-time schedule runs now
+ * instead of later. A run that already waits is the one they get.
+ */
+export function runNow(
+  state: AutomationState,
+  id: string,
+  now: Date,
+  watched?: readonly string[],
+): ConversationSchedule {
+  const schedule = find(state, id);
+  setHeld(state, schedule.owner, false);
+  if (schedule.pending) return schedule;
+  addRun(schedule, now.toISOString(), schedule.onlyIfChanged ? changesSeen(schedule, watched) : []);
+  schedule.workerTurns = 0;
+  schedule.quietSkips = 0;
+  if (schedule.when.type === "once") schedule.nextRunAt = null;
+  // An untold pause would tell the owner, in the same message, not to do this run.
+  state.notices = state.notices.filter(
+    (entry) => entry.scheduleId !== id || entry.change !== "paused",
+  );
+  return schedule;
 }
 
 function addRun(schedule: ConversationSchedule, dueAt: string, changes: string[]) {
@@ -266,7 +297,9 @@ export function delivered(
     // different occurrence must never inherit the previous run's outcome.
     const reported = schedule.lastRun?.at === pending.dueAt ? schedule.lastRun : undefined;
     schedule.lastRun = { ...reported, at: now.toISOString() };
-    if (schedule.nextRunAt === null)
+    // A paused schedule the person ran has no next run, but may be resumed.
+    const over = schedule.enabled || schedule.when.type === "once" || schedule.runsLeft === 0;
+    if (schedule.nextRunAt === null && over)
       state.schedules = state.schedules.filter((entry) => entry !== schedule);
   }
   state.notices = state.notices.filter(

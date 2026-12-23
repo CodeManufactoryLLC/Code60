@@ -724,6 +724,11 @@ describe("a workstream's assistants", () => {
       "onChange",
       { target: { checked: false } },
     );
+    const first = "Check in as soon as the assistant is added";
+    expect(field(await goal(), first).props.checked).toBe(true);
+    call(field(await goal(), first), "onChange", { target: { checked: false } });
+    expect(field(await goal(), first).props.checked).toBe(false);
+    call(field(await goal(), first), "onChange", { target: { checked: true } });
     expect(button(await show(), "Add").props.disabled).toBe(false);
     submit(await show());
     await settle();
@@ -732,7 +737,12 @@ describe("a workstream's assistants", () => {
       name: "Bug Tracker",
       instructions: "Watch the issues.",
       workstream: "w",
-      goal: { statement: "No bug report waits a day", everyMinutes: 1_440, onlyIfChanged: false },
+      goal: {
+        statement: "No bug report waits a day",
+        everyMinutes: 1_440,
+        onlyIfChanged: false,
+        runNow: true,
+      },
     });
     expect(onClose).toHaveBeenCalledOnce();
     expect(onProblem).toHaveBeenCalledWith("No schedules.");

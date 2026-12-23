@@ -45,8 +45,8 @@ export function scheduleKind(schedule: Pick<ScheduleSummary, "goal" | "when">): 
 
 /**
  * Every timed thing in Code60 in one place: what conversations scheduled for
- * themselves (reminders, recurring duties and goals), then the background jobs. A person can pause,
- * resume or end any schedule; the conversation that set it is told before its next message.
+ * themselves (reminders, recurring duties and goals), then the background jobs. A person can run,
+ * pause, resume or end any schedule; the conversation that set it is told before its next message.
  */
 export function SchedulesPage({
   api,
@@ -163,6 +163,15 @@ export function SchedulesPage({
                     size="sm"
                     disabled={busy}
                   >
+                    <OverflowMenuItem
+                      itemText="Run Now"
+                      onClick={() =>
+                        void act(
+                          { action: "scheduleRunNow", id: schedule.scheduleId },
+                          "The run starts at the conversation's next free turn.",
+                        )
+                      }
+                    />
                     <OverflowMenuItem
                       itemText={schedule.paused ? "Resume" : "Pause"}
                       onClick={() =>

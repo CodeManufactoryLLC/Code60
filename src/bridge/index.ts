@@ -1178,9 +1178,12 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     itemId: z.string().uuid(),
   }),
   z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
-  /** The person ends, pauses or resumes a schedule the conversation owns; it is told once. */
+  /**
+   * The person ends, pauses or resumes a schedule the conversation owns, and it is told once; or
+   * runs one now.
+   */
   z.strictObject({
-    type: z.enum(["end-schedule", "pause-schedule", "resume-schedule"]),
+    type: z.enum(["end-schedule", "pause-schedule", "resume-schedule", "run-schedule"]),
     id: runIdSchema,
     scheduleId: z.string().regex(SCHEDULE_ID_PATTERN),
   }),

@@ -4577,6 +4577,16 @@ describe("app-wide orchestration chat", {
       ]),
     );
     expect((await call("code60_list_schedules")).body.result.schedules).toHaveLength(1);
+    // The run reaches the chat through its mailbox, which the gateway starts.
+    controller.mailbox.attachReceivers(controller.runs);
+    controller.mailbox.start();
+    await chatAction({ type: "run-schedule", id, scheduleId });
+    await vi.waitFor(() =>
+      expect(chatAgents()[0]?.prompts.at(-1)).toContain("Look at the deploy and tell the user"),
+    );
+    // It is an extra run: the three it was set for are still to come.
+    await vi.waitFor(() => expect(shownChat().schedules?.[0]).toHaveProperty("lastRun"));
+    expect(shownChat().schedules?.[0]?.runsLeft).toBe(3);
     await chatAction({ type: "pause-schedule", id, scheduleId });
     await vi.waitFor(() => expect(shownChat().schedules?.[0]?.paused).toBe(true));
     await chatAction({ type: "end-schedule", id, scheduleId });

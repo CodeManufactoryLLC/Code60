@@ -753,6 +753,11 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // A timer's menu is longer than a dialog with one timer; its body still scrolls by itself.
+  dialog:has(.chat-schedules) {
+    overflow: visible;
+  }
+
   .chat-schedules {
     display: grid;
     grid-template-columns: max-content fit-content(40%) minmax(0, 1fr) auto;

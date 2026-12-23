@@ -488,6 +488,8 @@ export function createFakeAgent(options = {}) {
             text: "A name with a comma gets two columns.",
           });
           steps = [{ message: "I told the Work Owner about one bug." }];
+        } else if (request.includes("Each run: No bug report waits a day")) {
+          steps = [{ message: "I checked the bug reports." }];
         } else if (request.includes("--- Reply from ")) {
           steps = [{ message: "The Work Owner has it." }];
         }

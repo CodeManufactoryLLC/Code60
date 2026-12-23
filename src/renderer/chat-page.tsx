@@ -670,6 +670,9 @@ export function ChatPage({
         busy={busy}
         schedules={schedules}
         disabled={busy || !available}
+        onRun={(schedule) =>
+          void action({ type: "run-schedule", id: run.id, scheduleId: schedule.scheduleId })
+        }
         onPause={(schedule, paused) =>
           void action({
             type: paused ? "pause-schedule" : "resume-schedule",

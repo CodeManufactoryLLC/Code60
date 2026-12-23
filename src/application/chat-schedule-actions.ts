@@ -1,13 +1,18 @@
 import { basename } from "node:path";
 import type { ConversationSchedules, ScheduleHub } from "./conversation-schedules.js";
 
-/** The person's End, Pause and Resume on one of a chat's schedules. */
+/** The person's End, Pause, Resume and Run Now on one of a chat's schedules. */
 export interface ScheduleAction {
-  type: "end-schedule" | "pause-schedule" | "resume-schedule";
+  type: "end-schedule" | "pause-schedule" | "resume-schedule" | "run-schedule";
   scheduleId: string;
 }
 
-const SCHEDULE_ACTIONS = new Set(["end-schedule", "pause-schedule", "resume-schedule"]);
+const SCHEDULE_ACTIONS = new Set([
+  "end-schedule",
+  "pause-schedule",
+  "resume-schedule",
+  "run-schedule",
+]);
 
 export function isScheduleAction<T extends { type: string }>(
   request: T,
@@ -15,13 +20,14 @@ export function isScheduleAction<T extends { type: string }>(
   return SCHEDULE_ACTIONS.has(request.type);
 }
 
-/** Runs the person's action on the chat's schedules; the chat is told before its next message. */
+/** Does the person's action on the conversation's schedules, which is told of any change. */
 export async function runScheduleAction(
   schedules: ConversationSchedules | undefined,
   action: ScheduleAction,
 ): Promise<undefined> {
   if (!schedules) throw new Error("This schedule has already ended.");
   if (action.type === "end-schedule") await schedules.end(action.scheduleId);
+  else if (action.type === "run-schedule") await schedules.runNow(action.scheduleId);
   else await schedules.setEnabled(action.scheduleId, action.type === "resume-schedule");
   return undefined;
 }

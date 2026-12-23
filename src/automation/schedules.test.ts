@@ -96,6 +96,93 @@ describe("conversation schedules", () => {
     expect((await t.list(chat))[0]?.lastRun?.at).toBe("2026-12-17T10:05:00.000Z");
   });
 
+  describe("run now", () => {
+    const runNow = (t: ReturnType<typeof setup>, id: string) =>
+      t.scheduler.request({ action: "scheduleRunNow", id }) as Promise<ScheduleSummary>;
+    const deliver = async (t: ReturnType<typeof setup>, owner: ScheduleOwner) => {
+      const { runs, notices } = await t.inbox(owner);
+      await t.scheduler.request({
+        action: "scheduleDelivered",
+        owner,
+        runs: runs.map((run) => ({ id: run.scheduleId, dueAt: run.dueAt, merged: run.merged })),
+        notices,
+      });
+    };
+
+    it("adds one extra run and leaves the next run and the runs left alone", async () => {
+      const t = setup();
+      const draft = { name: "Poll", brief: "Poll", when: every(60), times: 3 };
+      const { scheduleId, nextRunAt } = await t.create(chat, draft);
+      t.advance(MINUTE);
+      const ran = await runNow(t, scheduleId);
+      expect(ran).toMatchObject({ nextRunAt, runsLeft: 3, pending: { merged: 0 } });
+      expect(t.signals.changed).toHaveBeenLastCalledWith(chat, true, true);
+      // Asked twice while it waits, it runs once.
+      t.advance(MINUTE);
+      await runNow(t, scheduleId);
+      expect((await t.inbox(chat)).runs).toMatchObject([
+        { dueAt: "2026-12-17T10:01:00.000Z", merged: 0 },
+      ]);
+      await deliver(t, chat);
+      expect((await t.inbox(chat)).runs).toHaveLength(0);
+      expect(await t.list(chat)).toMatchObject([{ nextRunAt, runsLeft: 3 }]);
+    });
+
+    it("runs when nothing changed, counts what did as seen, and ends the hold of a Stop", async () => {
+      const t = setup();
+      t.signals.changes = vi.fn(async () => []);
+      const draft = { name: "Watch", brief: "Watch", when: every(60), onlyIfChanged: true };
+      const { scheduleId } = await t.create(assistant, draft);
+      await t.scheduler.request({ action: "scheduleHold", owner: assistant, held: true });
+      await t.scheduler.request({ action: "scheduleWorkerTurn", owner: assistant });
+      await runNow(t, scheduleId);
+      const inbox = await t.inbox(assistant);
+      expect(inbox.held).toBe(false);
+      expect(inbox.runs[0]?.changes).toEqual(["1 worker turn ended in this conversation"]);
+      await deliver(t, assistant);
+      await runNow(t, scheduleId);
+      expect((await t.inbox(assistant)).runs[0]?.changes).toEqual([]);
+      expect(t.signals.changes).toHaveBeenCalledTimes(2);
+      // A run that already waits is not a new look at what changed.
+      await runNow(t, scheduleId);
+      expect(t.signals.changes).toHaveBeenCalledTimes(2);
+    });
+
+    it("runs a paused schedule once and keeps it paused", async () => {
+      const t = setup();
+      const { scheduleId } = await t.create(relay, { name: "P", brief: "P", when: every(60) });
+      await t.scheduler.request({ action: "scheduleSetEnabled", id: scheduleId, enabled: false });
+      await runNow(t, scheduleId);
+      const inbox = await t.inbox(relay);
+      expect(inbox.runs).toHaveLength(1);
+      // "Do not work on paused schedules" must not arrive with the run.
+      expect(inbox.notices).toEqual([]);
+      await deliver(t, relay);
+      expect(await t.list(relay)).toMatchObject([{ scheduleId, paused: true }]);
+      t.advance(120 * MINUTE);
+      await t.scheduler.tick();
+      expect((await t.inbox(relay)).runs).toHaveLength(0);
+      await t.scheduler.request({ action: "scheduleSetEnabled", id: scheduleId, enabled: true });
+      expect((await t.list(relay))[0]?.nextRunAt).toBeDefined();
+    });
+
+    it("runs a one-time schedule now instead of later", async () => {
+      const t = setup();
+      const { scheduleId } = await t.create(chat, {
+        name: "Remind",
+        brief: "Remind",
+        when: { type: "once", at: "2026-12-17T11:00:00.000Z" },
+      });
+      expect(await runNow(t, scheduleId)).not.toHaveProperty("nextRunAt");
+      await deliver(t, chat);
+      expect(await t.list(chat)).toEqual([]);
+      t.advance(120 * MINUTE);
+      await t.scheduler.tick();
+      expect((await t.inbox(chat)).runs).toHaveLength(0);
+      await expect(runNow(t, scheduleId)).rejects.toThrow("Schedule not found.");
+    });
+  });
+
   it("merges a run that comes due again while the earlier one waits", async () => {
     const t = setup();
     await t.create(chat, { name: "Poll", brief: "Poll", when: every(1) });

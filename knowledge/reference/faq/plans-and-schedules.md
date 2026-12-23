@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on asking for a plan, provider planning modes, conversation schedules, and how Scheduled Jobs run and recover.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/contracts/commands.ts
   - src/automation/scheduler.ts
@@ -79,5 +79,6 @@ Yes. **Relay**, a **Custom Assistant** or a project chat can set a schedule with
 - **When a run comes due:** Code60 sends the schedule's name and brief to the chat at its next free turn, and starts no agent itself. A later run merges into one that still waits. A **Custom Assistant** that is not open opens in the background.
 - **Limits:** Each chat holds up to 10 schedules, 3 of them with a goal. A single run falls between 10 seconds and 7 days ahead. A repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time.
 - **Quiet runs:** A schedule can skip a run, without a model turn, when no worker finished since the last run and one still works.
-- **Seeing and stopping schedules:** The chat composer lists its own schedules, and **System → Schedules** lists them all. **Pause**, **Resume** and **End** work in both places, and the chat hears of each change.
-- **Restarts and stops:** Schedules last through a restart, and a run that waited goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait for that person's next message.
+- **Seeing and stopping schedules:** The chat composer lists its own schedules, and **System → Schedules** lists them all. **Run Now**, **Pause**, **Resume** and **End** work in both places, and the chat hears when one is paused, resumed or ended.
+- **Run Now:** The run is extra and starts at the chat's next free turn, even for a paused schedule or when nothing changed. A one-time schedule runs now instead of later.
+- **Restarts and stops:** Schedules last through a restart, and a run that waited goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait until that person writes again or chooses **Run Now**.

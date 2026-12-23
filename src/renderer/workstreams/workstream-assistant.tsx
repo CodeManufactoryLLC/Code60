@@ -10,9 +10,16 @@ export interface GoalDraft {
   statement: string;
   everyMinutes: number;
   onlyIfChanged: boolean;
+  /** Check in once as soon as the assistant is added. */
+  runNow: boolean;
 }
 
-export const NEW_GOAL: GoalDraft = { statement: "", everyMinutes: 60, onlyIfChanged: true };
+export const NEW_GOAL: GoalDraft = {
+  statement: "",
+  everyMinutes: 60,
+  onlyIfChanged: true,
+  runNow: true,
+};
 
 const EVERY = [
   [15, "15 minutes"],
@@ -60,6 +67,12 @@ export function GoalFields({
         checked={value.onlyIfChanged}
         disabled={disabled}
         onChange={(event) => onChange({ ...value, onlyIfChanged: event.target.checked })}
+      />
+      <Checkbox
+        labelText="Check in as soon as the assistant is added"
+        checked={value.runNow}
+        disabled={disabled}
+        onChange={(event) => onChange({ ...value, runNow: event.target.checked })}
       />
     </>
   );

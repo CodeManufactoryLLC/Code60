@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What an assistant in a workstream may do, when a check-in is skipped, how it reports to the Work Owner, how the limits cover it, and what archiving does.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/application/assistant-workstream.ts
   - src/application/application-agents.ts
@@ -32,13 +32,14 @@ An assistant looks after one thing in a workstream, such as bug reports. It is a
 
 - Only a person adds, changes, archives or restores one. No agent has a tool for it.
 - A new one needs a name, special instructions and a goal, and how often it checks: from every 15 minutes to once a day.
+- **Check in as soon as the assistant is added** is on by default: the first check-in then starts at once, and the others follow at their interval. When it cannot start, the assistant is still added and the page says so.
 - It keeps one lasting chat. It stays in the workstream it was made in, and shows only there.
 - When the check-ins cannot be set, the assistant is still added and the page says so.
 - Custom Assistants outside workstreams work as before.
 
 ## 2. Check-ins
 
-- A check-in is a run of an ordinary schedule with a goal ([Turns Code60 Starts Itself](system-started-turns.md), `KB-SUB-003`). The person can pause or end it in the chat. The assistant can set others.
+- A check-in is a run of an ordinary schedule with a goal ([Turns Code60 Starts Itself](system-started-turns.md), `KB-SUB-003`). The person can run it now, pause it or end it in the chat. **Run Now** starts a check-in even when nothing changed. The assistant can set others.
 - With "skip when nothing changed", Code60 compares before each run the workspace files and tasks, the state and checks of the workstream's pull requests, and the project's branches. Branches of other workstreams' subagents are left out. Turns of its own subagents count as a change.
 - When all are the same the run is skipped and no turn starts. The run names what changed.
 - What the assistant changed with its own tools is not a change for it.

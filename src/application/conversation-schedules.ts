@@ -96,9 +96,9 @@ export class ScheduleHub implements ScheduleSignals {
   }
 
   /** The scheduler says an owner's schedules changed; `due` when a run waits for it. */
-  changed(owner: ScheduleOwner, due: boolean): void {
+  changed(owner: ScheduleOwner, due: boolean, released = false): void {
     const schedules = this.owners.get(ownerKey(owner));
-    if (schedules) schedules.signal(due);
+    if (schedules) schedules.signal(due, released);
     else if (due) this.onWake?.(owner);
   }
 
@@ -120,6 +120,11 @@ export class ScheduleHub implements ScheduleSignals {
   /** The person pauses or resumes a schedule; its owner is told before its next message. */
   setEnabled(id: string, enabled: boolean): Promise<unknown> {
     return this.request({ action: "scheduleSetEnabled", id, enabled });
+  }
+
+  /** The person runs a schedule now; its owner gets the run at its next free turn. */
+  runNow(id: string): Promise<unknown> {
+    return this.request({ action: "scheduleRunNow", id });
   }
 }
 
@@ -144,6 +149,8 @@ export class ConversationSchedules {
   workersBusy?: () => boolean;
   /** Called when a run comes due, so the owner tries to deliver it. */
   onDue: (() => void) | undefined;
+  /** Called when the person runs a schedule, which ends the hold their Stop left. */
+  onRelease: (() => void) | undefined;
   /** Called when the list changes, so the chat redraws. */
   onChange: (() => void) | undefined;
 
@@ -152,8 +159,12 @@ export class ConversationSchedules {
     private readonly hub: ScheduleHub,
   ) {}
 
-  signal(due: boolean): void {
-    if (due && !this.due) {
+  signal(due: boolean, released = false): void {
+    if (released) {
+      this.held = false;
+      this.onRelease?.();
+    }
+    if (due && (!this.due || released)) {
       this.due = true;
       this.onDue?.();
     }
@@ -262,6 +273,13 @@ export class ConversationSchedules {
     if (!this.list.some((entry) => entry.scheduleId === id))
       throw new Error("This schedule has already ended.");
     await this.hub.setEnabled(id, enabled);
+  }
+
+  /** The person runs one of this conversation's schedules now, from the chat. */
+  async runNow(id: string): Promise<void> {
+    if (!this.list.some((entry) => entry.scheduleId === id))
+      throw new Error("This schedule has already ended.");
+    await this.hub.runNow(id);
   }
 
   /** Runs one of the schedule tools for this conversation. */

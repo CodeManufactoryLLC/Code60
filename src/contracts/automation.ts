@@ -498,6 +498,8 @@ const automationRequestSchema = z.discriminatedUnion("action", [
     id: scheduleIdSchema,
     enabled: z.boolean(),
   }),
+  /** The person runs a schedule now, beside its usual runs. */
+  z.strictObject({ action: z.literal("scheduleRunNow"), id: scheduleIdSchema }),
   z.strictObject({ action: z.literal("scheduleInbox"), owner: scheduleOwnerSchema }),
   z.strictObject({
     action: z.literal("scheduleDelivered"),

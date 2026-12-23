@@ -141,13 +141,14 @@ export class Scheduler {
   }
 
   /** Tells each owner its schedules changed. A signal never affects the scheduler. */
-  private signal(owners: readonly ScheduleOwner[], due: boolean) {
+  private signal(owners: readonly ScheduleOwner[], due: boolean, released = false) {
     const told: ScheduleOwner[] = [];
     for (const owner of owners) {
       if (told.some((entry) => sameOwner(entry, owner))) continue;
       told.push(owner);
       try {
-        this.signals?.changed(owner, due);
+        if (released) this.signals?.changed(owner, due, true);
+        else this.signals?.changed(owner, due);
       } catch {
         /* An owner's failure cannot affect the scheduler. */
       }
@@ -773,6 +774,16 @@ export class Scheduler {
           const schedule = book.setEnabled(state, request.id, request.enabled, this.now());
           await this.save(state);
           this.signal([schedule.owner], false);
+          return book.list(state).find((entry) => entry.scheduleId === schedule.id);
+        }
+        case "scheduleRunNow": {
+          // Asked only for a new run: asking counts what changed as seen.
+          const watched = await this.watchedChanges(
+            state.schedules.filter((entry) => entry.id === request.id && !entry.pending),
+          );
+          const schedule = book.runNow(state, request.id, this.now(), watched.get(request.id));
+          await this.save(state); // The run is saved as pending before its owner is told.
+          this.signal([schedule.owner], true, true);
           return book.list(state).find((entry) => entry.scheduleId === schedule.id);
         }
         case "scheduleInbox":

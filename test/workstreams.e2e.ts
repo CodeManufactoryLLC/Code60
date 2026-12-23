@@ -246,6 +246,9 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await editor.getByLabel("Special instructions").fill("Watch the bug reports.");
     await expect(add).toBeDisabled();
     await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
+    await expect(
+      editor.getByLabel("Check in as soon as the assistant is added", { exact: true }),
+    ).toBeChecked();
     await shot("1-add-assistant");
     await add.click();
     await expect(editor).toHaveCount(0);
@@ -261,6 +264,21 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     // It shows in its workstream only.
     await expect(page.getByRole("treeitem", { name: /Bug Tracker/ })).toHaveCount(1);
 
+    // It checks in at once, and again when the person asks, though nothing changed.
+    const checked = page.getByText("I checked the bug reports.", { exact: true });
+    await expect(checked).toHaveCount(1, { timeout: PROCESS_CONDITION_WAIT_MS });
+    await page.locator(".workstream-heading .chat-timer-button").click();
+    const timers = page.getByRole("dialog", { name: "Timers" });
+    await timers.getByRole("button", { name: "Actions for Check-in" }).click();
+    // The dialog of one timer does not cut its menu off.
+    await expect(page.getByRole("menuitem", { name: "End", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await shot("2-run-now");
+    await page.getByRole("menuitem", { name: "Run Now", exact: true }).click();
+    await page.getByRole("button", { name: "Close Timers" }).click();
+    await expect(checked).toHaveCount(2, { timeout: PROCESS_CONDITION_WAIT_MS });
+
     // A run of its own schedule reports to the Work Owner, which makes a task.
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("Look in ten seconds");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -273,7 +291,7 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await expect(page.getByText("The Work Owner has it.")).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
-    await shot("2-reported");
+    await shot("3-reported");
 
     // Archived in the workstream, and restored from there.
     await page.getByRole("button", { name: "Actions", exact: true }).click();
