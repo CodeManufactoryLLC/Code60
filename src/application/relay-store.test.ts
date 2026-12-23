@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPrivateDirectory, createPrivateFileSync, hostPlatform } from "../platform/index.js";
 import { relayHistoryWindow } from "./relay-history.js";
 import * as storage from "./relay-storage.js";
@@ -519,4 +519,160 @@ it("reads bounded display pages that end on whole messages and chain back lossle
   expect(pages.flatMap((page) => page.messages.map((message) => message.text))).toEqual(texts);
   for (const limit of [0, 201, 1.5])
     await expect(store.history(undefined, [], limit)).rejects.toThrow("page size");
+});
+
+describe("journal identity changes (#962)", () => {
+  const at = new Date().toISOString();
+  const human = (text: string) => ({ id: randomUUID(), role: "human" as const, at, text });
+  const journal = (store: RelayStore) => join(store.root, "history.frames");
+  const texts = async (store: RelayStore) =>
+    (await store.history()).messages.map((message) => message.text);
+  /** A metadata-only change: same bytes, size and mtime, a later ctime. */
+  async function touchMetadata(path: string) {
+    const before = await stat(path, { bigint: true });
+    await setMode(path, 0o600);
+    const after = await stat(path, { bigint: true });
+    expect([after.dev, after.ino, after.size, after.mtimeNs]).toEqual([
+      before.dev,
+      before.ino,
+      before.size,
+      before.mtimeNs,
+    ]);
+    if (!onWindows) expect(after.ctimeNs).not.toBe(before.ctimeNs);
+  }
+
+  it("re-adopts a ctime-only change after verifying its own frames", async () => {
+    const store = await open();
+    await store.append(human("First"));
+    await touchMetadata(journal(store));
+    expect(await store.history()).toMatchObject({ damaged: false, incomplete: false });
+    await store.append(human("Second"));
+    await touchMetadata(journal(store));
+    await store.append(human("Third"));
+    expect(await texts(store)).toEqual(["First", "Second", "Third"]);
+    expect((await store.history()).incomplete).toBe(false);
+  });
+
+  it("tolerates a ctime-only change that lands during write validation", async () => {
+    const store = await open();
+    await store.append(human("Before"));
+    const original = storage.relayFile;
+    vi.spyOn(storage, "relayFile").mockImplementationOnce(async (...args) => {
+      const handle = await original(...args);
+      const write = handle.write.bind(handle) as (...input: unknown[]) => Promise<unknown>;
+      const fstat = handle.stat.bind(handle) as (...input: unknown[]) => Promise<unknown>;
+      let wrote = false;
+      let touched = false;
+      vi.spyOn(handle, "write").mockImplementation((async (...input: unknown[]) => {
+        wrote = true;
+        return write(...input);
+      }) as never);
+      vi.spyOn(handle, "stat").mockImplementation((async (...input: unknown[]) => {
+        const result = await fstat(...input);
+        // The descriptor has been read; the path entry is checked next.
+        if (wrote && !touched) {
+          touched = true;
+          await setMode(journal(store), 0o600);
+        }
+        return result;
+      }) as never);
+      return handle;
+    });
+    await store.append(human("During"));
+    vi.restoreAllMocks();
+    await store.append(human("After"));
+    expect(await texts(store)).toEqual(["Before", "During", "After"]);
+  });
+
+  it("keeps history continuous across a restart and a session rotation", async () => {
+    const first = await open();
+    await first.append(human("Before restart"));
+    await first.close();
+    stores = stores.filter((store) => store !== first);
+    const second = await open();
+    await touchMetadata(journal(second));
+    await second.append(human("After restart"));
+    await second.beginGeneration("run-rotated");
+    await touchMetadata(journal(second));
+    await second.append(human("After rotation"));
+    expect(await texts(second)).toEqual(["Before restart", "After restart", "After rotation"]);
+    expect((await second.history()).incomplete).toBe(false);
+  });
+
+  it("stays fatal when the journal is replaced, even by identical bytes", async () => {
+    const store = await open();
+    await store.append(human("Owned"));
+    const copy = join(store.root, "copy.frames");
+    await writeFile(copy, await readFile(journal(store)), { mode: 0o600 });
+    await rename(copy, journal(store));
+    const bytes = await readFile(journal(store));
+    await expect(store.append(human("Not written"))).rejects.toMatchObject({
+      stage: "validate",
+      failure: "identity",
+      fields: expect.arrayContaining(["ino"]),
+    });
+    expect(await readFile(journal(store))).toEqual(bytes);
+    expect((await store.history()).damaged).toBe(true);
+  });
+
+  it("stays fatal when the journal is truncated", async () => {
+    const store = await open();
+    await store.append(human("Owned"));
+    await store.append(human("Lost"));
+    const bytes = await readFile(journal(store));
+    await writeFile(journal(store), bytes.subarray(0, bytes.length - 1));
+    await expect(store.append(human("Not written"))).rejects.toMatchObject({
+      failure: "identity",
+      fields: expect.arrayContaining(["size"]),
+    });
+    expect((await store.history()).damaged).toBe(true);
+  });
+
+  it("stays fatal when an outside writer appends during an owned write", async () => {
+    const store = await open();
+    await store.append(human("Owned"));
+    const original = storage.relayFile;
+    vi.spyOn(storage, "relayFile").mockImplementationOnce(async (...args) => {
+      const handle = await original(...args);
+      const write = handle.write.bind(handle) as (...input: unknown[]) => Promise<unknown>;
+      vi.spyOn(handle, "write").mockImplementationOnce((async (...input: unknown[]) => {
+        const result = await write(...input);
+        await appendFile(journal(store), "outside");
+        return result;
+      }) as never);
+      return handle;
+    });
+    await expect(store.append(human("Raced"))).rejects.toMatchObject({
+      failure: "identity",
+      fields: expect.arrayContaining(["size"]),
+    });
+    vi.restoreAllMocks();
+    await expect(store.append(human("Not written"))).rejects.toMatchObject({
+      failure: "identity",
+    });
+    expect((await store.history()).damaged).toBe(true);
+  });
+
+  it("stays fatal when same-size bytes change and only ctime shows it", async () => {
+    const first = await open();
+    await first.append(human("Owned"));
+    await first.close();
+    stores = stores.filter((store) => store !== first);
+    // Whole seconds survive a utimes round trip, so the rewrite below can restore mtime exactly.
+    await utimes(journal(first), 1_700_000_000, 1_700_000_000);
+    const store = await open();
+    const bytes = await readFile(journal(store));
+    const tampered = Buffer.from(bytes.toString("utf8").replace("Owned", "Owner"));
+    expect(tampered.length).toBe(bytes.length);
+    await writeFile(journal(store), tampered);
+    await utimes(journal(store), 1_700_000_000, 1_700_000_000);
+    const info = await stat(journal(store), { bigint: true });
+    expect(info.mtimeNs).toBe(1_700_000_000_000_000_000n);
+    await expect(store.append(human("Not written"))).rejects.toMatchObject({
+      failure: "identity",
+      fields: ["ctimeNs"],
+    });
+    expect(await readFile(journal(store))).toEqual(tampered);
+    expect((await store.history()).damaged).toBe(true);
+  });
 });

@@ -466,6 +466,45 @@ describe("HealthCheckService", () => {
     service.dispose();
   });
 
+  it("labels an earlier recorded Relay gap apart from a new history-saving failure (#962)", async () => {
+    const relayCheck = async (historySaving: "available" | "unavailable") => {
+      const service = new HealthCheckService(
+        makePorts({
+          appSnapshot: () =>
+            makeAppSnapshot({
+              chats: [
+                {
+                  kind: "relay",
+                  run: { status: "idle" },
+                  directory: null,
+                  error: null,
+                  events: [],
+                  updates: { paused: false, pending: 0 },
+                  historySaving,
+                  history: { incomplete: true },
+                } as unknown as Snapshot["chats"][number],
+              ],
+            }),
+        }),
+      );
+      const result = await service.handle({
+        action: "run",
+        scope: { kind: "all", includeActive: false },
+      });
+      service.dispose();
+      return result.checks.find((c) => c.id === "relay-health");
+    };
+    const recurring = await relayCheck("available");
+    const fresh = await relayCheck("unavailable");
+    expect(recurring?.status).toBe("warning");
+    expect(fresh?.status).toBe("warning");
+    expect(recurring?.summary).toContain("earlier history gap is still recorded");
+    expect(recurring?.summary).toContain("not a new failure");
+    expect(fresh?.summary).toContain("stopped saving history in this session");
+    expect(fresh?.detail).toContain("Retry");
+    expect(recurring?.summary).not.toBe(fresh?.summary);
+  });
+
   it("flags a Git older than the minimum as Action needed and accepts newer releases", async () => {
     const statusFor = async (version: string) => {
       const service = new HealthCheckService(makePorts({ gitVersion: async () => version }));

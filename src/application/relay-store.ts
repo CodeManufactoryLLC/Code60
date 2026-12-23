@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -49,6 +50,33 @@ const MAX_HISTORY_MESSAGES = 200;
 const FOOTER_BYTES = 10;
 const journalStamp = (info: BigIntStats) =>
   [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+
+/** The journal's last owned bytes: the latest batch appended, or the tail frame found at open. */
+interface OwnedTail {
+  from: number;
+  to: number;
+  digest: string;
+}
+const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const identityError = (fields: ReturnType<typeof changedJournalFields>) =>
+  new RelayPersistenceError("validate", "identity", undefined, [...new Set(fields)]);
+
+/** The last complete frame, as the store found it on open. Anything else trusts no bytes. */
+async function openedTail(path: string, size: number): Promise<OwnedTail | undefined> {
+  if (size === 0) return { from: 0, to: 0, digest: digest(Buffer.alloc(0)) };
+  const file = await relayFile(path);
+  try {
+    const frame = await sourceFrame(file, { direction: "backward", position: size, bound: size });
+    const data = Buffer.alloc(size - frame.begin);
+    const read = await file.read(data, 0, data.length, frame.begin);
+    if (read.bytesRead !== data.length) return undefined;
+    return { from: frame.begin, to: size, digest: digest(data) };
+  } catch {
+    return undefined;
+  } finally {
+    await file.close();
+  }
+}
 
 export interface RelaySourceCursor {
   direction: "backward" | "forward";
@@ -131,6 +159,7 @@ export class RelayStore {
     private readonly release: () => Promise<void>,
     private readonly workspaceIdentity: { cwd: string; device: bigint; inode: bigint },
     private journalIdentity: BigIntStats,
+    private ownedTail: OwnedTail | undefined,
   ) {}
   get id() {
     return this.state.id;
@@ -203,12 +232,14 @@ export class RelayStore {
       const journal = await verifyRelayStorage(join(root, "history.frames"), false);
       const cwd = await realpath(join(root, "workspace"));
       const info = await lstat(cwd, { bigint: true });
+      const tail = await openedTail(join(root, "history.frames"), Number(journal.size));
       return new RelayStore(
         root,
         state,
         release,
         { cwd, device: info.dev, inode: info.ino },
         journal,
+        tail,
       );
     } catch (error) {
       await release();
@@ -271,8 +302,10 @@ export class RelayStore {
       let stage: "validate" | "write" | "sync" = "validate";
       let failed = false;
       try {
-        this.checkJournal(await file.stat({ bigint: true }));
+        this.journalIdentity = await this.confirmJournal(file);
         let size = (await file.stat()).size;
+        const from = size;
+        const hash = createHash("sha256");
         // A crash-truncated tail is never silently overwritten or concatenated.
         if (size) {
           const footer = Buffer.alloc(FOOTER_BYTES);
@@ -300,6 +333,7 @@ export class RelayStore {
               bytes,
               Buffer.from(`\n${bytes.length.toString(16).padStart(8, "0")}\n`),
             ]);
+            hash.update(data);
             let written = 0;
             stage = "write";
             while (written < data.length) {
@@ -313,30 +347,26 @@ export class RelayStore {
         }
         stage = "validate";
         const written = await file.stat({ bigint: true });
-        const entry = await verifyRelayStorage(this.journal, false);
         if (
           written.size !== BigInt(size) ||
           written.dev !== this.journalIdentity.dev ||
-          written.ino !== this.journalIdentity.ino ||
-          journalStamp(written) !== journalStamp(entry)
+          written.ino !== this.journalIdentity.ino
         )
-          throw new RelayPersistenceError("validate", "identity", undefined, [
-            ...new Set([
-              ...changedJournalFields(written, entry),
-              ...(written.size !== BigInt(size) ? ["size" as const] : []),
-              ...(written.dev !== this.journalIdentity.dev ? ["dev" as const] : []),
-              ...(written.ino !== this.journalIdentity.ino ? ["ino" as const] : []),
-            ]),
+          throw identityError([
+            ...(written.size !== BigInt(size) ? ["size" as const] : []),
+            ...(written.dev !== this.journalIdentity.dev ? ["dev" as const] : []),
+            ...(written.ino !== this.journalIdentity.ino ? ["ino" as const] : []),
           ]);
+        const owned = { from, to: size, digest: hash.digest("hex") };
         // These complete frames are verified owned writes, even if the durability
         // barrier fails. Keep their exact stamp so Retry can validate them without
         // replaying the batch; partial writes and outside changes stay rejected.
-        this.journalIdentity = written;
+        this.journalIdentity = await this.confirmJournal(file, written, owned);
+        this.ownedTail = owned;
         stage = "sync";
         await file.sync();
         stage = "validate";
-        this.checkJournal(await file.stat({ bigint: true }));
-        this.checkJournal(await verifyRelayStorage(this.journal, false));
+        this.journalIdentity = await this.confirmJournal(file);
       } catch (cause) {
         failed = true;
         throw cause instanceof RelayPersistenceError
@@ -368,14 +398,55 @@ export class RelayStore {
     // Writers and history readers still validate the journal and report unavailable saving.
     return this.serial(async () => Number(this.journalIdentity.size));
   }
-  private checkJournal(info: BigIntStats): void {
-    if (journalStamp(info) !== journalStamp(this.journalIdentity))
-      throw new RelayPersistenceError(
-        "validate",
-        "identity",
-        undefined,
-        changedJournalFields(this.journalIdentity, info),
-      );
+  /**
+   * Checks the open journal and its path entry against `expected` and returns the stamp to keep.
+   * A change to ctime alone (same device, inode, size and mtime) is a metadata touch such as a
+   * chmod, extended attribute or backup tool; it is re-adopted only after the owned tail's bytes
+   * re-read through the descriptor match what this store wrote or found on open. Every other
+   * change, and any change while that check runs, stays fatal.
+   */
+  private async confirmJournal(
+    file: FileHandle,
+    expected = this.journalIdentity,
+    owned = this.ownedTail,
+  ): Promise<BigIntStats> {
+    const opened = await file.stat({ bigint: true });
+    const entry = await verifyRelayStorage(this.journal, false);
+    const fields = [
+      ...changedJournalFields(expected, opened),
+      ...changedJournalFields(expected, entry),
+    ];
+    if (!fields.length) return expected;
+    if (
+      fields.some((field) => field !== "ctimeNs") ||
+      !owned ||
+      BigInt(owned.to) !== expected.size ||
+      !(await this.ownsTail(file, owned))
+    )
+      throw identityError(fields);
+    const settled = await file.stat({ bigint: true });
+    const settledEntry = await verifyRelayStorage(this.journal, false);
+    const late = [
+      ...changedJournalFields(expected, settled),
+      ...changedJournalFields(settled, settledEntry),
+    ];
+    if (
+      late.some((field) => field !== "ctimeNs") ||
+      journalStamp(settled) !== journalStamp(settledEntry)
+    )
+      throw identityError([...fields, ...late]);
+    return settled;
+  }
+  private async ownsTail(file: FileHandle, owned: OwnedTail): Promise<boolean> {
+    const hash = createHash("sha256");
+    const chunk = Buffer.alloc(Math.min(owned.to - owned.from, 1024 * 1024));
+    for (let position = owned.from; position < owned.to; ) {
+      const read = await file.read(chunk, 0, Math.min(chunk.length, owned.to - position), position);
+      if (!read.bytesRead) return false;
+      hash.update(chunk.subarray(0, read.bytesRead));
+      position += read.bytesRead;
+    }
+    return hash.digest("hex") === owned.digest;
   }
   private async readHistory(
     before: number | undefined,
@@ -388,7 +459,11 @@ export class RelayStore {
     let damaged = false;
     let position = 0;
     try {
-      if (journalStamp(await file.stat({ bigint: true })) !== journalStamp(this.journalIdentity))
+      try {
+        this.journalIdentity = await this.confirmJournal(file);
+      } catch (cause) {
+        // Unsafe paths and I/O errors still throw; only changed identity reads as damaged.
+        if (!(cause instanceof RelayPersistenceError)) throw cause;
         return {
           ...relayHistoryWindow([], false, true),
           damaged: true,
@@ -396,6 +471,7 @@ export class RelayStore {
           sourceBound: 0,
           bytesRead: 0,
         };
+      }
       const size = (await file.stat()).size;
       position = before ?? size;
       if (!Number.isSafeInteger(position) || position < 0 || position > size)
@@ -491,8 +567,7 @@ export class RelayStore {
         messages.splice(0, messages.length, ...candidate);
         position -= length + FOOTER_BYTES;
       }
-      this.checkJournal(await file.stat({ bigint: true }));
-      this.checkJournal(await verifyRelayStorage(this.journal, false));
+      this.journalIdentity = await this.confirmJournal(file);
       return {
         ...relayHistoryWindow(messages, position > 0, damaged || this.state.incomplete === true),
         damaged,
@@ -512,7 +587,7 @@ export class RelayStore {
   private async readSource(id: string, cursor: RelaySourceCursor) {
     const file = await relayFile(this.journal);
     try {
-      this.checkJournal(await file.stat({ bigint: true }));
+      this.journalIdentity = await this.confirmJournal(file);
       if (
         !Number.isSafeInteger(cursor.position) ||
         !Number.isSafeInteger(cursor.bound) ||
@@ -524,8 +599,7 @@ export class RelayStore {
       if (cursor.direction === "forward" && cursor.position === cursor.bound)
         return { text: "", next: null, bytesRead: 0 };
       const frame = await sourceFrame(file, cursor);
-      this.checkJournal(await file.stat({ bigint: true }));
-      this.checkJournal(await verifyRelayStorage(this.journal, false));
+      this.journalIdentity = await this.confirmJournal(file);
       if (cursor.direction === "forward" && (frame.fragment.id !== id || frame.fragment.start))
         return { text: "", next: null, bytesRead: frame.bytesRead };
       if (frame.fragment.id !== id) throw new Error("Original Relay message is incomplete");
