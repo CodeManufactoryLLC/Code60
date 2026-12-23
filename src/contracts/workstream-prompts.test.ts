@@ -12,6 +12,7 @@ import {
   WORKSTREAM_EVENT_TEMPLATE,
   WORKSTREAM_OWNER_TEMPLATE,
   WORKSTREAM_PROMPT_SEEDS,
+  WORKSTREAM_REQUEST_LEAD,
   workstreamPromptText,
 } from "./workstream-prompts.js";
 
@@ -55,6 +56,20 @@ it("uses a workstream's own text and adds back only the rules it lost", () => {
   expect(renderChatRules({ workstream: { id: "w" }, rules: "Spec first." })).toContain(
     "\n\n--- Workstream Work Owner ---\nSpec first.\n",
   );
+});
+
+it("puts the person's request in a new workstream.md, so a failed first turn cannot lose it", () => {
+  expect(renderWorkstreamFile("Refunds", null, " Add refunds.\n\nNo support call. ")).toBe(
+    `# Refunds\n\n## Purpose\n\n${WORKSTREAM_REQUEST_LEAD}\n\n> Add refunds.\n>\n> No support call.\n\n## How this workstream works\n`,
+  );
+  // A template places it with {{request}}; one that does not gets it at the end.
+  expect(
+    renderWorkstreamFile("Refunds", "# {{title}}\n\n{{request}}\n\nSpecs first.\n", "$& now"),
+  ).toBe(`# Refunds\n\n${WORKSTREAM_REQUEST_LEAD}\n\n> $& now\n\nSpecs first.\n`);
+  expect(renderWorkstreamFile("Refunds", "# {{title}}\n\nSpecs first.\n", "Add refunds")).toBe(
+    `# Refunds\n\nSpecs first.\n\n## Request\n\n${WORKSTREAM_REQUEST_LEAD}\n\n> Add refunds\n`,
+  );
+  expect(renderWorkstreamFile("Refunds", "# {{title}} {{request}}", "  ")).toBe("# Refunds ");
 });
 
 it("starts workstream.md from a template, with the workstream's name", () => {

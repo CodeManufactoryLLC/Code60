@@ -27,6 +27,7 @@ import {
   WORKSTREAM_PROMPT_FILES,
   WORKSTREAM_PROMPT_FOLDER,
   WORKSTREAM_PROMPT_SEEDS,
+  WORKSTREAM_SETUP_PENDING,
   WORKSTREAM_TEMPLATE_FOLDER,
   type WorkstreamChanges,
   type WorkstreamFile,
@@ -195,6 +196,24 @@ export class HostWorkstreams {
     this.#delivery = delivery;
   }
 
+  /**
+   * A new Work Owner replaced one whose first turn failed (its provider refused it, say), so the
+   * person's request never got an answer. The new one is told, so the workstream is still set up.
+   */
+  resumeSetup(project: string, id: string): void {
+    const record = this.store().get(id);
+    if (!record || record.project !== project || record.archived) return;
+    this.#chats?.notify(
+      project,
+      id,
+      `setup:${randomUUID()}`,
+      renderWorkstreamEvent(
+        WORKSTREAM_SETUP_PENDING,
+        this.ownPrompt(record, WORKSTREAM_PROMPT_FILES.update),
+      ),
+    );
+  }
+
   attachChats(chats: WorkstreamChats): void {
     this.#chats = chats;
   }
@@ -360,7 +379,10 @@ export class HostWorkstreams {
           promptFile(dirname(root), `${WORKSTREAM_TEMPLATE_FOLDER}/${path}`)?.trim();
         const seed = (path: string, text: string) =>
           writeCapabilityText(root, path, `${text.trimEnd()}\n`, null, storage.onRollback);
-        seed(WORKSTREAM_FILE, renderWorkstreamFile(request.title, template(WORKSTREAM_FILE)));
+        seed(
+          WORKSTREAM_FILE,
+          renderWorkstreamFile(request.title, template(WORKSTREAM_FILE), request.request),
+        );
         for (const [path, builtIn] of Object.entries(WORKSTREAM_PROMPT_SEEDS))
           seed(path, template(path) || builtIn);
         // Only a project that keeps its own contract starts a workstream with one.

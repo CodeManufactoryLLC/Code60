@@ -452,7 +452,14 @@ describe("workstreams on the Chats page", () => {
     expect(dialog.props.defaults).toEqual({ autonomy: "merge", dailyMinutes: 60 });
     await call(dialog, "onCreate", "w", "stored", "Export orders\nas CSV", LIMITS);
     expect(calls("create")).toEqual([
-      { projectId: "stored", databaseEpoch: 3, id: "w", title: "Export orders", limits: LIMITS },
+      {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        title: "Export orders",
+        request: "Export orders\nas CSV",
+        limits: LIMITS,
+      },
     ]);
     expect(chatAction.mock.calls.map(([request]) => request)).toEqual([
       { type: "new", projectId: "live", workstream: { id: "w" } },

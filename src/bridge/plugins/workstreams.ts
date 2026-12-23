@@ -31,6 +31,8 @@ const createSchema = z.strictObject({
   /** Chosen by the browser, so a repeated request makes one workstream. */
   id,
   title,
+  /** What the person asked for, kept in workstream.md so a failed first turn cannot lose it. */
+  request: z.string().max(20_000).optional(),
   /** Absent, the person's defaults. */
   limits: workstreamLimitsSchema.optional(),
 });

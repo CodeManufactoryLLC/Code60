@@ -432,6 +432,7 @@ export function useWorkstreamViews({
             databaseEpoch: epoch,
             id,
             title: provisionalTitle(request),
+            request,
             limits,
           });
           const owner = await ensureOwner({ id, projectId });

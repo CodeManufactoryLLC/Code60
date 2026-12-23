@@ -35,7 +35,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 ## 1. Create, rename and archive
 
 - A person creates a workstream with what they want to do, a project and the two limits. The limits start at the person's defaults.
-- The Work Owner is a project chat of its own, one per workstream. It names the workstream and fills in `workstream.md`.
+- The Work Owner is a project chat of its own, one per workstream. It names the workstream and fills in `workstream.md`. Code60 writes what the person asked for into that file when it creates the workstream, so the file is never empty and a first turn that fails cannot lose the request. A Work Owner that replaces one whose first turn failed is told to set the workstream up.
 - A person or the Work Owner can rename it. The folder keeps its first name.
 - Only a person archives a workstream. That closes the Work Owner and its assistants and stops their subagents. Files, tasks and branches stay. The person can open it again.
 
@@ -49,7 +49,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 - `prompts/` holds what Code60 tells the workstream's agents: `WORK-OWNER-RULES.md`, `ASSISTANT-RULES.md`, `CATCH-ME-UP-BRIEF-RULES.md`, `UPDATE-HANDLING-RULES.md` and `REVIEWER-RULES.md`. A new workstream gets the built-in text of each. Code60 reads a file each time it uses it. The built-in text is used while a file is missing or empty.
 - Each prompt keeps a rule or two that Code60 adds when the file lacks them, such as that only the person approves. Headings and the data Code60 sends stay as they are.
 - `prompts/OPERATING-CONTRACT-OVERRIDE.md` is not created. When someone writes it, it replaces the Operating Contract for this Work Owner.
-- A project can keep its own starting files in `Workstreams/<project>/templates/`: `workstream.md`, where `{{title}}` is the name, and the files of `prompts/`. A new workstream starts with those in place of the built-in ones.
+- A project can keep its own starting files in `Workstreams/<project>/templates/`: `workstream.md`, where `{{title}}` is the name and `{{request}}` is what the person asked for (added at the end when the template leaves it out), and the files of `prompts/`. A new workstream starts with those in place of the built-in ones.
 
 ## 3. Subagents
 
