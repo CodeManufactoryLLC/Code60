@@ -263,6 +263,36 @@ describe("conversation schedules", () => {
     expect((await t.list(assistant))[0]?.quietSkips).toBe(0);
   });
 
+  it("consumes a quiet one-time check once, so it neither repeats nor fires on a later change", async () => {
+    const t = setup();
+    t.signals.workersBusy.mockReturnValue(true);
+    await t.create(relay, {
+      name: "Remind",
+      brief: "Check the deploy",
+      when: { type: "once", at: "2026-12-17T10:01:00.000Z" },
+      onlyIfChanged: true,
+    });
+    t.advance(MINUTE);
+    await t.scheduler.tick();
+    expect((await t.inbox(relay)).runs).toHaveLength(0);
+    expect((await t.list(relay))[0]?.nextRunAt).toBeUndefined();
+    const saves = vi.mocked(t.store.save).mock.calls.length;
+    for (let second = 0; second < 5; second++) {
+      t.advance(1000);
+      await t.scheduler.tick();
+    }
+    expect(vi.mocked(t.store.save).mock.calls.length).toBe(saves);
+    expect((await t.list(relay))[0]?.quietSkips).toBe(1);
+    // A change after the deadline does not wake the conversation.
+    await t.scheduler.request({ action: "scheduleWorkerTurn", owner: relay });
+    t.advance(1000);
+    await t.scheduler.tick();
+    expect((await t.inbox(relay)).runs).toHaveLength(0);
+    // Nor does a restart bring the spent check back.
+    await t.scheduler.initialize();
+    expect((await t.list(relay))[0]?.nextRunAt).toBeUndefined();
+  });
+
   it("refuses a goal from a project chat", async () => {
     const t = setup();
     await expect(
