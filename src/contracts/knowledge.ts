@@ -253,7 +253,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Navigation sidebar, docked in a desktop-sized window (Hide sidebar beside Back / Forward) or opened from the header menu button in a narrow one, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Projects, Chats, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.",
+    "Projects, Chats and System are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -677,7 +677,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "alerts",
     "Alerts",
     "Surface items needing human attention in the header bell with unread count, links and read/unread management, and triage them in the Inbox; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.",
-    "Header → Alerts bell; Sidebar → Inbox; Settings → Notifications",
+    "Header → Alerts bell → View all (Inbox); Settings → Notifications",
     "none",
     "human-only",
     "Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them. Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.",

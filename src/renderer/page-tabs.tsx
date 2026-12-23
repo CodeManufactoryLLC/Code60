@@ -359,6 +359,13 @@ export function PageTabBar({
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
   const closeNavigation = () => setNavigationOpen(false);
+  // A page Settings lists, such as Providers, marks the Settings icon without being its page.
+  const settingsMark =
+    shownRow(tabs, settingsSection) !== "settings"
+      ? undefined
+      : tabs.active === "settings" && settingsSection === null
+        ? "page"
+        : "true";
   const opens = (to: StatusDestination) =>
     statusOpener(to, database, { close: closeNavigation, onSelect, onSettingsSectionSelect });
   // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
@@ -486,6 +493,22 @@ export function PageTabBar({
           >
             <Icon name="settings--adjust" className="commands-icon" />
           </Button>
+          <Button
+            id={sidebarPageElementId("settings")}
+            size="md"
+            kind="ghost"
+            aria-current={settingsMark}
+            onClick={() => {
+              closeNavigation();
+              // It opens the Settings page on its list of destinations.
+              onSettingsSectionSelect(null);
+              onSelect("settings");
+            }}
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Icon name="settings" className="commands-icon" />
+          </Button>
           {alerts && (
             <AlertBellButton
               triggerRef={alertTriggerRef}
@@ -533,7 +556,6 @@ export function PageTabBar({
             settingsSection={settingsSection}
             onSelect={onSelect}
             onOpenChat={onOpenChat}
-            onSettingsSectionSelect={onSettingsSectionSelect}
             database={database}
           />
         </div>
@@ -655,25 +677,25 @@ const sidebarLabels: { readonly [item: string]: string } = {
 type PrimaryItem = (typeof primaryItems)[number];
 type SidebarItem = PrimaryItem;
 
+/** The row, or header icon, of the page or Settings section that shows. */
+const shownRow = (tabs: PageTabs, section: SettingsSectionId | null) =>
+  sidebarRowOf(tabs.active === "settings" ? (section ?? "settings") : tabs.active);
+
 function PageTabList({
   tabs,
   settingsSection,
   onSelect,
   onOpenChat,
-  onSettingsSectionSelect,
   database,
 }: {
   tabs: PageTabs;
   settingsSection: SettingsSectionId | null;
   onSelect(id: PageId): void;
   onOpenChat(): void;
-  onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  // A page a hub lists, such as Usage on System or a Settings section, selects the hub's row.
-  const selectedRow = sidebarRowOf(
-    tabs.active === "settings" ? (settingsSection ?? "settings") : tabs.active,
-  );
+  // A page a hub lists, such as Usage on System, selects the hub's row.
+  const selectedRow = shownRow(tabs, settingsSection);
   const visible = primaryItems.filter((item) => pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
@@ -712,11 +734,7 @@ function PageTabList({
           tabIndex={0}
           onClick={() => {
             if (item === "chat") onOpenChat();
-            else {
-              // The Settings row opens the Settings page on its list of destinations.
-              if (item === "settings") onSettingsSectionSelect(null);
-              onSelect(item);
-            }
+            else onSelect(item);
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >

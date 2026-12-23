@@ -99,7 +99,7 @@ Schema version: 1
 - ID: `alerts`
 - Status: shipped
 - Purpose: Surface items needing human attention in the header bell with unread count, links and read/unread management, and triage them in the Inbox; the desktop app also shows them as system notifications while its window is in the background, plus a Dock badge and tray entry.
-- Access: Header → Alerts bell; Sidebar → Inbox; Settings → Notifications
+- Access: Header → Alerts bell → View all (Inbox); Settings → Notifications
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Allow once, per session or Deny; Done dismisses.

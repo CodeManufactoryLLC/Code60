@@ -191,7 +191,7 @@ async function start(page: Page, directory: string) {
 async function openSearch(page: Page) {
   await page.getByRole("banner").getByRole("button", { name: "Search", exact: true }).click();
 }
-/** Opens a destination the System or Settings page lists, from that page's sidebar row. */
+/** Opens a destination the System or Settings page lists, from that page. */
 async function app(page: Page, name: "Data Viewer" | "Memory" | "Appearance" | "Updates") {
   if (name === "Data Viewer" || name === "Memory") await openSystemPage(page, name);
   else await openSettingsPage(page, name);
@@ -642,41 +642,39 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const nav = page.getByRole("navigation", { name: "Product navigation" });
     await expect(nav).toBeHidden();
     await openNavigation(page);
-    // System and Settings are rows that open their pages; nothing in the sidebar is a group.
+    // System is a row that opens its page; nothing in the sidebar is a group.
     await expect(nav.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(0);
-    const settingsRow = nav.getByRole("tab", { name: "Settings", exact: true });
+    const systemRow = nav.getByRole("tab", { name: "System", exact: true });
+    const settingsIcon = page.locator("#tab-settings");
     // Responsive layout can settle before the sidebar's input fence is released.
     await expect(nav).toHaveJSProperty("inert", false);
-    await settingsRow.press("Escape");
+    await systemRow.press("Escape");
     await expect(nav).toBeHidden();
     await expect(page.locator("#navigation-menu-button")).toBeFocused();
     await expect(page.locator("#panel-system")).toBeVisible();
     await openNavigation(page);
-    await settingsRow.click();
+    await systemRow.click();
     // Choosing a destination closes the overlay navigation and returns focus to its menu button.
     await expect(nav).toBeHidden();
     await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await settingsIcon.click();
+    await expect(settingsIcon).toHaveAttribute("aria-current", "page");
     await page
       .locator("#panel-settings")
       .getByRole("button", { name: "Open MCP Servers", exact: true })
       .click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
+    // A page the Settings page lists marks the Settings icon, and selects no row.
+    await expect(settingsIcon).toHaveAttribute("aria-current", "true");
     await openNavigation(page);
-    // A page the Settings page lists selects the Settings row.
-    await expect(settingsRow).toHaveAttribute("aria-selected", "true");
+    await expect(nav.locator('[aria-selected="true"]')).toHaveCount(0);
     // Scheduled Jobs is retired, and Factory and Workflows are gone: no row opens them.
     await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveCount(0);
     await expect(nav.getByRole("tab", { name: "Workflows" })).toHaveCount(0);
     await expect(nav.getByRole("tab", { name: "Factory" })).toHaveCount(0);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
-    await expect(primary.getByRole("tab")).toHaveText([
-      "Inbox",
-      "Projects",
-      "Chats",
-      "System",
-      "Settings",
-    ]);
+    await expect(primary.getByRole("tab")).toHaveText(["Projects", "Chats", "System"]);
     await primary.getByRole("tab", { name: "System", exact: true }).click();
     const systemPage = page.locator("#panel-system");
     await expect(
@@ -2118,15 +2116,15 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
-      const settingsRow = (await openNavigation(page)).getByRole("tab", {
-        name: "Settings",
+      const systemRow = (await openNavigation(page)).getByRole("tab", {
+        name: "System",
         exact: true,
       });
-      await settingsRow.click();
-      await expectNoFocusBorder(`${scheme} sidebar Settings row (click)`);
+      await systemRow.click();
+      await expectNoFocusBorder(`${scheme} sidebar System row (click)`);
       await openNavigation(page);
-      await settingsRow.focus();
-      await expectNoFocusBorder(`${scheme} sidebar Settings row (focus)`);
+      await systemRow.focus();
+      await expectNoFocusBorder(`${scheme} sidebar System row (focus)`);
       await openSettingsPage(page, "Appearance");
 
       const appearancePanel = page.locator("#panel-settings-appearance");
@@ -2386,13 +2384,11 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Inbox, Projects, Chats, System and Settings rows, no groups, and no projects tree node.
+    // Left nav has top-level Projects, Chats and System rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
-      "Inbox",
       "Projects",
       "Chats",
       "System",
-      "Settings",
     ]);
     await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();

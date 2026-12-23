@@ -110,12 +110,12 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Navigation sidebar, docked in a desktop-sized window"),
       limitations: expect.stringMatching(
-        /Inbox, Projects, Chats, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*Chats as the fallback/,
+        /Projects, Chats and System are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace");
+    ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings");
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
     ).toContain("In a narrower window it opens from the header menu button as an overlay");

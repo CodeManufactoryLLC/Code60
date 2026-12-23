@@ -5,7 +5,7 @@ import { hubChildren } from "./navigation-tree.js";
 /**
  * The Settings page's list of destinations: its own sections with the connections, Commands,
  * System Prompts and the contributor and experimental pages, as one plain list. Sections open
- * inside Settings; the other pages open on their own, with the Settings row selected.
+ * inside Settings; the other pages open on their own, with the Settings icon marked.
  */
 export function SettingsHomePage({
   database,

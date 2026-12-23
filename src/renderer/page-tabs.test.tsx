@@ -80,16 +80,17 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows five rows: Inbox, Projects, Chats, System and Settings", () => {
+  it("shows three rows: Projects, Chats and System", () => {
     const html = navigation(null);
     const items = [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items).toEqual(["inbox", "projects", "chat", "system", "settings"]);
+    expect(items).toEqual(["projects", "chat", "system"]);
     expect(html).not.toContain("data-sidebar-child");
     for (const id of items) expect(html).toContain(`id="tab-${id}"`);
     // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
     // pages System and Settings list have no rows of their own, and nothing expands as a group.
     for (const id of [
       "home",
+      "inbox",
       "automations",
       "custom-agents",
       ...hubPages.system,
@@ -100,7 +101,7 @@ describe("database connection navigation", () => {
     expect(html).not.toContain('id="nav-group-');
     expect(html).not.toContain('aria-expanded="true"');
     const labels = [...html.matchAll(/class="page-tab-label">([^<]+)</g)].map((match) => match[1]);
-    expect(labels).toEqual(["Inbox", "Projects", "Chats", "System", "Settings"]);
+    expect(labels).toEqual(["Projects", "Chats", "System"]);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -394,7 +395,7 @@ describe("database connection navigation", () => {
     const html = navigation(null);
     expect(html).not.toContain("page-tab-icon");
     expect(html.match(/<button[^>]*role="tab"[^>]*><span class="page-tab-label">/g)).toHaveLength(
-      5,
+      3,
     );
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
@@ -440,7 +441,7 @@ describe("database connection navigation", () => {
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
     // System and Settings stay open without a database; their lists gate their own pages.
-    for (const id of ["inbox", "chat", "system", "settings"]) {
+    for (const id of ["chat", "system", "settings"]) {
       const tab = html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0];
       expect(tab).toBeDefined();
       expect(tab).not.toContain("disabled");
@@ -468,19 +469,19 @@ describe("database connection navigation", () => {
     "rules",
     "updates",
     null,
-  ] as const)("selects the Settings row while the %s setting shows", (section) => {
+  ] as const)("marks the Settings icon while the %s setting shows", (section) => {
     const html = navigation(null, undefined, section, "settings");
-    const selected = [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>/g)].map(
-      (match) => match[0].match(/id="([^"]+)"/)?.[1],
+    expect(html).not.toContain('aria-selected="true"');
+    expect(html.match(/<button[^>]*id="tab-settings"[^>]*>/)?.[0]).toContain(
+      `aria-current="${section === null ? "page" : "true"}"`,
     );
-    expect(selected).toEqual(["tab-settings"]);
   });
   it.each(["github", "providers", "prompts", "web-server", "token-vision", "advanced"] as const)(
-    "selects the Settings row while %s, a page Settings lists, shows",
+    "marks the Settings icon while %s, a page Settings lists, shows",
     (active) => {
       const html = navigation("/db", undefined, null, active);
       expect(html.match(/<button[^>]*id="tab-settings"[^>]*>/)?.[0]).toContain(
-        'aria-selected="true"',
+        'aria-current="true"',
       );
     },
   );
