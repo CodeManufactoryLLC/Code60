@@ -163,6 +163,119 @@ describe("CodebaseStore and codebase-worker", () => {
     }
   });
 
+  it("filters pathPrefix by exact-case Git paths in lexical and vector search", async () => {
+    const root = await mkdtemp(join(tmpdir(), "code60-codebase-prefix-"));
+    dirs.push(root);
+    const store = new CodebaseStore(join(root, "index.sqlite"));
+    const embedder = fakeEmbedder();
+    const repoKey = "e".repeat(64);
+    const now = new Date().toISOString();
+    const contents: Record<string, string> = {
+      "Src/alpha.ts": "export const alpha = 5\n",
+      "Src/shared.ts": "export const shared = 2\n",
+      "src/beta.ts": "export const beta = 7\n",
+      "src/shared.ts": "export const shared = 1\n",
+      "src0/shared.ts": "export const shared = 3\n",
+      "src-extra/shared.ts": "export const shared = 4\n",
+      "a_c/wild.ts": "export const wild = 1\n",
+      "abc/wild.ts": "export const wild = 2\n",
+      "a%c/wild.ts": "export const wild = 3\n",
+      "axyzc/wild.ts": "export const wild = 4\n",
+    };
+
+    try {
+      store.upsertRepository({
+        repoKey,
+        commonDir: "/repo/.git",
+        topLevel: "/repo",
+        branch: "main",
+        ref: "refs/heads/main",
+        lastSyncAt: now,
+        fetchStatus: "no_remote",
+        status: "indexing",
+      });
+      await indexCodebaseBatch(
+        store,
+        {
+          repoKey,
+          maxTotalChunks: 100,
+          files: Object.entries(contents).map(([path, content], index) => ({
+            path,
+            oid: index.toString(16).padStart(40, "0"),
+            language: "typescript",
+            content,
+          })),
+        },
+        async () => embedder,
+      );
+      store.finalizeCommit({
+        repoKey,
+        commonDir: "/repo/.git",
+        topLevel: "/repo",
+        branch: "main",
+        ref: "refs/heads/main",
+        commitSha: "f".repeat(40),
+        indexedAt: now,
+        lastSyncAt: now,
+        fetchStatus: "no_remote",
+        deletedPaths: [],
+      });
+
+      // Every file holds "export const", so each mode returns all files the filter lets through.
+      const everything = await embedder.embedQuery("export const");
+      const lexical = (pathPrefix: string, query = "export") =>
+        store
+          .lexicalSearch(repoKey, query, { pathPrefix })
+          .map((hit) => hit.path)
+          .sort();
+      const vector = (pathPrefix: string) =>
+        store
+          .vectorSearch(repoKey, everything, { pathPrefix })
+          .map((hit) => hit.path)
+          .sort();
+
+      for (const search of [lexical, vector]) {
+        // Descendants: src and Src are separate directories, and siblings stay out.
+        expect(search("src")).toEqual(["src/beta.ts", "src/shared.ts"]);
+        expect(search("src/")).toEqual(["src/beta.ts", "src/shared.ts"]);
+        expect(search("Src")).toEqual(["Src/alpha.ts", "Src/shared.ts"]);
+        expect(search("SRC")).toEqual([]);
+        // Exact paths.
+        expect(search("src/shared.ts")).toEqual(["src/shared.ts"]);
+        expect(search("Src/shared.ts")).toEqual(["Src/shared.ts"]);
+        expect(search("src/alpha.ts")).toEqual([]);
+        expect(search("SRC/SHARED.TS")).toEqual([]);
+        // LIKE and GLOB wildcard characters in a prefix are literal.
+        expect(search("a_c")).toEqual(["a_c/wild.ts"]);
+        expect(search("a%c")).toEqual(["a%c/wild.ts"]);
+        expect(search("a*c")).toEqual([]);
+        expect(search("a?c")).toEqual([]);
+        expect(search("[a]bc")).toEqual([]);
+      }
+
+      // "alpha" exists only under Src, so a search limited to src has no exact-case match.
+      expect(lexical("src", "alpha")).toEqual([]);
+      expect(lexical("Src", "alpha")).toEqual(["Src/alpha.ts"]);
+      const scoped = await searchCodebaseStore(
+        store,
+        { repoKey, query: "alpha", limit: 10, pathPrefix: "src" },
+        async () => embedder,
+      );
+      expect(scoped.hits.filter((hit) => !hit.path.startsWith("src/"))).toEqual([]);
+      expect(scoped.hits.some((hit) => hit.lexicalMatch)).toBe(false);
+      const cased = await searchCodebaseStore(
+        store,
+        { repoKey, query: "alpha", limit: 10, pathPrefix: "Src" },
+        async () => embedder,
+      );
+      expect(cased.hits[0]?.path).toBe("Src/alpha.ts");
+      expect(cased.hits[0]?.lexicalMatch).toBe(true);
+      expect(cased.hits.filter((hit) => !hit.path.startsWith("Src/"))).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
   it("does not count replaced chunks against the cap and reports the true total", async () => {
     const root = await mkdtemp(join(tmpdir(), "code60-codebase-cap-"));
     dirs.push(root);
