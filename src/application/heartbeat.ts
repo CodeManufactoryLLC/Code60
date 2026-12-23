@@ -1098,7 +1098,7 @@ export class HeartbeatService {
               title: canRestart ? "Sidecar warning" : "Sidecar restart limit reached",
               summary: issue,
               howToFix: canRestart
-                ? "Inspect Memory and sidecar health in Health Check."
+                ? "See the cause in System > Memory, or inspect sidecar health in Health Check."
                 : "Automatic restarts are paused to prevent a crash loop. Check Health Check or Services for the underlying error.",
               remediation: canRestart ? "user_action" : "escalate",
               deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
