@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import {
   type AllWorkstreamsRequest,
   type AnswerWorkstream,
   type ArchiveWorkstream,
   type BriefWorkstream,
+  CHANGE_REVIEW_FILE,
   type ConfirmWorkstreamAction,
   type CreateWorkstream,
   formatAddress,
@@ -17,9 +19,15 @@ import {
   renderWorkstreamAnswer,
   renderWorkstreamBrief,
   renderWorkstreamEvent,
+  renderWorkstreamFile,
   type SaveWorkstreamTask,
   type VisitWorkstream,
+  WORKSTREAM_FILE,
   WORKSTREAM_LIMITS,
+  WORKSTREAM_PROMPT_FILES,
+  WORKSTREAM_PROMPT_FOLDER,
+  WORKSTREAM_PROMPT_SEEDS,
+  WORKSTREAM_TEMPLATE_FOLDER,
   type WorkstreamChanges,
   type WorkstreamFile,
   type WorkstreamFileEntry,
@@ -48,6 +56,7 @@ import {
   createTask,
   listTasks,
   present,
+  promptFile,
   readTask,
   TASK_FILE,
   taskPath,
@@ -168,10 +177,16 @@ export class HostWorkstreams {
           (task.agents ?? []).map((agent) => `code60/${agent.id}`),
         ),
       link: (record, pull) => this.linkPull(record, pull),
-      notify: ({ project, id }, key, text) =>
-        this.#chats?.notify(project, id, key, renderWorkstreamEvent(text)),
+      notify: (record, key, text) =>
+        this.#chats?.notify(
+          record.project,
+          record.id,
+          key,
+          renderWorkstreamEvent(text, this.ownPrompt(record, WORKSTREAM_PROMPT_FILES.update)),
+        ),
       wake: (record, text) => this.wakeups.add(record, text),
       conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
+      reviewInstructions: (record) => this.ownPrompt(record, CHANGE_REVIEW_FILE),
     });
   }
 
@@ -195,6 +210,27 @@ export class HostWorkstreams {
       name: assistant.name,
       address: formatAddress({ type: "assistant", id: assistant.id }),
     }));
+  }
+
+  /**
+   * The workstream's own text for one of its agents' prompts, as its file is now; undefined
+   * while the file, the folder or the database is missing, which leaves the built-in text in use.
+   */
+  ownPromptText(
+    id: string | undefined,
+    file: keyof typeof WORKSTREAM_PROMPT_FILES,
+  ): string | undefined {
+    if (id === undefined) return undefined;
+    try {
+      const record = this.store().get(id);
+      return record && this.ownPrompt(record, WORKSTREAM_PROMPT_FILES[file]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private ownPrompt(record: WorkstreamRecord, path: string): string | undefined {
+    return promptFile(() => this.root(record), path);
   }
 
   /** What an assistant can see that changed since this schedule's last check-in (REQ-8.2). */
@@ -317,15 +353,19 @@ export class HostWorkstreams {
       const storage = this.ports.storage();
       storage.transaction(() => {
         const root = workstreamFolder(storage, record, true);
-        for (const folder of ["inbox", "inbox/handled", "tasks"])
+        for (const folder of ["inbox", "inbox/handled", "tasks", WORKSTREAM_PROMPT_FOLDER])
           capabilityDirectory(root, folder, true, storage.onRollback);
-        writeCapabilityText(
-          root,
-          "workstream.md",
-          `# ${request.title}\n\n## Purpose\n\n## How this workstream works\n`,
-          null,
-          storage.onRollback,
-        );
+        // The project's own starting files, when it keeps any beside its workstream folders.
+        const template = (path: string) =>
+          promptFile(dirname(root), `${WORKSTREAM_TEMPLATE_FOLDER}/${path}`)?.trim();
+        const seed = (path: string, text: string) =>
+          writeCapabilityText(root, path, `${text.trimEnd()}\n`, null, storage.onRollback);
+        seed(WORKSTREAM_FILE, renderWorkstreamFile(request.title, template(WORKSTREAM_FILE)));
+        for (const [path, builtIn] of Object.entries(WORKSTREAM_PROMPT_SEEDS))
+          seed(path, template(path) || builtIn);
+        // Only a project that keeps its own contract starts a workstream with one.
+        const contract = template(WORKSTREAM_PROMPT_FILES.contract);
+        if (contract) seed(WORKSTREAM_PROMPT_FILES.contract, contract);
         store.insert(record);
         this.wakeups.record(record);
       });
@@ -428,7 +468,8 @@ export class HostWorkstreams {
   }
 
   private askBrief({ project, id }: WorkstreamRecord, data: unknown): boolean {
-    const asked = this.#chats?.brief(project, id, renderWorkstreamBrief(data)) ?? false;
+    const own = this.ownPromptText(id, "brief");
+    const asked = this.#chats?.brief(project, id, renderWorkstreamBrief(data, own)) ?? false;
     if (asked) this.ports.changed();
     return asked;
   }

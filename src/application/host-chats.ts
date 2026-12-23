@@ -224,6 +224,8 @@ export class HostChats {
         directNotes: takeDirectNotes(session, turn),
         changes: this.ports.workstreams().changes(session.workstream?.id, turn),
         assistants: this.ports.workstreams().assistants(session.workstream?.id),
+        rules: this.ports.workstreams().ownPromptText(session.workstream?.id, "owner"),
+        ownContract: this.ports.workstreams().ownPromptText(session.workstream?.id, "contract"),
       },
       contract,
       this.ports.knowledgeModel.knowledgeContext(session),

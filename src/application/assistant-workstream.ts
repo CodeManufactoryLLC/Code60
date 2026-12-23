@@ -56,6 +56,7 @@ export class AssistantWorkstream {
         project: workstream?.project ?? "the workstream's project",
       },
       instructions,
+      this.ports.workstreams().ownPromptText(this.id, "assistant"),
     );
   }
 

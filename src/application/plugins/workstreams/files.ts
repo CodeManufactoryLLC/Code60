@@ -52,6 +52,16 @@ export function workstreamFolder(
   );
 }
 
+/** The text of a file Code60 uses as a prompt; undefined when it is missing or cannot be read. */
+export function promptFile(root: string | (() => string), path: string): string | undefined {
+  try {
+    return readCapabilityText(typeof root === "string" ? root : root(), path)?.text;
+  } catch {
+    // Without its folder, or with a file that is not plain text, the built-in prompt is used.
+    return undefined;
+  }
+}
+
 /** Runs a file operation; a missing folder is said in words, never as a private path. */
 export function present<T>(missing: string, operation: () => T): T {
   try {

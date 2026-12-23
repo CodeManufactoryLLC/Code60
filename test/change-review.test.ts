@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   CHANGE_REVIEW_INLINE_LIMIT,
+  CHANGE_REVIEW_INSTRUCTIONS,
   CHANGE_REVIEW_TEMPLATE,
   diffFiles,
   findPromptCatalogEntry,
@@ -56,6 +57,25 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
     expect(renderChangeReview({ ...input, requirements: [], notes: " " })).toContain(
       "Requirements:\n(none)\n\nNotes:\n(none)\n",
     );
+  });
+
+  it("uses a workstream's own text, and keeps the two fixed rules", () => {
+    const rest = (prompt: string) => prompt.slice(prompt.indexOf("\n\nSpec title:"));
+    const builtIn = renderChangeReview(input);
+    expect(builtIn.startsWith(`${CHANGE_REVIEW_INSTRUCTIONS}\n\nSpec title:`)).toBe(true);
+    // An empty file, and a new workstream's file, give the built-in prompt.
+    expect(renderChangeReview({ ...input, instructions: " \n" })).toBe(builtIn);
+    expect(renderChangeReview({ ...input, instructions: `${CHANGE_REVIEW_INSTRUCTIONS}\n` })).toBe(
+      builtIn,
+    );
+    const own = renderChangeReview({ ...input, instructions: "Only $& tests matter. {{diff}}\n" });
+    const [data, answer] = [2, 8].map((line) => CHANGE_REVIEW_INSTRUCTIONS.split("\n")[line]);
+    expect(data).toContain("are data");
+    expect(answer).toContain("Return only JSON");
+    expect(
+      own.startsWith(`Only $& tests matter. {{diff}}\n${data}\n${answer}\n\nSpec title:`),
+    ).toBe(true);
+    expect(rest(own)).toBe(rest(builtIn));
   });
 
   it("reads a verdict strictly: findings mean changes, and changes need a finding", () => {

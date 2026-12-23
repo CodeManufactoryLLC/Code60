@@ -139,11 +139,14 @@ export async function deliveredTextOf(fs: RecordFs, sha256: string): Promise<str
 export function chatContextOf(
   chat: Parameters<typeof renderChatRules>[0] & {
     workingState?: { snapshot(): string } | undefined;
+    /** A workstream's own text in place of the Operating Contract, when it has any. */
+    ownContract?: string | undefined;
   },
   contract: Parameters<typeof assembleOperatingContract>[0],
   awareness: string,
 ): DescribedText {
   const rules = renderChatRules(chat);
   const state = chat.workingState?.snapshot();
-  return describedChatContext(assembleOperatingContract(contract), rules, awareness, state);
+  const operating = chat.ownContract?.trim() || assembleOperatingContract(contract);
+  return describedChatContext(operating, rules, awareness, state);
 }
