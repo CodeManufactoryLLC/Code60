@@ -11,7 +11,6 @@ import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { type ReviewPreview, type ReviewScope, reviewRequest } from "./review-actions.js";
-import { statusSpec } from "./session-presentation.js";
 
 type Entry = { summary: ReviewSummary; entry?: RelayReviewEntry | undefined };
 const explain = errorMessage;
@@ -139,12 +138,11 @@ export function useConversationRevisions({
     const chatId = request?.chatId ?? card.summary.originChatId;
     return chatId ? `${chatId}:${request?.turn ?? card.summary.turn}` : card.summary.id;
   };
-  const latestCaptures = [
+  const latest = [
     ...new Map(
       revisionCards(entries).map((card) => [`${card.summary.id}:${requestKey(card)}`, card]),
     ).values(),
-  ];
-  const latest = latestCaptures.filter((card) => (card.revision.fileCount ?? 0) > 0);
+  ].filter((card) => (card.revision.fileCount ?? 0) > 0);
   const groups = new Map<string, typeof latest>();
   for (const card of latest) {
     const key = requestKey(card);
@@ -203,17 +201,6 @@ export function useConversationRevisions({
       ].filter(Boolean),
     ),
   ];
-  const failedOutcomes = latestCaptures.flatMap(
-    (card) =>
-      card.revision.outcomes
-        ?.filter((outcome) =>
-          ["failed", "cancelled", "timed_out", "interrupted"].includes(outcome.status),
-        )
-        .map(
-          (outcome) =>
-            `${card.summary.workers.find((worker) => worker.runId === outcome.runId)?.label ?? "Worker"}: ${statusSpec[outcome.status].label}`,
-        ) ?? [],
-  );
   const current = useRef(onPreview);
   current.current = onPreview;
   const [retrying, setRetrying] = useState(false);
@@ -235,10 +222,6 @@ export function useConversationRevisions({
       setRetrying(false);
     }
   }
-  const partial = latestCaptures.filter(
-    (card) => card.revision.incomplete && !(card.revision.fileCount ?? 0),
-  );
-  const outcomes = [...new Set(failedOutcomes)];
   const direct = relay
     ? runs.filter(
         (run) =>
@@ -259,7 +242,7 @@ export function useConversationRevisions({
     },
     // Null when there is nothing to report, so the transcript adds no empty row.
     footer:
-      failures.length || partial.length || outcomes.length || direct.length ? (
+      failures.length || direct.length ? (
         <>
           {failures.map((failure) => (
             <p role="alert" key={failure}>
@@ -271,21 +254,9 @@ export function useConversationRevisions({
               Retry
             </AppButton>
           )}
-          {partial.map((card) => (
-            <p role="note" key={card.key}>
-              Partial capture
-            </p>
-          ))}
-          {outcomes.map((outcome) => (
-            <p role="note" key={outcome}>
-              {outcome}
-            </p>
-          ))}
           {direct.map((run) => (
             <p role="note" key={run.record.id}>
-              Direct edits ({run.relay?.cwd}),{" "}
-              {statusSpec[run.view?.status ?? run.record.status].label}
-              {" (Undo also rewinds manual edits since the checkpoint.)"}
+              Direct edits ({run.relay?.cwd}). Undo also rewinds manual edits since the checkpoint.
             </p>
           ))}
         </>
