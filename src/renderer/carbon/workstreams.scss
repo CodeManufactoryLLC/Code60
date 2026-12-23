@@ -206,6 +206,7 @@
     min-block-size: 0;
     padding: space.$spacing-05;
     overflow-y: auto;
+    scrollbar-gutter: stable;
 
     > * {
       inline-size: 100%;
