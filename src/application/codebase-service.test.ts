@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { deserialize, serialize } from "node:v8";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultDeps } from "../core/index.js";
 import type { RagEmbedder } from "../search/index.js";
@@ -381,6 +382,43 @@ describe("CodebaseIndexService", () => {
 
       const stale = await service.search(repo, { query: "gammaLegacyEngine", limit: 5 });
       expect(stale.hits.map((hit) => hit.path)).not.toContain("gamma.ts");
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("indexes a file named constructor alongside ordinary files over a serializing channel", async () => {
+    const repo = await makeTempDir("code60-svc-ctor-");
+    const state = await makeTempDir("code60-svc-state-");
+    await git(["init", "-b", "main"], repo);
+    await mkdir(join(repo, "lib"), { recursive: true });
+    await writeFile(join(repo, "constructor"), "builds the release bundle\n");
+    await writeFile(join(repo, "lib", "CONSTRUCTOR"), "assembles the library\n");
+    await writeFile(join(repo, "alpha.ts"), "export function alphaScheduler() { return 1; }\n");
+    await git(["add", "."], repo);
+    await git(["commit", "-m", "v1"], repo);
+
+    const { embedder } = createFakeEmbedder();
+    const inner = createInProcessWorker(join(state, "index.sqlite"), embedder);
+    // The real sidecar receives its arguments over an advanced-serialization channel.
+    const worker: CodebaseWorkerClient = {
+      call: <T>(op: string, args: unknown[]) => inner.call<T>(op, deserialize(serialize(args))),
+      close: () => inner.close(),
+    };
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: 0,
+      worker,
+    });
+    try {
+      await service.ensureIndexed(repo);
+      expect((await service.status(repo)).status).toBe("ready");
+      const repoKey = (await service.overview()).repositories[0]?.repoKey ?? "";
+      expect([...inner.store.indexedFiles(repoKey).keys()].sort()).toEqual([
+        "alpha.ts",
+        "constructor",
+        "lib/CONSTRUCTOR",
+      ]);
     } finally {
       await service.close();
     }

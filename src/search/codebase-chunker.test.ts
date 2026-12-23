@@ -1,3 +1,4 @@
+import { deserialize, serialize } from "node:v8";
 import { describe, expect, it } from "vitest";
 import {
   buildFtsQuery,
@@ -33,6 +34,29 @@ describe("codebase-chunker", () => {
     expect(detectCodeLanguage("Makefile")).toBe("makefile");
     expect(detectCodeLanguage("README.md")).toBe("markdown");
     expect(detectCodeLanguage("NOTES")).toBe("text");
+  });
+
+  it("labels file names that match inherited object properties as text", () => {
+    for (const path of [
+      "constructor",
+      "lib/CONSTRUCTOR",
+      "__proto__",
+      "toString",
+      "hasOwnProperty",
+      "valueOf",
+      "notes.constructor",
+      "notes.__proto__",
+    ]) {
+      expect(detectCodeLanguage(path), path).toBe("text");
+    }
+  });
+
+  it("returns a label that the index worker channel can serialize", () => {
+    for (const path of ["constructor", "lib/CONSTRUCTOR"]) {
+      const entry = { path, oid: "0".repeat(40), language: detectCodeLanguage(path), content: "x" };
+      expect(typeof entry.language).toBe("string");
+      expect(deserialize(serialize(entry))).toEqual(entry);
+    }
   });
 
   it("chunks code into line-accurate spans within the token budget with overlap", () => {
